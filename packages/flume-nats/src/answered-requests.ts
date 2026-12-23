@@ -1,14 +1,29 @@
-import { FlumeInstance } from "@joaofnds/flume";
+import {
+	FlumeInstance,
+	LostResources,
+	TopologyLostError,
+} from "@joaofnds/flume";
+import { ServerInfo } from "@nats-io/transport-node";
 import { isApiError } from "./is-api-error";
-import { unlessMissing, untilAnswered } from "./jetstream-answers";
+import {
+	isMissing,
+	unlessMissing,
+	untilAnswered,
+	untilFound,
+} from "./jetstream-answers";
 
 const STREAM_EXISTS_WITH_OTHER_SETTINGS = 10058;
 const CONSUMER_EXISTS_WITH_OTHER_SETTINGS = 10148;
+
+interface AskedServer {
+	readonly info?: Pick<ServerInfo, "cluster">;
+}
 
 export class AnsweredRequests {
 	private readonly unaborted = new AbortController().signal;
 
 	constructor(
+		private readonly server: () => AskedServer,
 		private readonly instance: Pick<FlumeInstance, "clock" | "random">,
 	) {}
 
@@ -22,9 +37,38 @@ export class AnsweredRequests {
 		return unlessMissing(() => this.send(request));
 	}
 
-	async ensureExists(create: () => Promise<unknown>): Promise<void> {
+	existing<T>(request: () => Promise<T>): Promise<T> {
+		if (this.server().info?.cluster === undefined) return request();
+
+		const { clock, random } = this.instance;
+
+		return untilFound(request, { clock, random, signal: this.unaborted });
+	}
+
+	async ensureExists<T>({
+		create,
+		read,
+		lost,
+	}: {
+		readonly create: () => Promise<T>;
+		readonly read: () => Promise<T>;
+		readonly lost: LostResources;
+	}): Promise<T> {
 		try {
-			await this.send(create);
+			return await this.createdOrRead(create, read);
+		} catch (cause) {
+			if (isMissing(cause)) throw new TopologyLostError({ lost, cause });
+
+			throw cause;
+		}
+	}
+
+	private async createdOrRead<T>(
+		create: () => Promise<T>,
+		read: () => Promise<T>,
+	): Promise<T> {
+		try {
+			return await this.existing(() => this.send(create));
 		} catch (cause) {
 			if (
 				!isApiError(cause, STREAM_EXISTS_WITH_OTHER_SETTINGS) &&
@@ -32,5 +76,7 @@ export class AnsweredRequests {
 			)
 				throw cause;
 		}
+
+		return this.existing(() => this.send(read));
 	}
 }

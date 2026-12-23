@@ -338,8 +338,9 @@ export class Flume {
 				consumer: new PositionRecreatingConsumer({
 					consumer: this.broker,
 					endingOf,
-					recreate: (subscription) =>
-						topology.createPosition(subscription, "new"),
+					recreate: async (subscription) => {
+						await topology.createPosition(subscription, "new");
+					},
 					lost: (subscription) => {
 						void this.sweeper.lost(subscription, "messages");
 					},

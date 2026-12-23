@@ -225,6 +225,8 @@ export type {
 	EntryAt,
 	EntryReplacement,
 	PositionResource,
+	PresentPosition,
+	PresentTopic,
 	SettingValue,
 	StoredEntry,
 	TopologyEntryAddress,

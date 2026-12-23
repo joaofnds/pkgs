@@ -8,6 +8,7 @@ import { agedTopic } from "../test-support/aged-topic";
 import { fakeInstance } from "../test-support/fake-instance";
 import { ordersSubscription } from "../test-support/orders-subscription";
 import { RacedTopologyStore } from "../test-support/raced-topology-store";
+import { StaleTopologyStore } from "../test-support/stale-topology-store";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeServer } from "../testing/fake-server";
 import { FakeTopologyStore } from "../testing/fake-topology-store";
@@ -89,6 +90,25 @@ describe(Declarer, () => {
 			expect(retentions).toEqual(
 				new Map([[topic.name, agedSettings(RECORDED_AGE_MS)]]),
 			);
+		});
+	});
+
+	describe("when the broker still denies each resource after it has created it", () => {
+		it("declares them", async () => {
+			const store = new StaleTopologyStore(
+				new FakeServer(),
+				fakeInstance(new FakeClock()),
+			);
+
+			const outcome = await new Declarer(store).declare({
+				topics: [orders],
+				subscriptions: [charge],
+			});
+
+			expect({
+				topics: outcome.endedTopics,
+				subscriptions: outcome.ended,
+			}).toEqual({ topics: [], subscriptions: [] });
 		});
 	});
 

@@ -1,9 +1,10 @@
 import {
 	broadcastThresholdMs,
 	PositionResource,
+	PresentPosition,
 	Subscription,
 } from "@joaofnds/flume";
-import { DeliverPolicy } from "@nats-io/jetstream";
+import { ConsumerInfo, DeliverPolicy } from "@nats-io/jetstream";
 import { nanos } from "@nats-io/transport-node";
 import { unlessMissing } from "./jetstream-answers";
 import { JetStreamSession } from "./jetstream-session";
@@ -29,19 +30,18 @@ export class BroadcastPositions {
 		);
 		if (position === undefined) return { kind: "absent", lost: ["messages"] };
 
-		return presentPosition(
-			positionSettings(subscription, position, "position"),
-			[position],
-		);
+		return present(subscription, position);
 	}
 
-	create(subscription: Subscription): Promise<void> {
-		return this.consumers.ensureExists(subscription.topic, {
+	async create(subscription: Subscription): Promise<PresentPosition> {
+		const position = await this.consumers.ensureExists(subscription.topic, {
 			...positionConfig(subscription),
 			durable_name: positionName(subscription, this.instanceId),
 			deliver_policy: DeliverPolicy.New,
 			inactive_threshold: nanos(broadcastThresholdMs(subscription.leaseMs)),
 		});
+
+		return present(subscription, position);
 	}
 
 	async delete(subscription: Subscription): Promise<void> {
@@ -52,4 +52,13 @@ export class BroadcastPositions {
 			),
 		);
 	}
+}
+
+function present(
+	subscription: Subscription,
+	position: ConsumerInfo,
+): PresentPosition {
+	return presentPosition(positionSettings(subscription, position, "position"), [
+		position,
+	]);
 }

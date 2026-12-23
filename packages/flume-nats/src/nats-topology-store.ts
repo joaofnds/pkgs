@@ -6,6 +6,8 @@ import {
 	EntryReplacement,
 	FlumeInstance,
 	PositionResource,
+	PresentPosition,
+	PresentTopic,
 	StoredEntry,
 	Subscription,
 	SubscriptionAddress,
@@ -27,7 +29,10 @@ import { topologyRead, topologyWrite } from "./topology-refusal";
 
 interface Positions {
 	inspect(subscription: Subscription): Promise<PositionResource>;
-	create(subscription: Subscription, start: SubscriptionStart): Promise<void>;
+	create(
+		subscription: Subscription,
+		start: SubscriptionStart,
+	): Promise<PresentPosition>;
 }
 
 export class NatsTopologyStore implements TopologyStore {
@@ -50,7 +55,7 @@ export class NatsTopologyStore implements TopologyStore {
 		readonly replicas: number;
 		readonly instance: Pick<FlumeInstance, "id" | "clock" | "random">;
 	}) {
-		const requests = new AnsweredRequests(instance);
+		const requests = new AnsweredRequests(() => session().connection, instance);
 		const shared = new SharedStreams(session, requests, replicas);
 
 		this.session = session;
@@ -97,7 +102,7 @@ export class NatsTopologyStore implements TopologyStore {
 		return this.reading(() => this.topics.inspect(declaration));
 	}
 
-	createTopic(declaration: TopicDeclaration): Promise<void> {
+	createTopic(declaration: TopicDeclaration): Promise<PresentTopic> {
 		return topologyWrite(() => this.topics.create(declaration));
 	}
 
@@ -122,7 +127,7 @@ export class NatsTopologyStore implements TopologyStore {
 	createPosition(
 		subscription: Subscription,
 		start: SubscriptionStart,
-	): Promise<void> {
+	): Promise<PresentPosition> {
 		return topologyWrite(() =>
 			this.positions(subscription).create(subscription, start),
 		);

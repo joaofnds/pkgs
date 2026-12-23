@@ -1,5 +1,6 @@
 import {
 	PositionResource,
+	PresentPosition,
 	Subscription,
 	SubscriptionAddress,
 	SubscriptionStart,
@@ -24,9 +25,12 @@ export class ClaimsDeletedPositions extends TopologyStoreDecorator {
 	override async createPosition(
 		subscription: Subscription,
 		start: SubscriptionStart,
-	): Promise<void> {
-		await this.inner.createPosition(subscription, start);
+	): Promise<PresentPosition> {
+		const created = await this.inner.createPosition(subscription, start);
+
 		this.claimed.delete(subscription.key());
+
+		return created;
 	}
 
 	override async inspectPosition(

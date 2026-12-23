@@ -1,11 +1,6 @@
-import { SubscriptionAddress, Topic, TopologyLostError } from "@joaofnds/flume";
-import {
-	ConsumerConfig,
-	ConsumerInfo,
-	JetStreamApiCodes,
-} from "@nats-io/jetstream";
+import { SubscriptionAddress, Topic } from "@joaofnds/flume";
+import { ConsumerConfig, ConsumerInfo } from "@nats-io/jetstream";
 import { AnsweredRequests } from "./answered-requests";
-import { isApiError } from "./is-api-error";
 import { JetStreamSession } from "./jetstream-session";
 import { listedConsumers } from "./listed-consumers";
 import {
@@ -26,20 +21,18 @@ export class TopicConsumers {
 		);
 	}
 
-	async ensureExists(
+	ensureExists(
 		topic: Topic,
-		config: Partial<ConsumerConfig>,
-	): Promise<void> {
-		try {
-			await this.requests.ensureExists(() =>
-				this.session().manager.consumers.add(topicStreamName(topic), config),
-			);
-		} catch (cause) {
-			if (isApiError(cause, JetStreamApiCodes.StreamNotFound))
-				throw new TopologyLostError({ lost: ["messages"], cause });
+		config: Partial<ConsumerConfig> & { readonly durable_name: string },
+	): Promise<ConsumerInfo> {
+		const { consumers } = this.session().manager;
+		const stream = topicStreamName(topic);
 
-			throw cause;
-		}
+		return this.requests.ensureExists({
+			create: () => consumers.add(stream, config),
+			read: () => consumers.info(stream, config.durable_name),
+			lost: ["messages"],
+		});
 	}
 
 	async deleteAll(subscription: SubscriptionAddress): Promise<void> {

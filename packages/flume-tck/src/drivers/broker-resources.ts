@@ -3,6 +3,7 @@ import {
 	DeliveryMode,
 	EventId,
 	Flume,
+	PresentTopic,
 	Topic,
 } from "@joaofnds/flume";
 import { BrokerServer } from "../profile";
@@ -44,6 +45,12 @@ export class BrokerResources {
 			this.names.subscription(name, options),
 			"new",
 		);
+	}
+
+	async createTopic(): Promise<PresentTopic> {
+		const broker = await this.direct.broker();
+
+		return broker.topology.createTopic(this.names.topicDeclaration);
 	}
 
 	createDriftedTopic(): Promise<readonly BrokerSetting[]> {

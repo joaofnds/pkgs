@@ -3,7 +3,11 @@ import { Subscription } from "../domain/subscription";
 import { SubscriptionAddress } from "../domain/subscription-address";
 import { Topic } from "../domain/topic";
 import { InstancePosition, ObservedPosition } from "../ports/retention-sweep";
-import { BrokerResource, BrokerSetting } from "../ports/topology-store";
+import {
+	BrokerResource,
+	BrokerSetting,
+	PresentPosition,
+} from "../ports/topology-store";
 import { FakeBrokerMisuseError } from "./fake-broker-misuse-error";
 import { FakeGroup, GroupEntry } from "./fake-group";
 
@@ -43,10 +47,6 @@ export class FakePositions {
 		return { kind: "present", settings: position.settings };
 	}
 
-	has(address: PositionAddress): boolean {
-		return this.positions.has(positionKey(address));
-	}
-
 	seed(address: PositionAddress, settings: readonly BrokerSetting[]): void {
 		this.positions.set(positionKey(address), {
 			group: this.groupOf(address) ?? this.opened(address),
@@ -54,13 +54,18 @@ export class FakePositions {
 		});
 	}
 
-	create(address: PositionAddress, owed: readonly GroupEntry[]): void {
+	create(
+		address: PositionAddress,
+		owed: readonly GroupEntry[],
+	): PresentPosition {
 		const group = this.opened(address);
 		const key = address.subscription.key();
 		const waiting =
 			group.instanceId === undefined ? this.waitingRedriven(key) : [];
 
 		for (const entry of [...waiting, ...owed]) group.offer(entry);
+
+		return { kind: "present", settings: [] };
 	}
 
 	reconcile(address: PositionAddress): void {

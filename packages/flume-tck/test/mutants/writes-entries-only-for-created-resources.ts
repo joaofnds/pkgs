@@ -1,6 +1,8 @@
 import {
 	Bytes,
 	EntryAt,
+	PresentPosition,
+	PresentTopic,
 	Subscription,
 	SubscriptionStart,
 	TopicDeclaration,
@@ -11,17 +13,21 @@ import { TopologyStoreDecorator } from "../../src/topology-store-decorator";
 export class WritesEntriesOnlyForCreatedResources extends TopologyStoreDecorator {
 	private readonly created = new Set<string>();
 
-	override async createTopic(declaration: TopicDeclaration): Promise<void> {
+	override async createTopic(
+		declaration: TopicDeclaration,
+	): Promise<PresentTopic> {
 		this.created.add(declaration.topic.name);
-		await this.inner.createTopic(declaration);
+
+		return this.inner.createTopic(declaration);
 	}
 
 	override async createPosition(
 		subscription: Subscription,
 		start: SubscriptionStart,
-	): Promise<void> {
+	): Promise<PresentPosition> {
 		this.created.add(subscription.key());
-		await this.inner.createPosition(subscription, start);
+
+		return this.inner.createPosition(subscription, start);
 	}
 
 	override async createEntry(

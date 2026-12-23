@@ -32,9 +32,18 @@ export interface BrokerSetting {
 	readonly actual: SettingValue;
 }
 
-export type BrokerResource =
-	| { readonly kind: "absent" }
-	| { readonly kind: "present"; readonly settings: readonly BrokerSetting[] };
+export interface PresentTopic {
+	readonly kind: "present";
+	readonly settings: readonly BrokerSetting[];
+}
+
+export interface PresentPosition {
+	readonly kind: "present";
+	readonly settings: readonly BrokerSetting[];
+	readonly leaseMs?: number;
+}
+
+export type BrokerResource = { readonly kind: "absent" } | PresentTopic;
 
 export type PositionResource =
 	| {
@@ -42,11 +51,7 @@ export type PositionResource =
 			/** `messages` when the topic stream, the position or its redrive route is gone, and `parking` when its parking is. */
 			readonly lost: LostResources;
 	  }
-	| {
-			readonly kind: "present";
-			readonly settings: readonly BrokerSetting[];
-			readonly leaseMs?: number;
-	  };
+	| PresentPosition;
 
 /**
  * Each call settles within a bound of the adapter's own. A read rejects with
@@ -81,8 +86,12 @@ export interface TopologyStore {
 		replacement: EntryReplacement,
 	): Promise<boolean>;
 	inspectTopic(declaration: TopicDeclaration): Promise<BrokerResource>;
-	/** A topic another writer created first counts as created. */
-	createTopic(declaration: TopicDeclaration): Promise<void>;
+	/**
+	 * Resolves with the topic the broker then holds. A topic another writer
+	 * created first counts as created. Rejects with TopologyLostError when the
+	 * topic is gone again.
+	 */
+	createTopic(declaration: TopicDeclaration): Promise<PresentTopic>;
 	/** Leaves a topic whose stream is gone as it is. */
 	reconcileTopic(declaration: TopicDeclaration): Promise<void>;
 	/** Leaves a position that is gone, or that this instance never had, as it is. */
@@ -90,8 +99,9 @@ export interface TopologyStore {
 	/** Inspects a broadcast subscription's position of this instance alone. */
 	inspectPosition(subscription: Subscription): Promise<PositionResource>;
 	/**
-	 * A position another writer created first counts as created. Rejects with
-	 * TopologyLostError when the topic's stream is gone. A `retained` start
+	 * Resolves with the position the broker then holds. A position another
+	 * writer created first counts as created. Rejects with TopologyLostError
+	 * when the topic's stream or what it created is gone. A `retained` start
 	 * puts the new position at the oldest message the topic holds, and a `new`
 	 * start at the messages published after it. A broadcast subscription gets
 	 * this instance's own position, at the messages published after it
@@ -100,7 +110,7 @@ export interface TopologyStore {
 	createPosition(
 		subscription: Subscription,
 		start: SubscriptionStart,
-	): Promise<void>;
+	): Promise<PresentPosition>;
 	/**
 	 * Deletes every instance's position of a broadcast subscription. A
 	 * position that is missing, or whose stream is, counts as deleted.

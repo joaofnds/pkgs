@@ -1,4 +1,4 @@
-import { BrokerSetting, PositionResource, Subscription } from "@joaofnds/flume";
+import { BrokerSetting, PresentPosition, Subscription } from "@joaofnds/flume";
 import { AckPolicy, ConsumerConfig, ConsumerInfo } from "@nats-io/jetstream";
 import { millis, nanos } from "@nats-io/transport-node";
 import { UNLIMITED } from "./unlimited";
@@ -43,7 +43,7 @@ export function positionSettings(
 export function presentPosition(
 	settings: readonly BrokerSetting[],
 	consumers: readonly ConsumerInfo[],
-): PositionResource {
+): PresentPosition {
 	const ackWaits = consumers.flatMap(({ config }) => config.ack_wait ?? []);
 	if (ackWaits.length === 0) return { kind: "present", settings };
 

@@ -4,6 +4,8 @@ import {
 	EntryAt,
 	EntryReplacement,
 	PositionResource,
+	PresentPosition,
+	PresentTopic,
 	StoredEntry,
 	Subscription,
 	SubscriptionAddress,
@@ -52,7 +54,7 @@ export class TopologyStoreDecorator implements TopologyStore {
 		return this.inner.inspectTopic(declaration);
 	}
 
-	createTopic(declaration: TopicDeclaration): Promise<void> {
+	createTopic(declaration: TopicDeclaration): Promise<PresentTopic> {
 		return this.inner.createTopic(declaration);
 	}
 
@@ -71,7 +73,7 @@ export class TopologyStoreDecorator implements TopologyStore {
 	createPosition(
 		subscription: Subscription,
 		start: SubscriptionStart,
-	): Promise<void> {
+	): Promise<PresentPosition> {
 		return this.inner.createPosition(subscription, start);
 	}
 

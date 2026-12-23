@@ -1,4 +1,5 @@
 import {
+	PresentPosition,
 	Subscription,
 	SubscriptionStart,
 	TopologyStore,
@@ -16,11 +17,12 @@ export class RefusesExistingPositions extends TopologyStoreDecorator {
 	override async createPosition(
 		subscription: Subscription,
 		start: SubscriptionStart,
-	): Promise<void> {
+	): Promise<PresentPosition> {
 		if (this.created.has(subscription.key()))
 			throw new Error("position exists");
 
 		this.created.add(subscription.key());
-		await this.inner.createPosition(subscription, start);
+
+		return this.inner.createPosition(subscription, start);
 	}
 }

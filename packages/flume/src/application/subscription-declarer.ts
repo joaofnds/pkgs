@@ -3,6 +3,7 @@ import { Subscription } from "../domain/subscription";
 import { SubscriptionEntry } from "../domain/subscription-entry";
 import { SubscriptionStart } from "../domain/subscription-start";
 import { TopicSettings } from "../domain/topic-entry";
+import { PresentPosition } from "../ports/topology-store";
 import {
 	DeclaredPosition,
 	NOT_DECLARED,
@@ -10,7 +11,7 @@ import {
 	RETIRED,
 } from "./declaration-settlement";
 import { subscriptionEntry } from "./entry-ref";
-import { PositionSource, PresentPosition } from "./position-source";
+import { PositionSource } from "./position-source";
 import { recordedTerms } from "./recorded-terms";
 import { requireRetainingTopic } from "./retained-start";
 import { driftFrom } from "./topology-drift";

@@ -1,6 +1,7 @@
 import {
 	BrokerResource,
 	BrokerSetting,
+	PresentTopic,
 	RetentionStrategy,
 	SubscriptionAddress,
 	Topic,
@@ -10,6 +11,7 @@ import {
 	DiscardPolicy,
 	RetentionPolicy,
 	StreamConfig,
+	StreamInfo,
 } from "@nats-io/jetstream";
 import { nanos } from "@nats-io/transport-node";
 import { AnsweredRequests } from "./answered-requests";
@@ -72,24 +74,24 @@ export class TopicStreams {
 		);
 		if (info === undefined) return { kind: "absent" };
 
-		const settings = this.settings(declaration, info.config);
-		const record = await this.record.info();
-		if (record === undefined) return { kind: "present", settings };
-
-		return {
-			kind: "present",
-			settings: [...settings, ...this.shared.drift("record", record)],
-		};
+		return this.present(declaration, info);
 	}
 
-	async create(declaration: TopicDeclaration): Promise<void> {
-		await this.requests.ensureExists(() =>
-			this.session().manager.streams.add({
-				name: topicStreamName(declaration.topic),
-				subjects: [topicSubject(declaration.topic)],
-				...this.config(declaration),
-			}),
-		);
+	async create(declaration: TopicDeclaration): Promise<PresentTopic> {
+		const { streams } = this.session().manager;
+		const name = topicStreamName(declaration.topic);
+		const info = await this.requests.ensureExists({
+			create: () =>
+				streams.add({
+					name,
+					subjects: [topicSubject(declaration.topic)],
+					...this.config(declaration),
+				}),
+			read: () => streams.info(name),
+			lost: ["messages"],
+		});
+
+		return this.present(declaration, info);
 	}
 
 	async reconcile(declaration: TopicDeclaration): Promise<void> {
@@ -125,6 +127,20 @@ export class TopicStreams {
 			await this.requests.unlessMissing(() =>
 				streams.purge(TOPOLOGY_STREAM, { filter }),
 			);
+	}
+
+	private async present(
+		declaration: TopicDeclaration,
+		{ config }: StreamInfo,
+	): Promise<PresentTopic> {
+		const settings = this.settings(declaration, config);
+		const record = await this.record.info();
+		if (record === undefined) return { kind: "present", settings };
+
+		return {
+			kind: "present",
+			settings: [...settings, ...this.shared.drift("record", record)],
+		};
 	}
 
 	private settings(

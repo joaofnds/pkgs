@@ -28,6 +28,8 @@ import {
 	BrokerSetting,
 	EntryReplacement,
 	PositionResource,
+	PresentPosition,
+	PresentTopic,
 	StoredEntry,
 	TopologyEntryAddress,
 } from "../ports/topology-store";
@@ -183,8 +185,11 @@ export class FakeServerState {
 		return this.topics.inspect(topic);
 	}
 
-	createTopic(topic: Topic, retention: Retention = Retention.DEFAULT): void {
-		this.topics.create(topic, retention);
+	createTopic(
+		topic: Topic,
+		retention: Retention = Retention.DEFAULT,
+	): PresentTopic {
+		return this.topics.create(topic, retention);
 	}
 
 	seedTopic(topic: Topic, settings: readonly BrokerSetting[]): void {
@@ -326,7 +331,7 @@ export class FakeServerState {
 		subscription: Subscription,
 		start: SubscriptionStart,
 		instanceId?: string,
-	): void {
+	): PresentPosition {
 		const { topic, delivery } = subscription;
 		const position = { subscription, instanceId };
 
@@ -336,12 +341,13 @@ export class FakeServerState {
 
 		this.parkings.restore(subscription);
 
-		if (this.positions.has(position)) return;
+		const found = this.positions.inspect(position);
+		if (found.kind === "present") return found;
 
 		const owesRetained =
 			start === "retained" && delivery === DeliveryMode.Competing;
 
-		this.positions.create(
+		return this.positions.create(
 			position,
 			owesRetained ? this.topics.messages(topic) : [],
 		);

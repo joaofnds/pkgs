@@ -2,7 +2,11 @@ import { Subscription } from "../domain/subscription";
 import { SubscriptionStart } from "../domain/subscription-start";
 import { TopicDeclaration } from "../domain/topic-declaration";
 import { FlumeInstance } from "../ports/flume-instance";
-import { BrokerSetting } from "../ports/topology-store";
+import {
+	BrokerSetting,
+	PresentPosition,
+	PresentTopic,
+} from "../ports/topology-store";
 import { FakeServer } from "../testing/fake-server";
 import { FakeTopologyStore } from "../testing/fake-topology-store";
 
@@ -25,20 +29,22 @@ export class RacedTopologyStore extends FakeTopologyStore {
 		this.positionSettings = settings;
 	}
 
-	override async createTopic(declaration: TopicDeclaration): Promise<void> {
+	override createTopic(declaration: TopicDeclaration): Promise<PresentTopic> {
 		this.fakeServer.seedTopic(declaration.topic, this.topicSettings);
-		await super.createTopic(declaration);
+
+		return super.createTopic(declaration);
 	}
 
-	override async createPosition(
+	override createPosition(
 		subscription: Subscription,
 		start: SubscriptionStart,
-	): Promise<void> {
+	): Promise<PresentPosition> {
 		this.fakeServer.seedPosition(
 			subscription,
 			this.positionSettings,
 			this.racer.id,
 		);
-		await super.createPosition(subscription, start);
+
+		return super.createPosition(subscription, start);
 	}
 }

@@ -1,5 +1,6 @@
 import {
 	BrokerResource,
+	PresentTopic,
 	Topic,
 	TopicDeclaration,
 	TopologyStore,
@@ -18,9 +19,14 @@ export class ClaimsDeletedTopics extends TopologyStoreDecorator {
 		this.claimed.add(topic.name);
 	}
 
-	override async createTopic(declaration: TopicDeclaration): Promise<void> {
-		await this.inner.createTopic(declaration);
+	override async createTopic(
+		declaration: TopicDeclaration,
+	): Promise<PresentTopic> {
+		const created = await this.inner.createTopic(declaration);
+
 		this.claimed.delete(declaration.topic.name);
+
+		return created;
 	}
 
 	override async inspectTopic(

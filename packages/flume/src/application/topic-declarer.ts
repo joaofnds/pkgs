@@ -1,7 +1,12 @@
 import { InvalidDeclarationError } from "../domain/invalid-declaration-error";
 import { TopicDeclaration } from "../domain/topic-declaration";
 import { TopicEntry } from "../domain/topic-entry";
-import { BrokerResource, TopologyStore } from "../ports/topology-store";
+import { TopologyLostError } from "../ports/topology-lost-error";
+import {
+	BrokerResource,
+	PresentTopic,
+	TopologyStore,
+} from "../ports/topology-store";
 import {
 	LOST,
 	NOT_DECLARED,
@@ -86,15 +91,19 @@ export class TopicDeclarer {
 	private async created(
 		declaration: TopicDeclaration,
 	): Promise<BrokerResource> {
-		await this.store.createTopic(declaration);
+		try {
+			return await this.store.createTopic(declaration);
+		} catch (cause) {
+			if (cause instanceof TopologyLostError) return { kind: "absent" };
 
-		return this.store.inspectTopic(declaration);
+			throw cause;
+		}
 	}
 }
 
 function declared(
 	declaration: TopicDeclaration,
-	resource: BrokerResource,
+	resource: PresentTopic,
 	recorded: TopicEntry,
 ): TopicSettlement {
 	return {

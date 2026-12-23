@@ -1,4 +1,9 @@
-import { Retention, TopicDeclaration, TopologyStore } from "@joaofnds/flume";
+import {
+	PresentTopic,
+	Retention,
+	TopicDeclaration,
+	TopologyStore,
+} from "@joaofnds/flume";
 import { TopologyStoreDecorator } from "../../src/topology-store-decorator";
 
 type Strategy = Retention["strategy"];
@@ -11,7 +16,7 @@ export class CreatesTopicsWithStrategy extends TopologyStoreDecorator {
 		super(inner);
 	}
 
-	override createTopic(declaration: TopicDeclaration): Promise<void> {
+	override createTopic(declaration: TopicDeclaration): Promise<PresentTopic> {
 		const { maxAgeMs } = declaration.retention;
 		const retention =
 			this.strategy === "window"

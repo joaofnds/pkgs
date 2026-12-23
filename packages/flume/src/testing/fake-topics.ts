@@ -2,7 +2,11 @@ import { EventId } from "../domain/event-id";
 import { Retention } from "../domain/retention";
 import { Topic } from "../domain/topic";
 import { Bytes } from "../ports/codec";
-import { BrokerResource, BrokerSetting } from "../ports/topology-store";
+import {
+	BrokerResource,
+	BrokerSetting,
+	PresentTopic,
+} from "../ports/topology-store";
 import { GroupEntry } from "./fake-group";
 
 export interface TopicCaps {
@@ -34,12 +38,15 @@ export class FakeTopics {
 		return { kind: "present", settings };
 	}
 
-	create(topic: Topic, retention: Retention): void {
-		this.lost.delete(topic.name);
+	create(topic: Topic, retention: Retention): PresentTopic {
+		const settings = this.settings.get(topic.name) ?? [];
 
-		if (!this.settings.has(topic.name)) this.settings.set(topic.name, []);
+		this.lost.delete(topic.name);
+		this.settings.set(topic.name, settings);
 		if (!this.retentions.has(topic.name))
 			this.retentions.set(topic.name, retention);
+
+		return { kind: "present", settings };
 	}
 
 	seed(topic: Topic, settings: readonly BrokerSetting[]): void {

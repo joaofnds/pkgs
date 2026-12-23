@@ -6,6 +6,7 @@ import { ReadsEveryEntryAsAbsent } from "../mutants/reads-every-entry-as-absent"
 import { ReadsEveryTopicEntryAsPresent } from "../mutants/reads-every-topic-entry-as-present";
 import { RecreatesExistingTopics } from "../mutants/recreates-existing-topics";
 import { RefusesExistingPositions } from "../mutants/refuses-existing-positions";
+import { ReportsCreatedTopicsAsDeclared } from "../mutants/reports-created-topics-as-declared";
 import { ReportsNoSettings } from "../mutants/reports-no-settings";
 import { SeesOnlyItsOwnEntries } from "../mutants/sees-only-its-own-entries";
 import { StoresAnotherLease } from "../mutants/stores-another-lease";
@@ -27,6 +28,12 @@ export const declarationMutants: Record<keyof typeof declarationCases, Mutant> =
 					(store) => new WritesEntriesOnlyForCreatedResources(store),
 				),
 			failsOn: "the start writes an entry for each resource it adopts",
+		},
+		"creates a topic another writer created first as the broker holds it": {
+			decorator: () =>
+				topologyMutant((store) => new ReportsCreatedTopicsAsDeclared(store)),
+			failsOn:
+				"the create resolves with each setting the other writer's topic holds differently",
 		},
 		"reports each broker setting a topic created elsewhere holds as drift": {
 			decorator: () => topologyMutant((store) => new ReportsNoSettings(store)),

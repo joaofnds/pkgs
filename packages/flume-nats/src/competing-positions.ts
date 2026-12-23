@@ -1,6 +1,7 @@
 import {
 	MAX_LEASE_MS,
 	PositionResource,
+	PresentPosition,
 	Subscription,
 	SubscriptionAddress,
 	SubscriptionStart,
@@ -41,6 +42,13 @@ const DELIVER_POLICY: Readonly<Record<SubscriptionStart, DeliverPolicy>> = {
 	retained: DeliverPolicy.All,
 };
 
+interface PositionParts {
+	readonly position: ConsumerInfo;
+	readonly parking: StreamInfo;
+	readonly redrive: ConsumerInfo;
+	readonly redriveStream: StreamInfo;
+}
+
 export class CompetingPositions {
 	constructor(
 		private readonly session: () => JetStreamSession,
@@ -71,29 +79,33 @@ export class CompetingPositions {
 
 		if (parking === undefined) return { kind: "absent", lost: ["parking"] };
 
-		return presentPosition(
-			[
-				...positionSettings(subscription, position, "position"),
-				...positionSettings(subscription, redrive, "redrive"),
-				...this.shared.drift("parking", parking),
-				...this.shared.drift("redrive", redriveStream),
-			],
-			[position, redrive],
-		);
+		return this.present(subscription, {
+			position,
+			parking,
+			redrive,
+			redriveStream,
+		});
 	}
 
 	async create(
 		subscription: Subscription,
 		start: SubscriptionStart,
-	): Promise<void> {
-		await this.consumers.ensureExists(subscription.topic, {
+	): Promise<PresentPosition> {
+		const position = await this.consumers.ensureExists(subscription.topic, {
 			...positionConfig(subscription),
 			durable_name: consumerName(subscription),
 			deliver_policy: DELIVER_POLICY[start],
 		});
+		const parking = await this.createParking(subscription.topic);
+		const redriveStream = await this.createRedriveStream(subscription.topic);
+		const redrive = await this.createRedriveConsumer(subscription);
 
-		await this.createParking(subscription.topic);
-		await this.createRedriveRoute(subscription);
+		return this.present(subscription, {
+			position,
+			parking,
+			redrive,
+			redriveStream,
+		});
 	}
 
 	async reconcile(subscription: Subscription): Promise<void> {
@@ -149,38 +161,73 @@ export class CompetingPositions {
 		);
 	}
 
-	private createParking(topic: Topic): Promise<void> {
-		return this.requests.ensureExists(() =>
-			this.session().manager.streams.add({
-				...this.shared.created,
-				name: parkingStreamName(topic),
-				subjects: [parkingSubjects(topic)],
-				duplicate_window: MOVE_DUPLICATE_WINDOW_NS,
-			}),
+	private present(
+		subscription: Subscription,
+		{ position, parking, redrive, redriveStream }: PositionParts,
+	): PresentPosition {
+		return presentPosition(
+			[
+				...positionSettings(subscription, position, "position"),
+				...positionSettings(subscription, redrive, "redrive"),
+				...this.shared.drift("parking", parking),
+				...this.shared.drift("redrive", redriveStream),
+			],
+			[position, redrive],
 		);
 	}
 
-	private async createRedriveRoute(subscription: Subscription): Promise<void> {
-		const { consumers, streams } = this.session().manager;
+	private createParking(topic: Topic): Promise<StreamInfo> {
+		const { streams } = this.session().manager;
+		const name = parkingStreamName(topic);
+
+		return this.requests.ensureExists({
+			create: () =>
+				streams.add({
+					...this.shared.created,
+					name,
+					subjects: [parkingSubjects(topic)],
+					duplicate_window: MOVE_DUPLICATE_WINDOW_NS,
+				}),
+			read: () => streams.info(name),
+			lost: ["parking"],
+		});
+	}
+
+	private createRedriveStream(topic: Topic): Promise<StreamInfo> {
+		const { streams } = this.session().manager;
+		const name = redriveStreamName(topic);
+
+		return this.requests.ensureExists({
+			create: () =>
+				streams.add({
+					...this.shared.created,
+					name,
+					subjects: [redriveSubjects(topic)],
+					retention: RetentionPolicy.Workqueue,
+					duplicate_window: MOVE_DUPLICATE_WINDOW_NS,
+				}),
+			read: () => streams.info(name),
+			lost: ["messages"],
+		});
+	}
+
+	private createRedriveConsumer(
+		subscription: Subscription,
+	): Promise<ConsumerInfo> {
+		const { consumers } = this.session().manager;
 		const stream = redriveStreamName(subscription.topic);
+		const name = consumerName(subscription);
 
-		await this.requests.ensureExists(() =>
-			streams.add({
-				...this.shared.created,
-				name: stream,
-				subjects: [redriveSubjects(subscription.topic)],
-				retention: RetentionPolicy.Workqueue,
-				duplicate_window: MOVE_DUPLICATE_WINDOW_NS,
-			}),
-		);
-
-		await this.requests.ensureExists(() =>
-			consumers.add(stream, {
-				...positionConfig(subscription),
-				durable_name: consumerName(subscription),
-				filter_subject: redriveSubject(subscription),
-				deliver_policy: DeliverPolicy.All,
-			}),
-		);
+		return this.requests.ensureExists({
+			create: () =>
+				consumers.add(stream, {
+					...positionConfig(subscription),
+					durable_name: name,
+					filter_subject: redriveSubject(subscription),
+					deliver_policy: DeliverPolicy.All,
+				}),
+			read: () => consumers.info(stream, name),
+			lost: ["messages"],
+		});
 	}
 }

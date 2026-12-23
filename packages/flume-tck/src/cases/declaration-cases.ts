@@ -65,6 +65,23 @@ export const declarationCases = {
 		});
 	},
 
+	"creates a topic another writer created first as the broker holds it": async (
+		fixture: ContractFixture,
+	) => {
+		const differing = await fixture.resources.createDriftedTopic();
+
+		const created = await fixture.resources.createTopic();
+
+		assertClaim({
+			claim:
+				"the create resolves with each setting the other writer's topic holds differently",
+			actual: created.settings.filter(
+				(setting) => setting.declared !== setting.actual,
+			),
+			expected: [...differing],
+		});
+	},
+
 	"reports each broker setting a topic created elsewhere holds as drift":
 		async (fixture: ContractFixture) => {
 			const differing = await fixture.resources.createDriftedTopic();

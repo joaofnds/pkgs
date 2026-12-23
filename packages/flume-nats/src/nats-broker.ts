@@ -17,6 +17,7 @@ import {
 	Topic,
 } from "@joaofnds/flume";
 import { connect } from "@nats-io/transport-node";
+import { AnsweredRequests } from "./answered-requests";
 import { ConsumerPulls, PullKind } from "./consumer-pulls";
 import { flushed } from "./flushed";
 import { GuardedBrokerProbe } from "./guarded-broker-probe";
@@ -67,6 +68,7 @@ export class NatsBroker implements Broker {
 	private readonly probe: GuardedBrokerProbe;
 	private readonly dialler: NatsDialler;
 	private readonly publisher: NatsPublisher;
+	private readonly requests: AnsweredRequests;
 
 	constructor(
 		readonly instance: FlumeInstance,
@@ -100,6 +102,10 @@ export class NatsBroker implements Broker {
 			deduplication,
 			instance,
 		});
+		this.requests = new AnsweredRequests(
+			() => this.open().connection,
+			instance,
+		);
 		this.topology = new NatsTopologyStore({
 			session: () => this.open(),
 			replicas,
@@ -201,7 +207,10 @@ export class NatsBroker implements Broker {
 				subject: pullSubject({ stream, consumer }),
 				kind,
 				clock,
-				lookup: () => manager.consumers.info(stream, consumer),
+				lookup: () =>
+					this.requests.existing(() =>
+						manager.consumers.info(stream, consumer),
+					),
 			}),
 		};
 	}

@@ -5,6 +5,8 @@ import {
 	EntryAt,
 	EntryReplacement,
 	PositionResource,
+	PresentPosition,
+	PresentTopic,
 	StoredEntry,
 	Subscription,
 	SubscriptionAddress,
@@ -33,6 +35,11 @@ import { RedisTransactions } from "./redis-transactions";
 import { serverTimeMs } from "./server-time";
 import { destroyGroup, groupsOf } from "./stream-groups";
 import { topologyRead, topologyWrite } from "./topology-refusal";
+
+const PRESENT: PresentTopic & PresentPosition = Object.freeze({
+	kind: "present",
+	settings: [],
+});
 
 export class RedisTopologyStore implements TopologyStore {
 	readonly capsTopicBytes = false;
@@ -82,15 +89,17 @@ export class RedisTopologyStore implements TopologyStore {
 		const present = await topologyRead(this.control, () =>
 			this.streams.has(topicStreamKey(topic)),
 		);
-		if (present) return { kind: "present", settings: [] };
+		if (present) return PRESENT;
 
 		return { kind: "absent" };
 	}
 
-	createTopic({ topic }: TopicDeclaration): Promise<void> {
-		return topologyWrite(this.control, () =>
+	async createTopic({ topic }: TopicDeclaration): Promise<PresentTopic> {
+		await topologyWrite(this.control, () =>
 			this.streams.create(topicStreamKey(topic)),
 		);
+
+		return PRESENT;
 	}
 
 	async reconcileTopic(): Promise<void> {}
@@ -105,11 +114,11 @@ export class RedisTopologyStore implements TopologyStore {
 		);
 	}
 
-	createPosition(
+	async createPosition(
 		subscription: Subscription,
 		start: SubscriptionStart,
-	): Promise<void> {
-		return topologyWrite(this.control, async () => {
+	): Promise<PresentPosition> {
+		await topologyWrite(this.control, async () => {
 			try {
 				await this.createPositionAt(subscription, start);
 			} catch (cause) {
@@ -119,6 +128,8 @@ export class RedisTopologyStore implements TopologyStore {
 				throw new TopologyLostError({ lost: ["messages"], cause });
 			}
 		});
+
+		return PRESENT;
 	}
 
 	deletePosition(subscription: SubscriptionAddress): Promise<void> {
@@ -153,7 +164,7 @@ export class RedisTopologyStore implements TopologyStore {
 		const reads = await this.canRead(subscription);
 		const parks = await this.streams.has(parkingStreamKey(subscription));
 
-		if (reads && parks) return { kind: "present", settings: [] };
+		if (reads && parks) return PRESENT;
 
 		if (reads) return { kind: "absent", lost: ["parking"] };
 
@@ -167,8 +178,7 @@ export class RedisTopologyStore implements TopologyStore {
 	): Promise<PositionResource> {
 		const stream = topicStreamKey(subscription.topic);
 		const { group } = positionOf(subscription, this.instanceId);
-		if (await this.streams.hasGroup({ stream, group }))
-			return { kind: "present", settings: [] };
+		if (await this.streams.hasGroup({ stream, group })) return PRESENT;
 
 		return { kind: "absent", lost: ["messages"] };
 	}

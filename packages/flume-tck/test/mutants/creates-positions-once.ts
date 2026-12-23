@@ -1,4 +1,5 @@
 import {
+	PresentPosition,
 	Subscription,
 	SubscriptionStart,
 	TopologyStore,
@@ -16,10 +17,12 @@ export class CreatesPositionsOnce extends TopologyStoreDecorator {
 	override async createPosition(
 		subscription: Subscription,
 		start: SubscriptionStart,
-	): Promise<void> {
-		if (this.created.has(subscription.key())) return;
+	): Promise<PresentPosition> {
+		if (this.created.has(subscription.key()))
+			return { kind: "present", settings: [] };
 
 		this.created.add(subscription.key());
-		await this.inner.createPosition(subscription, start);
+
+		return this.inner.createPosition(subscription, start);
 	}
 }

@@ -1,4 +1,4 @@
-import { Subscription, TopologyStore } from "@joaofnds/flume";
+import { PresentPosition, Subscription, TopologyStore } from "@joaofnds/flume";
 import { FakeServer } from "@joaofnds/flume/testing";
 import { TopologyStoreDecorator } from "../../src/topology-store-decorator";
 
@@ -10,7 +10,11 @@ export class CreatesPositionsOnDeletedTopics extends TopologyStoreDecorator {
 		super(inner);
 	}
 
-	override async createPosition(subscription: Subscription): Promise<void> {
+	override async createPosition(
+		subscription: Subscription,
+	): Promise<PresentPosition> {
 		this.server.seedPosition(subscription, []);
+
+		return { kind: "present", settings: [] };
 	}
 }

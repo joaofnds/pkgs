@@ -10,6 +10,8 @@ import {
 	EntryAt,
 	EntryReplacement,
 	PositionResource,
+	PresentPosition,
+	PresentTopic,
 	StoredEntry,
 	TopologyEntryAddress,
 	TopologyStore,
@@ -89,10 +91,10 @@ export class FakeTopologyStore implements TopologyStore {
 		return this.server.inspectTopic(declaration.topic);
 	}
 
-	async createTopic(declaration: TopicDeclaration): Promise<void> {
+	async createTopic(declaration: TopicDeclaration): Promise<PresentTopic> {
 		await this.guards.write();
 
-		this.server.createTopic(declaration.topic, declaration.retention);
+		return this.server.createTopic(declaration.topic, declaration.retention);
 	}
 
 	async reconcileTopic(declaration: TopicDeclaration): Promise<void> {
@@ -116,10 +118,10 @@ export class FakeTopologyStore implements TopologyStore {
 	async createPosition(
 		subscription: Subscription,
 		start: SubscriptionStart,
-	): Promise<void> {
+	): Promise<PresentPosition> {
 		await this.guards.write();
 
-		this.server.createPosition(subscription, start, this.instance.id);
+		return this.server.createPosition(subscription, start, this.instance.id);
 	}
 
 	async deletePosition(subscription: SubscriptionAddress): Promise<void> {

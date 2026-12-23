@@ -1,4 +1,4 @@
-import { TopicDeclaration, TopologyStore } from "@joaofnds/flume";
+import { PresentTopic, TopicDeclaration, TopologyStore } from "@joaofnds/flume";
 import { TopologyStoreDecorator } from "../../src/topology-store-decorator";
 
 export class CreatesTopicsOnce extends TopologyStoreDecorator {
@@ -9,10 +9,14 @@ export class CreatesTopicsOnce extends TopologyStoreDecorator {
 		super(inner);
 	}
 
-	override async createTopic(declaration: TopicDeclaration): Promise<void> {
-		if (this.created.has(declaration.topic.name)) return;
+	override async createTopic(
+		declaration: TopicDeclaration,
+	): Promise<PresentTopic> {
+		if (this.created.has(declaration.topic.name))
+			return { kind: "present", settings: [] };
 
 		this.created.add(declaration.topic.name);
-		await this.inner.createTopic(declaration);
+
+		return this.inner.createTopic(declaration);
 	}
 }

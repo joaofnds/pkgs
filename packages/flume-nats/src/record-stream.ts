@@ -80,20 +80,21 @@ export class RecordStream {
 		return this.write(address, next, { over: stored.seq });
 	}
 
-	private async created(): Promise<StreamInfo> {
+	private created(): Promise<StreamInfo> {
 		const { streams } = this.session().manager;
 
-		await this.requests.ensureExists(() =>
-			streams.add({
-				...this.shared.created,
-				name: TOPOLOGY_STREAM,
-				subjects: [`${TOPOLOGY_STREAM}.>`],
-				max_msgs_per_subject: 1,
-				discard: DiscardPolicy.New,
-			}),
-		);
-
-		return this.requests.send(() => streams.info(TOPOLOGY_STREAM));
+		return this.requests.ensureExists({
+			create: () =>
+				streams.add({
+					...this.shared.created,
+					name: TOPOLOGY_STREAM,
+					subjects: [`${TOPOLOGY_STREAM}.>`],
+					max_msgs_per_subject: 1,
+					discard: DiscardPolicy.New,
+				}),
+			read: () => streams.info(TOPOLOGY_STREAM),
+			lost: ["messages"],
+		});
 	}
 
 	private async write(
