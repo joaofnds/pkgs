@@ -1,9 +1,4 @@
-import {
-	Clock,
-	PublishRefusedError,
-	PublishRejectedError,
-	PublishUnknownError,
-} from "@joaofnds/flume";
+import { Clock, isPublishFailure } from "@joaofnds/flume";
 import { LedgerInstance } from "./ledger-instance";
 
 const EMIT_INTERVAL_MS = 20;
@@ -70,12 +65,4 @@ export class SteadyProducer {
 			cancel();
 		}
 	}
-}
-
-function isPublishFailure(error: unknown): boolean {
-	return (
-		error instanceof PublishRefusedError ||
-		error instanceof PublishRejectedError ||
-		error instanceof PublishUnknownError
-	);
 }

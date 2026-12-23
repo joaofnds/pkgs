@@ -9,16 +9,11 @@ import {
 	TopologyDriftObservation,
 	TopologyRereadFailureObservation,
 } from "../ports/probe";
-import { PublishRefusedError } from "../ports/publish-refused-error";
-import { PublishRejectedError } from "../ports/publish-rejected-error";
-import { PublishUnknownError } from "../ports/publish-unknown-error";
+import { PublishFailure } from "../ports/publish-failure";
 import { ParkedExpiry, SweptGap } from "../ports/retention-sweep";
 import { SweepRefusedError } from "../ports/sweep-refused-error";
 import { DeliveryProbe, ObservedDelivery } from "./delivery-probe";
 import { observeSubscription } from "./observe-subscription";
-
-export type PublishFailure =
-	PublishRefusedError | PublishRejectedError | PublishUnknownError;
 
 export class GuardedProbe {
 	constructor(private readonly delegate: Probe) {}

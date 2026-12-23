@@ -187,6 +187,8 @@ export type {
 	TopologyRereadFailureObservation,
 } from "./ports/probe";
 export type { ProcessingTiming } from "./ports/processing-timing";
+export type { PublishFailure } from "./ports/publish-failure";
+export { isPublishFailure } from "./ports/publish-failure";
 export type { PublishRefusedReason } from "./ports/publish-refused-error";
 export { PublishRefusedError } from "./ports/publish-refused-error";
 export type { PublishRejectedReason } from "./ports/publish-rejected-error";

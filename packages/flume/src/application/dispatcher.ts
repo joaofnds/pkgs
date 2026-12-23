@@ -8,6 +8,7 @@ import { InvalidFlumeConfigurationError } from "../domain/invalid-flume-configur
 import { Topic } from "../domain/topic";
 import { Clock } from "../ports/clock";
 import { Bytes, Codec } from "../ports/codec";
+import { isPublishFailure, PublishFailure } from "../ports/publish-failure";
 import { PublishRefusedError } from "../ports/publish-refused-error";
 import { PublishRejectedError } from "../ports/publish-rejected-error";
 import { PublishUnknownError } from "../ports/publish-unknown-error";
@@ -15,7 +16,7 @@ import { Publisher } from "../ports/publisher";
 import { Random } from "../ports/random";
 import { Deadline } from "./deadline";
 import { DeclaredTopics } from "./declared-topics";
-import { GuardedProbe, PublishFailure } from "./guarded-probe";
+import { GuardedProbe } from "./guarded-probe";
 import { PublishWindow } from "./publish-window";
 
 export interface PublishOptions {
@@ -210,12 +211,4 @@ export class Dispatcher {
 			);
 		});
 	}
-}
-
-function isPublishFailure(error: unknown): error is PublishFailure {
-	return (
-		error instanceof PublishRefusedError ||
-		error instanceof PublishRejectedError ||
-		error instanceof PublishUnknownError
-	);
 }
