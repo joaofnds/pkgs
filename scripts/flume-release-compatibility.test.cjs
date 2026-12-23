@@ -150,7 +150,7 @@ describe("publication", () => {
 			record: receipt((record) => ({ ...record, candidates: [] })),
 		});
 		assert.equal(result.status, 0, result.stderr);
-		assert.match(result.stdout, /Registry already has flume/);
+		assert.match(result.stdout, /Registry already has @joaofnds\/flume /);
 	});
 
 	for (const [label, options, reason] of [
