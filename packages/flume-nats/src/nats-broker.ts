@@ -20,7 +20,6 @@ import { connect } from "@nats-io/transport-node";
 import { ConsumerPulls, PullKind } from "./consumer-pulls";
 import { flushed } from "./flushed";
 import { GuardedBrokerProbe } from "./guarded-broker-probe";
-import { untilAnswered } from "./jetstream-answers";
 import { NatsSession } from "./jetstream-session";
 import { LoggingBrokerProbe } from "./logging-broker-probe";
 import { NatsBrokerAlreadyConnectedError } from "./nats-broker-already-connected-error";
@@ -141,14 +140,15 @@ export class NatsBroker implements Broker {
 		deliver: (msg: DeliveredMessage) => Promise<void>,
 		signal: AbortSignal,
 	): Promise<PreparedConsumer> {
+		signal.throwIfAborted();
+
 		const session = this.open();
-		const routes = await this.routes(session, sub, signal);
 
 		return new NatsConsumer({
 			sub,
 			terms,
 			deliver,
-			routes,
+			routes: this.routes(session, sub),
 			connection: session.state,
 			instance: this.instance,
 			flush: () => flushed(session.connection),
@@ -160,51 +160,39 @@ export class NatsBroker implements Broker {
 		});
 	}
 
-	private async routes(
-		session: NatsSession,
-		sub: Subscription,
-		signal: AbortSignal,
-	): Promise<Routes> {
-		const topic = await this.route(
-			session,
-			sub,
-			{ stream: topicStreamName(sub.topic), kind: "waiting" },
-			signal,
-		);
+	private routes(session: NatsSession, sub: Subscription): Routes {
+		const topic = this.route(session, sub, {
+			stream: topicStreamName(sub.topic),
+			kind: "waiting",
+		});
 
 		if (sub.delivery === DeliveryMode.Broadcast) return { topic };
 
 		return {
 			topic,
-			redrive: await this.route(
-				session,
-				sub,
-				{ stream: redriveStreamName(sub.topic), kind: "ready" },
-				signal,
-			),
+			redrive: this.route(session, sub, {
+				stream: redriveStreamName(sub.topic),
+				kind: "ready",
+			}),
 		};
 	}
 
-	private async route(
-		session: NatsSession,
+	private route(
+		{ connection, manager }: NatsSession,
 		sub: Subscription,
 		{ stream, kind }: { readonly stream: string; readonly kind: PullKind },
-		signal: AbortSignal,
-	): Promise<Route> {
-		const { clock, random, id } = this.instance;
+	): Route {
+		const { clock, id } = this.instance;
 		const consumer = positionName(sub, id);
-		const lookup = () => session.manager.consumers.info(stream, consumer);
-
-		await untilAnswered(lookup, { clock, random, signal });
 
 		return {
 			stream,
 			source: new ConsumerPulls({
-				connection: session.connection,
+				connection,
 				subject: pullSubject({ stream, consumer }),
 				kind,
 				clock,
-				lookup,
+				lookup: () => manager.consumers.info(stream, consumer),
 			}),
 		};
 	}

@@ -364,53 +364,26 @@ describe(NatsBroker, () => {
 			});
 		});
 
-		describe("when the server holds its reply to the consumer lookup", () => {
-			it("ends the preparation with the signal's reason once it aborts", async () => {
-				using proxy = await FaultProxy.start(brokerUrl());
-				const { topic, token } = uniqueTestTopic();
-				const broker = await brokers.connect({ servers: [proxy.url] });
-				const declared = declaration(topic);
-				const [sub] = declared.subscriptions;
-				await new Declarer(broker.topology).declare(declared);
-				const held = proxy.stallOn(token);
-				const preparation = new AbortController();
-				const reason = new Error("start deadline");
-				const preparing = rejectionOf(
-					broker.prepare(
-						sub,
-						{ leaseMs: sub.leaseMs, removesAcknowledged: false },
-						async () => {},
-						preparation.signal,
-					),
-				);
-				await held;
-
-				preparation.abort(reason);
-
-				expect(await preparing).toBe(reason);
-			});
-		});
-
-		describe("when its topic consumer is deleted before its first pull", () => {
+		describe("when its topic consumer is gone by the time it prepares", () => {
 			it("ends the subscription as lost", async () => {
 				const broker = await brokers.connect();
 				const { topic, token } = uniqueTestTopic();
 				const declared = declaration(topic);
 				const [sub] = declared.subscriptions;
 				await new Declarer(broker.topology).declare(declared);
-				const prepared = consumers.adopt(
-					await broker.prepare(
-						sub,
-						{ leaseMs: sub.leaseMs, removesAcknowledged: false },
-						async () => {},
-						new AbortController().signal,
-					),
-				);
 				await inspector.manager.consumers.delete(
 					`flume__${token}`,
 					"shipping__label_print",
 				);
 
+				const prepared = consumers.adopt(
+					await broker.prepare(
+						sub,
+						{ leaseMs: sub.leaseMs, removesAcknowledged: false },
+						async () => {},
+						unbounded,
+					),
+				);
 				await prepared.activate();
 
 				expect(await prepared.lifetime.terminal).toEqual(
