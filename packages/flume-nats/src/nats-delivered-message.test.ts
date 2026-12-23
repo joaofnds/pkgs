@@ -2,16 +2,15 @@ import { beforeEach, describe, expect, it } from "bun:test";
 import {
 	ParkingAddress,
 	SettlementUnconfirmedError,
-	SystemClock,
 	Topic,
 } from "@joaofnds/flume";
 import { FakeClock, FakeRandom } from "@joaofnds/flume/testing";
-import { pollUntil } from "@joaofnds/flume-test-support";
 import { TimeoutError } from "@nats-io/transport-node";
 import { rejectionOf } from "../test/rejection-of";
 import { DeliveryLease } from "./delivery-lease";
 import { NatsDeliveredMessage } from "./nats-delivered-message";
 import { ScriptedParkingPublisher } from "./test-support/scripted-parking-publisher";
+import { sendingAgainOn } from "./test-support/sending-again-on";
 import { SpyJetStreamDelivery } from "./test-support/spy-jet-stream-delivery";
 
 const unbounded = new AbortController().signal;
@@ -31,9 +30,15 @@ describe(NatsDeliveredMessage, () => {
 	let parking: ScriptedParkingPublisher;
 	let unsettled: number;
 	let connection: { reconnecting: boolean };
+	let msg: NatsDeliveredMessage;
 
-	function pulled(): NatsDeliveredMessage {
-		return new NatsDeliveredMessage({
+	beforeEach(() => {
+		clock = new FakeClock();
+		delivery = new SpyJetStreamDelivery();
+		parking = new ScriptedParkingPublisher();
+		unsettled = 0;
+		connection = { reconnecting: false };
+		msg = new NatsDeliveredMessage({
 			topic: new Topic("orders"),
 			route: "topic",
 			msg: delivery,
@@ -49,27 +54,9 @@ describe(NatsDeliveredMessage, () => {
 				unsettled++;
 			},
 		});
-	}
-
-	function sendingAgain(): Promise<void> {
-		return pollUntil(
-			"the acknowledgement waits to be sent again",
-			() => clock.pendingTimers === 1,
-			1_000,
-			new SystemClock(),
-		);
-	}
-
-	beforeEach(() => {
-		clock = new FakeClock();
-		delivery = new SpyJetStreamDelivery();
-		parking = new ScriptedParkingPublisher();
-		unsettled = 0;
-		connection = { reconnecting: false };
 	});
 
 	it("extends a delivery until two thirds of its lease have passed since its pull", async () => {
-		const msg = pulled();
 		clock.advance(TWO_THIRDS_MS);
 
 		const hold = await msg.extend();
@@ -81,8 +68,6 @@ describe(NatsDeliveredMessage, () => {
 	});
 
 	it("hands back a delivery it holds after its retry delay", async () => {
-		const msg = pulled();
-
 		const hold = await msg.nack(250);
 
 		expect({ hold, handBacks: delivery.handBacks }).toEqual({
@@ -95,11 +80,10 @@ describe(NatsDeliveredMessage, () => {
 		const failure = new TimeoutError();
 		delivery.answer = () => Promise.reject(failure);
 
-		expect(await rejectionOf(pulled().nack())).toBe(failure);
+		expect(await rejectionOf(msg.nack())).toBe(failure);
 	});
 
 	it("hands nothing back while the connection is down, since a hand-back that lands later can take the delivery from another holder", async () => {
-		const msg = pulled();
 		connection.reconnecting = true;
 
 		const rejection = await rejectionOf(msg.nack());
@@ -111,7 +95,6 @@ describe(NatsDeliveredMessage, () => {
 	});
 
 	it("extends a delivery no more once it has handed it back, since an extension that lands later takes it again", async () => {
-		const msg = pulled();
 		await msg.nack();
 
 		await msg.extend();
@@ -120,7 +103,6 @@ describe(NatsDeliveredMessage, () => {
 	});
 
 	it("measures two thirds of the lease again from an extension the server confirmed", async () => {
-		const msg = pulled();
 		clock.advance(3_000);
 		await msg.extend();
 		clock.advance(TWO_THIRDS_MS);
@@ -134,7 +116,6 @@ describe(NatsDeliveredMessage, () => {
 	});
 
 	it("acknowledges a delivery it finds fenced, since its work is done", async () => {
-		const msg = pulled();
 		clock.advance(TWO_THIRDS_MS + 1);
 
 		await msg.ack();
@@ -143,8 +124,6 @@ describe(NatsDeliveredMessage, () => {
 	});
 
 	it("parks a delivery it holds on its parking address under the park id of its source stream and position", async () => {
-		const msg = pulled();
-
 		const park = msg.park(destination, FRAME, unbounded);
 		parking.confirm();
 
@@ -159,7 +138,6 @@ describe(NatsDeliveredMessage, () => {
 	});
 
 	it("acknowledges a delivery it parks only once the server confirmed its dead letter stored", async () => {
-		const msg = pulled();
 		const park = msg.park(destination, FRAME, unbounded);
 		await Promise.resolve();
 		const acksBeforeConfirmation = delivery.acknowledgements;
@@ -186,7 +164,7 @@ describe(NatsDeliveredMessage, () => {
 	])("tells its consumer of $settlement that failed", async ({ settle }) => {
 		delivery.answer = () => Promise.reject(new Error("refused"));
 
-		await rejectionOf(settle(pulled()));
+		await rejectionOf(settle(msg));
 
 		expect(unsettled).toBe(1);
 	});
@@ -199,13 +177,13 @@ describe(NatsDeliveredMessage, () => {
 		});
 
 		it("fails the acknowledgement", async () => {
-			expect(await rejectionOf(pulled().ack())).toBe(unconfirmed);
+			expect(await rejectionOf(msg.ack())).toBe(unconfirmed);
 		});
 
 		it("sends that of a parked delivery again, since its dead letter is stored", async () => {
-			const park = pulled().park(destination, FRAME, unbounded);
+			const park = msg.park(destination, FRAME, unbounded);
 			parking.confirm();
-			await sendingAgain();
+			await sendingAgainOn(clock);
 
 			delivery.answer = async () => {};
 			clock.advance(LEASE_MS / 2);
@@ -219,11 +197,9 @@ describe(NatsDeliveredMessage, () => {
 			const unconfirmed = new SettlementUnconfirmedError();
 			delivery.answer = () => Promise.reject(unconfirmed);
 			const stopping = new AbortController();
-			const park = rejectionOf(
-				pulled().park(destination, FRAME, stopping.signal),
-			);
+			const park = rejectionOf(msg.park(destination, FRAME, stopping.signal));
 			parking.confirm();
-			await sendingAgain();
+			await sendingAgainOn(clock);
 
 			stopping.abort();
 
@@ -238,8 +214,6 @@ describe(NatsDeliveredMessage, () => {
 	describe("when the server refuses to store its dead letter", () => {
 		it("fails the park with the refusal and leaves the delivery unacknowledged", async () => {
 			const refusal = new Error("parking refused");
-			const msg = pulled();
-
 			const park = msg.park(destination, FRAME, unbounded);
 			parking.refuse(refusal);
 
@@ -252,7 +226,6 @@ describe(NatsDeliveredMessage, () => {
 
 	describe("when more than two thirds of its lease passed since its pull", () => {
 		it("neither extends nor hands back the delivery", async () => {
-			const msg = pulled();
 			clock.advance(TWO_THIRDS_MS + 1);
 
 			const holds = [await msg.extend(), await msg.nack()];
@@ -262,7 +235,6 @@ describe(NatsDeliveredMessage, () => {
 		});
 
 		it("parks nothing and leaves the delivery unacknowledged", async () => {
-			const msg = pulled();
 			clock.advance(TWO_THIRDS_MS + 1);
 
 			const hold = await msg.park(destination, FRAME, unbounded);
@@ -277,7 +249,6 @@ describe(NatsDeliveredMessage, () => {
 		it("finds it fenced when that long passed since a confirmed extension was sent, however late it was confirmed", async () => {
 			const confirmation = Promise.withResolvers<void>();
 			delivery.answer = () => confirmation.promise;
-			const msg = pulled();
 			clock.advance(3_000);
 			const extension = msg.extend();
 			clock.advance(1_000);
@@ -285,17 +256,20 @@ describe(NatsDeliveredMessage, () => {
 			await extension;
 			clock.advance(TWO_THIRDS_MS - 1_000 + 1);
 
-			expect(await msg.nack()).toBe("fenced");
+			const hold = await msg.nack();
+
+			expect(hold).toBe("fenced");
 		});
 
 		it("still finds it fenced while an extension sent before then is unconfirmed", async () => {
 			delivery.answer = () => new Promise(() => {});
-			const msg = pulled();
 			clock.advance(3_000);
 			void msg.extend();
 			clock.advance(1_001);
 
-			expect(await msg.nack()).toBe("fenced");
+			const hold = await msg.nack();
+
+			expect(hold).toBe("fenced");
 		});
 	});
 });

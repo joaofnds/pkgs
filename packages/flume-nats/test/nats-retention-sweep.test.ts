@@ -53,7 +53,7 @@ import {
 	JetStreamSession,
 	NatsTopologyStore,
 } from "../src/nats-topology-store";
-import { replyOf } from "../src/test-support/paged-consumer-list";
+import { JsonReply } from "../src/test-support/json-reply";
 import { brokerUrl } from "./broker-url";
 import { rejectionOf } from "./rejection-of";
 import { alwaysWrittenFirstByAnother } from "./support/always-written-first-by-another";
@@ -493,7 +493,7 @@ describe(NatsRetentionSweep, () => {
 			const partial = retentionOver({
 				connection: {
 					request: async () =>
-						replyOf({ total: 1, missing: ["billing__charge"] }),
+						new JsonReply({ total: 1, missing: ["billing__charge"] }),
 				},
 				manager,
 				client,

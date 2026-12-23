@@ -40,6 +40,7 @@ describe(DeliveryLease, () => {
 
 	it("is held until two thirds of the lease have passed since the pull, and fenced after", () => {
 		clock.advance(HELD_FOR_MS);
+
 		const at = lease.fenced();
 		clock.advance(1);
 

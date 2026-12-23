@@ -14,6 +14,8 @@ import {
 } from "./publish-failure";
 import { lookupAnswering } from "./test-support/lookup-answering";
 
+const STORE_FAILED = 10077;
+
 describe(foundNoStream, () => {
 	it("reads a publish no stream answered as having found no stream", () => {
 		const cause = new Error("jetstream is not enabled", {
@@ -41,14 +43,6 @@ describe(foundNoStream, () => {
 });
 
 describe(reachedStreamLimit, () => {
-	function storeFailed(description: string): JetStreamApiError {
-		return new JetStreamApiError({
-			err_code: 10077,
-			code: 503,
-			description,
-		});
-	}
-
 	it.each([
 		"maximum messages exceeded",
 		"maximum bytes exceeded",
@@ -56,7 +50,13 @@ describe(reachedStreamLimit, () => {
 	])(
 		"reads the store failure %p as the stream's limit reached",
 		(description) => {
-			expect(reachedStreamLimit(storeFailed(description))).toBe(true);
+			const cause = new JetStreamApiError({
+				err_code: STORE_FAILED,
+				code: 503,
+				description,
+			});
+
+			expect(reachedStreamLimit(cause)).toBe(true);
 		},
 	);
 

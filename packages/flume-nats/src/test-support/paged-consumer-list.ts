@@ -1,5 +1,10 @@
 import { ConsumerInfo } from "@nats-io/jetstream";
 import { Msg, NatsConnection } from "@nats-io/transport-node";
+import { JsonReply } from "./json-reply";
+
+interface ListingRequest {
+	readonly offset: number;
+}
 
 export interface ListingChange {
 	readonly before: number;
@@ -26,7 +31,7 @@ export class PagedConsumerList implements Pick<NatsConnection, "request"> {
 	}
 
 	async request(_: string, payload?: string | Uint8Array): Promise<Msg> {
-		const { offset } = JSON.parse(String(payload));
+		const { offset }: ListingRequest = JSON.parse(String(payload));
 
 		this.offsets.push(offset);
 		for (const { before, change } of this.changes)
@@ -34,7 +39,7 @@ export class PagedConsumerList implements Pick<NatsConnection, "request"> {
 
 		const page = this.names.slice(offset, offset + this.pageSize);
 
-		return replyOf({
+		return new JsonReply({
 			total: this.names.length,
 			consumers: page
 				.filter((name) => !this.unanswered.has(name))
@@ -42,8 +47,4 @@ export class PagedConsumerList implements Pick<NatsConnection, "request"> {
 			missing: page.filter((name) => this.unanswered.has(name)),
 		});
 	}
-}
-
-export function replyOf(body: unknown): Msg {
-	return { json: () => body } as unknown as Msg;
 }

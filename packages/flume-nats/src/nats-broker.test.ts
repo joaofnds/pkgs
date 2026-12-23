@@ -4,16 +4,12 @@ import {
 	FakeClock,
 	FakeRandom,
 } from "@joaofnds/flume/testing";
-import { ConnectionOptions, NatsConnection } from "@nats-io/transport-node";
 import { NatsBroker } from "./nats-broker";
+import { UnansweredDials } from "./test-support/unanswered-dials";
 
 describe(NatsBroker, () => {
 	it("dials the servers it was built with after the caller changes its options", async () => {
-		const dialled: (readonly string[] | string | undefined)[] = [];
-		const dial = (options?: ConnectionOptions): Promise<NatsConnection> => {
-			dialled.push(options?.servers);
-			return new Promise(() => {});
-		};
+		const dials = new UnansweredDials();
 		const servers = ["nats://first:4222"];
 		const broker = new NatsBroker(
 			createFlumeInstance({
@@ -21,7 +17,7 @@ describe(NatsBroker, () => {
 				random: new FakeRandom(0.5),
 			}),
 			{ servers, replicas: 1 },
-			dial,
+			dials.dial,
 		);
 		const controller = new AbortController();
 
@@ -30,6 +26,6 @@ describe(NatsBroker, () => {
 		controller.abort();
 		await connecting;
 
-		expect(dialled).toEqual([["nats://first:4222"]]);
+		expect(dials.servers).toEqual([["nats://first:4222"]]);
 	});
 });

@@ -6,7 +6,7 @@ import {
 	FakeRandom,
 } from "@joaofnds/flume/testing";
 import { tokenAuthenticator } from "@nats-io/transport-node";
-import { natsBroker } from "./nats-broker";
+import { natsBroker } from "./index";
 import { NatsBrokerOptions } from "./nats-broker-options";
 import { RecordingBrokerProbe } from "./test-support/recording-broker-probe";
 
@@ -73,9 +73,7 @@ describe(natsBroker, () => {
 			},
 		],
 	])("builds a broker for %s", (_, options: NatsBrokerOptions) => {
-		const build = () => natsBroker(options)(instance);
-
-		expect(build).not.toThrow();
+		expect(() => natsBroker(options)(instance)).not.toThrow();
 	});
 
 	it.each([
@@ -122,19 +120,8 @@ describe(natsBroker, () => {
 			{ servers: ["nats://a:4222"], replicas: 1.5 },
 			"replicas",
 		],
-		[
-			"a deduplication switch that is not a boolean",
-			{
-				servers: ["nats://a:4222"],
-				replicas: 1,
-				deduplication: "yes" as never,
-			},
-			"deduplication",
-		],
 	])("refuses %s, naming its field", (_, options: NatsBrokerOptions, field) => {
-		const build = () => natsBroker(options)(instance);
-
-		expect(build).toThrow(
+		expect(() => natsBroker(options)(instance)).toThrow(
 			expect.objectContaining({
 				constructor: InvalidFlumeConfigurationError,
 				field,

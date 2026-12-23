@@ -1,6 +1,6 @@
 import { SystemClock } from "@joaofnds/flume";
 import { FakeClock } from "@joaofnds/flume/testing";
-import { elapsed } from "./elapsed";
+import { elapsed } from "@joaofnds/flume-test-support";
 import { sendingAgainOn } from "./sending-again-on";
 
 const systemClock = new SystemClock();

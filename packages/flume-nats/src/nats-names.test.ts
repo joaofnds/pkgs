@@ -2,12 +2,9 @@ import { describe, expect, it } from "bun:test";
 import {
 	DeliveryMode,
 	ParkingAddress,
-	RetryPolicy,
-	Subscription,
 	SubscriptionAddress,
 	Topic,
 } from "@joaofnds/flume";
-import { RecordingHandler } from "@joaofnds/flume/testing";
 import {
 	consumerName,
 	instancePositionName,
@@ -18,6 +15,7 @@ import {
 	subscriptionOfEntrySubject,
 	subscriptionOfPosition,
 } from "./nats-names";
+import { refreshCacheSubscription } from "./test-support/refresh-cache-subscription";
 
 describe(subscriptionOfEntrySubject, () => {
 	it.each([
@@ -83,7 +81,9 @@ describe(consumerName, () => {
 				name: secondName,
 			});
 
-			expect(consumerName(first)).not.toBe(consumerName(second));
+			const names = [consumerName(first), consumerName(second)];
+
+			expect(names[0]).not.toBe(names[1]);
 		},
 	);
 });
@@ -92,19 +92,8 @@ describe(positionName, () => {
 	const FIRST = "00000000000000aa";
 	const SECOND = "00000000000000bb";
 
-	function subscription(delivery: DeliveryMode): Subscription {
-		return new Subscription({
-			topic: new Topic("orders"),
-			namespace: "billing.eu",
-			name: "refresh-cache",
-			handler: new RecordingHandler(),
-			retry: new RetryPolicy({ maxAttempts: 3 }),
-			delivery,
-		});
-	}
-
 	it("names a broadcast subscription's position after the instance reading it", () => {
-		const sub = subscription(DeliveryMode.Broadcast);
+		const sub = refreshCacheSubscription(DeliveryMode.Broadcast);
 
 		expect([positionName(sub, FIRST), positionName(sub, SECOND)]).toEqual([
 			`billing_eu__refresh-cache__b__${FIRST}`,
@@ -113,7 +102,7 @@ describe(positionName, () => {
 	});
 
 	it("names a competing subscription's position the same in every instance", () => {
-		const sub = subscription(DeliveryMode.Competing);
+		const sub = refreshCacheSubscription(DeliveryMode.Competing);
 
 		expect([positionName(sub, FIRST), positionName(sub, SECOND)]).toEqual([
 			"billing_eu__refresh-cache",
@@ -184,18 +173,8 @@ describe(subscriptionOfPosition, () => {
 });
 
 describe(parkMessageId, () => {
+	const orders = new Topic("orders");
 	const source = { stream: "flume__orders", sequence: 7, storedAtMs: 1_000 };
-
-	function parkingOf(names: {
-		readonly namespace: string;
-		readonly subscription: string;
-	}) {
-		return new ParkingAddress({
-			topic: new Topic("orders"),
-			namespace: names.namespace,
-			subscription: names.subscription,
-		});
-	}
 
 	it.each([
 		[
@@ -209,11 +188,13 @@ describe(parkMessageId, () => {
 	])(
 		"gives a park by namespace and subscription %p an id apart from one by %p",
 		([firstNamespace, firstName], [secondNamespace, secondName]) => {
-			const first = parkingOf({
+			const first = new ParkingAddress({
+				topic: orders,
 				namespace: firstNamespace,
 				subscription: firstName,
 			});
-			const second = parkingOf({
+			const second = new ParkingAddress({
+				topic: orders,
 				namespace: secondNamespace,
 				subscription: secondName,
 			});
@@ -229,7 +210,8 @@ describe(parkMessageId, () => {
 		["message of a stream created again", { ...source, storedAtMs: 2_000 }],
 		["position", { ...source, sequence: 8 }],
 	])("gives a park from another %s another id", (_, other) => {
-		const parking = parkingOf({
+		const parking = new ParkingAddress({
+			topic: orders,
 			namespace: "shipping",
 			subscription: "label.print",
 		});

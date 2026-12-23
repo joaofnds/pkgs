@@ -53,14 +53,17 @@ describe(natsBroker, () => {
 				"probe.statusWatchFailed",
 			],
 			[
+				"a deduplication switch that is not a boolean",
+				{ servers, replicas, deduplication: "yes" },
+				"deduplication",
+			],
+			[
 				"an option the adapter does not have",
 				{ servers, replicas, concurrency: 10 },
 				"concurrency",
 			],
 		])("refuses %s, naming its field", (_, options, field) => {
-			const build = () => natsBroker(options)(instance);
-
-			expect(build).toThrow(
+			expect(() => natsBroker(options)(instance)).toThrow(
 				expect.objectContaining({
 					constructor: InvalidFlumeConfigurationError,
 					field,

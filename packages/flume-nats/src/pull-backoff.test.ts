@@ -6,21 +6,16 @@ const FIRST_DELAY_MS = 125;
 
 describe(PullBackoff, () => {
 	let clock: FakeClock;
+	let terms: { leaseMs: number };
+	let backoff: PullBackoff;
 
 	beforeEach(() => {
 		clock = new FakeClock();
+		terms = { leaseMs: 30_000 };
+		backoff = new PullBackoff({ clock, random: new FakeRandom(0.5), terms });
 	});
 
-	function backoffOf(leaseMs: number): PullBackoff {
-		return new PullBackoff({
-			clock,
-			random: new FakeRandom(0.5),
-			terms: { leaseMs },
-		});
-	}
-
 	it("holds the next pull for the delay it gives a failed one, and none before it", () => {
-		const backoff = backoffOf(30_000);
 		const untouched = backoff.waiting;
 
 		const delayMs = backoff.failed();
@@ -37,8 +32,6 @@ describe(PullBackoff, () => {
 	});
 
 	it("doubles the delay with each failure and starts over after an answer", () => {
-		const backoff = backoffOf(30_000);
-
 		const delays = [backoff.failed(), backoff.failed()];
 		backoff.succeeded();
 		delays.push(backoff.failed());
@@ -51,7 +44,7 @@ describe(PullBackoff, () => {
 	});
 
 	it("waits no longer than the lease, since the server removes a broadcast position left unpulled for three", () => {
-		const backoff = backoffOf(3_000);
+		terms.leaseMs = 3_000;
 
 		const delays = Array.from({ length: 7 }, () => backoff.failed());
 
