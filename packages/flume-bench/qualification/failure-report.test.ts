@@ -1,22 +1,27 @@
-import assert from "node:assert/strict";
-import { describe, test } from "node:test";
+import { describe, expect, it } from "bun:test";
 import { disposalFailure } from "./disposal-failure";
 import { describeFailure } from "./failure-report";
 
-describe("describeFailure", () => {
-	test("names every error a disposal failure carries", async () => {
-		const failure = await disposalFailure();
+describe(describeFailure, () => {
+	it("prints an error with its message", () => {
+		const failure = new Error("broker unreachable");
 
-		const report = describeFailure(failure);
-
-		assert.match(report, /fixture close refused/);
-		assert.match(report, /oracle close refused/);
-		assert.match(report, /fleet close refused/);
+		expect(describeFailure(failure)).toContain("broker unreachable");
 	});
 
-	test("reports an ordinary error with its message", () => {
-		const report = describeFailure(new Error("broker unreachable"));
+	describe("when a cleanup refused several times", () => {
+		it("prints every refusal", async () => {
+			const refusals = [
+				"fixture close refused",
+				"oracle close refused",
+				"fleet close refused",
+			];
 
-		assert.match(report, /Error: broker unreachable/);
+			const report = describeFailure(await disposalFailure(refusals));
+
+			expect(refusals.filter((refusal) => report.includes(refusal))).toEqual(
+				refusals,
+			);
+		});
 	});
 });
