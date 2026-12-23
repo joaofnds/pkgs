@@ -5,6 +5,6 @@ export type CancelTimer = () => void;
 export interface Clock {
 	now(): Date;
 	monotonicNow(): number;
-	/** Calls `wake` once `delayMs` has passed, never sooner. */
+	/** Calls `wake` once, about `delayMs` from now. A delay may hold part of a millisecond, and Node's timers can wake up to one millisecond early on `monotonicNow`. */
 	after(delayMs: number, wake: () => void): CancelTimer;
 }
