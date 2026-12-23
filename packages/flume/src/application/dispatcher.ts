@@ -64,7 +64,7 @@ export class Dispatcher {
 		this.codec = props.codec;
 	}
 
-	async dispatch(
+	dispatch(
 		topic: Topic,
 		payload: unknown,
 		options: PublishOptions = {},
@@ -78,7 +78,7 @@ export class Dispatcher {
 		});
 	}
 
-	async dispatchEncoded(
+	dispatchEncoded(
 		topic: Topic,
 		payload: Bytes,
 		options: PublishOptions = {},

@@ -1,9 +1,12 @@
 import { DeliveryMode } from "../domain/delivery-mode";
 import { INSTANCE_ID_FORM, isInstanceId } from "../domain/instance-id";
 import { InvalidDeliveryError } from "../domain/invalid-delivery-error";
-import { ObservedDelivery } from "./delivery-probe";
+import { AttemptDelivery } from "./attempt-delivery";
 
-export function requireRoute({ sub, msg }: ObservedDelivery): void {
+export function requireRoute({
+	sub,
+	msg,
+}: Pick<AttemptDelivery, "sub" | "msg">): void {
 	const { instanceId } = msg;
 	const broadcast = sub.delivery === DeliveryMode.Broadcast;
 

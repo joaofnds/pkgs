@@ -16,7 +16,6 @@ import { DuplicateSubscriptionError } from "./duplicate-subscription-error";
 import { subscriptionSource } from "./entry-source";
 import { GoverningTerms } from "./governing-terms";
 import { GuardedProbe } from "./guarded-probe";
-import { observeSubscription } from "./observe-subscription";
 import { GoverningSettings, RecordedSettings } from "./recorded-settings";
 import { ServerClock } from "./server-clock";
 import { StartPlan, StartSignals } from "./start-plan";
@@ -231,13 +230,13 @@ export class Worker {
 	): Promise<void> {
 		if (!this.open) await this.activation.promise;
 
-		if (!workerSub.acceptsDelivery)
-			return this.handBackUnrun(workerSub.sub, msg);
+		if (!workerSub.acceptsDelivery) return this.handBackUnrun(workerSub, msg);
 
 		return workerSub.run(msg, (lastCopy) =>
 			new WorkerAttempt(
 				{
 					sub: workerSub.sub,
+					identity: workerSub.observation.identity,
 					terms,
 					msg,
 					lastCopy,
@@ -251,7 +250,7 @@ export class Worker {
 	}
 
 	private async handBackUnrun(
-		sub: Subscription,
+		{ sub, observation: { identity } }: WorkerSubscription,
 		msg: DeliveredMessage,
 	): Promise<void> {
 		if (sub.delivery === DeliveryMode.Broadcast) return;
@@ -259,7 +258,7 @@ export class Worker {
 		try {
 			await msg.nack();
 		} catch (cause) {
-			this.probe.delivery({ sub, msg }).handBackFailed(cause);
+			this.probe.delivery({ identity, msg }).handBackFailed(cause);
 		}
 	}
 
@@ -269,7 +268,7 @@ export class Worker {
 	): void {
 		if (this.stopping) return;
 
-		const { sub } = workerSub;
+		const { sub, observation } = workerSub;
 
 		this.probe.subscriptionEnded(sub, failure);
 
@@ -281,7 +280,7 @@ export class Worker {
 			return;
 		}
 
-		this.failure = Object.freeze({ ...failure, ...observeSubscription(sub) });
+		this.failure = Object.freeze({ ...failure, ...observation.identity });
 
 		void Promise.allSettled([this.stop(AbortSignal.abort())]);
 	}

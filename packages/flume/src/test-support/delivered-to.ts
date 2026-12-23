@@ -1,4 +1,5 @@
 import { ObservedDelivery } from "../application/delivery-probe";
+import { observeSubscription } from "../application/observe-subscription";
 import { Subscription } from "../index";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeServer } from "../testing/fake-server";
@@ -19,5 +20,5 @@ export async function deliveredTo(
 		body: new Uint8Array(),
 	});
 
-	return { sub, msg };
+	return { identity: observeSubscription(sub), msg };
 }
