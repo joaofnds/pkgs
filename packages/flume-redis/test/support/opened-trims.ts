@@ -18,7 +18,7 @@ export interface OpenedTrim {
 	readonly failures: readonly unknown[];
 }
 
-export class OpenedTrims {
+export class OpenedTrims implements AsyncDisposable {
 	private readonly trims: AcknowledgedTrim[] = [];
 
 	open({ withoutGroups = "everything", ...setup }: TrimSetup): OpenedTrim {
@@ -47,5 +47,9 @@ export class OpenedTrims {
 
 	async stop(): Promise<void> {
 		await Promise.all(this.trims.splice(0).map((trim) => trim.stop()));
+	}
+
+	[Symbol.asyncDispose](): Promise<void> {
+		return this.stop();
 	}
 }

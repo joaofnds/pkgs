@@ -92,6 +92,7 @@ describe(untilCommitted, () => {
 			});
 
 			const [last = 0, beforeLast = 0] = commits.startedAt.toReversed();
+
 			expect(last - beforeLast).toBe(499);
 		});
 	});

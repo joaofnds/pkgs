@@ -12,6 +12,7 @@ import {
 	FakeClock,
 } from "@joaofnds/flume/testing";
 import {
+	disposeInTurn,
 	FaultProxy,
 	frameMover,
 	pollUntil,
@@ -49,10 +50,7 @@ describe(RedisBroker, () => {
 		server = await InspectedServer.connect();
 	});
 
-	afterEach(async () => {
-		await instances.stop();
-		await brokers.close();
-	});
+	afterEach(() => disposeInTurn(instances, brokers));
 
 	afterAll(() => server.disconnect());
 

@@ -1,6 +1,6 @@
 import { EventHandler } from "@joaofnds/flume";
 
-export class HeldHandler implements EventHandler {
+export class HeldHandler implements EventHandler, Disposable {
 	private readonly released = Promise.withResolvers<void>();
 	private started = 0;
 
@@ -15,5 +15,9 @@ export class HeldHandler implements EventHandler {
 
 	release(): void {
 		this.released.resolve();
+	}
+
+	[Symbol.dispose](): void {
+		this.release();
 	}
 }

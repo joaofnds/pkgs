@@ -106,7 +106,7 @@ describe(RedisBroker, () => {
 				using proxy = await FaultProxy.start(brokerUrl());
 				await using running = new AsyncDisposableStack();
 				const topic = uniqueTopic();
-				const handler = new HeldHandler();
+				using handler = new HeldHandler();
 				const probes = [new FakeProbe(), new FakeProbe()];
 				const busy = running.adopt(
 					refreshingCache({

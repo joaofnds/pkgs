@@ -16,6 +16,7 @@ import {
 	RecordingHandler,
 } from "@joaofnds/flume/testing";
 import {
+	disposeInTurn,
 	pollUntil,
 	rejectionOf,
 	untilStored,
@@ -53,11 +54,7 @@ describe(RedisBroker, () => {
 			server = await InspectedServer.connect();
 		});
 
-		afterEach(async () => {
-			await instances.stop();
-			await brokers.close();
-			await trims.stop();
-		});
+		afterEach(() => disposeInTurn(instances, brokers, trims));
 
 		afterAll(() => server.disconnect());
 

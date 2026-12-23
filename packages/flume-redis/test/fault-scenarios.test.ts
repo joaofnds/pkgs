@@ -59,10 +59,18 @@ describe(RedisBroker, () => {
 		const positions = positionsIn((read) => read(server.client));
 
 		it.each([
-			{ interruptBeforeAck: false, interrupted: 0 },
-			{ interruptBeforeAck: true, interrupted: 1 },
+			{
+				handling: "with no handler interrupted",
+				interruptBeforeAck: false,
+				interrupted: 0,
+			},
+			{
+				handling: "with a handler interrupted before its acknowledgement",
+				interruptBeforeAck: true,
+				interrupted: 1,
+			},
 		])(
-			"reports each event settled once across a cut and a restart, interrupting a handler: $interruptBeforeAck",
+			"reports each event settled once across a cut and a restart, $handling",
 			async ({ interruptBeforeAck, interrupted }) => {
 				using proxy = await FaultProxy.start(brokerUrl());
 				const urls = { initial: proxy.url, restart: brokerUrl() };

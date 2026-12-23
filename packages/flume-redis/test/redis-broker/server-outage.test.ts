@@ -21,6 +21,8 @@ import {
 } from "@joaofnds/flume/testing";
 import {
 	cutOff,
+	disposeInTurn,
+	emitEachSecond,
 	FaultProxy,
 	HeldHandler,
 	pollUntil,
@@ -33,7 +35,6 @@ import { topicStreamKey } from "../../src/redis-keys";
 import { RecordingBrokerProbe } from "../../src/test-support/recording-broker-probe";
 import { brokerUrl } from "../broker-url";
 import { BillingInstances } from "../support/billing-instances";
-import { emitEachSecond } from "../support/emit-each-second";
 import { errorReply } from "../support/error-reply";
 import { GatedSubscription } from "../support/gated-subscription";
 import { InspectedServer } from "../support/inspected-server";
@@ -56,10 +57,7 @@ describe(RedisBroker, () => {
 		server = await InspectedServer.connect();
 	});
 
-	afterEach(async () => {
-		await instances.stop();
-		await brokers.close();
-	});
+	afterEach(() => disposeInTurn(instances, brokers));
 
 	afterAll(() => server.disconnect());
 
@@ -402,10 +400,11 @@ describe(RedisBroker, () => {
 	describe("when the server is unreachable for a minute under publish load", () => {
 		it("refuses every emit as disconnected and stores none", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());
-			const topic = uniqueTopic();
-			const handler = new HeldHandler();
+			await using flumes = new BillingInstances();
+			using handler = new HeldHandler();
 			const clock = new FakeClock();
-			const flume = instances.open({ url: proxy.url }, { clock });
+			const topic = uniqueTopic();
+			const flume = flumes.open({ url: proxy.url }, { clock });
 			flume.topic(topic.name);
 			flume.on({ topic: topic.name, subscription: "charge" }, handler);
 			await flume.start();
@@ -431,8 +430,6 @@ describe(RedisBroker, () => {
 			});
 			await reconnected(proxy, () => flume.status().connected, systemClock);
 			const stored = await server.client.xLen(topicStreamKey(topic));
-			handler.release();
-			await flume.stop();
 
 			expect({
 				outcomes: tally(outcomes),

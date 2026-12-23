@@ -12,7 +12,12 @@ import {
 	Declarer,
 	MAX_PAYLOAD_BYTES,
 } from "@joaofnds/flume/testing";
-import { cutOff, FaultProxy, rejectionOf } from "@joaofnds/flume-test-support";
+import {
+	cutOff,
+	disposeInTurn,
+	FaultProxy,
+	rejectionOf,
+} from "@joaofnds/flume-test-support";
 import { RedisBroker } from "../../src/redis-broker";
 import { connectionName } from "../../src/redis-connection-names";
 import { topicStreamKey } from "../../src/redis-keys";
@@ -38,10 +43,7 @@ describe(RedisBroker, () => {
 		server = await InspectedServer.connect();
 	});
 
-	afterEach(async () => {
-		await instances.stop();
-		await brokers.close();
-	});
+	afterEach(() => disposeInTurn(instances, brokers));
 
 	afterAll(() => server.disconnect());
 

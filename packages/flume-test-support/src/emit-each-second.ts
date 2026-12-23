@@ -1,6 +1,6 @@
 import { Flume, Topic } from "@joaofnds/flume";
 import { FakeClock, PUBLISH_WINDOW_MAX_COUNT } from "@joaofnds/flume/testing";
-import { outcomeOf } from "@joaofnds/flume-test-support";
+import { outcomeOf } from "./emit-outcomes";
 
 export async function emitEachSecond({
 	flume,

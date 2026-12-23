@@ -6,7 +6,7 @@ import {
 	RecordingHandler,
 	ThrowingProbe,
 } from "@joaofnds/flume/testing";
-import { pollUntil } from "@joaofnds/flume-test-support";
+import { disposeInTurn, pollUntil } from "@joaofnds/flume-test-support";
 import { RedisBroker } from "../../src/redis-broker";
 import { monitored } from "../monitored-commands";
 import { BillingInstances } from "../support/billing-instances";
@@ -30,10 +30,7 @@ describe(RedisBroker, () => {
 		server = await InspectedServer.connect();
 	});
 
-	afterEach(async () => {
-		await instances.stop();
-		await brokers.close();
-	});
+	afterEach(() => disposeInTurn(instances, brokers));
 
 	afterAll(() => server.disconnect());
 

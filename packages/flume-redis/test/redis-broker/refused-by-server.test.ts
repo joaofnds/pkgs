@@ -6,7 +6,11 @@ import {
 	TopologyLostError,
 } from "@joaofnds/flume";
 import { FakeClock, FakeProbe, FakeRandom } from "@joaofnds/flume/testing";
-import { pollUntil, shortestSweepDelayMs } from "@joaofnds/flume-test-support";
+import {
+	disposeInTurn,
+	pollUntil,
+	shortestSweepDelayMs,
+} from "@joaofnds/flume-test-support";
 import { RedisBroker } from "../../src/redis-broker";
 import { redriveStreamKey, topicStreamKey } from "../../src/redis-keys";
 import { BillingInstances } from "../support/billing-instances";
@@ -30,10 +34,7 @@ describe(RedisBroker, () => {
 		server = await InspectedServer.connect();
 	});
 
-	afterEach(async () => {
-		await instances.stop();
-		await brokers.close();
-	});
+	afterEach(() => disposeInTurn(instances, brokers));
 
 	afterAll(() => server.disconnect());
 
