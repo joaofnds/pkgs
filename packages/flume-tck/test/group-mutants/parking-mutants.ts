@@ -2,11 +2,11 @@ import { parkingCases } from "../../src/cases/parking-cases";
 import { Mutant } from "../mutant";
 import { acknowledgesRefusedParks } from "../mutants/acknowledges-refused-parks";
 import { AdmitsEveryRedrive } from "../mutants/admits-every-redrive";
+import { countsFreshAsRedelivery } from "../mutants/counts-fresh-as-redelivery";
 import { IgnoresLostPositions } from "../mutants/ignores-lost-positions";
 import { ListsFromTheStart } from "../mutants/lists-from-the-start";
 import { ListsOnlyDeadLetters } from "../mutants/lists-only-dead-letters";
 import { ListsUnderTheJoinedName } from "../mutants/lists-under-the-joined-name";
-import { parksAsFenced } from "../mutants/parks-as-fenced";
 import { ParksWithoutDeduplication } from "../mutants/parks-without-deduplication";
 import { RedrivesToTheTopic } from "../mutants/redrives-to-the-topic";
 import { ReportsLostParkingAsLostPosition } from "../mutants/reports-lost-parking-as-lost-position";
@@ -16,13 +16,15 @@ import { topologyMutant } from "../topology-mutant";
 export const parkingMutants: Record<keyof typeof parkingCases, Mutant> = {
 	"parks a delivery whose handler throws PermanentFailure on its first delivery":
 		{
-			decorator: () => parksAsFenced,
-			failsOn: "the delivery is parked",
+			decorator: () => countsFreshAsRedelivery,
+			failsOn:
+				"the handler runs once, then the delivery parks as a permanent failure",
 		},
 	"parks a delivery its codec refuses with PermanentFailure on its first delivery without running its handler":
 		{
-			decorator: () => parksAsFenced,
-			failsOn: "the delivery is parked",
+			decorator: () => countsFreshAsRedelivery,
+			failsOn:
+				"the delivery parks at once as an invalid envelope and its handler never runs",
 		},
 	"lists a subscription's parked messages oldest first, a page at a time, each with its cause and delivery count, and none of a sibling subscription's":
 		{

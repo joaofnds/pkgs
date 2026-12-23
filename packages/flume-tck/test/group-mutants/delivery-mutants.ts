@@ -1,5 +1,6 @@
 import { deliveryCases } from "../../src/cases/delivery-cases";
 import { Mutant } from "../mutant";
+import { ackSettlesNothing } from "../mutants/ack-settles-nothing";
 import { countsFreshAsRedelivery } from "../mutants/counts-fresh-as-redelivery";
 import { decodesBodiesAsText } from "../mutants/decodes-bodies-as-text";
 import { DropsPublishes } from "../mutants/drops-publishes";
@@ -42,8 +43,12 @@ export const deliveryMutants: Record<keyof typeof deliveryCases, Mutant> = {
 		decorator: () => (healthy) => new DropsPublishes(healthy),
 		failsOn: "the running subscription handles the event",
 	},
-	"runs an event no second time once its handler succeeds": {
+	"runs each event once": {
 		decorator: () => (healthy) => new PublishesTwice(healthy),
 		failsOn: "each event is handled once",
+	},
+	"settles an event once its handler succeeds, so nothing delivers it again": {
+		decorator: () => ackSettlesNothing,
+		failsOn: "the broker holds no delivery of charge pending",
 	},
 };

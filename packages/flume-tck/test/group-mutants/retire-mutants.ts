@@ -68,8 +68,7 @@ export const retireMutants: Record<keyof typeof retireCases, Mutant> = {
 	"refuses a topic retire from a namespace that does not own the topic": {
 		decorator: () =>
 			topologyMutant((store) => new ReadsEveryEntryAsAbsent(store)),
-		failsOn:
-			"the retire is refused naming the owner, and the topic keeps its entry and stream",
+		failsOn: "the retire is refused naming the owner",
 	},
 	"rejects an emit to a retired topic as retired and stores nothing": {
 		decorator: () =>

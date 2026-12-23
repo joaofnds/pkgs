@@ -1,9 +1,10 @@
 import { reconcileCases } from "../../src/cases/reconcile-cases";
-import { claimsDeletedTopics } from "../claims-deleted-topics";
 import { Mutant } from "../mutant";
 import { CreatesPositionsAtRetained } from "../mutants/creates-positions-at-retained";
 import { KeepsFirstEntryReads } from "../mutants/keeps-first-entry-reads";
+import { OwnsEveryEntry } from "../mutants/owns-every-entry";
 import { ReadsEveryEntryAsAbsent } from "../mutants/reads-every-entry-as-absent";
+import { ReadsTombstonesAsAbsent } from "../mutants/reads-tombstones-as-absent";
 import { ReplacesEntriesBlindly } from "../mutants/replaces-entries-blindly";
 import { ReportsDeletedTopicsAsPresent } from "../mutants/reports-deleted-topics-as-present";
 import { ReportsReplacementsWithoutWriting } from "../mutants/reports-replacements-without-writing";
@@ -21,15 +22,13 @@ export const reconcileMutants: Record<keyof typeof reconcileCases, Mutant> = {
 		{
 			decorator: () =>
 				topologyMutant((store) => new ReadsEveryEntryAsAbsent(store)),
-			failsOn:
-				"the reconcile is refused naming the strategy, and the entry keeps the strategy it recorded",
+			failsOn: "the reconcile is refused naming the strategy",
 		},
 	"leaves a topic another namespace owns as it is on reconcile and reports its drift":
 		{
-			decorator: () =>
-				topologyMutant((store) => new ReadsEveryEntryAsAbsent(store)),
+			decorator: () => topologyMutant((store) => new OwnsEveryEntry(store)),
 			failsOn:
-				"the entry keeps its owner's settings, and the reconcile reports each setting it holds differently as drift",
+				"the reconcile reports each setting the owner's entry holds differently as drift",
 		},
 	"writes a subscription's reconciled maximum attempts to its entry, keeping its first declaration time":
 		{
@@ -47,7 +46,8 @@ export const reconcileMutants: Record<keyof typeof reconcileCases, Mutant> = {
 		},
 	"ends a retired topic and its retired subscription on reconcile, leaving their tombstones and creating no stream":
 		{
-			decorator: claimsDeletedTopics,
+			decorator: () =>
+				topologyMutant((store) => new ReadsTombstonesAsAbsent(store)),
 			failsOn:
 				"the reconcile names the topic and the subscription retired, leaves both tombstones as they were, and creates no stream",
 		},
@@ -62,8 +62,7 @@ export const reconcileMutants: Record<keyof typeof reconcileCases, Mutant> = {
 		{
 			decorator: () =>
 				topologyMutant((store) => new ReadsEveryEntryAsAbsent(store)),
-			failsOn:
-				"the reconcile is refused naming the delivery, and the subscription entry keeps the delivery it recorded",
+			failsOn: "the reconcile is refused naming the delivery",
 		},
 	"recreates a lost position empty and keeps a present one with what it holds":
 		{

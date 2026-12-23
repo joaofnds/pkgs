@@ -67,16 +67,14 @@ export const reconcileCases = {
 			const outcome = await outcomeOf(later.declare({ reconcile: true }));
 
 			assertClaim({
-				claim:
-					"the reconcile is refused naming the strategy, and the entry keeps the strategy it recorded",
-				actual: {
-					outcome,
-					settings: settingsOf(await fixture.records.topic()),
-				},
-				expected: {
-					outcome: "TopologyMismatchError: strategy",
-					settings: HOURLY_UNTIL_ACKNOWLEDGED,
-				},
+				claim: "the reconcile is refused naming the strategy",
+				actual: outcome,
+				expected: "TopologyMismatchError: strategy",
+			});
+			assertClaim({
+				claim: "the entry keeps the strategy it recorded",
+				actual: settingsOf(await fixture.records.topic()),
+				expected: HOURLY_UNTIL_ACKNOWLEDGED,
 			});
 		},
 
@@ -96,22 +94,21 @@ export const reconcileCases = {
 
 			assertClaim({
 				claim:
-					"the entry keeps its owner's settings, and the reconcile reports each setting it holds differently as drift",
-				actual: {
-					settings: settingsOf(await fixture.records.topic()),
-					drift: other.status().drift,
-				},
-				expected: {
-					settings: HOURLY_UNTIL_ACKNOWLEDGED,
-					drift: [
-						{
-							topic: fixture.topic,
-							field: "maxAgeMs",
-							declared: DAY_MS,
-							actual: HOUR_MS,
-						},
-					],
-				},
+					"the reconcile reports each setting the owner's entry holds differently as drift",
+				actual: other.status().drift,
+				expected: [
+					{
+						topic: fixture.topic,
+						field: "maxAgeMs",
+						declared: DAY_MS,
+						actual: HOUR_MS,
+					},
+				],
+			});
+			assertClaim({
+				claim: "the entry keeps its owner's settings",
+				actual: settingsOf(await fixture.records.topic()),
+				expected: HOURLY_UNTIL_ACKNOWLEDGED,
 			});
 		},
 
@@ -282,20 +279,22 @@ export const reconcileCases = {
 
 			const outcome = await outcomeOf(later.declare({ reconcile: true }));
 
+			assertClaim({
+				claim: "the reconcile is refused naming the delivery",
+				actual: outcome,
+				expected: "TopologyMismatchError: delivery",
+			});
+
 			const [, entry] = await fixture.records.topicAnd("charge");
 
 			assertClaim({
-				claim:
-					"the reconcile is refused naming the delivery, and the subscription entry keeps the delivery it recorded",
-				actual: { outcome, settings: settingsOf(entry) },
+				claim: "the subscription entry keeps the delivery it recorded",
+				actual: settingsOf(entry),
 				expected: {
-					outcome: "TopologyMismatchError: delivery",
-					settings: {
-						delivery: "competing",
-						leaseMs: DEFAULT_LEASE_MS,
-						maxAttempts: DEFAULT_MAX_ATTEMPTS,
-						parkingAgeMs: DEFAULT_PARKING_AGE_MS,
-					},
+					delivery: "competing",
+					leaseMs: DEFAULT_LEASE_MS,
+					maxAttempts: DEFAULT_MAX_ATTEMPTS,
+					parkingAgeMs: DEFAULT_PARKING_AGE_MS,
 				},
 			});
 		},

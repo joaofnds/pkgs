@@ -1,4 +1,8 @@
 import { Bytes, EntryAt, TopologyEntryAddress } from "@joaofnds/flume";
+import {
+	changedRecordEntry,
+	readPresentRecordEntry,
+} from "../../src/record-entry";
 import { TopologyStoreDecorator } from "../../src/topology-store-decorator";
 
 export class OwnsSubscriptionEntriesAsTopic extends TopologyStoreDecorator {
@@ -16,16 +20,10 @@ export class OwnsSubscriptionEntriesAsTopic extends TopologyStoreDecorator {
 		if (topic.kind === "absent")
 			return this.inner.createEntry(address, entryAt);
 
-		const { owner } = JSON.parse(new TextDecoder().decode(topic.bytes));
+		const { owner } = readPresentRecordEntry(topic.bytes);
 
 		return this.inner.createEntry(address, (serverTimeMs) =>
-			ownedBy(owner, entryAt(serverTimeMs)),
+			changedRecordEntry(entryAt(serverTimeMs), { fields: { owner } }),
 		);
 	}
-}
-
-function ownedBy(owner: unknown, entry: Bytes): Bytes {
-	const written = { ...JSON.parse(new TextDecoder().decode(entry)), owner };
-
-	return new TextEncoder().encode(JSON.stringify(written));
 }

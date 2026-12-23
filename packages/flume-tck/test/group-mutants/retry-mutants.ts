@@ -1,8 +1,8 @@
 import { retryCases } from "../../src/cases/retry-cases";
 import { Mutant } from "../mutant";
 import { countsEveryDeliveryAsFirst } from "../mutants/counts-every-delivery-as-first";
+import { countsFreshAsRedelivery } from "../mutants/counts-fresh-as-redelivery";
 import { countsOnlyDeliveriesItReceives } from "../mutants/counts-only-deliveries-it-receives";
-import { parksAsFenced } from "../mutants/parks-as-fenced";
 import { retriesAtOnce } from "../mutants/retries-at-once";
 import { SeesOnlyItsOwnEntries } from "../mutants/sees-only-its-own-entries";
 import { spendsAttemptsBehindParks } from "../mutants/spends-attempts-behind-parks";
@@ -11,8 +11,9 @@ import { topologyMutant } from "../topology-mutant";
 export const retryMutants: Record<keyof typeof retryCases, Mutant> = {
 	"runs a delivery whose handler always fails on each of its attempts, then parks it as exhausted":
 		{
-			decorator: () => parksAsFenced,
-			failsOn: "the delivery is parked",
+			decorator: () => countsFreshAsRedelivery,
+			failsOn:
+				"the handler runs once per attempt, then the delivery parks as exhausted",
 		},
 	"runs a failing delivery for the maximum attempts its record holds rather than the ones its instance declares, and reports the difference as drift":
 		{

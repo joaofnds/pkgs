@@ -1,7 +1,7 @@
 import { retentionStrategyCases } from "../../src/cases/retention-strategy-cases";
-import { CONTROL_REMOVED } from "../../src/setups/prompt-reader";
 import { StoreWithServerTimeAhead } from "../../src/store-with-server-time-ahead";
 import { Mutant } from "../mutant";
+import { acknowledgesOnDelivery } from "../mutants/acknowledges-on-delivery";
 import { CreatesTopicsWithStrategy } from "../mutants/creates-topics-with-strategy";
 import { topologyMutant } from "../topology-mutant";
 
@@ -17,7 +17,13 @@ export const retentionStrategyMutants: Record<
 				topologyMutant(
 					(store) => new CreatesTopicsWithStrategy(store, "window"),
 				),
-			failsOn: CONTROL_REMOVED,
+			failsOn: "the topic holds 0 messages",
+		},
+	"keeps a message on an untilAcknowledged topic while one of its subscriptions holds it":
+		{
+			decorator: () => acknowledgesOnDelivery,
+			failsOn:
+				"an untilAcknowledged topic keeps a message one subscription still holds",
 		},
 	"keeps an acknowledged message on a window topic": {
 		decorator: () =>

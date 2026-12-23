@@ -15,6 +15,21 @@ const EMITTED = 3;
 export const retentionStrategyCases = {
 	"removes a message from an untilAcknowledged topic once every subscription acknowledged it":
 		async (fixture: ContractFixture) => {
+			const app = fixture.instance();
+			app.topic(fixture.topic, {
+				retention: Retention.untilAcknowledged({ maxAgeMs: HOUR_MS }),
+			});
+			app.on(fixture.subscription("charge"), fixture.handler());
+			app.on(fixture.subscription("audit"), fixture.handler());
+			await app.start();
+
+			await app.emit(fixture.topic, 1);
+
+			await fixture.resources.topicLengthReaching(0);
+		},
+
+	"keeps a message on an untilAcknowledged topic while one of its subscriptions holds it":
+		async (fixture: ContractFixture) => {
 			const released = fixture.holds.gate();
 			const held = fixture.handler(() => released.passed);
 			const prompt = new PromptReader(
@@ -23,21 +38,18 @@ export const retentionStrategyCases = {
 			);
 			prompt.app.on(fixture.subscription("held"), held);
 			await prompt.app.start();
+
 			await prompt.emitAcknowledged();
 			await fixture.until(
 				"the held subscription receives the event",
 				() => held.events.items.length === 1,
 			);
 			await prompt.passRemovals();
-			const whileHeld = await fixture.resources.topicLength();
-
-			released.open();
-			await fixture.resources.topicLengthReaching(0);
 
 			assertClaim({
 				claim:
 					"an untilAcknowledged topic keeps a message one subscription still holds",
-				actual: whileHeld,
+				actual: await fixture.resources.topicLength(),
 				expected: 1,
 			});
 		},

@@ -1,5 +1,9 @@
 import { RetryPolicy } from "@joaofnds/flume";
-import { FakeProbe, MIN_LEASE_MS } from "@joaofnds/flume/testing";
+import {
+	DEFAULT_MAX_ATTEMPTS,
+	FakeProbe,
+	MIN_LEASE_MS,
+} from "@joaofnds/flume/testing";
 import { assertClaim } from "../assert-claim";
 import { ContractFixture } from "../contract-fixture";
 import { EVERY_PARKED } from "../every-parked";
@@ -32,6 +36,12 @@ export const retryCases = {
 			await fixture.poll(
 				"the delivery is parked",
 				() => probe.parkedCalls.length > 0,
+				{
+					afterMs: retryBudgetMs({
+						attempts: DEFAULT_MAX_ATTEMPTS,
+						retryLatenessMs: fixture.retryLatenessMs,
+					}),
+				},
 			);
 
 			assertClaim({
@@ -249,6 +259,16 @@ export const retryCases = {
 		async (fixture: ContractFixture) => {
 			const { runs } = await failingEveryRun(fixture);
 
+			await fixture.until(
+				"the handler runs on every attempt",
+				() => runs.items.length === DEFAULT_MAX_ATTEMPTS,
+				{
+					afterMs: retryBudgetMs({
+						attempts: DEFAULT_MAX_ATTEMPTS,
+						retryLatenessMs: fixture.retryLatenessMs,
+					}),
+				},
+			);
 			const starts = retryStarts(runs.items, fixture.retryLatenessMs);
 
 			assertClaim({

@@ -247,18 +247,17 @@ export const retireCases = {
 		const outcome = await outcomeOf(other.retire([{ topic: fixture.topic }]));
 
 		assertClaim({
-			claim:
-				"the retire is refused naming the owner, and the topic keeps its entry and stream",
+			claim: "the retire is refused naming the owner",
+			actual: outcome,
+			expected: "RetireRejectedError: not-owner",
+		});
+		assertClaim({
+			claim: "the topic keeps its entry and stream",
 			actual: {
-				outcome,
 				state: stateOf(await fixture.records.topic()),
 				stream: await fixture.resources.topicPresent(),
 			},
-			expected: {
-				outcome: "RetireRejectedError: not-owner",
-				state: "active",
-				stream: true,
-			},
+			expected: { state: "active", stream: true },
 		});
 	},
 

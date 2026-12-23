@@ -1,4 +1,5 @@
 import { Bytes, EntryAt, TopologyEntryAddress } from "@joaofnds/flume";
+import { changedRecordEntry } from "../../src/record-entry";
 import { TopologyStoreDecorator } from "../../src/topology-store-decorator";
 
 const ANOTHER_LEASE_MS = 60_000;
@@ -12,15 +13,9 @@ export class StoresAnotherLease extends TopologyStoreDecorator {
 			return this.inner.createEntry(address, entryAt);
 
 		return this.inner.createEntry(address, (serverTimeMs) =>
-			withAnotherLease(entryAt(serverTimeMs)),
+			changedRecordEntry(entryAt(serverTimeMs), {
+				settings: { leaseMs: ANOTHER_LEASE_MS },
+			}),
 		);
 	}
-}
-
-function withAnotherLease(entry: Bytes): Bytes {
-	const stored = JSON.parse(new TextDecoder().decode(entry));
-
-	stored.settings.leaseMs = ANOTHER_LEASE_MS;
-
-	return new TextEncoder().encode(JSON.stringify(stored));
 }

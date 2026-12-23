@@ -3,9 +3,6 @@ import { FakeProbe } from "@joaofnds/flume/testing";
 import { ContractFixture } from "../contract-fixture";
 import { HOUR_MS } from "../hour";
 
-export const CONTROL_REMOVED =
-	"a control topic removes the event its only subscription acknowledged";
-
 export class PromptReader {
 	readonly app: Flume;
 	private readonly probe = new FakeProbe();
@@ -44,7 +41,7 @@ export class PromptReader {
 	async passRemovals(): Promise<void> {
 		await this.app.emit(this.control, 1);
 		await this.fixture.poll(
-			CONTROL_REMOVED,
+			"a control topic removes the event its only subscription acknowledged",
 			async () =>
 				(await this.fixture.resources.topicLength(this.control)) === 0,
 		);

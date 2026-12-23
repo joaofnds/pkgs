@@ -147,9 +147,7 @@ export const deliveryCases = {
 		});
 	},
 
-	"runs an event no second time once its handler succeeds": async (
-		fixture: ContractFixture,
-	) => {
+	"runs each event once": async (fixture: ContractFixture) => {
 		const { app, handler } = await startedCharge(fixture);
 
 		await emitNumbered(app, fixture.topic, 2);
@@ -163,4 +161,17 @@ export const deliveryCases = {
 			expected: [1, 2],
 		});
 	},
+
+	"settles an event once its handler succeeds, so nothing delivers it again":
+		async (fixture: ContractFixture) => {
+			const { app, handler } = await startedCharge(fixture);
+
+			await app.emit(fixture.topic, 1);
+			await fixture.until(
+				"the event is handled",
+				() => handler.events.items.length === 1,
+			);
+
+			await fixture.resources.nothingPending("charge");
+		},
 };

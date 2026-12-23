@@ -1,8 +1,8 @@
 import { topologyLossCases } from "../../src/cases/topology-loss-cases";
 import { Mutant } from "../mutant";
 import { CreatesPositionsOnDeletedTopics } from "../mutants/creates-positions-on-deleted-topics";
+import { CreatesPositionsOnce } from "../mutants/creates-positions-once";
 import { CreatesTopicsOnce } from "../mutants/creates-topics-once";
-import { DropsPublishes } from "../mutants/drops-publishes";
 import { KeepsLengthsOfDeletedTopics } from "../mutants/keeps-lengths-of-deleted-topics";
 import { PublishesToDeletedTopics } from "../mutants/publishes-to-deleted-topics";
 import { ReadsEveryEntryAsAbsent } from "../mutants/reads-every-entry-as-absent";
@@ -80,7 +80,12 @@ export const topologyLossMutants: Record<
 	},
 	"runs a subscription recreated beside its deleted topic on the events emitted after":
 		{
-			decorator: () => (healthy) => new DropsPublishes(healthy),
+			decorator: () => {
+				const created = new Set<string>();
+				return topologyMutant(
+					(store) => new CreatesPositionsOnce(store, created),
+				);
+			},
 			failsOn:
 				"the recreated subscription handles the event emitted after the recreate",
 		},
