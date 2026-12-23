@@ -21,7 +21,7 @@ import {
 	jetstream,
 	jetstreamManager,
 } from "@nats-io/jetstream";
-import { NatsConnection } from "@nats-io/transport-node";
+import { connect, NatsConnection } from "@nats-io/transport-node";
 import { natsBroker } from "../src/index";
 import {
 	parkingStreamName,
@@ -31,7 +31,10 @@ import {
 	topicSubject,
 } from "../src/nats-names";
 import { NatsRetentionSweep } from "../src/nats-retention-sweep";
-import { JetStreamSession } from "../src/nats-topology-store";
+import {
+	JetStreamSession,
+	NatsTopologyStore,
+} from "../src/nats-topology-store";
 import { rejectionOf } from "./rejection-of";
 import { clusterObserver } from "./support/cluster-observer";
 import { StreamLeaders } from "./support/stream-leaders";
@@ -77,6 +80,7 @@ describe("NatsBroker on a three-server cluster", () => {
 	let cluster: NatsCluster;
 	let urls: string[];
 	let flumes: Flume[] = [];
+	let connections: NatsConnection[] = [];
 
 	beforeAll(async () => {
 		cluster = await NatsCluster.start(CLUSTER_FILE, random);
@@ -90,6 +94,8 @@ describe("NatsBroker on a three-server cluster", () => {
 	afterEach(async () => {
 		await Promise.all(flumes.map((flume) => flume.stop()));
 		flumes = [];
+		await Promise.all(connections.map((connection) => connection.close()));
+		connections = [];
 	});
 
 	function instance(topic: string): Flume {
@@ -222,6 +228,42 @@ describe("NatsBroker on a three-server cluster", () => {
 			instances.map(() => ({ status: "fulfilled", value: undefined })),
 		);
 	}, 60_000);
+
+	it("creates an entry several instances write at once so that each reads it back, whoever wrote it", async () => {
+		const stores = await Promise.all(
+			urls.map(async (url) => {
+				const connection = await connect({ servers: url });
+				connections.push(connection);
+				const session = sessionThrough(
+					connection,
+					await jetstreamManager(connection),
+				);
+				return new NatsTopologyStore({
+					session: () => session,
+					replicas: 3,
+					instance: { id: random.id(), clock: systemClock, random },
+				});
+			}),
+		);
+		await stores[0].serverTime();
+		const written = new TextEncoder().encode("entry");
+		const writers = [...stores, ...stores, ...stores, ...stores];
+		const addresses = Array.from({ length: 200 }, () => ({
+			kind: "topic" as const,
+			topic: new Topic(`orders.${random.id()}`),
+		}));
+
+		const read = await Array.fromAsync(addresses, (address) =>
+			Promise.all(
+				writers.map(async (store) => {
+					await store.createEntry(address, written);
+					return store.readEntry(address);
+				}),
+			),
+		);
+
+		expect(read.flat().filter(({ kind }) => kind === "absent")).toEqual([]);
+	});
 
 	it.each(NatsCluster.servers.map((server) => ({ server })))(
 		"declares new topics while the cluster takes $server back, after the others elected leaders without it",

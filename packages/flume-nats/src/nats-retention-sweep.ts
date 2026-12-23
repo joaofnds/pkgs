@@ -36,7 +36,11 @@ import {
 	lossRecordOf,
 	Totals,
 } from "./gap-record";
-import { isLostWrite, isMissing, unlessMissing } from "./jetstream-answers";
+import {
+	isMissing,
+	meetsAnotherWrite,
+	unlessMissing,
+} from "./jetstream-answers";
 import { listedConsumers } from "./listed-consumers";
 import { LossRecordContendedError } from "./loss-record-contended-error";
 import {
@@ -138,7 +142,7 @@ export class NatsRetentionSweep implements RetentionSweep {
 				this.purge(sweep, steps),
 			);
 		} catch (cause) {
-			if (isLostWrite(cause)) return;
+			if (meetsAnotherWrite(cause)) return;
 			throw cause;
 		}
 
@@ -314,7 +318,7 @@ export class NatsRetentionSweep implements RetentionSweep {
 				);
 				return;
 			} catch (cause) {
-				if (!isLostWrite(cause)) throw cause;
+				if (!meetsAnotherWrite(cause)) throw cause;
 			}
 		}
 

@@ -11,8 +11,9 @@ import {
 import { rejectionOf } from "../test/rejection-of";
 import { elapsed } from "./elapsed";
 import {
+	FIRST_RESEND_DELAY_MS,
 	isLostWrite,
-	RESEND_DELAY_MS,
+	meetsAnotherWrite,
 	UNANSWERED_FOR_MS,
 	unlessMissing,
 	untilAnswered,
@@ -40,15 +41,31 @@ function sendingAgainOn(clock: FakeClock): Promise<void> {
 	);
 }
 
+/** Lets a waiting request be sent again after `delayMs`, giving one that waits any less the time to be sent early. */
+async function sentAgainAfter(
+	delayMs: number,
+	clock: FakeClock,
+): Promise<void> {
+	await sendingAgainOn(clock);
+	clock.advance(delayMs - 1);
+	await elapsed(0, systemClock);
+	clock.advance(1);
+	await elapsed(0, systemClock);
+}
+
 describe(untilAnswered, () => {
 	const random = new FakeRandom(0.5);
-	const delayMs = RESEND_DELAY_MS * 1.5;
+	const firstDelayMs = FIRST_RESEND_DELAY_MS * 1.5;
 
 	it.each([
 		{ failed: "that got no answer", failure: new TimeoutError() },
 		{
 			failed: "refused by a server that knows no leader",
 			failure: apiError(SYSTEM_TEMPORARILY_UNAVAILABLE),
+		},
+		{
+			failed: "refused while another write of its subject is undecided",
+			failure: apiError(JetStreamApiCodes.StreamWrongLastSequenceUnknown),
 		},
 		{
 			failed: "refused for want of a server that leads its stream",
@@ -65,19 +82,31 @@ describe(untilAnswered, () => {
 			const requests = new UnansweredRequests({ clock, failure, failures: 1 });
 
 			const answer = untilAnswered(requests.send, { clock, random });
-			await sendingAgainOn(clock);
-			clock.advance(delayMs - 1);
-			await elapsed(0, systemClock);
-			const sentEarly = requests.sentAt.length - 1;
-			clock.advance(1);
+			await sentAgainAfter(firstDelayMs, clock);
 
-			expect({
-				answer: await answer,
-				sentEarly,
-				sentAt: requests.sentAt,
-			}).toEqual({ answer: "answer", sentEarly: 0, sentAt: [0, delayMs] });
+			expect({ answer: await answer, sentAt: requests.sentAt }).toEqual({
+				answer: "answer",
+				sentAt: [0, firstDelayMs],
+			});
 		},
 	);
+
+	it("waits twice as long after each failure in a row, up to the longest delay", async () => {
+		const clock = new FakeClock();
+		const requests = new UnansweredRequests({
+			clock,
+			failure: new TimeoutError(),
+			failures: 7,
+		});
+
+		const answer = untilAnswered(requests.send, { clock, random });
+		await Array.fromAsync([15, 30, 60, 120, 240, 375, 375], (delayMs) =>
+			sentAgainAfter(delayMs, clock),
+		);
+		await answer;
+
+		expect(requests.sentAt).toEqual([0, 15, 45, 105, 225, 465, 840, 1_215]);
+	});
 
 	it("rejects with the last failure once it has sent the request for as long as it may", async () => {
 		const clock = new FakeClock();
@@ -92,14 +121,14 @@ describe(untilAnswered, () => {
 			untilAnswered(requests.send, { clock, random }),
 		);
 		await sendingAgainOn(clock);
-		clock.advance(delayMs);
+		clock.advance(firstDelayMs);
 
 		expect({
 			rejection: await rejection,
 			sentAt: requests.sentAt,
 		}).toEqual({
 			rejection: failure,
-			sentAt: [0, UNANSWERED_FOR_MS / 2 + delayMs],
+			sentAt: [0, UNANSWERED_FOR_MS / 2 + firstDelayMs],
 		});
 	});
 
@@ -184,10 +213,20 @@ describe(unlessMissing, () => {
 
 describe(isLostWrite, () => {
 	it.each([
-		{ stream: "a single server", code: 10071, lost: true },
-		{ stream: "a replicated stream", code: 10164, lost: true },
-		{ stream: "a full stream", code: 10077, lost: false },
-	])("is $lost for error $code, as $stream answers", ({ code, lost }) => {
+		{ answer: "for a sequence another write took", code: 10071, lost: true },
+		{ answer: "while another write is undecided", code: 10164, lost: false },
+		{ answer: "for a full stream", code: 10077, lost: false },
+	])("is $lost for error $code, $answer", ({ code, lost }) => {
 		expect(isLostWrite(apiError(code))).toBe(lost);
+	});
+});
+
+describe(meetsAnotherWrite, () => {
+	it.each([
+		{ answer: "for a sequence another write took", code: 10071, meets: true },
+		{ answer: "while another write is undecided", code: 10164, meets: true },
+		{ answer: "for a full stream", code: 10077, meets: false },
+	])("is $meets for error $code, $answer", ({ code, meets }) => {
+		expect(meetsAnotherWrite(apiError(code))).toBe(meets);
 	});
 });
