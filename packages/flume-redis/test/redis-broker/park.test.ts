@@ -68,11 +68,11 @@ describe(RedisBroker, () => {
 				expect({
 					hold,
 					parked: await server.parking.parkedFrames(sub),
-					pending: await server.groupOf(sub).pendingEntry(msg.id),
+					pending: await server.groupOf(sub).pendingEntries(msg.id),
 				}).toEqual({
 					hold: "held",
 					parked: [{ "dead-letter": Buffer.from(FRAME) }],
-					pending: undefined,
+					pending: [],
 				});
 			});
 
@@ -86,8 +86,8 @@ describe(RedisBroker, () => {
 					expect([
 						hold,
 						await server.parking.parkedFrames(sub),
-						(await server.groupOf(sub).pendingEntry(msg.id))?.deliveriesCounter,
-					]).toEqual(["fenced", [], 2]);
+						await server.groupOf(sub).deliveryCounts(msg.id),
+					]).toEqual(["fenced", [], [2]]);
 				});
 			});
 
@@ -101,12 +101,12 @@ describe(RedisBroker, () => {
 					expect([
 						parked,
 						await server.client.exists(parkingStreamKey(sub)),
-						(await server.groupOf(sub).pendingEntry(msg.id))?.deliveriesCounter,
+						await server.groupOf(sub).deliveryCounts(msg.id),
 						await consumer.lifetime.terminal,
 					]).toEqual([
 						expect.any(TopologyLostError),
 						0,
-						1,
+						[1],
 						expect.objectContaining({
 							status: "terminal",
 							reason: "lost",
@@ -127,12 +127,12 @@ describe(RedisBroker, () => {
 					expect([
 						parked,
 						await server.client.get(parkingStreamKey(sub)),
-						(await server.groupOf(sub).pendingEntry(msg.id))?.deliveriesCounter,
+						await server.groupOf(sub).deliveryCounts(msg.id),
 						await consumer.lifetime.terminal,
 					]).toEqual([
 						expect.any(TopologyLostError),
 						"not a stream",
-						1,
+						[1],
 						expect.objectContaining({
 							status: "terminal",
 							reason: "lost",
@@ -218,11 +218,11 @@ describe(RedisBroker, () => {
 					expect({
 						hold: await parked,
 						parked: await server.parking.parkedFrames(sub),
-						pending: await server.groupOf(sub).pendingEntry(msg.id),
+						pending: await server.groupOf(sub).pendingEntries(msg.id),
 					}).toEqual({
 						hold: "held",
 						parked: [{ "dead-letter": Buffer.from(FRAME) }],
-						pending: undefined,
+						pending: [],
 					});
 				});
 			});
@@ -251,11 +251,11 @@ describe(RedisBroker, () => {
 					expect({
 						hold,
 						parked: await server.parking.parkedFrames(sub),
-						pending: await server.groupOf(sub).pendingEntry(msg.id),
+						pending: await server.groupOf(sub).pendingEntries(msg.id),
 					}).toEqual({
 						hold: "held",
 						parked: [{ "dead-letter": Buffer.from(FRAME) }],
-						pending: undefined,
+						pending: [],
 					});
 				});
 			});
@@ -277,8 +277,8 @@ describe(RedisBroker, () => {
 
 					expect({
 						hold: await parked,
-						pending: await server.groupOf(sub).pendingEntry(msg.id),
-					}).toEqual({ hold: "held", pending: undefined });
+						pending: await server.groupOf(sub).pendingEntries(msg.id),
+					}).toEqual({ hold: "held", pending: [] });
 				});
 			});
 
@@ -311,8 +311,8 @@ describe(RedisBroker, () => {
 					expect([
 						outcome,
 						await server.parking.parkedFrames(sub),
-						(await server.groupOf(sub).pendingEntry(msg.id))?.deliveriesCounter,
-					]).toEqual([new ParkWaitExceededError(DEFAULT_LEASE_MS), [], 1]);
+						await server.groupOf(sub).deliveryCounts(msg.id),
+					]).toEqual([new ParkWaitExceededError(DEFAULT_LEASE_MS), [], [1]]);
 				});
 
 				it("goes before the retry of a redrive whose transaction another redrive voided", async () => {

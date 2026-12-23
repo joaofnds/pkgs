@@ -262,8 +262,8 @@ describe(RedisBroker, () => {
 					await msg.extend();
 					await msg.nack();
 
-					const entry = await delivery.group.pendingEntry(delivery.id);
-					const idle = entry?.millisecondsSinceLastDelivery;
+					const [entry] = await delivery.group.pendingEntries(delivery.id);
+					const idle = entry.millisecondsSinceLastDelivery;
 
 					expect(idle).toBeGreaterThanOrEqual(OTHER_CLAIM_IDLE_MS);
 					expect(idle).toBeLessThan(DEFAULT_LEASE_MS);

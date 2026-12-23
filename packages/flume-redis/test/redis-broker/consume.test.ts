@@ -284,18 +284,16 @@ describe(RedisBroker, () => {
 
 					await msg.nack(delayMs);
 
-					const entry = await ConsumerGroup.onTopic(
+					const [entry] = await ConsumerGroup.onTopic(
 						server.client,
 						sub,
-					).pendingEntry(msg.id);
+					).pendingEntries(msg.id);
 
-					expect(entry?.deliveriesCounter).toBe(1);
-					expect(entry?.millisecondsSinceLastDelivery).toBeGreaterThanOrEqual(
+					expect(entry.deliveriesCounter).toBe(1);
+					expect(entry.millisecondsSinceLastDelivery).toBeGreaterThanOrEqual(
 						idleFromMs,
 					);
-					expect(entry?.millisecondsSinceLastDelivery).toBeLessThan(
-						idleBelowMs,
-					);
+					expect(entry.millisecondsSinceLastDelivery).toBeLessThan(idleBelowMs);
 				},
 			);
 		});

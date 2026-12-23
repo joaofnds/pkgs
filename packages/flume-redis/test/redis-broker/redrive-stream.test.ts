@@ -180,10 +180,10 @@ describe(RedisBroker, () => {
 
 				await deliveries.messages[0].nack();
 
-				const entry = await server.redriveGroupOf(sub).pendingEntry(id);
+				const [entry] = await server.redriveGroupOf(sub).pendingEntries(id);
 
-				expect(entry?.deliveriesCounter).toBe(1);
-				expect(entry?.millisecondsSinceLastDelivery).toBeGreaterThanOrEqual(
+				expect(entry.deliveriesCounter).toBe(1);
+				expect(entry.millisecondsSinceLastDelivery).toBeGreaterThanOrEqual(
 					DEFAULT_LEASE_MS,
 				);
 			});

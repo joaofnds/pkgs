@@ -103,23 +103,21 @@ export class ConsumerGroup {
 		return (await this.client.xPending(this.stream, this.name)).pending;
 	}
 
-	async lag(): Promise<number | null> {
+	async lag(): Promise<number | "unknown"> {
 		const groups = await this.client.xInfoGroups(this.stream);
 		const group = groups.find(({ name }) => String(name) === this.name);
 		if (group === undefined)
 			throw new Error(`${this.stream} has no group ${this.name}`);
 
-		return group.lag;
+		return group.lag ?? "unknown";
 	}
 
-	async pendingEntry(id: string): Promise<PendingEntries[number] | undefined> {
-		const entries = await this.client.xPendingRange(
-			this.stream,
-			this.name,
-			id,
-			id,
-			1,
-		);
-		return entries.at(0);
+	pendingEntries(id: string): Promise<PendingEntries> {
+		return this.client.xPendingRange(this.stream, this.name, id, id, 1);
+	}
+
+	async deliveryCounts(id: string): Promise<number[]> {
+		const entries = await this.pendingEntries(id);
+		return entries.map(({ deliveriesCounter }) => deliveriesCounter);
 	}
 }
