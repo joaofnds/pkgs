@@ -37,12 +37,12 @@ export class TopicCapacity {
 
 	async admit(topic: Topic, eventId: EventId): Promise<void> {
 		const maxEntries = this.limits.get(topic.name) ?? UNLIMITED;
-		const length = await this.lengthBefore(eventId, topic);
+		const length = await this.readLength(topic, eventId);
 
 		if (length >= maxEntries) throw new PublishRefusedError("full", eventId);
 	}
 
-	private async lengthBefore(eventId: EventId, topic: Topic): Promise<number> {
+	private async readLength(topic: Topic, eventId: EventId): Promise<number> {
 		try {
 			return await this.length(topic);
 		} catch (cause) {

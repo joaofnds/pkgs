@@ -4,14 +4,10 @@ import {
 	ConsumerOutcome,
 	ConsumerState,
 } from "../ports/consumer-observation";
-import { isLoss } from "./terminal-failure";
+import { endedBy, isLoss } from "./terminal-failure";
 import { TopologyEndReason } from "./topology-end";
 
 const RUNNING: ConsumerState = Object.freeze({ status: "running" });
-const RETIRED: ConsumerOutcome = Object.freeze({
-	status: "terminal",
-	reason: "retired",
-});
 
 export class LossCheckedObservation implements ConsumerObservation {
 	readonly terminal: Promise<ConsumerOutcome>;
@@ -69,7 +65,7 @@ export class LossCheckedObservation implements ConsumerObservation {
 	private async explained(loss: ConsumerOutcome): Promise<ConsumerOutcome> {
 		const reason = await this.explain((cause) => this.readFailed(cause));
 
-		this.settled = reason === "retired" ? RETIRED : loss;
+		this.settled = reason === "retired" ? endedBy({ reason }) : loss;
 
 		return this.settled;
 	}
