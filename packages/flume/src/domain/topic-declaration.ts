@@ -25,7 +25,8 @@ export class TopicDeclaration {
 		if (!(props.retention instanceof Retention))
 			throw new InvalidDeclarationError({
 				field: "retention",
-				requirement: "a Retention built by Retention.untilAcknowledged",
+				requirement:
+					"a Retention built by Retention.untilAcknowledged or Retention.window",
 			});
 
 		this.topic = props.topic;

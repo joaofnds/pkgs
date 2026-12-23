@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { InvalidDeclarationError, TopicDeclaration } from "../index";
+import { InvalidDeclarationError, Topic, TopicDeclaration } from "../index";
 import { anError } from "../test-support/an-error";
 import { ordersCreatedDeclaration } from "../test-support/orders-created-declaration";
 
@@ -8,6 +8,27 @@ const MINUTE = 60 * SECOND;
 const DAY = 24 * 60 * MINUTE;
 
 describe(TopicDeclaration, () => {
+	describe("retention", () => {
+		it("names both ways to build one when it refuses a plain object", () => {
+			const retention = { maxAgeMs: DAY } as never;
+
+			const declare = () =>
+				new TopicDeclaration({
+					topic: new Topic("orders.created"),
+					owner: "orders",
+					retention,
+				});
+
+			expect(declare).toThrow(
+				new InvalidDeclarationError({
+					field: "retention",
+					requirement:
+						"a Retention built by Retention.untilAcknowledged or Retention.window",
+				}),
+			);
+		});
+	});
+
 	describe("deduplicationWindowMs", () => {
 		it("is 2 minutes when the topic declares none", () => {
 			expect(
