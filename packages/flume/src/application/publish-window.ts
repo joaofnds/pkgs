@@ -35,6 +35,7 @@ export class PublishWindow {
 					resolve(this.charge(bytes));
 				},
 			};
+
 			this.waiting.push(publish);
 			const cancelTimer = deadline.onExpiry(() => {
 				this.waiting.splice(this.waiting.indexOf(publish), 1);

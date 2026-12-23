@@ -12,6 +12,7 @@ export async function inProcessAnswers(
 	const connection = await connect({ servers: brokerUrl() });
 	let answering = true;
 	let requests = 0;
+
 	connection.subscribe(subject, {
 		callback: (_, request) => {
 			requests++;
@@ -29,6 +30,7 @@ export async function inProcessAnswers(
 		},
 	});
 	await connection.flush();
+
 	return {
 		get requests() {
 			return requests;

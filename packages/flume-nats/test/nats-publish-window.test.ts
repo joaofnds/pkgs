@@ -27,7 +27,9 @@ describe.concurrent("NatsBroker publish window", () => {
 		running: AsyncDisposableStack,
 	): Promise<NatsConnection> {
 		const witness = await connect({ servers: proxy.url });
+
 		running.defer(() => witness.close());
+
 		return witness;
 	}
 
@@ -56,11 +58,13 @@ describe.concurrent("NatsBroker publish window", () => {
 			probe: new FakeProbe(),
 			publishDeadlineMs,
 		});
+
 		running.defer(() => flume.stop());
 		flume.topic(topic, {
 			retention: Retention.window({ maxAgeMs: HOUR_MS }),
 		});
 		await flume.start();
+
 		return { flume, topic };
 	}
 
@@ -69,8 +73,10 @@ describe.concurrent("NatsBroker publish window", () => {
 			() => "stored",
 			(error: unknown) => {
 				if (error instanceof PublishRefusedError) return error.reason;
+
 				if (error instanceof PublishUnknownError)
 					return `unknown ${error.reason}`;
+
 				return error;
 			},
 		);
@@ -86,7 +92,9 @@ describe.concurrent("NatsBroker publish window", () => {
 		const emits = Array.from({ length: PUBLISH_WINDOW_MAX_COUNT }, (_, order) =>
 			outcome(flume.emit(topic, order)),
 		);
+
 		await stalled;
+
 		return Promise.all(emits);
 	}
 

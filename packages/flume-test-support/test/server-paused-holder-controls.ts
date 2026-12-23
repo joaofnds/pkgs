@@ -27,6 +27,7 @@ export function serverPausedHolderControls(
 		pending: serverPendingDeliveries(server),
 		broker: (role) => (instance) => {
 			const broker = server.connect(instance);
+
 			if (role === "other") return broker;
 
 			return tappedBroker(broker, {

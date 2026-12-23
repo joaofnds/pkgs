@@ -13,6 +13,7 @@ export function holdRedisRepliesAfter(
 ): ConnectionFilter {
 	const requests = new FrameReader(commandAt);
 	let holding = false;
+
 	return {
 		request(chunk) {
 			for (const { frame } of requests.read(chunk))
@@ -36,6 +37,7 @@ export function holdRedisRepliesFrom(
 	const sought = Buffer.from(marker);
 	let recent = Buffer.alloc(0);
 	let held = false;
+
 	return {
 		request: (chunk) => chunk,
 		reply(chunk) {

@@ -15,12 +15,14 @@ const fixtures = [
 
 function hashFiles(base: string, files: string[]) {
 	const hash = createHash("sha256");
+
 	for (const file of files.sort()) {
 		const bytes = readFileSync(file);
 		hash
 			.update(JSON.stringify([relative(base, file), bytes.length]))
 			.update(bytes);
 	}
+
 	return hash.digest("hex");
 }
 function artifactHash(root: string) {
@@ -28,7 +30,9 @@ function artifactHash(root: string) {
 		recursive: true,
 		withFileTypes: true,
 	}).filter((entry) => entry.isFile());
+
 	assert.ok(files.length);
+
 	return hashFiles(root, [
 		join(root, "package.json"),
 		...files.map((e) => join(e.parentPath, e.name)),
@@ -39,11 +43,13 @@ function artifactHash(root: string) {
 function harnessHash() {
 	const entry = process.argv[1];
 	const source = process.cwd();
+
 	assert.equal(
 		process.env.COMPOSE_FILE,
 		fixtures.join(":"),
 		"unknown local Compose profile",
 	);
+
 	return createHash("sha256")
 		.update(hashFiles(dirname(entry), [entry]))
 		.update(
@@ -65,6 +71,7 @@ function harnessHash() {
 function loaded() {
 	const redis = packageRoot("redis");
 	const transport = packageRoot("@nats-io/transport-node");
+
 	return {
 		"@joaofnds/flume": packageRoot("@joaofnds/flume"),
 		redis,
@@ -87,7 +94,9 @@ export function environment() {
 		packages: Object.fromEntries(
 			Object.entries(loaded()).map(([name, root]) => {
 				const { version } = packageManifest(root);
+
 				if (!name.startsWith("@joaofnds/")) return [name, { version }];
+
 				return [name, { version, builtTreeSha256: artifactHash(root) }];
 			}),
 		),

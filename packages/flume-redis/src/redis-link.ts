@@ -87,6 +87,7 @@ export class RedisLink<Connection extends LinkedConnection = LinkedConnection> {
 	): Promise<void> {
 		this.closing = new AbortController();
 		const abort = () => this.halt(signal.reason);
+
 		signal.addEventListener("abort", abort, { once: true });
 		if (signal.aborted) abort();
 		try {
@@ -167,6 +168,7 @@ export class RedisLink<Connection extends LinkedConnection = LinkedConnection> {
 			dial: async () => {
 				await due;
 				signal.throwIfAborted();
+
 				await this.dial(signal);
 			},
 			isPermanent,
@@ -177,7 +179,9 @@ export class RedisLink<Connection extends LinkedConnection = LinkedConnection> {
 			random: this.random,
 			signal,
 		});
+
 		this.settling = Promise.allSettled([connected]);
+
 		return connected;
 	}
 
@@ -186,6 +190,7 @@ export class RedisLink<Connection extends LinkedConnection = LinkedConnection> {
 		const closeIfEnded = () => {
 			if (ended.aborted) this.connection.destroy();
 		};
+
 		this.connection.on("connect", closeIfEnded);
 		try {
 			await this.connection.connect();

@@ -50,16 +50,19 @@ export class Subscription {
 		parkingAgeMs?: number;
 	}) {
 		const { topic, namespace, name, handler, retry, delivery } = props;
+
 		validateName(name, "subscription");
 		validateName(namespace, "namespace");
 		validateDeliveryMode(delivery, "subscription.delivery");
 		const from = props.from ?? "new";
+
 		validateSubscriptionStart(from, "subscription.from");
 		if (!(retry instanceof RetryPolicy))
 			throw new InvalidFlumeConfigurationError({
 				field: "subscription.retry",
 				requirement: "a RetryPolicy",
 			});
+
 		if (
 			typeof handler !== "object" ||
 			handler === null ||
@@ -70,12 +73,14 @@ export class Subscription {
 				requirement: "an object with a handle method",
 			});
 		}
+
 		const slots = props.slots ?? DEFAULT_SLOTS;
 		if (!Number.isSafeInteger(slots) || slots < 1)
 			throw new InvalidFlumeConfigurationError({
 				field: "subscription.slots",
 				requirement: "an integer of at least 1",
 			});
+
 		this.slots = slots;
 		const leaseMs = props.leaseMs ?? DEFAULT_LEASE_MS;
 		if (!isLeaseMs(leaseMs))
@@ -83,6 +88,7 @@ export class Subscription {
 				field: "subscription.leaseMs",
 				requirement: `an integer from ${MIN_LEASE_MS} through ${MAX_LEASE_MS} ms`,
 			});
+
 		this.leaseMs = leaseMs;
 		const handlerDeadlineMs =
 			props.handlerDeadlineMs ?? DEFAULT_HANDLER_DEADLINE_MS;
@@ -91,6 +97,7 @@ export class Subscription {
 				field: "subscription.handlerDeadlineMs",
 				requirement: `an integer from ${MIN_HANDLER_DEADLINE_MS} through ${MAX_HANDLER_DEADLINE_MS} ms`,
 			});
+
 		this.handlerDeadlineMs = handlerDeadlineMs;
 		const parkingAgeMs = props.parkingAgeMs ?? DEFAULT_PARKING_AGE_MS;
 		if (!isParkingAgeMs(parkingAgeMs))
@@ -98,6 +105,7 @@ export class Subscription {
 				field: "subscription.parkingAgeMs",
 				requirement: `an integer from ${MIN_PARKING_AGE_MS} through ${MAX_PARKING_AGE_MS} ms`,
 			});
+
 		this.parkingAgeMs = parkingAgeMs;
 		this.topic = topic;
 		this.namespace = namespace;

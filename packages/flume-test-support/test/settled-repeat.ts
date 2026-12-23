@@ -27,6 +27,7 @@ export class SettledRepeat {
 							if (sub.name !== subscription) return;
 
 							const { id, body, deliveryCount } = message;
+
 							this.first ??= {
 								id,
 								redeliver: () =>

@@ -23,6 +23,7 @@ export function natsFrameAt(bytes: Buffer): NatsFrame | undefined {
 	const [operation = "", ...args] = line.split(/[ \t]+/);
 	const operationName = operation.toUpperCase();
 	const head = lineEnd + LINE_END.length;
+
 	if (!PAYLOAD_OPERATIONS.has(operationName))
 		return { length: head, operation: operationName, args };
 
@@ -30,6 +31,7 @@ export function natsFrameAt(bytes: Buffer): NatsFrame | undefined {
 	if (!/^\d+$/.test(size)) throw new MalformedFrameError(line);
 
 	const length = head + Number(size) + LINE_END.length;
+
 	return bytes.length < length
 		? undefined
 		: { length, operation: operationName, args };

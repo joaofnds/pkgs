@@ -3,6 +3,7 @@ export class InfoReply {
 
 	constructor(text: string) {
 		const fields = new Map<string, string>();
+
 		for (const line of text.split(/\r?\n/)) {
 			const separator = line.indexOf(":");
 			if (separator === -1) continue;

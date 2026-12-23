@@ -26,6 +26,7 @@ export const redis: BrokerProfile = {
 	server: async () => {
 		await using opening = new AsyncDisposableStack();
 		const inspector = createClient({ url: brokerUrl() });
+
 		await inspector.connect();
 		opening.defer(() => inspector.close());
 		const user = opening.use(await serverUser(inspector, EVERYTHING));
@@ -43,14 +44,17 @@ export const redis: BrokerProfile = {
 			losingADelivery: async (subscription: Subscription) => {
 				const proxy = opened.use(await FaultProxy.start(brokerUrl()));
 				let lost = false;
+
 				proxy.filterConnections(() =>
 					holdRedisRepliesFrom(topicStreamKey(subscription.topic), () => {
 						if (lost) return false;
 
 						lost = true;
+
 						return true;
 					}),
 				);
+
 				return {
 					broker: redisBroker({ url: proxy.url }),
 					readAgainWithinMs: CHECK_INTERVAL_MS + READ_SOCKET_TIMEOUT_MS,
@@ -94,6 +98,7 @@ export const redis: BrokerProfile = {
 
 				const { group } = positionOf(subscription, instanceId);
 				const groups = await inspector.xInfoGroups(stream);
+
 				return !groups.some(({ name }) => name === group);
 			},
 			pendingDeliveries: async (subscription: Subscription) => {

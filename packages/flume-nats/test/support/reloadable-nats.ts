@@ -71,6 +71,7 @@ export class ReloadableNats implements AsyncDisposable {
 				"-c",
 				"/test-config/nats.json",
 			);
+
 			container = started.stdout;
 			const { stdout: address } = await docker("port", container, "4222/tcp");
 			const server = new ReloadableNats(
@@ -79,6 +80,7 @@ export class ReloadableNats implements AsyncDisposable {
 				directory,
 				clock,
 			);
+
 			await pollUntil(
 				"the reloadable NATS server accepts a client",
 				() => server.accepts(),
@@ -130,7 +132,9 @@ export class ReloadableNats implements AsyncDisposable {
 				pass: ReloadableNats.sharedUser,
 				timeout: 500,
 			});
+
 			await client.close();
+
 			return true;
 		} catch {
 			return false;

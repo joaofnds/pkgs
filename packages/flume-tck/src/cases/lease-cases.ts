@@ -88,6 +88,7 @@ export const leaseCases = {
 				() => finished.items.length > 0,
 				{ afterMs: HANDLER_RUN_MS },
 			);
+
 			assertClaim({
 				claim:
 					"the event runs once, as attempt 1, through four of the recorded leases",
@@ -165,6 +166,7 @@ export const leaseCases = {
 			await app.declare();
 
 			const [, entry] = await fixture.entries("charge");
+
 			assertClaim({
 				claim:
 					"the subscription's entry holds the default settings, a lease of 30 s among them",

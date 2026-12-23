@@ -547,6 +547,7 @@ describe(TopologyEntry, () => {
 				state,
 				settings,
 			});
+
 			expect(known(read)).toEqual(
 				known(
 					TopologyEntry.decode(stored({ settings: topicSettings }), "topic"),

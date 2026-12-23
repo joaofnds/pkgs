@@ -12,6 +12,7 @@ export function answeringStalledExtensionsFenced(
 		...controls,
 		broker: (role) => (instance) => {
 			const broker = controls.broker(role)(instance);
+
 			if (role === "claimant") return broker;
 
 			return tappedBroker(broker, {
@@ -21,6 +22,7 @@ export function answeringStalledExtensionsFenced(
 							if (!stalled) return message.extend();
 
 							await resumed.promise;
+
 							return "fenced";
 						},
 					}),

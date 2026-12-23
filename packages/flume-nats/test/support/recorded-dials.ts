@@ -9,7 +9,9 @@ export class RecordedDials {
 
 	readonly dial = async (options?: ConnectionOptions) => {
 		const connection = await connect(options);
+
 		this.connections.push(connection);
+
 		return connection;
 	};
 }

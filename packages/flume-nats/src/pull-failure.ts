@@ -9,6 +9,7 @@ export type PullEnding = "lost" | "failed" | "transient";
 
 export function classifyPullError(cause: unknown): PullEnding {
 	if (isMissing(cause)) return "lost";
+
 	if (
 		cause instanceof PermissionViolationError ||
 		cause instanceof ClosedConnectionError ||

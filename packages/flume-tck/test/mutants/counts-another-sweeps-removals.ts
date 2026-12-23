@@ -27,6 +27,7 @@ class RecountingSweep extends RetentionSweepDecorator {
 
 	override async sweep(sweep: TopicSweep): Promise<void> {
 		const gaps: SweptGap[] = [];
+
 		await this.inner.sweep({
 			...sweep,
 			counted: (gap) => {
@@ -37,16 +38,20 @@ class RecountingSweep extends RetentionSweepDecorator {
 
 		const key = sweep.topic.key();
 		const earlier = this.last.get(key);
+
 		if (gaps.length > 0) {
 			this.last.set(key, { by: this.by, gaps });
 			return;
 		}
+
 		if (earlier === undefined || earlier.by === this.by) return;
 
 		this.last.delete(key);
 		for (const gap of earlier.gaps) {
 			if (gap.cause !== "never-delivered") continue;
+
 			const subscription = gap.subscription.key();
+
 			this.recounted.set(
 				subscription,
 				(this.recounted.get(subscription) ?? 0) + gap.count,

@@ -116,6 +116,7 @@ export const exactGapCountCases = {
 					removedWhilePending: NONE,
 				},
 			};
+
 			assertClaim({
 				claim:
 					"a subscription's gaps count each removed message it had yet to receive as never delivered and each it held as removed while pending, each count under the broker's bound, the probes' gap events add up to the same counts, and the held delivery still settles",
@@ -145,14 +146,17 @@ export const exactGapCountCases = {
 			const instances = Array.from({ length: BROADCAST_INSTANCES }, () => {
 				const probe = new FakeProbe();
 				const app = fixture.instance({ probe });
+
 				app.topic(fixture.topic, {
 					retention: Retention.window({ maxAgeMs: MIN_RETENTION_AGE_MS }),
 				});
 				const held = fixture.handler(() => gate.passed);
+
 				app.on(fixture.topic, "refresh-cache", held, {
 					delivery: DeliveryMode.Broadcast,
 					slots: 1,
 				});
+
 				return { app, probe, held };
 			});
 			await Promise.all(instances.map(({ app }) => app.start()));
@@ -180,6 +184,7 @@ export const exactGapCountCases = {
 					fixture.gapCountBound,
 				),
 			};
+
 			assertClaim({
 				claim:
 					"the subscription's one set of totals counts what each broadcast instance had yet to receive and what each held, and the probes' gap events add up to the same counts",
@@ -231,6 +236,7 @@ export const exactGapCountCases = {
 				neverDelivered: counted(EMITTED, fixture.gapCountBound),
 				removedWhilePending: NONE,
 			};
+
 			assertClaim({
 				claim:
 					"two instances sweeping a topic at once leave each instance's totals and the gap events of both probes counting each removed message once",

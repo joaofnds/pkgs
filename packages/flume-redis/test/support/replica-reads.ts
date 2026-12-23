@@ -18,6 +18,7 @@ export function deliveryCountIn(
 				messageId,
 				1,
 			);
+
 			return pending?.deliveriesCounter ?? 0;
 		});
 }
@@ -50,6 +51,7 @@ export function settledIn(
 				delivered.length,
 			);
 			const pendingIds = new Set(pending.map(({ id }) => id));
+
 			return delivered.map(({ id }) => id).filter((id) => !pendingIds.has(id));
 		});
 }

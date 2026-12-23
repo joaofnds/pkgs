@@ -9,6 +9,7 @@ export function untilAborted<T>(
 
 	const aborted = Promise.withResolvers<never>();
 	const abort = () => aborted.reject(signal.reason);
+
 	signal.addEventListener("abort", abort, { once: true });
 
 	return Promise.race([work, aborted.promise]).finally(() =>

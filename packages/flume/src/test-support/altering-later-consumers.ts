@@ -21,6 +21,7 @@ export class AlteringLaterConsumers implements Consumer {
 		signal?: AbortSignal,
 	): Promise<PreparedConsumer> {
 		const prepared = await this.inner.prepare(sub, terms, deliver, signal);
+
 		this.prepared += 1;
 
 		return this.prepared === 1 ? prepared : this.alter(prepared);

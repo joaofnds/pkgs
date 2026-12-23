@@ -152,12 +152,14 @@ export class NatsRetentionSweep implements RetentionSweep {
 	/** A refusal for permission that no purge step holds back refuses the whole sweep of the topic. */
 	async sweep(sweep: TopicSweep): Promise<void> {
 		const steps = this.permissions.steps(sweep.topic);
+
 		try {
 			await steps.run(gapRecordSubject(sweep.topic), () =>
 				this.purge(sweep, steps),
 			);
 		} catch (cause) {
 			if (meetsAnotherWrite(cause)) return;
+
 			throw cause;
 		}
 
@@ -184,6 +186,7 @@ export class NatsRetentionSweep implements RetentionSweep {
 			}
 
 			if (intentMayStillRun(stored.writtenAtMs, now)) return;
+
 			if (!(await this.completeDeadSweep(sweep, steps, state, intent))) return;
 
 			completedDeadSweep = true;
@@ -240,6 +243,7 @@ export class NatsRetentionSweep implements RetentionSweep {
 
 		const { totals, parked = {} } = stored.record;
 		const lost = unknownExpiries(topic, intent.parkings ?? {});
+
 		await this.write(topic, stored, {
 			totals: added({ totals, counts: intent.counts }),
 			parked: parkedAdded(parked, lost),
@@ -248,6 +252,7 @@ export class NatsRetentionSweep implements RetentionSweep {
 		});
 		for (const gap of sweptGaps(topic, intent.counts)) counted(gap);
 		for (const expiry of lost) expired(expiry);
+
 		return true;
 	}
 
@@ -306,6 +311,7 @@ export class NatsRetentionSweep implements RetentionSweep {
 			)) ?? [];
 
 		const landed = topicPurge === "finished" ? counts : {};
+
 		await this.write(
 			topic,
 			{ ...stored, sequence },
@@ -329,6 +335,7 @@ export class NatsRetentionSweep implements RetentionSweep {
 	): Promise<void> {
 		const subject = lossRecordSubject(subscription.topic);
 		const consumer = consumerName(subscription);
+
 		for (let attempt = 1; ; attempt += 1) {
 			const stored = await this.latest(subject);
 			const record = stored === undefined ? {} : lossRecordOf(stored);
@@ -337,6 +344,7 @@ export class NatsRetentionSweep implements RetentionSweep {
 				resource === "parking"
 					? { ...current, parkedUnknown: current.parkedUnknown + 1 }
 					: { ...current, unknown: current.unknown + 1 };
+
 			try {
 				await this.session().client.publish(
 					subject,
@@ -346,6 +354,7 @@ export class NatsRetentionSweep implements RetentionSweep {
 				return;
 			} catch (cause) {
 				if (!meetsAnotherWrite(cause)) throw cause;
+
 				if (attempt === LOSS_RECORD_WRITES)
 					throw new LossRecordContendedError(subject);
 			}
@@ -377,6 +386,7 @@ export class NatsRetentionSweep implements RetentionSweep {
 				},
 			),
 		);
+
 		return backlogs.flat();
 	}
 
@@ -396,6 +406,7 @@ export class NatsRetentionSweep implements RetentionSweep {
 
 			const lost = losses[consumer] ?? NO_LOSSES;
 			const expired = parked[consumer] ?? NOTHING_EXPIRED;
+
 			return [
 				{
 					subscription,
@@ -462,6 +473,7 @@ async function removable(
 	parkings: Record<string, number>;
 }> {
 	const sequences = await parkingSequences(manager, topic, parkings);
+
 	if (info === undefined)
 		return { first: 0, purgeBelow: 0, parkings: sequences };
 
@@ -469,6 +481,7 @@ async function removable(
 	const below =
 		(await sequenceAt(manager, info.config.name, cutoffMs)) ??
 		info.state.last_seq + 1;
+
 	return { first, purgeBelow: Math.max(first, below), parkings: sequences };
 }
 
@@ -479,6 +492,7 @@ async function gapCounts(
 	bounds: { first: number; purgeBelow: number },
 ): Promise<Record<string, Totals>> {
 	let counts: Record<string, Totals> = {};
+
 	for (const consumer of await listedConsumers(
 		connection,
 		topicStreamName(topic),
@@ -487,6 +501,7 @@ async function gapCounts(
 		if (subscription === undefined) continue;
 
 		const position = positionOf(consumer);
+
 		counts = added({
 			totals: counts,
 			counts: {
@@ -497,6 +512,7 @@ async function gapCounts(
 			},
 		});
 	}
+
 	return counts;
 }
 
@@ -509,10 +525,12 @@ function within({
 	readonly bounds: Readonly<Record<string, number>>;
 }): Record<string, number> {
 	const kept: Record<string, number> = {};
+
 	for (const [consumer, seq] of Object.entries(recorded)) {
 		const bound = bounds[consumer];
 		if (bound !== undefined) kept[consumer] = Math.min(seq, bound);
 	}
+
 	return kept;
 }
 
@@ -549,6 +567,7 @@ function streamInfo(
 
 function serverTimeMs(info: StreamInfo): number {
 	if (info.ts === undefined) throw new ServerTimeMissingError(info.config.name);
+
 	return Date.parse(info.ts);
 }
 
@@ -569,12 +588,14 @@ async function purgedBelow(
 	}: { first: number; purgeBelow: number; signal: AbortSignal },
 ): Promise<"finished" | "stopped"> {
 	let below = first;
+
 	do {
 		if (signal.aborted) return "stopped";
 
 		below = Math.min(below + PURGE_STEP, Math.max(first, purgeBelow));
 		await manager.streams.purge(stream, { seq: below });
 	} while (below < purgeBelow);
+
 	return "finished";
 }
 
@@ -593,6 +614,7 @@ async function parkingSequences(
 	if (info === undefined) return {};
 
 	const sequences: Record<string, number> = {};
+
 	for (const { subscription, cutoffMs } of parkings) {
 		const below =
 			(await sequenceAt(manager, info.config.name, cutoffMs)) ??
@@ -605,6 +627,7 @@ async function parkingSequences(
 		if (firstParked !== undefined && firstParked < below)
 			sequences[consumerName(subscription)] = below;
 	}
+
 	return sequences;
 }
 
@@ -615,6 +638,7 @@ async function purgedParkings(
 	parkings: Readonly<Record<string, number>>,
 ): Promise<ParkedExpiry[]> {
 	const expiries: ParkedExpiry[] = [];
+
 	for (const [consumer, seq] of Object.entries(parkings)) {
 		const subscription = subscriptionOfConsumer(topic, consumer);
 		if (subscription === undefined) continue;
@@ -626,6 +650,7 @@ async function purgedParkings(
 		if (purged > 0)
 			expiries.push({ subscription, count: purged, bound: "exact" });
 	}
+
 	return expiries;
 }
 
@@ -647,14 +672,17 @@ function parkedAdded(
 	expiries: readonly ParkedExpiry[],
 ): Record<string, ParkedExpiryTotals> {
 	const sum: Record<string, ParkedExpiryTotals> = { ...parked };
+
 	for (const { subscription, count, bound } of expiries) {
 		const consumer = consumerName(subscription);
 		const current = sum[consumer] ?? NOTHING_EXPIRED;
+
 		sum[consumer] =
 			bound === "exact"
 				? { ...current, expired: current.expired + count }
 				: { ...current, unknown: current.unknown + count };
 	}
+
 	return sum;
 }
 
@@ -678,6 +706,7 @@ async function firstOn(
 		stream,
 		query as unknown as MsgRequest,
 	);
+
 	return message?.seq;
 }
 
@@ -695,6 +724,7 @@ async function sequenceAt(
 		stream,
 		query as unknown as MsgRequest,
 	);
+
 	return message?.seq;
 }
 
@@ -722,10 +752,13 @@ function added({
 	readonly counts: Readonly<Record<string, Totals>>;
 }): Record<string, Totals> {
 	const sum: Record<string, Totals> = { ...totals };
+
 	for (const [consumer, count] of Object.entries(counts)) {
 		if (count.neverDelivered + count.removedWhilePending + count.unknown === 0)
 			continue;
+
 		const current = sum[consumer];
+
 		sum[consumer] = {
 			...current,
 			neverDelivered: (current?.neverDelivered ?? 0) + count.neverDelivered,
@@ -734,6 +767,7 @@ function added({
 			unknown: (current?.unknown ?? 0) + count.unknown,
 		};
 	}
+
 	return sum;
 }
 
@@ -766,6 +800,7 @@ function sweptGaps(
 				bound: "unknown",
 			},
 		];
+
 		return gaps.filter((gap) => gap.count > 0);
 	});
 }

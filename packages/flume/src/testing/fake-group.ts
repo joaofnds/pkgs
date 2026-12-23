@@ -93,6 +93,7 @@ export class FakeGroup {
 	remove(entryIds: ReadonlySet<string>): RemovedCount {
 		let neverDelivered = 0;
 		let removedWhilePending = 0;
+
 		for (const id of entryIds) {
 			if (!this.owed.has(id)) continue;
 
@@ -102,6 +103,7 @@ export class FakeGroup {
 		}
 
 		const kept = this.ready.filter(({ entry }) => !entryIds.has(entry.id));
+
 		this.ready.splice(0, this.ready.length, ...kept);
 
 		return { neverDelivered, removedWhilePending };
@@ -124,6 +126,7 @@ export class FakeGroup {
 		this.activeAtMs = member.clock.monotonicNow();
 		this.members.push(member);
 		this.dispatchReady();
+
 		return member;
 	}
 
@@ -248,6 +251,7 @@ export class FakeGroup {
 
 		this.held.delete(msg);
 		held.cancelLease();
+
 		return true;
 	}
 

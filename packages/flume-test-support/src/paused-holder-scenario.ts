@@ -105,6 +105,7 @@ class PausedHolderRun {
 	private async run(): Promise<PausedHolderEvidence> {
 		const { topic, settleWithinMs } = this.controls;
 		const holder = this.open("paused");
+
 		await this.start(holder.app);
 		await holder.app.emit({ topic, key: HELD });
 		await pollUntil(
@@ -117,6 +118,7 @@ class PausedHolderRun {
 		const other = await this.ledger.duringFault({}, () =>
 			this.takeOverWhilePaused(),
 		);
+
 		await pollUntil(
 			"the paused instance finds the delivery fenced",
 			() => this.extensionsOnceFenced().length > 0,
@@ -160,6 +162,7 @@ class PausedHolderRun {
 		await this.controls.pause();
 		this.awaitingResume = true;
 		const other = this.open("other");
+
 		await this.start(other.app);
 		await pollUntil(
 			"the other instance takes the event to its effect",
@@ -198,6 +201,7 @@ class PausedHolderRun {
 					: broker,
 			codec: this.codec,
 		});
+
 		app.flume.topic(this.controls.topic);
 		const destination = subscribeEffects({
 			ledger: this.ledger,
@@ -209,6 +213,7 @@ class PausedHolderRun {
 				if (role === "paused") await this.handler.handle();
 			},
 		});
+
 		return { app, destination };
 	}
 

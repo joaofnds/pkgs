@@ -23,7 +23,9 @@ describe(FaultProxy, () => {
 
 	async function connect(): Promise<EchoClient> {
 		const client = await EchoClient.connect(proxy.url);
+
 		clients.push(client);
+
 		return client;
 	}
 
@@ -87,7 +89,9 @@ describe(FaultProxy, () => {
 				const control = await EchoClient.connect(upstream.url);
 				clients.push(control);
 				const stalled = proxy.stallOn(marker);
+
 				expect(await client.echoBytes(prefix)).toEqual(prefix);
+
 				const before = upstream.received();
 				const reply = client.echoBytes(suffix);
 
@@ -153,7 +157,9 @@ describe(FaultProxy, () => {
 		const stalled = proxy.stallOn("é");
 		const lead = Buffer.from([0xc3]);
 		const tail = Buffer.from([0xa9]);
+
 		expect(await first.echoBytes(lead)).toEqual(lead);
+
 		const reply = second.echoBytes(tail);
 
 		const shared = await Promise.race([
@@ -174,8 +180,11 @@ describe(FaultProxy, () => {
 			const outcome = publishing.echo("WRITE").catch(() => "closed");
 
 			await dropped;
+
 			expect(await control.echo("ping")).toBe("ping");
+
 			proxy.sever();
+
 			expect(await outcome).toBe("closed");
 		});
 	});

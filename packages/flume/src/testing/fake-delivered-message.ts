@@ -73,22 +73,27 @@ export class FakeDeliveredMessage implements DeliveredMessage {
 		signal: AbortSignal,
 	): Promise<Hold> {
 		if (this.fenced()) return "fenced";
+
 		await this.parkRelease;
 		if (this.parkError !== undefined) throw this.parkError;
 
 		await this.binding?.publish(destination, frame);
 		if (this.parkAcknowledgementError !== undefined)
 			throw this.parkAcknowledgementError;
+
 		if (this.losesParkAcknowledgements) await acknowledgedUnheardUntil(signal);
 
 		this.binding?.settle("parked");
 		this.parked = new PublishedMessage(destination, frame);
+
 		return "held";
 	}
 
 	holdExtensionReplies(): () => void {
 		const reply = Promise.withResolvers<void>();
+
 		this.extensionReply = reply.promise;
+
 		return () => reply.resolve();
 	}
 
@@ -122,6 +127,7 @@ export class FakeDeliveredMessage implements DeliveredMessage {
 		if (this.ackError !== undefined) {
 			throw this.ackError;
 		}
+
 		this.binding?.settle("acked");
 		this.acked = true;
 	}
@@ -132,6 +138,7 @@ export class FakeDeliveredMessage implements DeliveredMessage {
 		this.binding?.handBack(delayMs ?? 0);
 		this.nacked = true;
 		this.retryDelayMs = delayMs;
+
 		return "held";
 	}
 
@@ -146,6 +153,7 @@ export class FakeDeliveredMessage implements DeliveredMessage {
 		if (this.extensionError !== undefined) throw this.extensionError;
 
 		this.binding?.extend();
+
 		return "held";
 	}
 

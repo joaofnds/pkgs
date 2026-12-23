@@ -27,6 +27,7 @@ export class LedgerDeliveries {
 
 	add(message: DeliveredMessage): DeliveredMessage {
 		const delivery: Delivery = { settled: false, interrupted: false };
+
 		this.all.push(delivery);
 
 		return overridingSettlements(message, {
@@ -37,6 +38,7 @@ export class LedgerDeliveries {
 			park: async (destination, frame, signal) => {
 				const hold = await message.park(destination, frame, signal);
 				if (hold === "held") delivery.settled = true;
+
 				return hold;
 			},
 		});

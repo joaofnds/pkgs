@@ -8,6 +8,7 @@ export class SubscriptionAddress {
 
 	constructor(props: { topic: Topic; namespace: string; name: string }) {
 		const { topic, namespace, name } = props;
+
 		validateName(name, "subscription");
 		validateName(namespace, "namespace");
 		this.topic = topic;

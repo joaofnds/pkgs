@@ -62,6 +62,7 @@ export async function emitDeduplicated(
 			throw rejectionOf(cause, eventId);
 		}
 		if (stored) break;
+
 		if (clock.monotonicNow() - startedAt >= MAX_PUBLISH_DEADLINE_MS)
 			throw new PublishUnknownError("deadline", eventId);
 	}
@@ -77,6 +78,7 @@ async function attempt(
 	if (!link.isOpen) throw new PublishRefusedError("disconnected", emit.eventId);
 
 	const { connection } = link;
+
 	await connection.watch([emit.marker, emit.entry]);
 	const [streamType, stored, marker] = await Promise.all([
 		connection.type(emit.stream),
@@ -85,11 +87,14 @@ async function attempt(
 	]);
 	if (stored.kind === "absent")
 		throw new PublishRejectedError("lost", emit.eventId);
+
 	const entry = TopologyEntry.decode(stored.bytes, "topic");
 	if (entry.state === "retired")
 		throw new PublishRejectedError("retired", emit.eventId);
+
 	if (entry.retention === undefined)
 		throw new PublishRejectedError("invalid-record", emit.eventId);
+
 	if (streamType !== "stream")
 		throw new PublishRejectedError("lost", emit.eventId);
 
@@ -111,7 +116,9 @@ async function markedAgainForConfirmation(
 		condition: "XX",
 		expiration: "KEEPTTL",
 	});
+
 	await connection.unwatch();
+
 	return rewritten !== null;
 }
 
@@ -130,6 +137,7 @@ async function appendedWithMarker(
 			.exec();
 	} catch (cause) {
 		if (cause instanceof WatchError) return false;
+
 		throw cause;
 	}
 	if (id !== null) return true;
@@ -144,14 +152,17 @@ function rejectionOf(cause: unknown, eventId: EventId): unknown {
 		cause instanceof PublishRefusedError
 	)
 		return cause;
+
 	if (cause instanceof InvalidRecordEntryError)
 		return new PublishRejectedError("invalid-record", eventId, cause);
+
 	if (cause instanceof UnsupportedRecordVersionError)
 		return new PublishRejectedError(
 			"unsupported-record-version",
 			eventId,
 			cause,
 		);
+
 	if (
 		cause instanceof TopologyReadRefusedError &&
 		cause.reason === "permission"

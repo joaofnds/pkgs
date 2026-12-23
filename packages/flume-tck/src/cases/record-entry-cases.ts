@@ -25,6 +25,7 @@ function endsOnlyTheSubscriptionOf(
 		await declaredEarlier(fixture, fixture.topic, ["charge", "audit"]);
 		await fixture.rewriteSubscriptionEntry("charge", change);
 		const app = fixture.instance();
+
 		app.topic(fixture.topic);
 		const charge = app.on(fixture.topic, "charge", fixture.handler());
 		const audit = app.on(fixture.topic, "audit", fixture.handler());
@@ -53,6 +54,7 @@ function rejectsAnEmitToATopicWhoseEntry(
 		await declaredEarlier(fixture, fixture.topic, []);
 		await fixture.rewriteTopicEntry(change);
 		const producer = fixture.instance();
+
 		await producer.start();
 
 		const emitted = await producer
@@ -74,6 +76,7 @@ function refusesParkingCallsOnASubscriptionWhoseEntry(
 	return async (fixture) => {
 		const probe = new FakeProbe();
 		const app = fixture.instance({ probe });
+
 		app.topic(fixture.topic);
 		app.on(
 			fixture.topic,
@@ -147,6 +150,7 @@ export const recordEntryCases = {
 					charge.state.status !== "starting" &&
 					audit.state.status !== "starting",
 			);
+
 			assertClaim({
 				claim:
 					"the subscription on the topic with the invalid entry ends as an invalid record, and the other topic's runs",
@@ -235,6 +239,7 @@ export const recordEntryCases = {
 			"the subscription leaves starting",
 			() => charge.state.status !== "starting",
 		);
+
 		assertClaim({
 			claim: "the start leaves both entries as the other writer stored them",
 			actual: await fixture.storedEntries("charge"),
@@ -261,6 +266,7 @@ export const recordEntryCases = {
 				"the subscription leaves starting",
 				() => charge.state.status !== "starting",
 			);
+
 			assertClaim({
 				claim: "the subscription runs and the start reports no drift",
 				actual: { charge: ending(charge.state), drift: app.status().drift },
@@ -275,6 +281,7 @@ async function declaredEarlier(
 	subscriptions: readonly string[],
 ): Promise<void> {
 	const earlier = fixture.instance();
+
 	earlier.topic(topic);
 	for (const name of subscriptions) earlier.on(topic, name, fixture.handler());
 

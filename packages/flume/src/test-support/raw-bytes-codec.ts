@@ -6,6 +6,7 @@ export class RawBytesCodec implements Codec {
 		if (!(value instanceof Uint8Array)) {
 			throw new Error("RawBytesCodec only encodes Uint8Array");
 		}
+
 		return value;
 	}
 

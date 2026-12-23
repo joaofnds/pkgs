@@ -32,6 +32,7 @@ export async function listedConsumers(
 
 		listed.push(...consumers);
 		if (listed.length >= total) return listed;
+
 		if (consumers.length < 2) throw new ConsumerListIncompleteError(stream, []);
 	}
 }
@@ -51,6 +52,7 @@ async function page(
 	);
 	const { total, consumers, missing, error } = reply.json<ConsumerPage>();
 	if (error) throw new JetStreamApiError(error);
+
 	if (missing && missing.length > 0)
 		throw new ConsumerListIncompleteError(stream, missing);
 

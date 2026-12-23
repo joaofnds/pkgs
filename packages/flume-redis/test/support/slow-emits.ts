@@ -32,6 +32,7 @@ export class SlowEmits implements AsyncDisposable {
 			broker: options.broker,
 			probe: new FakeProbe(),
 		});
+
 		app.topic(options.topic, {
 			retention: Retention.window({
 				maxAgeMs: DAY_MS,
@@ -41,7 +42,9 @@ export class SlowEmits implements AsyncDisposable {
 		await app.start();
 		await app.emit(options.topic, "first");
 		const emits = new SlowEmits(app, options);
+
 		emits.schedule();
+
 		return emits;
 	}
 

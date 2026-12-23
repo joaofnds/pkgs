@@ -15,7 +15,9 @@ export class CountsOnlyDeliveriesItReceives extends BrokerDecorator {
 			terms,
 			(msg) => {
 				const deliveryCount = (received.get(msg.id) ?? 0) + 1;
+
 				received.set(msg.id, deliveryCount);
+
 				return deliver(altered(msg, { deliveryCount }));
 			},
 			signal,

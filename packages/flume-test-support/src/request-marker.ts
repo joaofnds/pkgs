@@ -15,6 +15,7 @@ export class RequestMarker {
 
 	constructor(text: string) {
 		if (!text.length) throw new Error("request marker must be nonempty");
+
 		this.needle = Buffer.from(text.toUpperCase());
 	}
 
@@ -30,7 +31,9 @@ export class RequestMarker {
 		const normalized = Buffer.from(stream.decoder.write(bytes).toUpperCase());
 		const request = Buffer.concat([stream.suffix, normalized]);
 		const offset = Math.max(0, request.length - this.needle.length + 1);
+
 		stream.suffix = Buffer.from(request.subarray(offset));
+
 		return request.includes(this.needle);
 	}
 }

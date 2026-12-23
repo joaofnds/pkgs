@@ -17,6 +17,7 @@ class FirstReadStore extends TopologyStoreDecorator {
 		const read = this.reads.get(key) ?? this.inner.readEntry(address);
 
 		this.reads.set(key, read);
+
 		return read;
 	}
 }

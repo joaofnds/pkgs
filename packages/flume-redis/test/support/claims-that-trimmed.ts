@@ -10,6 +10,7 @@ export function claimsThatTrimmed(
 ): MonitoredCommand[] {
 	const lastClaim = new Map<string, MonitoredCommand>();
 	const granted: MonitoredCommand[] = [];
+
 	for (const command of commands) {
 		const [name, target] = command.args;
 		if (name === "SET" && target === key)
@@ -22,5 +23,6 @@ export function claimsThatTrimmed(
 		granted.push(claim);
 		lastClaim.delete(command.connection);
 	}
+
 	return granted;
 }

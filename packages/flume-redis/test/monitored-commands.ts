@@ -21,6 +21,7 @@ export function parseMonitorLine(line: string): MonitorLine {
 	if (match === null) throw new Error(`not a MONITOR line: ${line}`);
 
 	const [, seconds = "", micros = "", address = "", rest = ""] = match;
+
 	return {
 		atMs: Number(seconds) * 1000 + Number(micros) / 1000,
 		address,
@@ -34,6 +35,7 @@ export async function monitored(
 	act: () => Promise<void>,
 ): Promise<MonitoredCommand[]> {
 	const recording = new MonitorRecording(inspector);
+
 	await recording.start();
 
 	try {

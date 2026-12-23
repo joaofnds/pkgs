@@ -80,12 +80,14 @@ describe.concurrent(
 			readonly retention?: Retention;
 		}): Flume {
 			const flume = billingInstance(probe);
+
 			flume.topic(topic.name, { retention });
 			flume.on(topic.name, "refresh-cache", handler, {
 				delivery: DeliveryMode.Broadcast,
 				leaseMs: MIN_LEASE_MS,
 				slots,
 			});
+
 			return flume;
 		}
 
@@ -109,11 +111,13 @@ describe.concurrent(
 				delivery: DeliveryMode.Broadcast,
 				leaseMs: MIN_LEASE_MS,
 			});
+
 			await new NatsTopologyStore({
 				session: () => session,
 				replicas: 1,
 				instance: { id: instanceId, clock: systemClock, random },
 			}).createPosition(subscription, "new");
+
 			return instancePositionName({ subscription, instanceId });
 		}
 
@@ -123,15 +127,18 @@ describe.concurrent(
 		): Promise<JsMsg | null> {
 			const client = jetstream(inspector);
 			const gone = await client.consumers.get(topicStreamName(topic), consumer);
+
 			return gone.next({ expires: 5_000 });
 		}
 
 		async function consumerNames(topic: Topic): Promise<string[]> {
 			const names: string[] = [];
+
 			for await (const { name } of manager.consumers.list(
 				topicStreamName(topic),
 			))
 				names.push(name);
+
 			return names.sort();
 		}
 
@@ -244,6 +251,7 @@ describe.concurrent(
 				10_000,
 				systemClock,
 			);
+
 			expect({ created: kept.created, gaps: probe.gapCalls }).toEqual({
 				created,
 				gaps: [],

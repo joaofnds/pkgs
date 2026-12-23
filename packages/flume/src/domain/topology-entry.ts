@@ -73,6 +73,7 @@ export class TopologyEntry {
 			throw new RangeError(
 				`declaredAt must be a server time in whole milliseconds, got ${props.declaredAt}`,
 			);
+
 		this.owner = props.owner;
 		this.declaredAt = props.declaredAt;
 		this.state = props.state;
@@ -121,16 +122,22 @@ export class TopologyEntry {
 			version < 1
 		)
 			throw new InvalidRecordEntryError("version");
+
 		if (version !== TOPOLOGY_ENTRY_VERSION)
 			throw new UnsupportedRecordVersionError(version);
+
 		if (!isName(owner, "namespace")) throw new InvalidRecordEntryError("owner");
+
 		if (!isServerTime(declaredAt))
 			throw new InvalidRecordEntryError("declaredAt");
+
 		if (state !== "active" && state !== "retired")
 			throw new InvalidRecordEntryError("state");
+
 		if (!isRecord(settings)) throw new InvalidRecordEntryError("settings");
 
 		const known = decodeSettings(settings, kind);
+
 		return new TopologyEntry({
 			owner,
 			declaredAt,
@@ -247,6 +254,7 @@ function decodeSettings(
 	const { strategy, maxAgeMs, deduplicationWindowMs, maxEntries, maxBytes } =
 		value;
 	const { delivery, leaseMs, maxAttempts, parkingAgeMs } = value;
+
 	if (
 		kind === "topic" &&
 		(strategy === "untilAcknowledged" || strategy === "window") &&
@@ -259,6 +267,7 @@ function decodeSettings(
 			{ strategy, maxAgeMs, deduplicationWindowMs },
 			{ maxEntries, maxBytes },
 		);
+
 	if (
 		kind === "subscription" &&
 		(delivery === DeliveryMode.Competing ||

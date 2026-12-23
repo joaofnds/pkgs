@@ -64,11 +64,13 @@ describe("RedisBroker deduplicated retry over maxmemory", () => {
 			probe: new FakeProbe(),
 			publishDeadlineMs: PUBLISH_DEADLINE_MS,
 		});
+
 		flumes.push(flume);
 		flume.topic(topic, {
 			retention: Retention.window({ maxAgeMs: HOUR_MS }),
 		});
 		await flume.start();
+
 		return flume;
 	}
 

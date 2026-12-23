@@ -113,6 +113,7 @@ class FaultUnderLoadRun {
 			delivery: DeliveryMode.Broadcast,
 			journal: new MemoryEffectJournal(),
 		});
+
 		await this.app.flume.start();
 		const watch = new ConnectedWatch(
 			() => this.app.flume.status().connected,
@@ -193,6 +194,7 @@ class FaultUnderLoadRun {
 			this.controls.clock,
 		);
 		const faultStart = producer.keys.length;
+
 		await this.ledger.duringFault({}, () => this.recover(producer));
 		await this.emitConfirmed(
 			"an emit started after the recovery is confirmed",
@@ -208,6 +210,7 @@ class FaultUnderLoadRun {
 		});
 		const gapped = this.gappedSubscriptions();
 		if (gapped.length > 0) throw new ReportedGapError(gapped);
+
 		await requireBroadcastPositionKept(
 			this.controls.positions,
 			this.app,

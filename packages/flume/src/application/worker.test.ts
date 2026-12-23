@@ -116,7 +116,9 @@ describe(Worker, () => {
 			probe: props.probe ?? probe,
 			lost: () => {},
 		});
+
 		workers.push(w);
+
 		return w;
 	}
 
@@ -125,8 +127,10 @@ describe(Worker, () => {
 		props: Parameters<typeof worker>[0] = {},
 	): Promise<Worker> {
 		const w = worker(props);
+
 		w.register(sub);
 		await w.start();
+
 		return w;
 	}
 
@@ -195,6 +199,7 @@ describe(Worker, () => {
 			sub = subscription();
 			await running(sub);
 			const topics = new DeclaredTopics(broker.topology, clock, UNSWEPT_TOPICS);
+
 			topics.add(topic);
 			const dispatcher = new Dispatcher({
 				publisher: broker,
@@ -205,6 +210,7 @@ describe(Worker, () => {
 				probe,
 				producer: "fixture",
 			});
+
 			await dispatcher.dispatch(topic, { foo: "bar" });
 			await dispatcher.dispatch(topic, { bar: "baz" });
 		});
@@ -233,6 +239,7 @@ describe(Worker, () => {
 
 		beforeEach(async () => {
 			const consumer = new CallbackConsumer();
+
 			await running(subscription(), { consumer });
 			delivery = new FakeDeliveredMessage({
 				topic,
@@ -706,6 +713,7 @@ describe(Worker, () => {
 						deliver(Object.assign(msg, { invalidFrame })),
 					),
 			};
+
 			await running(sub, { consumer });
 			body = envelopeBytes({ x: 1 });
 
@@ -760,6 +768,7 @@ describe(Worker, () => {
 						),
 					),
 			};
+
 			await running(sub, { consumer });
 		});
 
@@ -821,6 +830,7 @@ describe(Worker, () => {
 
 		beforeEach(async () => {
 			const sub = subscription();
+
 			await running(sub);
 
 			msg = await broker.deliverFresh(sub, {
@@ -980,6 +990,7 @@ describe(Worker, () => {
 					return { ...prepared, lifetime };
 				},
 			};
+
 			await running(sub, {
 				consumer,
 				codec: {
@@ -1056,7 +1067,9 @@ describe(Worker, () => {
 				route: "topic",
 				...arrival,
 			});
+
 			void w.stop(new AbortController().signal);
+
 			return { consumer, delivery };
 		}
 
@@ -1143,6 +1156,7 @@ describe(Worker, () => {
 
 		beforeEach(async () => {
 			const entered = Promise.withResolvers<AbortSignal>();
+
 			finish = Promise.withResolvers<void>();
 			const sub = subscription({
 				handler: {
@@ -1153,6 +1167,7 @@ describe(Worker, () => {
 				},
 			});
 			const w = await running(sub);
+
 			pending = broker.deliverFresh(sub, {
 				id: "1",
 				body: envelopeBytes({}),
@@ -1268,6 +1283,7 @@ describe(Worker, () => {
 
 		beforeEach(async () => {
 			const entered = Promise.withResolvers<void>();
+
 			finish = Promise.withResolvers<void>();
 			const sub = subscription({
 				delivery: DeliveryMode.Broadcast,
@@ -1278,13 +1294,16 @@ describe(Worker, () => {
 					},
 				},
 			});
+
 			w = await running(sub);
 			const pending = broker.deliverFresh(sub, {
 				id: "1",
 				body: envelopeBytes({}),
 			});
+
 			await entered.promise;
 			const stopping = w.stop(AbortSignal.abort());
+
 			delivery = await pending;
 			await stopping;
 		});
@@ -1319,6 +1338,7 @@ describe(Worker, () => {
 
 		beforeEach(async () => {
 			const entered = Promise.withResolvers<void>();
+
 			release = Promise.withResolvers<void>();
 			const sub = subscription({
 				leaseMs: 5_000,
@@ -1330,6 +1350,7 @@ describe(Worker, () => {
 				},
 			});
 			const consumer = new CapturingConsumer(broker);
+
 			await running(sub, { consumer });
 			pending = broker.deliverFresh(sub, { id: "1", body: envelopeBytes({}) });
 			await entered.promise;
@@ -1495,6 +1516,7 @@ describe(Worker, () => {
 
 		beforeEach(async () => {
 			const entered = Promise.withResolvers<void>();
+
 			release = Promise.withResolvers<void>();
 			release.promise.catch(() => {});
 			sub = subscription({
@@ -1508,6 +1530,7 @@ describe(Worker, () => {
 				},
 			});
 			const consumer = new CapturingConsumer(broker);
+
 			await running(sub, { consumer });
 			pending = broker.deliverFresh(sub, { id: "1", body: envelopeBytes({}) });
 			await entered.promise;
@@ -1560,6 +1583,7 @@ describe(Worker, () => {
 				},
 			});
 			const consumer = new CapturingConsumer(broker);
+
 			await running(sub, { consumer });
 			releasePark = broker.holdParks();
 			pending = broker.deliverFresh(sub, { id: "1", body: envelopeBytes({}) });
@@ -1630,6 +1654,7 @@ describe(Worker, () => {
 
 		beforeEach(async () => {
 			const entered = Promise.withResolvers<AbortSignal>();
+
 			release = Promise.withResolvers<void>();
 			const sub = subscription({
 				leaseMs: 5_000,
@@ -1642,6 +1667,7 @@ describe(Worker, () => {
 				},
 			});
 			const consumer = new CapturingConsumer(broker);
+
 			await running(sub, { consumer });
 			pending = broker.deliverFresh(sub, { id: "1", body: envelopeBytes({}) });
 			signal = await entered.promise;
@@ -1735,6 +1761,7 @@ describe(Worker, () => {
 					},
 				},
 			});
+
 			await running(sub);
 			pending = broker.deliverFresh(sub, {
 				id: "1",
@@ -2056,6 +2083,7 @@ describe(Worker, () => {
 			handler.shouldFail = true;
 			sub = subscription({ leaseMs });
 			const w = worker();
+
 			w.register(sub);
 			await w.start({
 				waiting: [],
@@ -2141,6 +2169,7 @@ describe(Worker, () => {
 		beforeEach(async () => {
 			handler.shouldFail = true;
 			const sub = subscription();
+
 			await running(sub);
 
 			msg = await broker.deliverFresh(sub, {
@@ -2229,7 +2258,9 @@ describe(Worker, () => {
 			const delivery = await broker.deliverFresh(sub, { id: "native-9", body });
 
 			expect(settlementOf(delivery)).toEqual(PARKED);
+
 			const record = parkedRecord(sub);
+
 			expect(record.eventId).toEqual(eventId);
 			expect(record.body).toEqual(body);
 			expect(record.details.source).toEqual({ cause: "permanent-failure" });
@@ -2385,6 +2416,7 @@ describe(Worker, () => {
 			...props
 		}: Parameters<typeof worker>[0] & { delivery?: DeliveryMode } = {}) {
 			const consumer = new CapturingConsumer(broker);
+
 			sub = subscription({ delivery });
 			w = await running(sub, { ...props, consumer });
 			broker.failAcksWith(ackError);
@@ -2688,6 +2720,7 @@ describe(Worker, () => {
 					Reflect.get(msg, "body")?.fill(0);
 				},
 			});
+
 			sub = subscription();
 			await running(sub, { probe: observer });
 			body = envelopeBytes("original payload");
@@ -2856,7 +2889,9 @@ describe(Worker, () => {
 							if (binding.name === "failing") throw failure;
 
 							const consumer = await broker.prepare(binding, lease, deliver);
+
 							prepared.push(consumer);
+
 							return consumer;
 						},
 					},
@@ -2977,6 +3012,7 @@ describe(Worker, () => {
 						["third", failing(third)],
 					]),
 				);
+
 				second = subscription({ name: "second" });
 				w = worker({ consumer });
 				w.register(subscription({ name: "first" }));

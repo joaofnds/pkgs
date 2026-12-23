@@ -41,12 +41,14 @@ export class Envelope {
 	): Uint8Array {
 		validateFrameSize(payload, MAX_PAYLOAD_BYTES);
 		const dispatchedAt = metadata.dispatchedAt.getTime();
+
 		Envelope.validateTimestamp(dispatchedAt);
 		const producer = encoder.encode(metadata.id.producer);
 		const value = encoder.encode(metadata.id.value);
 		const headerLength = FIXED_HEADER_BYTES + producer.length + value.length;
 		const frame = new Uint8Array(headerLength + payload.byteLength);
 		const view = new DataView(frame.buffer);
+
 		view.setUint8(0, VERSION);
 		view.setUint16(HEADER_LENGTH_OFFSET, headerLength);
 		view.setFloat64(TIMESTAMP_OFFSET, dispatchedAt);
@@ -56,6 +58,7 @@ export class Envelope {
 		frame.set(producer, FIXED_HEADER_BYTES);
 		frame.set(value, FIXED_HEADER_BYTES + producer.length);
 		frame.set(payload, headerLength);
+
 		return frame;
 	}
 
@@ -66,11 +69,13 @@ export class Envelope {
 		const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 		const version = view.getUint8(0);
 		if (version !== VERSION) throw new UnsupportedEnvelopeVersionError(version);
+
 		if (bytes.byteLength < FIXED_HEADER_BYTES)
 			throw new InvalidEnvelopeError("header length");
 
 		const headerLength = view.getUint16(HEADER_LENGTH_OFFSET);
 		const time = view.getFloat64(TIMESTAMP_OFFSET);
+
 		Envelope.validateTimestamp(time);
 		const producerLength = view.getUint16(PRODUCER_LENGTH_OFFSET);
 		const valueLength = view.getUint16(ID_LENGTH_OFFSET);
@@ -86,6 +91,7 @@ export class Envelope {
 			throw new InvalidEnvelopeError("payload length");
 
 		const payload = bytes.subarray(headerLength);
+
 		validateFrameSize(payload, MAX_PAYLOAD_BYTES);
 		let id: EventId;
 		try {
@@ -98,6 +104,7 @@ export class Envelope {
 		} catch (cause) {
 			throw new InvalidEnvelopeError("identity", cause);
 		}
+
 		return new Envelope({
 			id,
 			dispatchedAt: new Date(time),

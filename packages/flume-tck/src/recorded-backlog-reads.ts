@@ -15,6 +15,7 @@ export class RecordedBacklogReads extends RetentionSweepDecorator {
 		const backlog = await this.inner.backlog(topic);
 
 		this.read(topic);
+
 		return backlog;
 	}
 }

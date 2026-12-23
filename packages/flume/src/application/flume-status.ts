@@ -91,5 +91,6 @@ export function memoryStatus(
 	if (memory === undefined) return undefined;
 
 	const { usedBytes, maxBytes } = memory;
+
 	return Object.freeze({ usedBytes, maxBytes });
 }

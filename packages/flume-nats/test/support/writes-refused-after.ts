@@ -15,7 +15,9 @@ export function writesRefusedAfter(
 						? target.publish(...args)
 						: Promise.reject(new Error("the sweep lost its connection"));
 				};
+
 			const value = Reflect.get(target, property, target);
+
 			return typeof value === "function" ? value.bind(target) : value;
 		},
 	});

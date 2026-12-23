@@ -150,6 +150,7 @@ export class RedisRetentionSweep implements RetentionSweep {
 	async deleteInstancePosition(position: InstancePosition): Promise<void> {
 		const { topic } = position.subscription;
 		const steps = this.observations.steps(topic);
+
 		await steps.run("destroy", () => this.destroyGroup(position));
 		const refusal = steps.refusal();
 		if (refusal !== undefined) throw refusal;
@@ -198,11 +199,14 @@ export class RedisRetentionSweep implements RetentionSweep {
 			consumers = await this.control.xInfoConsumers(stream, group);
 		} catch (cause) {
 			if (isErrorCode(cause, "NOGROUP")) return undefined;
+
 			if (await streamDeleted(this.control, stream)) return undefined;
+
 			throw cause;
 		}
 
 		const reader = consumers.find(({ name }) => name === consumer);
+
 		return reader === undefined
 			? { kind: "marked", mark: NO_READER }
 			: { kind: "idle", idleMs: reader.idle };
@@ -251,6 +255,7 @@ export class RedisRetentionSweep implements RetentionSweep {
 		}: TopicSweep,
 	): Promise<void> {
 		const stream = topicStreamKey(topic);
+
 		if (strategy === "untilAcknowledged")
 			await steps.run(stream, () =>
 				this.trimPresent(stream, "everything", signal),
@@ -326,8 +331,10 @@ export class RedisRetentionSweep implements RetentionSweep {
 				);
 			} catch (cause) {
 				if (await streamDeleted(this.control, topicStreamKey(topic))) return;
+
 				if (!(cause instanceof WatchError) || retries === CHUNK_RETRIES)
 					throw cause;
+
 				retries += 1;
 				continue;
 			}
@@ -336,6 +343,7 @@ export class RedisRetentionSweep implements RetentionSweep {
 			const recorded = await this.recording((connection) =>
 				recordCounts(connection, topic, chunk.intent, chunk.counts),
 			);
+
 			for (const gap of recorded) counted(gap);
 
 			exactAt =
@@ -360,9 +368,11 @@ export class RedisRetentionSweep implements RetentionSweep {
 			const recorded = await this.recording((connection) =>
 				recordExpiry(connection, subscription, chunk),
 			);
+
 			for (const expiry of recorded) expired(expiry);
 
 			if (trim === "exact") return;
+
 			trim = chunk.removed === 0 ? "exact" : "approximate";
 		}
 	}
@@ -379,6 +389,7 @@ export class RedisRetentionSweep implements RetentionSweep {
 			if (subscription === undefined) continue;
 
 			const stream = redriveStreamKey(subscription);
+
 			await steps.run(stream, () =>
 				this.trimPresent(stream, "nothing", signal),
 			);
@@ -411,6 +422,7 @@ export class RedisRetentionSweep implements RetentionSweep {
 				deadBefore,
 				{ COUNT: INTENTS_SETTLED },
 			);
+
 			for (const intent of intents ?? [])
 				await this.settleIntent(topic, intent, sweep);
 			if ((intents ?? []).length < INTENTS_SETTLED) return;
@@ -427,13 +439,16 @@ export class RedisRetentionSweep implements RetentionSweep {
 			const settled = await this.recording((connection) =>
 				settleTopicIntent(connection, topic, id),
 			);
+
 			for (const gap of settled) counted(gap);
+
 			return;
 		}
 
 		const settled = await this.recording((connection) =>
 			settleParkingIntent(connection, topic, { intent: id, group: park }),
 		);
+
 		for (const expiry of settled) expired(expiry);
 	}
 
@@ -497,6 +512,7 @@ export class RedisRetentionSweep implements RetentionSweep {
 				parkedExpired: 0,
 				parkedUnknown: 0,
 			};
+
 			current[cause] = Number(value);
 			counts.set(group, current);
 		}
@@ -526,6 +542,7 @@ async function trimChunk(
 	exactAt: string | undefined,
 ): Promise<Chunk> {
 	const stream = topicStreamKey(topic);
+
 	await connection.watch([sweepIntentKey(topic), retainedStartsKey(topic)]);
 	if (await streamDeleted(connection, stream)) return { kind: "done" };
 
@@ -554,6 +571,7 @@ async function trimChunk(
 		.xInfoStream(stream)
 		.xAdd(sweepIntentKey(topic), "*", { trimmed: "topic" })
 		.hSet(gapsKey(topic), COUNTED_DELETION, deleted);
+
 	for (const { name } of positions)
 		transaction.xPendingRange(
 			stream,
@@ -643,6 +661,7 @@ function chunkGaps(
 				bound: "unknown",
 			},
 		];
+
 		return gaps.filter(({ count }) => count > 0);
 	});
 }
@@ -678,6 +697,7 @@ async function recordCounts(
 	if (!(await intentStands(connection, topic, intent))) return [];
 
 	await committed(connection, topic, intent, counts.map(gapIncrement));
+
 	return counts;
 }
 
@@ -722,12 +742,15 @@ async function recordExpiry(
 	{ removed, intent }: ParkingChunk,
 ): Promise<readonly ParkedExpiry[]> {
 	const { topic } = subscription;
+
 	await connection.watch(sweepIntentKey(topic));
 	if (!(await intentStands(connection, topic, intent))) return [];
 
 	const expiries: ParkedExpiry[] =
 		removed > 0 ? [{ subscription, count: removed, bound: "exact" }] : [];
+
 	await committed(connection, topic, intent, expiries.map(expiryIncrement));
+
 	return expiries;
 }
 
@@ -739,6 +762,7 @@ async function committed(
 	increments: readonly Increment[],
 ): Promise<void> {
 	const transaction = connection.multi();
+
 	for (const { field, count } of increments)
 		transaction.hIncrBy(gapsKey(topic), field, count);
 	transaction.xDel(sweepIntentKey(topic), intent);
@@ -766,7 +790,9 @@ function expiryIncrement({
 
 function gapField({ cause, bound }: SweptGap): GapField {
 	if (cause === "removed-while-pending") return "pending";
+
 	if (cause === "unknown") return "unknown";
+
 	return bound === "exact" ? "never" : "neverAtMost";
 }
 
@@ -790,6 +816,7 @@ function neverDelivered(
 ): GapCount {
 	if (lastDelivered.isBefore(first))
 		return { count: notPending, bound: "exact" };
+
 	if (
 		!lastDelivered.isBefore(removedUntil) ||
 		!lastDelivered.next().isBefore(cutoff)
@@ -833,6 +860,7 @@ async function settleTopicIntent(
 
 	const groups = await groupsOf(connection, topicStreamKey(topic));
 	const subscriptions = new Map<string, SubscriptionAddress>();
+
 	for (const { name } of groupPositions(groups)) {
 		const subscription = subscriptionOfPosition(topic, name);
 		if (subscription !== undefined)
@@ -846,6 +874,7 @@ async function settleTopicIntent(
 	}));
 
 	await committed(connection, topic, intent, counts.map(gapIncrement));
+
 	return counts;
 }
 
@@ -863,7 +892,9 @@ async function settleParkingIntent(
 		subscription === undefined
 			? []
 			: [{ subscription, count: 1, bound: "unknown" }];
+
 	await committed(connection, topic, intent, expiries.map(expiryIncrement));
+
 	return expiries;
 }
 
@@ -930,17 +961,20 @@ function chunkCutoff(
 	}: { readonly first: StreamId; readonly ageCutoff: StreamId },
 ): StreamId {
 	let cutoff = ageCutoff;
+
 	for (const { lastDelivered } of positions) {
 		const bound = lastDelivered.next();
 		if (!lastDelivered.isBefore(first) && bound.isBefore(cutoff))
 			cutoff = bound;
 	}
+
 	return cutoff;
 }
 
 function refusalOf(cause: unknown): unknown {
 	if (isErrorCode(cause, "NOPERM"))
 		return new SweepRefusedError("permission", cause);
+
 	if (isErrorCode(cause, "OOM")) return new SweepRefusedError("memory", cause);
 
 	return cause;

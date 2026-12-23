@@ -77,12 +77,14 @@ export function validateFlumeOptions(options: FlumeOptions): void {
 		stopDeadlineMs,
 		...unsupported
 	} = options;
+
 	refuseUnsupportedOptions(unsupported);
 	if (typeof broker !== "function")
 		throw new InvalidFlumeConfigurationError({
 			field: "broker",
 			requirement: "a function that builds the broker for an instance",
 		});
+
 	if (codec !== undefined) validatePort("codec", codec, CODEC_PORT);
 	if (clock !== undefined) validatePort("clock", clock, CLOCK_PORT);
 	if (random !== undefined) validatePort("random", random, RANDOM_PORT);

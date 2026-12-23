@@ -59,6 +59,7 @@ export class DeadPositions {
 		}
 
 		this.sightings.set(topic.key(), kept);
+
 		return dead;
 	}
 

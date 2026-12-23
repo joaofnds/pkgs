@@ -27,6 +27,7 @@ export async function trimAcknowledged(
 	if (bound === undefined) return;
 
 	const id = bound.toString();
+
 	while (!signal?.aborted) {
 		const removed = await control.xTrim(stream, "MINID", id, {
 			strategyModifier: "~",
@@ -35,6 +36,7 @@ export async function trimAcknowledged(
 		if (removed > 0) continue;
 
 		await control.xTrim(stream, "MINID", id);
+
 		return;
 	}
 }
@@ -56,8 +58,10 @@ async function acknowledgedBound(
 	for (const group of groups) {
 		const bound = await groupBound(control, stream, group);
 		if (bound === undefined) continue;
+
 		if (least === undefined || bound.isBefore(least)) least = bound;
 	}
+
 	return least;
 }
 
@@ -68,6 +72,7 @@ async function groupBound(
 	group: Awaited<ReturnType<typeof groupsOf>>[number],
 ): Promise<StreamId | undefined> {
 	const delivered = StreamId.parse(String(group["last-delivered-id"]));
+
 	if (group.pending === 0) return delivered.next();
 
 	try {
@@ -77,6 +82,7 @@ async function groupBound(
 			: StreamId.parse(String(firstId));
 	} catch (cause) {
 		if (isErrorCode(cause, "NOGROUP")) return undefined;
+
 		throw cause;
 	}
 }
@@ -91,6 +97,7 @@ async function lastGeneratedId(
 		return StreamId.parse(String(info["last-generated-id"]));
 	} catch (cause) {
 		if (await streamDeleted(control, stream)) return undefined;
+
 		throw cause;
 	}
 }

@@ -43,6 +43,7 @@ describe(requireBroadcastPositionKept, () => {
 			broker,
 			codec: new JsonCodec(),
 		});
+
 		app.flume.topic(TOPIC, {
 			retention: Retention.window({ maxAgeMs: TOPIC_AGE_MS }),
 		});
@@ -50,7 +51,9 @@ describe(requireBroadcastPositionKept, () => {
 			{ topic: TOPIC, name: "cache" },
 			{ delivery: DeliveryMode.Broadcast },
 		);
+
 		await app.flume.start();
+
 		return { app, destination };
 	}
 
@@ -168,6 +171,7 @@ describe(requireBroadcastPositionKept, () => {
 
 		beforeEach(async () => {
 			const reading = await started((instance) => server.connect(instance));
+
 			other = reading.app;
 			server.deleteInstancePosition(positionOf(other, reading.destination));
 			await runOnClock(

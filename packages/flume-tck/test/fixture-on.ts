@@ -17,7 +17,9 @@ export function fixtureOn(
 		server: fakeBrokerServer(
 			(healthy) => {
 				const broker = setUps[connected](healthy);
+
 				connected += 1;
+
 				return broker;
 			},
 			new FakeServer({ clock: new SystemClock() }),

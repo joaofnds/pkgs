@@ -9,6 +9,7 @@ export class RedrivesToTheTopic extends BrokerDecorator {
 				inner.list(subscription, page, signal),
 			redrive: async (subscription, page, rules, signal) => {
 				let moved = 0;
+
 				for (const entry of await inner.list(subscription, page, signal)) {
 					const choice = rules.choose(entry);
 					if (choice.kind === "skip") continue;
@@ -20,6 +21,7 @@ export class RedrivesToTheTopic extends BrokerDecorator {
 					);
 					moved++;
 				}
+
 				return { moved, skipped: [] };
 			},
 		};

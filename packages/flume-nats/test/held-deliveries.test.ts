@@ -75,6 +75,7 @@ describe("NatsBroker holding deliveries", () => {
 		publisher = brokerThrough(brokerUrl());
 		await publisher.connect(new AbortController().signal);
 		const topic = new Topic(`orders.${random.id()}`);
+
 		sub = new Subscription({
 			topic,
 			namespace: "shipping",
@@ -176,6 +177,7 @@ describe("NatsBroker holding deliveries", () => {
 		await held(SLOTS);
 
 		const { num_ack_pending, num_pending } = await position();
+
 		expect({
 			held: deliveries.messages.length,
 			num_ack_pending,
@@ -234,6 +236,7 @@ describe("NatsBroker holding deliveries", () => {
 			{ limit: 10 },
 			new AbortController().signal,
 		);
+
 		expect({
 			sequences: [deliveries.messages[0].id, created.id],
 			parked: parked.map((entry) => entry.kind === "frame" && entry.frame),

@@ -5,7 +5,9 @@ export class ScriptedServer {
 	readonly send = (ids: readonly string[]): Promise<void> => {
 		this.sent.push([...ids]);
 		const reply = Promise.withResolvers<void>();
+
 		this.replies.push(reply);
+
 		return reply.promise;
 	};
 

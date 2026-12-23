@@ -17,6 +17,7 @@ class TopicOwnedStore extends TopologyStoreDecorator {
 
 		const { owner } = JSON.parse(new TextDecoder().decode(topic.bytes));
 		const written = { ...JSON.parse(new TextDecoder().decode(entry)), owner };
+
 		await this.inner.createEntry(
 			address,
 			new TextEncoder().encode(JSON.stringify(written)),

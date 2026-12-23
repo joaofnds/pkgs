@@ -12,7 +12,9 @@ export function alwaysWrittenFirstByAnother(
 					await target.publish(subject, JSON.stringify({}));
 					return target.publish(...args);
 				};
+
 			const value = Reflect.get(target, property, target);
+
 			return typeof value === "function" ? value.bind(target) : value;
 		},
 	});

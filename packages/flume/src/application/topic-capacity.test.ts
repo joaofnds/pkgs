@@ -30,13 +30,17 @@ describe("TopicCapacity", () => {
 			clock,
 			random: new FakeRandom(),
 		});
+
 		await connection.connect(new AbortController().signal);
+
 		return connection;
 	}
 
 	function capacityOf(on: FakeBroker, maxEntries?: number): TopicCapacity {
 		const capacity = new TopicCapacity(on.topology, clock);
+
 		capacity.govern(new Map([[topic.key(), recorded(maxEntries)]]));
+
 		return capacity;
 	}
 

@@ -24,7 +24,9 @@ export function serverRevokedSubscriptionControls(
 		pending: serverPendingDeliveries(server),
 		broker: (instance) => {
 			const broker = server.connect(instance);
+
 			brokers.push(broker);
+
 			return broker;
 		},
 		revoke: async () => {

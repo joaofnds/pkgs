@@ -37,10 +37,12 @@ export async function untilAnswered<T>(
 	const firstSentAt = clock.monotonicNow();
 	for (let resends = 0; ; resends += 1) {
 		signal?.throwIfAborted();
+
 		try {
 			return await (signal ? untilAborted(request(), signal) : request());
 		} catch (cause) {
 			if (!wentUnanswered(cause)) throw cause;
+
 			if (clock.monotonicNow() - firstSentAt >= UNANSWERED_FOR_MS) throw cause;
 		}
 		await pause(jittered(resendDelayMs(resends), random), {
@@ -64,6 +66,7 @@ export async function unlessMissing<T>(
 		return await request();
 	} catch (cause) {
 		if (isMissing(cause)) return undefined;
+
 		throw cause;
 	}
 }

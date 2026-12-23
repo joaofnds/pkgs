@@ -59,6 +59,7 @@ export class RedisConsumer implements PreparedConsumer {
 	constructor(options: RedisConsumerOptions) {
 		const { sub, terms, reading, control, transactions, instance } = options;
 		const reader = reading.connection;
+
 		this.sub = sub;
 		this.deliver = options.deliver;
 		this.reading = reading;
@@ -78,6 +79,7 @@ export class RedisConsumer implements PreparedConsumer {
 			refused: (cause: unknown) => this.end("failed", cause),
 			sweepFailed: (cause: unknown) => this.owner.sweepFailed(cause),
 		};
+
 		this.topic = new RedisRoute("topic", context);
 		if (sub.delivery === DeliveryMode.Competing)
 			this.redrive = new RedisRoute("redrive", context);
@@ -160,6 +162,7 @@ export class RedisConsumer implements PreparedConsumer {
 
 	private async takeRedeliveries(free: number): Promise<number> {
 		let left = free;
+
 		for (const route of this.routes) {
 			if (left > 0) left -= this.dispatchAll(await route.claim(left));
 		}
@@ -172,6 +175,7 @@ export class RedisConsumer implements PreparedConsumer {
 
 	private async unblockReader(): Promise<void> {
 		if (!this.reading.isOpen || !this.control.isReady) return;
+
 		if (this.readerId === undefined) return;
 
 		await this.control
@@ -182,6 +186,7 @@ export class RedisConsumer implements PreparedConsumer {
 	private async pause(delayMs: number): Promise<void> {
 		const woken = Promise.withResolvers<void>();
 		const cancel = this.instance.clock.after(delayMs, woken.resolve);
+
 		await Promise.race([
 			woken.promise,
 			this.reopened.promise,

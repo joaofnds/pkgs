@@ -46,6 +46,7 @@ async function broadcasting(
 			await handle(event.deliveryCount);
 		},
 	};
+
 	app.topic(fixture.topic, { retention });
 	app.on(fixture.topic, "refresh-cache", handler, {
 		delivery: DeliveryMode.Broadcast,
@@ -193,6 +194,7 @@ export const broadcastDropCases = {
 				},
 				expected: { runs: [1], handled: 1, ackFailures: [] },
 			});
+
 			await fixture.topicLengthReaching(0);
 		},
 };

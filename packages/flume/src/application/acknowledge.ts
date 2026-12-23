@@ -49,6 +49,7 @@ async function acknowledgeWithinLease(
 		}
 
 		const delayMs = RETRY_DELAY_MS * (1 + random.fraction());
+
 		await pause(delayMs, { clock, signals });
 	} while (
 		!signals.some(({ aborted }) => aborted) &&

@@ -23,6 +23,7 @@ export class RefusesAcksOnceStopping extends BrokerDecorator {
 					altered(msg, {
 						ack: async () => {
 							if (stopping) throw new SettlementUnconfirmedError();
+
 							await msg.ack();
 						},
 					}),

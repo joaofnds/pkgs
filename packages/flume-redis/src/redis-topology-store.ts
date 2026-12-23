@@ -79,6 +79,7 @@ export class RedisTopologyStore implements TopologyStore {
 		return this.control.xLen(topicStreamKey(topic)).catch((cause: unknown) => {
 			if (isErrorCode(cause, "NOPERM"))
 				throw new TopologyReadRefusedError("permission", cause);
+
 			throw cause;
 		});
 	}
@@ -127,6 +128,7 @@ export class RedisTopologyStore implements TopologyStore {
 				return true;
 			} catch (cause) {
 				if (cause instanceof WatchError) return false;
+
 				throw cause;
 			}
 		});
@@ -153,11 +155,13 @@ export class RedisTopologyStore implements TopologyStore {
 
 		const reading = await this.readingPresent(subscription);
 		const parking = await this.streamPresent(parkingStreamKey(subscription));
+
 		if (!reading)
 			return {
 				kind: "absent",
 				lost: parking ? ["messages"] : ["messages", "parking"],
 			};
+
 		if (!parking) return { kind: "absent", lost: ["parking"] };
 
 		return { kind: "present", settings: [] };
@@ -181,6 +185,7 @@ export class RedisTopologyStore implements TopologyStore {
 	private async readingPresent(subscription: Subscription): Promise<boolean> {
 		const stream = topicStreamKey(subscription.topic);
 		if (!(await this.streamPresent(stream))) return false;
+
 		if (!(await this.groupPresent({ stream, group: groupName(subscription) })))
 			return false;
 
@@ -239,6 +244,7 @@ export class RedisTopologyStore implements TopologyStore {
 
 	private async createRedriveRoute(subscription: Subscription): Promise<void> {
 		const redrive = redriveStreamKey(subscription);
+
 		await this.createStream(redrive);
 		await this.createGroup(
 			{ stream: redrive, group: groupName(subscription) },
@@ -248,6 +254,7 @@ export class RedisTopologyStore implements TopologyStore {
 
 	async deletePosition(subscription: SubscriptionAddress): Promise<void> {
 		const stream = topicStreamKey(subscription.topic);
+
 		for (const group of await this.positionGroups(subscription))
 			try {
 				await this.control.xGroupDestroy(stream, group);
@@ -291,6 +298,7 @@ export class RedisTopologyStore implements TopologyStore {
 		} catch (cause) {
 			const type = await this.control.type(key);
 			if (type === "none") throw cause;
+
 			if (type !== "stream")
 				throw new UnexpectedRedisTypeError({ key, type, cause });
 		}
@@ -351,6 +359,7 @@ export class RedisTopologyStore implements TopologyStore {
 	private async streamPresent(key: string): Promise<boolean> {
 		const type = await this.control.type(key);
 		if (type === "none") return false;
+
 		if (type !== "stream") throw new UnexpectedRedisTypeError({ key, type });
 
 		return true;

@@ -111,6 +111,7 @@ class PausedBroadcastRun {
 		const other = await this.open("other");
 		const paused = await this.open("paused");
 		const position = positionOf(paused.app, paused.destination);
+
 		await this.takenByBoth(other, paused, BEFORE);
 
 		await this.controls.pause(position);
@@ -181,6 +182,7 @@ class PausedBroadcastRun {
 			broker: this.controls.broker(role),
 			codec: this.codec,
 		});
+
 		app.flume.topic(this.controls.topic, {
 			retention: Retention.window({ maxAgeMs: PAUSED_BROADCAST_TOPIC_AGE_MS }),
 		});
@@ -194,8 +196,10 @@ class PausedBroadcastRun {
 				leaseMs: this.controls.leaseMs,
 			},
 		});
+
 		await app.flume.start();
 		this.running.push(app);
+
 		return { app, destination, journal };
 	}
 }

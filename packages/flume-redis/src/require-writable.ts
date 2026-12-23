@@ -40,6 +40,7 @@ export async function requireWritableWithin(
 	const cancel = clock.after(answerWithinMs, () =>
 		unanswered.reject(new ServerUnresponsiveError(answerWithinMs)),
 	);
+
 	try {
 		await Promise.race([requireWritable(connection), unanswered.promise]);
 	} finally {

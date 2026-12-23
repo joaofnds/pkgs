@@ -15,6 +15,7 @@ describe(RedialDelay, () => {
 	function lostAfter(ms: number): number {
 		delay.opened();
 		clock.advance(ms);
+
 		return delay.afterLoss();
 	}
 

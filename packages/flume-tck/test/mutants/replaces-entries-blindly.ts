@@ -14,6 +14,7 @@ class BlindReplacementStore extends TopologyStoreDecorator {
 		for (;;) {
 			const stored = await this.inner.readEntry(address);
 			if (stored.kind === "absent") return false;
+
 			if (
 				await this.inner.replaceEntry(address, { current: stored.bytes, next })
 			)

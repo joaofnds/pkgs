@@ -68,6 +68,7 @@ export class NatsDeliveredMessage implements DeliveredMessage {
 
 	constructor(delivery: NatsDelivery) {
 		const { msg } = delivery;
+
 		this.topic = delivery.topic;
 		this.route = delivery.route;
 		this.instanceId = delivery.instanceId;
@@ -89,6 +90,7 @@ export class NatsDeliveredMessage implements DeliveredMessage {
 		if (this.lease.fenced()) return "fenced";
 
 		await this.lease.renew(() => this.settle(() => this.msg.extend()));
+
 		return "held";
 	}
 
@@ -98,6 +100,7 @@ export class NatsDeliveredMessage implements DeliveredMessage {
 		await this.lease.handBack(() =>
 			this.settle(() => this.msg.handBack(delayMs)),
 		);
+
 		return "held";
 	}
 
@@ -109,6 +112,7 @@ export class NatsDeliveredMessage implements DeliveredMessage {
 		if (this.lease.fenced()) return "fenced";
 
 		const { source, publisher } = this.parking;
+
 		await publisher.publish(
 			destination,
 			frame,
@@ -119,6 +123,7 @@ export class NatsDeliveredMessage implements DeliveredMessage {
 			}),
 		);
 		await this.lease.acknowledge(() => this.ack(), signal);
+
 		return "held";
 	}
 

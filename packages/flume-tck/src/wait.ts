@@ -31,6 +31,7 @@ export class ConditionWait {
 					this.rechecks.delete(recheck);
 					waiting.resolve();
 				};
+
 				signal.addEventListener(
 					"abort",
 					() => {
@@ -41,6 +42,7 @@ export class ConditionWait {
 				);
 
 				this.rechecks.add(recheck);
+
 				return waiting.promise;
 			},
 			this.withinMs + afterMs,

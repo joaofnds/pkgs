@@ -33,6 +33,7 @@ export class RestartableRedis implements AsyncDisposable {
 
 	async withClient<T>(use: (client: RedisClient) => Promise<T>): Promise<T> {
 		const client: RedisClient = createClient({ url: await this.url() });
+
 		await client.connect();
 		try {
 			return await use(client);

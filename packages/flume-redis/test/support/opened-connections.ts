@@ -9,8 +9,10 @@ export class OpenedConnections implements AsyncDisposable {
 
 	async open(name: string, url = brokerUrl()): Promise<RedisConnection> {
 		const link = createLink({ url, name, random: this.random });
+
 		this.links.push(link);
 		await link.connect();
+
 		return link.connection;
 	}
 

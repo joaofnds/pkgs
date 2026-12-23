@@ -10,6 +10,7 @@ export class StatusFeed implements AsyncIterable<Status> {
 	push(item: Status | Error | "end"): Promise<void> {
 		this.queued.push(item);
 		this.waiting?.();
+
 		return new Promise((resolve) => this.clock.after(0, resolve));
 	}
 
@@ -22,8 +23,11 @@ export class StatusFeed implements AsyncIterable<Status> {
 				});
 				continue;
 			}
+
 			if (item === "end") return;
+
 			if (item instanceof Error) throw item;
+
 			yield item;
 		}
 	}

@@ -58,8 +58,10 @@ export async function longOutageScenario(
 ): Promise<LongOutageEvidence> {
 	if (controls.sampleEveryMs % SECOND_MS !== 0)
 		throw new RangeError("the sample period must be a whole number of seconds");
+
 	if (controls.outageMs % controls.sampleEveryMs !== 0)
 		throw new RangeError("the outage must be a whole number of sample periods");
+
 	if (controls.outageMs < 3 * controls.sampleEveryMs)
 		throw new RangeError(
 			"the outage must last three sample periods, so its second and last samples differ",
@@ -97,15 +99,18 @@ class LongOutageRun {
 
 	private async run(): Promise<LongOutageEvidence> {
 		const { topic } = this.controls;
+
 		this.app.flume.topic(topic);
 		const receipt = this.subscribeHeld();
 		const cache = this.subscribeBroadcast();
+
 		await this.app.flume.start();
 		await this.holdEverySlot();
 		await this.emitEach(WAITING);
 		await this.settleBroadcast(cache);
 
 		const evidence = await this.ledger.duringFault({}, () => this.outage());
+
 		await this.emitEach(["after"]);
 		this.released.resolve();
 
@@ -194,6 +199,7 @@ class LongOutageRun {
 			outageOutcomes = tally(await this.emitWindow(second), outageOutcomes);
 			const untilSecondEndsMs =
 				startMs + second * SECOND_MS - this.controls.clock.monotonicNow();
+
 			await elapsed(
 				Math.max(0, Math.ceil(untilSecondEndsMs)),
 				this.controls.clock,

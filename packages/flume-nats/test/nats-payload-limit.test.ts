@@ -101,6 +101,7 @@ describe("a NATS server's maximum payload", () => {
 		);
 
 		expect(hold).toBe("held");
+
 		await consumer.stop();
 		await connected.close(unbounded);
 	});

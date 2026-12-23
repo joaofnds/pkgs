@@ -16,6 +16,7 @@ export function intercepting<T extends object>(
 			if (typeof value !== "function") return value;
 
 			const bound = value.bind(object) as Original;
+
 			return property === name
 				? (...args: unknown[]) => around(bound, ...args)
 				: bound;

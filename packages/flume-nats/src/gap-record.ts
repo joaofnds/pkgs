@@ -73,6 +73,7 @@ function isIntent(value: unknown): value is Intent {
 	if (!isObject(value)) return false;
 
 	const { purgeBelow, counts, parkings } = value;
+
 	return (
 		isCount(purgeBelow) &&
 		recordOf(counts, isTotals) &&

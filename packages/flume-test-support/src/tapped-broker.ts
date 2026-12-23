@@ -25,6 +25,7 @@ export function tappedBroker(broker: Broker, taps: BrokerTaps): Broker {
 			signal,
 		);
 	const { retention } = broker;
+
 	return {
 		get connected() {
 			return broker.connected;

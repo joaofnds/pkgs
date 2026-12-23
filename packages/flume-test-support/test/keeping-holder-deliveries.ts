@@ -9,6 +9,7 @@ export function keepingHolderDeliveries(
 		...controls,
 		broker: (role) => (instance) => {
 			const broker = controls.broker(role)(instance);
+
 			if (role === "claimant") return broker;
 
 			return tappedBroker(broker, {

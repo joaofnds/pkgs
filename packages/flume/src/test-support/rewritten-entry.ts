@@ -17,6 +17,8 @@ export function rewrittenEntry(
 			settings: { ...entry.settings, ...change.settings },
 		}),
 	);
+
 	server.replaceEntry(address, { current: stored.bytes, next: bytes });
+
 	return bytes;
 }

@@ -76,6 +76,7 @@ describe(pollUntil, () => {
 		const heldAtTheEnd = async () => {
 			checkedAt.push(clock.monotonicNow());
 			await new Promise<void>((resolve) => clock.after(20, resolve));
+
 			return clock.monotonicNow() >= 50;
 		};
 

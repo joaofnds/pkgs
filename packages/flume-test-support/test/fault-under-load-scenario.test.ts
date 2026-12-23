@@ -216,6 +216,7 @@ describe(faultUnderLoadScenario, () => {
 						const publish = broker.publish.bind(broker);
 						broker.publish = async (topic, body, eventId) => {
 							if (!faulting) return publish(topic, body, eventId);
+
 							unknown.resolve();
 							throw new PublishUnknownError("deadline", eventId);
 						};
@@ -270,6 +271,7 @@ describe(faultUnderLoadScenario, () => {
 			const controls = serverFaultUnderLoadControls(server, clock, async () => {
 				await elapsed(1, clock);
 				const topic = new Topic(controls.topic);
+
 				for (const position of server.listSubscriptions(topic))
 					server.deletePosition(position);
 			});

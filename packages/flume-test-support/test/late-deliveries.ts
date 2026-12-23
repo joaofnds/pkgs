@@ -18,6 +18,7 @@ export class LateDeliveries {
 	readonly broker: BrokerFactory = (instance) => {
 		const broker = this.factory(instance);
 		const prepare = broker.prepare.bind(broker);
+
 		broker.prepare = (sub, terms, deliver, signal) =>
 			prepare(
 				sub,
@@ -35,6 +36,7 @@ export class LateDeliveries {
 				},
 				signal,
 			);
+
 		return broker;
 	};
 }

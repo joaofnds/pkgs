@@ -46,9 +46,11 @@ export function instancePositionOfGroup(
 	const [namespace, name, marker, instanceId, ...rest] = group.split(":");
 	if (marker !== BROADCAST_MARKER || !isInstanceId(instanceId))
 		return undefined;
+
 	if (rest.length > 0) return undefined;
 
 	const subscription = subscriptionOfGroup(topic, `${namespace}:${name}`);
+
 	return subscription === undefined ? undefined : { subscription, instanceId };
 }
 

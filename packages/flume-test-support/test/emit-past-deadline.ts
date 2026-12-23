@@ -9,8 +9,10 @@ export async function emitPastDeadline(
 ): Promise<{ readonly settled: Promise<void> }> {
 	app.broker.holdPublishes();
 	const settled = app.emit(emission);
+
 	settled.catch(() => {});
 	await app.broker.publishesHeld(1);
 	clock.advance(MAX_PUBLISH_DEADLINE_MS);
+
 	return { settled };
 }

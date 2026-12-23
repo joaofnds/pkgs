@@ -39,13 +39,17 @@ describe(RedisBroker, () => {
 				probe,
 			},
 		);
+
 		brokers.push(broker);
+
 		return broker;
 	}
 
 	async function maxEntries(entries: string): Promise<AsyncDisposable> {
 		const previous = await inspector.configGet("stream-node-max-entries");
+
 		await inspector.configSet("stream-node-max-entries", entries);
+
 		return {
 			[Symbol.asyncDispose]: async () => {
 				await inspector.configSet(previous);

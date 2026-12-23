@@ -13,6 +13,7 @@ export class HalfOpenRedisConnections {
 	filter(): ConnectionFilter {
 		const connection: Connection = { silenced: false };
 		const requests = new FrameReader(commandAt);
+
 		return {
 			request: (chunk) => {
 				if (connection.silenced) return Buffer.alloc(0);
@@ -26,6 +27,7 @@ export class HalfOpenRedisConnections {
 					)
 						this.named.set(name, connection);
 				}
+
 				return chunk;
 			},
 			reply: (chunk) => (connection.silenced ? Buffer.alloc(0) : chunk),
@@ -37,6 +39,7 @@ export class HalfOpenRedisConnections {
 			if (!matches(name)) continue;
 
 			connection.silenced = true;
+
 			return name;
 		}
 		throw new UnnamedConnectionError();

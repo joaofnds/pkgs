@@ -46,6 +46,7 @@ export const declarationCases = {
 
 			const to = await fixture.serverTime();
 			const entries = await fixture.entries("charge");
+
 			assertClaim({
 				claim:
 					"each entry names its owner and a first-declared time read during the start",
@@ -68,6 +69,7 @@ export const declarationCases = {
 		await app.start();
 
 		const entries = await fixture.entries("charge");
+
 		assertClaim({
 			claim: "the start writes an entry for each resource it adopts",
 			actual: entries.map((entry) => entry.kind),
@@ -213,6 +215,7 @@ export const declarationCases = {
 				"the retained subscription handles what the topic held before its first declaration",
 				() => handler.events.items.length > 0,
 			);
+
 			assertClaim({
 				claim: "the retained subscription handles the event the topic held",
 				actual: handler.events.items.map((event) => event.id),
@@ -256,6 +259,7 @@ export const declarationCases = {
 				"the verified subscription leaves starting",
 				() => charge.state.status !== "starting",
 			);
+
 			assertClaim({
 				claim:
 					"the verifying start runs the subscription and leaves both entries as the deploy step wrote them",
@@ -283,6 +287,7 @@ export const declarationCases = {
 				"the declared topic's subscription leaves starting",
 				() => audit.state.status !== "starting",
 			);
+
 			assertClaim({
 				claim:
 					"the missing topic's subscription ends as not declared with no topic, position or entry created, and the declared topic's subscription runs",
@@ -310,8 +315,10 @@ export const declarationCases = {
 			const handlers = [fixture.handler(), fixture.handler()];
 			const apps = handlers.map((handler) => {
 				const app = fixture.instance();
+
 				app.topic(fixture.topic);
 				app.on(fixture.topic, "charge", handler);
+
 				return app;
 			});
 
@@ -325,6 +332,7 @@ export const declarationCases = {
 				"the two events are handled",
 				() => handlers.flatMap((handler) => handler.events.items).length >= 2,
 			);
+
 			assertClaim({
 				claim:
 					"both starts resolve, the topic and subscription each have an entry, and the instances handle each event once between them",
@@ -375,6 +383,7 @@ export const declarationCases = {
 				"both subscriptions handle both events",
 				() => charge.events.items.length >= 2 && audit.events.items.length >= 2,
 			);
+
 			assertClaim({
 				claim:
 					"each subscription handles each event the topic held when it was created again",
@@ -414,6 +423,7 @@ export const declarationCases = {
 			const [, billingEntry] = await fixture.entries("charge", {
 				namespace: "billing",
 			});
+
 			assertClaim({
 				claim:
 					"the declaration omitting the defaults reports no drift and leaves the entries as the stated one wrote them, and the billing subscription's entry is owned by billing",
@@ -435,6 +445,7 @@ async function topicOwner(
 	retention: Retention,
 ): Promise<Flume> {
 	const owner = fixture.instance();
+
 	owner.topic(fixture.topic, { retention });
 	await owner.start();
 

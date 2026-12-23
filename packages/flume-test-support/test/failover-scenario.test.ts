@@ -123,10 +123,13 @@ describe(failoverScenario, () => {
 				broker: (role) => (instance) => {
 					const broker = controls.broker(role)(instance);
 					const publish = broker.publish.bind(broker);
+
 					broker.publish = async (topic, body, eventId) => {
 						if (!cut) return publish(topic, body, eventId);
+
 						throw new PublishUnknownError("deadline", eventId);
 					};
+
 					return broker;
 				},
 				storedEvents: {
@@ -497,6 +500,7 @@ describe(failoverScenario, () => {
 						...controls,
 						broker: (role) => (instance) => {
 							const broker = controls.broker(role)(instance);
+
 							if (role === "claimant") return broker;
 
 							return tappedBroker(broker, {
@@ -659,6 +663,7 @@ describe(failoverScenario, () => {
 								observe: async (read) => {
 									if (failedOver && role === "holder")
 										throw new TopologyReadRefusedError("disconnected");
+
 									return read();
 								},
 							}),

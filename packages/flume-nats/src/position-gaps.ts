@@ -26,6 +26,7 @@ export function positionGaps(
 ): PositionGaps {
 	const lastRemoved = purgeBelow - 1;
 	const beforeFirst = first - 1;
+
 	return {
 		neverDelivered: Math.max(0, lastRemoved - Math.max(delivered, beforeFirst)),
 		removedWhilePending: Math.min(

@@ -50,18 +50,21 @@ export function validateRedisBrokerOptions(options: RedisBrokerOptions): void {
 		confirm,
 		...unsupported
 	} = options;
+
 	refuseUnsupportedOptions(unsupported);
 	if (!isRedisUrl(url))
 		throw new InvalidFlumeConfigurationError({
 			field: "url",
 			requirement: "a redis:, rediss: or unix: URL",
 		});
+
 	if (probe !== undefined) validatePort("probe", probe, PROBE_PORT);
 	if (deduplication !== undefined && typeof deduplication !== "boolean")
 		throw new InvalidFlumeConfigurationError({
 			field: "deduplication",
 			requirement: "a boolean",
 		});
+
 	if (
 		deduplicationConnections !== undefined &&
 		!(deduplication === true && isPositiveInteger(deduplicationConnections))
@@ -70,6 +73,7 @@ export function validateRedisBrokerOptions(options: RedisBrokerOptions): void {
 			field: "deduplicationConnections",
 			requirement: "an integer of at least 1, set with deduplication: true",
 		});
+
 	if (confirm !== undefined && !isConfirmation(confirm))
 		throw new InvalidFlumeConfigurationError({
 			field: "confirm",
@@ -83,6 +87,7 @@ export function confirmationSetting(
 	confirm: RedisConfirmation | undefined,
 ): RedisConfirmation {
 	if (confirm === undefined) return "primary";
+
 	if (typeof confirm === "string") return confirm;
 
 	return { replicas: confirm.replicas };

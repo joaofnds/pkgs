@@ -49,11 +49,13 @@ export class RecreatablePosition implements PreparedConsumer {
 		this.current = first;
 		const owner = this.owner;
 		const position = this;
+
 		this.lifetime = Object.freeze({
 			get state() {
 				const current = position.current.lifetime.state;
 				const recovering =
 					current.status === "stopped" || current.status === "terminal";
+
 				return owner.state.status === "running" && !recovering
 					? current
 					: owner.state;
@@ -145,6 +147,7 @@ export class RecreatablePosition implements PreparedConsumer {
 				return await step();
 			} catch (cause) {
 				if (cause instanceof TopologyLostError) throw cause;
+
 				if (this.stopping.signal.aborted) return undefined;
 
 				this.owner.readFailed(cause);

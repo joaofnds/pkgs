@@ -24,6 +24,7 @@ export class OrderProbe implements Probe {
 							throw new Error("expected a fake broker delivery");
 
 						this.current = msg;
+
 						return deliver(msg);
 					},
 					signal,
@@ -60,6 +61,7 @@ export class OrderProbe implements Probe {
 			throw new Error("expected a broker delivery before its probe event");
 
 		const { acked, nacked, parked } = this.current;
+
 		this.calls.push({
 			call,
 			acked,

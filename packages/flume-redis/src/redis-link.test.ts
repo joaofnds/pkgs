@@ -279,6 +279,7 @@ describe(RedisLink, () => {
 				2,
 				[["dialFailed", new ServerUnresponsiveError(ANSWER_WITHIN_MS)]],
 			]);
+
 			await link.end();
 		});
 	});

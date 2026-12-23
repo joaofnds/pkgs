@@ -21,9 +21,12 @@ export class PositionWatch {
 		read: () => Promise<PositionObservation>,
 	): Promise<PositionObservation> {
 		const atMs = this.options.clock.monotonicNow();
+
 		this.acted = this.spanned;
 		const observation = await read();
+
 		this.sighted(observation, atMs);
+
 		return observation;
 	}
 

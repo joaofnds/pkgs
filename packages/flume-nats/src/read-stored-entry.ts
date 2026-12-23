@@ -12,6 +12,7 @@ export async function readStoredEntry(
 		.catch((cause: unknown) => {
 			if (deniedPermission(cause))
 				throw new TopologyReadRefusedError("permission", cause);
+
 			throw cause;
 		});
 	if (stored === null) return { kind: "absent" };

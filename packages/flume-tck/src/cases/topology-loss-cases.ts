@@ -335,6 +335,7 @@ export const topologyLossCases = {
 				actual: undeclared(recreated),
 				expected: "resolved",
 			});
+
 			const later = fixture.instance();
 			later.topic(fixture.topic);
 			const charge = fixture.handler();
@@ -345,6 +346,7 @@ export const topologyLossCases = {
 				"the recreated subscription handles the event emitted after the recreate",
 				() => charge.events.items.length > 0,
 			);
+
 			assertClaim({
 				claim:
 					"the recreated subscription handles only the event emitted after the recreate",

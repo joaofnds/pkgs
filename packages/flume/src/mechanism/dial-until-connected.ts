@@ -24,10 +24,12 @@ export async function dialUntilConnected<Connection>(
 	const { signal, clock, random } = dialling;
 	for (let failures = 0; ; failures += 1) {
 		signal.throwIfAborted();
+
 		try {
 			return await dialling.dial();
 		} catch (cause) {
 			signal.throwIfAborted();
+
 			if (dialling.isPermanent(cause)) throw cause;
 
 			dialling.failed(cause);

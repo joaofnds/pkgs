@@ -20,6 +20,7 @@ async function run(command: string[]) {
 			...files.flatMap((file) => ["-f", file]),
 			...args,
 		);
+
 	console.log("Disposable benchmark project", lab.project);
 	let interrupted: NodeJS.Signals | undefined;
 	let child: ReturnType<typeof spawn> | undefined;
@@ -27,6 +28,7 @@ async function run(command: string[]) {
 		interrupted = signal;
 		child?.kill(signal);
 	};
+
 	process.on("SIGINT", stop);
 	process.on("SIGTERM", stop);
 	try {
@@ -35,6 +37,7 @@ async function run(command: string[]) {
 			compose("port", "primary", "6379"),
 			compose("port", "nats-a", "4222"),
 		]);
+
 		for (const address of [redis, nats])
 			assert.match(address, /^127\.0\.0\.1:\d+$/);
 		const admin = createClient({
@@ -46,6 +49,7 @@ async function run(command: string[]) {
 				reconnectStrategy: (attempt) => (attempt < 10 ? 100 : false),
 			},
 		});
+
 		admin.on("error", () => {});
 		try {
 			await admin.connect();
@@ -57,6 +61,7 @@ async function run(command: string[]) {
 			if (admin.isOpen) await admin.close();
 		}
 		if (interrupted) throw new Error("Benchmark interrupted");
+
 		child = spawn(command[0], command.slice(1), {
 			stdio: "inherit",
 			env: {
@@ -71,6 +76,7 @@ async function run(command: string[]) {
 			},
 		});
 		const [code] = await once(child, "exit");
+
 		process.exitCode = typeof code === "number" ? code : 1;
 	} finally {
 		process.off("SIGINT", stop);

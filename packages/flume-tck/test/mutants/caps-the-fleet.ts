@@ -19,6 +19,7 @@ export class FleetSeats {
 		}
 
 		const seated = Promise.withResolvers<void>();
+
 		this.waiting.push(seated.resolve);
 		await seated.promise;
 	}

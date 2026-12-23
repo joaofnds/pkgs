@@ -18,6 +18,7 @@ describe("SweepRendezvous", () => {
 
 	beforeEach(() => {
 		const clock = new SystemClock();
+
 		server = new FakeServer({ clock });
 		started = [];
 		rendezvous = new SweepRendezvous(
@@ -32,6 +33,7 @@ describe("SweepRendezvous", () => {
 			clock: new SystemClock(),
 			random: new FakeRandom(),
 		});
+
 		await fake.connect(new AbortController().signal);
 		const recording = new RetentionAlteredBroker(
 			fake,
@@ -41,6 +43,7 @@ describe("SweepRendezvous", () => {
 					return wrapped.sweep(sweep);
 				}),
 		);
+
 		return rendezvous.broker(recording);
 	}
 

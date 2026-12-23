@@ -66,7 +66,9 @@ describe(Worker, () => {
 				probe,
 				lost: () => {},
 			});
+
 			runs.push(run);
+
 			return run;
 		}
 
@@ -100,6 +102,7 @@ describe(Worker, () => {
 
 			beforeEach(async () => {
 				const entered = Promise.withResolvers<void>();
+
 				probe = new FakeProbe();
 				acquired = Promise.withResolvers<PreparedConsumer>();
 				late = new LateCleanup();
@@ -109,6 +112,7 @@ describe(Worker, () => {
 						async prepare(sub) {
 							opened.push(sub.name);
 							entered.resolve();
+
 							return acquired.promise;
 						},
 					},
@@ -242,6 +246,7 @@ describe(Worker, () => {
 
 			beforeEach(async () => {
 				const preparingSecond = Promise.withResolvers<void>();
+
 				second = Promise.withResolvers<PreparedConsumer>();
 				events = [];
 				run = worker(
@@ -335,6 +340,7 @@ describe(Worker, () => {
 					}),
 					probe,
 				);
+
 				sibling = run.register(jobsSubscription("sibling"));
 				failed = run.register(waiting);
 				await run.start({
@@ -384,6 +390,7 @@ describe(Worker, () => {
 					consumerBySubscription({ sibling: () => preparedHandle() }),
 					probe,
 				);
+
 				sibling = run.register(jobsSubscription("sibling"));
 				lost = run.register(waiting);
 				await run.start({
@@ -515,6 +522,7 @@ describe(Worker, () => {
 
 			beforeEach(async () => {
 				const installing = Promise.withResolvers<void>();
+
 				early = preparedHandle();
 				later = Promise.withResolvers<PreparedConsumer>();
 				pulled = [];
@@ -828,6 +836,7 @@ describe(Worker, () => {
 			beforeEach(async () => {
 				const prepared = Promise.withResolvers<void>();
 				const reader = preparedHandle();
+
 				second = Promise.withResolvers<PreparedConsumer>();
 				pulling = [];
 				run = worker(
@@ -960,6 +969,7 @@ describe(Worker, () => {
 
 			beforeEach(async () => {
 				const entered = Promise.withResolvers<void>();
+
 				release = Promise.withResolvers<void>();
 				run = worker({
 					async prepare() {
@@ -1056,6 +1066,7 @@ describe(Worker, () => {
 					},
 				});
 				const sub = run.register(jobsSubscription("billing"));
+
 				sub.observeTerminal(() => run.stop(AbortSignal.abort()));
 				await run.start();
 			});
@@ -1083,6 +1094,7 @@ describe(Worker, () => {
 						throw fault;
 					},
 				};
+
 				run = worker({
 					async prepare(sub) {
 						return {

@@ -35,6 +35,7 @@ export const nats: BrokerProfile = {
 	server: async () => {
 		await using opening = new AsyncDisposableStack();
 		const connection = await connect({ servers: brokerUrl() });
+
 		opening.defer(() => connection.close());
 		const { streams, consumers } = await jetstreamManager(connection);
 		const opened = opening.move();
@@ -55,6 +56,7 @@ export const nats: BrokerProfile = {
 			losingADelivery: async (subscription: Subscription) => {
 				const proxy = opened.use(await FaultProxy.start(brokerUrl()));
 				let lost = false;
+
 				proxy.filterConnections(() =>
 					dropNatsDeliveries(
 						`$JS.ACK.${topicStreamName(subscription.topic)}.${consumerName(subscription)}.`,
@@ -62,10 +64,12 @@ export const nats: BrokerProfile = {
 							if (lost) return false;
 
 							lost = true;
+
 							return true;
 						},
 					),
 				);
+
 				return {
 					broker: natsBroker({ servers: [proxy.url], replicas: 1 }),
 					readAgainWithinMs: pullExpiryMs(MIN_LEASE_MS),
@@ -128,6 +132,7 @@ export const nats: BrokerProfile = {
 							cause.code === JetStreamApiCodes.StreamNotFound)
 					)
 						return true;
+
 					throw cause;
 				}
 			},
@@ -144,10 +149,12 @@ export const nats: BrokerProfile = {
 			refuseParkingWrites: async (subscription: Subscription) => {
 				const name = parkingStreamName(subscription.topic);
 				const { config } = await streams.info(name);
+
 				await streams.update(name, {
 					max_bytes: 1,
 					discard: DiscardPolicy.New,
 				});
+
 				return async () => {
 					await streams.update(name, {
 						max_bytes: config.max_bytes,

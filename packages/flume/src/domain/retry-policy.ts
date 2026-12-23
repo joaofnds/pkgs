@@ -16,6 +16,7 @@ export class RetryPolicy {
 				field: "subscription.maxAttempts",
 				requirement: `an integer from ${MIN_MAX_ATTEMPTS} through ${MAX_MAX_ATTEMPTS} attempts`,
 			});
+
 		this.maxAttempts = maxAttempts;
 	}
 

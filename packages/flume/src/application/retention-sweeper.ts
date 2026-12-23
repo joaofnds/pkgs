@@ -121,11 +121,13 @@ export class RetentionSweeper {
 	): Promise<void> {
 		const topic = subscription.topic;
 		const loss = { subscription, resource };
+
 		try {
 			await this.options.store.lost(subscription, resource);
 		} catch (cause) {
 			this.pendingLosses(topic).push(loss);
 			this.failed(topic, cause);
+
 			return;
 		}
 
@@ -150,7 +152,9 @@ export class RetentionSweeper {
 
 	private pendingLosses(topic: Topic): Loss[] {
 		const pending = this.unrecordedLosses.get(topic.key()) ?? [];
+
 		this.unrecordedLosses.set(topic.key(), pending);
+
 		return pending;
 	}
 
@@ -178,7 +182,9 @@ export class RetentionSweeper {
 	/** Starts a topic's turns once the sweeper runs and knows both the topic and its retention, and reads the totals the broker already holds rather than show none until the first turn. */
 	private begin(key: string): void {
 		const topic = this.topics.get(key);
+
 		if (!this.running || this.turns.has(key)) return;
+
 		if (topic === undefined || !this.retentions.has(key)) return;
 
 		this.schedule(key);
@@ -193,6 +199,7 @@ export class RetentionSweeper {
 			SHORTEST_SWEEP_SHARE +
 			(1 - SHORTEST_SWEEP_SHARE) * this.options.random.fraction();
 		const delayMs = sweepPeriodMs(retention.maxAgeMs) * share;
+
 		this.turns.set(
 			key,
 			this.options.clock.after(delayMs, () => {
@@ -209,6 +216,7 @@ export class RetentionSweeper {
 		const periodMs = sweepPeriodMs(retention.maxAgeMs);
 		const period = new AbortController();
 		const cancel = this.options.clock.after(periodMs, () => period.abort());
+
 		try {
 			await this.sweep({
 				topic,
@@ -226,6 +234,7 @@ export class RetentionSweeper {
 
 	private async sweep(turn: SweepTurn): Promise<void> {
 		const { topic } = turn;
+
 		await this.recordPendingLosses(topic);
 		try {
 			await this.clean(turn);
@@ -249,11 +258,13 @@ export class RetentionSweeper {
 				for (const subscription of await topology.listSubscriptions(topic))
 					await topology.deletePosition(subscription);
 				await topology.deleteTopic(topic);
+
 				return;
 			}
 		}
 
 		const listed = await this.listed(topic);
+
 		for (const { subscription, entry } of listed)
 			if (entry?.state === "retired")
 				await this.deletePosition(topic, subscription);
@@ -269,6 +280,7 @@ export class RetentionSweeper {
 	): Promise<void> {
 		const { store, clock, instanceId } = this.options;
 		const thresholds = broadcastThresholds(listed);
+
 		try {
 			const atMs = clock.monotonicNow();
 			const observation = await store.observePositions(topic);
@@ -281,6 +293,7 @@ export class RetentionSweeper {
 						? undefined
 						: thresholds.get(position.subscription.key()),
 			);
+
 			for (const position of dead) {
 				await store.deleteInstancePosition(position);
 				this.deadPositions.deleted(topic, position);
@@ -309,6 +322,7 @@ export class RetentionSweeper {
 		try {
 			await serverClock.sample();
 			const nowMs = serverClock.nowMs();
+
 			await store.sweep({
 				topic,
 				strategy,
@@ -338,6 +352,7 @@ export class RetentionSweeper {
 				stored.kind === "present"
 					? decoded(stored.bytes, "subscription")
 					: undefined;
+
 			listed.push({ subscription, entry });
 		}
 
@@ -367,6 +382,7 @@ function decoded(
 			cause instanceof UnsupportedRecordVersionError
 		)
 			return undefined;
+
 		throw cause;
 	}
 }
@@ -395,6 +411,7 @@ function broadcastThresholds(
 
 	for (const { subscription, entry } of listed) {
 		if (entry === undefined || entry.state === "retired") continue;
+
 		const { settings } = entry;
 		if ("delivery" in settings && settings.delivery === DeliveryMode.Broadcast)
 			thresholds.set(
@@ -410,6 +427,7 @@ function parkingAgeOf(entry: TopologyEntry): number | undefined {
 	const { settings } = entry;
 	if (entry.state === "retired" || !("parkingAgeMs" in settings))
 		return undefined;
+
 	if (settings.delivery === DeliveryMode.Broadcast) return undefined;
 
 	return settings.parkingAgeMs;

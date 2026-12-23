@@ -88,6 +88,7 @@ export async function groupsOf(
 		return await connection.xInfoGroups(stream);
 	} catch (cause) {
 		if (await streamDeleted(connection, stream)) return [];
+
 		throw cause;
 	}
 }
@@ -98,6 +99,7 @@ export async function refusedForMemory<T>(write: () => Promise<T>): Promise<T> {
 	} catch (cause) {
 		if (isErrorCode(cause, "OOM"))
 			throw new TopologyWriteRefusedError("memory", cause);
+
 		throw cause;
 	}
 }

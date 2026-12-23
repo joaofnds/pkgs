@@ -111,6 +111,7 @@ export class NatsConsumer implements PreparedConsumer {
 		this.parking = options.parking;
 		this.deletePosition = options.deletePosition;
 		const { clock, random } = options.instance;
+
 		this.topicBackoff = new PullBackoff({ clock, random, terms: this.terms });
 		this.redriveBackoff = new PullBackoff({ clock, random, terms: this.terms });
 	}
@@ -162,6 +163,7 @@ export class NatsConsumer implements PreparedConsumer {
 				await this.pause();
 				continue;
 			}
+
 			if (this.freeSlots === 0) {
 				await Promise.race(this.inFlight);
 				continue;
@@ -204,12 +206,14 @@ export class NatsConsumer implements PreparedConsumer {
 		if (this.stopping) return;
 
 		const woken = Promise.withResolvers<void>();
+
 		this.wake = woken.resolve;
 		const unwatch = this.connection.onChange(woken.resolve);
 		const cancel =
 			delayMs === undefined
 				? () => {}
 				: this.instance.clock.after(delayMs, woken.resolve);
+
 		await woken.promise;
 		cancel();
 		unwatch();
@@ -241,6 +245,7 @@ export class NatsConsumer implements PreparedConsumer {
 			});
 			for await (const msg of this.pull)
 				this.dispatch(this.delivered(route, msg, pulledAtMs));
+
 			return undefined;
 		} catch (cause) {
 			if (this.connection.reconnecting) return undefined;
@@ -251,6 +256,7 @@ export class NatsConsumer implements PreparedConsumer {
 
 	private async explain(route: Route, cause: unknown): Promise<void> {
 		const loss = await this.lossOf(route);
+
 		if (this.stopping) return;
 
 		if (loss === undefined) this.owner.readFailed(cause);
@@ -287,6 +293,7 @@ export class NatsConsumer implements PreparedConsumer {
 
 		this.lookingUp = true;
 		const loss = await this.lossOf(route);
+
 		this.lookingUp = false;
 		if (loss !== undefined) this.end("lost", new TopologyLostError(loss));
 	}

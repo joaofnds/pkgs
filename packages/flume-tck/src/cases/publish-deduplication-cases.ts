@@ -14,6 +14,7 @@ async function startedOwner(
 	topic = fixture.topic,
 ): Promise<void> {
 	const owner = fixture.instance();
+
 	owner.topic(topic, {
 		retention: Retention.window({ maxAgeMs: HOUR_MS }),
 		deduplicationWindowMs,
@@ -26,7 +27,9 @@ async function startedProducer(
 	options: { readonly deduplication: boolean; readonly namespace?: string },
 ): Promise<Flume> {
 	const producer = fixture.instance(options);
+
 	await producer.start();
+
 	return producer;
 }
 

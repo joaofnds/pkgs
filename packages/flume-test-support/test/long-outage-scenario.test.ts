@@ -79,6 +79,7 @@ describe(longOutageScenario, () => {
 					tappedBroker(controls.broker(instance), {
 						delivered: (sub, message) => {
 							if (sub.name !== "receipt") return message;
+
 							if (message.deliveryCount > 1)
 								firstRedelivered.resolve(message.id);
 							if (message.id !== SECOND_ID) return message;

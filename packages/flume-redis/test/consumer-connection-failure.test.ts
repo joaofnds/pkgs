@@ -54,9 +54,11 @@ describe.concurrent("RedisBroker consuming when its connection fails", () => {
 		const topic = uniqueTopic();
 		const probe = new RecordingBrokerProbe();
 		const broker = redisBroker({ url: proxy.url, probe })(flumeInstance());
+
 		running.defer(() => broker.close(unbounded));
 		await broker.connect(unbounded);
 		const declared = declaration(topic);
+
 		await new Declarer(broker.topology).declare(declared);
 		const delivered = Promise.withResolvers<DeliveredMessage>();
 		const consumer = await consume(
@@ -64,6 +66,7 @@ describe.concurrent("RedisBroker consuming when its connection fails", () => {
 			declared.subscriptions[0],
 			async (msg) => delivered.resolve(msg),
 		);
+
 		running.defer(() => consumer.stop());
 
 		return {
@@ -89,6 +92,7 @@ describe.concurrent("RedisBroker consuming when its connection fails", () => {
 					new Uint8Array([2]),
 					new EventId({ producer: "billing", value: "e-2" }),
 				);
+
 				return (await delivered.promise).body;
 			},
 		};
@@ -250,6 +254,7 @@ describe.concurrent("RedisBroker consuming when its connection fails", () => {
 			topicStreamKey(healthy.subscriptions[0].topic),
 			groupName(healthy.subscriptions[0]),
 		);
+
 		expect([
 			settled,
 			pending,

@@ -4,6 +4,7 @@ import { BrokerDecorator } from "../../src/broker-decorator";
 function joined(subscription: SubscriptionAddress): SubscriptionAddress {
 	const path = `${subscription.namespace}.${subscription.name}`;
 	const split = path.lastIndexOf(".");
+
 	return new SubscriptionAddress({
 		topic: subscription.topic,
 		namespace: path.slice(0, split),

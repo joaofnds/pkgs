@@ -13,7 +13,9 @@ export function settlingAround(
 	return intercepting(connection, moment.command, async (original, ...args) => {
 		if (moment.when === "before") await settle();
 		const reply = await original(...args);
+
 		if (moment.when === "after") await settle();
+
 		return reply;
 	});
 }

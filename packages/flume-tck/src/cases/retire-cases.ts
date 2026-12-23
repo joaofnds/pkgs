@@ -29,12 +29,14 @@ function rejectionReason(error: unknown): unknown {
 
 async function declaredTopic(fixture: ContractFixture): Promise<void> {
 	const owner = fixture.instance();
+
 	owner.topic(fixture.topic);
 	await owner.declare();
 }
 
 async function declaredCharge(fixture: ContractFixture): Promise<void> {
 	const earlier = fixture.instance();
+
 	earlier.topic(fixture.topic);
 	earlier.on(fixture.topic, "charge", fixture.handler());
 	await earlier.declare();
@@ -46,12 +48,14 @@ async function sweeping(
 	positionDeletes?: PositionDeleteHold,
 ): Promise<void> {
 	const app = fixture.instance({ positionDeletes });
+
 	app.topic(fixture.topic, { retention: SWEPT });
 	await app.start();
 }
 
 async function retiredCharge(fixture: ContractFixture): Promise<void> {
 	const declaring = fixture.instance();
+
 	declaring.topic(fixture.topic, { retention: SWEPT });
 	declaring.on(fixture.topic, "charge", fixture.handler());
 	await declaring.declare();
@@ -78,6 +82,7 @@ export const retireCases = {
 			await retiring.retire([{ topic: fixture.topic, subscription: "charge" }]);
 
 			const [, retired] = await fixture.entries("charge");
+
 			assertClaim({
 				claim:
 					"the entry keeps its settings, owner and first-declared time as a tombstone, and the position is gone",
@@ -337,6 +342,7 @@ export const retireCases = {
 			await retiredCharge(fixture);
 
 			await fixture.createResources("charge");
+
 			assertClaim({
 				claim: "the start creates the position again after the retire",
 				actual: await fixture.positionPresent("charge"),
@@ -418,6 +424,7 @@ export const retireCases = {
 			await fixture.instance().retire([{ topic: fixture.topic }]);
 
 			await fixture.createResources("charge");
+
 			assertClaim({
 				claim:
 					"the racing declaration creates the stream and position again after the retire",

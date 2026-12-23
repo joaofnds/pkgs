@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 
 export async function disposalFailure() {
 	const cleanup = new AsyncDisposableStack();
+
 	cleanup.defer(() => {
 		throw new Error("fixture close refused");
 	});

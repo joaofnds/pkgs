@@ -32,6 +32,7 @@ export class PositionRecreatingConsumer implements Consumer {
 	): Promise<PreparedConsumer> {
 		const { consumer } = this.options;
 		const prepared = await consumer.prepare(sub, terms, deliver, signal);
+
 		if (sub.delivery !== DeliveryMode.Broadcast) return prepared;
 
 		return new RecreatablePosition(prepared, {

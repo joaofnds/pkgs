@@ -15,11 +15,13 @@ export async function refusedWithin(
 	clock: Clock,
 ): Promise<number> {
 	const startedAt = clock.monotonicNow();
+
 	await pollUntil(
 		`an emit refuses with reason ${reason}`,
 		async () => (await refusal(flume.emit(topic, 1))) === reason,
 		5_000,
 		clock,
 	);
+
 	return clock.monotonicNow() - startedAt;
 }

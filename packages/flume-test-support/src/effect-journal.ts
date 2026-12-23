@@ -9,6 +9,7 @@ export class MemoryEffectJournal implements EffectJournal {
 
 	commit(key: string): void {
 		if (this.written.has(key)) return;
+
 		this.writes += 1;
 		this.written.set(key, [`effect-${this.writes}`]);
 	}

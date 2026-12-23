@@ -156,9 +156,11 @@ describe(Flume, () => {
 			probe: new FakeProbe(),
 			...options,
 		});
+
 		instance.topic("orders");
 		instance.on("orders", "charge", new RecordingHandler());
 		instance.on("orders", "refund", new RecordingHandler());
+
 		return { instance, broker: server.broker(instance.instanceId) };
 	}
 
@@ -168,6 +170,7 @@ describe(Flume, () => {
 			broker: server.connect,
 			probe: new FakeProbe(),
 		});
+
 		owners.push(owner);
 		owner.topic(topic);
 		await owner.start();
@@ -187,7 +190,9 @@ describe(Flume, () => {
 		await flume.emit("user.created", { userId: "1" });
 
 		expect(broker.published).toHaveLength(1);
+
 		const envelope = Envelope.parse(broker.published[0].body);
+
 		expect(new JsonCodec().decode(envelope.payload)).toEqual({ userId: "1" });
 	});
 
@@ -284,6 +289,7 @@ describe(Flume, () => {
 				Promise.withResolvers<AbortSignal>(),
 			];
 			let started = 0;
+
 			flume.topic("orders");
 			flume.on(
 				"orders",
@@ -1006,6 +1012,7 @@ describe(Flume, () => {
 			charge = new DecliningUntilFixed();
 			refund = new DecliningUntilFixed();
 			const twice = { retry: new RetryPolicy({ maxAttempts: 2 }) };
+
 			flume.topic("orders");
 			flume.on("orders", "charge", charge, twice);
 			flume.on("orders", "refund", refund, twice);
@@ -1275,6 +1282,7 @@ describe(Flume, () => {
 	describe("event id", () => {
 		async function handled(id?: string) {
 			const handler = new RecordingHandler();
+
 			flume.topic("orders");
 			flume.on("orders", "charge", handler);
 			await flume.start();
@@ -1511,6 +1519,7 @@ describe(Flume, () => {
 					broker: server.connect,
 					probe: new FakeProbe(),
 				});
+
 				owners.push(earlier);
 				declare(earlier);
 				await earlier.start();
@@ -1563,6 +1572,7 @@ describe(Flume, () => {
 					broker: server.connect,
 					probe: new FakeProbe(),
 				});
+
 				owners.push(reconciler);
 				reconciler.topic("orders");
 				reconciler.on("orders", "charge", new RecordingHandler(), { leaseMs });
@@ -1732,7 +1742,9 @@ describe(Flume, () => {
 						new RecordingHandler(),
 						attempts(declared),
 					);
+
 					await flume.start();
+
 					return health;
 				}
 
@@ -1742,6 +1754,7 @@ describe(Flume, () => {
 						broker: server.connect,
 						probe: new FakeProbe(),
 					});
+
 					reconciler.topic("orders");
 					reconciler.on(
 						"orders",
@@ -2139,6 +2152,7 @@ describe(Flume, () => {
 				broker: server.connect,
 				probe: new FakeProbe(),
 			});
+
 			owners.push(earlier);
 			earlier.topic("orders");
 			for (const name of subscriptions)
@@ -2921,6 +2935,7 @@ describe(Flume, () => {
 					broker: server.connect,
 					probe: new FakeProbe(),
 				});
+
 				owners.push(owner);
 				owner.topic("audit", { retention });
 				await owner.start();
@@ -3083,6 +3098,7 @@ describe(Flume, () => {
 					broker: server.connect,
 					probe: new FakeProbe(),
 				});
+
 				owners.push(deploy);
 				declare(deploy);
 				await deploy.declare();
@@ -3896,6 +3912,7 @@ describe(Flume, () => {
 
 			beforeEach(async () => {
 				const failed = chargingAndRefunding();
+
 				rollingBack = failed.broker;
 				rollingBack.failPrepares(
 					(sub) => sub.name === "refund",
@@ -3948,6 +3965,7 @@ describe(Flume, () => {
 			beforeEach(async () => {
 				const caller = new AbortController();
 				const failed = chargingAndRefunding();
+
 				abandoned = failed.broker;
 				abandoned.holdPrepares((sub) => sub.name === "refund");
 				abandoned.holdConsumerStops();
@@ -3994,6 +4012,7 @@ describe(Flume, () => {
 
 			beforeEach(async () => {
 				const failed = chargingAndRefunding({ stopDeadlineMs: 10_000 });
+
 				overtaken = failed.broker;
 				overtaken.failPrepares(
 					(sub) => sub.name === "refund",
@@ -4204,6 +4223,7 @@ describe(Flume, () => {
 			const declaring = flume.declare();
 
 			expect(() => register(flume)).toThrow(RegistrationClosedError);
+
 			await declaring;
 		});
 
@@ -4220,6 +4240,7 @@ describe(Flume, () => {
 				const refusal = await rejectionOf(call(flume));
 
 				expect(refusal).toEqual(anError(FlumeBusyError));
+
 				await flume.stop();
 				await declaring;
 			});
@@ -4239,6 +4260,7 @@ describe(Flume, () => {
 					clock,
 					probe: new FakeProbe(),
 				});
+
 				earlier.topic("orders");
 				earlier.on("orders", "charge", new RecordingHandler());
 				await earlier.declare();
@@ -4461,9 +4483,11 @@ describe(Flume, () => {
 					clock,
 					probe: new FakeProbe(),
 				});
+
 				owners.push(earlier);
 				declare(earlier);
 				await earlier.start();
+
 				return earlier;
 			}
 
@@ -4759,6 +4783,7 @@ describe(Flume, () => {
 					broker: server.connect,
 					probe: new FakeProbe(),
 				});
+
 				owners.push(earlier);
 				earlier.topic("orders");
 				earlier.on("orders", "charge", new RecordingHandler());
@@ -5438,6 +5463,7 @@ describe(Flume, () => {
 				clock,
 				probe: new FakeProbe(),
 			});
+
 			earlier.topic("orders");
 			earlier.on("orders", "charge", new RecordingHandler());
 			await earlier.declare();
@@ -5553,6 +5579,7 @@ describe(Flume, () => {
 			const refusal = await rejectionOf(flume.declare());
 
 			expect(refusal).toEqual(anError(FlumeBusyError));
+
 			await flume.stop();
 			await retiring;
 		});
@@ -6060,6 +6087,7 @@ describe(Flume, () => {
 					probe: new FakeProbe(),
 					stopDeadlineMs,
 				});
+
 				stopped.topic("orders");
 				stopped.on("orders", "charge", {
 					async handle(_event, context) {
@@ -6199,6 +6227,7 @@ describe(Flume, () => {
 					clock,
 					probe: new FakeProbe(),
 				});
+
 				heldBroker = server.broker(held.instanceId);
 				held.topic("orders");
 				held.on("orders", "charge", new RecordingHandler());
@@ -6238,6 +6267,7 @@ describe(Flume, () => {
 
 			beforeEach(async () => {
 				const failed = chargingAndRefunding();
+
 				failed.broker.failPrepares(
 					(sub) => sub.name === "refund",
 					permissionRefused,
@@ -6685,6 +6715,7 @@ describe(Flume, () => {
 				const address = { kind: "topic", topic: new Topic("orders") } as const;
 				const stored = server.readEntry(address);
 				if (stored.kind === "absent") throw new Error("no entry to corrupt");
+
 				server.replaceEntry(address, {
 					current: stored.bytes,
 					next: new TextEncoder().encode("{"),
@@ -6813,7 +6844,9 @@ describe(Flume, () => {
 					clock,
 					probe: new FakeProbe(),
 				});
+
 				owners.push(instance);
+
 				return instance;
 			}
 
@@ -7038,6 +7071,7 @@ describe(Flume, () => {
 
 		beforeEach(() => {
 			const ownServer = new FakeServer();
+
 			defaulted = new Flume({
 				namespace: "billing",
 				broker: ownServer.connect,
@@ -7057,6 +7091,7 @@ describe(Flume, () => {
 			await defaulted.emit("user.created", "payload");
 
 			const { dispatchedAt } = Envelope.parse(own.published[0].body);
+
 			expect(dispatchedAt.getTime()).toBeGreaterThanOrEqual(before.getTime());
 			expect(dispatchedAt.getTime()).toBeLessThanOrEqual(
 				new SystemClock().now().getTime(),
@@ -7100,6 +7135,7 @@ describe(Flume, () => {
 
 		beforeEach(() => {
 			const ownServer = new FakeServer();
+
 			minimal = new Flume({
 				namespace: "billing",
 				broker: ownServer.connect,

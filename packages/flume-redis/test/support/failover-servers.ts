@@ -51,6 +51,7 @@ export class FailoverServers implements AsyncDisposable {
 		const primaryUrl = await replication.url("primary");
 		const replicaUrl = await replication.url("replica");
 		const replica: RedisClient = createClient({ url: replicaUrl });
+
 		await replica.connect();
 		starting.defer(() => replica.destroy());
 		await pollUntil(
@@ -75,7 +76,9 @@ export class FailoverServers implements AsyncDisposable {
 		const endpoint = this.resources.use(
 			await FaultProxy.start(this.primaryUrl),
 		);
+
 		this.endpoints.push(endpoint);
+
 		return endpoint;
 	}
 
@@ -97,6 +100,7 @@ export class FailoverServers implements AsyncDisposable {
 
 	async switchOver(): Promise<void> {
 		const primary: RedisClient = createClient({ url: this.primaryUrl });
+
 		await primary.connect();
 		try {
 			await this.replica.sendCommand(["REPLICAOF", "NO", "ONE"]);
@@ -110,6 +114,7 @@ export class FailoverServers implements AsyncDisposable {
 	/** Fills memory on the primary, which the replica replicates, and sets a maxmemory on each server that puts it above the guard's threshold. Returns the replica's maxmemory, one byte more than the primary's, so the figure a guard shows says which server it read. */
 	async fillMemory(): Promise<number> {
 		const primary: RedisClient = createClient({ url: this.primaryUrl });
+
 		await primary.connect();
 		try {
 			await primary.setRange(FILLER_KEY, FILLER_BYTES, "x");
@@ -126,6 +131,7 @@ export class FailoverServers implements AsyncDisposable {
 			);
 			const primaryMaxmemory = Math.ceil(used / NEAR_MAXMEMORY);
 			const replicaMaxmemory = primaryMaxmemory + 1;
+
 			await limitMemory(primary, primaryMaxmemory);
 			await limitMemory(this.replica, replicaMaxmemory);
 

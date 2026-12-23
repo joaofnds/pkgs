@@ -10,6 +10,7 @@ export function retireEntry(
 	if (stored.kind === "absent") throw new Error("no entry to retire");
 
 	const tombstone = TopologyEntry.decode(stored.bytes, address.kind).retire();
+
 	server.replaceEntry(address, {
 		current: stored.bytes,
 		next: tombstone.encode(),

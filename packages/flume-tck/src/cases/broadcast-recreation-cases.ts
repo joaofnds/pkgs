@@ -26,10 +26,12 @@ const DEAD_AND_REMOVED_WITHIN_MS =
 async function refreshingCache(fixture: ContractFixture, probe: FakeProbe) {
 	const app = fixture.instance({ probe });
 	const handler = fixture.handler();
+
 	app.topic(fixture.topic);
 	const refresh = app.on(fixture.topic, "refresh-cache", handler, {
 		delivery: DeliveryMode.Broadcast,
 	});
+
 	await app.start();
 
 	return { app, handler, refresh };
@@ -54,6 +56,7 @@ async function pausedRefresher(
 	const handler = fixture.handler(() => released.passed);
 	const app = fixture.instance({ pause, probe });
 	const refresh = refreshingOnAShortWindow(fixture, app, handler);
+
 	await app.start();
 
 	return { app, probe, pause, released, handler, refresh };

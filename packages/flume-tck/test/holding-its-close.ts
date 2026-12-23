@@ -5,6 +5,7 @@ export function holdingItsClose(held: PromiseWithResolvers<FakeBroker>): SetUp {
 	return (broker) => {
 		broker.holdCloses();
 		held.resolve(broker);
+
 		return broker;
 	};
 }

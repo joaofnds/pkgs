@@ -60,14 +60,18 @@ describe("AcknowledgedTrim", () => {
 			instance: createFlumeInstance({ clock, random }),
 			failed: (cause) => failures.push(cause),
 		});
+
 		trims.push(trim);
+
 		return trim;
 	}
 
 	async function appended(stream: string, count: number): Promise<string[]> {
 		const ids: string[] = [];
+
 		for (let index = 0; index < count; index += 1)
 			ids.push(await control.xAdd(stream, "*", { envelope: `${index}` }));
+
 		return ids;
 	}
 
@@ -89,6 +93,7 @@ describe("AcknowledgedTrim", () => {
 			{ key: stream, id: ">" },
 			{ COUNT: read },
 		);
+
 		return (reply ?? []).flatMap(({ messages }) =>
 			messages.map(({ id }) => id),
 		);
@@ -349,6 +354,7 @@ describe("AcknowledgedTrim", () => {
 		> {
 			const user = await serverUser(control, ["~*", "&*", "+@all", "-xtrim"]);
 			const denied = new OpenedConnections();
+
 			return {
 				connection: await denied.open("acktrim-denied", user.url),
 				[Symbol.asyncDispose]: async () => {

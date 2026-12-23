@@ -17,9 +17,11 @@ export function validatePort<Port>(
 			field,
 			requirement: `an object implementing ${port}`,
 		});
+
 	for (const [member, presence] of Object.entries(members)) {
 		const value: unknown = Reflect.get(implementation, member);
 		if (typeof value === "function") continue;
+
 		if (presence === "optional" && value === undefined) continue;
 
 		throw new InvalidFlumeConfigurationError({

@@ -22,6 +22,7 @@ async function stoppingWhileHandling(
 	const running = fixture.gate();
 	const entered = fixture.collector<Event>();
 	const stopped = fixture.instance({ probe, stopDeadlineMs: STOP_DEADLINE_MS });
+
 	stopped.topic(fixture.topic);
 	stopped.on(
 		fixture.topic,
@@ -33,6 +34,7 @@ async function stoppingWhileHandling(
 	);
 	const live = fixture.instance();
 	const survivor = fixture.handler();
+
 	live.topic(fixture.topic);
 	live.on(fixture.topic, "charge", survivor);
 	await stopped.start();

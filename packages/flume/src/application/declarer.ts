@@ -173,6 +173,7 @@ export class Declarer {
 		},
 	): Promise<DeclarationOutcome> {
 		const declaredAt = await this.store.serverTime();
+
 		for (const topic of recreate.topics)
 			await this.requireRecreatable(topic, declaredAt);
 		const declaredTopics = new Set(
@@ -207,6 +208,7 @@ export class Declarer {
 					startsInstance,
 				}),
 			);
+
 			tally.subscription(subscription, outcome);
 		}
 
@@ -229,7 +231,9 @@ export class Declarer {
 		if (!topicDeclared) {
 			const recorded = await this.readTopic(subscription.topic);
 			if (recorded?.state === "retired") return RETIRED;
+
 			if (recorded === undefined && mode === "verify") return NOT_DECLARED;
+
 			if (recorded === undefined) return WAITING;
 
 			topicRetention = recorded.retention;
@@ -250,12 +254,14 @@ export class Declarer {
 	async reconcile(declaration: Declaration): Promise<DeclarationOutcome> {
 		const declaredAt = await this.store.serverTime();
 		const topicPlans: [TopicDeclaration, EntryPlan][] = [];
+
 		for (const topic of declaration.topics)
 			topicPlans.push([
 				topic,
 				await this.plan(this.topicTarget(topic, declaredAt)),
 			]);
 		const subscriptionPlans: [Subscription, EntryPlan][] = [];
+
 		for (const subscription of declaration.subscriptions)
 			subscriptionPlans.push([
 				subscription,
@@ -263,6 +269,7 @@ export class Declarer {
 			]);
 
 		const tally = new DeclarationTally();
+
 		for (const [topic, plan] of topicPlans)
 			tally.topic(topic.topic, await this.reconcileEntry(plan));
 		for (const [subscription, plan] of subscriptionPlans) {
@@ -330,6 +337,7 @@ export class Declarer {
 		const next = owned ? recorded.reconciledTo(own) : undefined;
 		const resource = await inspect();
 		if (resource.kind === "absent") return lostWith(resource.lost);
+
 		if (!next)
 			return declared(
 				resource,
@@ -352,6 +360,7 @@ export class Declarer {
 
 		for (;;) {
 			if (step.kind === "create") return target.create();
+
 			if (step.kind !== "replace") return step;
 
 			await target.changeInPlace();
@@ -373,6 +382,7 @@ export class Declarer {
 	): Promise<Settled> {
 		const state = await this.topicState(subscription.topic);
 		if (state === "retired") return RETIRED;
+
 		if (state === "undeclared") return WAITING;
 
 		return this.declareSubscription(subscription, declaredAt, {
@@ -406,9 +416,11 @@ export class Declarer {
 		const retired: TopologyEntryAddress[] = [];
 		const terms = new Map<string, SubscriptionTerms>();
 		const retentions = new Map<string, TopicSettings>();
+
 		for (const entry of entries) {
 			try {
 				const reading = await this.observeEntry(entry);
+
 				drift.push(...reading.drift);
 				if (reading.retired) retired.push(entry.address);
 				if (entry.subscriptionKey && reading.terms !== undefined)
@@ -435,6 +447,7 @@ export class Declarer {
 				unread.push({ address, source: sourceOf(address), cause });
 			}
 		}
+
 		return { drift, unread, retired, terms, retentions };
 	}
 
@@ -477,6 +490,7 @@ export class Declarer {
 			TopologyEntry.decode(stored.bytes, "topic").owner !== namespace
 		)
 			throw new RetireRejectedError("not-owner", target);
+
 		if (await this.anySubscriptionActive(topic))
 			throw new RetireRejectedError("active-subscriptions", target);
 
@@ -569,6 +583,7 @@ export class Declarer {
 				field: "recreate",
 				requirement: `topics this namespace owns, and ${declaration.topic.name} is owned by ${recorded.owner}`,
 			});
+
 		recorded.requireSameStrategy(
 			TopologyEntry.forTopic(declaration, declaredAt),
 		);
@@ -585,6 +600,7 @@ export class Declarer {
 		const entry = await this.store.readEntry(address);
 		if (entry.kind === "present" && isRetired(entry, address.kind)) {
 			if (!recreating) return RETIRED;
+
 			if (!(await this.reactivated(address, entry.bytes, own))) return RETIRED;
 		}
 
@@ -596,6 +612,7 @@ export class Declarer {
 				? await this.createdTopic(declaration)
 				: inspected;
 		const recorded = await this.writeEntry(address, own);
+
 		return {
 			...declared(resource, recorded.differencesFrom(own), source),
 			topicRetention: recorded.retention,
@@ -639,14 +656,17 @@ export class Declarer {
 			subscription.delivery === DeliveryMode.Competing
 		)
 			return lostWith(inspected.lost);
+
 		const resource =
 			inspected.kind === "absent"
 				? await this.createdPosition(subscription, "new")
 				: inspected;
 		if (resource === undefined) return LOST;
+
 		if (resource.kind === "position-refused") return resource;
 
 		const own = TopologyEntry.forSubscription(subscription, declaredAt);
+
 		return declaredSubscription(resource, { recorded, own }, sourceOf(address));
 	}
 
@@ -664,6 +684,7 @@ export class Declarer {
 		const entry = await this.store.readEntry(address);
 		if (entry.kind === "present" && isRetired(entry, address.kind)) {
 			if (!recreating) return RETIRED;
+
 			if (!(await this.reactivated(address, entry.bytes, own))) return RETIRED;
 		}
 
@@ -688,9 +709,11 @@ export class Declarer {
 				? await this.createdPosition(subscription, start)
 				: inspected;
 		if (resource === undefined) return LOST;
+
 		if (resource.kind === "position-refused") return resource;
 
 		const recorded = await this.writeEntry(address, own);
+
 		return declaredSubscription(resource, { recorded, own }, source);
 	}
 
@@ -740,6 +763,7 @@ export class Declarer {
 			await this.store.createPosition(subscription, start);
 		} catch (cause) {
 			if (cause instanceof TopologyLostError) return undefined;
+
 			if (
 				cause instanceof TopologyWriteRefusedError &&
 				subscription.delivery === DeliveryMode.Broadcast
@@ -768,6 +792,7 @@ async function readable<T>(settle: () => Promise<T>): Promise<T | Declared> {
 		return await settle();
 	} catch (cause) {
 		if (cause instanceof InvalidRecordEntryError) return INVALID_RECORD;
+
 		if (cause instanceof UnsupportedRecordVersionError)
 			return UNSUPPORTED_RECORD_VERSION;
 
@@ -800,6 +825,7 @@ function sourceOf(address: TopologyEntryAddress): EntrySource {
 	if (address.kind === "topic") return { topic: address.topic.name };
 
 	const { subscription } = address;
+
 	return {
 		topic: subscription.topic.name,
 		namespace: subscription.namespace,
@@ -866,6 +892,7 @@ function observedTerms(
 ): SubscriptionTerms | undefined {
 	const leaseMs = observedLeaseMs(resource, recorded);
 	if (leaseMs === undefined || !recorded) return undefined;
+
 	if (!("maxAttempts" in recorded.settings)) return undefined;
 
 	return { leaseMs, maxAttempts: recorded.settings.maxAttempts };
@@ -890,6 +917,7 @@ function observedLeaseMs(
 	recorded: TopologyEntry | undefined,
 ): number | undefined {
 	if ("leaseMs" in resource) return resource.leaseMs;
+
 	if (recorded && "leaseMs" in recorded.settings)
 		return recorded.settings.leaseMs;
 

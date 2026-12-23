@@ -101,6 +101,7 @@ class DeliveryEvidenceRun {
 
 	private async run(): Promise<DeliveryEvidence> {
 		const initial = this.open("initial");
+
 		await this.start(initial.app);
 		await this.settleBeforeTheCut(initial);
 		await this.ledger.duringFault({}, async () => {
@@ -111,6 +112,7 @@ class DeliveryEvidenceRun {
 		});
 
 		const restart = this.open("restart");
+
 		await this.start(restart.app);
 		await this.observeParking(restart);
 		await everythingSettled({
@@ -139,6 +141,7 @@ class DeliveryEvidenceRun {
 	private async settleBeforeTheCut(initial: Opened): Promise<void> {
 		const { app } = initial;
 		const topic = this.controls.topic;
+
 		await app.emit({ topic, key: NORMAL });
 		await app.emit({ topic, key: PARKED });
 		await pollUntil(
@@ -167,6 +170,7 @@ class DeliveryEvidenceRun {
 			broker: this.controls.broker(phase),
 			codec: this.codec,
 		});
+
 		app.flume.topic(this.controls.topic);
 		const destination = subscribeEffects({
 			ledger: this.ledger,
@@ -176,6 +180,7 @@ class DeliveryEvidenceRun {
 			options: { leaseMs: this.controls.leaseMs },
 			beforeEffect: (key) => this.beforeEffect(phase, key),
 		});
+
 		return { app, destination };
 	}
 
@@ -190,6 +195,7 @@ class DeliveryEvidenceRun {
 	): Promise<void> {
 		if (key === PARKED)
 			throw new PermanentFailure("the handler refuses this event");
+
 		if (key === INTERRUPTED && phase === "initial") {
 			this.interruptedRunning = true;
 			await this.cut.promise;
@@ -209,6 +215,7 @@ class DeliveryEvidenceRun {
 				throw new Error("the broker parked a record it could not read", {
 					cause: parked.error,
 				});
+
 			this.ledger.observe({
 				destination,
 				key: ledgerKeyIn(parked.body, this.codec),

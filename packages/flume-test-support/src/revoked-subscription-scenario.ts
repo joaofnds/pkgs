@@ -86,6 +86,7 @@ class RevokedSubscriptionRun {
 		});
 		const revoked = this.subscribe(app, topics.revoked);
 		const kept = this.subscribe(app, topics.kept);
+
 		await app.flume.start();
 		this.app = app;
 		await this.taken(app, revoked, BEFORE);
@@ -143,11 +144,13 @@ class RevokedSubscriptionRun {
 					subscription.name === SUBSCRIPTION,
 			);
 		if (!found) throw new Error(`no subscription on ${topic}`);
+
 		return found.state;
 	}
 
 	private subscribe(app: LedgerInstance, topic: string): Subscribed {
 		const journal = new MemoryEffectJournal();
+
 		app.flume.topic(topic);
 		const destination = subscribeEffects({
 			ledger: this.ledger,
@@ -155,6 +158,7 @@ class RevokedSubscriptionRun {
 			subscription: { topic, name: SUBSCRIPTION },
 			journal,
 		});
+
 		return { topic, destination, journal };
 	}
 }

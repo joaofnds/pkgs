@@ -35,9 +35,11 @@ async function started(
 	{ holder, slots, runs, released }: SlotHolder,
 ) {
 	const app = fixture.instance();
+
 	app.topic(fixture.topic);
 	app.on(fixture.topic, "charge", holding(holder, runs, released), { slots });
 	await app.start();
+
 	return app;
 }
 
@@ -90,6 +92,7 @@ export const slotCases = {
 			const fleet = [];
 			for (let instance = 0; instance < FLEET_SIZE; instance++) {
 				const app = fixture.instance();
+
 				app.topic(fixture.topic);
 				app.on(fixture.topic, "charge", {
 					async handle() {

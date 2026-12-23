@@ -114,7 +114,9 @@ export class FakeServer {
 			throw new FakeBrokerMisuseError("instance-connected", instance.id);
 
 		const broker = new FakeBroker(instance, this);
+
 		this.brokers.set(instance.id, broker);
+
 		return broker;
 	};
 
@@ -182,6 +184,7 @@ export class FakeServer {
 	): () => void {
 		const key = subscriptionKey(subscription);
 		const refusal = { error };
+
 		this.parkingRefusals.set(key, refusal);
 
 		return () => {
@@ -193,6 +196,7 @@ export class FakeServer {
 	/** Deletes the subscription's parking outside flume, with what it holds: a park fails with `ParkingLostError` and ends its consumer as lost, and the position reads as absent until a create of the position makes the parking again. */
 	deleteParking(subscription: SubscriptionAddress): void {
 		const key = subscriptionKey(subscription);
+
 		this.lostParkings.add(key);
 		this.parkedDeliveries.delete(key);
 		this.parkingStarts.set(key, this.published.length);
@@ -235,6 +239,7 @@ export class FakeServer {
 		if (stored === undefined || !sameBytes(stored, current)) return false;
 
 		this.entries.set(key, next);
+
 		return true;
 	}
 
@@ -282,18 +287,22 @@ export class FakeServer {
 		const removed = new Set(
 			held.filter((entry) => entry.storedAtMs < cutoffMs).map(({ id }) => id),
 		);
+
 		this.held.set(
 			topic.name,
 			held.filter((entry) => !removed.has(entry.id)),
 		);
 
 		const swept: SweptGap[] = [];
+
 		for (const group of this.groups.values())
 			if (group.sub.topic.equals(topic)) {
 				const count = group.remove(removed);
+
 				this.countGap(group.sub, count);
 				swept.push(...sweptGaps(new SubscriptionAddress(group.sub), count));
 			}
+
 		return swept;
 	}
 
@@ -304,9 +313,11 @@ export class FakeServer {
 		})
 			.map(({ position }) => Number(position))
 			.filter((index) => (this.parkedAt.get(index) ?? cutoffMs) < cutoffMs);
+
 		for (const index of expired) this.expiredPositions.add(index);
 
 		const current = this.gapsOf(subscription);
+
 		this.gapTotals.set(subscriptionKey(subscription), {
 			...current,
 			parked: {
@@ -314,6 +325,7 @@ export class FakeServer {
 				expired: current.parked.expired + expired.length,
 			},
 		});
+
 		return expired.length;
 	}
 
@@ -441,11 +453,13 @@ export class FakeServer {
 	inspectPosition(subscription: Subscription): PositionResource {
 		const position = this.positions.get(subscription.key());
 		const parkingLost = this.lostParkings.has(subscriptionKey(subscription));
+
 		if (position === undefined)
 			return {
 				kind: "absent",
 				lost: parkingLost ? ["messages", "parking"] : ["messages"],
 			};
+
 		if (parkingLost) return { kind: "absent", lost: ["parking"] };
 
 		return { kind: "present", settings: position.settings };
@@ -463,7 +477,9 @@ export class FakeServer {
 
 	createPosition(subscription: Subscription, start: SubscriptionStart): void {
 		if (this.positionCreateError !== undefined) throw this.positionCreateError;
+
 		if (this.isLost(subscription.topic)) throw new TopologyLostError();
+
 		this.lostParkings.delete(subscriptionKey(subscription));
 		if (this.positions.has(subscription.key())) return;
 
@@ -475,6 +491,7 @@ export class FakeServer {
 
 	private offerRedriven(group: FakeGroup): void {
 		const waiting = this.redriveRoutes.get(group.sub.key()) ?? [];
+
 		this.redriveRoutes.delete(group.sub.key());
 		for (const entry of waiting) group.offer(entry);
 	}
@@ -495,6 +512,7 @@ export class FakeServer {
 
 	seedIndexMember(subscription: SubscriptionAddress): void {
 		const index = this.indexes.get(subscription.topic.name) ?? new Map();
+
 		index.set(subscription.key(), subscription);
 		this.indexes.set(subscription.topic.name, index);
 	}
@@ -520,6 +538,7 @@ export class FakeServer {
 		if (this.positionDeleteError !== undefined) throw this.positionDeleteError;
 
 		const key = subscriptionKey(subscription);
+
 		this.parkedDeliveries.delete(key);
 		this.parkingStarts.set(key, this.published.length);
 		this.deletePosition(subscription);
@@ -566,18 +585,23 @@ export class FakeServer {
 		const group = new FakeGroup(sub, (entry) =>
 			this.acknowledged(sub.topic, entry),
 		);
+
 		this.groups.set(key, group);
+
 		return group;
 	}
 
 	private acknowledged(topic: Topic, entry: GroupEntry): void {
 		if (entry.route !== "topic") return;
+
 		if (this.retentions.get(topic.name)?.strategy !== "untilAcknowledged")
 			return;
+
 		for (const group of this.groups.values())
 			if (group.sub.topic.equals(topic) && group.owes(entry.id)) return;
 
 		const held = this.held.get(topic.name) ?? [];
+
 		this.held.set(
 			topic.name,
 			held.filter((kept) => kept.id !== entry.id),
@@ -591,6 +615,7 @@ export class FakeServer {
 	/** Each instance's broadcast position of the topic, idle for as long as its group shows no read or extension. */
 	instancePositions(topic: Topic, nowMs: number): ObservedPosition[] {
 		const positions: ObservedPosition[] = [];
+
 		for (const [key, group] of this.groups) {
 			const { sub } = group;
 			if (sub.delivery !== DeliveryMode.Broadcast || !sub.topic.equals(topic))
@@ -608,6 +633,7 @@ export class FakeServer {
 				activity: { kind: "idle", idleMs: group.idleMs(nowMs) },
 			});
 		}
+
 		return positions;
 	}
 
@@ -687,6 +713,7 @@ export class FakeServer {
 		}
 
 		const route = this.redriveRoutes.get(subscription.key()) ?? [];
+
 		this.redriveRoutes.set(subscription.key(), [...route, entry]);
 	}
 
@@ -698,10 +725,14 @@ export class FakeServer {
 		const after = page.after === undefined ? -1 : publishedIndex(page.after);
 		const start = this.parkingStarts.get(subscriptionKey(subscription)) ?? 0;
 		const entries: ParkedEntry[] = [];
+
 		for (const [index, { destination, body }] of this.published.entries()) {
 			if (index <= after || index < start) continue;
+
 			if (this.redrivenPositions.has(index)) continue;
+
 			if (this.expiredPositions.has(index)) continue;
+
 			if (!parksFor(destination, subscription)) continue;
 
 			entries.push({ kind: "frame", position: String(index), frame: body });
@@ -725,6 +756,7 @@ function entryKey(address: TopologyEntryAddress): string {
 	if (address.kind === "topic") return topicEntryKey(address.topic.name);
 
 	const { subscription } = address;
+
 	return subscriptionEntryKey({
 		topic: subscription.topic.name,
 		namespace: subscription.namespace,

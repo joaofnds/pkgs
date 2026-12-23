@@ -23,6 +23,7 @@ export async function jetStreamFailover(lab: LocalBrokerLab) {
 		reconnectTimeWait: 100,
 		timeout: 2000,
 	});
+
 	try {
 		const admin = await eventually(() =>
 			jetstreamManager(connection, { timeout: 1000 }),
@@ -30,6 +31,7 @@ export async function jetStreamFailover(lab: LocalBrokerLab) {
 		const client = jetstream(connection);
 		const name = "JOBS";
 		const subject = "fixture.jobs";
+
 		await eventually(() =>
 			admin.streams.add({
 				name,
@@ -41,6 +43,7 @@ export async function jetStreamFailover(lab: LocalBrokerLab) {
 			}),
 		);
 		const durable = "workers";
+
 		await eventually(() =>
 			admin.consumers.add(name, {
 				durable_name: durable,
@@ -53,22 +56,27 @@ export async function jetStreamFailover(lab: LocalBrokerLab) {
 		});
 		const consumer = await client.consumers.get(name, durable);
 		const delivery = await consumer.next({ expires: 2000 });
+
 		assert.ok(delivery);
 		assert.equal(delivery.seq, first.seq);
 		assert.equal(await delivery.ackAck({ timeout: 2000 }), true);
 		const leader = await eventually(async () => {
 			const { cluster } = await admin.streams.info(name);
+
 			assert.ok(cluster?.leader && natsNodes.includes(cluster.leader));
 			assert.equal(cluster.replicas?.filter((node) => node.current).length, 2);
 			const position = await admin.consumers.info(name, durable);
+
 			assert.equal(position.ack_floor.stream_seq, first.seq);
 			assert.equal(
 				position.cluster?.replicas?.filter((node) => node.current).length,
 				2,
 			);
+
 			return cluster.leader;
 		});
 		const trigger = performance.now();
+
 		await lab.compose("kill", "-s", "SIGKILL", leader);
 		await eventually(async () => {
 			assert.equal(
@@ -81,11 +89,13 @@ export async function jetStreamFailover(lab: LocalBrokerLab) {
 		});
 		const electedWriteMs = Math.ceil(performance.now() - trigger);
 		const survivor = natsNodes.find((node) => node !== leader);
+
 		assert.ok(survivor);
 		await lab.compose("kill", "-s", "SIGKILL", survivor);
 		const minority = natsNodes.find(
 			(node) => node !== leader && node !== survivor,
 		);
+
 		assert.ok(minority);
 		const isolated = await connect({
 			servers: await lab.compose("port", minority, "4222"),
@@ -93,6 +103,7 @@ export async function jetStreamFailover(lab: LocalBrokerLab) {
 			pass: lab.password,
 			reconnect: false,
 		});
+
 		try {
 			await isolated.flush();
 			await assert.rejects(
@@ -105,6 +116,7 @@ export async function jetStreamFailover(lab: LocalBrokerLab) {
 			await isolated.close();
 		}
 		const restoreTrigger = performance.now();
+
 		await lab.compose("start", leader, survivor);
 		await eventually(async () => {
 			for (const [seq, value] of [
@@ -117,10 +129,12 @@ export async function jetStreamFailover(lab: LocalBrokerLab) {
 				);
 			}
 			const { cluster } = await admin.streams.info(name);
+
 			assert.equal(cluster?.replicas?.filter((node) => node.current).length, 2);
 		});
 		const position = await eventually(async () => {
 			const consumer = await admin.consumers.info(name, durable);
+
 			assert.ok(
 				consumer.cluster?.leader && natsNodes.includes(consumer.cluster.leader),
 			);
@@ -128,12 +142,15 @@ export async function jetStreamFailover(lab: LocalBrokerLab) {
 				consumer.cluster.replicas?.filter((node) => node.current).length,
 				2,
 			);
+
 			return consumer;
 		});
 		const restoredConsumerMs = Math.ceil(performance.now() - restoreTrigger);
+
 		assert.equal(position.ack_floor.stream_seq, first.seq);
 		const { state, config } = await admin.streams.info(name);
 		const recoveredUnknown: number[] = [];
+
 		for (let seq = second.seq + 1; seq <= state.last_seq; seq++) {
 			assert.equal(
 				(await admin.streams.getMessage(name, { seq }))?.string(),
@@ -145,14 +162,18 @@ export async function jetStreamFailover(lab: LocalBrokerLab) {
 			timeout: 3000,
 		});
 		const restored = await client.consumers.get(name, durable);
+
 		for (const expected of [second.seq, ...recoveredUnknown, resumed.seq]) {
 			const message = await restored.next({ expires: 3000 });
+
 			assert.ok(message);
 			assert.equal(message.seq, expected);
 			assert.equal(await message.ackAck({ timeout: 2000 }), true);
 		}
 		const settled = await admin.consumers.info(name, durable);
+
 		assert.equal(settled.ack_floor.stream_seq, resumed.seq);
+
 		return {
 			settings: {
 				replicas: config.num_replicas,

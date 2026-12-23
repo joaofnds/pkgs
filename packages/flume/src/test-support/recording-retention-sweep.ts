@@ -94,6 +94,7 @@ export class RecordingRetentionSweep implements RetentionSweep {
 		for (const gap of this.swept) sweep.counted(gap);
 		for (const expiry of this.expiries) sweep.expired(expiry);
 		if (this.failure === undefined) return;
+
 		if (
 			this.failingTopic === undefined ||
 			this.failingTopic.equals(sweep.topic)
@@ -129,6 +130,7 @@ export class RecordingRetentionSweep implements RetentionSweep {
 		if (this.observationFailure !== undefined) throw this.observationFailure;
 
 		const { connection, positions } = this.observation();
+
 		return {
 			connection,
 			positions: positions.filter(({ subscription }) =>
@@ -139,6 +141,7 @@ export class RecordingRetentionSweep implements RetentionSweep {
 
 	async deleteInstancePosition(position: InstancePosition): Promise<void> {
 		const failure = this.deleteFailure;
+
 		this.deleteFailure = undefined;
 		if (failure !== undefined) throw failure;
 

@@ -22,6 +22,7 @@ class PresentStore extends TopologyStoreDecorator {
 			owner: "elsewhere",
 			retention: Retention.DEFAULT,
 		});
+
 		return {
 			kind: "present",
 			bytes: TopologyEntry.forTopic(declaration, 0).encode(),

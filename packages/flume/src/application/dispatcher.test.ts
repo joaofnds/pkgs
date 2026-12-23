@@ -76,7 +76,9 @@ describe(Dispatcher, () => {
 		} = {},
 	): Dispatcher {
 		const topics = new DeclaredTopics(broker.topology, clock, UNSWEPT_TOPICS);
+
 		topics.add(topic);
+
 		return new Dispatcher({
 			publisher: props.publisher ?? broker,
 			topics,
@@ -262,6 +264,7 @@ describe(Dispatcher, () => {
 		await dispatcher().dispatch(topic, 1);
 
 		const { body } = broker.published[0];
+
 		expect(body.buffer.byteLength).toBe(body.byteLength);
 	});
 

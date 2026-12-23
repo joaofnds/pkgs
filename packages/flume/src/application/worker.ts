@@ -51,6 +51,7 @@ export class Worker {
 			random,
 			retention: this.retention,
 		};
+
 		this.run = new WorkerRun(
 			consumer,
 			(delivery) => new WorkerAttempt(delivery, services).process(),

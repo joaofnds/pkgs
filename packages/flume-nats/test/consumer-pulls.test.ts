@@ -93,6 +93,7 @@ describe(ConsumerPulls, () => {
 
 				const { num_ack_pending, num_pending, num_waiting } =
 					await manager.consumers.info(stream, consumer);
+
 				expect({
 					bodies,
 					num_ack_pending,
@@ -200,6 +201,7 @@ describe(ConsumerPulls, () => {
 			});
 			const { value } = await requests[Symbol.asyncIterator]().next();
 			const request: Msg = value;
+
 			return { pull, request };
 		}
 

@@ -60,6 +60,7 @@ export class SentCommands {
 			phase: "plain",
 			handshaking: opensHandshake,
 		};
+
 		this.connections.set(address, connection);
 
 		return connection;
@@ -143,6 +144,7 @@ function entryIdOf(args: readonly string[]): string | undefined {
 
 function pendingFormOf(args: readonly string[]): string {
 	if (args.length === 3) return "summary";
+
 	if (args[3]?.toUpperCase() === "IDLE") return "IDLE";
 
 	return "range";

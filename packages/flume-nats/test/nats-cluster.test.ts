@@ -70,6 +70,7 @@ describe(NatsCluster, () => {
 		const kept = await (
 			await jetstreamManager(n3)
 		).streams.getMessage("restarted", { seq: 1 });
+
 		expect({
 			whileStopped,
 			server: n3.info?.server_name,
@@ -104,6 +105,7 @@ describe(NatsCluster, () => {
 		const kept = await (
 			await jetstreamManager(n2)
 		).streams.getMessage("killed", { seq: 1 });
+
 		expect({
 			whileKilled,
 			exitCode,

@@ -25,7 +25,9 @@ export function serverDeliveryEvidenceControls(
 		pending: serverPendingDeliveries(server),
 		broker: (phase) => (instance) => {
 			const broker = server.connect(instance);
+
 			if (phase === "initial") initial.push(broker);
+
 			return broker;
 		},
 		cut: async () => {

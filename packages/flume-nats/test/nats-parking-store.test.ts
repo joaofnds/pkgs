@@ -48,6 +48,7 @@ describe(NatsParkingStore, () => {
 		const manager = await jetstreamManager(connection, {
 			timeout: ANSWERED_WITHIN_MS,
 		});
+
 		parking = new NatsParkingStore(() => sessionThrough(connection, manager), {
 			clock,
 			random,
@@ -62,11 +63,14 @@ describe(NatsParkingStore, () => {
 			createFlumeInstance({ clock: systemClock, random }),
 		);
 		const { signal } = new AbortController();
+
 		opened.defer(() => broker.close(signal));
 		await broker.connect(signal);
 		await new Declarer(broker.topology).declare(declaration(topic));
 		const subscription = labelPrintOf(topic);
+
 		await jetstream(connection).publish(parkingSubject(subscription), "first");
+
 		return { subscription, stream: parkingStreamName(topic) };
 	}
 

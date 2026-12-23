@@ -43,6 +43,7 @@ class GatedHolder {
 			});
 			await this.released.passed;
 			if (this.outcome === "fails") throw new Error("charge declined");
+
 			if (this.outcome === "parks")
 				throw new PermanentFailure("the order cannot be charged");
 		},
@@ -84,6 +85,7 @@ async function pausedWhileAnotherInstanceClaims(
 	const pausedHeld = new GatedHolder("paused", runs, fixture.gate());
 	const claimingHeld = new GatedHolder("claiming", runs, fixture.gate());
 	const paused = fixture.instance({ pause, probe });
+
 	await started(fixture, paused, pausedHeld.handler);
 	await paused.emit(fixture.topic, 1, { id: "order-1" });
 	await fixture.until(
@@ -92,6 +94,7 @@ async function pausedWhileAnotherInstanceClaims(
 	);
 	const claimingProbe = new FakeProbe();
 	const claiming = fixture.instance({ probe: claimingProbe });
+
 	await started(fixture, claiming, claimingHeld.handler);
 
 	await fixture.until(

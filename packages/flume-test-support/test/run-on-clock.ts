@@ -11,6 +11,7 @@ export async function runOnClock<T>(
 	const settled = work.finally(() => {
 		waiting = false;
 	});
+
 	settled.catch(() => {});
 
 	while (waiting) {

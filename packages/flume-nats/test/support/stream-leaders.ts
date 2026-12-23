@@ -70,6 +70,7 @@ export class StreamLeaders {
 
 	async gather(): Promise<NatsClusterServer> {
 		const leader = await this.streamLeader();
+
 		for (const { name } of await listedConsumers(this.connection, this.stream))
 			await this.moveConsumer(name, leader);
 
@@ -158,6 +159,7 @@ async function answered<T>(read: () => Promise<T>): Promise<T | undefined> {
 			isApiError(error, SYSTEM_TEMPORARILY_UNAVAILABLE)
 		)
 			return undefined;
+
 		throw error;
 	}
 }

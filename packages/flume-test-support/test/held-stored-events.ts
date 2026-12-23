@@ -16,8 +16,10 @@ export class HeldStoredEvents implements StoredEvents {
 	async has(event: StoredEvent): Promise<boolean> {
 		const hold = this.holds.at(-1);
 		const found = await this.inner.has(event);
+
 		hold?.began();
 		await hold?.released;
+
 		return found;
 	}
 
@@ -25,6 +27,7 @@ export class HeldStoredEvents implements StoredEvents {
 		const reading = Promise.withResolvers<void>();
 		const released = Promise.withResolvers<void>();
 		const hold = { began: reading.resolve, released: released.promise };
+
 		this.holds.push(hold);
 
 		return {

@@ -64,10 +64,12 @@ export class TopicCapacity {
 			readAtMs: nowMs,
 			length: this.store.topicLength(topic),
 		};
+
 		this.reads.set(key, read);
 		read.length.catch(() => {
 			if (this.reads.get(key) === read) this.reads.delete(key);
 		});
+
 		return read.length;
 	}
 }

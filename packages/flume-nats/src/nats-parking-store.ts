@@ -63,11 +63,13 @@ export class NatsParkingStore implements ParkingStore {
 	): Promise<readonly StoredMsg[]> {
 		const { manager, state } = this.session();
 		if (!state.connected) throw new TopologyReadRefusedError("disconnected");
+
 		const stream = parkingStreamName(subscription.topic);
 		const subject = parkingSubject(subscription);
 		let next = page.after === undefined ? 1 : sequenceAfter(page.after);
 
 		const messages: StoredMsg[] = [];
+
 		while (messages.length < page.limit) {
 			const stored = await this.answered(
 				() => nextStored(manager, { stream, subject, seq: next }),
@@ -78,6 +80,7 @@ export class NatsParkingStore implements ParkingStore {
 			messages.push(stored);
 			next = stored.seq + 1;
 		}
+
 		return messages;
 	}
 
@@ -97,10 +100,12 @@ export class NatsParkingStore implements ParkingStore {
 	): Promise<RedriveOutcome> {
 		const { manager, state } = this.session();
 		if (!state.connected) throw new TopologyReadRefusedError("disconnected");
+
 		if (page.after !== undefined) sequenceAfter(page.after);
 
 		const entryAt = (subject: string) =>
 			this.answered(() => readStoredEntry(manager, subject), signal);
+
 		rules.admit({
 			topic: await entryAt(topicEntrySubject(subscription.topic)),
 			subscription: await entryAt(subscriptionEntrySubject(subscription)),
@@ -109,8 +114,10 @@ export class NatsParkingStore implements ParkingStore {
 		const stream = parkingStreamName(subscription.topic);
 		let moved = 0;
 		const skipped: ParkedEntry[] = [];
+
 		for (const message of messages) {
 			signal.throwIfAborted();
+
 			const entry = parkedEntry(message);
 			const choice = rules.choose(entry);
 			if (choice.kind === "skip") {
@@ -126,6 +133,7 @@ export class NatsParkingStore implements ParkingStore {
 			if (stored) moved++;
 		}
 		const last = messages.at(-1);
+
 		return { moved, skipped, last: last && String(last.seq) };
 	}
 
@@ -138,7 +146,9 @@ export class NatsParkingStore implements ParkingStore {
 		const { streams } = this.session().manager;
 		try {
 			const stored = await this.send(subscription, envelope, source);
+
 			await deleteParked(streams, source.stream, source.sequence);
+
 			return stored;
 		} catch (cause) {
 			if (wentUnanswered(cause) || duplicateInProcess(cause))
@@ -156,6 +166,7 @@ export class NatsParkingStore implements ParkingStore {
 	): Promise<boolean> {
 		const { client, manager } = this.session();
 		const stream = redriveStreamName(subscription.topic);
+
 		try {
 			const ack = await repeatedWhileInProcess(
 				(timeout) =>
@@ -212,6 +223,7 @@ async function nextStored(
 	} catch (cause) {
 		if (deniedPermission(cause))
 			throw new TopologyReadRefusedError("permission", cause);
+
 		if (isMissing(cause)) return null;
 
 		throw cause;

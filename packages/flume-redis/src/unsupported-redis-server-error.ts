@@ -16,6 +16,7 @@ function describe({ server, version, problem }: UnsupportedRedisServer) {
 		version === undefined
 			? "no release number"
 			: `release "${version}", which is not a release number`;
+
 	return `the ${server} server reports ${release}, so flume cannot tell whether it is Redis or Valkey 7.2 or later`;
 }
 

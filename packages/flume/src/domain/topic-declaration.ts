@@ -44,6 +44,7 @@ function deduplicationWindow(
 	maxAgeMs: number,
 ): number {
 	if (declared === undefined) return defaultDeduplicationWindow(maxAgeMs);
+
 	if (!isDeduplicationWindow(declared, maxAgeMs))
 		throw new InvalidDeclarationError({
 			field: "deduplicationWindowMs",

@@ -97,6 +97,7 @@ export class FakeRedisClient extends EventEmitter implements LinkedConnection {
 	async ping(): Promise<string> {
 		this.pings += 1;
 		await this.answered();
+
 		return "PONG";
 	}
 
@@ -105,11 +106,13 @@ export class FakeRedisClient extends EventEmitter implements LinkedConnection {
 
 		this.checks += 1;
 		await this.answered();
+
 		return this.replication;
 	}
 
 	private answered(): Promise<void> {
 		if (this.answer === "reply") return Promise.resolve();
+
 		if (this.answer === "refusal")
 			return Promise.reject(
 				new ErrorReply("BUSY Redis is busy running a script"),
@@ -120,12 +123,15 @@ export class FakeRedisClient extends EventEmitter implements LinkedConnection {
 
 	private leftUnanswered(): Promise<void> {
 		const waiting = Promise.withResolvers<void>();
+
 		this.unanswered.push(waiting);
+
 		return waiting.promise;
 	}
 
 	private async open(): Promise<void> {
 		const held = this.held;
+
 		this.held = undefined;
 		await held?.promise;
 		const refusal = this.refusals.shift();
@@ -135,6 +141,7 @@ export class FakeRedisClient extends EventEmitter implements LinkedConnection {
 		this.answer = this.answerOnceOpen;
 		this.emit("connect");
 		if (!this.socketOpen) throw new Error("Socket closed unexpectedly");
+
 		if (this.handshake === "silence") await this.leftUnanswered();
 	}
 

@@ -38,6 +38,7 @@ export class DeliveryLease implements Lease {
 	fenced(): boolean {
 		const { terms, clock } = this.props;
 		const unrenewedMs = clock.monotonicNow() - this.anchoredAtMs;
+
 		return unrenewedMs > terms.leaseMs - extensionIntervalMs(terms.leaseMs);
 	}
 
@@ -53,6 +54,7 @@ export class DeliveryLease implements Lease {
 				if (this.handedBack) return;
 
 				const sentAtMs = clock.monotonicNow();
+
 				await extend();
 				this.anchoredAtMs = sentAtMs;
 			},
@@ -67,6 +69,7 @@ export class DeliveryLease implements Lease {
 	): Promise<void> {
 		const { terms, clock } = this.props;
 		const lastTryBeforeMs = clock.monotonicNow() + terms.leaseMs;
+
 		await this.untilConfirmed(send, {
 			worthwhile: () =>
 				!signal.aborted && clock.monotonicNow() < lastTryBeforeMs,
@@ -90,6 +93,7 @@ export class DeliveryLease implements Lease {
 	): Promise<void> {
 		const { clock, random, connection } = this.props;
 		let unconfirmed = new SettlementUnconfirmedError();
+
 		do {
 			if (!connection.reconnecting) {
 				try {

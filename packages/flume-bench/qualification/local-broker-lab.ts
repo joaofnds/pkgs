@@ -18,10 +18,12 @@ async function localEndpoint() {
 				{ timeout: 5000 },
 			)
 		).stdout.trim();
+
 	assert.ok(
 		endpoint.startsWith("unix:///") || endpoint.startsWith("npipe:////./pipe/"),
 		"Qualification requires a local Docker socket",
 	);
+
 	return endpoint;
 }
 const interruption = new AbortController();
@@ -74,7 +76,9 @@ export async function eventually<T>(observation: () => Promise<T>): Promise<T> {
 			return await observation();
 		} catch (error) {
 			interruption.signal.throwIfAborted();
+
 			if (performance.now() >= deadline) throw error;
+
 			await delay(150);
 		}
 	}

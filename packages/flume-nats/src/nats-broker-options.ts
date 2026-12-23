@@ -41,6 +41,7 @@ export function validateNatsBrokerOptions(options: NatsBrokerOptions): void {
 		deduplication,
 		...unsupported
 	} = options;
+
 	refuseUnsupportedOptions(unsupported);
 	if (!isServerList(servers))
 		throw new InvalidFlumeConfigurationError({
@@ -48,16 +49,19 @@ export function validateNatsBrokerOptions(options: NatsBrokerOptions): void {
 			requirement:
 				"a non-empty list of URLs of one protocol, nats: or tls:, each naming a host and no credentials, which the authenticator option takes",
 		});
+
 	if (!isReplicaCount(replicas))
 		throw new InvalidFlumeConfigurationError({
 			field: "replicas",
 			requirement: `an integer from 1 through ${MAX_REPLICAS}`,
 		});
+
 	if (authenticator !== undefined && !isAuthenticator(authenticator))
 		throw new InvalidFlumeConfigurationError({
 			field: "authenticator",
 			requirement: "a function or a list of functions",
 		});
+
 	if (probe !== undefined) validatePort("probe", probe, PROBE_PORT);
 	if (deduplication !== undefined && typeof deduplication !== "boolean")
 		throw new InvalidFlumeConfigurationError({
@@ -70,6 +74,7 @@ function isServerList(servers: unknown): boolean {
 	if (!Array.isArray(servers) || servers.length === 0) return false;
 
 	const protocols = new Set(servers.map(protocolOf));
+
 	return (
 		protocols.size === 1 &&
 		(protocols.has("nats:") || protocols.has(TLS_PROTOCOL))

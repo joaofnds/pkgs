@@ -62,6 +62,7 @@ describe.concurrent(
 				broker: redisBroker({ url }),
 				probe,
 			});
+
 			flume.topic(topic.name, {
 				retention: Retention.window({ maxAgeMs: AGE_MS }),
 			});
@@ -70,6 +71,7 @@ describe.concurrent(
 				leaseMs: MIN_LEASE_MS,
 				slots,
 			});
+
 			return flume;
 		}
 
@@ -83,8 +85,10 @@ describe.concurrent(
 		): Promise<string> {
 			const key = topicStreamKey(topic);
 			const group = groupOfInstance(instanceId);
+
 			await inspector.xGroupCreate(key, group, "$");
 			await inspector.xReadGroup(group, instanceId, { key, id: ">" });
+
 			return group;
 		}
 
@@ -93,7 +97,9 @@ describe.concurrent(
 			instanceId: string,
 		): Promise<string> {
 			const group = groupOfInstance(instanceId);
+
 			await inspector.xGroupCreate(topicStreamKey(topic), group, "$");
+
 			return group;
 		}
 
@@ -231,6 +237,7 @@ describe.concurrent(
 				systemClock,
 			);
 			await busy.stop();
+
 			expect({
 				kept: groups.includes(groupOfInstance(busy.instanceId)),
 				gaps: probes.flatMap((probe) => probe.gapCalls),

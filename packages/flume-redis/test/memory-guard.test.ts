@@ -50,8 +50,10 @@ describe("RedisBroker memory guard", () => {
 			broker: redisBroker({ url: brokerUrl(), probe }),
 			probe: flumeProbe,
 		});
+
 		flumes.push(flume);
 		flume.topic(topic);
+
 		return flume;
 	}
 
@@ -59,7 +61,9 @@ describe("RedisBroker memory guard", () => {
 		settings: Record<string, string>,
 	): Promise<AsyncDisposable> {
 		const previous = await inspector.configGet(Object.keys(settings));
+
 		await inspector.configSet(settings);
+
 		return {
 			[Symbol.asyncDispose]: async () => {
 				await inspector.configSet(previous);
@@ -70,6 +74,7 @@ describe("RedisBroker memory guard", () => {
 	async function memoryNearMaxmemory(): Promise<AsyncDisposable> {
 		const info = await inspector.info("memory");
 		const used = Number(/^used_memory:(\d+)\r?$/m.exec(info)?.[1]);
+
 		return serverConfig({
 			maxmemory: String(Math.ceil(used / NEAR_MAXMEMORY)),
 			"maxmemory-policy": "noeviction",

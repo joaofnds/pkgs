@@ -91,7 +91,9 @@ describe(RetentionSweeper, () => {
 			counted: (gap) => counted.push(gap),
 			expired: (expiry) => expired.push(expiry),
 		});
+
 		sweeper.track(orders);
+
 		return sweeper;
 	}
 
@@ -159,6 +161,7 @@ describe(RetentionSweeper, () => {
 		await elapse(4_800);
 
 		const serverNowMs = clock.now().getTime() + SERVER_AHEAD_MS;
+
 		expect(store.sweeps.map(({ parkings }) => parkings)).toEqual([
 			[
 				{ subscription: address(charge), cutoffMs: serverNowMs - HOUR_MS },
@@ -444,12 +447,14 @@ describe(RetentionSweeper, () => {
 	describe("when a subscription the topic's index lists is retired", () => {
 		function retiredWithPosition(name: string): Subscription {
 			const subscription = declared(name);
+
 			server.createTopic(orders);
 			server.createPosition(subscription, "new");
 			recorded(
 				address(subscription),
 				TopologyEntry.forSubscription(subscription, 0).retire().encode(),
 			);
+
 			return subscription;
 		}
 
@@ -540,6 +545,7 @@ describe(RetentionSweeper, () => {
 				],
 			}));
 			const started = sweeper(0);
+
 			for (const topic of alsoTracking) started.track(topic);
 			started.govern(windowSettings(MINUTE_MS, [orders, ...alsoTracking]));
 			started.start();
@@ -830,6 +836,7 @@ describe(RetentionSweeper, () => {
 				0,
 			).encode();
 			const fields = JSON.parse(new TextDecoder().decode(entry));
+
 			server.createEntry(
 				{ kind: "topic", topic: orders },
 				new TextEncoder().encode(

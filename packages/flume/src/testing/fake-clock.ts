@@ -25,6 +25,7 @@ export class FakeClock implements Clock {
 
 	after(delayMs: number, wake: () => void): CancelTimer {
 		const timer = { due: this.elapsed + wholeTimerDelay(delayMs), wake };
+
 		this.timers.add(timer);
 
 		return () => this.timers.delete(timer);
@@ -43,6 +44,7 @@ export class FakeClock implements Clock {
 			throw new RangeError("elapsed time must be finite and nonnegative");
 
 		const until = this.elapsed + ms;
+
 		while (true) {
 			const timer = this.nextDue(until);
 			if (!timer) break;

@@ -42,12 +42,16 @@ const records: Record<keyof Probe, (probe: FakeProbe) => Recording> = {
 			declared: -1,
 			actual: 1_000,
 		};
+
 		probe.topologyDrift(drift);
+
 		return { recorded: probe.topologyDrifts, expected: [drift] };
 	},
 	topologyRereadFailed(probe) {
 		const failure = { topic: "orders", cause: error };
+
 		probe.topologyRereadFailed(failure);
+
 		return { recorded: probe.topologyRereadFailures, expected: [failure] };
 	},
 	readFailed(probe) {
@@ -70,7 +74,9 @@ const records: Record<keyof Probe, (probe: FakeProbe) => Recording> = {
 			count: 2,
 			bound: "exact",
 		};
+
 		probe.gap(gap);
+
 		return { recorded: probe.gapCalls, expected: [gap] };
 	},
 	parkedExpired(probe) {
@@ -81,7 +87,9 @@ const records: Record<keyof Probe, (probe: FakeProbe) => Recording> = {
 			count: 2,
 			bound: "exact",
 		};
+
 		probe.parkedExpired(expiry);
+
 		return { recorded: probe.parkedExpiredCalls, expected: [expiry] };
 	},
 	published(probe) {

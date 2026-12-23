@@ -23,7 +23,9 @@ export class ScriptedDials {
 
 	holds(): PromiseWithResolvers<string> {
 		const held = Promise.withResolvers<string>();
+
 		this.answersLeft.push(() => held.promise);
+
 		return held;
 	}
 }

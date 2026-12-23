@@ -108,6 +108,7 @@ describe(NatsConsumer, () => {
 			source: pulls instanceof ScriptedPulls ? pulls : new ScriptedPulls(pulls),
 			stream: "flume__orders",
 		};
+
 		consumer = new NatsConsumer({
 			sub,
 			terms,
@@ -131,12 +132,15 @@ describe(NatsConsumer, () => {
 			parking,
 			deletePosition,
 		});
+
 		return consumer;
 	}
 
 	function readFailuresOf(subject: NatsConsumer): unknown[] {
 		const failures: unknown[] = [];
+
 		subject.lifetime.observeReadFailures((cause) => failures.push(cause));
+
 		return failures;
 	}
 
@@ -160,6 +164,7 @@ describe(NatsConsumer, () => {
 			1_000,
 			systemClock,
 		);
+
 		expect([failures, subject.lifetime.state.status]).toEqual([
 			[turnedAway],
 			"running",
@@ -543,18 +548,21 @@ describe(NatsConsumer, () => {
 							new Uint8Array([7]),
 							new AbortController().signal,
 						);
+
 						parkStarted.resolve();
 						await park.catch(() => {});
 						parked.resolve();
 					},
 				},
 			);
+
 			await subject.activate();
 			arrival.resolve(new SpyJetStreamDelivery());
 			await parkStarted.promise;
 
 			parking.refuse(refusal);
 			await parked.promise;
+
 			return subject;
 		}
 
@@ -599,6 +607,7 @@ describe(NatsConsumer, () => {
 				systemClock,
 			);
 			handling.resolve();
+
 			expect(log).toEqual(["redrive 4", "topic 3"]);
 		});
 
@@ -629,6 +638,7 @@ describe(NatsConsumer, () => {
 			await elapsed(0, systemClock);
 			const whileFull = [...log];
 			handling.resolve();
+
 			expect(whileFull).toEqual(["redrive 4"]);
 		});
 
@@ -779,6 +789,7 @@ describe(NatsConsumer, () => {
 				1_000,
 				systemClock,
 			);
+
 			expect(subject.lifetime.state).toEqual({
 				status: "terminal",
 				reason: "lost",
@@ -802,6 +813,7 @@ describe(NatsConsumer, () => {
 				1_000,
 				systemClock,
 			);
+
 			expect([failures, subject.lifetime.state.status]).toEqual([
 				[expect.any(PullStatusError)],
 				"running",
@@ -816,6 +828,7 @@ describe(NatsConsumer, () => {
 			statuses = new StatusFeed(),
 		): Promise<NatsConsumer> {
 			const delivery = new SpyJetStreamDelivery();
+
 			delivery.answer = async () => {
 				throw new SettlementUnconfirmedError();
 			};
@@ -828,8 +841,10 @@ describe(NatsConsumer, () => {
 					settled.resolve();
 				},
 			});
+
 			await subject.activate();
 			await settled.promise;
+
 			return subject;
 		}
 
@@ -959,6 +974,7 @@ describe(NatsConsumer, () => {
 			waiting.stop();
 
 			await pullsSent(redrive, 2);
+
 			expect([sentWithinDelay, failures]).toEqual([
 				1,
 				[expect.any(TimeoutError)],
@@ -1028,6 +1044,7 @@ describe(NatsConsumer, () => {
 				}),
 				deliver: async (msg) => delivered.resolve(msg),
 			});
+
 			await subject.activate();
 			await pollUntil(
 				"the pull is sent",
@@ -1038,6 +1055,7 @@ describe(NatsConsumer, () => {
 
 			clock.advance(waitMs);
 			arrival.resolve(new SpyJetStreamDelivery());
+
 			return delivered.promise;
 		}
 

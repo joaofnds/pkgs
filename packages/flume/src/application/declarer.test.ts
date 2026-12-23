@@ -24,12 +24,14 @@ describe(Declarer, () => {
 	describe("when another writer creates each resource between its inspection and its create", () => {
 		function racedStore(): RacedTopologyStore {
 			const store = new RacedTopologyStore(new FakeServer(), new FakeClock());
+
 			store.loseTopicCreatesTo([
 				{ field: "max_msgs", declared: -1, actual: 1_000 },
 			]);
 			store.losePositionCreatesTo([
 				{ field: "ack_wait", declared: 30_000, actual: 5_000 },
 			]);
+
 			return store;
 		}
 
@@ -115,6 +117,7 @@ describe(Declarer, () => {
 			bytes: Uint8Array,
 		): Promise<string> {
 			const server = new FakeServer();
+
 			server.createEntry(
 				address === "topic"
 					? { kind: "topic", topic }
@@ -122,6 +125,7 @@ describe(Declarer, () => {
 				bytes,
 			);
 			const store = new FakeTopologyStore(server, new FakeClock(), UNGUARDED);
+
 			return new Declarer(store).endingOf(subscription);
 		}
 

@@ -13,6 +13,7 @@ export class AcknowledgementBatch {
 
 	acknowledge(id: string): Promise<void> {
 		const settled = Promise.withResolvers<void>();
+
 		this.waiting.push({ id, settled });
 		if (!this.sending) void this.drain();
 
@@ -23,6 +24,7 @@ export class AcknowledgementBatch {
 		this.sending = true;
 		while (this.waiting.length > 0) {
 			const batch = this.waiting;
+
 			this.waiting = [];
 
 			try {

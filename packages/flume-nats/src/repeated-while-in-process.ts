@@ -16,6 +16,7 @@ export async function repeatedWhileInProcess<T>(
 ): Promise<T> {
 	const startedAt = clock.monotonicNow();
 	let timeoutMs = PUBLISH_REQUEST_TIMEOUT_MS;
+
 	for (;;) {
 		try {
 			return await publish(timeoutMs);

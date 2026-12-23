@@ -143,12 +143,14 @@ describe(GuardedProbe, () => {
 			clock: new FakeClock(),
 			random: new FakeRandom(),
 		});
+
 		await broker.connect(new AbortController().signal);
 		await consume(broker, sub, async () => {});
 		const msg = await broker.deliverFresh(sub, {
 			id: "1",
 			body: new Uint8Array(),
 		});
+
 		return { sub, msg, handlerInvoked: true };
 	}
 
@@ -232,6 +234,7 @@ describe(GuardedProbe, () => {
 		probe.handled(delivered, timing);
 
 		const observation = delegate.handledCalls[0];
+
 		expect(observation.msg).not.toHaveProperty("ack");
 		expect(observation.msg).not.toHaveProperty("nack");
 		expect(observation.msg).not.toHaveProperty("body");
@@ -244,6 +247,7 @@ describe(GuardedProbe, () => {
 		probe.handled(delivered, timing);
 
 		const observation = delegate.handledCalls[0];
+
 		expect(Object.isFrozen(observation.msg)).toBe(true);
 		expect(Object.isFrozen(observation.sub)).toBe(true);
 		expect(Object.isFrozen(observation.timing)).toBe(true);

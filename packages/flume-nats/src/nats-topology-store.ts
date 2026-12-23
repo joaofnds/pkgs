@@ -126,6 +126,7 @@ export class NatsTopologyStore implements TopologyStore {
 		const info = await this.recordStream();
 		if (info.ts === undefined)
 			throw new ServerTimeMissingError(TOPOLOGY_STREAM);
+
 		return Date.parse(info.ts);
 	}
 
@@ -147,6 +148,7 @@ export class NatsTopologyStore implements TopologyStore {
 		const info = await this.unlessMissing(() =>
 			session.manager.streams.info(topicStreamName(topic)),
 		);
+
 		return info?.state.messages ?? 0;
 	}
 
@@ -186,6 +188,7 @@ export class NatsTopologyStore implements TopologyStore {
 			return true;
 		} catch (cause) {
 			if (isLostWrite(cause)) return false;
+
 			throw cause;
 		}
 	}
@@ -235,6 +238,7 @@ export class NatsTopologyStore implements TopologyStore {
 		if (subscription.delivery === DeliveryMode.Broadcast) return;
 
 		const { topic } = subscription;
+
 		for (const stream of [topicStreamName(topic), redriveStreamName(topic)])
 			await this.unlessMissing(() =>
 				this.session().manager.consumers.update(
@@ -312,6 +316,7 @@ export class NatsTopologyStore implements TopologyStore {
 				kind: "absent",
 				lost: parking === undefined ? ["messages", "parking"] : ["messages"],
 			};
+
 		if (parking === undefined) return { kind: "absent", lost: ["parking"] };
 
 		const settings = [
@@ -324,6 +329,7 @@ export class NatsTopologyStore implements TopologyStore {
 			(ackWait) => ackWait !== undefined,
 		);
 		if (ackWaits.length === 0) return { kind: "present", settings };
+
 		return {
 			kind: "present",
 			settings,
@@ -345,6 +351,7 @@ export class NatsTopologyStore implements TopologyStore {
 		const settings = positionSettings("", subscription, position.config);
 		const { ack_wait } = position.config;
 		if (ack_wait === undefined) return { kind: "present", settings };
+
 		return { kind: "present", settings, leaseMs: millis(ack_wait) };
 	}
 
@@ -391,6 +398,7 @@ export class NatsTopologyStore implements TopologyStore {
 		} catch (cause) {
 			if (isApiError(cause, JetStreamApiCodes.StreamNotFound))
 				throw new TopologyLostError(cause);
+
 			throw cause;
 		}
 	}
@@ -398,6 +406,7 @@ export class NatsTopologyStore implements TopologyStore {
 	private async createRedriveRoute(subscription: Subscription): Promise<void> {
 		const { manager } = this.session();
 		const stream = redriveStreamName(subscription.topic);
+
 		await this.ensure(() =>
 			manager.streams.add({
 				name: stream,
@@ -440,6 +449,7 @@ export class NatsTopologyStore implements TopologyStore {
 
 	async deleteTopic(topic: Topic): Promise<void> {
 		const { manager } = this.session();
+
 		await this.unlessMissing(() =>
 			manager.streams.delete(topicStreamName(topic)),
 		);
@@ -464,6 +474,7 @@ export class NatsTopologyStore implements TopologyStore {
 	async deletePosition(subscription: SubscriptionAddress): Promise<void> {
 		const { manager } = this.session();
 		const stream = topicStreamName(subscription.topic);
+
 		for (const consumer of await this.positionConsumers(subscription))
 			await this.unlessMissing(() =>
 				manager.consumers.delete(stream, consumer),
@@ -496,12 +507,14 @@ export class NatsTopologyStore implements TopologyStore {
 		);
 
 		const consumers = new Set([consumerName(subscription)]);
+
 		for (const { name } of listed ?? [])
 			if (
 				subscriptionOfPosition(subscription.topic, name)?.key() ===
 				subscription.key()
 			)
 				consumers.add(name);
+
 		return consumers;
 	}
 
@@ -551,6 +564,7 @@ export class NatsTopologyStore implements TopologyStore {
 				num_replicas: this.replicas,
 			}),
 		);
+
 		return this.answered(() => manager.streams.info(TOPOLOGY_STREAM));
 	}
 }

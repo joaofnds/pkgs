@@ -15,6 +15,7 @@ export function groupOf(destination: LedgerDestination): GroupOfDestination {
 		name: destination.subscription,
 	});
 	const stream = topicStreamKey(subscription.topic);
+
 	if (destination.instanceId === undefined)
 		return { stream, group: groupName(subscription) };
 

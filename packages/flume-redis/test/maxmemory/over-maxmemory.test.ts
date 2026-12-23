@@ -64,7 +64,9 @@ describe("RedisBroker over maxmemory", () => {
 			broker: redisBroker({ url: brokerUrl() }),
 			probe: new FakeProbe(),
 		});
+
 		flumes.push(flume);
+
 		return flume;
 	}
 
@@ -81,9 +83,12 @@ describe("RedisBroker over maxmemory", () => {
 	async function contents(key: string): Promise<unknown> {
 		const type = await inspector.type(key);
 		if (type === "string") return inspector.get(key);
+
 		if (type === "set") return (await inspector.sMembers(key)).sort();
+
 		if (type === "stream")
 			return (await inspector.xInfoGroups(key)).map(({ name }) => name).sort();
+
 		return type;
 	}
 
@@ -92,6 +97,7 @@ describe("RedisBroker over maxmemory", () => {
 		subscriptions: readonly string[],
 	): Promise<void> {
 		const deploy = instance();
+
 		deploy.topic(topic);
 		for (const name of subscriptions)
 			deploy.on(topic, name, new RecordingHandler());
@@ -106,6 +112,7 @@ describe("RedisBroker over maxmemory", () => {
 			broker: redisBroker({ url: brokerUrl() }),
 			probe,
 		});
+
 		worker.topic(topic);
 		worker.on(topic, "charge", {
 			handle: async () => {
@@ -169,8 +176,10 @@ describe("RedisBroker over maxmemory", () => {
 			broker: redisBroker({ url: brokerUrl() }),
 			probe,
 		});
+
 		flumes.push(worker);
 		const declining = Promise.withResolvers<void>();
+
 		worker.topic(topic.name, {
 			retention: Retention.untilAcknowledged({ maxAgeMs: DAY_MS }),
 		});
@@ -180,6 +189,7 @@ describe("RedisBroker over maxmemory", () => {
 			{
 				handle: async (event) => {
 					if (event.payload !== 1) return;
+
 					await declining.promise;
 					throw new Error("charge declined");
 				},
@@ -215,6 +225,7 @@ describe("RedisBroker over maxmemory", () => {
 	}): Promise<void> {
 		{
 			await using _ = await faults.overMaxmemory();
+
 			orders.decline();
 			await pollUntil(
 				"the park is refused",
@@ -269,6 +280,7 @@ describe("RedisBroker over maxmemory", () => {
 			5_000,
 			systemClock,
 		);
+
 		expect({
 			states: app.status().subscriptions.map(({ state }) => state.status),
 			handled: handler.events.map((event) => event.payload),
@@ -561,6 +573,7 @@ describe("RedisBroker over maxmemory", () => {
 
 		const { parkFailedCalls, parkedCalls } = orders.probe;
 		const refusals = parkFailedCalls.length;
+
 		expect({
 			refused: parkFailedCalls.map(({ msg, error }) => [
 				msg.deliveryCount,
@@ -591,6 +604,7 @@ describe("RedisBroker over maxmemory", () => {
 		await retention.sweep(orders.topic, "untilAcknowledged");
 
 		const kept = await entryIds(orders.stream);
+
 		expect({ first: kept[0], stored: kept.length }).toEqual({
 			first: orders.pendingId,
 			stored: 3,

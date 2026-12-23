@@ -123,8 +123,10 @@ export class FakeBroker implements Broker {
 
 	async connect(signal: AbortSignal): Promise<void> {
 		signal.throwIfAborted();
+
 		if (this.holdingConnects) {
 			const connecting = new AbortController();
+
 			this.connecting = connecting;
 			await untilAborted(
 				new Promise<never>(() => {}),
@@ -152,6 +154,7 @@ export class FakeBroker implements Broker {
 			entryRead: async (address) => {
 				if (!this.isConnected)
 					throw new TopologyReadRefusedError("disconnected");
+
 				if (this.entryReadFailure?.covers(address))
 					throw this.entryReadFailure.error;
 
@@ -160,6 +163,7 @@ export class FakeBroker implements Broker {
 			lengthRead: async () => {
 				if (!this.isConnected)
 					throw new TopologyReadRefusedError("disconnected");
+
 				if (this.lengthReadFailure !== undefined) throw this.lengthReadFailure;
 
 				await this.topologyCall();
@@ -181,10 +185,12 @@ export class FakeBroker implements Broker {
 			sweep: async ({ topic, cutoffMs, counted, parkings, expired }) => {
 				if (!this.isConnected)
 					throw new TopologyReadRefusedError("disconnected");
+
 				this.sweepsStarted += 1;
 				await this.sweepRelease;
 				if (!this.isConnected)
 					throw new TopologyReadRefusedError("disconnected");
+
 				if (this.sweepFailure !== undefined) throw this.sweepFailure;
 
 				for (const gap of this.server.sweep(topic, cutoffMs)) counted(gap);
@@ -237,6 +243,7 @@ export class FakeBroker implements Broker {
 			list: async (subscription, page) => {
 				if (!this.isConnected)
 					throw new TopologyReadRefusedError("disconnected");
+
 				if (this.parkingHold)
 					await untilAborted(
 						new Promise<never>(() => {}),
@@ -248,6 +255,7 @@ export class FakeBroker implements Broker {
 			redrive: async (subscription, page, rules) => {
 				if (!this.isConnected)
 					throw new TopologyReadRefusedError("disconnected");
+
 				if (this.parkingHold)
 					await untilAborted(
 						new Promise<never>(() => {}),
@@ -266,6 +274,7 @@ export class FakeBroker implements Broker {
 
 	private async topologyCall(): Promise<void> {
 		if (this.declareError !== undefined) throw this.declareError;
+
 		if (this.topologyHold)
 			await untilAborted(
 				new Promise<never>(() => {}),
@@ -279,6 +288,7 @@ export class FakeBroker implements Broker {
 				"closed-with-running-consumers",
 				this.instance.id,
 			);
+
 		if (this.closeError !== undefined) throw this.closeError;
 
 		if (this.holdingCloses && this.isConnected)
@@ -431,14 +441,18 @@ export class FakeBroker implements Broker {
 	/** Holds each sweep from now on until the returned function runs. */
 	holdSweeps(): () => void {
 		const released = Promise.withResolvers<void>();
+
 		this.sweepRelease = released.promise;
+
 		return () => released.resolve();
 	}
 
 	/** Holds each park from now on until the returned release is called, the way a slow parking write keeps its delivery waiting. */
 	holdParks(): () => void {
 		const released = Promise.withResolvers<void>();
+
 		this.parkRelease = released.promise;
+
 		return () => released.resolve();
 	}
 
@@ -456,26 +470,33 @@ export class FakeBroker implements Broker {
 
 	publishesHeld(count: number): Promise<void> {
 		const reached = Promise.withResolvers<void>();
+
 		this.heldCountWaiters.push({ count, reached: reached.resolve });
 		this.wakeHeldCountWaiters();
+
 		return reached.promise;
 	}
 
 	async publish(topic: Topic, body: Bytes, eventId: EventId): Promise<void> {
 		if (!this.isConnected)
 			throw new PublishRefusedError("disconnected", eventId);
+
 		if (this.publishFailure) throw this.publishFailure(eventId);
+
 		if (this.server.isLost(topic))
 			throw new PublishRejectedError("lost", eventId);
+
 		if (this.holding) await this.hold(new HeldPublish(topic, body));
 		if (this.server.isFull(topic, body))
 			throw new PublishRefusedError("full", eventId);
 
 		const nowMs = this.server.nowMs(this.instance.clock);
+
 		if (!this.deduplicating) {
 			this.server.append(topic, body, nowMs);
 			return;
 		}
+
 		if (this.server.storedWithinWindow(topic, eventId, nowMs)) return;
 
 		this.server.append(topic, body, nowMs);
@@ -485,6 +506,7 @@ export class FakeBroker implements Broker {
 	private hold(held: HeldPublish): Promise<void> {
 		this.heldPublishes.push(held);
 		this.wakeHeldCountWaiters();
+
 		return held.settled;
 	}
 
@@ -505,6 +527,7 @@ export class FakeBroker implements Broker {
 	): Promise<PreparedConsumer> {
 		if (this.prepareHold?.affected(sub)) {
 			const sources = [this.prepareHold.release.signal];
+
 			if (signal) sources.push(signal);
 			await untilAborted(
 				new Promise<never>(() => {}),
@@ -519,6 +542,7 @@ export class FakeBroker implements Broker {
 		const lifetime = new ConsumerLifetime("starting");
 		let member: GroupMember | undefined;
 		const inFlight = new Set<Promise<void>>();
+
 		return {
 			lifetime,
 			activate: async () => {
@@ -528,15 +552,19 @@ export class FakeBroker implements Broker {
 				member = group.join({
 					deliver: (msg, finished) => {
 						const delivery = this.track(deliver, msg, finished);
+
 						inFlight.add(delivery);
 						void delivery
 							.catch(() => {})
 							.finally(() => inFlight.delete(delivery));
+
 						return delivery;
 					},
 					message: (delivery, session) => {
 						const msg = this.message(sub, delivery, session);
+
 						this.deliveries.push(msg);
+
 						return msg;
 					},
 					clock,
@@ -628,8 +656,10 @@ export class FakeBroker implements Broker {
 
 	idle(): Promise<void> {
 		const idle = Promise.withResolvers<void>();
+
 		this.idleWaiters.push(idle.resolve);
 		this.wakeIdleWaiters();
+
 		return idle.promise;
 	}
 
@@ -641,6 +671,7 @@ export class FakeBroker implements Broker {
 		if (this.deliveriesToLose > 0) {
 			this.deliveriesToLose -= 1;
 			finished();
+
 			return;
 		}
 
@@ -715,6 +746,7 @@ export class FakeBroker implements Broker {
 
 		const member = this.latestMember(sub);
 		if (!member) throw new FakeBrokerMisuseError("stopped-consumer", sub.key());
+
 		if (!member.connected)
 			throw new FakeBrokerMisuseError(
 				"delivered-while-disconnected",
@@ -741,7 +773,9 @@ export class FakeBroker implements Broker {
 			},
 			message.topic,
 		);
+
 		await member.deliver(delivered, () => {});
+
 		return delivered;
 	}
 
@@ -796,6 +830,7 @@ export class FakeBroker implements Broker {
 				},
 			},
 		});
+
 		if (this.ackError !== undefined) delivered.failAckWith(this.ackError);
 		if (this.parkError !== undefined) delivered.failParkWith(this.parkError);
 		if (this.parkRelease !== undefined)

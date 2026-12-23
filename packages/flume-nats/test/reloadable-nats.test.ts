@@ -78,6 +78,7 @@ describe(ReloadableNats, () => {
 				"--filter",
 				`id=${server.container}`,
 			);
+
 			expect([left.stdout, existsSync(configuration)]).toEqual(["", false]);
 		});
 	});

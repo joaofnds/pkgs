@@ -69,6 +69,7 @@ export class WorkerSubscription {
 		});
 		const identify = (outcome: ConsumerOutcome): SubscriptionOutcome =>
 			Object.freeze({ ...identity, ...outcome });
+
 		this.observation = Object.freeze({
 			identity,
 			get state() {
@@ -103,6 +104,7 @@ export class WorkerSubscription {
 		if (this.sub.delivery !== DeliveryMode.Broadcast) return run(() => msg);
 
 		const repeated = this.running.has(msg.id);
+
 		this.running.set(msg.id, msg);
 		if (repeated) return;
 
@@ -126,6 +128,7 @@ export class WorkerSubscription {
 	): Promise<void> {
 		this.preparing = Promise.resolve().then(() => {
 			signal.throwIfAborted();
+
 			return consumer.prepare(
 				this.sub,
 				terms,
@@ -186,9 +189,11 @@ export class WorkerSubscription {
 		if (this.closing) return this.closing;
 
 		const barrier = Promise.withResolvers<void>();
+
 		this.closing = barrier.promise;
 		this.lifetime.drain();
 		void this.dispose().then(barrier.resolve, barrier.reject);
+
 		return this.closing;
 	}
 
@@ -201,6 +206,7 @@ export class WorkerSubscription {
 				Promise.try(() => handle?.stop()),
 				this.pulling,
 			]);
+
 			await this.deliveries.settled();
 			const errors = results.flatMap((r) =>
 				r.status === "rejected" ? [r.reason] : [],

@@ -121,6 +121,7 @@ describe.concurrent("RedisBroker across a failover", () => {
 				async () => {
 					outcomes.add(await refusal(flume.emit(topic, 1)));
 					const { connected, memory } = flume.status();
+
 					return connected && memory?.maxBytes === promotedMaxmemory;
 				},
 				GUARD_READS_PROMOTED_WITHIN_MS,

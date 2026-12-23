@@ -36,6 +36,7 @@ export const skeletonCases = {
 			() => handler.events.items.length > 0,
 		);
 		await app.stop();
+
 		assertClaim({
 			claim: "the handler receives the emitted event, by id",
 			actual: handler.events.items.map((event) => event.id),
@@ -65,6 +66,7 @@ export const skeletonCases = {
 				"the next start handles the event emitted while stopped",
 				() => handler.events.items.length > 0,
 			);
+
 			assertClaim({
 				claim: "the next start handles the event emitted while stopped, by id",
 				actual: handler.events.items.map((event) => event.id),

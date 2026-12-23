@@ -12,10 +12,12 @@ export function publishingAfterFailover(
 		broker: (role) => (instance) => {
 			const broker = controls.broker(role)(instance);
 			const own = broker.publish.bind(broker);
+
 			broker.publish = async (topic, body, eventId) => {
 				const stored = () => own(topic, body, eventId);
 				return failedOver ? publish(stored, eventId) : stored();
 			};
+
 			return broker;
 		},
 		failover: async () => {

@@ -22,6 +22,7 @@ export function requireBoundedNodeSize(
 			setting: "stream-node-max-entries",
 			value: entries,
 		});
+
 	if (!isWithin(bytes, Number.MAX_SAFE_INTEGER))
 		throw new UnsupportedNodeSizeError({
 			setting: "stream-node-max-bytes",

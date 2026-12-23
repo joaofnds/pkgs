@@ -38,6 +38,7 @@ function decoded(
 	} catch (error) {
 		if (error instanceof InvalidRecordEntryError)
 			throw new ParkingRejectedError("invalid-record", error);
+
 		if (error instanceof UnsupportedRecordVersionError)
 			throw new ParkingRejectedError("unsupported-record-version", error);
 

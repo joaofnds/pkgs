@@ -167,6 +167,7 @@ describe("NatsBroker", () => {
 	function connectionMark(): Promise<number> {
 		return asSystem(async (system) => {
 			if (!system.info) throw new Error("the system connection has no info");
+
 			return system.info.client_id;
 		});
 	}
@@ -184,6 +185,7 @@ describe("NatsBroker", () => {
 			const { connections } = reply.json<{
 				data: { connections: { cid: number }[] };
 			}>().data;
+
 			return connections.filter(({ cid }) => cid > mark).length;
 		});
 	}
@@ -196,9 +198,11 @@ describe("NatsBroker", () => {
 		const broker = natsBroker({ servers: [server], replicas })(
 			createFlumeInstance({ clock, random }),
 		);
+
 		brokers.push(broker);
 
 		await broker.connect(new AbortController().signal);
+
 		return broker;
 	}
 
@@ -208,9 +212,11 @@ describe("NatsBroker", () => {
 			replicas: 1,
 			authenticator: asUser(user),
 		})(createFlumeInstance({ clock: new SystemClock(), random }));
+
 		brokers.push(broker);
 
 		await broker.connect(new AbortController().signal);
+
 		return broker;
 	}
 
@@ -223,9 +229,11 @@ describe("NatsBroker", () => {
 			replicas: 1,
 			deduplication: true,
 		})(createFlumeInstance({ clock, random }));
+
 		brokers.push(broker);
 
 		await broker.connect(new AbortController().signal);
+
 		return broker;
 	}
 
@@ -233,16 +241,19 @@ describe("NatsBroker", () => {
 		const stream = `flume__${token}`;
 		const { messages } = (await manager.streams.info(stream)).state;
 		const ids: string[] = [];
+
 		for (let seq = 1; seq <= messages; seq++) {
 			const stored = await manager.streams.getMessage(stream, { seq });
 			ids.push(stored?.header?.get("Nats-Msg-Id") ?? "");
 		}
+
 		return ids;
 	}
 
 	async function serverTimeMs(): Promise<number> {
 		const { ts } = await manager.streams.info("flume_topology");
 		if (ts === undefined) throw new Error("stream info carries no server time");
+
 		return Date.parse(ts);
 	}
 
@@ -259,6 +270,7 @@ describe("NatsBroker", () => {
 			last_by_subj: subject,
 		});
 		if (stored === null) throw new Error(`no record entry on ${subject}`);
+
 		return { seq: stored.seq, value: stored.json<StoredEntry>() };
 	}
 
@@ -301,6 +313,7 @@ describe("NatsBroker", () => {
 			);
 
 			expect(failure).toEqual(expect.any(Error));
+
 			await pollUntil(
 				"the refused connection closes",
 				async () =>
@@ -428,6 +441,7 @@ describe("NatsBroker", () => {
 				() => "closed",
 				(error: unknown) => error,
 			);
+
 			expect([connecting, closing]).toEqual([reason, "closed"]);
 		});
 
@@ -488,6 +502,7 @@ describe("NatsBroker", () => {
 				5_000,
 				systemClock,
 			);
+
 			expect(probe.abandonedConnectionFailures).toEqual([]);
 		});
 
@@ -500,10 +515,12 @@ describe("NatsBroker", () => {
 				async (options) => {
 					const connection = await connect(options);
 					const close = connection.close.bind(connection);
+
 					connection.close = async () => {
 						await close();
 						throw refusal;
 					};
+
 					return connection;
 				},
 			);
@@ -541,6 +558,7 @@ describe("NatsBroker", () => {
 				expect.objectContaining({ constructor: BrokerClosedError }),
 				false,
 			]);
+
 			await pollUntil(
 				"the late connection closes",
 				async () =>
@@ -570,6 +588,7 @@ describe("NatsBroker", () => {
 			proxy.acceptNew();
 
 			await connecting;
+
 			expect(broker.connected).toBe(true);
 		});
 
@@ -756,6 +775,7 @@ describe("NatsBroker", () => {
 			});
 
 			await pollUntil("the close resolves", () => closed, 1_000, systemClock);
+
 			expect([await publishing, proxy.activeConnections]).toEqual([
 				"rejected",
 				0,
@@ -1138,6 +1158,7 @@ describe("NatsBroker", () => {
 			const tooSoon = curve.filter(
 				(delayMs, index) => redials[index + 1] - redials[index] < delayMs,
 			);
+
 			expect(tooSoon).toEqual([]);
 		});
 	});
@@ -1165,9 +1186,11 @@ describe("NatsBroker", () => {
 				broker: natsBroker({ servers: [proxy.url], replicas: 1 }),
 				probe: new FakeProbe(),
 			});
+
 			flumes.push(flume);
 			flume.topic(topic.name);
 			flume.on(topic.name, "charge", new RecordingHandler());
+
 			return flume;
 		}
 
@@ -1192,6 +1215,7 @@ describe("NatsBroker", () => {
 						deadlineMs: 1_000,
 					}),
 				);
+
 				await pollUntil(
 					"every connection it opened closes",
 					() => proxy.activeConnections === 0,
@@ -1219,6 +1243,7 @@ describe("NatsBroker", () => {
 				caller.abort(reason);
 
 				expect(await ending).toBe(reason);
+
 				await pollUntil(
 					"every connection it opened closes",
 					() => proxy.activeConnections === 0,
@@ -1246,6 +1271,7 @@ describe("NatsBroker", () => {
 					operation: "start",
 				}),
 			);
+
 			await pollUntil(
 				"every connection it opened closes",
 				() => proxy.activeConnections === 0,
@@ -1279,9 +1305,11 @@ describe("NatsBroker", () => {
 				broker: natsBroker({ servers: [url], replicas: 1 }),
 				probe,
 			});
+
 			flumes.push(flume);
 			register(flume);
 			await flume.start();
+
 			return flume;
 		}
 
@@ -1291,6 +1319,7 @@ describe("NatsBroker", () => {
 				broker: natsBroker({ servers: [brokerUrl()], replicas: 1 }),
 				probe: new FakeProbe(),
 			});
+
 			flume.topic(topic.name);
 			flume.on(topic.name, "charge", new RecordingHandler());
 			await flume.declare();
@@ -1313,6 +1342,7 @@ describe("NatsBroker", () => {
 				},
 				probe,
 			);
+
 			for (const order of orders) await worker.emit(topic.name, order);
 			await pollUntil(
 				"every order is parked",
@@ -1344,11 +1374,13 @@ describe("NatsBroker", () => {
 			const stream = `flume__${token}__redrive`;
 			const { state } = await manager.streams.info(stream);
 			const orders: unknown[] = [];
+
 			for (let seq = state.first_seq; seq <= state.last_seq; seq++) {
 				const stored = await manager.streams.getMessage(stream, { seq });
 				if (stored?.subject === `flume.r.${token}.billing.charge`)
 					orders.push(orderIn(stored.data));
 			}
+
 			return orders.sort();
 		}
 
@@ -1499,6 +1531,7 @@ describe("NatsBroker", () => {
 				description: (await manager.streams.info("flume_topology")).config
 					.description,
 			}).toEqual({ time: true, description: "created by another writer" });
+
 			await deleteRecordStream();
 		});
 
@@ -1719,6 +1752,7 @@ describe("NatsBroker", () => {
 					manager.consumers.info(stream, "shipping__label_print"),
 				),
 			);
+
 			expect(consumers.map(({ config }) => config.ack_wait)).toEqual([
 				nanos(60_000),
 				nanos(60_000),
@@ -1783,6 +1817,7 @@ describe("NatsBroker", () => {
 			await broker.topology.createPosition(billing, "retained");
 
 			const consumers = await manager.consumers.list(`flume__${token}`).next();
+
 			expect(
 				consumers.map(({ name, config }) => [name, config.ack_policy]).sort(),
 			).toEqual([
@@ -1807,6 +1842,7 @@ describe("NatsBroker", () => {
 			const subscriptionEntry = await entry(
 				`flume_topology.sub.${token}.shipping.label_print`,
 			);
+
 			expect(topicEntry.value).toEqual({
 				version: 1,
 				owner: "billing",
@@ -1854,6 +1890,7 @@ describe("NatsBroker", () => {
 				);
 				const namespace = "n".repeat(MAX_PART_NAME_LENGTH);
 				const name = "s".repeat(MAX_PART_NAME_LENGTH);
+
 				return {
 					topic,
 					token: topic.name.replaceAll(".", "_"),
@@ -1883,6 +1920,7 @@ describe("NatsBroker", () => {
 					`flume__${token}`,
 					consumer,
 				);
+
 				expect({
 					stream: [stream.config.name.length, stream.config.storage],
 					consumer: [position.name.length, position.config.ack_policy],
@@ -1904,6 +1942,7 @@ describe("NatsBroker", () => {
 				const consumers = await manager.consumers
 					.list(`flume__${token}`)
 					.next();
+
 				expect(consumers.map((consumer) => consumer.name.length)).toEqual([
 					151,
 				]);
@@ -1924,6 +1963,7 @@ describe("NatsBroker", () => {
 				});
 
 				const stream = await manager.streams.info(redrive);
+
 				expect([
 					stream.config.name.length,
 					stream.config.storage,
@@ -1937,6 +1977,7 @@ describe("NatsBroker", () => {
 		async function parkingDeleted(test: TestTopic) {
 			const broker = await connectedBroker();
 			const declared = declaration(test.topic);
+
 			await new Declarer(broker.topology).declare(declared);
 			await manager.streams.delete(`flume__${test.token}__park`);
 
@@ -1994,6 +2035,7 @@ describe("NatsBroker", () => {
 		async function declared(test: TestTopic) {
 			const broker = await connectedBroker();
 			const declared = declaration(test.topic);
+
 			await new Declarer(broker.topology).declare(declared);
 
 			return { store: broker.topology, sub: declared.subscriptions[0] };
@@ -2082,6 +2124,7 @@ describe("NatsBroker", () => {
 			const { state } = await manager.streams.info(`flume__${token}__park`, {
 				subjects_filter: ">",
 			});
+
 			expect(state.subjects).toEqual({
 				[`flume.p.${token}.shipping.label_void`]: 1,
 			});
@@ -2107,6 +2150,7 @@ describe("NatsBroker", () => {
 			const consumers = await manager.consumers
 				.list(`flume__${token}__redrive`)
 				.next();
+
 			expect([state.subjects, consumers]).toEqual([
 				{ [`flume.r.${token}.shipping.label_void`]: 1 },
 				[],
@@ -2133,6 +2177,7 @@ describe("NatsBroker", () => {
 					() => undefined,
 					(error: unknown) => error,
 				);
+
 			expect(missing).toBeInstanceOf(JetStreamApiError);
 		});
 
@@ -2154,6 +2199,7 @@ describe("NatsBroker", () => {
 				() => undefined,
 				(error: unknown) => error,
 			);
+
 			expect(missing).toBeInstanceOf(JetStreamApiError);
 		});
 
@@ -2419,7 +2465,9 @@ describe("NatsBroker", () => {
 		): Promise<TestTopic & { broker: Broker }> {
 			const test = uniqueTestTopic();
 			const broker = await connectedBroker(clock);
+
 			await new Declarer(broker.topology).declare(declaration(test.topic));
+
 			return { ...test, broker };
 		}
 
@@ -2453,10 +2501,12 @@ describe("NatsBroker", () => {
 			if (state.messages === 0) return [];
 
 			const frames: string[] = [];
+
 			for (let seq = state.first_seq; seq <= state.last_seq; seq++) {
 				const stored = await manager.streams.getMessage(stream, { seq });
 				if (stored?.subject === subject) frames.push(stored.string());
 			}
+
 			return frames;
 		}
 
@@ -2488,6 +2538,7 @@ describe("NatsBroker", () => {
 					new AbortController().signal,
 				);
 				if (outcome.moved === 0 && outcome.skipped.length === 0) return total;
+
 				total += outcome.moved;
 			}
 		}
@@ -3110,6 +3161,7 @@ describe("NatsBroker", () => {
 			await broker.topology.createPosition(sub, "new");
 
 			const [position] = await manager.consumers.list(`flume__${token}`).next();
+
 			expect({
 				deliverPolicy: position.config.deliver_policy,
 				ackWait: position.config.ack_wait,
@@ -3286,11 +3338,13 @@ describe("NatsBroker", () => {
 				const { topic, token } = uniqueTestTopic();
 				const broker = await connectedBroker();
 				const declared = declaration(topic);
+
 				await new Declarer(broker.topology).declare(declared);
 				await jetstream(inspector).publish(
 					`flume.r.${token}.shipping.label_print`,
 					new Uint8Array([9]),
 				);
+
 				return { topic, token, broker, sub: declared.subscriptions[0] };
 			}
 
@@ -3407,6 +3461,7 @@ describe("NatsBroker", () => {
 						last_by_subj: `flume.p.${token}.shipping.label_print`,
 					},
 				);
+
 				expect({
 					hold,
 					parkId: parked?.header.get("Nats-Msg-Id"),
@@ -3424,14 +3479,17 @@ describe("NatsBroker", () => {
 
 			async function held(broker?: Broker) {
 				const { topic, token } = uniqueTestTopic();
+
 				broker ??= await connectedBroker();
 				const declared = declaration(topic);
+
 				await new Declarer(broker.topology).declare(declared);
 				const sub = declared.subscriptions[0];
 				const delivered = Promise.withResolvers<DeliveredMessage>();
 				const consumer = await consume(broker, sub, async (msg) =>
 					delivered.resolve(msg),
 				);
+
 				consumers.push(consumer);
 				await broker.publish(
 					topic,
@@ -3441,6 +3499,7 @@ describe("NatsBroker", () => {
 				const msg = await delivered.promise;
 				const source = `flume__${token}`;
 				const storedAt = await storedAtMs(manager, source, Number(msg.id));
+
 				return {
 					token,
 					consumer,
@@ -3458,6 +3517,7 @@ describe("NatsBroker", () => {
 				const last = await manager.streams.getMessage(stream, {
 					last_by_subj: `flume.p.${token}.shipping.label_print`,
 				});
+
 				return [
 					{
 						count: state.messages,
@@ -3649,6 +3709,7 @@ describe("NatsBroker", () => {
 				const refused = uniqueTestTopic();
 				const healthy = declaration(uniqueTestTopic().topic);
 				const refusedDeclaration = declaration(refused.topic, "refused");
+
 				await new Declarer(broker.topology).declare(refusedDeclaration);
 				await new Declarer(broker.topology).declare(healthy);
 				const refusedConsumer = await consume(
@@ -3662,6 +3723,7 @@ describe("NatsBroker", () => {
 					healthy.subscriptions[0],
 					async (msg) => delivered.resolve(msg),
 				);
+
 				consumers.push(refusedConsumer, healthyConsumer);
 
 				return {

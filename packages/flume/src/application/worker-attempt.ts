@@ -83,6 +83,7 @@ export class WorkerAttempt {
 
 	async process(): Promise<void> {
 		const { msg } = this;
+
 		try {
 			this.instanceId = msg.instanceId;
 			this.validateRoute();
@@ -102,6 +103,7 @@ export class WorkerAttempt {
 		this.stage = "envelope";
 		if (msg.invalidFrame)
 			return this.parkOrDropUnreadable(msg.invalidFrame.cause);
+
 		try {
 			envelope = Envelope.parse(msg.body);
 		} catch (error) {
@@ -126,6 +128,7 @@ export class WorkerAttempt {
 
 	private async invoke(envelope: Envelope): Promise<ProcessingTiming> {
 		const { msg } = this;
+
 		this.assertCanInvoke();
 		this.stage = "decode";
 		const payload = this.codec.decode(envelope.payload);
@@ -137,11 +140,13 @@ export class WorkerAttempt {
 			deliveryCount: this.attempt,
 			dispatchedAt: new Date(envelope.dispatchedAt.getTime()),
 		});
+
 		this.assertCanInvoke();
 		this.stage = "handler";
 		this.invoked = true;
 		const start = this.clock.monotonicNow();
 		const run = new HandlerRun(this.delivery, this.services, this.extension);
+
 		try {
 			await this.handle(event, run.signal);
 		} catch (error) {
@@ -165,10 +170,12 @@ export class WorkerAttempt {
 	private async handle(event: Event, signal: AbortSignal): Promise<void> {
 		const cut = Promise.withResolvers<typeof CUT>();
 		const onCut = () => cut.resolve(CUT);
+
 		this.cutoff.addEventListener("abort", onCut, { once: true });
 		const handling = Promise.try(() =>
 			this.sub.handler.handle(event, Object.freeze({ signal })),
 		);
+
 		try {
 			if ((await Promise.race([handling, cut.promise])) !== CUT) return;
 		} finally {
@@ -197,15 +204,19 @@ export class WorkerAttempt {
 		envelope: Envelope,
 	): Promise<void> {
 		if (this.cut) return this.release(error);
+
 		if (this.stage === "decode") return this.parkOrDropUnreadable(error);
+
 		if (this.stage === "admission") {
 			this.probe.failed(this.report, error, this.stage);
 			throw error;
 		}
+
 		if (this.permanent) {
 			this.probe.failed(this.report, error, this.stage);
 			return this.parkOrDrop({ cause: "permanent-failure" });
 		}
+
 		if (this.terms.retry.exhaustedBy(this.attempt)) {
 			this.probe.failed(this.report, error, this.stage);
 			return this.parkOrDrop({ cause: "exhausted" });
@@ -270,7 +281,9 @@ export class WorkerAttempt {
 
 	private async parkOrDropUnreadable(error: unknown): Promise<void> {
 		const { msg } = this;
+
 		this.probe.failed(this.report, error, this.stage);
+
 		return this.parkOrDrop({
 			cause:
 				error instanceof UnsupportedEnvelopeVersionError
@@ -310,6 +323,7 @@ export class WorkerAttempt {
 					parkedAt: this.clock.now(),
 				},
 			}).toBytes();
+
 			this.assertCanSettle();
 			hold = await this.parkExtended(destination, frame);
 		} catch (error) {
@@ -351,6 +365,7 @@ export class WorkerAttempt {
 				random: this.random,
 				signals: [this.signal, this.cutoff],
 			});
+
 			return true;
 		} catch (error) {
 			this.probe.ackFailed(this.report, error);
@@ -361,6 +376,7 @@ export class WorkerAttempt {
 	private assertCanInvoke(): void {
 		this.stage = "admission";
 		this.signal.throwIfAborted();
+
 		this.cutoff.throwIfAborted();
 	}
 
@@ -380,6 +396,7 @@ export class WorkerAttempt {
 				requirement: "the subscription topic",
 			});
 		}
+
 		if (
 			(sub.delivery === DeliveryMode.Broadcast) !==
 			(instanceId !== undefined)
@@ -389,6 +406,7 @@ export class WorkerAttempt {
 				requirement: "present exactly for broadcast deliveries",
 			});
 		}
+
 		if (instanceId !== undefined && !isInstanceId(instanceId))
 			throw new InvalidDeliveryError({
 				field: "instanceId",

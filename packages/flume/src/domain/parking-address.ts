@@ -13,6 +13,7 @@ export class ParkingAddress {
 		subscription: string;
 	}) {
 		const { topic, namespace, subscription } = props;
+
 		validateName(subscription, "subscription");
 		validateName(namespace, "namespace");
 		this.topic = topic;

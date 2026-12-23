@@ -21,6 +21,7 @@ export class NackReachesSibling extends BrokerDecorator {
 					altered(msg, {
 						nack: async (delayMs) => {
 							const hold = await msg.nack(delayMs);
+
 							await Promise.all(
 								this.siblings(sub).map((sibling) =>
 									sibling.deliver(
@@ -31,6 +32,7 @@ export class NackReachesSibling extends BrokerDecorator {
 									),
 								),
 							);
+
 							return hold;
 						},
 					}),

@@ -22,6 +22,7 @@ export function requireSupportedServer(info: string): void {
 			version,
 			problem: "unreadable",
 		});
+
 	if (!isSupported({ major: Number(release[1]), minor: Number(release[2]) }))
 		throw new UnsupportedRedisServerError({
 			server,

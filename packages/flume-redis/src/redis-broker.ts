@@ -97,6 +97,7 @@ export class RedisBroker implements Broker {
 		const control = this.linkNamed(connectionName(instance, "control"));
 		const publishing = this.publishingLinks(options);
 		const transaction = this.linkNamed(connectionName(instance, "transaction"));
+
 		this.links = [control, ...publishing.links, transaction];
 		this.control = control.connection;
 		this.publishing = publishing.publishing;
@@ -133,9 +134,11 @@ export class RedisBroker implements Broker {
 
 	async connect(signal: AbortSignal): Promise<void> {
 		const connecting = new AbortController();
+
 		this.connecting = connecting;
 		try {
 			const establishing = AbortSignal.any([signal, connecting.signal]);
+
 			await untilAborted(this.establish(establishing), establishing);
 			this.state.follow();
 		} finally {
@@ -166,6 +169,7 @@ export class RedisBroker implements Broker {
 			);
 		} catch (cause) {
 			if (!(cause instanceof ErrorReply)) throw cause;
+
 			this.probe.nodeSizeUnknown(cause);
 		}
 	}
@@ -180,6 +184,7 @@ export class RedisBroker implements Broker {
 			await link.close();
 			outstanding.delete(link);
 		});
+
 		try {
 			await untilAborted(Promise.all(closed), signal);
 		} catch (cause) {
@@ -203,6 +208,7 @@ export class RedisBroker implements Broker {
 				body.byteLength,
 			),
 		};
+
 		this.memoryGuard.refuse(eventId);
 		if (this.publishing.deduplicated)
 			return this.publishing.pool.run((link) =>
@@ -243,6 +249,7 @@ export class RedisBroker implements Broker {
 			name: readingConnectionName(this.instance, sub),
 			random: this.instance.random,
 		});
+
 		this.state.reportDials(reading);
 		await reading.connect(signal);
 
@@ -279,6 +286,7 @@ export class RedisBroker implements Broker {
 			this.linkNamed(deduplicationConnectionName(this.instance, index + 1)),
 		);
 		const pool = new RedisDeduplicationPool(pooled);
+
 		return { links: pooled, publishing: { deduplicated: true, pool } };
 	}
 

@@ -80,10 +80,12 @@ export const lifecycleCases = {
 				actual: outcomes,
 				expected: ["resolved", "resolved", "resolved"],
 			});
+
 			await app.emit(fixture.topic, 1);
 			await fixture.until("the started subscription handles its event", () =>
 				handler.events.items.some((event) => event.payload === 1),
 			);
+
 			assertClaim({
 				claim:
 					"the retire deletes the retired subscription's position and the start runs the registered one",

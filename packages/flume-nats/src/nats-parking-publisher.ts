@@ -32,6 +32,7 @@ export class NatsParkingPublisher implements ParkingPublisher {
 				name: destination.subscription,
 			}),
 		);
+
 		try {
 			await this.client.publish(subject, frame, {
 				msgID: messageId,

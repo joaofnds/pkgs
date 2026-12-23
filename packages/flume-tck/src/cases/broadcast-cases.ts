@@ -18,6 +18,7 @@ async function listening(
 ): Promise<{ app: Flume; handler: CollectingHandler }> {
 	const app = fixture.instance();
 	const handler = fixture.handler();
+
 	app.topic(fixture.topic, { retention });
 	app.on(fixture.topic, "refresh-cache", handler, {
 		delivery: DeliveryMode.Broadcast,

@@ -31,5 +31,6 @@ export function functionsLongerThan(maxLines: number, path: string): string[] {
 	};
 
 	visit(tree);
+
 	return found;
 }

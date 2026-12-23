@@ -31,6 +31,7 @@ export function losingOnePublish(
 				.deliverFresh(broadcast, { id: "lost", body });
 			throw new PublishUnknownError("deadline", eventId);
 		};
+
 		return broker;
 	};
 }

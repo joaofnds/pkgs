@@ -8,6 +8,7 @@ export class UnexpectedRedisTypeError extends Error {
 		readonly cause?: unknown;
 	}) {
 		const held = props.type === "none" ? "nothing" : `a ${props.type}`;
+
 		super(`${props.key} holds ${held} where flume keeps a stream`, {
 			cause: props.cause,
 		});

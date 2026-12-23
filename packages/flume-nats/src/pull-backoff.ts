@@ -28,6 +28,7 @@ export class PullBackoff {
 			terms.leaseMs,
 			reconnectDelayMs(random, this.failures++),
 		);
+
 		this.untilMs = clock.monotonicNow() + delayMs;
 
 		return delayMs;

@@ -17,6 +17,7 @@ export async function serverUser(
 	rules: readonly string[],
 ): Promise<ServerUser> {
 	const name = `flume-${new SystemRandom().id()}`;
+
 	await server.aclSetUser(name, ["on", `>${name}`, ...rules]);
 
 	return {

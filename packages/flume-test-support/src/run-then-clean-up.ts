@@ -4,6 +4,7 @@ export async function runThenCleanUp<T>(
 ): Promise<T> {
 	const outcome = await settle(run);
 	const failures = outcome.status === "rejected" ? [outcome.reason] : [];
+
 	for (const step of cleanUp) {
 		const stepped = await settle(step);
 		if (stepped.status === "rejected") failures.push(stepped.reason);

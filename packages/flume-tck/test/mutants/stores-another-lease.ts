@@ -12,6 +12,7 @@ class AnotherLeaseStore extends TopologyStoreDecorator {
 		if (address.kind === "topic") return this.inner.createEntry(address, entry);
 
 		const stored = JSON.parse(new TextDecoder().decode(entry));
+
 		stored.settings.leaseMs = ANOTHER_LEASE_MS;
 
 		return this.inner.createEntry(

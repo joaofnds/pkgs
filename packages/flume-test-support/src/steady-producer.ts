@@ -32,16 +32,19 @@ export class SteadyProducer {
 	private async settle(): Promise<readonly unknown[]> {
 		this.stopped.resolve();
 		await this.running;
+
 		return (await Promise.all(this.failures)).flat();
 	}
 
 	private async produce(): Promise<void> {
 		let producing = true;
+
 		void this.stopped.promise.then(() => {
 			producing = false;
 		});
 		while (producing) {
 			const key = `e${this.keys.length}`;
+
 			this.keys.push(key);
 			this.failures.push(
 				this.app.emit({ topic: this.topic, key }).then(
@@ -51,6 +54,7 @@ export class SteadyProducer {
 			);
 			const interval = Promise.withResolvers<void>();
 			const cancel = this.clock.after(EMIT_INTERVAL_MS, interval.resolve);
+
 			await Promise.race([this.stopped.promise, interval.promise]);
 			cancel();
 		}

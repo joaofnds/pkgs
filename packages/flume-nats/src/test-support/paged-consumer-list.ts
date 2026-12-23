@@ -27,11 +27,13 @@ export class PagedConsumerList implements Pick<NatsConnection, "request"> {
 
 	async request(_: string, payload?: string | Uint8Array): Promise<Msg> {
 		const { offset } = JSON.parse(String(payload));
+
 		this.offsets.push(offset);
 		for (const { before, change } of this.changes)
 			if (before === this.offsets.length) change(this.names);
 
 		const page = this.names.slice(offset, offset + this.pageSize);
+
 		return replyOf({
 			total: this.names.length,
 			consumers: page

@@ -9,12 +9,14 @@ export function refusalsObserved(
 	return (instance) => {
 		const broker = server.connect(instance);
 		const publish = broker.publish.bind(broker);
+
 		broker.publish = (...args) =>
 			publish(...args).catch((error: unknown) => {
 				refused.resolve();
 				throw error;
 			});
 		connected.push(broker);
+
 		return broker;
 	};
 }

@@ -4,6 +4,7 @@ export class LostEventsError extends Error {
 			([subscription, keys]) =>
 				`${subscription} never handled ${keys.join(", ")}`,
 		);
+
 		super(`events were lost: ${lines.join("; ")}`);
 		this.name = "LostEventsError";
 	}

@@ -72,6 +72,7 @@ describe(severInFlight, () => {
 		const later = await EchoClient.connect(proxy.url);
 
 		expect(await later.echo("ping")).toBe("ping");
+
 		later.destroy();
 	});
 });

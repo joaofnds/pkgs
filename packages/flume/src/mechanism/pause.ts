@@ -14,6 +14,7 @@ export function pause(
 			resolve();
 		};
 		const cancel = clock.after(ms, wake);
+
 		for (const signal of signals)
 			signal.addEventListener("abort", wake, { once: true });
 		if (signals.some(({ aborted }) => aborted)) wake();

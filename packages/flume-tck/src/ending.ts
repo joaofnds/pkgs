@@ -2,6 +2,7 @@ import { ConsumerState, TopologyLostError } from "@joaofnds/flume";
 
 export function ending(state: ConsumerState): unknown {
 	if (state.status !== "terminal") return state.status;
+
 	if (state.reason !== "lost") return { reason: state.reason };
 
 	return {

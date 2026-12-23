@@ -55,6 +55,7 @@ export class RedisParkingStore implements ParkingStore {
 	): Promise<readonly ParkedEntry[]> {
 		if (!this.control.isReady)
 			throw new TopologyReadRefusedError("disconnected");
+
 		if (page.after !== undefined) requireStreamId(page.after);
 
 		return untilAborted(readPage(this.control, subscription, page), signal);
@@ -68,6 +69,7 @@ export class RedisParkingStore implements ParkingStore {
 	): Promise<RedriveOutcome> {
 		if (!this.transactions.isReady)
 			throw new TopologyReadRefusedError("disconnected");
+
 		if (page.after !== undefined) requireStreamId(page.after);
 
 		// Only another removal from the parking or a write to a record entry
@@ -96,6 +98,7 @@ async function redriveOnce(
 	const topicEntry = topicEntryKey(subscription.topic);
 	const subscriptionEntry = subscriptionEntryKey(subscription);
 	const mark = unparkMarkKey(subscription);
+
 	await connection.watch([mark, topicEntry, subscriptionEntry]);
 
 	rules.admit({
@@ -107,6 +110,7 @@ async function redriveOnce(
 	const last = entries.at(-1)?.position;
 	const moves: Move[] = [];
 	const skipped: ParkedEntry[] = [];
+
 	for (const entry of entries) {
 		const choice = rules.choose(entry);
 		if (choice.kind === "move")
@@ -124,6 +128,7 @@ async function redriveOnce(
 		);
 
 	const transaction = connection.multi();
+
 	for (const { envelope } of moves)
 		transaction.xAdd(redrive, "*", { [ENVELOPE_FIELD]: asBuffer(envelope) });
 	transaction.xDel(
@@ -132,6 +137,7 @@ async function redriveOnce(
 	);
 	transaction.set(mark, "", { PX: MARK_TTL_MS });
 	await refusedForMemory(() => transaction.exec());
+
 	return { moved: moves.length, skipped, last };
 }
 
@@ -151,7 +157,9 @@ async function readPage(
 		.catch((cause: unknown) => {
 			if (isErrorCode(cause, "NOPERM"))
 				throw new TopologyReadRefusedError("permission", cause);
+
 			if (isErrorCode(cause, "WRONGTYPE")) throw new TopologyLostError(cause);
+
 			throw cause;
 		});
 

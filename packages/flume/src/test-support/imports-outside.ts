@@ -7,6 +7,7 @@ function importedLayers(file: SourceFile): string[] {
 	return [...file.text.matchAll(IMPORT)].map(([, specifier = ""]) => {
 		const target = normalize(join(dirname(file.path), specifier));
 		const path = relative(".", target);
+
 		return path.includes("/") ? path.split("/")[0] : ".";
 	});
 }

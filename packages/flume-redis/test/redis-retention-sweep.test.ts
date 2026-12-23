@@ -136,6 +136,7 @@ describe(RedisRetentionSweep, () => {
 	): Promise<T> {
 		let reached = proxy.stallOn("XTRIM");
 		const swept = sweep();
+
 		for (let passed = 1; passed < chunk; passed += 1) {
 			await reached;
 			proxy.resume();
@@ -147,6 +148,7 @@ describe(RedisRetentionSweep, () => {
 		} finally {
 			proxy.resume();
 		}
+
 		return swept;
 	}
 
@@ -157,6 +159,7 @@ describe(RedisRetentionSweep, () => {
 	): Promise<{ outcome: PromiseSettledResult<T>; held: number }> {
 		let heldCount = 0;
 		const swept = Promise.allSettled([sweep()]).then(([outcome]) => outcome);
+
 		for (;;) {
 			const next = await Promise.race([
 				proxy.stallOn("XTRIM").then(() => "held" as const),
@@ -166,6 +169,7 @@ describe(RedisRetentionSweep, () => {
 				proxy.resume();
 				return { outcome: await swept, held: heldCount };
 			}
+
 			heldCount += 1;
 			try {
 				await write();
@@ -195,12 +199,14 @@ describe(RedisRetentionSweep, () => {
 		storedAtMs: readonly number[] = STORED_AT_MS,
 	): Promise<string[]> {
 		const ids: string[] = [];
+
 		for (const ms of storedAtMs)
 			ids.push(
 				await control.xAdd(topicStreamKey(topic), `${ms}-0`, {
 					envelope: `${ms}`,
 				}),
 			);
+
 		return ids;
 	}
 
@@ -224,6 +230,7 @@ describe(RedisRetentionSweep, () => {
 	): Promise<void> {
 		const stream = topicStreamKey(topic);
 		const group = groupName(billingSubscription(topic, name));
+
 		if (progress.read === 0) return;
 
 		const reply = await control.xReadGroup(
@@ -235,6 +242,7 @@ describe(RedisRetentionSweep, () => {
 		const read = (reply ?? []).flatMap(({ messages }) =>
 			messages.map(({ id }) => id),
 		);
+
 		if (progress.acknowledged > 0)
 			await control.xAck(stream, group, read.slice(0, progress.acknowledged));
 	}
@@ -263,6 +271,7 @@ describe(RedisRetentionSweep, () => {
 		const marker = `sweep-test-end-${random.id()}`;
 		const ended = Promise.withResolvers<void>();
 		const commands: string[] = [];
+
 		await monitor.monitor((line) => {
 			commands.push(line);
 			if (line.includes(marker)) ended.resolve();
@@ -306,10 +315,12 @@ describe(RedisRetentionSweep, () => {
 		options: SweepOptions = {},
 	): Promise<SweptGap[]> {
 		const counted: SweptGap[] = [];
+
 		await sweepOf(topic, {
 			...options,
 			counted: (gap) => counted.push(gap),
 		});
+
 		return counted;
 	}
 
@@ -319,6 +330,7 @@ describe(RedisRetentionSweep, () => {
 		route: { group: boolean; acknowledged: number },
 	): Promise<string> {
 		const stream = redriveStreamKey(charge(topic));
+
 		await control.sAdd(subscriptionIndexKey(topic), "billing:charge");
 		for (const ms of [1_000, 2_000, 3_000])
 			await control.xAdd(stream, `${ms}-0`, { envelope: `${ms}` });
@@ -334,7 +346,9 @@ describe(RedisRetentionSweep, () => {
 		const read = (reply ?? []).flatMap(({ messages }) =>
 			messages.map(({ id }) => id),
 		);
+
 		await control.xAck(stream, "billing:charge", read);
+
 		return stream;
 	}
 
@@ -362,12 +376,14 @@ describe(RedisRetentionSweep, () => {
 		const lastAtMs = Math.max(
 			...(intents ?? []).map(({ id }) => Number.parseInt(id, 10)),
 		);
+
 		await pollUntil(
 			"every intent is older than twice the period",
 			async () => {
 				const [seconds, micros] = await control.time();
 				const nowMs =
 					Number(seconds) * 1000 + Math.floor(Number(micros) / 1000);
+
 				return nowMs - 2 * SHORT_PERIOD_MS > lastAtMs;
 			},
 			5_000,
@@ -399,12 +415,14 @@ describe(RedisRetentionSweep, () => {
 		parkedAtMs: readonly number[] = STORED_AT_MS,
 	): Promise<string[]> {
 		const ids: string[] = [];
+
 		for (const ms of parkedAtMs)
 			ids.push(
 				await control.xAdd(parkingStreamKey(subscription), `${ms}-0`, {
 					envelope: `${ms}`,
 				}),
 			);
+
 		return ids;
 	}
 
@@ -1406,6 +1424,7 @@ describe(RedisRetentionSweep, () => {
 		const user = await serverUser(control, rules);
 		const { name, url } = user;
 		const own = new OpenedConnections();
+
 		return {
 			by: new RedisRetentionSweep(
 				await own.open(`${name}-control`, url),
@@ -1632,7 +1651,9 @@ describe(RedisRetentionSweep, () => {
 			subscription: charge(topic),
 			instanceId: ANOTHER_INSTANCE_ID,
 		});
+
 		await control.xGroupCreate(topicStreamKey(topic), group, "0");
+
 		return group;
 	}
 
@@ -1724,6 +1745,7 @@ describe(RedisRetentionSweep, () => {
 		const lock = sweepLockKey(topic);
 
 		const nextSweepDueMs = SHORTEST_SWEEP_SHARE * PERIOD_MS;
+
 		expect(await control.get(lock)).toBe(INSTANCE_ID);
 		expect(await control.pTTL(lock)).toBeWithin(
 			nextSweepDueMs / 2,

@@ -30,6 +30,7 @@ export function subscribeEffects({
 		handler: {
 			handle: async (event) => {
 				const key = ledgerKeyOf(event.payload);
+
 				await beforeEffect?.(key);
 				journal.commit(key);
 				for (const recordId of journal.records(key))

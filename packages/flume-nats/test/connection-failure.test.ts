@@ -76,8 +76,10 @@ describe.concurrent("NatsBroker when its connection fails", () => {
 		const broker = natsBroker({ servers: [url], replicas: 1, probe })(
 			createFlumeInstance({ clock: systemClock, random }),
 		);
+
 		running.defer(() => broker.close(unbounded));
 		await broker.connect(unbounded);
+
 		return broker;
 	}
 
@@ -87,6 +89,7 @@ describe.concurrent("NatsBroker when its connection fails", () => {
 			topic: Topic,
 		): Promise<string[]> {
 			const emits: Promise<string>[] = [];
+
 			for (let second = 0; second < OUTAGE_SECONDS; second++) {
 				emits.push(
 					...Array.from({ length: PUBLISH_WINDOW_MAX_COUNT }, (_, order) =>
@@ -95,6 +98,7 @@ describe.concurrent("NatsBroker when its connection fails", () => {
 				);
 				await elapsed(1_000, systemClock);
 			}
+
 			return Promise.all(emits);
 		}
 
@@ -295,6 +299,7 @@ describe.concurrent("NatsBroker when its connection fails", () => {
 			const publisher = await connectedBroker(running);
 			const broker = await connectedBroker(running, { url: proxy.url, probe });
 			const declared = declaration(topic);
+
 			await new Declarer(broker.topology).declare(declared);
 			const delivered = Promise.withResolvers<DeliveredMessage>();
 			const consumer = await consume(
@@ -302,6 +307,7 @@ describe.concurrent("NatsBroker when its connection fails", () => {
 				declared.subscriptions[0],
 				async (msg) => delivered.resolve(msg),
 			);
+
 			running.defer(() => consumer.stop());
 
 			return {

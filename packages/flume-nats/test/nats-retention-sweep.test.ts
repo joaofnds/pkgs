@@ -113,6 +113,7 @@ describe(NatsRetentionSweep, () => {
 			client,
 			state: { connected: true },
 		};
+
 		topology = new NatsTopologyStore({
 			session: () => session,
 			replicas: 1,
@@ -146,6 +147,7 @@ describe(NatsRetentionSweep, () => {
 			const { seq } = await client.publish(topicSubject(topic), `${message}`);
 			await serverPast(await storedAt(topic, seq));
 		}
+
 		return storedAt(topic, KEPT_FROM);
 	}
 
@@ -163,6 +165,7 @@ describe(NatsRetentionSweep, () => {
 				),
 			);
 		}
+
 		return (await storedAt(topic, count)) + 1;
 	}
 
@@ -187,6 +190,7 @@ describe(NatsRetentionSweep, () => {
 		const durable = consumerName(
 			new SubscriptionAddress({ topic, namespace: "billing", name }),
 		);
+
 		await manager.consumers.add(topicStreamName(topic), {
 			durable_name: durable,
 			ack_policy: AckPolicy.Explicit,
@@ -198,6 +202,7 @@ describe(NatsRetentionSweep, () => {
 			await client.consumers.get(topicStreamName(topic), durable)
 		).fetch({ max_messages: progress.read, expires: 2_000 });
 		let read = 0;
+
 		for await (const message of messages) {
 			read += 1;
 			if (progress.acknowledged.includes(read)) await message.ackAck();
@@ -246,10 +251,12 @@ describe(NatsRetentionSweep, () => {
 		options: SweepOptions = {},
 	): Promise<SweptGap[]> {
 		const counted: SweptGap[] = [];
+
 		await sweepOf(topic, cutoffMs, {
 			...options,
 			counted: (gap) => counted.push(gap),
 		});
+
 		return counted;
 	}
 
@@ -264,7 +271,9 @@ describe(NatsRetentionSweep, () => {
 		const [topicLeader, parkingLeader] = streams.map((stream) =>
 			listener.subscribe(`$JS.API.STREAM.MSG.GET.${stream}`),
 		);
+
 		await listener.flush();
+
 		return {
 			async counted() {
 				await listener.flush();
@@ -283,7 +292,9 @@ describe(NatsRetentionSweep, () => {
 		const listings = listener.subscribe(
 			`$JS.API.CONSUMER.LIST.${topicStreamName(topic)}`,
 		);
+
 		await listener.flush();
+
 		return {
 			async counted() {
 				await listener.flush();
@@ -319,14 +330,17 @@ describe(NatsRetentionSweep, () => {
 			subjects: [parkingSubjects(subscription.topic)],
 		});
 		const sequences: number[] = [];
+
 		for (let message = 1; message <= count; message += 1) {
 			const { seq } = await client.publish(
 				parkingSubject(subscription),
 				`${message}`,
 			);
+
 			sequences.push(seq);
 			await serverPast(await parkedAtMs(subscription.topic, seq));
 		}
+
 		return sequences;
 	}
 
@@ -335,6 +349,7 @@ describe(NatsRetentionSweep, () => {
 			seq,
 		});
 		if (message === null) throw new Error(`nothing parked at ${seq}`);
+
 		return message.time.getTime();
 	}
 
@@ -348,6 +363,7 @@ describe(NatsRetentionSweep, () => {
 				nextOnSubject(parkingSubject(subscription), from),
 			);
 			if (message === null) return sequences;
+
 			sequences.push(message.seq);
 			from = message.seq + 1;
 		}
@@ -370,6 +386,7 @@ describe(NatsRetentionSweep, () => {
 			last_by_subj: gapRecordSubject(topic),
 		});
 		if (!written) throw new Error("the topic has no record");
+
 		await serverPast(written.time.getTime() + ms);
 	}
 
@@ -386,6 +403,7 @@ describe(NatsRetentionSweep, () => {
 	async function serverTime(): Promise<number> {
 		const { ts } = await manager.streams.info(TOPOLOGY_STREAM);
 		if (ts === undefined) throw new Error("the server sent no time");
+
 		return Date.parse(ts);
 	}
 
@@ -441,6 +459,7 @@ describe(NatsRetentionSweep, () => {
 				manager: purgedBy(manager, (stream, options) => {
 					purges.push(options);
 					period.abort();
+
 					return manager.streams.purge(stream, options);
 				}),
 				client,
@@ -508,6 +527,7 @@ describe(NatsRetentionSweep, () => {
 		await sweepOf(topic, cutoffMs);
 
 		const gaps = await retention.gaps(topic);
+
 		expect(gaps.map(({ subscription }) => subscription.name).sort()).toEqual(
 			names.sort(),
 		);
@@ -610,6 +630,7 @@ describe(NatsRetentionSweep, () => {
 		const record = await manager.streams.getMessage(TOPOLOGY_STREAM, {
 			last_by_subj: gapRecordSubject(topic),
 		});
+
 		expect({
 			recorded: Object.keys(record?.json<{ totals: object }>().totals ?? {}),
 			charge: await totalsOf(topic, "charge"),
@@ -858,6 +879,7 @@ describe(NatsRetentionSweep, () => {
 		async function agedOut(topic: Topic): Promise<number> {
 			const stream = topicStreamName(topic);
 			const config = { subjects: [topicSubject(topic)] };
+
 			await manager.streams.update(stream, {
 				...config,
 				max_age: nanos(MAX_AGE_MS),
@@ -871,6 +893,7 @@ describe(NatsRetentionSweep, () => {
 			);
 			await manager.streams.update(stream, { ...config, max_age: 0 });
 			await client.publish(topicSubject(topic), `${STORED + 1}`);
+
 			return storedAt(topic, STORED + 1);
 		}
 
@@ -1134,6 +1157,7 @@ describe(NatsRetentionSweep, () => {
 			});
 
 			const charged = consumerName(charge(topic));
+
 			expect(await recordOf(topic)).toEqual({
 				...newer,
 				totals: { [charged]: { ...NO_LOSS, neverDelivered: 4, skipped: 2 } },
@@ -1566,6 +1590,7 @@ describe(NatsRetentionSweep, () => {
 				client: jetstream(refusedConnection),
 				state: { connected: true },
 			};
+
 			refused = retentionOver(session);
 		});
 
@@ -1633,6 +1658,7 @@ describe(NatsRetentionSweep, () => {
 				client: jetstream(refusedConnection),
 				state: { connected: true },
 			};
+
 			refused = retentionOver(session);
 		});
 
@@ -1739,6 +1765,7 @@ describe(NatsRetentionSweep, () => {
 			const record = await manager.streams.getMessage(TOPOLOGY_STREAM, {
 				last_by_subj: gapRecordSubject(topic),
 			});
+
 			expect({
 				remaining: await remaining(topic),
 				intent: record?.json<{ intent: unknown }>().intent,

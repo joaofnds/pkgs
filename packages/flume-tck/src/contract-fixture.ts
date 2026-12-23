@@ -177,6 +177,7 @@ export class ContractFixture {
 		});
 
 		this.instances.push(instance);
+
 		return instance;
 	}
 
@@ -189,7 +190,9 @@ export class ContractFixture {
 		const broker = this.server.broker(
 			createFlumeInstance({ clock: new SystemClock(), random: this.random }),
 		);
+
 		await broker.connect(new AbortController().signal);
+
 		return broker;
 	}
 
@@ -205,7 +208,9 @@ export class ContractFixture {
 		const failures = rejections([used, ...(await this.closed(brokers))]);
 
 		if (failures.length === 0 && used.status === "fulfilled") return used.value;
+
 		if (failures.length === 1 && used.status === "rejected") throw used.reason;
+
 		throw new AggregateError(failures, "the direct brokers did not finish");
 	}
 
@@ -319,6 +324,7 @@ export class ContractFixture {
 		};
 
 		this.refusals.push(allowOnce);
+
 		return allowOnce;
 	}
 
@@ -444,6 +450,7 @@ export class ContractFixture {
 		const stored = await Promise.all(
 			addresses.map((address) => broker.topology.readEntry(address)),
 		);
+
 		return stored.map((entry) =>
 			entry.kind === "absent"
 				? "absent"
@@ -464,6 +471,7 @@ export class ContractFixture {
 				),
 			),
 		);
+
 		return replaced.filter(Boolean).length;
 	}
 
@@ -522,6 +530,7 @@ export class ContractFixture {
 		);
 
 		this.consumers.push(consumer);
+
 		return consumer;
 	}
 
@@ -534,6 +543,7 @@ export class ContractFixture {
 		});
 
 		this.pauses.push(pause);
+
 		return pause;
 	}
 
@@ -541,6 +551,7 @@ export class ContractFixture {
 		const hold = new ParkHold(this.collector());
 
 		this.parkHolds.push(hold);
+
 		return hold;
 	}
 
@@ -548,6 +559,7 @@ export class ContractFixture {
 		const hold = new PositionDeleteHold(this.collector());
 
 		this.positionDeleteHolds.push(hold);
+
 		return hold;
 	}
 
@@ -564,11 +576,13 @@ export class ContractFixture {
 		const gate = new Gate();
 
 		this.gates.push(gate);
+
 		return gate;
 	}
 
 	async publish(body: Uint8Array): Promise<void> {
 		const broker = await this.directBroker();
+
 		await broker.topology.createTopic(this.topicDeclaration());
 		await broker.publish(
 			new Topic(this.topic),

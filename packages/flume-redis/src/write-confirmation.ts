@@ -35,6 +35,7 @@ export class WriteConfirmation {
 		this.asked = this.ask().finally(() => {
 			this.asked = undefined;
 		});
+
 		return this.asked;
 	}
 }

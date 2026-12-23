@@ -170,6 +170,7 @@ export class DeliveryLedger {
 		emissions: readonly LedgerEmission[],
 	): ReadonlyMap<string, StoredEvent> {
 		const events = new Map<string, StoredEvent>();
+
 		for (const emission of emissions) {
 			const recorded = this.emissions.get(emissionId(emission));
 			if (recorded?.outcome !== "confirmed") continue;
@@ -179,6 +180,7 @@ export class DeliveryLedger {
 				eventId: recorded.eventId,
 			});
 		}
+
 		return events;
 	}
 
@@ -230,6 +232,7 @@ export class DeliveryLedger {
 		if (within === 0) {
 			const missing = this.missing();
 			if (missing.size > 0) throw new LostEventsError(missing);
+
 			return;
 		}
 
@@ -239,6 +242,7 @@ export class DeliveryLedger {
 			() => this.missing(),
 			{ within, quietFor },
 		);
+
 		this.verifications.add(verification);
 		try {
 			await verification.result;
@@ -314,6 +318,7 @@ export class DeliveryLedger {
 			deliveries: 0,
 			mayBeLost: this.fault?.losesUnconfirmed ?? false,
 		};
+
 		this.emissions.set(id, emission);
 		this.changed();
 
@@ -404,6 +409,7 @@ export class DeliveryLedger {
 					subscription: subscription.name,
 					instanceId: instance,
 				});
+
 				this.losses.set(id, (this.losses.get(id) ?? 0) + 1);
 			},
 		});
@@ -432,6 +438,7 @@ export class DeliveryLedger {
 				this.fail({ destination, key: ledgerKey, problem: "misrouted" });
 				return message;
 			}
+
 			if (message.instanceId !== destination.instanceId) {
 				this.fail({
 					destination,
@@ -501,7 +508,9 @@ export class DeliveryLedger {
 			effect: new Set(),
 			parking: new Set(),
 		};
+
 		watch.evidence.set(key, created);
+
 		return created;
 	}
 
@@ -509,8 +518,10 @@ export class DeliveryLedger {
 		if (this.violation) throw this.violation;
 
 		const missing = new Map<string, string[]>();
+
 		for (const watch of this.watches.values()) {
 			const lost: string[] = [];
+
 			for (const emission of this.emissions.values()) {
 				if (!entitled(watch, emission)) continue;
 
@@ -602,8 +613,10 @@ function evidenceProblem(
 	}
 
 	if (evidence.effect.size > 1) return "multiple-effects";
+
 	if (!evidence.deliveries.interrupted) {
 		if (evidence.parking.size > 1) return "multiple-parked-records";
+
 		if (evidence.effect.size > 0 && evidence.parking.size > 0) {
 			return "effect-and-parking";
 		}
@@ -641,6 +654,7 @@ function readPayload(codec: Codec, { body }: DeliveredMessage) {
 
 function publishOutcome(error: unknown): "refused" | "rejected" | "unknown" {
 	if (error instanceof PublishRefusedError) return "refused";
+
 	if (error instanceof PublishRejectedError) return "rejected";
 
 	return "unknown";

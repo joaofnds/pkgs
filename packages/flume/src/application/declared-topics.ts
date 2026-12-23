@@ -51,6 +51,7 @@ export class DeclaredTopics {
 		const entry = await this.entry(topic, eventId);
 		if (entry === undefined)
 			throw new PublishRejectedError("not-declared", eventId);
+
 		if (entry.state === "retired")
 			throw new PublishRejectedError("retired", eventId);
 
@@ -81,6 +82,7 @@ export class DeclaredTopics {
 		}
 
 		this.forget(topic);
+
 		return new PublishRejectedError("retired", loss.eventId);
 	}
 
@@ -96,6 +98,7 @@ export class DeclaredTopics {
 		} catch (cause) {
 			if (cause instanceof InvalidRecordEntryError)
 				throw new PublishRejectedError("invalid-record", eventId);
+
 			if (cause instanceof UnsupportedRecordVersionError)
 				throw new PublishRejectedError("unsupported-record-version", eventId);
 

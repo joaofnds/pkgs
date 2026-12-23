@@ -15,6 +15,7 @@ export class SweepPermissions {
 			refused = new Set();
 			this.refused.set(topic.key(), refused);
 		}
+
 		return new PermittedSteps(refused, this.deniedPermission);
 	}
 }

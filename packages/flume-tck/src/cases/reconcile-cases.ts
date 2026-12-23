@@ -141,6 +141,7 @@ export const reconcileCases = {
 			await later.declare({ reconcile: true });
 
 			const [, reconciled] = await fixture.entries("charge");
+
 			assertClaim({
 				claim:
 					"the reconciled subscription entry holds the declared maximum attempts with the first-declared time and state it had",
@@ -265,6 +266,7 @@ export const reconcileCases = {
 			const reading = fixture.instance();
 			reading.topic(kept, { retention });
 			await reading.start();
+
 			assertClaim({
 				claim:
 					"the reconcile names the topic and the subscription lost, leaves both their entries as they were, and brings the other topic in line",
@@ -299,6 +301,7 @@ export const reconcileCases = {
 			const outcome = await outcomeOf(later.declare({ reconcile: true }));
 
 			const [, entry] = await fixture.entries("charge");
+
 			assertClaim({
 				claim:
 					"the reconcile is refused naming the delivery, and the subscription entry keeps the delivery it recorded",
@@ -352,6 +355,7 @@ export const reconcileCases = {
 				"both subscriptions handle the event emitted after the recreate",
 				() => charge.events.items.length > 0 && refund.events.items.length > 1,
 			);
+
 			assertClaim({
 				claim:
 					"the recreated subscription handles only the event emitted after it, and the kept one also handles the event it held",

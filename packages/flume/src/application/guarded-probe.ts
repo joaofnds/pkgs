@@ -217,6 +217,7 @@ export class GuardedProbe {
 
 function observeSweepFailure(cause: unknown): SweepFailureObservation {
 	const failure = observeFailure(cause);
+
 	if (!(cause instanceof SweepRefusedError)) return failure;
 
 	return Object.freeze({ ...failure, reason: cause.reason });

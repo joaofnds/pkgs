@@ -8,6 +8,7 @@ interface OutageBytes {
 export function outBytesAcrossOutage(connection: NatsConnection): OutageBytes {
 	const disconnected = Promise.withResolvers<number>();
 	const reconnected = Promise.withResolvers<number>();
+
 	void (async () => {
 		for await (const status of connection.status()) {
 			if (status.type === "disconnect")

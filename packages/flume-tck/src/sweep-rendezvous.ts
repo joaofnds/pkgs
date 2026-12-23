@@ -51,21 +51,25 @@ export class SweepRendezvous {
 
 	private arrive(signal: AbortSignal): Promise<number | undefined> {
 		const waiting = this.waiting;
+
 		this.arrived += 1;
 		if (this.arrived === this.parties) {
 			this.released += 1;
 			this.arrived = 0;
 			this.waiting = Promise.withResolvers<number>();
 			waiting.resolve(this.released);
+
 			return waiting.promise;
 		}
 
 		return new Promise((resolve) => {
 			const leave = () => {
 				if (this.waiting !== waiting) return;
+
 				this.arrived -= 1;
 				resolve(undefined);
 			};
+
 			signal.addEventListener("abort", leave, { once: true });
 			if (signal.aborted) leave();
 			void waiting.promise.then((round) => {
@@ -81,6 +85,7 @@ export class SweepRendezvous {
 			this.ended.set(round, ended);
 			return;
 		}
+
 		this.ended.delete(round);
 		this.finished.add(round);
 	}

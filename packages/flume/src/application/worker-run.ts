@@ -100,7 +100,9 @@ export class WorkerRun {
 			readFailed: (cause) => this.probe.readFailed(sub, cause),
 			sweepFailed: (cause) => this.probe.sweepFailed(sub.topic, cause),
 		});
+
 		this.subscriptions.set(sub.key(), binding);
+
 		return binding.observation;
 	}
 
@@ -115,6 +117,7 @@ export class WorkerRun {
 		const ended = new Map(
 			plan.ended.map((end) => [end.subscription.key(), endingOf(end)]),
 		);
+
 		this.installation = Promise.resolve().then(() =>
 			this.install(deferred, ended, plan, cutoff),
 		);
@@ -125,6 +128,7 @@ export class WorkerRun {
 				const state = this.installing?.state;
 				const failure: ConsumerFailure =
 					state?.status === "terminal" ? state : bindingFailure(cause);
+
 				this.installing?.end(failure);
 				this.failure = this.describe(failure, this.installing);
 				this.probe.subscriptionEnded(failure, this.installing?.sub);
@@ -149,10 +153,13 @@ export class WorkerRun {
 	): Promise<void> {
 		const signal = AbortSignal.any([this.shutdown.signal, start]);
 		signal.throwIfAborted();
+
 		const installed: WorkerSubscription[] = [];
 		const ended: [WorkerSubscription, SubscriptionEnding][] = [];
+
 		for (const binding of this.subscriptions.values()) {
 			signal.throwIfAborted();
+
 			if (deferred.has(binding.sub.key())) continue;
 
 			const ending = endings.get(binding.sub.key());
@@ -164,6 +171,7 @@ export class WorkerRun {
 			installed.push(binding);
 			this.installing = binding;
 			const governing = this.governingTerms(recorded, binding.sub);
+
 			await binding.prepare(
 				this.consumer,
 				governing,
@@ -172,6 +180,7 @@ export class WorkerRun {
 			);
 		}
 		signal.throwIfAborted();
+
 		this.installing = undefined;
 		this.open = true;
 		this.activation.resolve();
@@ -188,6 +197,7 @@ export class WorkerRun {
 		if (!binding) return;
 
 		const signal = this.shutdown.signal;
+
 		try {
 			const governing = this.governingTerms(recorded, sub);
 			await binding.prepare(
@@ -286,6 +296,7 @@ export class WorkerRun {
 		const recorded = terms.get(sub.key());
 		if (recorded === undefined)
 			throw new Error(`the start plan holds no terms for ${sub.key()}`);
+
 		const retention = retentions.get(sub.topic.key());
 		if (retention === undefined)
 			throw new Error(
@@ -294,8 +305,10 @@ export class WorkerRun {
 
 		const governing =
 			this.governing.get(sub.key()) ?? new GoverningTerms(recorded, retention);
+
 		governing.govern(recorded);
 		this.governing.set(sub.key(), governing);
+
 		return governing;
 	}
 
@@ -336,6 +349,7 @@ export class WorkerRun {
 		if (this.stopping) return;
 
 		const outcome = this.describe(failure, binding);
+
 		this.probe.subscriptionEnded(outcome, binding?.sub);
 		if (binding && outcome.reason === "lost")
 			for (const resource of lostWith(outcome.cause))
@@ -353,6 +367,7 @@ export class WorkerRun {
 		if (this.stopping) return this.stopping;
 
 		const barrier = Promise.withResolvers<void>();
+
 		this.stopping = barrier.promise;
 		this.open = false;
 		if (cutoff.aborted) this.cut.abort(cutoff.reason);
@@ -363,6 +378,7 @@ export class WorkerRun {
 		this.shutdown.abort(this.failure && new WorkerEndedError(this.failure));
 		this.activation.resolve();
 		void this.close().then(barrier.resolve, barrier.reject);
+
 		return this.stopping;
 	}
 
@@ -370,6 +386,7 @@ export class WorkerRun {
 		const results = await Promise.allSettled(
 			Array.from(this.subscriptions.values(), (binding) => binding.close()),
 		);
+
 		await this.installation?.catch(() => {});
 		const failures = results.flatMap((r) =>
 			r.status === "rejected" ? [r.reason] : [],
@@ -378,6 +395,7 @@ export class WorkerRun {
 		const outcome: WorkerOutcome = this.failure
 			? { ...this.failure, cleanupErrors }
 			: { status: "stopped", cleanupErrors };
+
 		this.completion.resolve(Object.freeze(outcome));
 		if (failures.length) throw new WorkerStopFailedError(failures);
 	}

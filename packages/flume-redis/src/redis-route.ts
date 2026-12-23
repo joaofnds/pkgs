@@ -118,6 +118,7 @@ export class RedisRoute {
 				entry === null ? [] : [[entry.id.toString(), entry.message]],
 			),
 		);
+
 		return listed.flatMap(({ id, deliveriesCounter }) => {
 			const fields = claimedFields.get(id.toString());
 			if (fields === undefined) return [];
@@ -204,6 +205,7 @@ export class RedisRoute {
 			entry.id,
 			{ IDLE: idleMs },
 		);
+
 		return "held";
 	}
 
@@ -242,6 +244,7 @@ export class RedisRoute {
 	): Promise<Hold> {
 		const parking = parkingStreamKey(subscription);
 		const mark = parkMarkKey(subscription, this.stream, entry.id);
+
 		await connection.watch(mark);
 		if ((await this.hold(entry, connection)) === "fenced") return "fenced";
 
@@ -267,12 +270,15 @@ export class RedisRoute {
 		if (committed === undefined) return "fenced";
 
 		this.trim?.acknowledged();
+
 		return "held";
 	}
 
 	private lostParking(): ParkingLostError {
 		const lost = new ParkingLostError();
+
 		this.context.lost(lost);
+
 		return lost;
 	}
 
@@ -293,5 +299,6 @@ export class RedisRoute {
 
 function unlessAborted(cause: unknown): undefined {
 	if (cause instanceof WatchError) return undefined;
+
 	throw cause;
 }

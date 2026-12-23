@@ -52,6 +52,7 @@ export class RedisConnectionState {
 		if (!this.following || !this.connected) return;
 
 		const returned = this.reported === "disconnected";
+
 		this.reported = "connected";
 		if (returned) this.probe.reconnected();
 		else this.probe.connected();

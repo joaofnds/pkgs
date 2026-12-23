@@ -271,7 +271,9 @@ function connectionKindOf(name: string): ConnectionKind | undefined {
 
 	const [, role, deduplication, reading] = match;
 	if (reading !== undefined) return "reading";
+
 	if (deduplication !== undefined) return "deduplication";
+
 	if (role === "publish") return "publishing";
 
 	return role === "control" ? "control" : "transaction";
@@ -287,6 +289,7 @@ export function misplacedCommands(
 	sent: readonly SentCommand[],
 ): MisplacedCommand[] {
 	const misplaced = new Map<string, MisplacedCommand>();
+
 	for (const { connection, signature } of sent) {
 		const kind = connectionKindOf(connection);
 		if (kind === undefined || runs(kind, signature)) continue;

@@ -60,9 +60,11 @@ describe(RedisRetentionSweep, () => {
 		count: number,
 	): Promise<void> {
 		const previous = await control.configGet(Object.keys(nodeSize));
+
 		await control.configSet({ ...nodeSize });
 		try {
 			const adds = control.multi();
+
 			for (let ms = 1; ms <= count; ms += 1)
 				adds.xAdd(stream, `${ms}-0`, { envelope: `${ms}` });
 			await adds.exec();
@@ -75,6 +77,7 @@ describe(RedisRetentionSweep, () => {
 	async function pendingIn(nodeSize: NodeSize, count: number): Promise<Topic> {
 		const topic = new Topic(`orders.${random.id()}`);
 		const stream = topicStreamKey(topic);
+
 		await storedIn(nodeSize, stream, count);
 
 		await control.xGroupCreate(stream, GROUP, "0");
@@ -84,6 +87,7 @@ describe(RedisRetentionSweep, () => {
 			{ key: stream, id: ">" },
 			{ COUNT: count },
 		);
+
 		return topic;
 	}
 
@@ -100,6 +104,7 @@ describe(RedisRetentionSweep, () => {
 		});
 
 		const gaps = await retention.gaps(topic);
+
 		return (
 			gaps.find(({ subscription }) => subscription.name === "charge")?.totals ??
 			NOTHING

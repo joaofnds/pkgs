@@ -91,6 +91,7 @@ describe(FakeBroker, () => {
 
 		beforeEach(async () => {
 			const member = await consume(broker, sub, async () => {});
+
 			old = await broker.deliverFresh(sub, { id: "1", body: new Uint8Array() });
 			await member.stop();
 			fresh = await broker.redeliver(sub, {
@@ -280,6 +281,7 @@ describe(FakeBroker, () => {
 				seen.push(msg);
 				await settle(msg);
 			});
+
 			return { seen, running };
 		}
 
@@ -492,6 +494,7 @@ describe(FakeBroker, () => {
 				await member(audit, settleAudit);
 				await publish(1);
 				await broker.idle();
+
 				return broker.server.topicLength(orders);
 			}
 
@@ -554,8 +557,10 @@ describe(FakeBroker, () => {
 						else await msg.ack();
 					},
 				);
+
 				await publish(1);
 				await broker.idle();
+
 				return charge;
 			}
 
@@ -960,10 +965,12 @@ describe(FakeBroker, () => {
 
 		async function expiredDelivery(): Promise<DeliveredMessage> {
 			const charge = await member(ordersSubscription("charge"), hold);
+
 			await publish(1);
 			await broker.idle();
 			clock.advance(DEFAULT_LEASE_MS);
 			await broker.idle();
+
 			return charge.seen[0];
 		}
 
@@ -1334,6 +1341,7 @@ describe(FakeBroker, () => {
 			});
 			await held.connect(new AbortController().signal);
 			const consumer = await consume(held, sub, async () => {});
+
 			held.holdConsumerStops();
 			stopping = rejectionOf(consumer.stop());
 		});
@@ -1402,12 +1410,14 @@ describe(FakeBroker, () => {
 				clock,
 				random: new FakeRandom(),
 			});
+
 			await closing.connect(new AbortController().signal);
 			const consumer = await closing.prepare(
 				broadcast,
 				{ leaseMs: broadcast.leaseMs, removesAcknowledged: false },
 				async () => {},
 			);
+
 			await closing.close(new AbortController().signal);
 
 			stopping = rejectionOf(consumer.stop());
@@ -1516,10 +1526,12 @@ describe(FakeBroker, () => {
 
 		async function consumeOn(on: FakeBroker, to: Subscription) {
 			const seen: DeliveredMessage[] = [];
+
 			await consume(on, to, async (msg) => {
 				seen.push(msg);
 				await msg.ack();
 			});
+
 			return seen;
 		}
 
@@ -1735,10 +1747,12 @@ describe(FakeBroker, () => {
 
 			async function heldOn(on: FakeBroker, to: Subscription) {
 				const held: DeliveredMessage[] = [];
+
 				await consume(on, to, (msg) => {
 					held.push(msg);
 					return new Promise<void>(() => {});
 				});
+
 				return held;
 			}
 
@@ -2139,9 +2153,11 @@ describe(FakeBroker, () => {
 			async function bodiesSeenByRetainedStart(): Promise<number[][]> {
 				broker.server.createPosition(charge(), "retained");
 				const seen: number[][] = [];
+
 				await consume(broker, charge(), async (msg) => {
 					seen.push([...msg.body]);
 				});
+
 				return seen;
 			}
 

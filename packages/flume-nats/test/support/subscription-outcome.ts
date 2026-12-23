@@ -5,6 +5,8 @@ export async function subscriptionOutcome(
 	subject: string,
 ): Promise<unknown> {
 	const subscription = client.subscribe(subject);
+
 	await client.flush();
+
 	return subscription.isClosed() ? await subscription.closed : "open";
 }

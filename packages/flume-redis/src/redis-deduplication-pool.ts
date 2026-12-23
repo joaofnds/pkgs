@@ -38,7 +38,9 @@ export class RedisDeduplicationPool<Link extends PooledLink> {
 		if (index !== -1) return Promise.resolve(this.idle.splice(index, 1)[0]);
 
 		const lent = Promise.withResolvers<Link>();
+
 		this.waiting.push(lent.resolve);
+
 		return lent.promise;
 	}
 

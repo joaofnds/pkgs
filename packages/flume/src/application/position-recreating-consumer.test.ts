@@ -84,7 +84,9 @@ describe(PositionRecreatingConsumer, () => {
 				await msg.ack();
 			},
 		);
+
 		await handle.activate();
+
 		return handle;
 	}
 
@@ -209,6 +211,7 @@ describe(PositionRecreatingConsumer, () => {
 
 		beforeEach(() => {
 			const held = Promise.withResolvers<void>();
+
 			release = held.resolve;
 			recreate = async (sub) => {
 				await held.promise;
@@ -336,6 +339,7 @@ describe(PositionRecreatingConsumer, () => {
 					refusals += 1;
 					throw new Error("connection reset");
 				}
+
 				recreations.push(sub);
 			};
 		});

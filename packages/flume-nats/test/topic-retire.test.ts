@@ -87,7 +87,9 @@ describe("NatsBroker", () => {
 			clock,
 			random: randomness,
 		});
+
 		flumes.push(flume);
+
 		return flume;
 	}
 
@@ -98,6 +100,7 @@ describe("NatsBroker", () => {
 
 		beforeEach(async () => {
 			const id = random.id();
+
 			topic = new Topic(`orders.${id}`);
 			token = `orders_${id}`;
 			await used();
@@ -106,6 +109,7 @@ describe("NatsBroker", () => {
 
 		function currentVersion(probe: FakeProbe): Flume {
 			const flume = instance({ probe });
+
 			flume.topic(topic.name, {
 				retention,
 				deduplicationWindowMs: SERVER_MAX_AGE_MS,
@@ -116,15 +120,18 @@ describe("NatsBroker", () => {
 			flume.on(topic.name, "refresh-cache", new RecordingHandler(), {
 				delivery: DeliveryMode.Broadcast,
 			});
+
 			return flume;
 		}
 
 		async function serverAgedOut(): Promise<void> {
 			const js = jetstream(inspector);
+
 			for (const order of [1, 2])
 				await js.publish(topicSubject(topic), `${order}`);
 			const stream = topicStreamName(topic);
 			const config = { subjects: [topicSubject(topic)] };
+
 			await manager.streams.update(stream, {
 				...config,
 				max_age: nanos(SERVER_MAX_AGE_MS),
@@ -143,6 +150,7 @@ describe("NatsBroker", () => {
 			const clock = new FakeClock();
 			const probe = new FakeProbe();
 			const sweeping = instance({ clock, probe });
+
 			sweeping.topic(topic.name, { retention });
 			await sweeping.start();
 
@@ -163,6 +171,7 @@ describe("NatsBroker", () => {
 			await current.emit(topic.name, { order: 1 }, { id: "order-1" });
 			await current.emit(topic.name, { order: 1 }, { id: "order-1" });
 			const { state } = await manager.streams.info(topicStreamName(topic));
+
 			expect(state.messages).toBe(1);
 			await pollUntil(
 				"the charge parks the event",
@@ -185,6 +194,7 @@ describe("NatsBroker", () => {
 		async function used(): Promise<void> {
 			const probe = new FakeProbe();
 			const current = currentVersion(probe);
+
 			await current.declare();
 			await sweptWithAGap();
 			await current.start();
@@ -205,6 +215,7 @@ describe("NatsBroker", () => {
 			readonly subscriptions: readonly SubscriptionHealth[];
 		} {
 			const flume = instance();
+
 			flume.topic(topic.name, { retention });
 			const subscriptions = [
 				flume.on(topic.name, "charge", new RecordingHandler()),
@@ -212,14 +223,17 @@ describe("NatsBroker", () => {
 					delivery: DeliveryMode.Broadcast,
 				}),
 			];
+
 			return { flume, subscriptions };
 		}
 
 		async function streamsOf(): Promise<string[]> {
 			const names: string[] = [];
+
 			for await (const name of manager.streams.names())
 				if (name === `flume__${token}` || name.startsWith(`flume__${token}__`))
 					names.push(name);
+
 			return names.sort();
 		}
 
@@ -237,6 +251,7 @@ describe("NatsBroker", () => {
 				last_by_subj: subject,
 			});
 			if (stored === null) throw new Error(`no record entry on ${subject}`);
+
 			return stored.json<{ state: unknown }>().state;
 		}
 

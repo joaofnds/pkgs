@@ -54,6 +54,7 @@ export class FaultProxy implements Disposable {
 			upstreamHost: upstream.host,
 			upstreamPort: upstream.port,
 		});
+
 		server.on("connection", (client) => {
 			onDial?.();
 			proxy.connect(client);
@@ -61,6 +62,7 @@ export class FaultProxy implements Disposable {
 		await new Promise<void>((resolve) =>
 			server.listen(0, "127.0.0.1", resolve),
 		);
+
 		return proxy;
 	}
 
@@ -69,6 +71,7 @@ export class FaultProxy implements Disposable {
 		if (address === null || typeof address === "string") {
 			throw new Error("fault proxy is not listening");
 		}
+
 		return `${this.scheme}//127.0.0.1:${address.port}`;
 	}
 
@@ -82,11 +85,13 @@ export class FaultProxy implements Disposable {
 
 	stallOn(pattern: string): Promise<void> {
 		const held = Promise.withResolvers<void>();
+
 		this.stallTrigger = {
 			marker: new RequestMarker(pattern),
 			held: held.resolve,
 		};
 		this.stalled = false;
+
 		return held.promise;
 	}
 
@@ -98,10 +103,12 @@ export class FaultProxy implements Disposable {
 
 	dropRepliesAfter(pattern: string): Promise<void> {
 		const dropped = Promise.withResolvers<void>();
+
 		this.replyFault = {
 			marker: new RequestMarker(pattern),
 			dropped: dropped.resolve,
 		};
+
 		return dropped.promise;
 	}
 
@@ -110,6 +117,7 @@ export class FaultProxy implements Disposable {
 		this.stallTrigger = undefined;
 		this.stalled = false;
 		const pending = this.buffered.splice(0);
+
 		for (const flush of pending) flush();
 	}
 
@@ -127,6 +135,7 @@ export class FaultProxy implements Disposable {
 	// connections keep their upstream.
 	retarget(upstreamUrl: string): void {
 		const upstream = upstreamOf(upstreamUrl);
+
 		this.upstreamHost = upstream.host;
 		this.upstreamPort = upstream.port;
 	}
@@ -197,17 +206,21 @@ export class FaultProxy implements Disposable {
 			client.destroy();
 			return;
 		}
+
 		if (this.holding) {
 			this.held.add(client);
 			client.on("close", () => this.held.delete(client));
 			client.resume();
+
 			return;
 		}
 
 		const filter = this.connectionFilter?.();
 		const upstream = net.connect(this.upstreamPort, this.upstreamHost);
+
 		upstream.on("error", () => {});
 		const pair: ProxiedPair = { client, upstream };
+
 		this.pairs.add(pair);
 
 		const drop = (): void => {
@@ -215,6 +228,7 @@ export class FaultProxy implements Disposable {
 			client.destroy();
 			upstream.destroy();
 		};
+
 		client.on("close", () => {
 			if (!this.lingering) {
 				drop();
@@ -231,6 +245,7 @@ export class FaultProxy implements Disposable {
 
 		client.on("data", (chunk) => {
 			if (this.silenced.has(pair)) return;
+
 			const fault = this.replyFault;
 			if (fault && !fault.connection && fault.marker.matches(pair, chunk))
 				fault.connection = pair;
@@ -243,6 +258,7 @@ export class FaultProxy implements Disposable {
 		});
 		upstream.on("data", (chunk) => {
 			if (this.silenced.has(pair)) return;
+
 			if (this.replyFault?.connection === pair) {
 				this.replyFault.dropped();
 				return;
@@ -274,6 +290,7 @@ function upstreamOf(upstreamUrl: string): {
 	if (upstream.port === "") {
 		throw new Error(`fault proxy upstream has no port: ${upstreamUrl}`);
 	}
+
 	return {
 		scheme: upstream.protocol,
 		host: upstream.hostname,

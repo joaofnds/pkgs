@@ -55,7 +55,9 @@ describe(LossCheckingConsumer, () => {
 			{ leaseMs: charge.leaseMs, removesAcknowledged: false },
 			async () => {},
 		);
+
 		await handle.activate();
+
 		return handle;
 	}
 

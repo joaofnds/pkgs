@@ -22,20 +22,26 @@ export function fakeBrokerServer(
 		broker: (instance: FlumeInstance) => decorate(server.connect(instance)),
 		deduplicating: (instance: FlumeInstance) => {
 			const healthy = server.connect(instance);
+
 			healthy.deduplicatePublishes();
+
 			return decorate(healthy);
 		},
 		refusingAcknowledgements: async () => (instance: FlumeInstance) => {
 			const healthy = server.connect(instance);
 			const refusal = new Error("the server refuses acknowledgements");
+
 			healthy.failAcksWith(refusal);
 			healthy.failParkAcknowledgementsWith(refusal);
+
 			return decorate(healthy);
 		},
 		losingADelivery: async () => ({
 			broker: (instance: FlumeInstance) => {
 				const healthy = server.connect(instance);
+
 				healthy.loseNextDelivery();
+
 				return decorate(healthy);
 			},
 			readAgainWithinMs: 0,

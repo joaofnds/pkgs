@@ -35,6 +35,7 @@ describe("NatsBroker retry after an unknown emit", () => {
 		inspector ??= await connect({ servers: brokerUrl() });
 		const manager = await jetstreamManager(inspector);
 		const info = await manager.streams.info(topicStreamName(new Topic(topic)));
+
 		return info.state.messages;
 	}
 

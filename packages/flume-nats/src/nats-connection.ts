@@ -36,6 +36,7 @@ export function connectionOptions(
 		reconnectDelayHandler: () => 0,
 		reconnectToServer: (servers) => {
 			const [server] = servers;
+
 			if (!servers.some((candidate) => candidate.didConnect)) return null;
 
 			return { server, delay: reconnectDelayMs(random, server.reconnects) };

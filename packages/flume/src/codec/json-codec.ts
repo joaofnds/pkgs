@@ -14,6 +14,7 @@ function stringify(value: unknown): string {
 		throw new JsonEncodingError(cause);
 	}
 	if (text === undefined) throw new JsonEncodingError();
+
 	return text;
 }
 
@@ -26,6 +27,7 @@ export class JsonCodec implements Codec {
 
 		const { read, written } = encoder.encodeInto(text, sink);
 		if (read < text.length) throw new PayloadTooLargeError(sink.byteLength);
+
 		return written;
 	}
 

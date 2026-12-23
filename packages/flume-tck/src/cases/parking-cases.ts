@@ -53,16 +53,20 @@ async function twoInstancesParkingEveryCharge(
 	let fixed = false;
 	const charge = fixture.handler(async (event) => {
 		if (fixed) return;
+
 		if (event.deliveryCount === 1)
 			throw new Error("the payment provider is unreachable");
+
 		throw new PermanentFailure("the order cannot be charged");
 	});
 	const refund = fixture.handler();
+
 	app.topic(fixture.topic);
 	app.on(fixture.topic, "charge", charge, { leaseMs: MIN_LEASE_MS });
 	app.on(fixture.topic, "refund", refund);
 	await app.start();
 	const other = fixture.instance({ probe });
+
 	await charging(fixture, other, charge);
 
 	for (const id of ["first", "second", "third"])

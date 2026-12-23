@@ -69,6 +69,7 @@ async function failingEveryRun(
 	const runs = fixture.collector<Run>();
 	const probe = new FakeProbe();
 	const app = fixture.instance({ probe });
+
 	app.topic(fixture.topic);
 	app.on(
 		fixture.topic,
@@ -97,6 +98,7 @@ async function failingEveryRun(
 			}),
 		},
 	);
+
 	return { runs, probe };
 }
 
@@ -108,6 +110,7 @@ function retryBudgetMs({
 	readonly retryLatenessMs: number;
 }): number {
 	let budgetMs = 0;
+
 	for (let failedAttempt = 1; failedAttempt < attempts; failedAttempt++)
 		budgetMs += latestRetryStartMs({ failedAttempt, retryLatenessMs });
 
@@ -129,6 +132,7 @@ async function oneSlotHoldingParks(
 	const parks = fixture.parkHold();
 	const probe = new FakeProbe();
 	const app = fixture.instance({ parks, probe });
+
 	app.topic(fixture.topic);
 	app.on(
 		fixture.topic,
@@ -142,6 +146,7 @@ async function oneSlotHoldingParks(
 				});
 				if (event.id === "order-parked")
 					throw new PermanentFailure("the order cannot be charged");
+
 				throw new Error("charge declined");
 			},
 		},
@@ -162,6 +167,7 @@ async function stalledOnEveryRun(
 	probe = new FakeProbe(),
 ): Promise<Flume> {
 	const app = fixture.instance({ pause: fixture.pause(), probe });
+
 	app.topic(fixture.topic);
 	app.on(fixture.topic, "charge", handler, {
 		leaseMs: MIN_LEASE_MS,
@@ -190,6 +196,7 @@ async function parkedAfterALostDelivery(
 	const handler = fixture.handler(async () => {
 		throw new Error("charge declined");
 	});
+
 	app.topic(fixture.topic);
 	app.on(fixture.topic, "charge", handler, {
 		leaseMs: MIN_LEASE_MS,

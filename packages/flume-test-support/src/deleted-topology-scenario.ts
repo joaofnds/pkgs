@@ -72,6 +72,7 @@ class DeletedTopologyRun {
 			codec: new JsonCodec(),
 		});
 		const destination = this.subscribe(app);
+
 		await app.flume.start();
 		this.app = app;
 		await app.emit({ topic, key: BEFORE });
@@ -109,12 +110,15 @@ class DeletedTopologyRun {
 			.status()
 			.subscriptions.find(({ name }) => name === SUBSCRIPTION);
 		if (!found) throw new Error(`no subscription named ${SUBSCRIPTION}`);
+
 		return found.state;
 	}
 
 	private subscribe(app: LedgerInstance): LedgerDestination {
 		const { topic } = this.controls;
+
 		app.flume.topic(topic);
+
 		return subscribeEffects({
 			ledger: this.ledger,
 			app,

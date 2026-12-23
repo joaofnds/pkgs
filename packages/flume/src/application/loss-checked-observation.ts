@@ -59,6 +59,7 @@ export class LossCheckedObservation implements ConsumerObservation {
 			this.settled = reason === "retired" ? RETIRED : outcome;
 			return this.settled;
 		});
+
 		return this.checked;
 	}
 }

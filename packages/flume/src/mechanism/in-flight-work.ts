@@ -5,6 +5,7 @@ export class InFlightWork {
 
 	track(work: Promise<void>): Promise<void> {
 		const settled = () => this.running.delete(work);
+
 		this.running.add(work);
 		work.then(settled, settled);
 

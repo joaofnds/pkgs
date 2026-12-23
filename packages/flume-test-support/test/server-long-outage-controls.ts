@@ -23,7 +23,9 @@ export function serverLongOutageControls(
 		settleWithinMs: 2_000,
 		broker: (instance) => {
 			const broker = server.connect(instance);
+
 			connected.push(broker);
+
 			return broker;
 		},
 		storedEvents: { has: async () => false },

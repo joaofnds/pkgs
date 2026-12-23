@@ -32,7 +32,9 @@ function frame(payload: Uint8Array): Uint8Array {
 
 function ofALaterVersion(): Uint8Array {
 	const later = frame(encoder.encode('"charge"'));
+
 	later[0] += 1;
+
 	return later;
 }
 
@@ -82,6 +84,7 @@ function parksWithoutRunning(
 		const probe = new FakeProbe();
 		const app = fixture.instance({ probe });
 		const handler = fixture.handler();
+
 		app.topic(fixture.topic);
 		app.on(fixture.topic, "charge", handler);
 		await app.start();
@@ -94,6 +97,7 @@ function parksWithoutRunning(
 		);
 
 		const parked = await app.parked(fixture.topic, "charge", { limit: 100 });
+
 		assertClaim({
 			claim:
 				"the delivery parks once with its cause and the bytes it arrived with, and its handler never runs",
@@ -114,6 +118,7 @@ function dropsOnBroadcastWithoutRunning(
 		const probe = new FakeProbe();
 		const app = fixture.instance({ probe });
 		const handler = fixture.handler();
+
 		app.topic(fixture.topic);
 		app.on(fixture.topic, "refresh-cache", handler, {
 			delivery: DeliveryMode.Broadcast,
@@ -194,6 +199,7 @@ export const envelopeCases = {
 			);
 
 			const parked = await app.parked(fixture.topic, "charge", { limit: 100 });
+
 			assertClaim({
 				claim:
 					"the redrive moves the whole event, lists the cut-short frame as skipped, and leaves it parked",
@@ -223,6 +229,7 @@ export const envelopeCases = {
 			const over = await outcomeOf(
 				app.emitEncoded(fixture.topic, new Uint8Array(MAX_PAYLOAD_BYTES + 1)),
 			);
+
 			assertClaim({
 				claim:
 					"an emit a byte over the payload bound is rejected and not stored",
@@ -233,6 +240,7 @@ export const envelopeCases = {
 			const atBound = await outcomeOf(
 				app.emitEncoded(fixture.topic, new Uint8Array(MAX_PAYLOAD_BYTES)),
 			);
+
 			assertClaim({
 				claim: "an emit at the payload bound is stored",
 				actual: { atBound, stored: await fixture.topicLength() },

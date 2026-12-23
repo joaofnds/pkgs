@@ -66,14 +66,18 @@ export class DeclarationWait {
 			this.timers.delete(cancel);
 			void this.inFlight.track(this.reread(batch));
 		});
+
 		this.timers.add(cancel);
 	}
 
 	private async reread({ waiting, mode, failedSettles }: Batch): Promise<void> {
 		const remaining: Subscription[] = [];
+
 		for (const subscription of waiting) {
 			if (this.stopped) return;
+
 			if (!this.options.waits(subscription)) continue;
+
 			if (await this.stillWaiting(subscription, mode))
 				remaining.push(subscription);
 		}
@@ -93,9 +97,11 @@ export class DeclarationWait {
 		try {
 			const reason = await this.admitDeclared(subscription, mode);
 			if (reason === undefined) return false;
+
 			if (reason === this.options.keeps) return true;
 
 			this.options.handOff(subscription, mode);
+
 			return false;
 		} catch (cause) {
 			if (
@@ -107,6 +113,7 @@ export class DeclarationWait {
 			}
 
 			if (!this.stopped) this.options.failed(subscription, cause);
+
 			return true;
 		}
 	}
@@ -120,13 +127,16 @@ export class DeclarationWait {
 			mode === "verify"
 				? await this.options.declarer.verify(declaration)
 				: await this.options.declarer.declareToStart(declaration);
+
 		this.options.drifted(outcome.drift);
 		if (outcome.waiting.length > 0) return "declaration";
+
 		if (outcome.refusedPositions.length > 0) return "position";
 
 		const [end] = outcome.ended;
 		if (end) this.options.end(end);
 		else await this.options.admit(subscription, outcome);
+
 		return undefined;
 	}
 }

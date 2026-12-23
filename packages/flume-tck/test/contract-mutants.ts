@@ -123,6 +123,7 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 			decorator: () => {
 				const last = new Map();
 				const recounted = new Map<string, number>();
+
 				return (healthy) =>
 					new CountsAnotherSweepsRemovals(healthy, last, recounted);
 			},

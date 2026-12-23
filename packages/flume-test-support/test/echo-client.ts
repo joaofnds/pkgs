@@ -15,10 +15,12 @@ export class EchoClient {
 	static async connect(url: string): Promise<EchoClient> {
 		const { hostname, port } = new URL(url);
 		const client = new EchoClient(net.connect(Number(port), hostname));
+
 		await Promise.race([
 			new Promise((resolve) => client.socket.once("connect", resolve)),
 			client.closed,
 		]);
+
 		return client;
 	}
 
@@ -37,7 +39,9 @@ export class EchoClient {
 		const closed = this.closed.then(() => {
 			throw new Error("connection closed before the echo");
 		});
+
 		this.socket.write(bytes);
+
 		return Promise.race([reply, closed]);
 	}
 

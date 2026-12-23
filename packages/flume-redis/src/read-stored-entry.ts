@@ -15,8 +15,10 @@ export async function readStoredEntry(
 		.get(key)
 		.catch((cause: unknown) => {
 			if (isErrorCode(cause, "WRONGTYPE")) return KEY_OF_ANOTHER_TYPE;
+
 			if (isErrorCode(cause, "NOPERM"))
 				throw new TopologyReadRefusedError("permission", cause);
+
 			throw cause;
 		});
 	if (bytes === null) return { kind: "absent" };

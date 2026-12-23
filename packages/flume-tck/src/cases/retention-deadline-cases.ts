@@ -30,6 +30,7 @@ async function agedSubscription(
 	const handler = fixture.handler(async (event) => {
 		if (failsOn(event.deliveryCount)) throw new Error("handler fails");
 	});
+
 	app.topic(fixture.topic, {
 		retention: Retention.untilAcknowledged({ maxAgeMs: MIN_RETENTION_AGE_MS }),
 	});

@@ -36,6 +36,7 @@ describe("ContractFixture", () => {
 				fixture.poll("the read holds", async () => {
 					reads += 1;
 					if (reads > 1) throw failure;
+
 					return false;
 				}),
 			);

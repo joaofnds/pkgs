@@ -6,6 +6,8 @@ export function namedConnection(
 	name: string,
 ) {
 	const connection = connections.filter();
+
 	connection.request(redisRequest("CLIENT", "SETNAME", name));
+
 	return connection;
 }

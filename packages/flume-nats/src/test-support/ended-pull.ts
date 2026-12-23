@@ -8,6 +8,7 @@ export class EndedPull implements Pull {
 		return {
 			next: async () => {
 				if (this.failure !== undefined) throw this.failure;
+
 				return { done: true, value: undefined };
 			},
 		};

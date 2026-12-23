@@ -18,9 +18,11 @@ export class EchoServer {
 			socket.on("error", () => {});
 			socket.pipe(socket);
 		});
+
 		await new Promise<void>((resolve) =>
 			server.listen(0, "127.0.0.1", resolve),
 		);
+
 		return new EchoServer(
 			server,
 			() => bytes,
@@ -33,6 +35,7 @@ export class EchoServer {
 		if (address === null || typeof address === "string") {
 			throw new Error("echo server is not listening");
 		}
+
 		return `echo://127.0.0.1:${address.port}`;
 	}
 

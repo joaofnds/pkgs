@@ -9,10 +9,12 @@ export function afterGroupsRead(
 	let ran = false;
 	return intercepting(connection, "xInfoGroups", async (original, ...args) => {
 		const reply = await original(...args);
+
 		if (!ran) {
 			ran = true;
 			await between();
 		}
+
 		return reply;
 	});
 }

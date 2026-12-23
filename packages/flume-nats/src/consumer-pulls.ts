@@ -51,6 +51,7 @@ export class ConsumerPulls implements PullSource {
 			pull.stop();
 			throw cause;
 		}
+
 		return pull;
 	}
 

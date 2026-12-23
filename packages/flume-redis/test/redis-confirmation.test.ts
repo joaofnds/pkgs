@@ -95,11 +95,13 @@ describe("RedisBroker confirmation", () => {
 			probe: new FakeProbe(),
 			publishDeadlineMs: PUBLISH_DEADLINE_MS,
 		});
+
 		flumes.push(flume);
 		flume.topic(topic, {
 			retention: Retention.window({ maxAgeMs: HOUR_MS }),
 		});
 		await flume.start();
+
 		return { flume, topic };
 	}
 
@@ -112,7 +114,9 @@ describe("RedisBroker confirmation", () => {
 			createFlumeInstance({ clock: new SystemClock(), random }),
 			{ url, confirm, probe },
 		);
+
 		brokers.push(broker);
+
 		return broker;
 	}
 
@@ -136,9 +140,12 @@ describe("RedisBroker confirmation", () => {
 		settings: Record<string, string>,
 	): Promise<AsyncDisposable> {
 		const server = createClient({ url });
+
 		await server.connect();
 		const previous = await server.configGet(Object.keys(settings));
+
 		await server.configSet(settings);
+
 		return {
 			[Symbol.asyncDispose]: async () => {
 				await server.configSet(previous);
@@ -149,6 +156,7 @@ describe("RedisBroker confirmation", () => {
 
 	function settled(emit: Promise<void>): () => boolean {
 		let done = false;
+
 		emit.then(
 			() => {
 				done = true;
@@ -157,6 +165,7 @@ describe("RedisBroker confirmation", () => {
 				done = true;
 			},
 		);
+
 		return () => done;
 	}
 
@@ -225,6 +234,7 @@ describe("RedisBroker confirmation", () => {
 		const confirmed = commands.findIndex(
 			(entry) => entry.args.slice(0, 3).join(" ") === "WAITAOF 1 0",
 		);
+
 		expect(written).toBeGreaterThanOrEqual(0);
 		expect(confirmed).toBeGreaterThan(written);
 		expect(commands[confirmed]?.connection).toBe(commands[written]?.connection);

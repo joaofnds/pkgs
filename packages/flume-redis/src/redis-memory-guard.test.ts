@@ -31,6 +31,7 @@ describe(RedisMemoryGuard, () => {
 			async () => {
 				reads += 1;
 				if (reply instanceof Error) throw reply;
+
 				return await reply;
 			},
 			clock,

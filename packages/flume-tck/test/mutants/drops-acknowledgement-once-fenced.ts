@@ -18,7 +18,9 @@ export class DropsAcknowledgementOnceFenced extends BrokerDecorator {
 					altered(msg, {
 						extend: async () => {
 							const hold = await msg.extend();
+
 							fenced ||= hold === "fenced";
+
 							return hold;
 						},
 						ack: async () => {

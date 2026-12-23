@@ -24,6 +24,7 @@ export function startDeadline(
 	const cancel = clock.after(deadlineMs, () =>
 		deadline.abort(new DeadlineExceededError({ operation, deadlineMs })),
 	);
+
 	return { deadline: deadline.signal, cancel };
 }
 

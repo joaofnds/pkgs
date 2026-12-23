@@ -24,12 +24,14 @@ async function emittedUnread(
 ): Promise<() => Promise<void>> {
 	const sweeps = fixture.sweepRendezvous(1);
 	const app = fixture.instance({ clock, sweeps });
+
 	app.topic(fixture.topic, { retention });
 	await app.start();
 
 	for (let event = 1; event <= EMITTED; event += 1)
 		await app.emit(fixture.topic, event);
 	const begunBeforeEmitsEnded = sweeps.rounds;
+
 	return () =>
 		fixture.until(
 			"a sweep that began after the emits ends",
@@ -49,6 +51,7 @@ async function acknowledgedByOne(
 	const gate = fixture.gate();
 	const probe = new FakeProbe();
 	const app = fixture.instance({ probe });
+
 	app.topic(fixture.topic, { retention });
 	app.topic(control, {
 		retention: Retention.untilAcknowledged({ maxAgeMs: HOUR_MS }),
@@ -56,6 +59,7 @@ async function acknowledgedByOne(
 	app.on(fixture.topic, "prompt", fixture.handler());
 	app.on(control, "prompt", fixture.handler());
 	const held = fixture.handler(() => gate.passed);
+
 	if (holding) app.on(fixture.topic, "held", held);
 	await app.start();
 

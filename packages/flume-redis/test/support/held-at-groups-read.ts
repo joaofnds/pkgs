@@ -10,6 +10,7 @@ export function heldAtGroupsRead(connection: RedisConnection): {
 	const reached = Promise.withResolvers<void>();
 	const released = Promise.withResolvers<void>();
 	let held = false;
+
 	return {
 		reached: reached.promise,
 		release: () => released.resolve(),

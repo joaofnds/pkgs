@@ -22,12 +22,14 @@ export class MonitorRecording {
 	async take(): Promise<string[]> {
 		const token = `barrier-${crypto.randomUUID()}`;
 		const reached = Promise.withResolvers<void>();
+
 		this.barrier = { token, reached: reached.resolve };
 
 		await this.inspector.echo(token);
 		await reached.promise;
 
 		const taken = this.lines;
+
 		this.lines = [];
 
 		return taken;
@@ -41,6 +43,7 @@ export class MonitorRecording {
 		if (this.barrier !== undefined && line.includes(this.barrier.token)) {
 			this.barrier.reached();
 			this.barrier = undefined;
+
 			return;
 		}
 

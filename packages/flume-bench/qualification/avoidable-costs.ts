@@ -47,31 +47,40 @@ async function awaitedMicros(
 ) {
 	for (let i = 0; i < warmup; i++) await operation();
 	const samples = [];
+
 	for (let sample = 0; sample < 3; sample++) {
 		const durations: number[] = [];
+
 		for (let i = 0; i < count; i++) {
 			const start = performance.now();
+
 			await operation();
 			durations.push((performance.now() - start) * 1000);
 		}
 		samples.push(latencySummary(durations));
 	}
+
 	return spread(samples);
 }
 
 function batchedNanos(operation: () => number) {
 	const batch = 100;
+
 	for (let i = 0; i < 100_000; i++) sink ^= operation();
 	const samples = [];
+
 	for (let sample = 0; sample < 3; sample++) {
 		const durations: number[] = [];
+
 		for (let b = 0; b < 2000; b++) {
 			const start = performance.now();
+
 			for (let i = 0; i < batch; i++) sink ^= operation();
 			durations.push(((performance.now() - start) * 1e6) / batch);
 		}
 		samples.push(latencySummary(durations));
 	}
+
 	return spread(samples);
 }
 
@@ -82,12 +91,15 @@ function copyCosts() {
 			const body = Buffer.alloc(size, 120);
 			const frame = () =>
 				Envelope.encode({ id, dispatchedAt: new Date() }, body).byteLength;
+
 			return [
 				size,
 				{
 					redisPublishCopy: batchedNanos(() => {
 						const payload = Buffer.allocUnsafeSlow(body.byteLength);
+
 						payload.set(body);
+
 						return payload[size - 1];
 					}),
 					emitFrame: batchedNanos(frame),
@@ -108,6 +120,7 @@ async function corePath(size: number) {
 	});
 	const broker = server.broker(flume.instanceId);
 	const handler = { async handle() {} };
+
 	flume.topic("costs");
 	flume.on("costs", "worker", handler);
 	await flume.start();
@@ -135,6 +148,7 @@ function redisClient() {
 
 async function redisCosts() {
 	const client = redisClient();
+
 	await client.connect();
 
 	try {
@@ -143,6 +157,7 @@ async function redisCosts() {
 
 		for (const size of sizes) {
 			const body = Buffer.alloc(size, 120);
+
 			xadd[size] = await awaitedMicros(
 				{ warmup: 200, count: 1000 },
 				async () => {
@@ -164,14 +179,17 @@ async function redisCosts() {
 
 async function pendingPage(client: ReturnType<typeof redisClient>) {
 	const stream = "costs:pending";
+
 	await client.xGroupCreate(stream, "g", "0", { MKSTREAM: true });
 
 	const ids: string[] = [];
+
 	for (let i = 0; i < 4; i++)
 		ids.push(await client.xAdd(stream, "*", { payload: "x" }));
 	await client.xReadGroup("g", "dead", { key: stream, id: ">" }, { COUNT: 4 });
 
 	const pending = await client.xPendingRange(stream, "g", "-", "+", 5);
+
 	assert.equal(pending.length, 4, "a page of four pending entries");
 
 	return {
@@ -209,8 +227,10 @@ async function natsCosts() {
 			);
 
 		const publish: Record<number, ReturnType<typeof spread>> = {};
+
 		for (const size of sizes) {
 			const body = Buffer.alloc(size, 120);
+
 			publish[size] = await awaitedMicros({ warmup: 200, count: 1000 }, () =>
 				js.publish("costs.rtt", body),
 			);
@@ -232,6 +252,7 @@ async function fetchOne(
 	manager: Awaited<ReturnType<typeof jetstreamManager>>,
 ) {
 	const body = Buffer.alloc(1024, 120);
+
 	for (let i = 0; i < 3500; i++) await js.publish("costs.pull", body);
 
 	await eventually(() =>
@@ -247,6 +268,7 @@ async function fetchOne(
 		const messages = await consumer.fetch({ max_messages: 1, expires: 2000 });
 
 		let received = 0;
+
 		for await (const message of messages) {
 			message.ack();
 			received++;
@@ -259,6 +281,7 @@ async function fetchOne(
 async function main() {
 	const redisStores = await redisStorage();
 	const natsStores = await natsStorage();
+
 	for (const store of Object.values(redisStores))
 		assert.deepEqual(store, qualifiedRedisStore, "Redis at a fixed 1 ms fsync");
 	for (const store of Object.values(natsStores))
@@ -271,9 +294,11 @@ async function main() {
 
 	const copies = copyCosts();
 	const core: Record<number, ReturnType<typeof spread>> = {};
+
 	for (const size of sizes) core[size] = await corePath(size);
 	const redis = await redisCosts();
 	const nats = await natsCosts();
+
 	assert.ok(Number.isInteger(sink));
 
 	console.log(

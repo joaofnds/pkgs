@@ -20,6 +20,7 @@ export class AcknowledgesRedeliveredParks extends BrokerDecorator {
 								return msg.park(destination, frame, signal);
 
 							await msg.ack();
+
 							return "held";
 						},
 					}),

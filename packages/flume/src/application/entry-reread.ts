@@ -40,6 +40,7 @@ export class EntryReread {
 
 	private async reread(): Promise<void> {
 		const [observed] = await Promise.allSettled([this.observe()]);
+
 		if (this.stopped) return;
 
 		if (observed.status === "fulfilled") this.options.read(observed.value);

@@ -40,6 +40,7 @@ export function serverFailoverControls(
 		positions: serverBroadcastPositions(server),
 		broker: (role) => (instance) => {
 			const broker = server.connect(instance);
+
 			if (role === "claimant")
 				return tappedBroker(broker, {
 					delivered: (_sub, message) =>

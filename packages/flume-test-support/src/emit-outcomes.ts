@@ -13,6 +13,8 @@ export function tally(
 	counted: Readonly<Record<string, number>> = {},
 ): Record<string, number> {
 	const counts = { ...counted };
+
 	for (const outcome of outcomes) counts[outcome] = (counts[outcome] ?? 0) + 1;
+
 	return counts;
 }

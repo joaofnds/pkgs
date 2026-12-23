@@ -67,6 +67,7 @@ export function changedRecordEntry(bytes: Bytes, change: EntryChange): Bytes {
 		...change.fields,
 		settings: { ...jsonObject(stored.settings, text), ...change.settings },
 	};
+
 	if (change.without !== undefined) delete changed[change.without];
 
 	return new TextEncoder().encode(JSON.stringify(changed));

@@ -77,6 +77,7 @@ export class Dispatcher {
 					"provided for emit; use emitEncoded with a decode-only codec",
 			});
 		}
+
 		return this.publish(topic, options, () => {
 			const written = encode(payload, this.payloadBuffer);
 			if (
@@ -111,6 +112,7 @@ export class Dispatcher {
 
 		try {
 			const frame = this.frame(id, encodePayload);
+
 			if (!this.topics.declared(topic))
 				await this.within(
 					this.topics.confirm(topic, id),
@@ -150,6 +152,7 @@ export class Dispatcher {
 
 			throw error;
 		}
+
 		return Envelope.encode({ id, dispatchedAt: this.clock.now() }, payload);
 	}
 
@@ -168,6 +171,7 @@ export class Dispatcher {
 			const sending = Promise.try(() =>
 				this.publisher.publish(topic, bytes, id),
 			);
+
 			sending.then(
 				() => reservation.release(),
 				() => reservation.release(),

@@ -78,22 +78,27 @@ describe("RedisBroker", () => {
 			clock,
 			random: randomness,
 		});
+
 		flumes.push(flume);
+
 		return flume;
 	}
 
 	async function keysOf(topic: Topic): Promise<string[]> {
 		const keys: string[] = [];
+
 		for await (const batch of inspector.scanIterator({
 			MATCH: `flume:{${topic.name}}:*`,
 		}))
 			keys.push(...batch);
+
 		return keys.sort();
 	}
 
 	async function stateOf(key: string): Promise<unknown> {
 		const stored = await inspector.get(key);
 		if (stored === null) throw new Error(`no record entry at ${key}`);
+
 		return JSON.parse(stored).state;
 	}
 
@@ -119,6 +124,7 @@ describe("RedisBroker", () => {
 
 		function currentVersion(clock: FakeClock, probe: FakeProbe): Flume {
 			const flume = instance({ clock, probe });
+
 			flume.topic(topic.name, {
 				retention,
 				deduplicationWindowMs: DEDUPLICATION_WINDOW_MS,
@@ -129,6 +135,7 @@ describe("RedisBroker", () => {
 			flume.on(topic.name, "refresh-cache", new RecordingHandler(), {
 				delivery: DeliveryMode.Broadcast,
 			});
+
 			return flume;
 		}
 
@@ -140,6 +147,7 @@ describe("RedisBroker", () => {
 			const clock = new FakeClock();
 			const probe = new FakeProbe();
 			const sweeping = instance({ clock, probe });
+
 			sweeping.topic(topic.name, { retention });
 			await sweeping.start();
 
@@ -188,6 +196,7 @@ describe("RedisBroker", () => {
 			const clock = new FakeClock();
 			const probe = new FakeProbe();
 			const current = currentVersion(clock, probe);
+
 			await current.declare();
 			await sweptWithAGap();
 			await current.start();
@@ -208,6 +217,7 @@ describe("RedisBroker", () => {
 			readonly subscriptions: readonly SubscriptionHealth[];
 		} {
 			const flume = instance();
+
 			flume.topic(topic.name, { retention });
 			const subscriptions = [
 				flume.on(topic.name, "charge", new RecordingHandler()),
@@ -215,6 +225,7 @@ describe("RedisBroker", () => {
 					delivery: DeliveryMode.Broadcast,
 				}),
 			];
+
 			return { flume, subscriptions };
 		}
 

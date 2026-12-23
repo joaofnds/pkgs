@@ -105,6 +105,7 @@ describe("NatsBroker on a three-server cluster that loses the server leading a t
 	it("resumes consuming and takes every confirmed emit to its effect once, keeping the live instance's broadcast position", async () => {
 		const evidence = await underLoad(async (leaders, requests) => {
 			const killed = await leaders.gather();
+
 			await cluster.pause(killed);
 			await untilInFlight(requests, systemClock);
 			await cluster.kill(killed);
@@ -120,6 +121,7 @@ describe("NatsBroker on a three-server cluster that loses the server leading a t
 		const evidence = await underLoad(async (leaders) => {
 			const leader = await leaders.gather();
 			const [peer] = NatsCluster.servers.filter((name) => name !== leader);
+
 			await Promise.all([cluster.kill(leader), cluster.kill(peer)]);
 			await elapsed(broadcastThresholdMs(LEASE_MS) + 1_000, systemClock);
 			await Promise.all([cluster.start(leader), cluster.start(peer)]);

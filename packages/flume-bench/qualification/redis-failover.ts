@@ -16,15 +16,18 @@ export async function redisFailover(lab: LocalBrokerLab) {
 			);
 			const parts = values.split("\n");
 			const config: Record<string, string> = {};
+
 			for (let i = 0; i < parts.length; i += 2) config[parts[i]] = parts[i + 1];
 			assert.deepEqual(config, {
 				appendonly: "yes",
 				appendfsync: "always",
 				"maxmemory-policy": "noeviction",
 			});
+
 			return { node, config };
 		}),
 	);
+
 	await eventually(async () => {
 		assert.match(
 			await redis("replica", "INFO", "replication"),
@@ -39,6 +42,7 @@ export async function redisFailover(lab: LocalBrokerLab) {
 		"event",
 		"before-partition",
 	);
+
 	await eventually(async () => {
 		assert.equal(
 			await redis("replica", "XRANGE", stream, replicated, replicated),
@@ -59,6 +63,7 @@ export async function redisFailover(lab: LocalBrokerLab) {
 		stream,
 		">",
 	);
+
 	assert.ok(delivered.split("\n").includes(replicated));
 	const pending = () =>
 		redis(
@@ -70,6 +75,7 @@ export async function redisFailover(lab: LocalBrokerLab) {
 			replicated,
 			"1",
 		);
+
 	await eventually(async () => {
 		assert.deepEqual((await pending()).split("\n").slice(0, 2), [
 			replicated,
@@ -78,6 +84,7 @@ export async function redisFailover(lab: LocalBrokerLab) {
 	});
 	const replica = await lab.compose("ps", "-q", "replica");
 	const network = `${lab.project}_default`;
+
 	await lab.docker("network", "disconnect", network, replica);
 	await redis("primary", "CLIENT", "KILL", "TYPE", "replica");
 	await eventually(async () => {
@@ -94,8 +101,10 @@ export async function redisFailover(lab: LocalBrokerLab) {
 		"event",
 		"during-partition",
 	);
+
 	assert.match(primaryOnly, /^\d+-\d+$/);
 	const trigger = performance.now();
+
 	await lab.compose("kill", "-s", "SIGKILL", "primary");
 	await redis("replica", "REPLICAOF", "NO", "ONE");
 	assert.equal(
@@ -128,6 +137,7 @@ export async function redisFailover(lab: LocalBrokerLab) {
 			[primaryOnly, "event", "during-partition"].join("\n"),
 		);
 	});
+
 	return {
 		settings,
 		replicated,

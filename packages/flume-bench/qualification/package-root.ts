@@ -28,16 +28,20 @@ export function packageRoot(
 	let current = dirname(
 		require.resolve(name, from ? { paths: [from] } : undefined),
 	);
+
 	while (nameAt(current) !== name) {
 		const parent = dirname(current);
+
 		assert.notEqual(current, parent, `package metadata of ${name} missing`);
 		current = parent;
 	}
+
 	return current;
 }
 
 export function packageManifest(root: string): PackageManifest {
 	const manifest = parseManifest(root);
+
 	assert.ok(
 		typeof manifest === "object" &&
 			manifest !== null &&
@@ -47,5 +51,6 @@ export function packageManifest(root: string): PackageManifest {
 			typeof manifest.version === "string",
 		`package metadata at ${root} names no version`,
 	);
+
 	return { name: manifest.name, version: manifest.version };
 }

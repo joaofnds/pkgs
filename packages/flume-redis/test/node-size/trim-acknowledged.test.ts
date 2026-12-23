@@ -26,15 +26,18 @@ describe(trimAcknowledged, () => {
 	async function oneNodeOf(count: number): Promise<string> {
 		const stream = `flume-node-size-trim:${random.id()}`;
 		const previous = await control.configGet(Object.keys(ONE_NODE));
+
 		await control.configSet(ONE_NODE);
 		try {
 			const adds = control.multi();
+
 			for (let ms = 1; ms <= count; ms += 1)
 				adds.xAdd(stream, `${ms}-0`, { envelope: `${ms}` });
 			await adds.exec();
 		} finally {
 			await control.configSet(previous);
 		}
+
 		return stream;
 	}
 
@@ -45,6 +48,7 @@ describe(trimAcknowledged, () => {
 		await trimAcknowledged(control, stream, "nothing");
 
 		const first = await control.xRange(stream, "-", "+", { COUNT: 1 });
+
 		expect(first?.map((entry) => entry?.id)).toEqual(["10051-0"]);
 	});
 });

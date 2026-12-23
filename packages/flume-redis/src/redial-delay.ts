@@ -25,6 +25,7 @@ export class RedialDelay {
 		if (this.clock.monotonicNow() - this.openedAtMs >= LASTING_MS)
 			this.lostEarly = 0;
 		const earlier = this.lostEarly;
+
 		this.lostEarly += 1;
 
 		return earlier === 0 ? 0 : reconnectDelayMs(this.random, earlier - 1);

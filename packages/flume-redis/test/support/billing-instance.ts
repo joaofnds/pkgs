@@ -13,6 +13,8 @@ export function billingInstance(props: {
 		broker: redisBroker({ url: props.url, probe: new RecordingBrokerProbe() }),
 		probe: props.probe,
 	});
+
 	flume.topic(props.topic);
+
 	return flume;
 }

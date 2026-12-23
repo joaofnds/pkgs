@@ -34,7 +34,9 @@ export class RecordedSettlements {
 			},
 			extend: async () => {
 				const hold = await message.extend();
+
 				this.answers.push(hold);
+
 				return hold;
 			},
 			ack: async () => {

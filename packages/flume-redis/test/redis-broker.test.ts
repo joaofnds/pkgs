@@ -174,9 +174,11 @@ describe("RedisBroker", () => {
 		url = brokerUrl(),
 	): Promise<Broker> {
 		const broker = redisBroker({ url })(instance);
+
 		brokers.push(broker);
 
 		await broker.connect(new AbortController().signal);
+
 		return broker;
 	}
 
@@ -240,12 +242,14 @@ describe("RedisBroker", () => {
 		);
 		if (reader === undefined)
 			throw new Error(`${instance.id} has no reading connection`);
+
 		return reader.id;
 	}
 
 	async function entry(key: string): Promise<StoredEntry> {
 		const stored = await inspector.get(key);
 		if (stored === null) throw new Error(`no record entry at ${key}`);
+
 		return JSON.parse(stored);
 	}
 
@@ -361,6 +365,7 @@ describe("RedisBroker", () => {
 			const subscriptionEntry = await entry(
 				`flume:{${topic.name}}:sub:shipping:label`,
 			);
+
 			expect(topicEntry).toEqual({
 				version: 1,
 				owner: "billing",
@@ -411,6 +416,7 @@ describe("RedisBroker", () => {
 		async function parkingDeleted(topic: Topic) {
 			const broker = await connectedBroker();
 			const declared = declaration(topic);
+
 			await new Declarer(broker.topology).declare(declared);
 			await inspector.del(`flume:{${topic.name}}:park:shipping:label`);
 
@@ -509,8 +515,10 @@ describe("RedisBroker", () => {
 		async function redriveDeleted(topic: Topic) {
 			const broker = await connectedBroker();
 			const declared = declaration(topic);
+
 			await new Declarer(broker.topology).declare(declared);
 			const redrive = `flume:{${topic.name}}:redrive:shipping:label`;
+
 			await inspector.del(redrive);
 
 			return {
@@ -553,6 +561,7 @@ describe("RedisBroker", () => {
 		async function retainedStart(topic: Topic, starts = 1): Promise<void> {
 			const broker = await connectedBroker();
 			const { topics, subscriptions } = declaration(topic);
+
 			await broker.topology.createTopic(topics[0]);
 
 			for (let start = 0; start < starts; start++)
@@ -609,6 +618,7 @@ describe("RedisBroker", () => {
 		async function declaredThenRetired(topic: Topic): Promise<Declarer> {
 			const broker = await connectedBroker();
 			const declarer = new Declarer(broker.topology);
+
 			await declarer.declare(declaration(topic));
 			await declarer.retire(
 				new SubscriptionAddress({
@@ -721,6 +731,7 @@ describe("RedisBroker", () => {
 				5_000,
 				systemClock,
 			);
+
 			expect({
 				states: flume
 					.status()
@@ -1044,9 +1055,11 @@ describe("RedisBroker", () => {
 				deduplication: true,
 				deduplicationConnections: options.deduplicationConnections,
 			})(instance);
+
 			brokers.push(broker);
 
 			await broker.connect(new AbortController().signal);
+
 			return broker;
 		}
 
@@ -1101,6 +1114,7 @@ describe("RedisBroker", () => {
 			);
 
 			const stored = await inspector.xRange(topicStreamKey(topic), "-", "+");
+
 			expect(
 				(stored ?? []).map(({ message }) => message[ENVELOPE_FIELD]).sort(),
 			).toEqual(ids.sort());
@@ -1234,6 +1248,7 @@ describe("RedisBroker", () => {
 				if (command === "EXEC" || command === "UNWATCH")
 					open.delete(connection);
 			}
+
 			expect({
 				emits: pooled.filter(({ args }) => args[0]?.toUpperCase() === "XADD")
 					.length,
@@ -1260,6 +1275,7 @@ describe("RedisBroker", () => {
 			): Promise<void> {
 				await proxy.stallOn("EXEC");
 				const moved = `${topicEntryKey(topic)}:moved`;
+
 				await inspector.rename(topicEntryKey(topic), moved);
 				await inspector.rename(moved, topicEntryKey(topic));
 			}
@@ -1645,6 +1661,7 @@ describe("RedisBroker", () => {
 			deadline.abort(new Error("the listing ran out of time"));
 
 			expect(await listed).toEqual(new Error("the listing ran out of time"));
+
 			proxy.resume();
 		});
 	});
@@ -1709,6 +1726,7 @@ describe("RedisBroker", () => {
 
 		async function redrivable(...ids: string[]): Promise<SubscriptionAddress> {
 			const charge = chargeOf(uniqueTopic());
+
 			await inspector.xGroupCreate(
 				redriveStreamKey(charge),
 				"billing:charge",
@@ -1716,6 +1734,7 @@ describe("RedisBroker", () => {
 				{ MKSTREAM: true },
 			);
 			await parked(charge, ...ids);
+
 			return charge;
 		}
 
@@ -1898,6 +1917,7 @@ describe("RedisBroker", () => {
 				skipped: [],
 				last: "1-0",
 			});
+
 			proxy.resume();
 		});
 
@@ -1918,6 +1938,7 @@ describe("RedisBroker", () => {
 				skipped: [],
 				last: "1-0",
 			});
+
 			proxy.resume();
 		});
 
@@ -2173,6 +2194,7 @@ describe("RedisBroker", () => {
 			});
 
 			const redrive = redriveStreamKey(sub);
+
 			expect(
 				commands
 					.filter(
@@ -2202,6 +2224,7 @@ describe("RedisBroker", () => {
 				} = {},
 			): Promise<void> {
 				const declared = declaration(topic);
+
 				await new Declarer(broker.topology).declare(declared);
 				const delivered = Promise.withResolvers<DeliveredMessage>();
 				const prepared = await broker.prepare(
@@ -2209,6 +2232,7 @@ describe("RedisBroker", () => {
 					{ leaseMs: DEFAULT_LEASE_MS, removesAcknowledged: true },
 					async (msg) => delivered.resolve(msg),
 				);
+
 				consumers.push(prepared);
 				prepared.lifetime.observeSweepFailures((cause) =>
 					sweepFailures.push(cause),
@@ -2265,6 +2289,7 @@ describe("RedisBroker", () => {
 								await msg.ack();
 							},
 						);
+
 						consumers.push(prepared);
 						await prepared.activate();
 					}
@@ -2327,6 +2352,7 @@ describe("RedisBroker", () => {
 					key: acknowledgedTrimKey(topic, stream),
 					stream,
 				});
+
 				expect(claims.length).toBeGreaterThanOrEqual(2);
 				expect(shortestGapMs(claims)).toBeGreaterThanOrEqual(
 					ACKNOWLEDGED_TRIM_PERIOD_MS - CLAIM_STAMP_SLACK_MS,
@@ -2371,12 +2397,15 @@ describe("RedisBroker", () => {
 			) {
 				const broker = await connectedBroker(flumeInstance(clock));
 				const declared = declaration(topic, slots);
+
 				await new Declarer(broker.topology).declare(declared);
+
 				return { broker, sub: declared.subscriptions[0] };
 			}
 
 			async function abandoned(broker: Broker, topic: Topic): Promise<string> {
 				const value = random.id();
+
 				await broker.publish(
 					topic,
 					new Uint8Array([1]),
@@ -2391,6 +2420,7 @@ describe("RedisBroker", () => {
 				);
 				const id = reply?.[0]?.messages[0]?.id;
 				if (id === undefined) throw new Error("nothing was read to abandon");
+
 				await inspector.xClaimJustId(
 					stream,
 					"shipping:label",
@@ -2401,6 +2431,7 @@ describe("RedisBroker", () => {
 						IDLE: DEFAULT_LEASE_MS,
 					},
 				);
+
 				return id;
 			}
 
@@ -2588,6 +2619,7 @@ describe("RedisBroker", () => {
 				});
 
 				const reader = `flume:${instance.id}:read:${topic.name}:shipping:label`;
+
 				expect({
 					listings: connectionsRunning(commands, "XPENDING"),
 					claims: connectionsRunning(commands, "XCLAIM"),
@@ -2630,6 +2662,7 @@ describe("RedisBroker", () => {
 						await msg.ack();
 						delivered.resolve();
 					});
+
 					await broker.publish(
 						topic,
 						new Uint8Array([restart]),
@@ -2651,6 +2684,7 @@ describe("RedisBroker", () => {
 					topicStreamKey(topic),
 					"shipping:label",
 				);
+
 				expect(members.map(({ name }) => name)).toEqual(["competing"]);
 			});
 
@@ -2661,13 +2695,16 @@ describe("RedisBroker", () => {
 					const topic = uniqueTopic();
 					const broker = await connectedBroker(flumeInstance(), through?.url);
 					const declared = declaration(topic);
+
 					await new Declarer(broker.topology).declare(declared);
 					const id = await abandoned(broker, topic);
 					const { delivered, deliver } = collecting();
 					const claiming = through?.stallOn("XCLAIM");
+
 					consumers.push(
 						await consume(broker, declared.subscriptions[0], deliver),
 					);
+
 					return { id, stream: topicStreamKey(topic), delivered, claiming };
 				}
 
@@ -2736,7 +2773,9 @@ describe("RedisBroker", () => {
 					const holds = [await msg.extend(), await msg.nack()];
 
 					expect(holds).toEqual(["fenced", "fenced"]);
+
 					const idle = await idleMs({ stream, id });
+
 					expect(idle).toBeGreaterThanOrEqual(OTHER_CLAIM_IDLE_MS);
 					expect(idle).toBeLessThan(DEFAULT_LEASE_MS);
 				});
@@ -2788,6 +2827,7 @@ describe("RedisBroker", () => {
 				const topic = uniqueTopic();
 				const broker = await connectedBroker();
 				const declared = declaration(topic);
+
 				await new Declarer(broker.topology).declare(declared);
 				const delivered = Promise.withResolvers<DeliveredMessage>();
 				const consumer = await consume(
@@ -2795,13 +2835,16 @@ describe("RedisBroker", () => {
 					declared.subscriptions[0],
 					async (msg) => delivered.resolve(msg),
 				);
+
 				await broker.publish(
 					topic,
 					new Uint8Array([1]),
 					new EventId({ producer: "billing", value: "e-1" }),
 				);
 				const msg = await delivered.promise;
+
 				await consumer.stop();
+
 				return { topic, msg };
 			}
 
@@ -2836,6 +2879,7 @@ describe("RedisBroker", () => {
 					await msg.nack(delayMs);
 
 					const entry = await pendingEntry(topic, msg.id);
+
 					expect(entry?.deliveriesCounter).toBe(1);
 					expect(entry?.millisecondsSinceLastDelivery).toBeGreaterThanOrEqual(
 						idleFromMs,
@@ -2857,18 +2901,21 @@ describe("RedisBroker", () => {
 				const topic = uniqueTopic();
 				const broker = await connectedBroker(instance, url);
 				const declared = declaration(topic);
+
 				await new Declarer(broker.topology).declare(declared);
 				const sub = declared.subscriptions[0];
 				const delivered = Promise.withResolvers<DeliveredMessage>();
 				const consumer = await consume(broker, sub, async (msg) =>
 					delivered.resolve(msg),
 				);
+
 				consumers.push(consumer);
 				await broker.publish(
 					topic,
 					new Uint8Array([1]),
 					new EventId({ producer: "billing", value: "e-1" }),
 				);
+
 				return {
 					topic,
 					broker,
@@ -2992,11 +3039,13 @@ describe("RedisBroker", () => {
 
 			async function heldElsewhere(sub: Subscription) {
 				const delivered = Promise.withResolvers<DeliveredMessage>();
+
 				consumers.push(
 					await consume(await connectedBroker(), sub, async (msg) =>
 						delivered.resolve(msg),
 					),
 				);
+
 				return delivered.promise;
 			}
 
@@ -3032,6 +3081,7 @@ describe("RedisBroker", () => {
 					const retried = proxy.stallOn("EXEC").then(() => "retried");
 
 					expect(await Promise.race([parked, retried])).toBe("held");
+
 					proxy.resume();
 				});
 			});
@@ -3224,12 +3274,14 @@ describe("RedisBroker", () => {
 				const topic = uniqueTopic();
 				const broker = await connectedBroker();
 				const declared = declaration(topic, slots);
+
 				await new Declarer(broker.topology).declare(declared);
 				const sub = declared.subscriptions[0];
 				const redrive = redriveStreamKey(sub);
 				const id = await inspector.xAdd(redrive, "*", {
 					envelope: Buffer.from([9]),
 				});
+
 				return { topic, broker, sub, redrive, id };
 			}
 
@@ -3393,6 +3445,7 @@ describe("RedisBroker", () => {
 				);
 				const read = reply?.[0]?.messages[0]?.id;
 				if (read === undefined) throw new Error(`nothing read on ${stream}`);
+
 				await inspector.xClaimJustId(
 					stream,
 					"shipping:label",
@@ -3439,6 +3492,7 @@ describe("RedisBroker", () => {
 					id,
 					1,
 				);
+
 				expect(entry?.deliveriesCounter).toBe(1);
 				expect(entry?.millisecondsSinceLastDelivery).toBeGreaterThanOrEqual(
 					DEFAULT_LEASE_MS,
@@ -3473,15 +3527,18 @@ describe("RedisBroker", () => {
 				const instance = flumeInstance();
 				const probe = new RecordingBrokerProbe();
 				const broker = redisBroker({ url, probe })(instance);
+
 				brokers.push(broker);
 				await broker.connect(new AbortController().signal);
 				const declared = declaration(topic);
+
 				await new Declarer(broker.topology).declare(declared);
 				const consumer = await consume(
 					broker,
 					declared.subscriptions[0],
 					async () => {},
 				);
+
 				consumers.push(consumer);
 				await readWaits(instance);
 
@@ -3611,6 +3668,7 @@ describe("RedisBroker", () => {
 
 				const commands = await monitored(inspector, async () => {
 					const unanswered = proxy.dropRepliesAfter("\r\nINFO\r\n");
+
 					await inspector.clientKill({ filter: "ID", id: first });
 					await unanswered;
 				});
@@ -3648,6 +3706,7 @@ describe("RedisBroker", () => {
 			});
 			const broker = await connectedBroker(instance);
 			const declared = declaration(topic, 1);
+
 			await new Declarer(broker.topology).declare(declared);
 			const received: Uint8Array[] = [];
 			const release = Promise.withResolvers<void>();
@@ -3659,8 +3718,10 @@ describe("RedisBroker", () => {
 					await release.promise;
 				},
 			);
+
 			consumers.push(consumer);
 			const failures: unknown[] = [];
+
 			consumer.lifetime.observeReadFailures((cause) => failures.push(cause));
 			await publishEach(broker, topic, ["e-1"], () => new Uint8Array([1]));
 			await pollUntil(
@@ -3792,6 +3853,7 @@ describe("RedisBroker", () => {
 					);
 
 				await fault.end();
+
 				expect({
 					refusal,
 					stored: await inspector.xLen(topicStreamKey(topic)),
@@ -3888,6 +3950,7 @@ describe("RedisBroker", () => {
 					url,
 				);
 				const declared = declaration(topic, 1);
+
 				await new Declarer(broker.topology).declare(declared);
 				const received: number[] = [];
 				let hold = Promise.withResolvers<void>();
@@ -3900,6 +3963,7 @@ describe("RedisBroker", () => {
 						if (!opened) await hold.promise;
 					},
 				);
+
 				consumers.push(consumer);
 				openings.push(() => {
 					opened = true;
@@ -3920,6 +3984,7 @@ describe("RedisBroker", () => {
 					},
 					release() {
 						const held = hold;
+
 						hold = Promise.withResolvers<void>();
 						held.resolve();
 					},
@@ -3931,21 +3996,25 @@ describe("RedisBroker", () => {
 
 			async function pausedOnBusyServer(url = brokerUrl()) {
 				const subscription = await heldSubscription(url);
+
 				await subscription.publish(1);
 				await subscription.until(
 					"the first delivery arrives",
 					() => subscription.received.length === 1,
 				);
 				const failures: unknown[] = [];
+
 				subscription.consumer.lifetime.observeReadFailures((cause) =>
 					failures.push(cause),
 				);
 				const fault = await faults.busyScript();
+
 				subscription.release();
 				await subscription.until(
 					"a failed read is reported",
 					() => failures.length > 0,
 				);
+
 				return { ...subscription, failures, fault };
 			}
 
@@ -4014,6 +4083,7 @@ describe("RedisBroker", () => {
 					"the second delivery arrives",
 					() => received.length === 2,
 				);
+
 				expect(consumer.lifetime.state.status).toBe("running");
 			});
 		});
@@ -4024,6 +4094,7 @@ describe("RedisBroker", () => {
 			const broker = await connectedBroker(flumeInstance(), url);
 			const refused = declaration(uniqueTopic());
 			const healthy = declaration(uniqueTopic());
+
 			await new Declarer(broker.topology).declare(refused);
 			await new Declarer(broker.topology).declare(healthy);
 			const refusedConsumer = await consume(
@@ -4040,6 +4111,7 @@ describe("RedisBroker", () => {
 					delivered.resolve(msg);
 				},
 			);
+
 			consumers.push(refusedConsumer, healthyConsumer);
 
 			return {
@@ -4198,7 +4270,9 @@ describe("RedisBroker", () => {
 				clock,
 				random: new FakeRandom(0),
 			});
+
 			flumes.push(flume);
+
 			return flume;
 		}
 
@@ -4343,6 +4417,7 @@ describe("RedisBroker", () => {
 					operation: "start",
 				}),
 			);
+
 			await pollUntil(
 				"every dialled connection closes",
 				() => proxy.connectionsHeld === 0,
@@ -4375,9 +4450,11 @@ describe("RedisBroker", () => {
 				broker: redisBroker({ url: proxy.url }),
 				probe: new FakeProbe(),
 			});
+
 			flumes.push(flume);
 			flume.topic(topic.name);
 			flume.on(topic.name, "charge", new RecordingHandler());
+
 			return flume;
 		}
 
@@ -4402,6 +4479,7 @@ describe("RedisBroker", () => {
 						deadlineMs: 1_000,
 					}),
 				);
+
 				await pollUntil(
 					"every connection it opened closes",
 					() => proxy.activeConnections === 0,
@@ -4429,6 +4507,7 @@ describe("RedisBroker", () => {
 				caller.abort(reason);
 
 				expect(await ending).toBe(reason);
+
 				await pollUntil(
 					"every connection it opened closes",
 					() => proxy.activeConnections === 0,
@@ -4456,6 +4535,7 @@ describe("RedisBroker", () => {
 					operation: "start",
 				}),
 			);
+
 			await pollUntil(
 				"every connection it opened closes",
 				() => proxy.activeConnections === 0,
@@ -4489,9 +4569,11 @@ describe("RedisBroker", () => {
 				broker: redisBroker({ url }),
 				probe,
 			});
+
 			flumes.push(flume);
 			register(flume);
 			await flume.start();
+
 			return flume;
 		}
 
@@ -4501,6 +4583,7 @@ describe("RedisBroker", () => {
 				broker: redisBroker({ url: brokerUrl() }),
 				probe: new FakeProbe(),
 			});
+
 			flume.topic(topic.name);
 			flume.on(topic.name, "charge", new RecordingHandler());
 			await flume.declare();
@@ -4523,6 +4606,7 @@ describe("RedisBroker", () => {
 				},
 				probe,
 			);
+
 			for (const order of orders) await worker.emit(topic.name, order);
 			await pollUntil(
 				"every order is parked",
@@ -4720,6 +4804,7 @@ describe("RedisBroker", () => {
 				{
 					handle: async ({ payload }) => {
 						if (payload === "first") throw new Error("handler failed");
+
 						secondHandled.resolve();
 					},
 				},
@@ -4751,6 +4836,7 @@ describe("RedisBroker", () => {
 			const { topology } = await connectedBroker();
 			const stored = await topology.readEntry(address);
 			if (stored.kind === "absent") throw new Error("charge has no entry");
+
 			await topology.replaceEntry(address, {
 				current: stored.bytes,
 				next: TopologyEntry.decode(stored.bytes, address.kind)
@@ -4897,6 +4983,7 @@ describe("RedisBroker", () => {
 				expect.objectContaining({ constructor: BrokerClosedError }),
 				false,
 			]);
+
 			await pollUntil(
 				"every dialled connection closes",
 				() => proxy.connectionsHeld === 0,
@@ -4914,6 +5001,7 @@ describe("RedisBroker", () => {
 				holdRedisRepliesAfter((args) => {
 					const publish = args[0] === "XADD" && args.includes("NOMKSTREAM");
 					if (publish) publishSent.resolve();
+
 					return publish;
 				}),
 			);
@@ -4956,6 +5044,7 @@ describe("RedisBroker", () => {
 				holdRedisRepliesAfter((args) => {
 					const publish = args[0] === "XADD" && args.includes("NOMKSTREAM");
 					if (publish) publishSent.resolve();
+
 					return publish;
 				}),
 			);
@@ -5055,14 +5144,17 @@ describe("RedisBroker", () => {
 			clock: FakeClock,
 		): Promise<string[]> {
 			const outcomes: string[] = [];
+
 			for (let second = 0; second < OUTAGE_SECONDS; second++) {
 				const window = Array.from(
 					{ length: PUBLISH_WINDOW_MAX_COUNT },
 					(_, order) => outcomeOf(flume.emit(topic.name, { second, order })),
 				);
+
 				outcomes.push(...(await Promise.all(window)));
 				clock.advance(1_000);
 			}
+
 			return outcomes;
 		}
 
@@ -5197,6 +5289,7 @@ describe("RedisBroker", () => {
 				15_000,
 				systemClock,
 			);
+
 			expect(probe.connectionEvents).toEqual([
 				"connected",
 				"disconnected",
@@ -5223,6 +5316,7 @@ describe("RedisBroker", () => {
 				5_000,
 				systemClock,
 			);
+
 			expect([probe.disconnectedCauses, probe.dialFailedCauses[0]]).toEqual([
 				[expect.objectContaining({ message: closedByPeer })],
 				expect.objectContaining({ message: closedByPeer }),
@@ -5296,6 +5390,7 @@ describe("RedisBroker", () => {
 			stopping.abort(new Error("the consumer stopped"));
 
 			expect(await prepared).toEqual(new Error("the consumer stopped"));
+
 			await pollUntil(
 				"the reading connection is closed",
 				() => proxy.connectionsHeld === 0,

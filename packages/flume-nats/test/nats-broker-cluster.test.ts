@@ -71,11 +71,13 @@ describe("NatsBroker on a three-server cluster", () => {
 			broker: natsBroker({ servers: urls, replicas: 3 }),
 			probe: new FakeProbe(),
 		});
+
 		flumes.push(flume);
 		flume.topic(topic, {
 			retention: Retention.window({ maxAgeMs: HOUR_MS }),
 		});
 		flume.on(topic, "charge", new RecordingHandler());
+
 		return flume;
 	}
 
@@ -99,10 +101,12 @@ describe("NatsBroker on a three-server cluster", () => {
 			probe: new FakeProbe(),
 			publishDeadlineMs,
 		});
+
 		flumes.push(flume);
 		flume.topic(topic, {
 			retention: Retention.window({ maxAgeMs: HOUR_MS }),
 		});
+
 		return flume;
 	}
 
@@ -141,6 +145,7 @@ describe("NatsBroker on a three-server cluster", () => {
 				requests.push({ subject: message.subject, body: message.string() });
 			},
 		});
+
 		await inspector.flush();
 		try {
 			await act();
@@ -149,6 +154,7 @@ describe("NatsBroker on a three-server cluster", () => {
 			subscription.unsubscribe();
 			await inspector.close();
 		}
+
 		return requests;
 	}
 
@@ -163,6 +169,7 @@ describe("NatsBroker on a three-server cluster", () => {
 				subject.startsWith("$JS.API.DIRECT.GET.") ||
 				subject.startsWith("$JS.API.STREAM.MSG.GET."),
 		);
+
 		expect(reads.length).toBeGreaterThan(0);
 		expect(
 			reads.map(({ subject, body }) => ({
@@ -199,11 +206,13 @@ describe("NatsBroker on a three-server cluster", () => {
 		const stores = await Promise.all(
 			urls.map(async (url) => {
 				const connection = await connect({ servers: url });
+
 				connections.push(connection);
 				const session = sessionThrough(
 					connection,
 					await jetstreamManager(connection),
 				);
+
 				return new NatsTopologyStore({
 					session: () => session,
 					replicas: 3,
@@ -277,6 +286,7 @@ describe("NatsBroker on a three-server cluster", () => {
 		const infos = await Promise.all(
 			streams.map((stream) => manager.streams.info(stream)),
 		);
+
 		expect({
 			drift: short.status().drift.map(({ field }) => field),
 			replicas: infos.map(({ config }) => config.num_replicas),
@@ -326,6 +336,7 @@ describe("NatsBroker on a three-server cluster", () => {
 			await leaders.electedWithout(paused);
 			await retention.sweep(everythingOn(topic));
 			const [gap] = await retention.gaps(topic);
+
 			expect({
 				failure,
 				kept: state.messages,
@@ -346,6 +357,7 @@ describe("NatsBroker on a three-server cluster", () => {
 			(server) => server === placement?.leader,
 		);
 		if (leader === undefined) throw new Error(`${stream} has no leader`);
+
 		const followers = NatsCluster.servers.filter((server) => server !== leader);
 		const leaderUrl = await cluster.url(leader);
 		const first = deduplicatingThrough({
@@ -405,9 +417,11 @@ describe("NatsBroker on a three-server cluster whose server holding a topic's on
 			broker: natsBroker({ servers, replicas: 1 }),
 			probe: new FakeProbe(),
 		});
+
 		flume.topic(topic, {
 			retention: Retention.window({ maxAgeMs: HOUR_MS }),
 		});
+
 		return flume;
 	}
 
@@ -429,6 +443,7 @@ describe("NatsBroker on a three-server cluster whose server holding a topic's on
 		const through = NatsCluster.servers.find((server) => server !== holder);
 		if (holder === undefined || through === undefined)
 			throw new Error(`${stream} has no server to publish through`);
+
 		const publishing = singleReplicaInstance(
 			[await cluster.url(through)],
 			topic,
@@ -442,6 +457,7 @@ describe("NatsBroker on a three-server cluster whose server holding a topic's on
 
 		await publishing.stop();
 		await cluster.start(holder);
+
 		expect({
 			refusal,
 			stored: (await manager.streams.info(stream)).state.messages,

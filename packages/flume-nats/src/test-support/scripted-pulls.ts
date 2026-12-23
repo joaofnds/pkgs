@@ -17,6 +17,7 @@ export class ScriptedPulls implements PullSource {
 	pull({ batch }: PullRequest): Pull {
 		this.sent++;
 		this.log.push(`${this.route} ${batch}`);
+
 		return this.script.shift() ?? this.exhausted();
 	}
 
@@ -24,6 +25,7 @@ export class ScriptedPulls implements PullSource {
 		this.lookups++;
 		await this.beforeLookup;
 		if (this.lookupFailure !== undefined) throw this.lookupFailure;
+
 		return {};
 	}
 }

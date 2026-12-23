@@ -13,9 +13,12 @@ export function writtenFirstByAnother(
 					writes += 1;
 					if (writes === 1)
 						await target.publish(subject, JSON.stringify(record));
+
 					return target.publish(...args);
 				};
+
 			const value = Reflect.get(target, property, target);
+
 			return typeof value === "function" ? value.bind(target) : value;
 		},
 	});

@@ -13,6 +13,7 @@ const RAISED_MAX_BYTES = 1_000_000;
 
 function refusalOf(outcome: unknown): unknown {
 	if (outcome instanceof PublishRefusedError) return outcome.reason;
+
 	if (outcome instanceof InvalidDeclarationError) return outcome.field;
 
 	return outcome;
@@ -23,8 +24,10 @@ async function startedOwner(
 	retention: Retention,
 ): Promise<Flume> {
 	const owner = fixture.instance();
+
 	owner.topic(fixture.topic, { retention });
 	await owner.start();
+
 	return owner;
 }
 
@@ -33,13 +36,16 @@ async function reconciled(
 	retention: Retention,
 ): Promise<void> {
 	const reconciler = fixture.instance();
+
 	reconciler.topic(fixture.topic, { retention });
 	await reconciler.declare({ reconcile: true });
 }
 
 async function startedProducer(fixture: ContractFixture): Promise<Flume> {
 	const producer = fixture.instance();
+
 	await producer.start();
+
 	return producer;
 }
 
@@ -123,6 +129,7 @@ export const topicLimitCases = {
 				Retention.window({ maxAgeMs: HOUR_MS, maxBytes: RAISED_MAX_BYTES }),
 			);
 			const producer = await startedProducer(fixture);
+
 			await producer.emit(fixture.topic, 1);
 		};
 

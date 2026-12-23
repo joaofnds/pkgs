@@ -27,7 +27,9 @@ export function serverPausedBroadcastControls(
 		positions: serverBroadcastPositions(server),
 		broker: (role) => (instance) => {
 			const broker = server.connect(instance);
+
 			if (role === "paused") paused.push(broker);
+
 			return broker;
 		},
 		pause: async (position) => {

@@ -21,12 +21,14 @@ export class ComposeProject implements AsyncDisposable {
 
 	static async up(options: ComposeProjectOptions): Promise<ComposeProject> {
 		const project = new ComposeProject(options);
+
 		try {
 			await project.compose("up", "-d", "--wait", "--wait-timeout", "60");
 		} catch (error) {
 			await project[Symbol.asyncDispose]();
 			throw error;
 		}
+
 		return project;
 	}
 

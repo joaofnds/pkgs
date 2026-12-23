@@ -17,6 +17,7 @@ function fault(end: () => Promise<void>): ServerFault {
 		ending ??= end();
 		return ending;
 	};
+
 	return { end: once, [Symbol.asyncDispose]: once };
 }
 
@@ -29,10 +30,12 @@ export class ServerFaults {
 	async busyScript(): Promise<ServerFault> {
 		const scripting = await this.connectedDuplicate();
 		const previous = await this.inspector.configGet("busy-reply-threshold");
+
 		await this.inspector.configSet("busy-reply-threshold", "100");
 		const running = scripting
 			.eval("while true do end", { keys: [], arguments: [] })
 			.catch(() => {});
+
 		await this.answering("BUSY");
 
 		return fault(async () => {
@@ -52,6 +55,7 @@ export class ServerFaults {
 			{ length: FILLER_KEYS },
 			(_, i) => `flume:filler:${i}`,
 		);
+
 		await this.inspector.mSet(
 			filler.map((key): [string, string] => [key, "x".repeat(512)]),
 		);
@@ -60,11 +64,13 @@ export class ServerFaults {
 			"key-load-delay",
 			"loading-process-events-interval-bytes",
 		]);
+
 		await this.inspector.configSet({
 			"key-load-delay": "1000",
 			"loading-process-events-interval-bytes": "1024",
 		});
 		const reload = reloading.sendCommand(["DEBUG", "RELOAD"]);
+
 		await this.answering("LOADING");
 
 		return fault(async () => {
@@ -77,6 +83,7 @@ export class ServerFaults {
 
 	async replicaOfMissingPrimary(): Promise<ServerFault> {
 		const previous = await this.inspector.configGet("replica-serve-stale-data");
+
 		await this.inspector.configSet("replica-serve-stale-data", "no");
 		await this.inspector.sendCommand(["REPLICAOF", "127.0.0.1", "1"]);
 		await this.answering("MASTERDOWN");
@@ -92,6 +99,7 @@ export class ServerFaults {
 			"maxmemory",
 			"maxmemory-policy",
 		]);
+
 		await this.inspector.configSet({
 			maxmemory: "1",
 			"maxmemory-policy": "noeviction",
@@ -114,8 +122,10 @@ export class ServerFaults {
 
 	private async connectedDuplicate(): Promise<Client> {
 		const client = this.inspector.duplicate();
+
 		client.on("error", () => {});
 		await client.connect();
+
 		return client;
 	}
 

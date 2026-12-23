@@ -34,6 +34,7 @@ export class PermittedSteps {
 			if (!this.deniedPermission(cause)) throw cause;
 
 			this.fresh.set(step, cause);
+
 			return undefined;
 		}
 	}
@@ -44,6 +45,7 @@ export class PermittedSteps {
 
 		for (const step of this.fresh.keys()) this.refused.add(step);
 		const causes = [...this.fresh.values()];
+
 		return new SweepRefusedError(
 			"permission",
 			causes.length === 1

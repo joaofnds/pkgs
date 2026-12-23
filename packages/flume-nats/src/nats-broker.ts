@@ -126,6 +126,7 @@ export class NatsBroker implements Broker {
 		const attempt = this.establish(
 			AbortSignal.any([signal, controller.signal]),
 		);
+
 		this.connecting = { controller, attempt: attempt.catch(() => {}) };
 		try {
 			await attempt;
@@ -139,6 +140,7 @@ export class NatsBroker implements Broker {
 	// the driver gives no way to end and which closes on arrival.
 	async close(signal: AbortSignal): Promise<void> {
 		const connecting = this.connecting;
+
 		connecting?.controller.abort(new BrokerClosedError());
 		await connecting?.attempt;
 		await this.session?.connection.close();
@@ -163,6 +165,7 @@ export class NatsBroker implements Broker {
 		const deduplicated = this.deduplication
 			? { msgID: `${eventId.producer}:${eventId.value}` }
 			: {};
+
 		try {
 			await repeatedWhileInProcess(async (timeout) => {
 				if (!session.state.connected)
@@ -187,17 +190,22 @@ export class NatsBroker implements Broker {
 		cause: unknown,
 	): Promise<unknown> {
 		if (cause instanceof PublishRefusedError) return cause;
+
 		if (deniedPermission(cause))
 			return new PublishRejectedError("permission", eventId, cause);
+
 		if (reachedStreamLimit(cause))
 			return new PublishRefusedError("full", eventId, cause);
+
 		if (foundNoStream(cause)) {
 			if (await streamIsMissing(session.manager.streams, stream))
 				return new PublishRejectedError("lost", eventId, cause);
+
 			return new PublishRefusedError("unavailable", eventId, cause);
 		}
 
 		await flushed(session.connection).catch(() => {});
+
 		return cause;
 	}
 
@@ -237,6 +245,7 @@ export class NatsBroker implements Broker {
 			{ stream: topicStreamName(sub.topic), kind: "waiting" },
 			signal,
 		);
+
 		if (sub.delivery === DeliveryMode.Broadcast) return { topic };
 
 		return {
@@ -259,6 +268,7 @@ export class NatsBroker implements Broker {
 		const { clock, random, id } = this.instance;
 		const consumer = positionName(sub, id);
 		const lookup = () => session.manager.consumers.info(stream, consumer);
+
 		await untilAnswered(lookup, { clock, random, signal });
 
 		return {
@@ -300,6 +310,7 @@ export class NatsBroker implements Broker {
 			connectionOptions(this.settings, this.instance.random),
 		);
 		const state = new NatsConnectionState(connection.status(), this.probe);
+
 		try {
 			requireMaxPayload(connection.info);
 			return {
@@ -329,6 +340,7 @@ export class NatsBroker implements Broker {
 
 	private open(): Session {
 		if (!this.session) throw new NatsBrokerNotConnectedError();
+
 		return this.session;
 	}
 }

@@ -9,6 +9,7 @@ import { redisFailover } from "./redis-failover";
 
 async function provenance(lab: LocalBrokerLab) {
 	const hash = createHash("sha256");
+
 	for (const file of [
 		"compose.yaml",
 		"nats.conf",
@@ -31,6 +32,7 @@ async function provenance(lab: LocalBrokerLab) {
 		}),
 	);
 	const containers = (await lab.compose("ps", "-q")).split("\n");
+
 	return {
 		fixtureSHA256: hash.digest("hex"),
 		platform: [platform(), arch(), release()],

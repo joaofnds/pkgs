@@ -15,7 +15,9 @@ describe(WriteConfirmation, () => {
 		questions = [];
 		confirmation = new WriteConfirmation(() => {
 			const question = Promise.withResolvers<boolean>();
+
 			questions.push(question);
+
 			return question.promise;
 		});
 	});
