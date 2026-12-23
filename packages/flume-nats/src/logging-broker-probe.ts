@@ -1,5 +1,8 @@
-import type { FailureObservation } from "@joaofnds/flume";
-import { ConsoleProbeLogger, ProbeLogger } from "@joaofnds/flume";
+import {
+	ConsoleProbeLogger,
+	FailureObservation,
+	ProbeLogger,
+} from "@joaofnds/flume";
 import { BrokerProbe } from "./broker-probe";
 
 export class LoggingBrokerProbe implements BrokerProbe {

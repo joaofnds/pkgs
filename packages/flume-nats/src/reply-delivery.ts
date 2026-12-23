@@ -1,12 +1,12 @@
 import { SettlementUnconfirmedError } from "@joaofnds/flume";
 import { Msg, NatsConnection, nanos } from "@nats-io/transport-node";
+import { parseAckSubject } from "./ack-subject";
 import { wentUnanswered } from "./jetstream-answers";
 import { JetStreamDelivery } from "./nats-delivered-message";
 import { NotAJetStreamDeliveryError } from "./not-a-jetstream-delivery-error";
 
 /** How long a settlement may wait for the server to confirm it, short enough that one lost with its connection is sent again within the lease. */
 const CONFIRMATION_TIMEOUT_MS = 1_000;
-const ACK_PREFIX = "$JS.ACK.";
 
 export class ReplyDelivery implements JetStreamDelivery {
 	readonly seq: number;
@@ -20,13 +20,13 @@ export class ReplyDelivery implements JetStreamDelivery {
 		private readonly connection: Pick<NatsConnection, "request">,
 	) {
 		this.reply = msg.reply ?? "";
-		const tokens = ackSubjectTokens(this.reply);
-		if (tokens === undefined) throw new NotAJetStreamDeliveryError(this.reply);
+		const ack = parseAckSubject(this.reply);
+		if (ack === undefined) throw new NotAJetStreamDeliveryError(this.reply);
 
 		this.data = msg.data;
-		this.info = { deliveryCount: Number(tokens[6]) };
-		this.seq = Number(tokens[7]);
-		this.timestampNanos = BigInt(tokens[9]);
+		this.info = { deliveryCount: ack.deliveryCount };
+		this.seq = ack.streamSequence;
+		this.timestampNanos = ack.timestampNanos;
 	}
 
 	extend(): Promise<void> {
@@ -37,6 +37,7 @@ export class ReplyDelivery implements JetStreamDelivery {
 		const payload = delayMs
 			? `-NAK ${JSON.stringify({ delay: nanos(delayMs) })}`
 			: "-NAK";
+
 		return this.confirmed(payload);
 	}
 
@@ -61,14 +62,7 @@ export function settlesDeliveryOf(
 	{ stream, consumer }: { readonly stream: string; readonly consumer: string },
 	subject: string,
 ): boolean {
-	const tokens = ackSubjectTokens(subject);
-	return tokens?.[4] === stream && tokens[5] === consumer;
-}
+	const ack = parseAckSubject(subject);
 
-function ackSubjectTokens(subject: string): string[] | undefined {
-	const tokens = subject.split(".");
-	if (tokens.length === 9) tokens.splice(2, 0, "_", "");
-	if (tokens.length < 11 || !subject.startsWith(ACK_PREFIX)) return undefined;
-
-	return tokens;
+	return ack?.stream === stream && ack.consumer === consumer;
 }
