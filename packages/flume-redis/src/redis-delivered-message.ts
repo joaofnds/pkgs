@@ -15,15 +15,15 @@ export interface HeldEntry {
 	readonly deliveryCount: number;
 }
 
-interface Settlement {
-	readonly acknowledge: (id: string) => Promise<void>;
-	readonly extend: (entry: HeldEntry) => Promise<Hold>;
-	readonly handBack: (entry: HeldEntry, delayMs?: number) => Promise<Hold>;
-	readonly park: (
+export interface Settlement {
+	acknowledge(id: string): Promise<void>;
+	extend(entry: HeldEntry): Promise<Hold>;
+	handBack(entry: HeldEntry, delayMs?: number): Promise<Hold>;
+	park(
 		entry: HeldEntry,
 		destination: ParkingAddress,
 		frame: Bytes,
-	) => Promise<Hold>;
+	): Promise<Hold>;
 }
 
 export class RedisDeliveredMessage implements DeliveredMessage {
