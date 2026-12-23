@@ -8,13 +8,9 @@ import {
 	PayloadTooLargeError,
 } from "../index";
 import { anError } from "../test-support/an-error";
+import { encodedBy } from "../test-support/encoded-by";
 
 const utf8 = new TextEncoder();
-
-function encoded(codec: JsonCodec, value: unknown): Uint8Array {
-	const destination = new Uint8Array(MAX_PAYLOAD_BYTES);
-	return destination.slice(0, codec.encodeInto(value, destination));
-}
 
 describe(JsonCodec, () => {
 	const codec = new JsonCodec();
@@ -23,13 +19,13 @@ describe(JsonCodec, () => {
 	it("round-trips a plain object", () => {
 		const value = { order: { id: "ord-1" }, tags: ["paid", "repeat"] };
 
-		expect(codec.decode(encoded(codec, value))).toEqual(value);
+		expect(codec.decode(encodedBy(codec, value))).toEqual(value);
 	});
 
 	it("round-trips multibyte UTF-8 content", () => {
 		const value = { emoji: "🦴", accents: "áéíõ" };
 
-		expect(codec.decode(encoded(codec, value))).toEqual(value);
+		expect(codec.decode(encodedBy(codec, value))).toEqual(value);
 	});
 
 	it("writes JSON wire bytes into the destination", () => {
@@ -69,7 +65,7 @@ describe(JsonCodec, () => {
 		],
 		["a proxy", new Proxy({ a: 1 }, {})],
 	])("writes what JSON.stringify writes for %s", (_, value) => {
-		expect(encoded(codec, value)).toEqual(utf8.encode(JSON.stringify(value)));
+		expect(encodedBy(codec, value)).toEqual(utf8.encode(JSON.stringify(value)));
 	});
 
 	it("fills the destination at the payload limit", () => {
@@ -85,7 +81,7 @@ describe(JsonCodec, () => {
 	it("encodes an array nested to the full payload bound", () => {
 		const nested = JSON.parse(nestingText);
 
-		expect(encoded(codec, nested)).toEqual(utf8.encode(nestingText));
+		expect(encodedBy(codec, nested)).toEqual(utf8.encode(nestingText));
 	});
 
 	it("decodes an array nested to the full payload bound", () => {
@@ -123,7 +119,7 @@ describe(JsonCodec, () => {
 			["a function", () => 1],
 			["a symbol", Symbol("event")],
 		])("rejects %s", (_, value) => {
-			expect(() => encoded(codec, value)).toThrow(
+			expect(() => encodedBy(codec, value)).toThrow(
 				anError(JsonEncodingError, { cause: undefined }),
 			);
 		});
@@ -132,7 +128,7 @@ describe(JsonCodec, () => {
 			["a cycle", ((cycle: unknown[]) => cycle.push(cycle) && cycle)([])],
 			["a bigint", 1n],
 		])("rejects %s with the error JSON.stringify threw", (_, value) => {
-			expect(() => encoded(codec, value)).toThrow(
+			expect(() => encodedBy(codec, value)).toThrow(
 				anError(JsonEncodingError, { cause: expect.any(TypeError) }),
 			);
 		});

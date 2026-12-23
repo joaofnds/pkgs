@@ -9,44 +9,17 @@ import {
 	TopologyEntry,
 } from "../index";
 import { anError } from "../test-support/an-error";
+import { decodeRefusal } from "../test-support/decode-refusal";
+import { decodedEntry } from "../test-support/decoded-entry";
+import { jsonBytes } from "../test-support/json-bytes";
+import { limitedTopic } from "../test-support/limited-topic";
+import { utf8Bytes } from "../test-support/utf8-bytes";
 import { RecordingHandler } from "../testing/recording-handler";
 import { InvalidRecordEntryError } from "./invalid-record-entry-error";
 import { DEFAULT_PARKING_AGE_MS } from "./subscription";
 import { UnsupportedRecordVersionError } from "./unsupported-record-version-error";
 
 const DECLARED_AT = 1_780_000_000_000;
-
-function text(value: string): Uint8Array {
-	return new TextEncoder().encode(value);
-}
-
-function json(value: unknown): Uint8Array {
-	return text(JSON.stringify(value));
-}
-
-function refusal(decode: () => unknown): unknown {
-	try {
-		decode();
-	} catch (error) {
-		return error;
-	}
-	throw new Error("decoded without a refusal");
-}
-
-function decoded(entry: TopologyEntry): unknown {
-	return JSON.parse(new TextDecoder().decode(entry.encode()));
-}
-
-function limitedTopic(limits: {
-	maxEntries?: number;
-	maxBytes?: number;
-}): TopicDeclaration {
-	return new TopicDeclaration({
-		topic: new Topic("orders.created"),
-		owner: "billing",
-		retention: Retention.window({ maxAgeMs: 3_600_000, ...limits }),
-	});
-}
 
 describe(TopologyEntry, () => {
 	describe("forTopic", () => {
@@ -59,7 +32,7 @@ describe(TopologyEntry, () => {
 
 			const entry = TopologyEntry.forTopic(declaration, DECLARED_AT);
 
-			expect(decoded(entry)).toEqual({
+			expect(decodedEntry(entry)).toEqual({
 				version: 1,
 				owner: "billing",
 				declaredAt: DECLARED_AT,
@@ -79,7 +52,7 @@ describe(TopologyEntry, () => {
 
 			const entry = TopologyEntry.forTopic(declaration, DECLARED_AT);
 
-			expect(decoded(entry)).toEqual({
+			expect(decodedEntry(entry)).toEqual({
 				version: 1,
 				owner: "billing",
 				declaredAt: DECLARED_AT,
@@ -188,7 +161,7 @@ describe(TopologyEntry, () => {
 
 			const entry = TopologyEntry.forSubscription(subscription, DECLARED_AT);
 
-			expect(decoded(entry)).toEqual({
+			expect(decodedEntry(entry)).toEqual({
 				version: 1,
 				owner: "shipping",
 				declaredAt: DECLARED_AT,
@@ -216,7 +189,7 @@ describe(TopologyEntry, () => {
 
 			const retired = entry.retire();
 
-			expect(decoded(retired)).toEqual({
+			expect(decodedEntry(retired)).toEqual({
 				version: 1,
 				owner: "billing",
 				declaredAt: DECLARED_AT,
@@ -344,7 +317,7 @@ describe(TopologyEntry, () => {
 			};
 
 			function entry(settings: unknown): Uint8Array {
-				return json({
+				return jsonBytes({
 					version: 1,
 					owner: "billing",
 					declaredAt: 1,
@@ -358,21 +331,25 @@ describe(TopologyEntry, () => {
 					"encoding",
 					"an owner that is not UTF-8",
 					"topic",
-					new Uint8Array([...text('{"owner":"'), 0xff, ...text('"}')]),
+					new Uint8Array([
+						...utf8Bytes('{"owner":"'),
+						0xff,
+						...utf8Bytes('"}'),
+					]),
 				],
-				["encoding", "text that is not JSON", "topic", text("{")],
-				["entry", "a JSON array", "topic", json([])],
+				["encoding", "text that is not JSON", "topic", utf8Bytes("{")],
+				["entry", "a JSON array", "topic", jsonBytes([])],
 				[
 					"owner",
 					"no owner",
 					"topic",
-					json({ version: 1, declaredAt: 1, settings: topicSettings }),
+					jsonBytes({ version: 1, declaredAt: 1, settings: topicSettings }),
 				],
 				[
 					"declaredAt",
 					"a declaredAt that is text",
 					"topic",
-					json({
+					jsonBytes({
 						version: 1,
 						owner: "billing",
 						declaredAt: "1",
@@ -383,7 +360,7 @@ describe(TopologyEntry, () => {
 					"state",
 					"no state",
 					"topic",
-					json({
+					jsonBytes({
 						version: 1,
 						owner: "billing",
 						declaredAt: 1,
@@ -394,7 +371,7 @@ describe(TopologyEntry, () => {
 					"state",
 					"a state it does not know",
 					"topic",
-					json({
+					jsonBytes({
 						version: 1,
 						owner: "billing",
 						declaredAt: 1,
@@ -454,7 +431,7 @@ describe(TopologyEntry, () => {
 			] as const)(
 				"refuses it as an invalid %s given %s",
 				(field, _, kind, bytes) => {
-					const error = refusal(() => TopologyEntry.decode(bytes, kind));
+					const error = decodeRefusal(() => TopologyEntry.decode(bytes, kind));
 
 					expect(error).toBeInstanceOf(InvalidRecordEntryError);
 					expect(error).toHaveProperty("field", field);
@@ -481,7 +458,7 @@ describe(TopologyEntry, () => {
 			readonly settings: object;
 			readonly [field: string]: unknown;
 		}): Uint8Array {
-			return json({
+			return jsonBytes({
 				version: 1,
 				owner: "billing",
 				declaredAt: 1,
@@ -550,7 +527,7 @@ describe(TopologyEntry, () => {
 			const entry = { owner: "billing", declaredAt: 1, state: "active" };
 
 			const read = TopologyEntry.decode(
-				json({
+				jsonBytes({
 					version: 1,
 					...entry,
 					note: "added by a later release",
@@ -578,7 +555,7 @@ describe(TopologyEntry, () => {
 		});
 
 		describe("when it holds fields a later release added", () => {
-			const later = json({
+			const later = jsonBytes({
 				version: 1,
 				owner: "billing",
 				declaredAt: 1,
@@ -598,7 +575,7 @@ describe(TopologyEntry, () => {
 			it("keeps them when it retires the entry", () => {
 				const retired = TopologyEntry.decode(later, "topic").retire();
 
-				expect(decoded(retired)).toEqual({
+				expect(decodedEntry(retired)).toEqual({
 					version: 1,
 					owner: "billing",
 					declaredAt: 1,
@@ -613,7 +590,7 @@ describe(TopologyEntry, () => {
 					declared,
 				);
 
-				expect(decoded(reconciled)).toEqual({
+				expect(decodedEntry(reconciled)).toEqual({
 					version: 1,
 					owner: "billing",
 					declaredAt: 1,
@@ -787,16 +764,16 @@ describe(TopologyEntry, () => {
 		] as const)(
 			"refuses it as an invalid %s given %s",
 			(field, _, kind, bytes) => {
-				expect(refusal(() => TopologyEntry.decode(bytes, kind))).toEqual(
+				expect(decodeRefusal(() => TopologyEntry.decode(bytes, kind))).toEqual(
 					anError(InvalidRecordEntryError, { field }),
 				);
 			},
 		);
 
 		it("refuses an entry of a version it does not support, whatever it holds", () => {
-			const bytes = json({ version: 2, layout: "unknown to version 1" });
+			const bytes = jsonBytes({ version: 2, layout: "unknown to version 1" });
 
-			expect(refusal(() => TopologyEntry.decode(bytes, "topic"))).toEqual(
+			expect(decodeRefusal(() => TopologyEntry.decode(bytes, "topic"))).toEqual(
 				anError(UnsupportedRecordVersionError, { version: 2 }),
 			);
 		});

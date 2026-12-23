@@ -1,24 +1,16 @@
 import { describe, expect, it } from "bun:test";
 import { Topic } from "../domain/topic";
 import { SweepRefusedError } from "../ports/sweep-refused-error";
-import { SweepPermissions } from "./sweep-permissions";
-
-class DeniedError extends Error {}
+import { DeniedError } from "../test-support/denied-error";
+import { deniedStep } from "../test-support/denied-step";
+import { sweepPermissions } from "../test-support/sweep-permissions";
 
 const orders = new Topic("orders");
 const refunds = new Topic("refunds");
 
-function permissions(): SweepPermissions {
-	return new SweepPermissions((cause) => cause instanceof DeniedError);
-}
-
-function denied(): Promise<never> {
-	return Promise.reject(new DeniedError("denied"));
-}
-
 describe("SweepPermissions", () => {
 	it("runs a step and returns its result", async () => {
-		const steps = permissions().steps(orders);
+		const steps = sweepPermissions().steps(orders);
 
 		const result = await steps.run("topic", async () => 3);
 
@@ -30,7 +22,7 @@ describe("SweepPermissions", () => {
 
 	it("reports a step refused for permission once the sweep ends, with the server's error", async () => {
 		const cause = new DeniedError("denied");
-		const steps = permissions().steps(orders);
+		const steps = sweepPermissions().steps(orders);
 
 		await steps.run("topic", () => Promise.reject(cause));
 		const ran = await steps.run("parking", async () => "parked");
@@ -46,9 +38,9 @@ describe("SweepPermissions", () => {
 	});
 
 	it("skips a refused step on later sweeps of its topic and reports it no more", async () => {
-		const sweeps = permissions();
+		const sweeps = sweepPermissions();
 		const first = sweeps.steps(orders);
-		await first.run("topic", denied);
+		await first.run("topic", deniedStep);
 		first.refusal();
 		const runs: string[] = [];
 
@@ -62,9 +54,9 @@ describe("SweepPermissions", () => {
 	});
 
 	it("runs that step on another topic", async () => {
-		const sweeps = permissions();
+		const sweeps = sweepPermissions();
 		const first = sweeps.steps(orders);
-		await first.run("topic", denied);
+		await first.run("topic", deniedStep);
 		first.refusal();
 		const runs: string[] = [];
 
@@ -74,10 +66,10 @@ describe("SweepPermissions", () => {
 	});
 
 	it("reports every step one sweep found refused in one refusal", async () => {
-		const steps = permissions().steps(orders);
+		const steps = sweepPermissions().steps(orders);
 
-		await steps.run("topic", denied);
-		await steps.run("parking", denied);
+		await steps.run("topic", deniedStep);
+		await steps.run("parking", deniedStep);
 
 		expect(steps.refusal()?.cause).toEqual(
 			expect.objectContaining({
@@ -88,10 +80,10 @@ describe("SweepPermissions", () => {
 	});
 
 	it("tells whether the instance lacks the rights for any step of the topic", async () => {
-		const sweeps = permissions();
+		const sweeps = sweepPermissions();
 		const first = sweeps.steps(orders);
 		const before = first.lacksRights;
-		await first.run("topic", denied);
+		await first.run("topic", deniedStep);
 		const during = first.lacksRights;
 		first.refusal();
 
@@ -104,10 +96,10 @@ describe("SweepPermissions", () => {
 	});
 
 	it("tells whether a step is permitted, so a step that returns nothing can be told from a skipped one", async () => {
-		const sweeps = permissions();
+		const sweeps = sweepPermissions();
 		const first = sweeps.steps(orders);
 		await first.run("topic", async () => {});
-		await first.run("parking", denied);
+		await first.run("parking", deniedStep);
 		const during = {
 			topic: first.permitted("topic"),
 			parking: first.permitted("parking"),
@@ -123,7 +115,7 @@ describe("SweepPermissions", () => {
 	describe("when a step fails for another reason", () => {
 		it("rejects with the failure as it is", async () => {
 			const failure = new Error("unreachable");
-			const steps = permissions().steps(orders);
+			const steps = sweepPermissions().steps(orders);
 
 			const outcome = await steps
 				.run("topic", () => Promise.reject(failure))
@@ -136,9 +128,9 @@ describe("SweepPermissions", () => {
 		});
 
 		it("keeps the refusals that sweep found unrecorded, so the next sweep runs those steps again", async () => {
-			const sweeps = permissions();
+			const sweeps = sweepPermissions();
 			const first = sweeps.steps(orders);
-			await first.run("topic", denied);
+			await first.run("topic", deniedStep);
 			await first
 				.run("parking", () => Promise.reject(new Error("unreachable")))
 				.catch(() => {});

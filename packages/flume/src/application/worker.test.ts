@@ -1,18 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { DeadLetter } from "../domain/dead-letter";
 import { Envelope } from "../domain/envelope";
-import {
-	FIXED_HEADER_BYTES,
-	HEADER_LENGTH_OFFSET,
-	ID_LENGTH_OFFSET,
-	PAYLOAD_LENGTH_OFFSET,
-	PRODUCER_LENGTH_OFFSET,
-	VERSION,
-} from "../domain/envelope-format";
-import {
-	MAX_LIVE_FRAME_BYTES,
-	MAX_PAYLOAD_BYTES,
-} from "../domain/frame-limits";
+import { MAX_PAYLOAD_BYTES } from "../domain/frame-limits";
 import { PermanentFailure } from "../domain/permanent-failure";
 import { DEFAULT_LEASE_MS } from "../domain/subscription";
 import {
@@ -21,7 +10,6 @@ import {
 	type Codec,
 	type Consumer,
 	ConsumerLifetime,
-	type ConsumerTerms,
 	type DeliveredMessage,
 	DeliveryMode,
 	DuplicateSubscriptionError,
@@ -41,12 +29,19 @@ import {
 } from "../index";
 import { Random } from "../ports/random";
 import { anError } from "../test-support/an-error";
+import { CallbackConsumer } from "../test-support/callback-consumer";
+import { CapturingConsumer } from "../test-support/capturing-consumer";
+import { caught } from "../test-support/caught";
 import { advanceInSteps } from "../test-support/clock-steps";
 import { nextTurn, settlesWithinATurn } from "../test-support/event-loop-turn";
 import { OrderProbe } from "../test-support/order-probe";
+import { oversizedFrame } from "../test-support/oversized-frame";
 import { RawBytesCodec } from "../test-support/raw-bytes-codec";
 import { rejectionOf } from "../test-support/rejection-of";
+import { settlementOf } from "../test-support/settlement-of";
 import { SlowProbe } from "../test-support/slow-probe";
+import { StopOverridingConsumer } from "../test-support/stop-overriding-consumer";
+import { TermsRecordingConsumer } from "../test-support/terms-recording-consumer";
 import { unsettlingBinding } from "../test-support/unsettling-binding";
 import { UNSWEPT_TOPICS } from "../test-support/unswept-topics";
 import { FakeBroker } from "../testing/fake-broker";
@@ -71,119 +66,9 @@ const utf8 = new TextEncoder();
 
 const eventId = new EventId({ producer: "fixture", value: "event" });
 
-function caught(operation: Promise<unknown>): Promise<unknown> {
-	return operation.then(
-		() => undefined,
-		(error: unknown) => error,
-	);
-}
-
-class CapturingConsumer implements Consumer {
-	readonly delivered: FakeDeliveredMessage[] = [];
-
-	constructor(private readonly inner: Consumer) {}
-
-	prepare(
-		sub: Subscription,
-		terms: ConsumerTerms,
-		deliver: (msg: DeliveredMessage) => Promise<void>,
-	): Promise<PreparedConsumer> {
-		return this.inner.prepare(sub, terms, (msg) => {
-			if (msg instanceof FakeDeliveredMessage) this.delivered.push(msg);
-
-			return deliver(msg);
-		});
-	}
-}
-
-class TermsRecordingConsumer implements Consumer {
-	readonly prepared: ConsumerTerms[] = [];
-
-	constructor(private readonly inner: Consumer) {}
-
-	prepare(
-		sub: Subscription,
-		terms: ConsumerTerms,
-		deliver: (msg: DeliveredMessage) => Promise<void>,
-	): Promise<PreparedConsumer> {
-		this.prepared.push(terms);
-
-		return this.inner.prepare(sub, terms, deliver);
-	}
-}
-
-class CallbackConsumer implements Consumer {
-	private deliver?: (msg: DeliveredMessage) => Promise<void>;
-
-	async prepare(
-		_sub: Subscription,
-		_terms: ConsumerTerms,
-		deliver: (msg: DeliveredMessage) => Promise<void>,
-	): Promise<PreparedConsumer> {
-		this.deliver = deliver;
-		return {
-			lifetime: new ConsumerLifetime(),
-			async activate() {},
-			async stop() {},
-		};
-	}
-
-	receive(msg: DeliveredMessage): Promise<void> {
-		if (!this.deliver) throw new Error("consumer has not been prepared");
-
-		return this.deliver(msg);
-	}
-}
-
-class StopOverridingConsumer implements Consumer {
-	constructor(
-		private readonly inner: Consumer,
-		private readonly stops: ReadonlyMap<string, () => Promise<void>>,
-	) {}
-
-	async prepare(
-		sub: Subscription,
-		terms: ConsumerTerms,
-		deliver: (msg: DeliveredMessage) => Promise<void>,
-	): Promise<PreparedConsumer> {
-		const running = await this.inner.prepare(sub, terms, deliver);
-		const stop = this.stops.get(sub.name);
-		if (!stop) return running;
-
-		return {
-			lifetime: running.lifetime,
-			activate: () => running.activate(),
-			stop,
-		};
-	}
-}
-
-function oversizedFrame(): Uint8Array {
-	const identity = new TextEncoder().encode("pe");
-	const headerLength = FIXED_HEADER_BYTES + identity.length;
-	const payloadLength = MAX_LIVE_FRAME_BYTES - headerLength + 1;
-	const frame = new Uint8Array(headerLength + payloadLength);
-	const view = new DataView(frame.buffer);
-	view.setUint8(0, VERSION);
-	view.setUint16(HEADER_LENGTH_OFFSET, headerLength);
-	view.setUint16(PRODUCER_LENGTH_OFFSET, 1);
-	view.setUint16(ID_LENGTH_OFFSET, 1);
-	view.setUint16(PAYLOAD_LENGTH_OFFSET, payloadLength);
-	frame.set(identity, FIXED_HEADER_BYTES);
-	return frame;
-}
-
 const INSTANCE = "0000000000000001";
 const PARKED = { acked: false, nacked: false, parked: true };
 const PENDING = { acked: false, nacked: false, parked: false };
-
-function settlementOf(delivery: FakeDeliveredMessage) {
-	return {
-		acked: delivery.acked,
-		nacked: delivery.nacked,
-		parked: delivery.parked !== undefined,
-	};
-}
 
 describe(Worker, () => {
 	const topic = new Topic("user.created");

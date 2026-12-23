@@ -21,7 +21,11 @@ import {
 	WorkerStopFailedError,
 } from "../index";
 import { anError } from "../test-support/an-error";
+import { caught } from "../test-support/caught";
+import { consumerBySubscription } from "../test-support/consumer-by-subscription";
 import { nextTurn, settlesWithinATurn } from "../test-support/event-loop-turn";
+import { LateCleanup } from "../test-support/late-cleanup";
+import { preparedHandle } from "../test-support/prepared-handle";
 import { rejectionOf } from "../test-support/rejection-of";
 import {
 	FakeClock,
@@ -73,48 +77,6 @@ function termsOf(...names: string[]): ReadonlyMap<string, SubscriptionTerms> {
 	);
 }
 
-function bySubscription(
-	handles: Record<string, () => PreparedConsumer | Promise<PreparedConsumer>>,
-): Consumer {
-	return { prepare: async (sub) => handles[sub.name]() };
-}
-
-function handle(
-	stop: () => Promise<void> = async () => {},
-): PreparedConsumer & { lifetime: ConsumerLifetime } {
-	const lifetime = new ConsumerLifetime("starting");
-	return {
-		lifetime,
-		async activate() {
-			lifetime.run();
-		},
-		stop,
-	};
-}
-
-function caught(operation: Promise<unknown>): Promise<unknown> {
-	return operation.then(
-		() => undefined,
-		(error: unknown) => error,
-	);
-}
-
-class LateCleanup {
-	readonly closing = Promise.withResolvers<void>();
-	private readonly cleanup = Promise.withResolvers<void>();
-
-	handle(): PreparedConsumer {
-		return handle(async () => {
-			this.closing.resolve();
-			await this.cleanup.promise;
-		});
-	}
-
-	finish(): void {
-		this.cleanup.resolve();
-	}
-}
-
 describe(Worker, () => {
 	describe("lifetime", () => {
 		let runs: Worker[];
@@ -145,7 +107,7 @@ describe(Worker, () => {
 		});
 
 		it("shows a subscription registered before the start as starting", () => {
-			const run = worker(bySubscription({}));
+			const run = worker(consumerBySubscription({}));
 
 			const health = run.register(subscription("first"));
 
@@ -241,7 +203,7 @@ describe(Worker, () => {
 			it("aborts the pending start", async () => {
 				const stop = run.stop(AbortSignal.abort());
 
-				acquired.resolve(handle());
+				acquired.resolve(preparedHandle());
 				await stop;
 
 				expect(await started).toEqual(
@@ -252,7 +214,7 @@ describe(Worker, () => {
 			it("never prepares a later subscription", async () => {
 				const stop = run.stop(AbortSignal.abort());
 
-				acquired.resolve(handle());
+				acquired.resolve(preparedHandle());
 				await stop;
 
 				expect(opened).toEqual(["first"]);
@@ -261,7 +223,7 @@ describe(Worker, () => {
 			it("stops every subscription", async () => {
 				const stop = run.stop(AbortSignal.abort());
 
-				acquired.resolve(handle());
+				acquired.resolve(preparedHandle());
 				await stop;
 
 				expect(first.state.status).toBe("stopped");
@@ -271,7 +233,7 @@ describe(Worker, () => {
 			it("ends stopped", async () => {
 				const stop = run.stop(AbortSignal.abort());
 
-				acquired.resolve(handle());
+				acquired.resolve(preparedHandle());
 				await stop;
 
 				expect(await run.ended).toEqual({
@@ -282,7 +244,7 @@ describe(Worker, () => {
 
 			it("reports no end of a subscription whose late binding was already lost", async () => {
 				const stop = run.stop(AbortSignal.abort());
-				const lost = handle();
+				const lost = preparedHandle();
 				lost.lifetime.fail("lost", new TopologyLostError());
 
 				acquired.resolve(lost);
@@ -309,9 +271,9 @@ describe(Worker, () => {
 				second = Promise.withResolvers<PreparedConsumer>();
 				events = [];
 				run = worker(
-					bySubscription({
+					consumerBySubscription({
 						first: () => ({
-							...handle(),
+							...preparedHandle(),
 							async activate() {
 								events.push("pull");
 							},
@@ -391,8 +353,8 @@ describe(Worker, () => {
 				probe = new FakeProbe();
 				const waiting = subscription("waiting");
 				const run = worker(
-					bySubscription({
-						sibling: () => handle(),
+					consumerBySubscription({
+						sibling: () => preparedHandle(),
 						waiting: () => {
 							throw failure;
 						},
@@ -444,7 +406,10 @@ describe(Worker, () => {
 			beforeEach(async () => {
 				probe = new FakeProbe();
 				const waiting = subscription("waiting");
-				const run = worker(bySubscription({ sibling: () => handle() }), probe);
+				const run = worker(
+					consumerBySubscription({ sibling: () => preparedHandle() }),
+					probe,
+				);
 				sibling = run.register(subscription("sibling"));
 				lost = run.register(waiting);
 				await run.start({
@@ -480,7 +445,7 @@ describe(Worker, () => {
 			it("leaves it stopped without reporting an end", async () => {
 				const probe = new FakeProbe();
 				const waiting = subscription("waiting");
-				const run = worker(bySubscription({}), probe);
+				const run = worker(consumerBySubscription({}), probe);
 				const health = run.register(waiting);
 				await run.start({
 					waiting: [waiting],
@@ -504,7 +469,7 @@ describe(Worker, () => {
 			it("leaves it stopped without reporting an end", async () => {
 				const probe = new FakeProbe();
 				const waiting = subscription("waiting");
-				const run = worker(bySubscription({}), probe);
+				const run = worker(consumerBySubscription({}), probe);
 				const health = run.register(waiting);
 				await run.start({
 					waiting: [waiting],
@@ -534,7 +499,7 @@ describe(Worker, () => {
 				const preparing = Promise.withResolvers<PreparedConsumer>();
 				const waiting = subscription("waiting");
 				const run = worker(
-					bySubscription({
+					consumerBySubscription({
 						waiting: () => {
 							entered.resolve();
 							return preparing.promise;
@@ -564,7 +529,7 @@ describe(Worker, () => {
 		});
 
 		describe("when a prepared handle stops before commit", () => {
-			let early: ReturnType<typeof handle>;
+			let early: ReturnType<typeof preparedHandle>;
 			let later: PromiseWithResolvers<PreparedConsumer>;
 			let pulled: string[];
 			let run: Worker;
@@ -572,11 +537,11 @@ describe(Worker, () => {
 
 			beforeEach(async () => {
 				const installing = Promise.withResolvers<void>();
-				early = handle();
+				early = preparedHandle();
 				later = Promise.withResolvers<PreparedConsumer>();
 				pulled = [];
 				run = worker(
-					bySubscription({
+					consumerBySubscription({
 						first: () => ({
 							...early,
 							async activate() {
@@ -596,13 +561,13 @@ describe(Worker, () => {
 			});
 
 			afterEach(async () => {
-				later.resolve(handle());
+				later.resolve(preparedHandle());
 				await started;
 			});
 
 			it("fails the startup naming the stopped subscription", async () => {
 				early.lifetime.stop();
-				later.resolve(handle());
+				later.resolve(preparedHandle());
 
 				const failure = await started;
 
@@ -618,7 +583,7 @@ describe(Worker, () => {
 
 			it("ends the worker naming the stopped subscription", async () => {
 				early.lifetime.stop();
-				later.resolve(handle());
+				later.resolve(preparedHandle());
 
 				await started;
 
@@ -631,7 +596,7 @@ describe(Worker, () => {
 
 			it("never pulls from any binding", async () => {
 				early.lifetime.stop();
-				later.resolve(handle());
+				later.resolve(preparedHandle());
 
 				await started;
 
@@ -647,9 +612,9 @@ describe(Worker, () => {
 			beforeEach(async () => {
 				held = new LateCleanup();
 				run = worker(
-					bySubscription({
+					consumerBySubscription({
 						first: () =>
-							handle(() => {
+							preparedHandle(() => {
 								throw thrown;
 							}),
 						second: () => held.handle(),
@@ -716,16 +681,16 @@ describe(Worker, () => {
 		});
 
 		describe("with two subscriptions", () => {
-			let a: ReturnType<typeof handle>;
-			let b: ReturnType<typeof handle>;
+			let a: ReturnType<typeof preparedHandle>;
+			let b: ReturnType<typeof preparedHandle>;
 			let first: SubscriptionHealth;
 			let sibling: SubscriptionHealth;
 			let run: Worker;
 
 			beforeEach(async () => {
-				a = handle();
-				b = handle();
-				run = worker(bySubscription({ a: () => a, b: () => b }));
+				a = preparedHandle();
+				b = preparedHandle();
+				run = worker(consumerBySubscription({ a: () => a, b: () => b }));
 				first = run.register(subscription("a"));
 				sibling = run.register(subscription("b"));
 				await run.start();
@@ -750,11 +715,11 @@ describe(Worker, () => {
 		});
 
 		it("lists each subscription's state with its cause in its status", async () => {
-			const refusedReader = handle();
+			const refusedReader = preparedHandle();
 			const refusal = new Error("group deleted");
 			const run = worker(
-				bySubscription({
-					running: () => handle(),
+				consumerBySubscription({
+					running: () => preparedHandle(),
 					refused: () => refusedReader,
 				}),
 			);
@@ -781,12 +746,12 @@ describe(Worker, () => {
 		});
 
 		it("cancels a queued activation when another consumer isolates the binding", async () => {
-			const second = handle();
+			const second = preparedHandle();
 			const activity: string[] = [];
 			const run = worker(
-				bySubscription({
+				consumerBySubscription({
 					first: () => ({
-						...handle(),
+						...preparedHandle(),
 						async activate() {
 							second.lifetime.fail("refused");
 						},
@@ -821,9 +786,9 @@ describe(Worker, () => {
 
 			beforeEach(() => {
 				run = worker(
-					bySubscription({
+					consumerBySubscription({
 						first: () =>
-							handle(async () => {
+							preparedHandle(async () => {
 								throw cleanup;
 							}),
 						second: () => {
@@ -884,11 +849,11 @@ describe(Worker, () => {
 
 			beforeEach(async () => {
 				const prepared = Promise.withResolvers<void>();
-				const reader = handle();
+				const reader = preparedHandle();
 				second = Promise.withResolvers<PreparedConsumer>();
 				pulling = [];
 				run = worker(
-					bySubscription({
+					consumerBySubscription({
 						first: () => ({
 							...reader,
 							async activate() {
@@ -909,13 +874,13 @@ describe(Worker, () => {
 			});
 
 			afterEach(async () => {
-				second.resolve(handle());
+				second.resolve(preparedHandle());
 				await start;
 			});
 
 			function failingPull(): PreparedConsumer {
 				return {
-					...handle(),
+					...preparedHandle(),
 					async activate() {
 						throw fault;
 					},
@@ -991,7 +956,7 @@ describe(Worker, () => {
 			});
 			const run = worker({
 				async prepare(_sub, _lease, deliver) {
-					const reader = handle();
+					const reader = preparedHandle();
 					return {
 						...reader,
 						async activate() {
@@ -1021,7 +986,7 @@ describe(Worker, () => {
 				run = worker({
 					async prepare() {
 						return {
-							...handle(() => {
+							...preparedHandle(() => {
 								throw fault;
 							}),
 							async activate() {
@@ -1068,7 +1033,7 @@ describe(Worker, () => {
 				run = worker({
 					async prepare() {
 						return {
-							...handle(),
+							...preparedHandle(),
 							async activate() {
 								throw fault;
 							},
@@ -1102,11 +1067,11 @@ describe(Worker, () => {
 		});
 
 		describe("when a reentrant subscription observer stops the worker after a local failure", () => {
-			let local: ReturnType<typeof handle>;
+			let local: ReturnType<typeof preparedHandle>;
 			let run: Worker;
 
 			beforeEach(async () => {
-				local = handle();
+				local = preparedHandle();
 				run = worker({
 					async prepare() {
 						return local;
@@ -1143,7 +1108,7 @@ describe(Worker, () => {
 				run = worker({
 					async prepare(sub) {
 						return {
-							...handle(async () => {
+							...preparedHandle(async () => {
 								released.push(sub.name);
 							}),
 							lifetime: observation,

@@ -20,6 +20,7 @@ import {
 } from "../index";
 import { anError } from "../test-support/an-error";
 import { nextTurn } from "../test-support/event-loop-turn";
+import { FailingPublisher } from "../test-support/failing-publisher";
 import { GatedTopologyStore } from "../test-support/gated-topology-store";
 import { RawBytesCodec } from "../test-support/raw-bytes-codec";
 import { rejectionOf } from "../test-support/rejection-of";
@@ -38,14 +39,6 @@ import {
 	PUBLISH_WINDOW_MAX_BYTES,
 	PUBLISH_WINDOW_MAX_COUNT,
 } from "./publish-window";
-
-class FailingPublisher implements Publisher {
-	constructor(private readonly error: Error) {}
-
-	publish(_topic: Topic, _body: Bytes, _eventId: EventId): Promise<void> {
-		return Promise.reject(this.error);
-	}
-}
 
 describe(Dispatcher, () => {
 	const topic = new Topic("user.created");

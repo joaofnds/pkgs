@@ -1,0 +1,23 @@
+import {
+	type Consumer,
+	type ConsumerTerms,
+	type DeliveredMessage,
+	type PreparedConsumer,
+	Subscription,
+} from "../index";
+
+export class TermsRecordingConsumer implements Consumer {
+	readonly prepared: ConsumerTerms[] = [];
+
+	constructor(private readonly inner: Consumer) {}
+
+	prepare(
+		sub: Subscription,
+		terms: ConsumerTerms,
+		deliver: (msg: DeliveredMessage) => Promise<void>,
+	): Promise<PreparedConsumer> {
+		this.prepared.push(terms);
+
+		return this.inner.prepare(sub, terms, deliver);
+	}
+}

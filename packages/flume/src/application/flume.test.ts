@@ -40,7 +40,6 @@ import {
 	type SubscriptionHealth,
 	SystemClock,
 	Topic,
-	TopologyEntry,
 	TopologyLostError,
 	TopologyMismatchError,
 	TopologyReadRefusedError,
@@ -51,13 +50,18 @@ import {
 } from "../index";
 import { MAX_RECONNECT_DELAY_MS } from "../mechanism/reconnect-delay";
 import { ParkingLostError } from "../ports/parking-lost-error";
-import { TopologyEntryAddress } from "../ports/topology-store";
 import { SystemRandom } from "../random/system-random";
 import { anError } from "../test-support/an-error";
+import { billingSubscription } from "../test-support/billing-subscription";
 import { advanceInSteps } from "../test-support/clock-steps";
 import { nextTurn, settlesWithinATurn } from "../test-support/event-loop-turn";
 import { rejectionOf } from "../test-support/rejection-of";
+import { retireSubscription } from "../test-support/retire-subscription";
+import { retireTopic } from "../test-support/retire-topic";
+import { rewrittenEntry } from "../test-support/rewritten-entry";
 import { StoppingProbe } from "../test-support/stopping-probe";
+import { subscriptionAddress } from "../test-support/subscription-address";
+import { topicAddress } from "../test-support/topic-address";
 import { FakeBroker } from "../testing/fake-broker";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeProbe } from "../testing/fake-probe";
@@ -66,71 +70,6 @@ import { FakeServer } from "../testing/fake-server";
 import { RecordingHandler } from "../testing/recording-handler";
 import { DECLARATION_REREAD_PERIOD_MS } from "./declaration-reread-period";
 import { LENGTH_READ_PERIOD_MS } from "./topic-capacity";
-
-function billingSubscription({
-	topic,
-	name,
-	handler = new RecordingHandler(),
-}: {
-	readonly topic: string;
-	readonly name: string;
-	readonly handler?: EventHandler;
-}): Subscription {
-	return new Subscription({
-		topic: new Topic(topic),
-		namespace: "billing",
-		name,
-		handler,
-		retry: new RetryPolicy({ maxAttempts: 1 }),
-		delivery: DeliveryMode.Competing,
-	});
-}
-
-function retired(server: FakeServer, address: TopologyEntryAddress): void {
-	const stored = server.readEntry(address);
-	if (stored.kind === "absent") throw new Error("no entry to retire");
-
-	const tombstone = TopologyEntry.decode(stored.bytes, address.kind).retire();
-	server.replaceEntry(address, {
-		current: stored.bytes,
-		next: tombstone.encode(),
-	});
-}
-
-function retireTopic(server: FakeServer, topic: string): void {
-	retired(server, { kind: "topic", topic: new Topic(topic) });
-}
-
-function retireSubscription(server: FakeServer, name: string): void {
-	retired(server, {
-		kind: "subscription",
-		subscription: billingSubscription({
-			topic: "orders",
-			name,
-			handler: new RecordingHandler(),
-		}),
-	});
-}
-
-function rewritten(
-	server: FakeServer,
-	address: TopologyEntryAddress,
-	change: { version?: number; settings?: Record<string, unknown> },
-): Uint8Array {
-	const stored = server.readEntry(address);
-	if (stored.kind === "absent") throw new Error("no entry to rewrite");
-
-	const entry = JSON.parse(new TextDecoder().decode(stored.bytes));
-	const bytes = new TextEncoder().encode(
-		JSON.stringify({
-			...entry,
-			...change,
-			settings: { ...entry.settings, ...change.settings },
-		}),
-	);
-	server.replaceEntry(address, { current: stored.bytes, next: bytes });
-	return bytes;
-}
 
 const PARKING_REFUSALS: [
 	string,
@@ -150,7 +89,7 @@ const PARKING_REFUSALS: [
 	[
 		"the subscription is broadcast",
 		(server) =>
-			rewritten(server, subscriptionAddress("charge"), {
+			rewrittenEntry(server, subscriptionAddress("charge"), {
 				settings: { delivery: DeliveryMode.Broadcast },
 			}),
 		"broadcast",
@@ -158,33 +97,18 @@ const PARKING_REFUSALS: [
 	[
 		"the subscription's entry holds an unsupported version",
 		(server) =>
-			rewritten(server, subscriptionAddress("charge"), { version: 99 }),
+			rewrittenEntry(server, subscriptionAddress("charge"), { version: 99 }),
 		"unsupported-record-version",
 	],
 	[
 		"the topic's entry is invalid",
 		(server) =>
-			rewritten(server, topicAddress("orders"), {
+			rewrittenEntry(server, topicAddress("orders"), {
 				settings: { maxAgeMs: -1 },
 			}),
 		"invalid-record",
 	],
 ];
-
-function topicAddress(topic: string): TopologyEntryAddress {
-	return { kind: "topic", topic: new Topic(topic) };
-}
-
-function subscriptionAddress(name: string): TopologyEntryAddress {
-	return {
-		kind: "subscription",
-		subscription: billingSubscription({
-			topic: "orders",
-			name,
-			handler: new RecordingHandler(),
-		}),
-	};
-}
 
 describe(Flume, () => {
 	const startedAt = new Date("2026-06-18T12:00:00.000Z");
@@ -2733,7 +2657,7 @@ describe(Flume, () => {
 
 			it("ends a subscription whose entry holds a value outside its bounds as an invalid record", async () => {
 				await declaredEarlier(["charge"]);
-				rewritten(server, subscriptionAddress("charge"), {
+				rewrittenEntry(server, subscriptionAddress("charge"), {
 					settings: { maxAttempts: 21 },
 				});
 				flume.topic("orders");
@@ -2746,7 +2670,7 @@ describe(Flume, () => {
 
 			it("ends a subscription whose entry is of a version it does not support as unsupported", async () => {
 				await declaredEarlier(["charge"]);
-				rewritten(server, subscriptionAddress("charge"), { version: 2 });
+				rewrittenEntry(server, subscriptionAddress("charge"), { version: 2 });
 				flume.topic("orders");
 				const charge = flume.on("orders", "charge", new RecordingHandler());
 
@@ -2757,7 +2681,7 @@ describe(Flume, () => {
 
 			it("ends every subscription of a topic whose entry is invalid as an invalid record", async () => {
 				await declaredEarlier(["charge", "audit"]);
-				rewritten(server, topicAddress("orders"), {
+				rewrittenEntry(server, topicAddress("orders"), {
 					settings: { maxAgeMs: 1 },
 				});
 				flume.topic("orders");
@@ -2771,7 +2695,7 @@ describe(Flume, () => {
 
 			it("ends a subscription on a topic another namespace declared at a version it does not support as unsupported", async () => {
 				await declaredByAnotherNamespace("orders");
-				rewritten(server, topicAddress("orders"), { version: 2 });
+				rewrittenEntry(server, topicAddress("orders"), { version: 2 });
 				const charge = flume.on("orders", "charge", new RecordingHandler());
 
 				await flume.start();
@@ -2781,7 +2705,7 @@ describe(Flume, () => {
 
 			it("starts the subscriptions whose entries it can read", async () => {
 				await declaredEarlier(["charge", "audit"]);
-				rewritten(server, subscriptionAddress("charge"), { version: 2 });
+				rewrittenEntry(server, subscriptionAddress("charge"), { version: 2 });
 				flume.topic("orders");
 				flume.on("orders", "charge", new RecordingHandler());
 				const audit = flume.on("orders", "audit", new RecordingHandler());
@@ -2793,8 +2717,10 @@ describe(Flume, () => {
 
 			it("leaves each entry as it was stored", async () => {
 				await declaredEarlier(["charge"]);
-				const topic = rewritten(server, topicAddress("orders"), { version: 2 });
-				const charge = rewritten(server, subscriptionAddress("charge"), {
+				const topic = rewrittenEntry(server, topicAddress("orders"), {
+					version: 2,
+				});
+				const charge = rewrittenEntry(server, subscriptionAddress("charge"), {
 					settings: { leaseMs: 1 },
 				});
 				flume.topic("orders");
@@ -4238,7 +4164,7 @@ describe(Flume, () => {
 		it("runs again once the first declare has finished", async () => {
 			flume.topic("orders");
 			await flume.declare();
-			rewritten(server, topicAddress("orders"), {
+			rewrittenEntry(server, topicAddress("orders"), {
 				settings: { maxAgeMs: 3_600_000 },
 			});
 
@@ -4403,7 +4329,7 @@ describe(Flume, () => {
 			it("reports the drift it found before it rejects", async () => {
 				await declaredEarlier();
 				server.deletePosition(charge);
-				rewritten(server, topicAddress("orders"), {
+				rewrittenEntry(server, topicAddress("orders"), {
 					settings: { maxAgeMs: 3_600_000 },
 				});
 				flume.topic("orders");
@@ -4456,7 +4382,7 @@ describe(Flume, () => {
 
 			it("rejects a reconcile naming a topic whose entry it cannot decode, and reconciles the others", async () => {
 				await declaredEarlier();
-				rewritten(server, topicAddress("orders"), { version: 0 });
+				rewrittenEntry(server, topicAddress("orders"), { version: 0 });
 				flume.topic("orders");
 				flume.on("orders", "charge", new RecordingHandler());
 				flume.topic("invoices");
@@ -4483,7 +4409,7 @@ describe(Flume, () => {
 
 			it("rejects a reconcile naming a first subscription on another namespace's topic whose entry it cannot decode", async () => {
 				await declaredEarlier();
-				rewritten(server, topicAddress("orders"), { version: 0 });
+				rewrittenEntry(server, topicAddress("orders"), { version: 0 });
 				flume.on("orders", "refund", new RecordingHandler());
 
 				expect(await rejectionOf(flume.declare({ reconcile: true }))).toEqual(
@@ -5088,7 +5014,7 @@ describe(Flume, () => {
 				describe("when the topic's entry cannot be read", () => {
 					it("names the topic with the entry's reason", async () => {
 						await declaredEarlier();
-						rewritten(server, topicAddress("orders"), { version: 99 });
+						rewrittenEntry(server, topicAddress("orders"), { version: 99 });
 						flume.topic("orders");
 
 						const refusal = await rejectionOf(
@@ -6790,7 +6716,7 @@ describe(Flume, () => {
 				"rejects the event when the entry %s without publishing it",
 				async (_, change, reason) => {
 					await declaredByAnotherNamespace("orders");
-					rewritten(server, topicAddress("orders"), change);
+					rewrittenEntry(server, topicAddress("orders"), change);
 					await flume.start();
 
 					const emitted = flume.emit("orders", "one");
@@ -6804,7 +6730,7 @@ describe(Flume, () => {
 
 			it("rejects an emit to a topic it declared whose entry it cannot act on", async () => {
 				await declaredByAnotherNamespace("orders");
-				rewritten(server, topicAddress("orders"), { version: 2 });
+				rewrittenEntry(server, topicAddress("orders"), { version: 2 });
 				flume.topic("orders");
 				await flume.start();
 

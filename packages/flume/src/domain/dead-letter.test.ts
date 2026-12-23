@@ -10,6 +10,7 @@ import {
 	TruncatedDeadLetterError,
 } from "../index";
 import { anError } from "../test-support/an-error";
+import { deadLetterFrame } from "../test-support/dead-letter-frame";
 import { DeadLetter, MAX_METADATA_BYTES, ParkingDetails } from "./dead-letter";
 import { Envelope } from "./envelope";
 import { MAX_LIVE_FRAME_BYTES, MAX_PARKING_FRAME_BYTES } from "./frame-limits";
@@ -42,15 +43,6 @@ function details(overrides: Partial<ParkingDetails> = {}): ParkingDetails {
 		parkedAt: new Date(42),
 		...overrides,
 	};
-}
-
-function frame(
-	version: number,
-	metadata: unknown,
-	body: Uint8Array = Uint8Array.of(0xfe),
-): Uint8Array {
-	const header = new TextEncoder().encode(JSON.stringify(metadata));
-	return Uint8Array.of(version, 0, header.length, ...header, ...body);
 }
 
 function unreadable(overrides: Record<string, unknown> = {}): unknown {
@@ -295,52 +287,56 @@ describe(DeadLetter, () => {
 	});
 
 	it.each([
-		["a version 3 frame", frame(3, unreadable()), "version"],
+		["a version 3 frame", deadLetterFrame(3, unreadable()), "version"],
 		[
 			"metadata that is not an object",
-			frame(4, ["invalid-envelope"]),
+			deadLetterFrame(4, ["invalid-envelope"]),
 			"metadata",
 		],
-		["metadata that is null", frame(4, null), "metadata"],
+		["metadata that is null", deadLetterFrame(4, null), "metadata"],
 		[
 			"a delivery count that is not a number",
-			frame(4, unreadable({ deliveryCount: "1" })),
+			deadLetterFrame(4, unreadable({ deliveryCount: "1" })),
 			"metadata",
 		],
 		[
 			"a parked time that is not a number",
-			frame(4, unreadable({ parkedAt: "42" })),
+			deadLetterFrame(4, unreadable({ parkedAt: "42" })),
 			"metadata",
 		],
 		[
 			"a fractional parked time",
-			frame(4, unreadable({ parkedAt: 42.5 })),
+			deadLetterFrame(4, unreadable({ parkedAt: 42.5 })),
 			"metadata",
 		],
 		[
 			"a parked time past the date range",
-			frame(4, unreadable({ parkedAt: 8.64e15 + 1 })),
+			deadLetterFrame(4, unreadable({ parkedAt: 8.64e15 + 1 })),
 			"parked at",
 		],
-		["an unknown cause", frame(4, unreadable({ cause: "expired" })), "source"],
+		[
+			"an unknown cause",
+			deadLetterFrame(4, unreadable({ cause: "expired" })),
+			"source",
+		],
 		[
 			"a broker id on a readable record",
-			frame(4, unreadable({ cause: "exhausted" }), envelopeBytes()),
+			deadLetterFrame(4, unreadable({ cause: "exhausted" }), envelopeBytes()),
 			"source",
 		],
 		[
 			"a broker id that is not text",
-			frame(4, unreadable({ brokerId: 7 })),
+			deadLetterFrame(4, unreadable({ brokerId: 7 })),
 			"metadata",
 		],
 		[
 			"a destination that is not an object",
-			frame(4, unreadable({ destination: "orders parking" })),
+			deadLetterFrame(4, unreadable({ destination: "orders parking" })),
 			"destination",
 		],
 		[
 			"a readable record whose body is not an envelope",
-			frame(4, {
+			deadLetterFrame(4, {
 				...(unreadable() as object),
 				cause: "exhausted",
 				brokerId: undefined,
@@ -354,7 +350,7 @@ describe(DeadLetter, () => {
 	});
 
 	it("reads a destination parked with the delivery mode and instance its address once carried", () => {
-		const bytes = frame(
+		const bytes = deadLetterFrame(
 			4,
 			unreadable({
 				destination: {
@@ -369,7 +365,7 @@ describe(DeadLetter, () => {
 	});
 
 	it("refuses a destination whose names break the name rule, with the name error as cause", () => {
-		const bytes = frame(
+		const bytes = deadLetterFrame(
 			4,
 			unreadable({
 				destination: { ...storedDestination, namespace: "Billing" },
