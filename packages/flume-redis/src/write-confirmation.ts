@@ -8,9 +8,12 @@ export const CONFIRMATION_TIMEOUT_MS = 5_000;
 /**
  * Waits until a connection's writes have the confirmation emits ask for.
  * `WAIT` and `WAITAOF` confirm every write their connection sent before
- * them, so the emits whose writes were answered in one turn share one.
+ * them, so the emits whose writes were answered while one is outstanding share
+ * the next. The connection sends one at a time, since each holds up everything
+ * sent after it, the check of its liveness included.
  */
 export class WriteConfirmation {
+	private asked?: Promise<boolean>;
 	private next?: Promise<boolean>;
 
 	constructor(private readonly ask: () => Promise<boolean>) {}
@@ -21,10 +24,18 @@ export class WriteConfirmation {
 		if (!(await this.next)) throw new PublishUnknownError("deadline", eventId);
 	}
 
+	/** Fails with the question before it, since a connection that broke cannot confirm what it had written. */
 	private async round(): Promise<boolean> {
-		await Promise.resolve();
-		this.next = undefined;
-		return this.ask();
+		try {
+			await this.asked;
+		} finally {
+			this.next = undefined;
+		}
+
+		this.asked = this.ask().finally(() => {
+			this.asked = undefined;
+		});
+		return this.asked;
 	}
 }
 
