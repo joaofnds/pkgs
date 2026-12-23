@@ -7,7 +7,7 @@ import {
 } from "@joaofnds/flume";
 import { RedialDelay } from "./redial-delay";
 import { RedisLiveness } from "./redis-liveness";
-import { CheckedConnection, requireWritable } from "./require-writable";
+import { CheckedConnection, requireWritableWithin } from "./require-writable";
 
 export interface LinkedConnection extends CheckedConnection {
 	readonly isReady: boolean;
@@ -46,6 +46,7 @@ export class RedisLink<Connection extends LinkedConnection = LinkedConnection> {
 	readonly connection: Connection;
 	private readonly clock: Clock;
 	private readonly random: Random;
+	private readonly answerWithinMs: number;
 	private readonly isPermanent: (cause: unknown) => boolean;
 	private readonly liveness: RedisLiveness;
 	private readonly redialDelay: RedialDelay;
@@ -60,6 +61,7 @@ export class RedisLink<Connection extends LinkedConnection = LinkedConnection> {
 		this.connection = options.connection;
 		this.clock = options.clock;
 		this.random = options.random;
+		this.answerWithinMs = options.answerWithinMs;
 		this.isPermanent = options.isPermanent;
 		this.redialDelay = new RedialDelay(options.clock, options.random);
 		this.liveness = new RedisLiveness({
@@ -193,7 +195,11 @@ export class RedisLink<Connection extends LinkedConnection = LinkedConnection> {
 		this.connection.on("connect", closeIfEnded);
 		try {
 			await this.connection.connect();
-			await requireWritable(this.connection);
+			await requireWritableWithin(this.answerWithinMs, {
+				connection: this.connection,
+				clock: this.clock,
+			});
+			ended.throwIfAborted();
 		} catch (cause) {
 			this.connection.destroy();
 			throw cause;

@@ -267,6 +267,23 @@ describe(RedisLink, () => {
 		});
 	});
 
+	describe("when the server leaves the check of a dial unanswered", () => {
+		it("dials again, and reports what the server left unanswered", async () => {
+			client.fallSilentOnceOpen();
+			void rejectionOf(link.connect());
+			await turn();
+
+			await pass(ANSWER_WITHIN_MS);
+			await pass(FIRST_DELAY_MS);
+
+			expect([client.dials, observer.events]).toEqual([
+				2,
+				[["dialFailed", new ServerUnresponsiveError(ANSWER_WITHIN_MS)]],
+			]);
+			await link.end();
+		});
+	});
+
 	describe("when the server is a read-only replica", () => {
 		it("dials again until it is a primary, and is open only then", async () => {
 			client.demote();
@@ -326,6 +343,18 @@ describe(RedisLink, () => {
 			await link.end();
 
 			expect([client.socketOpen, clock.pendingTimers]).toEqual([false, 0]);
+		});
+
+		it("closes a connection whose check is answered as it ends", async () => {
+			client.fallSilentOnceOpen();
+			const rejection = rejectionOf(link.connect());
+			await turn();
+
+			client.answerAgain();
+			await link.end();
+
+			expect(await rejection).toBeInstanceOf(BrokerClosedError);
+			expect([link.isOpen, clock.pendingTimers]).toEqual([false, 0]);
 		});
 
 		it("reports no loss", async () => {
