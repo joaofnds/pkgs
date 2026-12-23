@@ -87,6 +87,11 @@
 								"maxLines": 70
 							}
 						}
+					},
+					"suspicious": {
+						"noConsole": "error",
+						"noShadow": "error",
+						"useErrorMessage": "error"
 					}
 				}
 			}
@@ -96,10 +101,33 @@
 			"linter": {
 				"rules": {
 					"complexity": {
+						"noExcessiveCognitiveComplexity": "error",
 						"useMaxParams": {
 							"level": "error",
 							"options": {
 								"max": 4
+							}
+						}
+					},
+					"style": {
+						"noExcessiveClassesPerFile": {
+							"level": "error",
+							"options": {
+								"maxClasses": 1
+							}
+						},
+						"noNestedTernary": "error",
+						"noNonNullAssertion": "error",
+						"noParameterAssign": "error",
+						"useReadonlyClassProperties": "error",
+						"useThrowOnlyError": "error"
+					},
+					"suspicious": {
+						"noEvolvingTypes": "error",
+						"noImportCycles": {
+							"level": "error",
+							"options": {
+								"ignoreTypes": false
 							}
 						}
 					}
@@ -136,6 +164,22 @@
 		{
 			"path": "./biome-plugins/settled-assertions.grit",
 			"includes": ["packages/**/*.test.ts", "packages/**/*.test.js"]
+		},
+		{
+			"path": "./biome-plugins/test-file-holds-only-tests.grit",
+			"includes": [
+				"packages/flume*/**/*.test.ts",
+				"packages/flume*/**/*.test.js",
+				"packages/flume-tck/src/cases/**"
+			]
+		},
+		{
+			"path": "./biome-plugins/test-body-has-one-path.grit",
+			"includes": [
+				"packages/flume*/**/*.test.ts",
+				"packages/flume*/**/*.test.js",
+				"packages/flume-tck/src/cases/**"
+			]
 		},
 		{
 			"path": "./biome-plugins/domain-depends-on-nothing.grit",

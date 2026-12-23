@@ -48,9 +48,6 @@ describe("NatsBroker parking expiry", () => {
 			);
 
 			const expiredAfterMs = systemClock.monotonicNow() - emittedAt;
-			console.log(
-				`parked message counted as expired ${Math.round(expiredAfterMs / 1_000)} s after its emit`,
-			);
 
 			expect({
 				expiredAfterItsAge: expiredAfterMs >= PARKING_AGE_MS,

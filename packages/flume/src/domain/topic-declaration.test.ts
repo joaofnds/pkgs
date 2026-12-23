@@ -12,14 +12,14 @@ describe(TopicDeclaration, () => {
 		it("names both ways to build one when it refuses a plain object", () => {
 			const retention = { maxAgeMs: DAY } as never;
 
-			const declare = () =>
-				new TopicDeclaration({
-					topic: new Topic("orders.created"),
-					owner: "orders",
-					retention,
-				});
-
-			expect(declare).toThrow(
+			expect(
+				() =>
+					new TopicDeclaration({
+						topic: new Topic("orders.created"),
+						owner: "orders",
+						retention,
+					}),
+			).toThrow(
 				new InvalidDeclarationError({
 					field: "retention",
 					requirement:

@@ -56,8 +56,9 @@ export class FakeRetentionSweep implements RetentionSweep {
 
 		for (const gap of this.server.sweep(topic, cutoffMs)) counted(gap);
 
-		for (const { subscription, cutoffMs } of parkings) {
-			const count = this.server.expireParked(subscription, cutoffMs);
+		for (const parking of parkings) {
+			const { subscription } = parking;
+			const count = this.server.expireParked(subscription, parking.cutoffMs);
 			if (count > 0) expired({ subscription, count, bound: "exact" });
 		}
 	}
