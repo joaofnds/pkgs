@@ -4,7 +4,6 @@ import { DEFAULT_LEASE_MS, FakeClock } from "@joaofnds/flume/testing";
 import { FaultProxy, pollUntil } from "@joaofnds/flume-test-support";
 import { REDELIVERY_CHECK_PERIOD_MS } from "../../src/redelivery-check";
 import { RedisBroker } from "../../src/redis-broker";
-import { READ_BLOCK_MS } from "../../src/redis-connection";
 import { topicStreamKey } from "../../src/redis-keys";
 import { brokerUrl } from "../broker-url";
 import { monitored } from "../monitored-commands";
@@ -19,6 +18,8 @@ import { OpenedBrokers } from "../support/opened-brokers";
 import { publishEach } from "../support/publish-each";
 import { RecordingDeliveries } from "../support/recording-deliveries";
 
+const RETRY_DELAY_MS = 1_000;
+const CLAIMED_WITHIN_MS = 2 * REDELIVERY_CHECK_PERIOD_MS;
 const systemClock = new SystemClock();
 
 describe(RedisBroker, () => {
@@ -110,9 +111,24 @@ describe(RedisBroker, () => {
 				const claimable = await abandonDelivery(broker, topic, group);
 
 				gate.open();
-				await gate.deliveries.untilCount(2, READ_BLOCK_MS - 1_000);
+				await gate.deliveries.untilCount(2, CLAIMED_WITHIN_MS);
 
 				expect(gate.deliveries.ids[1]).toBe(claimable);
+			});
+
+			it("claims what it handed back within a second or so of the delay it asked for, though its topic holds no new entry", async () => {
+				const { topic, broker, sub } = await brokers.declare();
+				await publishEach(broker, topic, ["failing"]);
+				const deliveries = new RecordingDeliveries();
+				await brokers.consume(broker, sub, deliveries.deliver);
+				await deliveries.untilCount(1);
+
+				await deliveries.messages[0].nack(RETRY_DELAY_MS);
+				await deliveries.untilCount(2, RETRY_DELAY_MS + CLAIMED_WITHIN_MS);
+
+				expect(
+					deliveries.messages.map(({ deliveryCount }) => deliveryCount),
+				).toEqual([1, 2]);
 			});
 
 			it("lists only entries idle past the lease, no more than its free slots", async () => {

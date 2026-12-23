@@ -135,7 +135,7 @@ describe(RedisBroker, () => {
 						"COUNT",
 						"3",
 						"BLOCK",
-						"5000",
+						expect.stringMatching(/^\d+$/),
 						"STREAMS",
 						topicStreamKey(topic),
 						">",

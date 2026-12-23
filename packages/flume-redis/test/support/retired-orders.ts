@@ -19,7 +19,6 @@ import {
 	shortestSweepDelayMs,
 } from "@joaofnds/flume-test-support";
 import { REDELIVERY_CHECK_PERIOD_MS } from "../../src/redelivery-check";
-import { READ_BLOCK_MS } from "../../src/redis-connection";
 import {
 	gapsKey,
 	subscriptionEntryKey,
@@ -35,7 +34,7 @@ import { uniqueTopic } from "./unique-topic";
 const MAX_AGE_MS = 60_000;
 const DEDUPLICATION_WINDOW_MS = 1_000;
 const SETTLES_WITHIN_MS = 5_000;
-const REDRIVEN_WITHIN_MS = READ_BLOCK_MS + SETTLES_WITHIN_MS;
+const REDRIVEN_WITHIN_MS = REDELIVERY_CHECK_PERIOD_MS + SETTLES_WITHIN_MS;
 
 export class RetiredOrders {
 	readonly entryKeys: readonly string[];

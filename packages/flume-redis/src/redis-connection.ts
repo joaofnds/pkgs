@@ -1,11 +1,12 @@
 import { Clock, Random } from "@joaofnds/flume";
 import { createClient, RESP_TYPES, RedisClientType } from "redis";
+import { REDELIVERY_CHECK_PERIOD_MS } from "./redelivery-check";
 import { LinkedConnection, RedisLink } from "./redis-link";
 import { isCredentialRefusal } from "./reply-codes";
 
-export const READ_BLOCK_MS = 5_000;
 export const SOCKET_TIMEOUT_MS = 10_000;
-export const READ_SOCKET_TIMEOUT_MS = READ_BLOCK_MS + SOCKET_TIMEOUT_MS;
+export const READ_SOCKET_TIMEOUT_MS =
+	REDELIVERY_CHECK_PERIOD_MS + SOCKET_TIMEOUT_MS;
 
 export const BINARY_REPLIES = { [RESP_TYPES.BLOB_STRING]: Buffer };
 

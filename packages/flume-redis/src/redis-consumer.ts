@@ -12,17 +12,15 @@ import {
 	TopologyLostError,
 } from "@joaofnds/flume";
 import { RedeliveryCheck } from "./redelivery-check";
-import {
-	READ_BLOCK_MS,
-	RedisConnection,
-	RedisReadingConnection,
-} from "./redis-connection";
+import { RedisConnection, RedisReadingConnection } from "./redis-connection";
 import { RedisDeliveredMessage } from "./redis-delivered-message";
 import { RedisLink } from "./redis-link";
 import { positionOf } from "./redis-position";
 import { RedisRoute } from "./redis-route";
 import { RedisTransactions } from "./redis-transactions";
 import { isErrorCode, isPermanentReply } from "./reply-codes";
+
+const SHORTEST_BLOCK_MS = 1;
 
 export interface RedisConsumerOptions {
 	readonly sub: Subscription;
@@ -156,15 +154,9 @@ export class RedisConsumer implements PreparedConsumer {
 	}
 
 	private async readOnce(free: number): Promise<void> {
-		const { dueInMs } = this.redeliveries;
-		if (dueInMs > 0) {
-			await this.readTopic({ free, blockMs: dueInMs });
-
-			return;
-		}
-
-		const left = await this.takeRedeliveries(free);
-		if (left > 0) await this.readTopic({ free: left, blockMs: READ_BLOCK_MS });
+		const left =
+			this.redeliveries.dueInMs > 0 ? free : await this.takeRedeliveries(free);
+		if (left > 0) await this.readTopic(left);
 	}
 
 	private async takeRedeliveries(free: number): Promise<number> {
@@ -222,14 +214,12 @@ export class RedisConsumer implements PreparedConsumer {
 		this.owner.fail(reason, cause);
 	}
 
-	private async readTopic({
-		free,
-		blockMs,
-	}: {
-		readonly free: number;
-		readonly blockMs: number;
-	}): Promise<void> {
+	private async readTopic(free: number): Promise<void> {
 		this.readerId ??= await this.reader.clientId();
+
+		// BLOCK 0 waits without an end.
+		const blockMs = Math.max(SHORTEST_BLOCK_MS, this.redeliveries.dueInMs);
+
 		this.dispatchAll(await this.topic.readNew(free, { BLOCK: blockMs }));
 	}
 

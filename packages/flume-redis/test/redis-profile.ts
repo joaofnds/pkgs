@@ -3,7 +3,8 @@ import { BrokerProfile } from "@joaofnds/flume-tck";
 import { FaultProxy, holdRedisRepliesFrom } from "@joaofnds/flume-test-support";
 import { createClient } from "redis";
 import { redisBroker } from "../src/index";
-import { READ_BLOCK_MS, READ_SOCKET_TIMEOUT_MS } from "../src/redis-connection";
+import { REDELIVERY_CHECK_PERIOD_MS } from "../src/redelivery-check";
+import { READ_SOCKET_TIMEOUT_MS } from "../src/redis-connection";
 import {
 	DEAD_LETTER_FIELD,
 	groupName,
@@ -24,7 +25,7 @@ const EVERYTHING = ["~*", "&*", "+@all"];
 export const redis: BrokerProfile = {
 	name: "Redis",
 	deliveryTimeoutMs: 10_000,
-	retryLatenessMs: READ_BLOCK_MS,
+	retryLatenessMs: REDELIVERY_CHECK_PERIOD_MS,
 	gapCountBound: "exact",
 	capsTopicBytes: false,
 	server: async () => {
