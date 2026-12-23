@@ -1,95 +1,55 @@
 import {
-	Bytes,
 	FlumeInstance,
 	ParkedEntry,
 	ParkingPage,
 	ParkingStore,
 	RedriveOutcome,
 	RedriveRules,
+	StoredEntry,
 	SubscriptionAddress,
-	TopologyLostError,
 	TopologyReadRefusedError,
-	TopologyWriteRefusedError,
 	unlistedPosition,
 } from "@joaofnds/flume";
-import {
-	JetStreamManager,
-	MsgRequest,
-	NextMsgRequest,
-	StoredMsg,
-} from "@nats-io/jetstream";
-import { deleteParked } from "./delete-parked";
-import { isMissing, untilAnswered, wentUnanswered } from "./jetstream-answers";
+import { StoredMsg } from "@nats-io/jetstream";
+import { untilAnswered } from "./jetstream-answers";
 import { JetStreamSession } from "./jetstream-session";
 import {
 	parkingStreamName,
-	parkingSubject,
-	redriveMessageId,
-	redriveStreamName,
-	redriveSubject,
-	StoredPosition,
 	subscriptionEntrySubject,
 	topicEntrySubject,
 } from "./nats-names";
-import {
-	deniedPermission,
-	duplicateInProcess,
-	foundNoStream,
-	streamIsMissing,
-} from "./publish-failure";
+import { ParkedMessages, ParkedRange } from "./parked-messages";
 import { readStoredEntry } from "./read-stored-entry";
-import { repeatedWhileInProcess } from "./repeated-while-in-process";
+import { RedriveMoves } from "./redrive-moves";
 
 const SEQUENCE = /^[1-9][0-9]*$/;
 
 export class NatsParkingStore implements ParkingStore {
+	private readonly parked: ParkedMessages;
+	private readonly moves: RedriveMoves;
+
 	constructor(
 		private readonly session: () => JetStreamSession,
 		private readonly instance: Pick<FlumeInstance, "clock" | "random">,
-	) {}
+	) {
+		this.parked = new ParkedMessages(session, instance);
+		this.moves = new RedriveMoves(session, instance);
+	}
 
 	async list(
 		subscription: SubscriptionAddress,
 		page: ParkingPage,
 		signal: AbortSignal,
 	): Promise<readonly ParkedEntry[]> {
-		return (await this.stored(subscription, page, signal)).map(parkedEntry);
-	}
+		this.requireConnected();
 
-	private async stored(
-		subscription: SubscriptionAddress,
-		page: ParkingPage,
-		signal: AbortSignal,
-	): Promise<readonly StoredMsg[]> {
-		const { manager, state } = this.session();
-		if (!state.connected) throw new TopologyReadRefusedError("disconnected");
+		const messages = await this.parked.read(
+			subscription,
+			rangeOf(page),
+			signal,
+		);
 
-		const stream = parkingStreamName(subscription.topic);
-		const subject = parkingSubject(subscription);
-		let next = page.after === undefined ? 1 : sequenceAfter(page.after);
-
-		const messages: StoredMsg[] = [];
-
-		while (messages.length < page.limit) {
-			const stored = await this.answered(
-				() => nextStored(manager, { stream, subject, seq: next }),
-				signal,
-			);
-			if (stored === null) break;
-
-			messages.push(stored);
-			next = stored.seq + 1;
-		}
-
-		return messages;
-	}
-
-	private answered<T>(
-		request: () => Promise<T>,
-		signal: AbortSignal,
-	): Promise<T> {
-		const { clock, random } = this.instance;
-		return untilAnswered(request, { clock, random, signal });
+		return messages.map(parkedEntry);
 	}
 
 	async redrive(
@@ -98,22 +58,21 @@ export class NatsParkingStore implements ParkingStore {
 		rules: RedriveRules,
 		signal: AbortSignal,
 	): Promise<RedriveOutcome> {
-		const { manager, state } = this.session();
-		if (!state.connected) throw new TopologyReadRefusedError("disconnected");
+		this.requireConnected();
 
-		if (page.after !== undefined) sequenceAfter(page.after);
-
-		const entryAt = (subject: string) =>
-			this.answered(() => readStoredEntry(manager, subject), signal);
+		const range = rangeOf(page);
 
 		rules.admit({
-			topic: await entryAt(topicEntrySubject(subscription.topic)),
-			subscription: await entryAt(subscriptionEntrySubject(subscription)),
+			topic: await this.entryAt(topicEntrySubject(subscription.topic), signal),
+			subscription: await this.entryAt(
+				subscriptionEntrySubject(subscription),
+				signal,
+			),
 		});
-		const messages = await this.stored(subscription, page, signal);
-		const stream = parkingStreamName(subscription.topic);
-		let moved = 0;
+
+		const messages = await this.parked.read(subscription, range, signal);
 		const skipped: ParkedEntry[] = [];
+		let moved = 0;
 
 		for (const message of messages) {
 			signal.throwIfAborted();
@@ -125,76 +84,44 @@ export class NatsParkingStore implements ParkingStore {
 				continue;
 			}
 
-			const stored = await this.move(subscription, choice.envelope, {
-				stream,
-				sequence: message.seq,
-				storedAtMs: message.time.getTime(),
+			const stored = await this.moves.run({
+				subscription,
+				envelope: choice.envelope,
+				source: {
+					stream: parkingStreamName(subscription.topic),
+					sequence: message.seq,
+					storedAtMs: message.time.getTime(),
+				},
 			});
 			if (stored) moved++;
 		}
-		const last = messages.at(-1);
 
-		return { moved, skipped, last: last && String(last.seq) };
+		return { moved, skipped, last: messages.at(-1)?.seq.toString() };
 	}
 
-	/** Resolves whether this move stored the envelope, rather than finding it stored by an earlier one. */
-	private async move(
-		subscription: SubscriptionAddress,
-		envelope: Bytes,
-		source: StoredPosition,
-	): Promise<boolean> {
-		const { streams } = this.session().manager;
-		try {
-			const stored = await this.send(subscription, envelope, source);
-
-			await deleteParked(streams, source.stream, source.sequence);
-
-			return stored;
-		} catch (cause) {
-			if (wentUnanswered(cause) || duplicateInProcess(cause))
-				throw new TopologyWriteRefusedError("unavailable", cause);
-
-			throw cause;
-		}
+	private requireConnected(): void {
+		if (!this.session().state.connected)
+			throw new TopologyReadRefusedError("disconnected");
 	}
 
-	/** Resolves whether this publish stored the envelope, rather than finding it stored under its message ID. */
-	private async send(
-		subscription: SubscriptionAddress,
-		envelope: Bytes,
-		source: StoredPosition,
-	): Promise<boolean> {
-		const { client, manager } = this.session();
-		const stream = redriveStreamName(subscription.topic);
+	private entryAt(subject: string, signal: AbortSignal): Promise<StoredEntry> {
+		const { manager } = this.session();
+		const { clock, random } = this.instance;
 
-		try {
-			const ack = await repeatedWhileInProcess(
-				(timeout) =>
-					client.publish(redriveSubject(subscription), envelope, {
-						msgID: redriveMessageId(source),
-						expect: { streamName: stream },
-						timeout,
-					}),
-				this.instance,
-			);
-			return !ack.duplicate;
-		} catch (cause) {
-			if (
-				foundNoStream(cause) &&
-				(await streamIsMissing(manager.streams, stream))
-			)
-				throw new TopologyLostError(cause);
-
-			throw cause;
-		}
+		return untilAnswered(() => readStoredEntry(manager, subject), {
+			clock,
+			random,
+			signal,
+		});
 	}
 }
 
-function parkedEntry({
-	seq,
-	data,
-}: Pick<StoredMsg, "seq" | "data">): ParkedEntry {
+function parkedEntry({ seq, data }: StoredMsg): ParkedEntry {
 	return { kind: "frame", position: String(seq), frame: data };
+}
+
+function rangeOf({ after, limit }: ParkingPage): ParkedRange {
+	return { from: after === undefined ? 1 : sequenceAfter(after), limit };
 }
 
 function sequenceAfter(position: string): number {
@@ -203,29 +130,4 @@ function sequenceAfter(position: string): number {
 		throw unlistedPosition();
 
 	return sequence + 1;
-}
-
-async function nextStored(
-	manager: JetStreamManager,
-	{
-		stream,
-		subject,
-		seq,
-	}: {
-		readonly stream: string;
-		readonly subject: string;
-		readonly seq: number;
-	},
-): Promise<StoredMsg | null> {
-	const query: NextMsgRequest = { seq, next_by_subj: subject };
-	try {
-		return await manager.streams.getMessage(stream, query as MsgRequest);
-	} catch (cause) {
-		if (deniedPermission(cause))
-			throw new TopologyReadRefusedError("permission", cause);
-
-		if (isMissing(cause)) return null;
-
-		throw cause;
-	}
 }
