@@ -1,13 +1,13 @@
 import {
-	Broker,
 	BrokerSetting,
+	Clock,
 	FlumeInstance,
 	Subscription,
-	SystemClock,
 	Topic,
 } from "@joaofnds/flume";
-import { FakeBroker, FakeServer } from "@joaofnds/flume/testing";
+import { FakeRandom, FakeServer } from "@joaofnds/flume/testing";
 import { BrokerServer } from "../src";
+import { Decorate } from "./mutant";
 import { positionParts } from "./position-parts";
 
 const DRIFTED_TOPIC_SETTINGS: readonly BrokerSetting[] = [
@@ -15,11 +15,20 @@ const DRIFTED_TOPIC_SETTINGS: readonly BrokerSetting[] = [
 	{ field: "replicas", declared: 1, actual: 1 },
 ];
 
-export function fakeBrokerServer(
-	decorate: (healthy: FakeBroker) => Broker = (healthy) => healthy,
-	server = new FakeServer({ clock: new SystemClock() }),
-): BrokerServer {
+export interface FakeBrokerServerOptions {
+	readonly clock: Clock;
+	readonly server: FakeServer;
+	readonly decorate: Decorate;
+}
+
+export function fakeBrokerServer({
+	clock,
+	server,
+	decorate,
+}: FakeBrokerServerOptions): BrokerServer {
 	return {
+		clock,
+		random: new FakeRandom(),
 		broker: (instance: FlumeInstance) => decorate(server.connect(instance)),
 		deduplicating: (instance: FlumeInstance) => {
 			const healthy = server.connect(instance);

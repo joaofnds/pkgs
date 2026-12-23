@@ -3,7 +3,6 @@ import {
 	DeliveryMode,
 	EventId,
 	Flume,
-	Random,
 	Topic,
 } from "@joaofnds/flume";
 import { BrokerServer } from "../profile";
@@ -16,20 +15,17 @@ export class BrokerResources {
 	private readonly direct: DirectBrokers;
 	private readonly names: CaseNames;
 	private readonly wait: ConditionWait;
-	private readonly random: Random;
 
 	constructor(props: {
 		readonly server: BrokerServer;
 		readonly direct: DirectBrokers;
 		readonly names: CaseNames;
 		readonly wait: ConditionWait;
-		readonly random: Random;
 	}) {
 		this.server = props.server;
 		this.direct = props.direct;
 		this.names = props.names;
 		this.wait = props.wait;
-		this.random = props.random;
 	}
 
 	async serverTime(): Promise<number> {
@@ -98,7 +94,7 @@ export class BrokerResources {
 		await broker.publish(
 			this.names.topic,
 			body,
-			new EventId({ producer: NAMESPACE, value: this.random.id() }),
+			new EventId({ producer: NAMESPACE, value: this.server.random.id() }),
 		);
 	}
 

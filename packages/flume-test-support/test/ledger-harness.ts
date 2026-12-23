@@ -7,8 +7,8 @@ import {
 } from "@joaofnds/flume/testing";
 import { DeliveryLedger } from "../src/delivery-ledger";
 import { LedgerInstance } from "../src/ledger-instance";
+import { runOnClock } from "../src/run-on-clock";
 import { StoredEvents } from "../src/stored-events";
-import { runOnClock } from "./run-on-clock";
 import { ServerStoredEvents } from "./server-stored-events";
 
 export const ORDERS = "orders";

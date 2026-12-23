@@ -1,4 +1,3 @@
-import { SystemClock } from "@joaofnds/flume";
 import { Deliver } from "../../src/broker-decorator";
 import { broadcastCases } from "../../src/cases/broadcast-cases";
 import { Mutant } from "../mutant";
@@ -18,8 +17,7 @@ export const broadcastMutants: Record<keyof typeof broadcastCases, Mutant> = {
 	"deletes an instance's broadcast position when it stops, so the position holds back no later message":
 		{
 			decorator: () => (healthy) => healthy,
-			server: () =>
-				new KeepsStoppedBroadcastGroups({ clock: new SystemClock() }),
+			server: (clock) => new KeepsStoppedBroadcastGroups({ clock }),
 			failsOn: "the topic holds 0 messages",
 		},
 	"refuses to list or redrive the parked messages of a broadcast subscription, of a retired one and of one never declared, each with its cause":

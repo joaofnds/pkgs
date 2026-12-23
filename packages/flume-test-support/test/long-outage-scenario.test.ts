@@ -8,12 +8,12 @@ import { LostBroadcastPositionError } from "../src/lost-broadcast-position-error
 import { LostEventsError } from "../src/lost-events-error";
 import { overridingSettlements } from "../src/overriding-settlements";
 import { rejectionOf } from "../src/rejection-of";
+import { runOnClock } from "../src/run-on-clock";
 import { tappedBroker } from "../src/tapped-broker";
 import { acknowledgingOnceRedelivered } from "./acknowledging-once-redelivered";
 import { anError } from "./an-error";
 import { droppingAcknowledgements } from "./dropping-acknowledgements";
 import { repeatingDeliveries } from "./repeating-deliveries";
-import { runOnClock } from "./run-on-clock";
 import { serverLongOutageControls } from "./server-long-outage-controls";
 import { SettledRepeat } from "./settled-repeat";
 import { withholdingDeliveries } from "./withholding-deliveries";

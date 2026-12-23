@@ -4,8 +4,8 @@ import { FakeClock, FakeServer } from "@joaofnds/flume/testing";
 import { LostBroadcastPositionError } from "../src/lost-broadcast-position-error";
 import { pausedBroadcastScenario } from "../src/paused-broadcast-scenario";
 import { rejectionOf } from "../src/rejection-of";
+import { runOnClock } from "../src/run-on-clock";
 import { anError } from "./an-error";
-import { runOnClock } from "./run-on-clock";
 import { serverPausedBroadcastControls } from "./server-paused-broadcast-controls";
 
 describe(pausedBroadcastScenario, () => {

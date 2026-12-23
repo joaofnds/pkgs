@@ -9,11 +9,11 @@ import { elapsed } from "../src/elapsed";
 import { LedgerEvidenceError } from "../src/ledger-evidence-error";
 import { overridingSettlements } from "../src/overriding-settlements";
 import { rejectionOf } from "../src/rejection-of";
+import { runOnClock } from "../src/run-on-clock";
 import { tappedBroker } from "../src/tapped-broker";
 import { anError } from "./an-error";
 import { droppingAcknowledgements } from "./dropping-acknowledgements";
 import { repeatingDeliveries } from "./repeating-deliveries";
-import { runOnClock } from "./run-on-clock";
 import { serverDeliveryEvidenceControls } from "./server-delivery-evidence-controls";
 import { SettledRepeat } from "./settled-repeat";
 

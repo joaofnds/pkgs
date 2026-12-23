@@ -5,7 +5,7 @@ import {
 	failoverScenario,
 } from "../src/failover-scenario";
 import { rejectionOf } from "../src/rejection-of";
-import { runOnClock } from "./run-on-clock";
+import { runOnClock } from "../src/run-on-clock";
 import { serverFailoverControls } from "./server-failover-controls";
 
 export class FailoverDrill {

@@ -1,4 +1,9 @@
-import { Subscription, Topic } from "@joaofnds/flume";
+import {
+	Subscription,
+	SystemClock,
+	SystemRandom,
+	Topic,
+} from "@joaofnds/flume";
 import { BrokerProfile } from "@joaofnds/flume-tck";
 import { FaultProxy, holdRedisRepliesFrom } from "@joaofnds/flume-test-support";
 import { createClient } from "redis";
@@ -39,6 +44,8 @@ export const redis: BrokerProfile = {
 		const opened = opening.move();
 
 		return {
+			clock: new SystemClock(),
+			random: new SystemRandom(),
 			broker: redisBroker({ url: user.url }),
 			deduplicating: redisBroker({ url: user.url, deduplication: true }),
 			refusingAcknowledgements: async () => {

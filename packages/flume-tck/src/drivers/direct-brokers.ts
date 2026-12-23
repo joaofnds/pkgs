@@ -1,4 +1,4 @@
-import { Broker, Clock, Random } from "@joaofnds/flume";
+import { Broker } from "@joaofnds/flume";
 import { createFlumeInstance } from "@joaofnds/flume/testing";
 import { BrokerServer } from "../profile";
 import { ConditionWait } from "../wait";
@@ -8,12 +8,8 @@ export class DirectBrokers {
 	private shared?: Promise<Broker>;
 
 	constructor(
-		private readonly props: {
-			readonly server: BrokerServer;
-			readonly wait: ConditionWait;
-			readonly clock: Clock;
-			readonly random: Random;
-		},
+		private readonly server: BrokerServer,
+		private readonly wait: ConditionWait,
 	) {}
 
 	broker(): Promise<Broker> {
@@ -46,10 +42,10 @@ export class DirectBrokers {
 	}
 
 	private async connect(): Promise<Broker> {
-		const { server, wait, clock, random } = this.props;
-		const broker = server.broker(createFlumeInstance({ clock, random }));
+		const { clock, random } = this.server;
+		const broker = this.server.broker(createFlumeInstance({ clock, random }));
 
-		await wait.within("a direct broker connects", (signal) =>
+		await this.wait.within("a direct broker connects", (signal) =>
 			broker.connect(signal),
 		);
 
@@ -57,7 +53,7 @@ export class DirectBrokers {
 	}
 
 	private closed(broker: Broker): Promise<void> {
-		return this.props.wait.within("the direct broker closes", (signal) =>
+		return this.wait.within("the direct broker closes", (signal) =>
 			broker.close(signal),
 		);
 	}

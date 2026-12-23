@@ -31,7 +31,8 @@ export function redisContractTests(server: BrokerProfile["server"]): void {
 backend apart from flume. It deletes topics and positions the way an operator would,
 refuses writes and acknowledgements the way a failing backend would, and reads what
 the backend holds. A case that takes an adapter's word for what the backend did would
-pass an adapter that is wrong about it.
+pass an adapter that is wrong about it. It also names the clock and the random source
+the case runs on, which are the system's own for a real backend.
 
 The cases run at the same time, because most of what they do is wait for a lease or
 a sweep. The kit asks the profile for a server for each case and runs the case on a

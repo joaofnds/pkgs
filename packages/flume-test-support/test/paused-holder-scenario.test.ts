@@ -4,9 +4,9 @@ import { ConditionUnmetError } from "../src/condition-unmet-error";
 import { LedgerEvidenceError } from "../src/ledger-evidence-error";
 import { pausedHolderScenario } from "../src/paused-holder-scenario";
 import { rejectionOf } from "../src/rejection-of";
+import { runOnClock } from "../src/run-on-clock";
 import { anError } from "./an-error";
 import { droppingAcknowledgements } from "./dropping-acknowledgements";
-import { runOnClock } from "./run-on-clock";
 import { serverPausedHolderControls } from "./server-paused-holder-controls";
 import { SettledRepeat } from "./settled-repeat";
 

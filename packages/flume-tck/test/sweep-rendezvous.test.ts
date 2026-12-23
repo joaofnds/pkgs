@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "bun:test";
-import { Broker, SystemClock, Topic } from "@joaofnds/flume";
-import { FakeServer } from "@joaofnds/flume/testing";
+import { Broker, Topic } from "@joaofnds/flume";
+import { FakeClock, FakeServer } from "@joaofnds/flume/testing";
 import { nextTurn } from "@joaofnds/flume-test-support";
 import { Collector } from "../src/collector";
 import { SweepRendezvous } from "../src/sweep-rendezvous";
@@ -17,7 +17,7 @@ describe(SweepRendezvous, () => {
 	let second: Broker;
 
 	beforeEach(async () => {
-		const clock = new SystemClock();
+		const clock = new FakeClock();
 		const server = new FakeServer({ clock });
 
 		started = [];
@@ -26,10 +26,10 @@ describe(SweepRendezvous, () => {
 			new Collector(new ConditionWait(clock, 1_000)),
 		);
 		first = rendezvous.broker(
-			await recordedSweeper(server, { id: "a", started }),
+			await recordedSweeper(server, { id: "a", clock, started }),
 		);
 		second = rendezvous.broker(
-			await recordedSweeper(server, { id: "b", started }),
+			await recordedSweeper(server, { id: "b", clock, started }),
 		);
 	});
 

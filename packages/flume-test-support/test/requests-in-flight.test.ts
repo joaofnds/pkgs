@@ -3,8 +3,8 @@ import { FakeClock } from "@joaofnds/flume/testing";
 import { ConditionUnmetError } from "../src/condition-unmet-error";
 import { rejectionOf } from "../src/rejection-of";
 import { untilInFlight } from "../src/requests-in-flight";
+import { runOnClock } from "../src/run-on-clock";
 import { anError } from "./an-error";
-import { runOnClock } from "./run-on-clock";
 
 describe(untilInFlight, () => {
 	let clock: FakeClock;

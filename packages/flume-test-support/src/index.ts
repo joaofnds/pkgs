@@ -52,6 +52,7 @@ export { rejectionOf } from "./rejection-of";
 export type { RequestsInFlight } from "./requests-in-flight";
 export { untilInFlight } from "./requests-in-flight";
 export { revokedSubscriptionScenario } from "./revoked-subscription-scenario";
+export { runOnClock } from "./run-on-clock";
 export { runThenCleanUp } from "./run-then-clean-up";
 export { severInFlight } from "./sever-in-flight";
 export { shortestSweepDelayMs } from "./shortest-sweep-delay-ms";

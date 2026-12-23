@@ -5,7 +5,6 @@ import {
 	Flume,
 	FlumeInstance,
 	JsonCodec,
-	Random,
 } from "@joaofnds/flume";
 import { FakeProbe } from "@joaofnds/flume/testing";
 import { DeleteHold } from "../delete-hold";
@@ -41,39 +40,31 @@ export class CaseInstances {
 	private readonly instances: Flume[] = [];
 
 	constructor(
-		private readonly props: {
-			readonly server: BrokerServer;
-			readonly names: CaseNames;
-			readonly clock: Clock;
-			readonly random: Random;
-		},
+		private readonly server: BrokerServer,
+		private readonly names: CaseNames,
 	) {}
 
 	connected(options: InstanceOptions): Flume {
-		const { server } = this.props;
-
 		return this.through(
 			(instance) =>
 				options.deduplication
-					? server.deduplicating(instance)
-					: server.broker(instance),
+					? this.server.deduplicating(instance)
+					: this.server.broker(instance),
 			options,
 		);
 	}
 
 	async refusingAcknowledgements(options: InstanceOptions): Promise<Flume> {
-		return this.through(
-			await this.props.server.refusingAcknowledgements(),
-			options,
-		);
+		return this.through(await this.server.refusingAcknowledgements(), options);
 	}
 
 	async losingADelivery(
 		name: string,
 		options: InstanceOptions,
 	): Promise<LosingInstance> {
-		const { server, names } = this.props;
-		const lost = await server.losingADelivery(names.subscription(name));
+		const lost = await this.server.losingADelivery(
+			this.names.subscription(name),
+		);
 
 		return {
 			app: this.through(lost.broker, options),
@@ -106,8 +97,8 @@ export class CaseInstances {
 					connect(instance),
 				),
 			codec: options.codec ?? new JsonCodec(),
-			clock: options.clock ?? this.props.clock,
-			random: this.props.random,
+			clock: options.clock ?? this.server.clock,
+			random: this.server.random,
 			probe: options.probe ?? new FakeProbe(),
 			stopDeadlineMs: options.stopDeadlineMs,
 		});

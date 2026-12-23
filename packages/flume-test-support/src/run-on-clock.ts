@@ -1,5 +1,5 @@
-import { setImmediate } from "node:timers/promises";
 import { FakeClock } from "@joaofnds/flume/testing";
+import { nextTurn } from "./next-turn";
 
 const STEP_MS = 5;
 
@@ -15,7 +15,7 @@ export async function runOnClock<T>(
 	settled.catch(() => {});
 
 	while (waiting) {
-		await setImmediate();
+		await nextTurn();
 		clock.advance(STEP_MS);
 	}
 

@@ -4,9 +4,9 @@ import { FakeClock, FakeServer } from "@joaofnds/flume/testing";
 import { ConditionUnmetError } from "../src/condition-unmet-error";
 import { rejectionOf } from "../src/rejection-of";
 import { revokedSubscriptionScenario } from "../src/revoked-subscription-scenario";
+import { runOnClock } from "../src/run-on-clock";
 import { anError } from "./an-error";
 import { droppingAcknowledgements } from "./dropping-acknowledgements";
-import { runOnClock } from "./run-on-clock";
 import { serverRevokedSubscriptionControls } from "./server-revoked-subscription-controls";
 
 describe(revokedSubscriptionScenario, () => {

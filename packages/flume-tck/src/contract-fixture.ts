@@ -4,7 +4,6 @@ import {
 	DeliveredMessage,
 	Event,
 	Flume,
-	Random,
 	RunningConsumer,
 	SubscriptionTarget,
 } from "@joaofnds/flume";
@@ -28,9 +27,7 @@ import { ConditionWait } from "./wait";
 
 export interface ContractFixtureOptions {
 	readonly server: BrokerServer;
-	readonly wait: ConditionWait;
-	readonly clock: Clock;
-	readonly random: Random;
+	readonly deliveryTimeoutMs: number;
 	readonly retryLatenessMs: number;
 	readonly gapCountBound: CountBound;
 }
@@ -52,35 +49,32 @@ export class ContractFixture {
 
 	constructor({
 		server,
-		wait,
-		clock,
-		random,
+		deliveryTimeoutMs,
 		retryLatenessMs,
 		gapCountBound,
 	}: ContractFixtureOptions) {
-		this.topic = `tck.${random.id()}`;
-		this.clock = clock;
+		this.topic = `tck.${server.random.id()}`;
+		this.clock = server.clock;
 		this.retryLatenessMs = retryLatenessMs;
 		this.gapCountBound = gapCountBound;
-		this.wait = wait;
+		this.wait = new ConditionWait(server.clock, deliveryTimeoutMs);
 		this.names = new CaseNames(this.topic);
-		this.instances = new CaseInstances({
-			server,
-			names: this.names,
-			clock,
-			random,
-		});
-		this.direct = new DirectBrokers({ server, wait, clock, random });
+		this.instances = new CaseInstances(server, this.names);
+		this.direct = new DirectBrokers(server, this.wait);
 		this.resources = new BrokerResources({
 			server,
 			direct: this.direct,
 			names: this.names,
-			wait,
-			random,
+			wait: this.wait,
 		});
 		this.records = new RecordEntries(this.direct, this.names);
-		this.parking = new ParkingControl(server, this.direct, this.names, wait);
-		this.holds = new Holds(wait);
+		this.parking = new ParkingControl(
+			server,
+			this.direct,
+			this.names,
+			this.wait,
+		);
+		this.holds = new Holds(this.wait);
 	}
 
 	subscription(name: string): SubscriptionTarget {

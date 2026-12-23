@@ -1,10 +1,12 @@
 import { expect } from "bun:test";
+import { FakeServer } from "@joaofnds/flume/testing";
 import { rejectionOf } from "@joaofnds/flume-test-support";
 import { ContractCase } from "../src/contract-case";
 import { runContractCase } from "../src/run-contract-case";
 import { failedOn } from "./failed-on";
 import { fakeBrokerServer } from "./fake-broker-server";
 import { Mutant } from "./mutant";
+import { onTurningClock } from "./on-turning-clock";
 
 export async function failsUnderItsMutant(
 	_: string,
@@ -18,7 +20,13 @@ export async function failsUnderItsMutant(
 				retryLatenessMs: 0,
 				gapCountBound: "exact",
 				server: async () =>
-					fakeBrokerServer(mutant.decorator(), mutant.server?.()),
+					onTurningClock((clock) =>
+						fakeBrokerServer({
+							clock,
+							server: mutant.server?.(clock) ?? new FakeServer({ clock }),
+							decorate: mutant.decorator(),
+						}),
+					),
 			},
 			contractCase,
 		),

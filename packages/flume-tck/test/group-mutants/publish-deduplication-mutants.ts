@@ -1,4 +1,3 @@
-import { SystemClock } from "@joaofnds/flume";
 import { publishDeduplicationCases } from "../../src/cases/publish-deduplication-cases";
 import { Mutant } from "../mutant";
 import { DropsRepeatedIds } from "../mutants/drops-repeated-ids";
@@ -37,7 +36,7 @@ export const publishDeduplicationMutants: Record<
 	"stores an event emitted again inside its topic's window once after a shorter window has ended":
 		{
 			decorator: () => (healthy) => healthy,
-			server: () => new ForgetsIdsAfterASecond({ clock: new SystemClock() }),
+			server: (clock) => new ForgetsIdsAfterASecond({ clock }),
 			failsOn:
 				"an event emitted again once a shorter window on another topic has ended is still stored once",
 		},

@@ -15,9 +15,9 @@ import { LedgerInstance } from "../src/ledger-instance";
 import { LostBroadcastPositionError } from "../src/lost-broadcast-position-error";
 import { pollUntil } from "../src/poll-until";
 import { rejectionOf } from "../src/rejection-of";
+import { runOnClock } from "../src/run-on-clock";
 import { anError } from "./an-error";
 import { RefusingLossRecords } from "./refusing-loss-records";
-import { runOnClock } from "./run-on-clock";
 import { serverBroadcastPositions } from "./server-broadcast-positions";
 import { CACHE_TOPIC_AGE_MS, startCacheInstance } from "./start-cache-instance";
 

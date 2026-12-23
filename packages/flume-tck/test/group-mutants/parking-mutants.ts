@@ -1,4 +1,3 @@
-import { SystemClock } from "@joaofnds/flume";
 import { parkingCases } from "../../src/cases/parking-cases";
 import { Mutant } from "../mutant";
 import { AcknowledgesRefusedParks } from "../mutants/acknowledges-refused-parks";
@@ -32,7 +31,7 @@ export const parkingMutants: Record<keyof typeof parkingCases, Mutant> = {
 	"parks a delivery once when the instance that parked it dies before acknowledging it, and another instance parks it again":
 		{
 			decorator: () => (healthy) => healthy,
-			server: () => new ParksWithoutDeduplication({ clock: new SystemClock() }),
+			server: (clock) => new ParksWithoutDeduplication({ clock }),
 			failsOn: "the subscription holds one parked message for the delivery",
 		},
 	"ends a subscription as lost when its park finds the parking deleted outside flume, and parks the delivery it left pending once a recreate makes the parking again":

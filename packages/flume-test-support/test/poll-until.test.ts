@@ -4,9 +4,9 @@ import { ConditionUnmetError } from "../src/condition-unmet-error";
 import { elapsed } from "../src/elapsed";
 import { pollUntil } from "../src/poll-until";
 import { rejectionOf } from "../src/rejection-of";
+import { runOnClock } from "../src/run-on-clock";
 import { anError } from "./an-error";
 import { RecordedChecks } from "./recorded-checks";
-import { runOnClock } from "./run-on-clock";
 
 describe(pollUntil, () => {
 	let clock: FakeClock;

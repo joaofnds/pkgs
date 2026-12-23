@@ -1,4 +1,9 @@
-import { Subscription, Topic } from "@joaofnds/flume";
+import {
+	Subscription,
+	SystemClock,
+	SystemRandom,
+	Topic,
+} from "@joaofnds/flume";
 import { MIN_LEASE_MS } from "@joaofnds/flume/testing";
 import { BrokerProfile } from "@joaofnds/flume-tck";
 import { dropNatsDeliveries, FaultProxy } from "@joaofnds/flume-test-support";
@@ -43,6 +48,8 @@ export const nats: BrokerProfile = {
 		const opened = opening.move();
 
 		return {
+			clock: new SystemClock(),
+			random: new SystemRandom(),
 			broker: natsBroker({ servers: [brokerUrl()], replicas: 1 }),
 			deduplicating: natsBroker({
 				servers: [brokerUrl()],

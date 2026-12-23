@@ -1,8 +1,10 @@
 import {
 	Broker,
 	BrokerSetting,
+	Clock,
 	CountBound,
 	FlumeInstance,
+	Random,
 	Subscription,
 	Topic,
 } from "@joaofnds/flume";
@@ -15,6 +17,9 @@ export interface LosingADelivery<B extends Broker = Broker> {
 }
 
 export interface BrokerServer<B extends Broker = Broker> {
+	/** What the case's instances and waits run on. */
+	readonly clock: Clock;
+	readonly random: Random;
 	broker(instance: FlumeInstance): B;
 	deduplicating(instance: FlumeInstance): B;
 	/**
