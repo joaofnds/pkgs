@@ -51,19 +51,22 @@ export class TopicEntry extends TopologyEntry<TopicSettings> {
 		return new TopicEntry({ ...this.props(), state: "retired" });
 	}
 
-	requireSameStrategy(declared: TopicSettings): void {
+	requireSameStrategy({ retention }: TopicDeclaration): void {
 		const { strategy } = this.settings;
-		if (strategy !== declared.strategy)
+		if (strategy !== retention.strategy)
 			throw new TopologyMismatchError({
 				field: "strategy",
 				requirement: `the recorded ${strategy}, since a topic that needs another strategy is a new topic`,
 			});
 	}
 
-	reconciledTo(declared: TopicSettings): TopicEntry {
-		this.requireSameStrategy(declared);
+	reconciledTo(declaration: TopicDeclaration): TopicEntry {
+		this.requireSameStrategy(declaration);
 
-		return new TopicEntry({ ...this.props(), settings: declared });
+		return new TopicEntry({
+			...this.props(),
+			settings: TopicEntry.settingsOf(declaration),
+		});
 	}
 }
 

@@ -47,9 +47,9 @@ describe(SubscriptionEntry, () => {
 				ordersSubscription("charge", { delivery: DeliveryMode.Competing }),
 				DECLARED_AT,
 			);
-			const declared = SubscriptionEntry.settingsOf(
-				ordersSubscription("charge", { delivery: DeliveryMode.Broadcast }),
-			);
+			const declared = ordersSubscription("charge", {
+				delivery: DeliveryMode.Broadcast,
+			});
 
 			expect(() => recorded.reconciledTo(declared)).toThrow(
 				anError(TopologyMismatchError, { field: "delivery" }),

@@ -33,7 +33,7 @@ export class TopicDeclarer {
 				requirement: `topics this namespace owns, and ${declaration.topic.name} is owned by ${recorded.owner}`,
 			});
 
-		recorded.requireSameStrategy(TopicEntry.settingsOf(declaration));
+		recorded.requireSameStrategy(declaration);
 	}
 
 	async declare(declaration: TopicDeclaration): Promise<TopicSettlement> {

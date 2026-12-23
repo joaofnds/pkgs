@@ -137,7 +137,7 @@ describe(TopicEntry, () => {
 				ordersCreatedDeclaration({ maxAgeMs: 3_600_000 }),
 				DECLARED_AT,
 			);
-			const declared = TopicEntry.settingsOf(limitedTopic({}));
+			const declared = limitedTopic({});
 
 			expect(() => recorded.reconciledTo(declared)).toThrow(
 				anError(TopologyMismatchError, { field: "strategy" }),

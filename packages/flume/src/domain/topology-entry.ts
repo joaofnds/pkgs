@@ -57,8 +57,6 @@ export abstract class TopologyEntry<S extends EntrySettings = EntrySettings> {
 
 	abstract retire(): TopologyEntry<S>;
 
-	abstract reconciledTo(declared: S): TopologyEntry<S>;
-
 	differencesFrom(declared: S): readonly SettingDifference[] {
 		const recorded: EntrySettings = this.settings;
 		const own: EntrySettings = declared;

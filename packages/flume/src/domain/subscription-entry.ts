@@ -47,15 +47,18 @@ export class SubscriptionEntry extends TopologyEntry<SubscriptionSettings> {
 		return new SubscriptionEntry({ ...this.props(), state: "retired" });
 	}
 
-	reconciledTo(declared: SubscriptionSettings): SubscriptionEntry {
+	reconciledTo(subscription: Subscription): SubscriptionEntry {
 		const { delivery } = this.settings;
-		if (delivery !== declared.delivery)
+		if (delivery !== subscription.delivery)
 			throw new TopologyMismatchError({
 				field: "delivery",
 				requirement: `the recorded ${delivery}, since competing and broadcast positions are different broker resources`,
 			});
 
-		return new SubscriptionEntry({ ...this.props(), settings: declared });
+		return new SubscriptionEntry({
+			...this.props(),
+			settings: SubscriptionEntry.settingsOf(subscription),
+		});
 	}
 }
 
