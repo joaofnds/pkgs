@@ -50,6 +50,16 @@ const calls: readonly ProbeCall[] = [
 		},
 	},
 	{
+		call: "authenticatorFailed",
+		invoke: (probe) =>
+			probe.authenticatorFailed(new SyntaxError("secret unreadable")),
+		recorded: {
+			authenticatorFailures: [
+				observedFailure({ name: "SyntaxError", message: "secret unreadable" }),
+			],
+		},
+	},
+	{
 		call: "abandonedConnectionFailed",
 		invoke: (probe) =>
 			probe.abandonedConnectionFailed(new RangeError("dial refused")),

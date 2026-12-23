@@ -13,6 +13,9 @@ export class ThrowingBrokerProbe implements BrokerProbe {
 	dialFailed(): void {
 		throw new Error("broker probe boom");
 	}
+	authenticatorFailed(): void {
+		throw new Error("broker probe boom");
+	}
 	statusWatchFailed(): void {
 		throw new Error("broker probe boom");
 	}

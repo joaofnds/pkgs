@@ -53,6 +53,24 @@ describe(LoggingBrokerProbe, () => {
 		]);
 	});
 
+	it("logs a failure of the authenticator at warn", () => {
+		probe.authenticatorFailed({
+			name: "Error",
+			message: "secret unreadable",
+			stack: "Error: secret unreadable\n    at read (secrets.js:1:1)",
+		});
+
+		expect(logger.lines).toEqual([
+			{
+				level: "warn",
+				event: "flume.broker.authenticator_failed",
+				fields: {
+					failure: { name: "Error", message: "secret unreadable" },
+				},
+			},
+		]);
+	});
+
 	it("logs a status watch failure at error with the failure", () => {
 		probe.statusWatchFailed({
 			name: "TypeError",

@@ -5,6 +5,7 @@ export interface BrokerProbe {
 	disconnected(): void;
 	reconnected(): void;
 	dialFailed(cause: FailureObservation): void;
+	authenticatorFailed(cause: FailureObservation): void;
 	statusWatchFailed(cause: FailureObservation): void;
 	abandonedConnectionFailed(cause: FailureObservation): void;
 }

@@ -10,7 +10,7 @@ import { BrokerProbe } from "./broker-probe";
 export interface NatsBrokerOptions {
 	readonly servers: readonly string[];
 	readonly replicas: number;
-	readonly authenticator?: Authenticator | Authenticator[];
+	readonly authenticator?: Authenticator | readonly Authenticator[];
 	readonly probe?: BrokerProbe;
 	readonly deduplication?: boolean;
 }
@@ -30,6 +30,7 @@ const PROBE_PORT: PortContract<BrokerProbe> = {
 		disconnected: "function",
 		reconnected: "function",
 		dialFailed: "function",
+		authenticatorFailed: "function",
 		statusWatchFailed: "function",
 		abandonedConnectionFailed: "function",
 	},

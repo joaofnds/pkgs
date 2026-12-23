@@ -31,7 +31,7 @@ errors. This one covers what is different about NATS.
 | --- | --- | --- |
 | `servers` | required | the cluster's URLs, all `nats:` or all `tls:`, without credentials |
 | `replicas` | required | how many servers keep each event, 1 to 5 |
-| `authenticator` | none | the credentials, built with one of the authenticators of `@nats-io/transport-node` |
+| `authenticator` | none | the credentials, built with one of the authenticators of `@nats-io/transport-node`. One that throws while reconnecting is reported, and the last credentials it gave are tried again |
 | `deduplication` | `false` | stores an event emitted twice with one id only once, within the topic's window |
 | `probe` | logs to the console | hears connection events |
 
@@ -163,7 +163,7 @@ The default probe logs these to the console, each name after `flume.broker.`, as
 | Level | Events |
 | --- | --- |
 | `error` | `disconnected`, `status_watch_failed` |
-| `warn` | `dial_failed`, `abandoned_connection_failed` |
+| `warn` | `dial_failed`, `authenticator_failed`, `abandoned_connection_failed` |
 | `info` | `connected`, `reconnected` |
 
 ## License

@@ -26,6 +26,7 @@ import {
 } from "@nats-io/transport-node";
 import { NatsBroker } from "../src/nats-broker";
 import { NatsBrokerAlreadyConnectedError } from "../src/nats-broker-already-connected-error";
+import { FakeSecret } from "../src/test-support/fake-secret";
 import { RecordingBrokerProbe } from "../src/test-support/recording-broker-probe";
 import { ThrowingBrokerProbe } from "../src/test-support/throwing-broker-probe";
 import { brokerUrl } from "./broker-url";
@@ -453,6 +454,24 @@ describe(NatsBroker, () => {
 		it("reads disconnected while the server is unreachable and connected once it returns", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());
 			const broker = await brokers.connect({ servers: [proxy.url] });
+			await cutOff(proxy, () => broker.connected, systemClock);
+
+			await reconnected(proxy, () => broker.connected, systemClock);
+		});
+	});
+
+	describe("when its authenticator throws", () => {
+		it("connects again once the server is back", async () => {
+			using proxy = await FaultProxy.start(brokerUrl());
+			const secret = new FakeSecret("billing");
+			const broker = await brokers.connect({
+				servers: [proxy.url],
+				authenticator: usernamePasswordAuthenticator("billing", () =>
+					secret.read(),
+				),
+			});
+			secret.lose();
+
 			await cutOff(proxy, () => broker.connected, systemClock);
 
 			await reconnected(proxy, () => broker.connected, systemClock);

@@ -1,5 +1,6 @@
 import { Random, reconnectDelayMs } from "@joaofnds/flume";
 import {
+	Authenticator,
 	AuthorizationError,
 	NodeConnectionOptions,
 	PermissionViolationError,
@@ -10,34 +11,34 @@ import {
 	MaxPayloadTooSmallError,
 	MIN_MAX_PAYLOAD_BYTES,
 } from "./max-payload-too-small-error";
-import { NatsBrokerOptions, TLS_PROTOCOL } from "./nats-broker-options";
+import { TLS_PROTOCOL } from "./nats-broker-options";
 
-export type ConnectionSettings = Pick<
-	NatsBrokerOptions,
-	"servers" | "authenticator"
->;
+export interface ConnectionSettings {
+	readonly servers: readonly string[];
+	readonly authenticators: readonly Authenticator[];
+}
 
 const DIAL_TIMEOUT_MS = 5_000;
 const PING_INTERVAL_MS = 10_000;
 const MAX_UNANSWERED_PINGS = 2;
 
 export function connectionOptions(
-	options: ConnectionSettings,
+	{ servers, authenticators }: ConnectionSettings,
 	random: Random,
 ): NodeConnectionOptions {
 	return {
-		servers: [...options.servers],
-		tls: requiresTls(options) ? {} : undefined,
-		authenticator: options.authenticator,
+		servers: [...servers],
+		tls: requiresTls(servers) ? {} : undefined,
+		authenticator: [...authenticators],
 		timeout: DIAL_TIMEOUT_MS,
 		maxReconnectAttempts: -1,
 		ignoreAuthErrorAbort: true,
 		noAsyncTraces: true,
 		reconnectDelayHandler: () => 0,
-		reconnectToServer: (servers) => {
-			const [server] = servers;
+		reconnectToServer: (candidates) => {
+			const [server] = candidates;
 
-			if (!servers.some((candidate) => candidate.didConnect)) return null;
+			if (!candidates.some(({ didConnect }) => didConnect)) return null;
 
 			return { server, delay: reconnectDelayMs(random, server.reconnects) };
 		},
@@ -46,10 +47,8 @@ export function connectionOptions(
 	};
 }
 
-function requiresTls(options: ConnectionSettings): boolean {
-	return options.servers.every(
-		(server) => new URL(server).protocol === TLS_PROTOCOL,
-	);
+function requiresTls(servers: readonly string[]): boolean {
+	return servers.every((server) => new URL(server).protocol === TLS_PROTOCOL);
 }
 
 export function requireMaxPayload(server: ServerInfo | undefined): void {

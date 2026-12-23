@@ -5,6 +5,7 @@ export function probeWith(members) {
 		disconnected: ignore,
 		reconnected: ignore,
 		dialFailed: ignore,
+		authenticatorFailed: ignore,
 		statusWatchFailed: ignore,
 		abandonedConnectionFailed: ignore,
 		...members,

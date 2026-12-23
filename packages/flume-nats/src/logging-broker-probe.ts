@@ -22,6 +22,12 @@ export class LoggingBrokerProbe implements BrokerProbe {
 		});
 	}
 
+	authenticatorFailed(failure: FailureObservation) {
+		return this.logger.warn("flume.broker.authenticator_failed", {
+			failure: summaryOf(failure),
+		});
+	}
+
 	statusWatchFailed(failure: FailureObservation) {
 		return this.logger.error("flume.broker.status_watch_failed", {
 			failure: summaryOf(failure),

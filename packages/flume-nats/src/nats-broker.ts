@@ -44,6 +44,7 @@ import { NatsPublisher } from "./nats-publisher";
 import { NatsRetentionSweep } from "./nats-retention-sweep";
 import { NatsTopologyStore } from "./nats-topology-store";
 import { Route, Routes } from "./pull-source";
+import { withLastCredentials } from "./with-last-credentials";
 
 export function natsBroker(options: NatsBrokerOptions): BrokerFactory {
 	const { probe = new LoggingBrokerProbe(new ConsoleProbeLogger(console)) } =
@@ -76,7 +77,7 @@ export class NatsBroker implements Broker {
 
 		const {
 			servers,
-			authenticator,
+			authenticator = [],
 			replicas,
 			probe,
 			deduplication = false,
@@ -85,7 +86,12 @@ export class NatsBroker implements Broker {
 		this.probe = new GuardedBrokerProbe(probe);
 		this.dialler = new NatsDialler(
 			dialServer,
-			{ servers: [...servers], authenticator },
+			{
+				servers: [...servers],
+				authenticators: [authenticator]
+					.flat()
+					.map((each) => withLastCredentials(each, this.probe)),
+			},
 			instance,
 			this.probe,
 		);
