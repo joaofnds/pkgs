@@ -43,6 +43,7 @@ export class RedisConsumer implements PreparedConsumer {
 	private readonly routes: readonly RedisRoute[];
 	private readonly inFlight = new Set<Promise<void>>();
 	private readonly stopped = Promise.withResolvers<void>();
+	private reopened = Promise.withResolvers<void>();
 	private reads?: Promise<void>;
 	private readerId?: number;
 	private stopping = false;
@@ -83,8 +84,10 @@ export class RedisConsumer implements PreparedConsumer {
 		this.routes = this.redrive ? [this.redrive, this.topic] : [this.topic];
 
 		reading.observe({
-			lost: () => {
+			ready: () => {
 				this.readerId = undefined;
+				this.reopened.resolve();
+				this.reopened = Promise.withResolvers<void>();
 			},
 		});
 	}
@@ -114,6 +117,11 @@ export class RedisConsumer implements PreparedConsumer {
 	private async read(): Promise<void> {
 		let failedReads = 0;
 		while (!this.stopping) {
+			if (!this.reading.isOpen) {
+				await Promise.race([this.reopened.promise, this.stopped.promise]);
+				continue;
+			}
+
 			const free = this.sub.slots - this.inFlight.size;
 			if (free === 0) {
 				await Promise.race(this.inFlight);
@@ -128,13 +136,11 @@ export class RedisConsumer implements PreparedConsumer {
 					this.end("lost", new TopologyLostError(cause));
 				} else if (isPermanentReply(cause)) {
 					this.end("failed", cause);
-				} else if (this.reader.isReady) {
+				} else if (this.reading.isOpen) {
 					this.owner.readFailed(cause);
 					await this.pause(
 						reconnectDelayMs(this.instance.random, failedReads++),
 					);
-				} else {
-					await this.reconnected();
 				}
 			}
 		}
@@ -166,7 +172,8 @@ export class RedisConsumer implements PreparedConsumer {
 	}
 
 	private async unblockReader(): Promise<void> {
-		if (this.readerId === undefined || !this.control.isReady) return;
+		if (!this.reading.isOpen || !this.control.isReady) return;
+		if (this.readerId === undefined) return;
 
 		await this.control
 			.clientUnblock(this.readerId)
@@ -176,23 +183,12 @@ export class RedisConsumer implements PreparedConsumer {
 	private async pause(delayMs: number): Promise<void> {
 		const woken = Promise.withResolvers<void>();
 		const cancel = this.instance.clock.after(delayMs, woken.resolve);
-		this.reader.once("ready", woken.resolve);
-		try {
-			await Promise.race([woken.promise, this.stopped.promise]);
-		} finally {
-			cancel();
-			this.reader.off("ready", woken.resolve);
-		}
-	}
-
-	private async reconnected(): Promise<void> {
-		const ready = Promise.withResolvers<void>();
-		this.reader.once("ready", ready.resolve);
-		try {
-			await Promise.race([ready.promise, this.stopped.promise]);
-		} finally {
-			this.reader.off("ready", ready.resolve);
-		}
+		await Promise.race([
+			woken.promise,
+			this.reopened.promise,
+			this.stopped.promise,
+		]);
+		cancel();
 	}
 
 	private end(reason: ConsumerFailureReason, cause: unknown): void {

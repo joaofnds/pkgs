@@ -3672,7 +3672,10 @@ describe("RedisBroker", () => {
 			async function waitingThrough(url: string) {
 				const topic = uniqueTopic();
 				const instance = flumeInstance();
-				const broker = await connectedBroker(instance, url);
+				const probe = new RecordingBrokerProbe();
+				const broker = redisBroker({ url, probe })(instance);
+				brokers.push(broker);
+				await broker.connect(new AbortController().signal);
 				const declared = declaration(topic);
 				await new Declarer(broker.topology).declare(declared);
 				const consumer = await consume(
@@ -3683,7 +3686,7 @@ describe("RedisBroker", () => {
 				consumers.push(consumer);
 				await readWaits(instance);
 
-				return { topic, instance, consumer };
+				return { topic, instance, probe, consumer };
 			}
 
 			async function waitingReaders(
@@ -3710,6 +3713,19 @@ describe("RedisBroker", () => {
 							(id) => !apartFrom.includes(id),
 						),
 					15_000,
+					systemClock,
+				);
+			}
+
+			function isRead({ args }: MonitoredCommand): boolean {
+				return /^(client id|xautoclaim|xreadgroup)/i.test(args.join(" "));
+			}
+
+			function dialFailed(probe: RecordingBrokerProbe): Promise<void> {
+				return pollUntil(
+					"a dial fails",
+					() => probe.dialFailedCauses.length > 0,
+					5_000,
 					systemClock,
 				);
 			}
@@ -3781,6 +3797,39 @@ describe("RedisBroker", () => {
 				const first = await waitingReaders(instance);
 				proxy.sever();
 				await readWaits(instance, first);
+				proxy.lingerUpstreams();
+
+				await consumer.stop();
+				await added(topic);
+
+				expect(await pending(topic)).toBe(0);
+			});
+
+			it("reads nothing on a connection it reopened until the server has said it takes writes", async () => {
+				using proxy = await FaultProxy.start(brokerUrl());
+				const { instance } = await waitingThrough(proxy.url);
+				const [first = 0] = await waitingReaders(instance);
+
+				const commands = await monitored(inspector, async () => {
+					const unanswered = proxy.dropRepliesAfter("\r\nINFO\r\n");
+					await inspector.clientKill({ filter: "ID", id: first });
+					await unanswered;
+				});
+
+				expect(commands.filter(isRead)).toEqual([]);
+			});
+
+			it("ends the read of a connection it reopened after a dial found a read-only replica", async () => {
+				using proxy = await FaultProxy.start(brokerUrl());
+				const { topic, instance, probe, consumer } = await waitingThrough(
+					proxy.url,
+				);
+				const [first = 0] = await waitingReaders(instance);
+				await using fault = await faults.replicaOfMissingPrimary();
+				await inspector.clientKill({ filter: "ID", id: first });
+				await dialFailed(probe);
+				await fault.end();
+				await readWaits(instance, [first]);
 				proxy.lingerUpstreams();
 
 				await consumer.stop();
