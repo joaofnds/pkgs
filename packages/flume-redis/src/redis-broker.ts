@@ -63,12 +63,12 @@ export function redisBroker(options: RedisBrokerOptions): BrokerFactory {
 type Publishing =
 	| {
 			readonly deduplicated: false;
-			readonly connection: RedisConnection;
+			readonly link: RedisLink<RedisConnection>;
 			readonly confirmation: WriteConfirmation;
 	  }
 	| {
 			readonly deduplicated: true;
-			readonly pool: RedisDeduplicationPool<RedisConnection>;
+			readonly pool: RedisDeduplicationPool<RedisLink<RedisConnection>>;
 	  };
 
 export class RedisBroker implements Broker {
@@ -205,10 +205,10 @@ export class RedisBroker implements Broker {
 		};
 		this.memoryGuard.refuse(eventId);
 		if (this.publishing.deduplicated)
-			return this.publishing.pool.run((connection) =>
+			return this.publishing.pool.run((link) =>
 				emitDeduplicated(
-					connection,
-					confirmationOf(connection, this.confirm),
+					link,
+					confirmationOf(link.connection, this.confirm),
 					this.instance.clock,
 					{
 						topic,
@@ -218,11 +218,10 @@ export class RedisBroker implements Broker {
 				),
 			);
 
-		const { connection, confirmation } = this.publishing;
-		if (!connection.isReady)
-			throw new PublishRefusedError("disconnected", eventId);
+		const { link, confirmation } = this.publishing;
+		if (!link.isOpen) throw new PublishRefusedError("disconnected", eventId);
 
-		const id = await connection
+		const id = await link.connection
 			.xAddNoMkStream(topicStreamKey(topic), "*", fields)
 			.catch((cause: unknown) => {
 				throw publishFailureOf(cause, eventId);
@@ -268,7 +267,7 @@ export class RedisBroker implements Broker {
 				links: [plain],
 				publishing: {
 					deduplicated: false,
-					connection: plain.connection,
+					link: plain,
 					confirmation: confirmationOf(plain.connection, this.confirm),
 				},
 			};
@@ -279,9 +278,7 @@ export class RedisBroker implements Broker {
 		const pooled = Array.from({ length: size }, (_, index) =>
 			this.linkNamed(deduplicationConnectionName(this.instance, index + 1)),
 		);
-		const pool = new RedisDeduplicationPool(
-			pooled.map(({ connection }) => connection),
-		);
+		const pool = new RedisDeduplicationPool(pooled);
 		return { links: pooled, publishing: { deduplicated: true, pool } };
 	}
 

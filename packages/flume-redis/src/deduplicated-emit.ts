@@ -16,6 +16,7 @@ import { publishFailureOf } from "./publish-failure";
 import { readStoredEntry } from "./read-stored-entry";
 import { RedisConnection } from "./redis-connection";
 import { publishMarkerKey, topicEntryKey, topicStreamKey } from "./redis-keys";
+import { RedisLink } from "./redis-link";
 import { WriteConfirmation } from "./write-confirmation";
 
 interface Emit {
@@ -32,7 +33,7 @@ interface Emit {
  * the longest publish deadline has passed since its first attempt.
  */
 export async function emitDeduplicated(
-	connection: RedisConnection,
+	link: RedisLink<RedisConnection>,
 	confirmation: WriteConfirmation,
 	clock: Clock,
 	{
@@ -56,7 +57,7 @@ export async function emitDeduplicated(
 	for (;;) {
 		let stored: boolean;
 		try {
-			stored = await attempt(connection, emit, fields);
+			stored = await attempt(link, emit, fields);
 		} catch (cause) {
 			throw rejectionOf(cause, eventId);
 		}
@@ -69,13 +70,13 @@ export async function emitDeduplicated(
 }
 
 async function attempt(
-	connection: RedisConnection,
+	link: RedisLink<RedisConnection>,
 	emit: Emit,
 	fields: Record<string, Buffer>,
 ): Promise<boolean> {
-	if (!connection.isReady)
-		throw new PublishRefusedError("disconnected", emit.eventId);
+	if (!link.isOpen) throw new PublishRefusedError("disconnected", emit.eventId);
 
+	const { connection } = link;
 	await connection.watch([emit.marker, emit.entry]);
 	const [streamType, stored, marker] = await Promise.all([
 		connection.type(emit.stream),

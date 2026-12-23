@@ -1,49 +1,50 @@
 import { describe, expect, it } from "bun:test";
 import { RedisDeduplicationPool } from "./redis-deduplication-pool";
 
-class StubConnection {
+class StubLink {
 	unwatched = 0;
 
 	readonly name: string;
-	isReady: boolean;
+	readonly isOpen: boolean;
+	readonly connection = {
+		unwatch: async () => {
+			this.unwatched += 1;
+		},
+	};
 
-	constructor(state: { readonly name: string; readonly isReady: boolean }) {
+	constructor(state: { readonly name: string; readonly isOpen: boolean }) {
 		this.name = state.name;
-		this.isReady = state.isReady;
-	}
-
-	async unwatch(): Promise<void> {
-		this.unwatched += 1;
+		this.isOpen = state.isOpen;
 	}
 }
 
 describe(RedisDeduplicationPool, () => {
-	it("lends a ready connection ahead of one that is reconnecting", async () => {
-		const ready = new StubConnection({ name: "ready", isReady: true });
-		const reconnecting = new StubConnection({
+	it("lends an open link ahead of one that is reconnecting", async () => {
+		const open = new StubLink({ name: "open", isOpen: true });
+		const reconnecting = new StubLink({
 			name: "reconnecting",
-			isReady: false,
+			isOpen: false,
 		});
-		const pool = new RedisDeduplicationPool([ready, reconnecting]);
+		const pool = new RedisDeduplicationPool([open, reconnecting]);
 
-		const lent = await pool.run(async (connection) => connection.name);
+		const lent = await pool.run(async (link) => link.name);
 
-		expect(lent).toBe("ready");
+		expect(lent).toBe("open");
 	});
 
-	it("lends a reconnecting connection when no ready one is idle", async () => {
+	it("lends a reconnecting link when no open one is idle", async () => {
 		const pool = new RedisDeduplicationPool([
-			new StubConnection({ name: "reconnecting", isReady: false }),
+			new StubLink({ name: "reconnecting", isOpen: false }),
 		]);
 
-		const lent = await pool.run(async (connection) => connection.name);
+		const lent = await pool.run(async (link) => link.name);
 
 		expect(lent).toBe("reconnecting");
 	});
 
-	it("clears the watch of a connection whose section failed", async () => {
-		const connection = new StubConnection({ name: "only", isReady: true });
-		const pool = new RedisDeduplicationPool([connection]);
+	it("clears the watch of a link whose section failed", async () => {
+		const link = new StubLink({ name: "only", isOpen: true });
+		const pool = new RedisDeduplicationPool([link]);
 
 		await pool
 			.run(async () => {
@@ -51,15 +52,15 @@ describe(RedisDeduplicationPool, () => {
 			})
 			.catch(() => {});
 
-		expect(connection.unwatched).toBe(1);
+		expect(link.unwatched).toBe(1);
 	});
 
 	it("sends no watch clearing after a section that finished", async () => {
-		const connection = new StubConnection({ name: "only", isReady: true });
-		const pool = new RedisDeduplicationPool([connection]);
+		const link = new StubLink({ name: "only", isOpen: true });
+		const pool = new RedisDeduplicationPool([link]);
 
 		await pool.run(async () => "stored");
 
-		expect(connection.unwatched).toBe(0);
+		expect(link.unwatched).toBe(0);
 	});
 });

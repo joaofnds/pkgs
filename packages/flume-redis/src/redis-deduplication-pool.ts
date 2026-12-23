@@ -1,45 +1,50 @@
 import { WatchingConnection } from "./watching-connection";
 
+export interface PooledLink {
+	readonly isOpen: boolean;
+	readonly connection: Pick<WatchingConnection, "unwatch">;
+}
+
 /**
- * Lends each deduplicated emit a connection of its own, in the order the
+ * Lends each deduplicated emit a link of its own, in the order the
  * emits asked, since Redis keeps a `WATCH` per connection and any `EXEC` or
- * `UNWATCH` on it clears every key it watches. A ready connection is lent
+ * `UNWATCH` on it clears every key it watches. An open link is lent
  * ahead of one that is reconnecting, so one dropped socket does not refuse
  * every emit while the others are idle.
  */
-export class RedisDeduplicationPool<C extends WatchingConnection> {
-	private readonly idle: C[];
-	private readonly waiting: ((connection: C) => void)[] = [];
+export class RedisDeduplicationPool<Link extends PooledLink> {
+	private readonly idle: Link[];
+	private readonly waiting: ((link: Link) => void)[] = [];
 
-	constructor(connections: readonly C[]) {
-		this.idle = [...connections];
+	constructor(links: readonly Link[]) {
+		this.idle = [...links];
 	}
 
-	async run<T>(section: (connection: C) => Promise<T>): Promise<T> {
-		const connection = await this.take();
+	async run<T>(section: (link: Link) => Promise<T>): Promise<T> {
+		const link = await this.take();
 		try {
-			return await section(connection);
+			return await section(link);
 		} catch (cause) {
-			await connection.unwatch().catch(() => {});
+			if (link.isOpen) await link.connection.unwatch().catch(() => {});
 			throw cause;
 		} finally {
-			this.give(connection);
+			this.give(link);
 		}
 	}
 
-	private take(): Promise<C> {
-		const ready = this.idle.findLastIndex((connection) => connection.isReady);
-		const index = ready === -1 ? this.idle.length - 1 : ready;
+	private take(): Promise<Link> {
+		const open = this.idle.findLastIndex(({ isOpen }) => isOpen);
+		const index = open === -1 ? this.idle.length - 1 : open;
 		if (index !== -1) return Promise.resolve(this.idle.splice(index, 1)[0]);
 
-		const lent = Promise.withResolvers<C>();
+		const lent = Promise.withResolvers<Link>();
 		this.waiting.push(lent.resolve);
 		return lent.promise;
 	}
 
-	private give(connection: C): void {
+	private give(link: Link): void {
 		const next = this.waiting.shift();
-		if (next === undefined) this.idle.push(connection);
-		else next(connection);
+		if (next === undefined) this.idle.push(link);
+		else next(link);
 	}
 }

@@ -89,7 +89,11 @@ import {
 	READ_SOCKET_TIMEOUT_MS,
 	RedisConnection,
 } from "../src/redis-connection";
-import { readingConnectionName } from "../src/redis-connection-names";
+import {
+	connectionName,
+	deduplicationConnectionName,
+	readingConnectionName,
+} from "../src/redis-connection-names";
 import {
 	acknowledgedTrimKey,
 	DEAD_LETTER_FIELD,
@@ -1246,6 +1250,36 @@ describe("RedisBroker", () => {
 			});
 		});
 
+		it("refuses as disconnected on a connection it reopened until the server has said it takes writes", async () => {
+			using proxy = await FaultProxy.start(brokerUrl());
+			const topic = uniqueTopic();
+			const instance = flumeInstance();
+			const broker = await connectedBroker(instance, proxy.url);
+			await new Declarer(broker.topology).declare(declaration(topic));
+			const [publishing = 0] = await connectionIdsNamed(
+				inspector,
+				connectionName(instance, "publish"),
+			);
+			const unanswered = proxy.dropRepliesAfter("\r\nINFO\r\n");
+			await inspector.clientKill({ filter: "ID", id: publishing });
+			await unanswered;
+
+			const refusal = await rejectionOf(
+				broker.publish(
+					topic,
+					new Uint8Array([1]),
+					new EventId({ producer: "billing", value: "e-1" }),
+				),
+			);
+
+			expect(refusal).toEqual(
+				expect.objectContaining({
+					constructor: PublishRefusedError,
+					reason: "disconnected",
+				}),
+			);
+		});
+
 		it("refuses as disconnected while the server is unreachable, so nothing queues", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());
 			const topic = uniqueTopic();
@@ -1587,6 +1621,39 @@ describe("RedisBroker", () => {
 					0,
 				]);
 			});
+		});
+
+		it("refuses as disconnected on a connection it reopened until the server has said it takes writes", async () => {
+			using proxy = await FaultProxy.start(brokerUrl());
+			const topic = uniqueTopic();
+			const instance = flumeInstance();
+			const broker = await deduplicating(
+				{ url: proxy.url, deduplicationConnections: 1 },
+				instance,
+			);
+			await new Declarer(broker.topology).declare(declaration(topic));
+			const [publishing = 0] = await connectionIdsNamed(
+				inspector,
+				deduplicationConnectionName(instance, 1),
+			);
+			const unanswered = proxy.dropRepliesAfter("\r\nINFO\r\n");
+			await inspector.clientKill({ filter: "ID", id: publishing });
+			await unanswered;
+
+			const refusal = await rejectionOf(
+				broker.publish(
+					topic,
+					new Uint8Array([1]),
+					new EventId({ producer: "billing", value: "e-1" }),
+				),
+			);
+
+			expect(refusal).toEqual(
+				expect.objectContaining({
+					constructor: PublishRefusedError,
+					reason: "disconnected",
+				}),
+			);
 		});
 	});
 
