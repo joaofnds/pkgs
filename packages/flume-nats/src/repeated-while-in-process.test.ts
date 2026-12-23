@@ -1,9 +1,8 @@
 import { describe, expect, it } from "bun:test";
-import { SystemClock } from "@joaofnds/flume";
+import { MAX_PUBLISH_DEADLINE_MS, SystemClock } from "@joaofnds/flume";
 import { FakeClock, FakeRandom } from "@joaofnds/flume/testing";
 import { elapsed, rejectionOf } from "@joaofnds/flume-test-support";
 import { JetStreamApiError } from "@nats-io/jetstream";
-import { PublishUndecidedError } from "./publish-undecided-error";
 import {
 	IN_PROCESS_RETRY_DELAY_MS,
 	PUBLISH_REQUEST_TIMEOUT_MS,
@@ -28,7 +27,7 @@ describe(repeatedWhileInProcess, () => {
 	const connection = { connected: true };
 	const delayMs = IN_PROCESS_RETRY_DELAY_MS * 1.5;
 
-	it("resolves with the answer of a publish the server takes, sent once with the whole time to spend", async () => {
+	it("resolves with the answer of a publish the server takes, sent once with the longest publish deadline to spend", async () => {
 		const timeouts: number[] = [];
 
 		const answer = await repeatedWhileInProcess(
@@ -41,7 +40,7 @@ describe(repeatedWhileInProcess, () => {
 
 		expect({ answer, timeouts }).toEqual({
 			answer: "stored",
-			timeouts: [PUBLISH_REQUEST_TIMEOUT_MS],
+			timeouts: [MAX_PUBLISH_DEADLINE_MS],
 		});
 	});
 

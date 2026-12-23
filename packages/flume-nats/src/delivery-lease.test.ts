@@ -127,6 +127,20 @@ describe(DeliveryLease, () => {
 		expect(extensions.sentAt).toEqual([0]);
 	});
 
+	it("sends a hand-back once though nobody confirmed it, since a repeat could take the delivery from its next holder", async () => {
+		const handBacks = new FailingRequests({
+			clock,
+			failure: new SettlementUnconfirmedError(),
+		});
+
+		const rejection = await rejectionOf(lease.handBack(handBacks.confirm));
+
+		expect({ rejection, sentAt: handBacks.sentAt }).toEqual({
+			rejection: expect.any(SettlementUnconfirmedError),
+			sentAt: [0],
+		});
+	});
+
 	it("sends no hand-back while the connection is down, since one that lands later can take the delivery from another holder", async () => {
 		const handBacks = new FailingRequests({
 			clock,

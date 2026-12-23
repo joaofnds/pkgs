@@ -196,6 +196,28 @@ describe("NatsBroker on a three-server cluster", () => {
 		});
 	}, 60_000);
 
+	it("leaves the replicas of the streams other services share as they are on a reconcile that declares fewer", async () => {
+		const topic = new Topic(`orders.${random.id()}`);
+		const shared = [
+			parkingStreamName(topic),
+			redriveStreamName(topic),
+			TOPOLOGY_STREAM,
+		];
+		await withCharge(flumes.open({ broker }), topic.name).declare();
+		const fewer = { servers: urls, replicas: 1 };
+
+		await withCharge(flumes.open({ broker: fewer }), topic.name).declare({
+			reconcile: true,
+		});
+
+		await using inspector = await clusterInspector(urls);
+		const configs = await Promise.all(
+			shared.map((stream) => inspector.streamConfig(stream)),
+		);
+
+		expect(configs.map(({ num_replicas }) => num_replicas)).toEqual([3, 3, 3]);
+	}, 60_000);
+
 	it.each([
 		{ which: "first", index: 0 },
 		{ which: "second", index: 1 },

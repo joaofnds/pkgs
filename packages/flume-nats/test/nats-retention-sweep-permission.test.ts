@@ -258,6 +258,41 @@ describe(NatsRetentionSweep, () => {
 			}).toEqual({ remaining: [1, 2, 3, 4, 5], intent });
 		});
 
+		it("leaves a dead sweep's intent to an instance that may purge the parking", async () => {
+			const orders = new SweptTopic(
+				inspector,
+				new Topic("denied.dead.parking"),
+			);
+			const { topic } = orders;
+			const charge = new SweptSubscription(inspector, orders, "charge");
+			const cutoffServerMs = await orders.store();
+			const sequences = await charge.park();
+			const parkingCutoffMs = await charge.parkedAt(sequences[3]);
+			const intent = {
+				purgeBelow: 1,
+				counts: {},
+				parkings: { [charge.consumer]: sequences[3] },
+			};
+			const gaps = new RecordedGaps(inspector, topic);
+			await gaps.write({ totals: {}, intent });
+
+			await rejectionOf(
+				refused.sweep(
+					topicSweep(topic, cutoffServerMs, {
+						periodMs: 0,
+						parkings: [
+							{ subscription: charge.address, cutoffServerMs: parkingCutoffMs },
+						],
+					}),
+				),
+			);
+
+			expect({
+				parked: await charge.stillParked(),
+				intent: (await gaps.read<{ intent: unknown }>()).intent,
+			}).toEqual({ parked: sequences, intent });
+		});
+
 		it("purges a topic whose parking it may not purge all the same", async () => {
 			const orders = new SweptTopic(inspector, new Topic("denied.parking"));
 			const { topic } = orders;

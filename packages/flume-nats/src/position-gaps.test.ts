@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { positionGaps } from "./position-gaps";
+import { positionGaps, removedOutside } from "./position-gaps";
 
 describe(positionGaps, () => {
 	it.each([
@@ -45,5 +45,15 @@ describe(positionGaps, () => {
 				{ first: 10, purgeBelow: 10 },
 			),
 		).toEqual({ neverDelivered: 0, removedWhilePending: 0 });
+	});
+});
+
+describe(removedOutside, () => {
+	it("finds none when the stream starts at the next message the consumer receives", () => {
+		expect(removedOutside({ delivered: 4 }, { first: 5 })).toBe(false);
+	});
+
+	it("finds one when the next message the consumer receives is gone from the stream", () => {
+		expect(removedOutside({ delivered: 4 }, { first: 6 })).toBe(true);
 	});
 });
