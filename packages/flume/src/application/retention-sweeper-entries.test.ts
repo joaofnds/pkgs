@@ -1,6 +1,9 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 import { Topic } from "../domain/topic";
 import { UnsupportedRecordVersionError } from "../domain/unsupported-record-version-error";
+import { REFUSED_STEP_REST_MS } from "../mechanism/refused-steps";
+import { SweepRefusedError } from "../ports/sweep-refused-error";
+import { TopologyWriteRefusedError } from "../ports/topology-write-refused-error";
 import { anError } from "../test-support/an-error";
 import { elapse } from "../test-support/elapse";
 import { jsonBytes } from "../test-support/json-bytes";
@@ -73,6 +76,48 @@ describe(RetentionSweeper, () => {
 				}).toEqual({
 					failures: [{ topic: orders, cause: refused }],
 					sweeps: 1,
+				});
+			});
+		});
+
+		describe("when the server denies the right to delete the position", () => {
+			let allow: () => void;
+
+			beforeEach(async () => {
+				retireKeepingPosition(server, ordersSubscription("charge"));
+				allow = server.failPositionDeletesWith(
+					new TopologyWriteRefusedError("permission"),
+				);
+				sweeping.sweepOrdersKeptFor(MINUTE_MS);
+
+				await elapse(clock, 4_800);
+			});
+
+			it("reports the refusal once over several periods", async () => {
+				await elapse(clock, 4_800);
+
+				expect(sweeping.failures).toEqual([
+					{
+						topic: orders,
+						cause: expect.objectContaining({
+							constructor: SweepRefusedError,
+							reason: "permission",
+							steps: [
+								"delete the position of retired subscription billing/charge",
+							],
+						}),
+					},
+				]);
+			});
+
+			it("deletes the position once the right is given and the refusal has rested", async () => {
+				allow();
+
+				await elapse(clock, REFUSED_STEP_REST_MS);
+
+				expect(server.inspectPosition(ordersSubscription("charge"))).toEqual({
+					kind: "absent",
+					lost: ["messages"],
 				});
 			});
 		});
@@ -149,6 +194,45 @@ describe(RetentionSweeper, () => {
 					{ topic: orders, cause: refused },
 					{ topic: orders, cause: refused },
 				]);
+			});
+		});
+
+		describe("when the server denies the right to delete the topic", () => {
+			let allow: () => void;
+
+			beforeEach(async () => {
+				recordTopic(server, orders, MINUTE_MS);
+				retireTopic(server, "orders");
+				server.createTopic(orders);
+				allow = server.failTopicDeletesWith(
+					new TopologyWriteRefusedError("permission"),
+				);
+				sweeping.sweepOrdersKeptFor(MINUTE_MS);
+
+				await elapse(clock, 4_800);
+			});
+
+			it("reports the refusal once over several periods", async () => {
+				await elapse(clock, 4_800);
+
+				expect(sweeping.failures).toEqual([
+					{
+						topic: orders,
+						cause: expect.objectContaining({
+							constructor: SweepRefusedError,
+							reason: "permission",
+							steps: ["delete retired topic orders"],
+						}),
+					},
+				]);
+			});
+
+			it("deletes the topic once the right is given and the refusal has rested", async () => {
+				allow();
+
+				await elapse(clock, REFUSED_STEP_REST_MS);
+
+				expect(server.inspectTopic(orders)).toEqual({ kind: "absent" });
 			});
 		});
 	});

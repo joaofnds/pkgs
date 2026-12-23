@@ -8,6 +8,7 @@ import {
 import { Topic } from "../domain/topic";
 import { TopicSettings } from "../domain/topic-entry";
 import { UnreadableRecordEntryError } from "../domain/unreadable-record-entry-error";
+import { SweepPermissions } from "../mechanism/sweep-permissions";
 import { Clock } from "../ports/clock";
 import {
 	ParkedExpiry,
@@ -16,6 +17,7 @@ import {
 	SweptGap,
 } from "../ports/retention-sweep";
 import { TopologyStore } from "../ports/topology-store";
+import { TopologyWriteRefusedError } from "../ports/topology-write-refused-error";
 import { DeadPositions } from "./dead-positions";
 import { subscriptionEntry, topicEntry } from "./entry-ref";
 import { ServerClock } from "./server-clock";
@@ -49,23 +51,42 @@ interface ActiveSubscription {
 	readonly settings: SubscriptionSettings;
 }
 
+interface PermittedDelete {
+	readonly topic: Topic;
+	readonly step: string;
+	readonly work: () => Promise<void>;
+}
+
 export class TopicCleanup {
 	private readonly record: TopologyRecord;
+	private readonly permissions: SweepPermissions;
 	private readonly deadPositions = new DeadPositions();
 
 	constructor(private readonly options: TopicCleanupOptions) {
 		this.record = new TopologyRecord(options.topology);
+		this.permissions = new SweepPermissions({
+			clock: options.clock,
+			deniedPermission: (cause) =>
+				cause instanceof TopologyWriteRefusedError &&
+				cause.reason === "permission",
+		});
 	}
 
 	async clean(turn: SweepTurn): Promise<void> {
 		const { topic } = turn;
 		const recorded = await this.record.entry(topicEntry(topic));
-		if (recorded?.state === "retired") return this.deleteRetired(topic);
+		if (recorded?.state === "retired")
+			return this.whilePermitted({
+				topic,
+				step: `delete retired topic ${topic.name}`,
+				work: () => this.deleteRetired(topic),
+			});
 
 		const listed = await this.listed(topic);
 
 		for (const { subscription, entry } of listed)
-			if (entry?.state === "retired") await this.deletePosition(subscription);
+			if (entry?.state === "retired")
+				await this.deleteRetiredPosition(subscription);
 
 		await this.removeDeadPositions(topic, listed);
 		await this.removeExpired(
@@ -108,14 +129,28 @@ export class TopicCleanup {
 		}
 	}
 
-	private async deletePosition(
+	private async deleteRetiredPosition(
 		subscription: SubscriptionAddress,
 	): Promise<void> {
+		const { topic, namespace, name } = subscription;
+
 		try {
-			await this.options.topology.deletePosition(subscription);
+			await this.whilePermitted({
+				topic,
+				step: `delete the position of retired subscription ${namespace}/${name}`,
+				work: () => this.options.topology.deletePosition(subscription),
+			});
 		} catch (cause) {
-			this.options.failed(subscription.topic, cause);
+			this.options.failed(topic, cause);
 		}
+	}
+
+	private async whilePermitted({
+		topic,
+		step,
+		work,
+	}: PermittedDelete): Promise<void> {
+		await this.permissions.attempt(topic, (steps) => steps.run(step, work));
 	}
 
 	private async removeDeadPositions(
