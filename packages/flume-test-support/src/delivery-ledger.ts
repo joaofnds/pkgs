@@ -80,8 +80,8 @@ export interface LedgerInstance {
 		options?: LedgerSubscribeOptions,
 	): LedgerDestination;
 	emit(emission: LedgerEmission, options?: LedgerEmitOptions): Promise<void>;
-	/** How many times this instance recorded that the destination's subscription lost messages of unknown count, as it does when it recreates a position the broker removed. Other instances' records are not counted, though the subscription's gaps sum them. */
-	recordedLosses(destination: LedgerDestination): number;
+	/** How many times this instance asked the broker to record that the destination's subscription lost messages of unknown count, as it does when it recreates a position the broker removed, and again until the broker records it. Other instances' losses are not counted, though the subscription's gaps sum them. */
+	reportedLosses(destination: LedgerDestination): number;
 }
 
 interface Emission extends LedgerEmission {
@@ -156,7 +156,7 @@ export class DeliveryLedger {
 			subscribe: (subscription, options = {}) =>
 				this.subscribe(flume, subscription, options),
 			emit: (emission, options = {}) => this.emit(flume, emission, options),
-			recordedLosses: (destination) =>
+			reportedLosses: (destination) =>
 				this.losses.get(
 					destinationId({ ...destination, instanceId: flume.instanceId }),
 				) ?? 0,

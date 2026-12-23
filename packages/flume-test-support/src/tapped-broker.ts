@@ -10,7 +10,7 @@ import {
 export interface BrokerTaps {
 	/** Takes each delivery before its consumer does, and returns the one the consumer takes. */
 	delivered(sub: Subscription, message: DeliveredMessage): DeliveredMessage;
-	/** Takes each loss the instance recorded on the broker, once the broker holds it. */
+	/** Takes each loss the instance asks the broker to record, whether or not the broker then records it. */
 	lost?(subscription: SubscriptionAddress, resource: LostResource): void;
 	/** Takes each publish the instance asks for, and settles as the instance is to see it settle. */
 	publish?(send: () => Promise<void>): Promise<void>;
@@ -44,9 +44,9 @@ export function tappedBroker(broker: Broker, taps: BrokerTaps): Broker {
 			sweep: (sweep) => retention.sweep(sweep),
 			gaps: (topic) => retention.gaps(topic),
 			backlog: (topic) => retention.backlog(topic),
-			lost: async (subscription, resource) => {
-				await retention.lost(subscription, resource);
+			lost: (subscription, resource) => {
 				taps.lost?.(subscription, resource);
+				return retention.lost(subscription, resource);
 			},
 			observePositions: (topic) => {
 				const read = () => retention.observePositions(topic);

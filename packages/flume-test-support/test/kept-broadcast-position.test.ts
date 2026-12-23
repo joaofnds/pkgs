@@ -1,5 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { DeliveryMode, JsonCodec, Retention } from "@joaofnds/flume";
+import {
+	BrokerFactory,
+	DeliveryMode,
+	JsonCodec,
+	Retention,
+} from "@joaofnds/flume";
 import {
 	FakeClock,
 	FakeRandom,
@@ -15,6 +20,7 @@ import { LedgerDestination } from "../src/ledger-destination";
 import { LostBroadcastPositionError } from "../src/lost-broadcast-position-error";
 import { pollUntil } from "../src/poll-until";
 import { anError } from "./an-error";
+import { RefusingLossRecords } from "./refusing-loss-records";
 import { rejectionOf } from "./rejection-of";
 import { runOnClock } from "./run-on-clock";
 import { serverBroadcastPositions } from "./server-broadcast-positions";
@@ -29,6 +35,26 @@ describe(requireBroadcastPositionKept, () => {
 	let app: LedgerInstance;
 	let destination: LedgerDestination;
 
+	/** Starts an instance that reads the topic with a broadcast subscription. */
+	async function started(
+		broker: BrokerFactory,
+	): Promise<{ app: LedgerInstance; destination: LedgerDestination }> {
+		const app = ledger.instance({
+			namespace: "ns",
+			broker,
+			codec: new JsonCodec(),
+		});
+		app.flume.topic(TOPIC, {
+			retention: Retention.window({ maxAgeMs: TOPIC_AGE_MS }),
+		});
+		const destination = app.subscribe(
+			{ topic: TOPIC, name: "cache" },
+			{ delivery: DeliveryMode.Broadcast },
+		);
+		await app.flume.start();
+		return { app, destination };
+	}
+
 	beforeEach(async () => {
 		clock = new FakeClock();
 		server = new FakeServer({ clock });
@@ -37,19 +63,9 @@ describe(requireBroadcastPositionKept, () => {
 			random: new FakeRandom(),
 			storedEvents: { has: async () => false },
 		});
-		app = ledger.instance({
-			namespace: "ns",
-			broker: (instance) => server.connect(instance),
-			codec: new JsonCodec(),
-		});
-		app.flume.topic(TOPIC, {
-			retention: Retention.window({ maxAgeMs: TOPIC_AGE_MS }),
-		});
-		destination = app.subscribe(
-			{ topic: TOPIC, name: "cache" },
-			{ delivery: DeliveryMode.Broadcast },
-		);
-		await app.flume.start();
+		({ app, destination } = await started((instance) =>
+			server.connect(instance),
+		));
 	});
 
 	afterEach(async () => {
@@ -111,24 +127,50 @@ describe(requireBroadcastPositionKept, () => {
 		});
 	});
 
+	describe("when the instance recreated the position and the broker refused to record the loss", () => {
+		let refused: LedgerInstance;
+
+		afterEach(async () => {
+			await refused.flume.stop();
+		});
+
+		it("rejects with the position", async () => {
+			const reading = await started(
+				(instance) => new RefusingLossRecords(server.connect(instance)),
+			);
+			refused = reading.app;
+			const position = positionOf(refused, reading.destination);
+			const positions = serverBroadcastPositions(server);
+			server.deleteInstancePosition(position);
+			await runOnClock(
+				clock,
+				pollUntil(
+					"the instance created its position again",
+					() => positions.has(position),
+					5_000,
+					clock,
+				),
+			);
+
+			const kept = requireBroadcastPositionKept(
+				positions,
+				refused,
+				reading.destination,
+			);
+
+			expect(await rejectionOf(kept)).toEqual(
+				anError(LostBroadcastPositionError, { position }),
+			);
+		});
+	});
+
 	describe("when another instance of the subscription recreated its own position", () => {
 		let other: LedgerInstance;
 
 		beforeEach(async () => {
-			other = ledger.instance({
-				namespace: "ns",
-				broker: (instance) => server.connect(instance),
-				codec: new JsonCodec(),
-			});
-			other.flume.topic(TOPIC, {
-				retention: Retention.window({ maxAgeMs: TOPIC_AGE_MS }),
-			});
-			const otherDestination = other.subscribe(
-				{ topic: TOPIC, name: "cache" },
-				{ delivery: DeliveryMode.Broadcast },
-			);
-			await other.flume.start();
-			server.deleteInstancePosition(positionOf(other, otherDestination));
+			const reading = await started((instance) => server.connect(instance));
+			other = reading.app;
+			server.deleteInstancePosition(positionOf(other, reading.destination));
 			await runOnClock(
 				clock,
 				pollUntil(
