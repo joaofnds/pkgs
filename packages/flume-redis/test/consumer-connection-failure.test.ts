@@ -5,12 +5,12 @@ import {
 	FaultProxy,
 	holdRedisRepliesAfter,
 	pollUntil,
+	rejectionOf,
 } from "@joaofnds/flume-test-support";
 import { ClientOfflineError } from "redis";
 import { READ_SOCKET_TIMEOUT_MS } from "../src/redis-connection";
 import { readingConnectionName } from "../src/redis-connection-names";
 import { topicStreamKey } from "../src/redis-keys";
-import { rejectionOf } from "../src/test-support/rejection-of";
 import { brokerUrl } from "./broker-url";
 import { declaration } from "./support/declaration";
 import { flumeInstance } from "./support/flume-instance";

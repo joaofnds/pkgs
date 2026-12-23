@@ -6,7 +6,7 @@ import {
 	SystemClock,
 } from "@joaofnds/flume";
 import { Declarer, FakeClock } from "@joaofnds/flume/testing";
-import { elapsed, FaultProxy } from "@joaofnds/flume-test-support";
+import { elapsed, FaultProxy, rejectionOf } from "@joaofnds/flume-test-support";
 import { TimeoutError } from "@nats-io/transport-node";
 import { NatsBroker } from "../src/nats-broker";
 import { topicSubject } from "../src/nats-names";
@@ -15,7 +15,6 @@ import {
 	PUBLISH_REQUEST_TIMEOUT_MS,
 } from "../src/repeated-while-in-process";
 import { brokerUrl } from "./broker-url";
-import { rejectionOf } from "./rejection-of";
 import { asUser } from "./support/as-user";
 import { cutOff } from "./support/cut-off";
 import { declaration } from "./support/declaration";

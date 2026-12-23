@@ -5,10 +5,9 @@ import {
 	TopologyLostError,
 	TopologyReadRefusedError,
 } from "@joaofnds/flume";
-import { FaultProxy } from "@joaofnds/flume-test-support";
+import { FaultProxy, rejectionOf } from "@joaofnds/flume-test-support";
 import { RedisBroker } from "../../src/redis-broker";
 import { DEAD_LETTER_FIELD, parkingStreamKey } from "../../src/redis-keys";
-import { rejectionOf } from "../../src/test-support/rejection-of";
 import { brokerUrl } from "../broker-url";
 import { chargeOf } from "../support/charge-of";
 import { cutOff } from "../support/cut-off";

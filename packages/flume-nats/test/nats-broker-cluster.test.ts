@@ -8,7 +8,11 @@ import {
 	Topic,
 } from "@joaofnds/flume";
 import { createFlumeInstance } from "@joaofnds/flume/testing";
-import { NatsCluster, outcomeOf } from "@joaofnds/flume-test-support";
+import {
+	NatsCluster,
+	outcomeOf,
+	rejectionOf,
+} from "@joaofnds/flume-test-support";
 import { NatsBrokerOptions } from "../src/nats-broker-options";
 import {
 	parkingStreamName,
@@ -18,7 +22,6 @@ import {
 	topicSubject,
 } from "../src/nats-names";
 import { NatsTopologyStore } from "../src/nats-topology-store";
-import { rejectionOf } from "./rejection-of";
 import { ApiRequests } from "./support/api-requests";
 import { clusterInspector } from "./support/cluster-inspector";
 import { clusterUrls } from "./support/cluster-urls";

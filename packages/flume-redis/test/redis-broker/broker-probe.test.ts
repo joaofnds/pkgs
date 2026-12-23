@@ -1,9 +1,12 @@
 import { afterEach, describe, expect, it } from "bun:test";
 import { SystemClock } from "@joaofnds/flume";
-import { FaultProxy, pollUntil } from "@joaofnds/flume-test-support";
+import {
+	FaultProxy,
+	pollUntil,
+	rejectionOf,
+} from "@joaofnds/flume-test-support";
 import { RedisBroker } from "../../src/redis-broker";
 import { RecordingBrokerProbe } from "../../src/test-support/recording-broker-probe";
-import { rejectionOf } from "../../src/test-support/rejection-of";
 import { brokerUrl } from "../broker-url";
 import { OpenedBrokers } from "../support/opened-brokers";
 

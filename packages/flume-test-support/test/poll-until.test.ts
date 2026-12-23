@@ -3,9 +3,9 @@ import { FakeClock } from "@joaofnds/flume/testing";
 import { ConditionUnmetError } from "../src/condition-unmet-error";
 import { elapsed } from "../src/elapsed";
 import { pollUntil } from "../src/poll-until";
+import { rejectionOf } from "../src/rejection-of";
 import { anError } from "./an-error";
 import { RecordedChecks } from "./recorded-checks";
-import { rejectionOf } from "./rejection-of";
 import { runOnClock } from "./run-on-clock";
 
 describe(pollUntil, () => {

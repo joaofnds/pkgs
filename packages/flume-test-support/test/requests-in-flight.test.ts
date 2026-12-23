@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 import { FakeClock } from "@joaofnds/flume/testing";
 import { ConditionUnmetError } from "../src/condition-unmet-error";
+import { rejectionOf } from "../src/rejection-of";
 import { untilInFlight } from "../src/requests-in-flight";
 import { anError } from "./an-error";
-import { rejectionOf } from "./rejection-of";
 import { runOnClock } from "./run-on-clock";
 
 describe(untilInFlight, () => {

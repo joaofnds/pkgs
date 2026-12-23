@@ -4,7 +4,7 @@ import {
 	FaultUnderLoadEvidence,
 	faultUnderLoadScenario,
 } from "../src/fault-under-load-scenario";
-import { rejectionOf } from "./rejection-of";
+import { rejectionOf } from "../src/rejection-of";
 import { runOnClock } from "./run-on-clock";
 import { serverFaultUnderLoadControls } from "./server-fault-under-load-controls";
 

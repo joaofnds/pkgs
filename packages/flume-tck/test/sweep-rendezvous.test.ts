@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 import { Broker, SystemClock, Topic } from "@joaofnds/flume";
 import { FakeServer } from "@joaofnds/flume/testing";
+import { nextTurn } from "@joaofnds/flume-test-support";
 import { Collector } from "../src/collector";
 import { SweepRendezvous } from "../src/sweep-rendezvous";
 import { ConditionWait } from "../src/wait";
-import { nextTurn } from "./next-turn";
 import { recordedSweeper } from "./recorded-sweeper";
 import { windowSweep } from "./window-sweep";
 

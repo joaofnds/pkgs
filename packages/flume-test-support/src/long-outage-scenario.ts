@@ -18,11 +18,7 @@ import { LedgerInstance } from "./ledger-instance";
 import { PendingDeliveries } from "./pending-deliveries";
 import { pollUntil } from "./poll-until";
 import { runThenCleanUp } from "./run-then-clean-up";
-import {
-	everythingSettled,
-	nothingPending,
-	SettlementWait,
-} from "./settled-deliveries";
+import { everythingSettled, nothingPending } from "./settled-deliveries";
 import { StoredEvents } from "./stored-events";
 
 export interface LongOutageControls {
@@ -79,11 +75,7 @@ class LongOutageRun {
 	private held = 0;
 
 	constructor(private readonly controls: LongOutageControls) {
-		this.ledger = new DeliveryLedger({
-			clock: controls.clock,
-			random: controls.random,
-			storedEvents: controls.storedEvents,
-		});
+		this.ledger = new DeliveryLedger(controls);
 		this.app = this.ledger.instance({
 			namespace: "long-outage",
 			broker: controls.broker,
@@ -116,10 +108,7 @@ class LongOutageRun {
 		await this.emitEach(["after"]);
 		this.released.resolve();
 
-		await everythingSettled({
-			ledger: this.ledger,
-			...this.settlementOf([receipt, cache]),
-		});
+		await everythingSettled(this.ledger, this.controls, [receipt, cache]);
 		await requireBroadcastPositionKept(
 			this.controls.positions,
 			this.app,
@@ -149,23 +138,12 @@ class LongOutageRun {
 			this.controls.settleWithinMs,
 			this.controls.clock,
 		);
-		await nothingPending(this.settlementOf([cache]));
+		await nothingPending(this.controls, [cache]);
 	}
 
 	private async emitEach(keys: readonly string[]): Promise<void> {
 		for (const key of keys)
 			await this.app.emit({ topic: this.controls.topic, key });
-	}
-
-	private settlementOf(
-		destinations: readonly LedgerDestination[],
-	): SettlementWait {
-		return {
-			pending: this.controls.pending,
-			destinations,
-			withinMs: this.controls.settleWithinMs,
-			clock: this.controls.clock,
-		};
 	}
 
 	private async outage(): Promise<LongOutageEvidence> {

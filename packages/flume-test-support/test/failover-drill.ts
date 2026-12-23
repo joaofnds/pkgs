@@ -4,7 +4,7 @@ import {
 	FailoverEvidence,
 	failoverScenario,
 } from "../src/failover-scenario";
-import { rejectionOf } from "./rejection-of";
+import { rejectionOf } from "../src/rejection-of";
 import { runOnClock } from "./run-on-clock";
 import { serverFailoverControls } from "./server-failover-controls";
 

@@ -33,6 +33,7 @@ export type {
 	FaultUnderLoadEvidence,
 } from "./fault-under-load-scenario";
 export { faultUnderLoadScenario } from "./fault-under-load-scenario";
+export { frameMover } from "./frame-mover";
 export { HalfOpenRedisConnections } from "./half-open-redis-connections";
 export { HeldHandler } from "./held-handler";
 export type { LedgerDestination } from "./ledger-destination";
@@ -61,6 +62,9 @@ export type { NatsClusterServer } from "./nats-cluster";
 export { NatsCluster } from "./nats-cluster";
 export { dropNatsDeliveries } from "./nats-delivery-filter";
 export { dropNatsPublishes } from "./nats-publish-filter";
+export { nextTurn } from "./next-turn";
+export { orderIn } from "./order-in";
+export { ParkingHandler } from "./parking-handler";
 export type {
 	BroadcastCounts,
 	PausedBroadcastControls,
@@ -86,6 +90,7 @@ export {
 	holdRedisRepliesAfter,
 	holdRedisRepliesFrom,
 } from "./redis-reply-hold";
+export { rejectionOf } from "./rejection-of";
 export { ReportedGapError } from "./reported-gap-error";
 export type { RequestsInFlight } from "./requests-in-flight";
 export { untilInFlight } from "./requests-in-flight";

@@ -1,10 +1,9 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
 import { SystemClock, SystemRandom } from "@joaofnds/flume";
 import { FakeProbe } from "@joaofnds/flume/testing";
-import { pollUntil } from "@joaofnds/flume-test-support";
+import { pollUntil, rejectionOf } from "@joaofnds/flume-test-support";
 import { MEMORY_READ_INTERVAL_MS } from "../src/redis-memory-guard";
 import { RecordingBrokerProbe } from "../src/test-support/recording-broker-probe";
-import { rejectionOf } from "../src/test-support/rejection-of";
 import { UnsupportedEvictionPolicyError } from "../src/unsupported-eviction-policy-error";
 import { BillingInstances } from "./support/billing-instances";
 import { EmitOutcomes } from "./support/emit-outcomes";

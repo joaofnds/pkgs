@@ -22,6 +22,7 @@ import { LedgerInstance } from "./ledger-instance";
 import { pollUntil } from "./poll-until";
 import { QUIET_MS } from "./quiet-window";
 import { runThenCleanUp } from "./run-then-clean-up";
+import { RunningInstances } from "./running-instances";
 import { StoredEvents } from "./stored-events";
 import { unknownGapsOf } from "./unknown-gaps";
 
@@ -78,16 +79,12 @@ interface Opened {
 
 class PausedBroadcastRun {
 	private readonly codec = new JsonCodec();
-	private readonly running: LedgerInstance[] = [];
+	private readonly running = new RunningInstances();
 	private readonly ledger: DeliveryLedger;
 	private awaitingResume = false;
 
 	constructor(private readonly controls: PausedBroadcastControls) {
-		this.ledger = new DeliveryLedger({
-			clock: controls.clock,
-			random: controls.random,
-			storedEvents: controls.storedEvents,
-		});
+		this.ledger = new DeliveryLedger(controls);
 	}
 
 	result(): Promise<PausedBroadcastEvidence> {
@@ -97,9 +94,7 @@ class PausedBroadcastRun {
 				async () => {
 					if (this.awaitingResume) await this.resume();
 				},
-				async () => {
-					for (const app of this.running.splice(0)) await app.flume.stop();
-				},
+				() => this.running.stopAll(),
 			],
 		);
 	}
@@ -196,8 +191,7 @@ class PausedBroadcastRun {
 			},
 		});
 
-		await app.flume.start();
-		this.running.push(app);
+		await this.running.start(app);
 
 		return { app, destination, journal };
 	}

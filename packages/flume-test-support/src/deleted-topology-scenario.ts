@@ -48,11 +48,7 @@ class DeletedTopologyRun {
 	private app?: LedgerInstance;
 
 	constructor(private readonly controls: DeletedTopologyControls) {
-		this.ledger = new DeliveryLedger({
-			clock: controls.clock,
-			random: controls.random,
-			storedEvents: controls.storedEvents,
-		});
+		this.ledger = new DeliveryLedger(controls);
 	}
 
 	result(): Promise<DeletedTopologyEvidence> {

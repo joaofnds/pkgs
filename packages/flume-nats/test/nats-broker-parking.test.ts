@@ -17,7 +17,11 @@ import {
 	TopologyWriteRefusedError,
 } from "@joaofnds/flume";
 import { Declarer, FakeClock } from "@joaofnds/flume/testing";
-import { FaultProxy } from "@joaofnds/flume-test-support";
+import {
+	FaultProxy,
+	frameMover,
+	rejectionOf,
+} from "@joaofnds/flume-test-support";
 import { NatsBroker } from "../src/nats-broker";
 import { TOPOLOGY_STREAM } from "../src/nats-names";
 import {
@@ -25,11 +29,9 @@ import {
 	PUBLISH_REQUEST_TIMEOUT_MS,
 } from "../src/repeated-while-in-process";
 import { brokerUrl } from "./broker-url";
-import { rejectionOf } from "./rejection-of";
 import { asUser } from "./support/as-user";
 import { cutOff } from "./support/cut-off";
 import { declaration } from "./support/declaration";
-import { frameMover } from "./support/frame-mover";
 import { inProcessAnswers } from "./support/in-process-answers";
 import { JetStreamInspector } from "./support/jetstream-inspector";
 import { labelPrintOf } from "./support/label-print-of";

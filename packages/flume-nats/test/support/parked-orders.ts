@@ -1,8 +1,7 @@
 import { SystemClock, Topic } from "@joaofnds/flume";
 import { FakeProbe } from "@joaofnds/flume/testing";
-import { pollUntil } from "@joaofnds/flume-test-support";
+import { ParkingHandler, pollUntil } from "@joaofnds/flume-test-support";
 import { OpenedFlumes } from "./opened-flumes";
-import { ParkingHandler } from "./parking-handler";
 
 const systemClock = new SystemClock();
 

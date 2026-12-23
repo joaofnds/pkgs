@@ -1,10 +1,10 @@
 import { expect } from "bun:test";
+import { rejectionOf } from "@joaofnds/flume-test-support";
 import { ContractCase } from "../src/contract-case";
 import { runContractCase } from "../src/run-contract-case";
 import { failedOn } from "./failed-on";
 import { fakeBrokerServer } from "./fake-broker-server";
 import { Mutant } from "./mutant";
-import { rejectionOf } from "./rejection-of";
 
 export function failsUnderItsMutant({
 	capsTopicBytes,

@@ -8,7 +8,11 @@ import {
 	TopologyLostError,
 	TopologyReadRefusedError,
 } from "@joaofnds/flume";
-import { FaultProxy, pollUntil } from "@joaofnds/flume-test-support";
+import {
+	FaultProxy,
+	frameMover,
+	pollUntil,
+} from "@joaofnds/flume-test-support";
 import { RedisBroker } from "../../src/redis-broker";
 import {
 	ENVELOPE_FIELD,
@@ -22,7 +26,6 @@ import { chargeOf } from "../support/charge-of";
 import { cutOff } from "../support/cut-off";
 import { errorReply } from "../support/error-reply";
 import { flumeInstance } from "../support/flume-instance";
-import { frameMover } from "../support/frame-mover";
 import { InspectedServer } from "../support/inspected-server";
 import { OpenedBrokers } from "../support/opened-brokers";
 import { redriveUntilEmpty } from "../support/redrive-until-empty";

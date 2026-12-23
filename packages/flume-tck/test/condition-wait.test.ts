@@ -1,8 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { FakeClock } from "@joaofnds/flume/testing";
-import { ConditionUnmetError } from "@joaofnds/flume-test-support";
+import { ConditionUnmetError, rejectionOf } from "@joaofnds/flume-test-support";
 import { ConditionWait } from "../src/wait";
-import { rejectionOf } from "./rejection-of";
 
 describe(ConditionWait, () => {
 	describe("until", () => {

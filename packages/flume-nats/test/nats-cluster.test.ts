@@ -1,11 +1,10 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import { NatsCluster } from "@joaofnds/flume-test-support";
+import { NatsCluster, rejectionOf } from "@joaofnds/flume-test-support";
 import {
 	ConnectionError,
 	connect,
 	TimeoutError,
 } from "@nats-io/transport-node";
-import { rejectionOf } from "./rejection-of";
 import { clusterInspector } from "./support/cluster-inspector";
 import { startedCluster } from "./support/started-cluster";
 

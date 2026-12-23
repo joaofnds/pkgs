@@ -61,11 +61,7 @@ class RevokedSubscriptionRun {
 	private app?: LedgerInstance;
 
 	constructor(private readonly controls: RevokedSubscriptionControls) {
-		this.ledger = new DeliveryLedger({
-			clock: controls.clock,
-			random: controls.random,
-			storedEvents: controls.storedEvents,
-		});
+		this.ledger = new DeliveryLedger(controls);
 	}
 
 	result(): Promise<RevokedSubscriptionEvidence> {
@@ -98,13 +94,7 @@ class RevokedSubscriptionRun {
 			this.controls.clock,
 		);
 		await this.taken(app, kept, AFTER);
-		await everythingSettled({
-			ledger: this.ledger,
-			pending: this.controls.pending,
-			destinations: [kept.destination],
-			withinMs: settleWithinMs,
-			clock: this.controls.clock,
-		});
+		await everythingSettled(this.ledger, this.controls, [kept.destination]);
 
 		return {
 			revoked: {

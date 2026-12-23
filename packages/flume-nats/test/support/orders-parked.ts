@@ -1,5 +1,5 @@
 import { Flume, Topic } from "@joaofnds/flume";
-import { orderIn } from "./order-in";
+import { orderIn } from "@joaofnds/flume-test-support";
 
 export async function ordersParked(
 	observer: Flume,

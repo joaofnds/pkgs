@@ -14,7 +14,7 @@ import {
 	TopologyReadRefusedError,
 } from "@joaofnds/flume";
 import { Declarer, Retirer } from "@joaofnds/flume/testing";
-import { FaultProxy } from "@joaofnds/flume-test-support";
+import { FaultProxy, rejectionOf } from "@joaofnds/flume-test-support";
 import {
 	AckPolicy,
 	DeliverPolicy,
@@ -31,7 +31,6 @@ import {
 } from "../src/nats-names";
 import { labelPrintSubscription } from "../src/test-support/label-print-subscription";
 import { brokerUrl } from "./broker-url";
-import { rejectionOf } from "./rejection-of";
 import { asUser } from "./support/as-user";
 import { cutOff } from "./support/cut-off";
 import { declaration } from "./support/declaration";

@@ -7,13 +7,13 @@ import {
 	it,
 } from "bun:test";
 import { SweptGap, SystemClock, Topic } from "@joaofnds/flume";
+import { rejectionOf } from "@joaofnds/flume-test-support";
 import { PurgeOpts } from "@nats-io/jetstream";
 import { ConsumerListIncompleteError } from "../src/consumer-list-incomplete-error";
 import { parkingStreamName, topicStreamName } from "../src/nats-names";
 import { NatsRetentionSweep } from "../src/nats-retention-sweep";
 import { JsonReply } from "../src/test-support/json-reply";
 import { SpyRequests } from "../src/test-support/spy-requests";
-import { rejectionOf } from "./rejection-of";
 import { ApiRequests } from "./support/api-requests";
 import { atMost } from "./support/at-most";
 import { createRecordStream } from "./support/create-record-stream";

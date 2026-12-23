@@ -11,6 +11,7 @@ import { LedgerDestination } from "../src/ledger-destination";
 import { LedgerEvidenceError } from "../src/ledger-evidence-error";
 import { LedgerInstance } from "../src/ledger-instance";
 import { overridingSettlements } from "../src/overriding-settlements";
+import { rejectionOf } from "../src/rejection-of";
 import { tappedBroker } from "../src/tapped-broker";
 import { AckOnReceiptBroker } from "./ack-on-receipt-broker";
 import { anError } from "./an-error";
@@ -25,7 +26,6 @@ import { microtasksDrained } from "./microtasks-drained";
 import { missingAt } from "./missing-at";
 import { parked } from "./parked";
 import { parkedPayload } from "./parked-payload";
-import { rejectionOf } from "./rejection-of";
 import { route } from "./route";
 
 const STOP_CUTOFF_MS = 29_000;

@@ -7,12 +7,12 @@ import {
 	it,
 } from "bun:test";
 import { SweepRefusedError, Topic } from "@joaofnds/flume";
+import { rejectionOf } from "@joaofnds/flume-test-support";
 import {
 	PermissionViolationError,
 	RequestError,
 } from "@nats-io/transport-node";
 import { NatsRetentionSweep } from "../src/nats-retention-sweep";
-import { rejectionOf } from "./rejection-of";
 import { asUser } from "./support/as-user";
 import { atMost } from "./support/at-most";
 import { createRecordStream } from "./support/create-record-stream";

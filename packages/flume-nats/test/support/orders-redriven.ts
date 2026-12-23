@@ -1,4 +1,4 @@
-import { orderIn } from "./order-in";
+import { orderIn } from "@joaofnds/flume-test-support";
 import { SubscriptionStreams } from "./subscription-streams";
 
 export async function ordersRedriven(

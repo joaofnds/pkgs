@@ -21,14 +21,17 @@ import {
 	MIN_LEASE_MS,
 	RecordingHandler,
 } from "@joaofnds/flume/testing";
-import { FaultProxy, pollUntil } from "@joaofnds/flume-test-support";
+import {
+	FaultProxy,
+	pollUntil,
+	rejectionOf,
+} from "@joaofnds/flume-test-support";
 import { JetStreamManager } from "@nats-io/jetstream";
 import { PermissionViolationError } from "@nats-io/transport-node";
 import { NatsBroker } from "../src/nats-broker";
 import { labelPrintSubscription } from "../src/test-support/label-print-subscription";
 import { ReceivedDelivery } from "../src/test-support/received-delivery";
 import { brokerUrl } from "./broker-url";
-import { rejectionOf } from "./rejection-of";
 import { asUser } from "./support/as-user";
 import { declaration } from "./support/declaration";
 import { handBackRedriven } from "./support/hand-back-redriven";

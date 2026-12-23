@@ -13,7 +13,7 @@ import {
 	FakeRandom,
 	RecordingHandler,
 } from "@joaofnds/flume/testing";
-import { pollUntil } from "@joaofnds/flume-test-support";
+import { ParkingHandler, pollUntil } from "@joaofnds/flume-test-support";
 import { REDELIVERY_CHECK_PERIOD_MS } from "../../src/redelivery-check";
 import { READ_BLOCK_MS } from "../../src/redis-connection";
 import {
@@ -25,7 +25,6 @@ import {
 import { BillingInstances } from "./billing-instances";
 import { billingSubscription } from "./billing-subscription";
 import { InspectedServer } from "./inspected-server";
-import { ParkingHandler } from "./parking-handler";
 import { uniqueTopic } from "./unique-topic";
 
 const MAX_AGE_MS = 60_000;

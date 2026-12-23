@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 import { EventId, PublishUnknownError } from "@joaofnds/flume";
-import { nextTurn } from "./test-support/next-turn";
-import { rejectionOf } from "./test-support/rejection-of";
+import { nextTurn, rejectionOf } from "@joaofnds/flume-test-support";
 import { WriteConfirmation } from "./write-confirmation";
 
 const eventId = new EventId({ producer: "billing", value: "e-1" });

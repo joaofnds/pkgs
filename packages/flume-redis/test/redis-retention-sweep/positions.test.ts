@@ -7,10 +7,10 @@ import {
 	expect,
 	it,
 } from "bun:test";
+import { rejectionOf } from "@joaofnds/flume-test-support";
 import { ClientClosedError } from "redis";
 import { topicStreamKey } from "../../src/redis-keys";
 import { RedisRetentionSweep } from "../../src/redis-retention-sweep";
-import { rejectionOf } from "../../src/test-support/rejection-of";
 import { beforeFirst } from "../support/before-first";
 import { chargeOf } from "../support/charge-of";
 import { deletingBefore } from "../support/deleting-before";

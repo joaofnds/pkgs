@@ -5,8 +5,8 @@ import {
 	Topic,
 } from "@joaofnds/flume";
 import { FakeClock, FakeRandom } from "@joaofnds/flume/testing";
+import { rejectionOf } from "@joaofnds/flume-test-support";
 import { TimeoutError } from "@nats-io/transport-node";
-import { rejectionOf } from "../test/rejection-of";
 import { DeliveryLease } from "./delivery-lease";
 import { NatsDeliveredMessage } from "./nats-delivered-message";
 import { ScriptedParkingPublisher } from "./test-support/scripted-parking-publisher";

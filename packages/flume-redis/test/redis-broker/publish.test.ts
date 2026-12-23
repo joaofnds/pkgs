@@ -6,11 +6,10 @@ import {
 	Retention,
 } from "@joaofnds/flume";
 import { Declarer, MAX_PAYLOAD_BYTES } from "@joaofnds/flume/testing";
-import { FaultProxy } from "@joaofnds/flume-test-support";
+import { FaultProxy, rejectionOf } from "@joaofnds/flume-test-support";
 import { RedisBroker } from "../../src/redis-broker";
 import { connectionName } from "../../src/redis-connection-names";
 import { topicStreamKey } from "../../src/redis-keys";
-import { rejectionOf } from "../../src/test-support/rejection-of";
 import { brokerUrl } from "../broker-url";
 import { monitored } from "../monitored-commands";
 import { BillingInstances } from "../support/billing-instances";

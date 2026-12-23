@@ -7,6 +7,7 @@ import {
 } from "@joaofnds/flume";
 import { FakeServer } from "@joaofnds/flume/testing";
 import { DeliveryLedger } from "../src/delivery-ledger";
+import { rejectionOf } from "../src/rejection-of";
 import { ReusedKeyError } from "../src/reused-key-error";
 import { UnresolvedEnrollmentError } from "../src/unresolved-enrollment-error";
 import { UnwatchedTopicError } from "../src/unwatched-topic-error";
@@ -19,7 +20,6 @@ import { ledgerRecordCodec } from "./ledger-record-codec";
 import { missingAt } from "./missing-at";
 import { RecordingClassifier } from "./recording-classifier";
 import { RefusingBroker } from "./refusing-broker";
-import { rejectionOf } from "./rejection-of";
 
 const CHARGE = "charge";
 const CHARGE_LABEL = '"charge" on "orders" in "ns"';

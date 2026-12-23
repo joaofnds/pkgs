@@ -8,7 +8,7 @@ import {
 	TopologyLostError,
 } from "@joaofnds/flume";
 import { FakeClock, MIN_LEASE_MS } from "@joaofnds/flume/testing";
-import { elapsed, pollUntil } from "@joaofnds/flume-test-support";
+import { elapsed, pollUntil, rejectionOf } from "@joaofnds/flume-test-support";
 import { JetStreamApiCodes, JetStreamApiError } from "@nats-io/jetstream";
 import {
 	ClosedConnectionError,
@@ -17,7 +17,6 @@ import {
 	Status,
 	TimeoutError,
 } from "@nats-io/transport-node";
-import { rejectionOf } from "../test/rejection-of";
 import { NatsConsumer } from "./nats-consumer";
 import { JetStreamDelivery } from "./nats-delivered-message";
 import { parkMessageId } from "./nats-names";

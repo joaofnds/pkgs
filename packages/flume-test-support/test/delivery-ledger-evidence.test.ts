@@ -4,6 +4,7 @@ import { DeliveryLedger } from "../src/delivery-ledger";
 import { LedgerDestination } from "../src/ledger-destination";
 import { LedgerEvidenceError } from "../src/ledger-evidence-error";
 import { LostEventsError } from "../src/lost-events-error";
+import { rejectionOf } from "../src/rejection-of";
 import { anError } from "./an-error";
 import { BroadcastCopies } from "./broadcast-copies";
 import { ORDER } from "./charged-order";
@@ -13,7 +14,6 @@ import { LedgerHarness, ORDERS, REFUNDS } from "./ledger-harness";
 import { missingAt } from "./missing-at";
 import { parked } from "./parked";
 import { RefusingBroker } from "./refusing-broker";
-import { rejectionOf } from "./rejection-of";
 import { RelabellingBroker } from "./relabelling-broker";
 import { route } from "./route";
 

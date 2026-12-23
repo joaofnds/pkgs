@@ -4,13 +4,12 @@ import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SystemClock } from "@joaofnds/flume";
-import { ConditionUnmetError } from "@joaofnds/flume-test-support";
+import { ConditionUnmetError, rejectionOf } from "@joaofnds/flume-test-support";
 import {
 	connect,
 	NatsConnection,
 	PermissionViolationError,
 } from "@nats-io/transport-node";
-import { rejectionOf } from "./rejection-of";
 import { docker } from "./support/docker";
 import { ReloadableNats } from "./support/reloadable-nats";
 import { subscriptionOutcome } from "./support/subscription-outcome";

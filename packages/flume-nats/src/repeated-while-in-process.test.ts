@@ -1,9 +1,8 @@
 import { describe, expect, it } from "bun:test";
 import { SystemClock } from "@joaofnds/flume";
 import { FakeClock, FakeRandom } from "@joaofnds/flume/testing";
-import { elapsed } from "@joaofnds/flume-test-support";
+import { elapsed, rejectionOf } from "@joaofnds/flume-test-support";
 import { JetStreamApiError } from "@nats-io/jetstream";
-import { rejectionOf } from "../test/rejection-of";
 import {
 	IN_PROCESS_RETRY_DELAY_MS,
 	PUBLISH_REQUEST_TIMEOUT_MS,

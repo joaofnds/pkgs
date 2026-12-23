@@ -1,11 +1,11 @@
 import { describe, expect, it } from "bun:test";
 import { SettlementUnconfirmedError } from "@joaofnds/flume";
+import { rejectionOf } from "@joaofnds/flume-test-support";
 import {
 	NoRespondersError,
 	RequestError,
 	TimeoutError,
 } from "@nats-io/transport-node";
-import { rejectionOf } from "../test/rejection-of";
 import { NotAJetStreamDeliveryError } from "./not-a-jetstream-delivery-error";
 import { ReplyDelivery, settlesDeliveryOf } from "./reply-delivery";
 import { ReplyMsg } from "./test-support/reply-msg";

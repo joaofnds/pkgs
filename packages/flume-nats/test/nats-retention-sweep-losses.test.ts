@@ -8,12 +8,11 @@ import {
 } from "bun:test";
 import { SystemClock, Topic } from "@joaofnds/flume";
 import { FakeClock } from "@joaofnds/flume/testing";
-import { pollUntil } from "@joaofnds/flume-test-support";
+import { pollUntil, rejectionOf } from "@joaofnds/flume-test-support";
 import { LOSS_RETRY_DELAY_MS } from "../src/gap-record-store";
 import { LossRecordContendedError } from "../src/loss-record-contended-error";
 import { lossRecordSubject } from "../src/nats-names";
 import { NatsRetentionSweep } from "../src/nats-retention-sweep";
-import { rejectionOf } from "./rejection-of";
 import { alwaysWrittenFirstByAnother } from "./support/always-written-first-by-another";
 import { atMost } from "./support/at-most";
 import { createRecordStream } from "./support/create-record-stream";

@@ -4,11 +4,11 @@ import { FakeClock } from "@joaofnds/flume/testing";
 import { ConditionUnmetError } from "../src/condition-unmet-error";
 import { elapsed } from "../src/elapsed";
 import { FaultProxy } from "../src/fault-proxy";
+import { rejectionOf } from "../src/rejection-of";
 import { CAUGHT_WITHIN_MS } from "../src/requests-in-flight";
 import { severInFlight } from "../src/sever-in-flight";
 import { EchoClient } from "./echo-client";
 import { EchoServer } from "./echo-server";
-import { rejectionOf } from "./rejection-of";
 
 const clock = new SystemClock();
 

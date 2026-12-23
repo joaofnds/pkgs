@@ -4,11 +4,11 @@ import {
 	SettlementUnconfirmedError,
 } from "@joaofnds/flume";
 import { FakeClock, FakeRandom } from "@joaofnds/flume/testing";
+import { rejectionOf } from "@joaofnds/flume-test-support";
 import {
 	PermissionViolationError,
 	RequestError,
 } from "@nats-io/transport-node";
-import { rejectionOf } from "../test/rejection-of";
 import { DeliveryLease } from "./delivery-lease";
 import { sendingAgainOn } from "./test-support/sending-again-on";
 import { UnansweredRequests } from "./test-support/unanswered-requests";

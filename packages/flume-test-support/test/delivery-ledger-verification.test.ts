@@ -3,13 +3,13 @@ import { FakeClock } from "@joaofnds/flume/testing";
 import { DeliveryLedger } from "../src/delivery-ledger";
 import { LedgerDestination } from "../src/ledger-destination";
 import { LedgerEvidenceError } from "../src/ledger-evidence-error";
+import { rejectionOf } from "../src/rejection-of";
 import { anError } from "./an-error";
 import { ORDER } from "./charged-order";
 import { committed } from "./committed";
 import { deliverPublished } from "./deliver-published";
 import { FakeLedgerInstance, LedgerHarness, ORDERS } from "./ledger-harness";
 import { missingAt } from "./missing-at";
-import { rejectionOf } from "./rejection-of";
 import { unquietFor } from "./unquiet-for";
 
 const CHARGE = "charge";

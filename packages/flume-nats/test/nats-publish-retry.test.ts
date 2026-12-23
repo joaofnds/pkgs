@@ -6,10 +6,14 @@ import {
 	SystemRandom,
 	Topic,
 } from "@joaofnds/flume";
-import { FaultProxy, outcomeOf, pollUntil } from "@joaofnds/flume-test-support";
+import {
+	FaultProxy,
+	outcomeOf,
+	pollUntil,
+	rejectionOf,
+} from "@joaofnds/flume-test-support";
 import { topicStreamName, topicSubject } from "../src/nats-names";
 import { brokerUrl } from "./broker-url";
-import { rejectionOf } from "./rejection-of";
 import { JetStreamInspector } from "./support/jetstream-inspector";
 import { OpenedFlumes } from "./support/opened-flumes";
 

@@ -7,35 +7,36 @@ import { QUIET_MS } from "./quiet-window";
 
 export interface SettlementWait {
 	readonly pending: PendingDeliveries;
-	readonly destinations: readonly LedgerDestination[];
-	readonly withinMs: number;
+	readonly settleWithinMs: number;
 	readonly clock: Clock;
 }
 
-export function nothingPending({
-	pending,
-	destinations,
-	withinMs,
-	clock,
-}: SettlementWait): Promise<void> {
+export function nothingPending(
+	{ pending, settleWithinMs, clock }: SettlementWait,
+	destinations: readonly LedgerDestination[],
+): Promise<void> {
 	return pollUntil(
 		"the broker holds no delivery pending",
 		async () => {
 			const counts = await Promise.all(
 				destinations.map((destination) => pending.count(destination)),
 			);
+
 			return counts.every((count) => count === 0);
 		},
-		withinMs,
+		settleWithinMs,
 		clock,
 	);
 }
 
-export async function everythingSettled({
-	ledger,
-	...wait
-}: SettlementWait & { readonly ledger: DeliveryLedger }): Promise<void> {
-	await ledger.verify({ within: wait.withinMs });
-	await nothingPending(wait);
-	await ledger.verify({ within: wait.withinMs, quietFor: QUIET_MS });
+export async function everythingSettled(
+	ledger: DeliveryLedger,
+	wait: SettlementWait,
+	destinations: readonly LedgerDestination[],
+): Promise<void> {
+	const { settleWithinMs } = wait;
+
+	await ledger.verify({ within: settleWithinMs });
+	await nothingPending(wait, destinations);
+	await ledger.verify({ within: settleWithinMs, quietFor: QUIET_MS });
 }

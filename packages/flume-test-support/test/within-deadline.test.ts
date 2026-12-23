@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { FakeClock } from "@joaofnds/flume/testing";
 import { ConditionUnmetError, withinDeadline } from "../src/index";
-import { rejectionOf } from "./rejection-of";
+import { rejectionOf } from "../src/rejection-of";
 
 describe(withinDeadline, () => {
 	it("resolves with what its work resolves to", async () => {

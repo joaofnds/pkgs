@@ -1,11 +1,11 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 import { FakeClock } from "@joaofnds/flume/testing";
+import { nextTurn } from "@joaofnds/flume-test-support";
 import { GuardedBrokerProbe } from "./guarded-broker-probe";
 import { RedisConnectionState } from "./redis-connection-state";
 import { RedisLink } from "./redis-link";
 import { FakeRedisClient } from "./test-support/fake-redis-client";
 import { linkOver } from "./test-support/link-over";
-import { nextTurn } from "./test-support/next-turn";
 import { RecordingBrokerProbe } from "./test-support/recording-broker-probe";
 import { startedWith } from "./test-support/started-with";
 

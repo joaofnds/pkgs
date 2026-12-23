@@ -2,10 +2,10 @@ import { beforeEach, describe, expect, it } from "bun:test";
 import { TopologyLostError } from "@joaofnds/flume";
 import { FakeClock, FakeServer } from "@joaofnds/flume/testing";
 import { ConditionUnmetError } from "../src/condition-unmet-error";
+import { rejectionOf } from "../src/rejection-of";
 import { revokedSubscriptionScenario } from "../src/revoked-subscription-scenario";
 import { anError } from "./an-error";
 import { droppingAcknowledgements } from "./dropping-acknowledgements";
-import { rejectionOf } from "./rejection-of";
 import { runOnClock } from "./run-on-clock";
 import { serverRevokedSubscriptionControls } from "./server-revoked-subscription-controls";
 

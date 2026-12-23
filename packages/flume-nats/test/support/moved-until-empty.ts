@@ -1,5 +1,5 @@
 import { Broker, SubscriptionAddress } from "@joaofnds/flume";
-import { frameMover } from "./frame-mover";
+import { frameMover } from "@joaofnds/flume-test-support";
 
 const unbounded = new AbortController().signal;
 

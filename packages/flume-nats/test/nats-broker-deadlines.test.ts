@@ -16,10 +16,13 @@ import {
 	Topic,
 } from "@joaofnds/flume";
 import { RecordingHandler } from "@joaofnds/flume/testing";
-import { FaultProxy, pollUntil } from "@joaofnds/flume-test-support";
+import {
+	FaultProxy,
+	pollUntil,
+	rejectionOf,
+} from "@joaofnds/flume-test-support";
 import { NatsBroker } from "../src/nats-broker";
 import { brokerUrl } from "./broker-url";
-import { rejectionOf } from "./rejection-of";
 import { declaredCharge } from "./support/declared-charge";
 import { JetStreamInspector } from "./support/jetstream-inspector";
 import { OpenedFlumes } from "./support/opened-flumes";

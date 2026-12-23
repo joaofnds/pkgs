@@ -1,16 +1,15 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 import { BrokerClosedError } from "@joaofnds/flume";
 import { FakeClock, FakeRandom } from "@joaofnds/flume/testing";
+import { nextTurn, rejectionOf } from "@joaofnds/flume-test-support";
 import { ReadOnlyServerError } from "./read-only-server-error";
 import { LASTING_MS } from "./redial-delay";
 import { RedisLink } from "./redis-link";
 import { CHECK_INTERVAL_MS } from "./redis-liveness";
 import { ServerUnresponsiveError } from "./server-unresponsive-error";
 import { FakeRedisClient } from "./test-support/fake-redis-client";
-import { nextTurn } from "./test-support/next-turn";
 import { passOn } from "./test-support/pass-on";
 import { RecordingLinkObserver } from "./test-support/recording-link-observer";
-import { rejectionOf } from "./test-support/rejection-of";
 
 const ANSWER_WITHIN_MS = 10_000;
 const FIRST_DELAY_MS = 125;

@@ -19,6 +19,7 @@ import {
 	FaultProxy,
 	holdRedisRepliesAfter,
 	pollUntil,
+	rejectionOf,
 } from "@joaofnds/flume-test-support";
 import { ACKNOWLEDGED_TRIM_PERIOD_MS } from "../../src/acknowledged-trim";
 import { RedisBroker } from "../../src/redis-broker";
@@ -28,7 +29,6 @@ import {
 	redriveStreamKey,
 	topicStreamKey,
 } from "../../src/redis-keys";
-import { rejectionOf } from "../../src/test-support/rejection-of";
 import { brokerUrl } from "../broker-url";
 import { monitored } from "../monitored-commands";
 import { BillingInstances } from "../support/billing-instances";

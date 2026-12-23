@@ -7,8 +7,8 @@ import {
 } from "@joaofnds/flume";
 import { FakeClock } from "@joaofnds/flume/testing";
 import { PositionWatch } from "../src/position-watch";
+import { rejectionOf } from "../src/rejection-of";
 import { observationOf } from "./observation-of";
-import { rejectionOf } from "./rejection-of";
 
 const THRESHOLD_MS = 15_000;
 

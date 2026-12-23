@@ -15,7 +15,7 @@ import {
 	TopicDeclaration,
 } from "@joaofnds/flume";
 import { Declarer } from "@joaofnds/flume/testing";
-import { FaultProxy } from "@joaofnds/flume-test-support";
+import { FaultProxy, rejectionOf } from "@joaofnds/flume-test-support";
 import {
 	PermissionViolationError,
 	RequestError,
@@ -24,7 +24,6 @@ import { consumerName, topicStreamName } from "../src/nats-names";
 import { labelPrintSubscription } from "../src/test-support/label-print-subscription";
 import { RecordingBrokerProbe } from "../src/test-support/recording-broker-probe";
 import { brokerUrl } from "./broker-url";
-import { rejectionOf } from "./rejection-of";
 import { asUser } from "./support/as-user";
 import { cutWhilePulling } from "./support/cut-while-pulling";
 import { HeldDeliveries } from "./support/held-deliveries";

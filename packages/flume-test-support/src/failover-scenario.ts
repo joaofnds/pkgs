@@ -32,6 +32,7 @@ import { pollUntil } from "./poll-until";
 import { PositionWatch } from "./position-watch";
 import { RecordedSettlements } from "./recorded-settlements";
 import { runThenCleanUp } from "./run-then-clean-up";
+import { RunningInstances } from "./running-instances";
 import { everythingSettled } from "./settled-deliveries";
 import { SteadyProducer } from "./steady-producer";
 import { StoredEvents } from "./stored-events";
@@ -97,7 +98,7 @@ class FailoverRun {
 	private readonly ledger: DeliveryLedger;
 	private readonly keysById = new Map<string, string>();
 	private readonly failedOver = Promise.withResolvers<void>();
-	private readonly running: LedgerInstance[] = [];
+	private readonly running = new RunningInstances();
 	private heldMessage?: DeliveredMessage;
 	private producer?: SteadyProducer;
 	private positionWatch?: PositionWatch;
@@ -126,9 +127,7 @@ class FailoverRun {
 					if (this.holderStalled) await this.controls.resumeHolder();
 				},
 				async () => this.producer?.finish(),
-				async () => {
-					for (const app of this.running.splice(0)) await app.flume.stop();
-				},
+				() => this.running.stopAll(),
 			],
 		);
 	}
@@ -137,7 +136,7 @@ class FailoverRun {
 		const holder = this.open("holder");
 		const receipt = this.subscribeReceipt(holder, "holder");
 
-		await this.start(holder);
+		await this.running.start(holder);
 		await this.holdEvent(holder);
 
 		const claimant = this.open("claimant");
@@ -146,7 +145,7 @@ class FailoverRun {
 
 		const cache = this.subscribeBroadcast(claimant);
 
-		await this.start(claimant);
+		await this.running.start(claimant);
 
 		const producer = await this.loadFrom(claimant);
 
@@ -245,13 +244,7 @@ class FailoverRun {
 			readonly cache: LedgerDestination;
 		},
 	): Promise<void> {
-		await everythingSettled({
-			ledger: this.ledger,
-			pending: this.controls.pending,
-			destinations: [receipt, cache],
-			withinMs: this.controls.settleWithinMs,
-			clock: this.controls.clock,
-		});
+		await everythingSettled(this.ledger, this.controls, [receipt, cache]);
 		await requireBroadcastPositionKept(
 			this.controls.positions,
 			claimant,
@@ -452,10 +445,5 @@ class FailoverRun {
 				leaseMs: this.controls.leaseMs,
 			},
 		});
-	}
-
-	private async start(app: LedgerInstance): Promise<void> {
-		await app.flume.start();
-		this.running.push(app);
 	}
 }

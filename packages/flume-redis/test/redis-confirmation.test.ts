@@ -5,11 +5,11 @@ import {
 	SystemRandom,
 	Topic,
 } from "@joaofnds/flume";
+import { rejectionOf } from "@joaofnds/flume-test-support";
 import { AppendOnlyFileRequiredError } from "../src/append-only-file-required-error";
 import { RedisConfirmation } from "../src/redis-broker-options";
 import { topicStreamKey } from "../src/redis-keys";
 import { RecordingBrokerProbe } from "../src/test-support/recording-broker-probe";
-import { rejectionOf } from "../src/test-support/rejection-of";
 import { CONFIRMATION_TIMEOUT_MS } from "../src/write-confirmation";
 import { monitored } from "./monitored-commands";
 import { BillingInstances } from "./support/billing-instances";

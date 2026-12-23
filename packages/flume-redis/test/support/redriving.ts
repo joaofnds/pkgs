@@ -4,7 +4,7 @@ import {
 	RedriveRules,
 	SubscriptionAddress,
 } from "@joaofnds/flume";
-import { frameMover } from "./frame-mover";
+import { frameMover } from "@joaofnds/flume-test-support";
 
 export function redriving(
 	broker: Broker,

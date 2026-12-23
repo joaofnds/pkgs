@@ -15,11 +15,8 @@ import { ledgerKeyIn } from "./ledger-key";
 import { PendingDeliveries } from "./pending-deliveries";
 import { pollUntil } from "./poll-until";
 import { runThenCleanUp } from "./run-then-clean-up";
-import {
-	everythingSettled,
-	nothingPending,
-	SettlementWait,
-} from "./settled-deliveries";
+import { RunningInstances } from "./running-instances";
+import { everythingSettled, nothingPending } from "./settled-deliveries";
 import { StoredEvents } from "./stored-events";
 
 export type DeliveryEvidencePhase = "initial" | "restart";
@@ -73,50 +70,37 @@ class DeliveryEvidenceRun {
 	private readonly codec = new JsonCodec();
 	private readonly journal = new MemoryEffectJournal();
 	private readonly cut = Promise.withResolvers<void>();
-	private readonly running: LedgerInstance[] = [];
+	private readonly running = new RunningInstances();
 	private readonly ledger: DeliveryLedger;
 	private interruptedRunning = false;
 
 	constructor(private readonly controls: DeliveryEvidenceControls) {
-		this.ledger = new DeliveryLedger({
-			clock: controls.clock,
-			random: controls.random,
-			storedEvents: controls.storedEvents,
-		});
+		this.ledger = new DeliveryLedger(controls);
 	}
 
 	result(): Promise<DeliveryEvidence> {
 		return runThenCleanUp(
 			() => this.run(),
-			[
-				async () => this.cut.resolve(),
-				async () => {
-					for (const app of this.running.splice(0)) await app.flume.stop();
-				},
-			],
+			[async () => this.cut.resolve(), () => this.running.stopAll()],
 		);
 	}
 
 	private async run(): Promise<DeliveryEvidence> {
 		const initial = this.open("initial");
 
-		await this.start(initial.app);
+		await this.running.start(initial.app);
 		await this.settleBeforeTheCut(initial);
 		await this.ledger.duringFault({}, async () => {
 			await this.controls.cut();
 			this.cut.resolve();
-			this.running.splice(this.running.indexOf(initial.app), 1);
-			await initial.app.flume.stop();
+			await this.running.stop(initial.app);
 		});
 
 		const restart = this.open("restart");
 
-		await this.start(restart.app);
+		await this.running.start(restart.app);
 		await this.observeParking(restart);
-		await everythingSettled({
-			ledger: this.ledger,
-			...this.settlementOf(restart),
-		});
+		await everythingSettled(this.ledger, this.controls, [restart.destination]);
 		await this.observeParking(restart);
 		await this.ledger.verify({ within: 0 });
 
@@ -124,15 +108,6 @@ class DeliveryEvidenceRun {
 			normal: this.ledger.counts(restart.destination, NORMAL),
 			parked: this.ledger.counts(restart.destination, PARKED),
 			interrupted: this.ledger.counts(restart.destination, INTERRUPTED),
-		};
-	}
-
-	private settlementOf({ destination }: Opened): SettlementWait {
-		return {
-			pending: this.controls.pending,
-			destinations: [destination],
-			withinMs: this.controls.settleWithinMs,
-			clock: this.controls.clock,
 		};
 	}
 
@@ -150,7 +125,7 @@ class DeliveryEvidenceRun {
 			this.controls.settleWithinMs,
 			this.controls.clock,
 		);
-		await nothingPending(this.settlementOf(initial));
+		await nothingPending(this.controls, [initial.destination]);
 
 		if (!this.controls.interruptBeforeAck) return;
 
@@ -182,11 +157,6 @@ class DeliveryEvidenceRun {
 		});
 
 		return { app, destination };
-	}
-
-	private async start(app: LedgerInstance): Promise<void> {
-		await app.flume.start();
-		this.running.push(app);
 	}
 
 	private async beforeEffect(

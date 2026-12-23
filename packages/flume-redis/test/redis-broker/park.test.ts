@@ -6,7 +6,12 @@ import {
 	TopologyLostError,
 } from "@joaofnds/flume";
 import { DEFAULT_LEASE_MS, FakeClock } from "@joaofnds/flume/testing";
-import { FaultProxy, pollUntil } from "@joaofnds/flume-test-support";
+import {
+	FaultProxy,
+	frameMover,
+	pollUntil,
+	rejectionOf,
+} from "@joaofnds/flume-test-support";
 import { ParkWaitExceededError } from "../../src/park-wait-exceeded-error";
 import { RedisBroker } from "../../src/redis-broker";
 import {
@@ -18,12 +23,10 @@ import {
 	topicEntryKey,
 	topicStreamKey,
 } from "../../src/redis-keys";
-import { rejectionOf } from "../../src/test-support/rejection-of";
 import { brokerUrl } from "../broker-url";
 import { BillingInstances } from "../support/billing-instances";
 import { chargeOf } from "../support/charge-of";
 import { flumeInstance } from "../support/flume-instance";
-import { frameMover } from "../support/frame-mover";
 import { GatedParkingHandler } from "../support/gated-parking-handler";
 import { InspectedServer } from "../support/inspected-server";
 import { OpenedBrokers } from "../support/opened-brokers";

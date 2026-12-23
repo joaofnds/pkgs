@@ -9,12 +9,12 @@ import {
 } from "bun:test";
 import { SystemRandom } from "@joaofnds/flume";
 import { FakeClock } from "@joaofnds/flume/testing";
+import { rejectionOf } from "@joaofnds/flume-test-support";
 import { AckPolicy } from "@nats-io/jetstream";
 import { headers, nanos, TimeoutError } from "@nats-io/transport-node";
 import { ConsumerPulls } from "../src/consumer-pulls";
 import { pullSubject } from "../src/nats-names";
 import { PullStatusError } from "../src/pull-status-error";
-import { rejectionOf } from "./rejection-of";
 import { consumerPullsOver } from "./support/consumer-pulls-over";
 import { deliveredBodies } from "./support/delivered-bodies";
 import { FailingPull } from "./support/failing-pull";

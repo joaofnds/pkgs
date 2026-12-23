@@ -18,11 +18,8 @@ import { PendingDeliveries } from "./pending-deliveries";
 import { pollUntil } from "./poll-until";
 import { RecordedSettlements } from "./recorded-settlements";
 import { runThenCleanUp } from "./run-then-clean-up";
-import {
-	everythingSettled,
-	nothingPending,
-	SettlementWait,
-} from "./settled-deliveries";
+import { RunningInstances } from "./running-instances";
+import { everythingSettled, nothingPending } from "./settled-deliveries";
 import { StoredEvents } from "./stored-events";
 import { tappedBroker } from "./tapped-broker";
 
@@ -73,16 +70,12 @@ class PausedHolderRun {
 	private readonly journal = new MemoryEffectJournal();
 	private readonly handler = new HeldHandler();
 	private readonly settlements = new RecordedSettlements();
-	private readonly running: LedgerInstance[] = [];
+	private readonly running = new RunningInstances();
 	private readonly ledger: DeliveryLedger;
 	private awaitingResume = false;
 
 	constructor(private readonly controls: PausedHolderControls) {
-		this.ledger = new DeliveryLedger({
-			clock: controls.clock,
-			random: controls.random,
-			storedEvents: controls.storedEvents,
-		});
+		this.ledger = new DeliveryLedger(controls);
 	}
 
 	result(): Promise<PausedHolderEvidence> {
@@ -93,9 +86,7 @@ class PausedHolderRun {
 				async () => {
 					if (this.awaitingResume) await this.resume();
 				},
-				async () => {
-					for (const app of this.running.splice(0)) await app.flume.stop();
-				},
+				() => this.running.stopAll(),
 			],
 		);
 	}
@@ -104,7 +95,7 @@ class PausedHolderRun {
 		const { topic, settleWithinMs } = this.controls;
 		const holder = this.open("paused");
 
-		await this.start(holder.app);
+		await this.running.start(holder.app);
 		await holder.app.emit({ topic, key: HELD });
 		await pollUntil(
 			"the paused instance's handler runs",
@@ -134,10 +125,7 @@ class PausedHolderRun {
 			settleWithinMs,
 			this.controls.clock,
 		);
-		await everythingSettled({
-			ledger: this.ledger,
-			...this.settlementOf(other),
-		});
+		await everythingSettled(this.ledger, this.controls, [other.destination]);
 
 		return {
 			held: this.ledger.counts(other.destination, HELD),
@@ -147,29 +135,20 @@ class PausedHolderRun {
 		};
 	}
 
-	private settlementOf({ destination }: Opened): SettlementWait {
-		return {
-			pending: this.controls.pending,
-			destinations: [destination],
-			withinMs: this.controls.settleWithinMs,
-			clock: this.controls.clock,
-		};
-	}
-
 	private async takeOverWhilePaused(): Promise<Opened> {
 		await this.controls.pause();
 		this.awaitingResume = true;
 
 		const other = this.open("other");
 
-		await this.start(other.app);
+		await this.running.start(other.app);
 		await pollUntil(
 			"the other instance takes the event to its effect",
 			() => this.journal.records(HELD).length > 0,
 			this.controls.settleWithinMs,
 			this.controls.clock,
 		);
-		await nothingPending(this.settlementOf(other));
+		await nothingPending(this.controls, [other.destination]);
 		await this.resume();
 
 		return other;
@@ -215,10 +194,5 @@ class PausedHolderRun {
 		});
 
 		return { app, destination };
-	}
-
-	private async start(app: LedgerInstance): Promise<void> {
-		await app.flume.start();
-		this.running.push(app);
 	}
 }

@@ -1,9 +1,8 @@
 import { afterEach, describe, expect, it } from "bun:test";
 import { SystemClock, SystemRandom } from "@joaofnds/flume";
-import { pollUntil } from "@joaofnds/flume-test-support";
+import { ParkingHandler, pollUntil } from "@joaofnds/flume-test-support";
 import { OpenedFlumes } from "../support/opened-flumes";
 import { parkedExpired } from "../support/parked-expired";
-import { ParkingHandler } from "../support/parking-handler";
 
 const systemClock = new SystemClock();
 const random = new SystemRandom();

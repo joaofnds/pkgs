@@ -7,7 +7,7 @@ import {
 	PublishUnknownError,
 } from "@joaofnds/flume";
 import { Declarer, FakeClock } from "@joaofnds/flume/testing";
-import { FaultProxy } from "@joaofnds/flume-test-support";
+import { FaultProxy, rejectionOf } from "@joaofnds/flume-test-support";
 import { RedisBroker } from "../../src/redis-broker";
 import { deduplicationConnectionName } from "../../src/redis-connection-names";
 import {
@@ -16,7 +16,6 @@ import {
 	topicEntryKey,
 	topicStreamKey,
 } from "../../src/redis-keys";
-import { rejectionOf } from "../../src/test-support/rejection-of";
 import { brokerUrl } from "../broker-url";
 import { monitored } from "../monitored-commands";
 import { connectionsWatchingTwice } from "../support/connections-watching-twice";

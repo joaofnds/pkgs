@@ -13,7 +13,11 @@ import {
 	RecordingHandler,
 	ThrowingProbe,
 } from "@joaofnds/flume/testing";
-import { FaultProxy, pollUntil } from "@joaofnds/flume-test-support";
+import {
+	FaultProxy,
+	pollUntil,
+	rejectionOf,
+} from "@joaofnds/flume-test-support";
 import {
 	AuthorizationError,
 	usernamePasswordAuthenticator,
@@ -23,7 +27,6 @@ import { NatsBrokerAlreadyConnectedError } from "../src/nats-broker-already-conn
 import { RecordingBrokerProbe } from "../src/test-support/recording-broker-probe";
 import { ThrowingBrokerProbe } from "../src/test-support/throwing-broker-probe";
 import { brokerUrl } from "./broker-url";
-import { rejectionOf } from "./rejection-of";
 import { asUser } from "./support/as-user";
 import { cutOff } from "./support/cut-off";
 import { declaration } from "./support/declaration";

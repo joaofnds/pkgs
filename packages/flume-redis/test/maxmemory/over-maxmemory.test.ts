@@ -11,10 +11,9 @@ import {
 	TopologyWriteRefusedError,
 } from "@joaofnds/flume";
 import { FakeClock, RecordingHandler } from "@joaofnds/flume/testing";
-import { pollUntil } from "@joaofnds/flume-test-support";
+import { pollUntil, rejectionOf } from "@joaofnds/flume-test-support";
 import { SimpleError } from "redis";
 import { sweepIntentKey, topicStreamKey } from "../../src/redis-keys";
-import { rejectionOf } from "../../src/test-support/rejection-of";
 import { BillingInstances } from "../support/billing-instances";
 import { chargeOf } from "../support/charge-of";
 import { claimAndRunReplied } from "../support/claim-and-run-replied";

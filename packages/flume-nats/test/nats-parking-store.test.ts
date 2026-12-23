@@ -5,15 +5,17 @@ import {
 	TopologyWriteRefusedError,
 } from "@joaofnds/flume";
 import { Declarer, FakeClock } from "@joaofnds/flume/testing";
-import { FaultProxy } from "@joaofnds/flume-test-support";
+import {
+	FaultProxy,
+	frameMover,
+	rejectionOf,
+} from "@joaofnds/flume-test-support";
 import { jetstreamManager } from "@nats-io/jetstream";
 import { connect, TimeoutError } from "@nats-io/transport-node";
 import { parkingStreamName, parkingSubject } from "../src/nats-names";
 import { NatsParkingStore } from "../src/nats-parking-store";
 import { brokerUrl } from "./broker-url";
-import { rejectionOf } from "./rejection-of";
 import { declaration } from "./support/declaration";
-import { frameMover } from "./support/frame-mover";
 import { JetStreamInspector } from "./support/jetstream-inspector";
 import { labelPrintOf } from "./support/label-print-of";
 import { OpenedBrokers } from "./support/opened-brokers";

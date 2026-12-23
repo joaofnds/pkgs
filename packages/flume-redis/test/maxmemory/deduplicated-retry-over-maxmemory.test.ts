@@ -5,8 +5,8 @@ import {
 	SystemRandom,
 	Topic,
 } from "@joaofnds/flume";
+import { rejectionOf } from "@joaofnds/flume-test-support";
 import { topicStreamKey } from "../../src/redis-keys";
-import { rejectionOf } from "../../src/test-support/rejection-of";
 import { BillingInstances } from "../support/billing-instances";
 import { confirmingInstance } from "../support/confirming-instance";
 import { ReplicatedServer } from "../support/replicated-server";

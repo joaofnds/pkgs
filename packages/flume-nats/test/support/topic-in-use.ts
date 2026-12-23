@@ -12,12 +12,11 @@ import {
 	FakeRandom,
 	RecordingHandler,
 } from "@joaofnds/flume/testing";
-import { pollUntil } from "@joaofnds/flume-test-support";
+import { ParkingHandler, pollUntil } from "@joaofnds/flume-test-support";
 import { gapRecordSubject, topicStreamName } from "../../src/nats-names";
 import { MAX_PULL_EXPIRY_MS } from "../../src/pull-expiry";
 import { JetStreamInspector } from "./jetstream-inspector";
 import { OpenedFlumes } from "./opened-flumes";
-import { ParkingHandler } from "./parking-handler";
 import { RecordStream } from "./record-stream";
 import { SweptTopic } from "./swept-topic";
 import { TestTopic } from "./test-topic";

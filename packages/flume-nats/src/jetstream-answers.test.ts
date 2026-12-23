@@ -1,12 +1,12 @@
 import { describe, expect, it } from "bun:test";
 import { FakeClock, FakeRandom } from "@joaofnds/flume/testing";
+import { rejectionOf } from "@joaofnds/flume-test-support";
 import { JetStreamApiCodes } from "@nats-io/jetstream";
 import {
 	NoRespondersError,
 	RequestError,
 	TimeoutError,
 } from "@nats-io/transport-node";
-import { rejectionOf } from "../test/rejection-of";
 import {
 	FIRST_RESEND_DELAY_MS,
 	isLostWrite,

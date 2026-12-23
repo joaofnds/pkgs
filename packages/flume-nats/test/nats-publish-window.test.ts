@@ -1,11 +1,14 @@
 import { describe, expect, it } from "bun:test";
 import { Retention, SystemClock, SystemRandom, Topic } from "@joaofnds/flume";
-import { FaultProxy, pollUntil } from "@joaofnds/flume-test-support";
+import {
+	FaultProxy,
+	pollUntil,
+	rejectionOf,
+} from "@joaofnds/flume-test-support";
 import { TimeoutError } from "@nats-io/transport-node";
 import { topicSubject } from "../src/nats-names";
 import { PUBLISH_REQUEST_TIMEOUT_MS } from "../src/repeated-while-in-process";
 import { brokerUrl } from "./broker-url";
-import { rejectionOf } from "./rejection-of";
 import { emitOutcome } from "./support/emit-outcome";
 import { JetStreamInspector } from "./support/jetstream-inspector";
 import { OpenedFlumes } from "./support/opened-flumes";

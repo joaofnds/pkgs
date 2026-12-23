@@ -12,12 +12,12 @@ import {
 	TopicDeclaration,
 } from "@joaofnds/flume";
 import { RecordingHandler } from "@joaofnds/flume/testing";
+import { rejectionOf } from "@joaofnds/flume-test-support";
 import {
 	MaxPayloadTooSmallError,
 	MIN_MAX_PAYLOAD_BYTES,
 } from "../src/max-payload-too-small-error";
 import { ReceivedDelivery } from "../src/test-support/received-delivery";
-import { rejectionOf } from "./rejection-of";
 import { asUser } from "./support/as-user";
 import { BrokerSettings, OpenedBrokers } from "./support/opened-brokers";
 import { ReloadableNats } from "./support/reloadable-nats";

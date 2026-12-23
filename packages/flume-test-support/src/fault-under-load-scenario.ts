@@ -198,13 +198,15 @@ class FaultUnderLoadRun {
 			producer,
 		);
 		await producer.stop();
-		await everythingSettled({
-			ledger: this.ledger,
-			pending: this.controls.pending,
-			destinations: [receipt, cache],
-			withinMs: this.controls.deliverWithinMs,
-			clock: this.controls.clock,
-		});
+		await everythingSettled(
+			this.ledger,
+			{
+				pending: this.controls.pending,
+				settleWithinMs: this.controls.deliverWithinMs,
+				clock: this.controls.clock,
+			},
+			[receipt, cache],
+		);
 
 		const gapped = this.gappedSubscriptions();
 		if (gapped.length > 0) throw new ReportedGapError(gapped);

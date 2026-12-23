@@ -5,9 +5,12 @@ import {
 	EventId,
 	SystemClock,
 } from "@joaofnds/flume";
-import { FaultProxy, pollUntil } from "@joaofnds/flume-test-support";
+import {
+	FaultProxy,
+	pollUntil,
+	rejectionOf,
+} from "@joaofnds/flume-test-support";
 import { RedisBroker } from "../../src/redis-broker";
-import { rejectionOf } from "../../src/test-support/rejection-of";
 import { brokerUrl } from "../broker-url";
 import { flumeInstance } from "../support/flume-instance";
 import { holdPublishReplies } from "../support/hold-publish-replies";

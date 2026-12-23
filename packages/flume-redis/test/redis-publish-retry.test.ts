@@ -6,9 +6,13 @@ import {
 	SystemRandom,
 	Topic,
 } from "@joaofnds/flume";
-import { FaultProxy, outcomeOf, pollUntil } from "@joaofnds/flume-test-support";
+import {
+	FaultProxy,
+	outcomeOf,
+	pollUntil,
+	rejectionOf,
+} from "@joaofnds/flume-test-support";
 import { topicStreamKey } from "../src/redis-keys";
-import { rejectionOf } from "../src/test-support/rejection-of";
 import { brokerUrl } from "./broker-url";
 import { BillingInstances } from "./support/billing-instances";
 import { InspectedServer } from "./support/inspected-server";
