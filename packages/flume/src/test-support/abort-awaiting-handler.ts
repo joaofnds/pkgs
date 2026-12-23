@@ -1,6 +1,6 @@
 import { type Event, type EventHandler, type HandlerContext } from "../index";
 import { pendingUntil } from "../testing/pending-until";
-import { outcomeOf } from "./outcome-of";
+import { rejectionOf } from "./rejection-of";
 
 export class AbortAwaitingHandler implements EventHandler {
 	private readonly runs: PromiseWithResolvers<AbortSignal>[] = [];
@@ -10,7 +10,7 @@ export class AbortAwaitingHandler implements EventHandler {
 		this.run(this.started).resolve(signal);
 		this.started += 1;
 
-		await outcomeOf(pendingUntil(signal));
+		await rejectionOf(pendingUntil(signal));
 	}
 
 	signalOfRun(order: number): Promise<AbortSignal> {

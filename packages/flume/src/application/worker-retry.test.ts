@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { type Bytes, Subscription } from "../index";
 import { connectedBroker } from "../test-support/connected-broker";
 import { JSON_EVENT_ID, jsonEnvelope } from "../test-support/json-envelope";
-import { outcomeOf } from "../test-support/outcome-of";
 import { parkedRecord } from "../test-support/parked-record";
 import { RejectingHandler } from "../test-support/rejecting-handler";
 import { rejectionOf } from "../test-support/rejection-of";
@@ -35,72 +34,6 @@ describe(Worker, () => {
 	});
 
 	afterEach(() => workers.stop());
-
-	describe("when a delayed nack is refused", () => {
-		const refusal = new Error("nack unconfirmed");
-		let sub: Subscription;
-
-		beforeEach(async () => {
-			sub = sendEmail({
-				handler: new RejectingHandler(new Error("retryable failure")),
-			});
-
-			broker.failHandBacksWith(refusal);
-			await workers.running(sub);
-		});
-
-		it("propagates the refusal to the consumer", async () => {
-			const delivering = broker.deliverFresh(sub, {
-				id: "1",
-				body: jsonEnvelope({}),
-			});
-
-			expect(await rejectionOf(delivering)).toBe(refusal);
-		});
-
-		it("attributes the refusal separately from the handler error that triggered it", async () => {
-			await outcomeOf(
-				broker.deliverFresh(sub, { id: "1", body: jsonEnvelope({}) }),
-			);
-
-			expect(probe.failedCalls[0]).toMatchObject({
-				msg: { stage: "handler", handlerInvoked: true },
-				error: { message: "retryable failure" },
-			});
-			expect(probe.handBackFailedCalls[0]).toMatchObject({
-				msg: { stage: "nack", handlerInvoked: true },
-				error: { message: "nack unconfirmed" },
-			});
-			expect(probe.handledCalls).toHaveLength(0);
-		});
-	});
-
-	describe("when the handler throws", () => {
-		let msg: FakeDeliveredMessage;
-
-		beforeEach(async () => {
-			handler.fail();
-
-			const sub = sendEmail({ handler });
-
-			await workers.running(sub);
-
-			msg = await broker.deliverFresh(sub, {
-				id: "1",
-				body: jsonEnvelope({ x: 1 }),
-			});
-		});
-
-		it("nacks the delivery", () => {
-			expect(msg.nacked).toBe(true);
-			expect(msg.acked).toBe(false);
-		});
-
-		it("reports a failure instead of a processing", () => {
-			expect(probe.failedCalls).toHaveLength(1);
-			expect(probe.handledCalls).toHaveLength(0);
-		});
-	});
 
 	it("delays the retry of a failing fresh delivery by the first step of the curve", async () => {
 		handler.fail();
@@ -145,6 +78,72 @@ describe(Worker, () => {
 		});
 
 		expect(msg.retryDelayMs).toBe(3_750);
+	});
+
+	describe("when a delayed nack is refused", () => {
+		const refusal = new Error("nack unconfirmed");
+		let sub: Subscription;
+
+		beforeEach(async () => {
+			sub = sendEmail({
+				handler: new RejectingHandler(new Error("retryable failure")),
+			});
+
+			broker.failHandBacksWith(refusal);
+			await workers.running(sub);
+		});
+
+		it("propagates the refusal to the consumer", async () => {
+			const delivering = broker.deliverFresh(sub, {
+				id: "1",
+				body: jsonEnvelope({}),
+			});
+
+			expect(await rejectionOf(delivering)).toBe(refusal);
+		});
+
+		it("attributes the refusal separately from the handler error that triggered it", async () => {
+			await rejectionOf(
+				broker.deliverFresh(sub, { id: "1", body: jsonEnvelope({}) }),
+			);
+
+			expect(probe.failedCalls[0]).toMatchObject({
+				msg: { stage: "handler", handlerInvoked: true },
+				error: { message: "retryable failure" },
+			});
+			expect(probe.handBackFailedCalls[0]).toMatchObject({
+				msg: { stage: "nack", handlerInvoked: true },
+				error: { message: "nack unconfirmed" },
+			});
+			expect(probe.handledCalls).toHaveLength(0);
+		});
+	});
+
+	describe("when the handler throws", () => {
+		let msg: FakeDeliveredMessage;
+
+		beforeEach(async () => {
+			handler.fail();
+
+			const sub = sendEmail({ handler });
+
+			await workers.running(sub);
+
+			msg = await broker.deliverFresh(sub, {
+				id: "1",
+				body: jsonEnvelope({ x: 1 }),
+			});
+		});
+
+		it("nacks the delivery", () => {
+			expect(msg.nacked).toBe(true);
+			expect(msg.acked).toBe(false);
+		});
+
+		it("reports a failure instead of a processing", () => {
+			expect(probe.failedCalls).toHaveLength(1);
+			expect(probe.handledCalls).toHaveLength(0);
+		});
 	});
 
 	describe("attempt accounting", () => {

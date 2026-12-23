@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 import { EventId } from "@joaofnds/flume";
 import { FakeClock } from "@joaofnds/flume/testing";
+import { rejectionOf } from "@joaofnds/flume-test-support";
 import { GuardedBrokerProbe } from "./guarded-broker-probe";
 import { RedisMemoryGuard } from "./redis-memory-guard";
 import { infoMemory } from "./test-support/info-memory";
@@ -78,9 +79,9 @@ describe(RedisMemoryGuard, () => {
 		async (policy) => {
 			info.answer(infoMemory({ used: 100, max: 1_000, policy }));
 
-			const refusal = await guard
-				.start(new AbortController().signal)
-				.catch((cause: unknown) => cause);
+			const refusal = await rejectionOf(
+				guard.start(new AbortController().signal),
+			);
 
 			expect(refusal).toEqual(
 				expect.objectContaining({
@@ -165,9 +166,9 @@ describe(RedisMemoryGuard, () => {
 		async ({ field, answer }) => {
 			info.answer(answer);
 
-			const refusal = await guard
-				.start(new AbortController().signal)
-				.catch((cause: unknown) => cause);
+			const refusal = await rejectionOf(
+				guard.start(new AbortController().signal),
+			);
 
 			expect(refusal).toEqual(
 				expect.objectContaining({

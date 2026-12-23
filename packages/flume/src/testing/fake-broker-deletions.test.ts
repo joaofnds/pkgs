@@ -230,6 +230,17 @@ describe(FakeBroker, () => {
 			expect(recreated.seen).toEqual([]);
 		});
 
+		it("removes a deleted position", () => {
+			broker.server.createPosition(sub, "new");
+
+			broker.server.deletePosition(sub);
+
+			expect(broker.server.inspectPosition(sub)).toEqual({
+				kind: "absent",
+				lost: ["messages"],
+			});
+		});
+
 		describe("when a position starts from what its topic retains", () => {
 			const charge = billingSubscription({
 				topic: "user.created",
@@ -276,17 +287,6 @@ describe(FakeBroker, () => {
 				const late = await RecordingMember.join(broker, charge, holds);
 
 				expect(late.attempts()).toEqual([]);
-			});
-		});
-
-		it("removes a deleted position", () => {
-			broker.server.createPosition(sub, "new");
-
-			broker.server.deletePosition(sub);
-
-			expect(broker.server.inspectPosition(sub)).toEqual({
-				kind: "absent",
-				lost: ["messages"],
 			});
 		});
 	});

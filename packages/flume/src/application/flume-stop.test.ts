@@ -97,6 +97,42 @@ describe(Flume, () => {
 			expect(clock.pendingTimers).toBe(0);
 		});
 
+		it("stops delivering to its running subscriptions at once while a settle is in flight", async () => {
+			const notified = new RecordingHandler();
+			flume.topic("payments");
+			flume.on({ topic: "payments", subscription: "notify" }, notified);
+			flume.on(
+				{ topic: "orders", subscription: "charge" },
+				new RecordingHandler(),
+			);
+			await flume.start();
+			broker.holdTopologyCalls();
+			await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
+
+			const stopping = rejectionOf(flume.stop());
+			await nextTurn();
+			await flume.emit("payments", "one");
+			await broker.idle();
+			clock.advance(30_000);
+			await stopping;
+
+			expect(notified.events).toEqual([]);
+		});
+
+		it("reports no failure of a topology re-read its close ended", async () => {
+			flume.topic("orders");
+			await flume.start();
+			broker.holdTopologyCalls();
+			await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
+			const stopping = rejectionOf(flume.stop());
+
+			clock.advance(30_000);
+			await stopping;
+			await nextTurn();
+
+			expect(probe.topologyRereadFailures).toEqual([]);
+		});
+
 		describe("when a settle of a waiting subscription is in flight", () => {
 			let stopping: Promise<unknown>;
 
@@ -132,28 +168,6 @@ describe(Flume, () => {
 					}),
 				);
 			});
-		});
-
-		it("stops delivering to its running subscriptions at once while a settle is in flight", async () => {
-			const notified = new RecordingHandler();
-			flume.topic("payments");
-			flume.on({ topic: "payments", subscription: "notify" }, notified);
-			flume.on(
-				{ topic: "orders", subscription: "charge" },
-				new RecordingHandler(),
-			);
-			await flume.start();
-			broker.holdTopologyCalls();
-			await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
-
-			const stopping = rejectionOf(flume.stop());
-			await nextTurn();
-			await flume.emit("payments", "one");
-			await broker.idle();
-			clock.advance(30_000);
-			await stopping;
-
-			expect(notified.events).toEqual([]);
 		});
 
 		describe("when a settle of a subscription waiting for its position is in flight", () => {
@@ -196,20 +210,6 @@ describe(Flume, () => {
 					}),
 				);
 			});
-		});
-
-		it("reports no failure of a topology re-read its close ended", async () => {
-			flume.topic("orders");
-			await flume.start();
-			broker.holdTopologyCalls();
-			await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
-			const stopping = rejectionOf(flume.stop());
-
-			clock.advance(30_000);
-			await stopping;
-			await nextTurn();
-
-			expect(probe.topologyRereadFailures).toEqual([]);
 		});
 
 		describe("while a handler runs", () => {
@@ -281,6 +281,22 @@ describe(Flume, () => {
 				);
 			});
 
+			it("rejects at the stop deadline it was built with", async () => {
+				const bounded = deployment.unmanaged({ stopDeadlineMs: 5_000 });
+				server.broker(bounded.instanceId).holdCloses();
+				await bounded.start();
+				const stopping = rejectionOf(bounded.stop());
+				await server.broker(bounded.instanceId).untilCloseHeld();
+
+				clock.advance(5_000);
+
+				expect(await stopping).toEqual(
+					anError(CloseIncompleteError, {
+						cause: anError(DeadlineExceededError, { deadlineMs: 5_000 }),
+					}),
+				);
+			});
+
 			describe("before its deadline", () => {
 				let stopping: Promise<unknown>;
 
@@ -300,22 +316,6 @@ describe(Flume, () => {
 
 					expect(await settlesWithinATurn(stopping)).toBe(false);
 				});
-			});
-
-			it("rejects at the stop deadline it was built with", async () => {
-				const bounded = deployment.unmanaged({ stopDeadlineMs: 5_000 });
-				server.broker(bounded.instanceId).holdCloses();
-				await bounded.start();
-				const stopping = rejectionOf(bounded.stop());
-				await server.broker(bounded.instanceId).untilCloseHeld();
-
-				clock.advance(5_000);
-
-				expect(await stopping).toEqual(
-					anError(CloseIncompleteError, {
-						cause: anError(DeadlineExceededError, { deadlineMs: 5_000 }),
-					}),
-				);
 			});
 		});
 

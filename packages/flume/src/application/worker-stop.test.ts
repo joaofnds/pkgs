@@ -18,7 +18,6 @@ import { nextTurn, settlesWithinATurn } from "../test-support/event-loop-turn";
 import { HeldHandler } from "../test-support/held-handler";
 import { jsonEnvelope } from "../test-support/json-envelope";
 import { LifetimeOverridingConsumer } from "../test-support/lifetime-overriding-consumer";
-import { outcomeOf } from "../test-support/outcome-of";
 import { RefusingConsumer } from "../test-support/refusing-consumer";
 import { rejectionOf } from "../test-support/rejection-of";
 import { RunningWorkers } from "../test-support/running-workers";
@@ -55,6 +54,51 @@ describe(Worker, () => {
 
 	afterEach(() => workers.stop());
 
+	it("hands back a delivery that arrives once its subscription was refused", async () => {
+		const consumer = new CallbackConsumer();
+		const sub = sendEmail({ handler });
+		const w = await workers.running(sub, { consumer });
+		const delivery = userCreatedDelivery(clock);
+		w.refuse(sub, new TopologyReadRefusedError("permission"));
+
+		await consumer.receive(delivery);
+
+		expect(settlementOf(delivery)).toEqual({
+			acked: false,
+			nacked: true,
+			parked: false,
+		});
+	});
+
+	it("stops delivering after stop", async () => {
+		const sub = sendEmail({ handler });
+		const w = await workers.running(sub);
+
+		await w.stop(AbortSignal.abort());
+
+		expect(broker.isConsuming(sub)).toBe(false);
+	});
+
+	it("waits at its stop for a handler its consumer no longer waits for", async () => {
+		const consumer = new CallbackConsumer();
+		const finish = Promise.withResolvers<void>();
+		const w = await workers.running(
+			sendEmail({ handler: { handle: () => finish.promise } }),
+			{ consumer },
+		);
+		const handled = consumer.receive(userCreatedDelivery(clock));
+
+		const stopped = w.stop(new AbortController().signal);
+		const stoppedWhileHandling = await settlesWithinATurn(stopped);
+		finish.resolve();
+		await handled;
+
+		expect([stoppedWhileHandling, await settlesWithinATurn(stopped)]).toEqual([
+			false,
+			true,
+		]);
+	});
+
 	describe("when decoding synchronously stops the worker", () => {
 		let sub: Subscription;
 		let w: DeclaredWorker;
@@ -83,7 +127,7 @@ describe(Worker, () => {
 		});
 
 		it("keeps the original pending", async () => {
-			await outcomeOf(
+			await rejectionOf(
 				broker.deliverFresh(sub, { id: "1", body: jsonEnvelope({}) }),
 			);
 
@@ -95,7 +139,7 @@ describe(Worker, () => {
 		});
 
 		it("never invokes the handler", async () => {
-			await outcomeOf(
+			await rejectionOf(
 				broker.deliverFresh(sub, { id: "1", body: jsonEnvelope({}) }),
 			);
 
@@ -106,7 +150,7 @@ describe(Worker, () => {
 		});
 
 		it("reports an admission failure", async () => {
-			await outcomeOf(
+			await rejectionOf(
 				broker.deliverFresh(sub, { id: "1", body: jsonEnvelope({}) }),
 			);
 
@@ -149,7 +193,7 @@ describe(Worker, () => {
 		});
 
 		it("refuses handler entry", async () => {
-			await outcomeOf(
+			await rejectionOf(
 				broker.deliverFresh(sub, { id: "1", body: jsonEnvelope({}) }),
 			);
 
@@ -157,7 +201,7 @@ describe(Worker, () => {
 		});
 
 		it("reports an admission failure", async () => {
-			await outcomeOf(
+			await rejectionOf(
 				broker.deliverFresh(sub, { id: "1", body: jsonEnvelope({}) }),
 			);
 
@@ -227,22 +271,6 @@ describe(Worker, () => {
 					error: { name: SettlementUnconfirmedError.name },
 				},
 			]);
-		});
-	});
-
-	it("hands back a delivery that arrives once its subscription was refused", async () => {
-		const consumer = new CallbackConsumer();
-		const sub = sendEmail({ handler });
-		const w = await workers.running(sub, { consumer });
-		const delivery = userCreatedDelivery(clock);
-		w.refuse(sub, new TopologyReadRefusedError("permission"));
-
-		await consumer.receive(delivery);
-
-		expect(settlementOf(delivery)).toEqual({
-			acked: false,
-			nacked: true,
-			parked: false,
 		});
 	});
 
@@ -447,7 +475,7 @@ describe(Worker, () => {
 			const w = await workers.running(sub);
 			await w.stop(AbortSignal.abort());
 
-			await outcomeOf(w.startDeclared());
+			await rejectionOf(w.startDeclared());
 
 			expect(broker.isConsuming(sub)).toBe(false);
 		});
@@ -491,7 +519,7 @@ describe(Worker, () => {
 				w = workers.create({ consumer });
 				w.register(sendEmail({ handler, name: "sibling" }));
 				w.register(sendEmail({ handler, name: "failing" }));
-				await outcomeOf(w.startDeclared());
+				await rejectionOf(w.startDeclared());
 			});
 
 			it("rejects a retry", async () => {
@@ -517,78 +545,9 @@ describe(Worker, () => {
 		});
 	});
 
-	it("stops delivering after stop", async () => {
-		const sub = sendEmail({ handler });
-		const w = await workers.running(sub);
-
-		await w.stop(AbortSignal.abort());
-
-		expect(broker.isConsuming(sub)).toBe(false);
-	});
-
-	it("waits at its stop for a handler its consumer no longer waits for", async () => {
-		const consumer = new CallbackConsumer();
-		const finish = Promise.withResolvers<void>();
-		const w = await workers.running(
-			sendEmail({ handler: { handle: () => finish.promise } }),
-			{ consumer },
-		);
-		const handled = consumer.receive(userCreatedDelivery(clock));
-
-		const stopped = w.stop(new AbortController().signal);
-		const stoppedWhileHandling = await settlesWithinATurn(stopped);
-		finish.resolve();
-		await handled;
-
-		expect([stoppedWhileHandling, await settlesWithinATurn(stopped)]).toEqual([
-			false,
-			true,
-		]);
-	});
-
 	describe("when consumers fail to stop", () => {
 		const first = new Error("first stop failed");
 		const third = new Error("third stop failed");
-		describe("with three consumers where the first and third fail", () => {
-			let second: Subscription;
-			let w: DeclaredWorker;
-
-			beforeEach(async () => {
-				const consumer = new StopOverridingConsumer(
-					broker,
-					new Map([
-						["first", () => Promise.reject(first)],
-						["third", () => Promise.reject(third)],
-					]),
-				);
-
-				second = sendEmail({ handler, name: "second" });
-				w = workers.create({ consumer });
-				w.register(sendEmail({ handler, name: "first" }));
-				w.register(second);
-				w.register(sendEmail({ handler, name: "third" }));
-				await w.startDeclared();
-			});
-
-			it("rejects with every cause", async () => {
-				const stopping = w.stop(AbortSignal.abort());
-
-				expect(await rejectionOf(stopping)).toEqual(
-					anError(WorkerStopFailedError, {
-						errors: [
-							consumerStopFailure("first", first),
-							consumerStopFailure("third", third),
-						],
-					}),
-				);
-			});
-
-			it("still stops every other consumer", async () => {
-				await outcomeOf(w.stop(AbortSignal.abort()));
-
-				expect(broker.isConsuming(second)).toBe(false);
-			});
-		});
 
 		it("rejects when a single consumer fails to stop", async () => {
 			const consumer = new StopOverridingConsumer(
@@ -624,6 +583,47 @@ describe(Worker, () => {
 			await stopping;
 
 			expect(secondConsumes).toBe(false);
+		});
+
+		describe("with three consumers where the first and third fail", () => {
+			let second: Subscription;
+			let w: DeclaredWorker;
+
+			beforeEach(async () => {
+				const consumer = new StopOverridingConsumer(
+					broker,
+					new Map([
+						["first", () => Promise.reject(first)],
+						["third", () => Promise.reject(third)],
+					]),
+				);
+
+				second = sendEmail({ handler, name: "second" });
+				w = workers.create({ consumer });
+				w.register(sendEmail({ handler, name: "first" }));
+				w.register(second);
+				w.register(sendEmail({ handler, name: "third" }));
+				await w.startDeclared();
+			});
+
+			it("rejects with every cause", async () => {
+				const stopping = w.stop(AbortSignal.abort());
+
+				expect(await rejectionOf(stopping)).toEqual(
+					anError(WorkerStopFailedError, {
+						errors: [
+							consumerStopFailure("first", first),
+							consumerStopFailure("third", third),
+						],
+					}),
+				);
+			});
+
+			it("still stops every other consumer", async () => {
+				await rejectionOf(w.stop(AbortSignal.abort()));
+
+				expect(broker.isConsuming(second)).toBe(false);
+			});
 		});
 	});
 });

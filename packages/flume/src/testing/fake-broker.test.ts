@@ -100,40 +100,6 @@ describe(FakeBroker, () => {
 		expect(broker.isConsuming(audit)).toBe(false);
 	});
 
-	describe("when a member stops holding a delivery", () => {
-		let old: FakeDeliveredMessage;
-		let fresh: FakeDeliveredMessage;
-
-		beforeEach(async () => {
-			const member = await consume(broker, sub, async () => {});
-
-			old = await broker.deliverFresh(sub, { id: "1", body: new Uint8Array() });
-			await member.stop();
-			fresh = await broker.redeliver(sub, {
-				id: "1",
-				body: new Uint8Array(),
-				count: 2,
-			});
-		});
-
-		it("parks nothing for the stopped member, which finds the delivery fenced", async () => {
-			expect(await old.park(old.body, unbounded)).toBe("fenced");
-			expect(broker.parkedBy(sub)).toHaveLength(0);
-		});
-
-		it("accepts an acknowledgement from the stopped member", async () => {
-			await old.ack();
-
-			expect(old.acked).toBe(true);
-		});
-
-		it("parks the current delivery", async () => {
-			await fresh.park(fresh.body, unbounded);
-
-			expect(broker.parkedBy(sub)).toHaveLength(1);
-		});
-	});
-
 	it("refuses a redelivery with a fresh-delivery count", async () => {
 		expect(
 			await rejectionOf(
@@ -257,5 +223,39 @@ describe(FakeBroker, () => {
 			}),
 		);
 		expect(broker.published).toHaveLength(0);
+	});
+
+	describe("when a member stops holding a delivery", () => {
+		let old: FakeDeliveredMessage;
+		let fresh: FakeDeliveredMessage;
+
+		beforeEach(async () => {
+			const member = await consume(broker, sub, async () => {});
+
+			old = await broker.deliverFresh(sub, { id: "1", body: new Uint8Array() });
+			await member.stop();
+			fresh = await broker.redeliver(sub, {
+				id: "1",
+				body: new Uint8Array(),
+				count: 2,
+			});
+		});
+
+		it("parks nothing for the stopped member, which finds the delivery fenced", async () => {
+			expect(await old.park(old.body, unbounded)).toBe("fenced");
+			expect(broker.parkedBy(sub)).toHaveLength(0);
+		});
+
+		it("accepts an acknowledgement from the stopped member", async () => {
+			await old.ack();
+
+			expect(old.acked).toBe(true);
+		});
+
+		it("parks the current delivery", async () => {
+			await fresh.park(fresh.body, unbounded);
+
+			expect(broker.parkedBy(sub)).toHaveLength(1);
+		});
 	});
 });

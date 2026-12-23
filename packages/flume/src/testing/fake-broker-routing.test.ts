@@ -228,6 +228,55 @@ describe(FakeBroker, () => {
 			]);
 		});
 
+		it("ends a member's stop only once the deliveries it holds return", async () => {
+			const holding = await RecordingMember.join(
+				broker,
+				ordersSubscription("charge"),
+				() => held.promise,
+			);
+			await publishOrders(broker, 1);
+
+			const stopping = holding.stop();
+
+			expect(await settlesWithinATurn(stopping)).toBe(false);
+		});
+
+		it("hands a stopping member nothing more", async () => {
+			const holding = await RecordingMember.join(
+				broker,
+				ordersSubscription("charge"),
+				() => held.promise,
+			);
+			await publishOrders(broker, 1);
+			void holding.stop();
+
+			await publishOrders(broker, 2);
+			await nextTurn();
+
+			expect(holding.attempts()).toEqual([[1, 1]]);
+		});
+
+		it("resolves idle only once every delivery callback has finished", async () => {
+			const gate = Promise.withResolvers<void>();
+			let finished = false;
+			await RecordingMember.join(
+				broker,
+				ordersSubscription("charge"),
+				async (msg) => {
+					await gate.promise;
+					await msg.ack();
+					finished = true;
+				},
+			);
+			await publishOrders(broker, 1);
+
+			const idle = broker.idle();
+			gate.resolve();
+			await idle;
+
+			expect(finished).toBe(true);
+		});
+
 		describe("when every subscription settles what a topic holds", () => {
 			const charge = ordersSubscription("charge");
 			const audit = ordersSubscription("audit");
@@ -339,55 +388,6 @@ describe(FakeBroker, () => {
 
 				expect(charge.attempts()).toEqual([[1, 2]]);
 			});
-		});
-
-		it("ends a member's stop only once the deliveries it holds return", async () => {
-			const holding = await RecordingMember.join(
-				broker,
-				ordersSubscription("charge"),
-				() => held.promise,
-			);
-			await publishOrders(broker, 1);
-
-			const stopping = holding.stop();
-
-			expect(await settlesWithinATurn(stopping)).toBe(false);
-		});
-
-		it("hands a stopping member nothing more", async () => {
-			const holding = await RecordingMember.join(
-				broker,
-				ordersSubscription("charge"),
-				() => held.promise,
-			);
-			await publishOrders(broker, 1);
-			void holding.stop();
-
-			await publishOrders(broker, 2);
-			await nextTurn();
-
-			expect(holding.attempts()).toEqual([[1, 1]]);
-		});
-
-		it("resolves idle only once every delivery callback has finished", async () => {
-			const gate = Promise.withResolvers<void>();
-			let finished = false;
-			await RecordingMember.join(
-				broker,
-				ordersSubscription("charge"),
-				async (msg) => {
-					await gate.promise;
-					await msg.ack();
-					finished = true;
-				},
-			);
-			await publishOrders(broker, 1);
-
-			const idle = broker.idle();
-			gate.resolve();
-			await idle;
-
-			expect(finished).toBe(true);
 		});
 	});
 });

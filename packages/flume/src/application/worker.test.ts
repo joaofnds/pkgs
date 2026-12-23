@@ -47,6 +47,72 @@ describe(Worker, () => {
 
 	afterEach(() => workers.stop());
 
+	it("hands the handler a payload nested to the full payload bound", async () => {
+		const depth = MAX_PAYLOAD_BYTES / 2;
+		const nested = `${"[".repeat(depth)}${"]".repeat(depth)}`;
+		const sub = sendEmail({ handler });
+		await workers.running(sub);
+
+		await broker.deliverFresh(sub, {
+			id: "1",
+			body: envelopeBytes(JSON_EVENT_ID, utf8Bytes(nested), new Date(0)),
+		});
+
+		expect(nestingDepth(handler.events[0].payload)).toBe(depth);
+	});
+
+	it("builds the event from the envelope and the broker delivery count", async () => {
+		const sub = sendEmail({ handler });
+		await workers.running(sub);
+		const dispatchedAt = new Date("2026-06-18T00:00:00.000Z");
+		const body = jsonEnvelope({ a: 1 }, dispatchedAt);
+
+		await broker.deliverFresh(sub, { id: "42-0", body });
+
+		expect(handler.events[0]).toMatchObject({
+			id: JSON_EVENT_ID.value,
+			producer: JSON_EVENT_ID.producer,
+			deliveryCount: 1,
+			dispatchedAt,
+			topic: { name: "user.created" },
+			payload: { a: 1 },
+		});
+	});
+
+	it("processes each handler independently when one fails", async () => {
+		const handlerOne = new RecordingHandler();
+		const handlerTwo = new RecordingHandler();
+		handlerTwo.fail();
+		const subOne = sendEmail({ name: "one", handler: handlerOne });
+		const subTwo = sendEmail({ name: "two", handler: handlerTwo });
+		const w = workers.create();
+		w.register(subOne);
+		w.register(subTwo);
+		await w.startDeclared();
+		const body = jsonEnvelope({ foo: "bar" });
+
+		const msgOne = await broker.deliverFresh(subOne, { id: "1", body });
+		const msgTwo = await broker.deliverFresh(subTwo, { id: "1", body });
+
+		expect(handlerOne.payloads()).toEqual([{ foo: "bar" }]);
+		expect(handlerTwo.payloads()).toEqual([{ foo: "bar" }]);
+		expect(msgOne.acked).toBe(true);
+		expect(msgTwo.nacked).toBe(true);
+		expect(msgTwo.acked).toBe(false);
+	});
+
+	it("delivers a non-UTF-8 payload through the codec unchanged", async () => {
+		const rawCodec = new RawBytesCodec();
+		const raw = new Uint8Array([0xff, 0xfe, 0x00, 0x10, 0x7f]);
+		const sub = sendEmail({ handler });
+		await workers.running(sub, { codec: rawCodec });
+		const body = envelopeBytes(JSON_EVENT_ID, rawCodec.encode(raw));
+
+		await broker.deliverFresh(sub, { id: "1", body });
+
+		expect(handler.events[0].payload).toEqual(raw);
+	});
+
 	describe("register", () => {
 		it("rejects a second subscription with the same topic and name", () => {
 			const w = workers.create();
@@ -160,38 +226,6 @@ describe(Worker, () => {
 		});
 	});
 
-	it("hands the handler a payload nested to the full payload bound", async () => {
-		const depth = MAX_PAYLOAD_BYTES / 2;
-		const nested = `${"[".repeat(depth)}${"]".repeat(depth)}`;
-		const sub = sendEmail({ handler });
-		await workers.running(sub);
-
-		await broker.deliverFresh(sub, {
-			id: "1",
-			body: envelopeBytes(JSON_EVENT_ID, utf8Bytes(nested), new Date(0)),
-		});
-
-		expect(nestingDepth(handler.events[0].payload)).toBe(depth);
-	});
-
-	it("builds the event from the envelope and the broker delivery count", async () => {
-		const sub = sendEmail({ handler });
-		await workers.running(sub);
-		const dispatchedAt = new Date("2026-06-18T00:00:00.000Z");
-		const body = jsonEnvelope({ a: 1 }, dispatchedAt);
-
-		await broker.deliverFresh(sub, { id: "42-0", body });
-
-		expect(handler.events[0]).toMatchObject({
-			id: JSON_EVENT_ID.value,
-			producer: JSON_EVENT_ID.producer,
-			deliveryCount: 1,
-			dispatchedAt,
-			topic: { name: "user.created" },
-			payload: { a: 1 },
-		});
-	});
-
 	describe("when it prepares a subscription", () => {
 		it.each([
 			["untilAcknowledged", true],
@@ -229,39 +263,5 @@ describe(Worker, () => {
 				).toEqual([removesAcknowledged]);
 			},
 		);
-	});
-
-	it("processes each handler independently when one fails", async () => {
-		const handlerOne = new RecordingHandler();
-		const handlerTwo = new RecordingHandler();
-		handlerTwo.fail();
-		const subOne = sendEmail({ name: "one", handler: handlerOne });
-		const subTwo = sendEmail({ name: "two", handler: handlerTwo });
-		const w = workers.create();
-		w.register(subOne);
-		w.register(subTwo);
-		await w.startDeclared();
-		const body = jsonEnvelope({ foo: "bar" });
-
-		const msgOne = await broker.deliverFresh(subOne, { id: "1", body });
-		const msgTwo = await broker.deliverFresh(subTwo, { id: "1", body });
-
-		expect(handlerOne.payloads()).toEqual([{ foo: "bar" }]);
-		expect(handlerTwo.payloads()).toEqual([{ foo: "bar" }]);
-		expect(msgOne.acked).toBe(true);
-		expect(msgTwo.nacked).toBe(true);
-		expect(msgTwo.acked).toBe(false);
-	});
-
-	it("delivers a non-UTF-8 payload through the codec unchanged", async () => {
-		const rawCodec = new RawBytesCodec();
-		const raw = new Uint8Array([0xff, 0xfe, 0x00, 0x10, 0x7f]);
-		const sub = sendEmail({ handler });
-		await workers.running(sub, { codec: rawCodec });
-		const body = envelopeBytes(JSON_EVENT_ID, rawCodec.encode(raw));
-
-		await broker.deliverFresh(sub, { id: "1", body });
-
-		expect(handler.events[0].payload).toEqual(raw);
 	});
 });

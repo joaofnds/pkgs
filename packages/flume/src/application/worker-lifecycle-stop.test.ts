@@ -14,7 +14,6 @@ import { FailingUnsubscribes } from "../test-support/failing-unsubscribes";
 import { HeldPreparation } from "../test-support/held-preparation";
 import { jobsSubscription } from "../test-support/jobs-subscription";
 import { LateCleanup } from "../test-support/late-cleanup";
-import { outcomeOf } from "../test-support/outcome-of";
 import { preparedHandle } from "../test-support/prepared-handle";
 import { rejectionOf } from "../test-support/rejection-of";
 import { RunningWorkers } from "../test-support/running-workers";
@@ -60,7 +59,7 @@ describe(Worker, () => {
 				run = workers.create({ consumer: preparation, probe });
 				first = run.register(jobsSubscription("first"));
 				second = run.register(jobsSubscription("second"));
-				started = outcomeOf(run.startDeclared());
+				started = rejectionOf(run.startDeclared());
 				await preparation.entered;
 			});
 
@@ -234,7 +233,7 @@ describe(Worker, () => {
 
 				const other = run.stop(AbortSignal.abort());
 				held.finish();
-				await outcomeOf(stop);
+				await rejectionOf(stop);
 
 				expect(other).toBe(stop);
 			});
@@ -243,7 +242,7 @@ describe(Worker, () => {
 				const stop = run.stop(AbortSignal.abort());
 
 				held.finish();
-				await outcomeOf(stop);
+				await rejectionOf(stop);
 
 				expect(await run.ended).toEqual({
 					status: "stopped",
@@ -400,13 +399,13 @@ describe(Worker, () => {
 			});
 
 			it("disposes every native handle", async () => {
-				await outcomeOf(run.stop(AbortSignal.abort()));
+				await rejectionOf(run.stop(AbortSignal.abort()));
 
 				expect(consumer.released).toEqual(["a", "b"]);
 			});
 
 			it("ends stopped, naming every unsubscribe fault among its cleanup errors", async () => {
-				await outcomeOf(run.stop(AbortSignal.abort()));
+				await rejectionOf(run.stop(AbortSignal.abort()));
 
 				expect(await run.ended).toEqual({
 					status: "stopped",

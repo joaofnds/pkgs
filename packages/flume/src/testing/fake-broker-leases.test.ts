@@ -66,64 +66,6 @@ describe(FakeBroker, () => {
 			expect(other.attempts()).toEqual([[1, 2]]);
 		});
 
-		describe("when a message is nacked with a retry delay", () => {
-			const RETRY_DELAY_MS = 1_000;
-
-			it("keeps the message back until its delay passes", async () => {
-				const charge = await RecordingMember.join(
-					broker,
-					ordersSubscription("charge"),
-					nacksAttempt(1, { delayMs: RETRY_DELAY_MS, otherwise: acks }),
-				);
-				await publishOrders(broker, 1);
-				await broker.idle();
-
-				clock.advance(RETRY_DELAY_MS - 1);
-				await broker.idle();
-
-				expect(charge.attempts()).toEqual([[1, 1]]);
-			});
-
-			it("redelivers it no more once a fenced holder acknowledges it before its delay passes", async () => {
-				const charge = await RecordingMember.join(
-					broker,
-					ordersSubscription("charge"),
-					nacksAttempt(2, { delayMs: RETRY_DELAY_MS, otherwise: holds }),
-				);
-				await publishOrders(broker, 1);
-				await broker.idle();
-				clock.advance(DEFAULT_LEASE_MS);
-				await broker.idle();
-
-				await charge.seen[0].ack();
-				clock.advance(RETRY_DELAY_MS);
-				await broker.idle();
-
-				expect(charge.attempts()).toEqual([
-					[1, 1],
-					[1, 2],
-				]);
-			});
-
-			it("redelivers the message as the next attempt once its delay passes", async () => {
-				const charge = await RecordingMember.join(
-					broker,
-					ordersSubscription("charge"),
-					nacksAttempt(1, { delayMs: RETRY_DELAY_MS, otherwise: acks }),
-				);
-				await publishOrders(broker, 1);
-				await broker.idle();
-
-				clock.advance(RETRY_DELAY_MS);
-				await broker.idle();
-
-				expect(charge.attempts()).toEqual([
-					[1, 1],
-					[1, 2],
-				]);
-			});
-		});
-
 		it("redelivers a message whose delivery callback rejects as the next attempt once its lease ends", async () => {
 			const charge = await RecordingMember.join(
 				broker,
@@ -339,71 +281,6 @@ describe(FakeBroker, () => {
 			});
 		});
 
-		describe("when a holder settles while its broker is disconnected", () => {
-			const asked = [["ack", acks], ...settlements] as const;
-			let charge: RecordingMember;
-
-			beforeEach(async () => {
-				charge = await RecordingMember.join(
-					broker,
-					ordersSubscription("charge"),
-					holds,
-				);
-				await publishOrders(broker, 1);
-				await broker.idle();
-				clock.advance(DEFAULT_LEASE_MS - 1);
-				broker.dropConnection();
-			});
-
-			it.each(asked)(
-				"fails the %s as unconfirmed and records no settlement",
-				async (_, settle) => {
-					const [delivery] = charge.seen;
-
-					const failure = await rejectionOf(settle(delivery));
-
-					expect(failure).toEqual(anError(SettlementUnconfirmedError));
-					expect(delivery).toMatchObject({
-						acked: false,
-						nacked: false,
-						parked: undefined,
-					});
-				},
-			);
-
-			it.each(asked)(
-				"fails the %s as unconfirmed, though the delivery's lease ended since",
-				async (_, settle) => {
-					clock.advance(1);
-
-					const failure = await rejectionOf(settle(charge.seen[0]));
-
-					expect(failure).toEqual(anError(SettlementUnconfirmedError));
-				},
-			);
-
-			it.each(asked)(
-				"leaves the delivery the lease it had after a failed %s",
-				async (_, settle) => {
-					await Promise.allSettled([settle(charge.seen[0])]);
-					broker.restoreConnection();
-					await broker.idle();
-					const held = charge.attempts();
-
-					clock.advance(1);
-					await broker.idle();
-
-					expect({ held, after: charge.attempts() }).toEqual({
-						held: [[1, 1]],
-						after: [
-							[1, 1],
-							[1, 2],
-						],
-					});
-				},
-			);
-		});
-
 		it("fails a held extension as unconfirmed when the connection drops before it reaches the server", async () => {
 			await RecordingMember.join(broker, ordersSubscription("charge"), holds);
 			await publishOrders(broker, 1);
@@ -497,6 +374,129 @@ describe(FakeBroker, () => {
 
 			expect(again).toBe("fenced");
 			expect(charge.attempts()).toEqual([[1, 1]]);
+		});
+
+		describe("when a message is nacked with a retry delay", () => {
+			const RETRY_DELAY_MS = 1_000;
+
+			it("keeps the message back until its delay passes", async () => {
+				const charge = await RecordingMember.join(
+					broker,
+					ordersSubscription("charge"),
+					nacksAttempt(1, { delayMs: RETRY_DELAY_MS, otherwise: acks }),
+				);
+				await publishOrders(broker, 1);
+				await broker.idle();
+
+				clock.advance(RETRY_DELAY_MS - 1);
+				await broker.idle();
+
+				expect(charge.attempts()).toEqual([[1, 1]]);
+			});
+
+			it("redelivers it no more once a fenced holder acknowledges it before its delay passes", async () => {
+				const charge = await RecordingMember.join(
+					broker,
+					ordersSubscription("charge"),
+					nacksAttempt(2, { delayMs: RETRY_DELAY_MS, otherwise: holds }),
+				);
+				await publishOrders(broker, 1);
+				await broker.idle();
+				clock.advance(DEFAULT_LEASE_MS);
+				await broker.idle();
+
+				await charge.seen[0].ack();
+				clock.advance(RETRY_DELAY_MS);
+				await broker.idle();
+
+				expect(charge.attempts()).toEqual([
+					[1, 1],
+					[1, 2],
+				]);
+			});
+
+			it("redelivers the message as the next attempt once its delay passes", async () => {
+				const charge = await RecordingMember.join(
+					broker,
+					ordersSubscription("charge"),
+					nacksAttempt(1, { delayMs: RETRY_DELAY_MS, otherwise: acks }),
+				);
+				await publishOrders(broker, 1);
+				await broker.idle();
+
+				clock.advance(RETRY_DELAY_MS);
+				await broker.idle();
+
+				expect(charge.attempts()).toEqual([
+					[1, 1],
+					[1, 2],
+				]);
+			});
+		});
+
+		describe("when a holder settles while its broker is disconnected", () => {
+			const asked = [["ack", acks], ...settlements] as const;
+			let charge: RecordingMember;
+
+			beforeEach(async () => {
+				charge = await RecordingMember.join(
+					broker,
+					ordersSubscription("charge"),
+					holds,
+				);
+				await publishOrders(broker, 1);
+				await broker.idle();
+				clock.advance(DEFAULT_LEASE_MS - 1);
+				broker.dropConnection();
+			});
+
+			it.each(asked)(
+				"fails the %s as unconfirmed and records no settlement",
+				async (_, settle) => {
+					const [delivery] = charge.seen;
+
+					const failure = await rejectionOf(settle(delivery));
+
+					expect(failure).toEqual(anError(SettlementUnconfirmedError));
+					expect(delivery).toMatchObject({
+						acked: false,
+						nacked: false,
+						parked: undefined,
+					});
+				},
+			);
+
+			it.each(asked)(
+				"fails the %s as unconfirmed, though the delivery's lease ended since",
+				async (_, settle) => {
+					clock.advance(1);
+
+					const failure = await rejectionOf(settle(charge.seen[0]));
+
+					expect(failure).toEqual(anError(SettlementUnconfirmedError));
+				},
+			);
+
+			it.each(asked)(
+				"leaves the delivery the lease it had after a failed %s",
+				async (_, settle) => {
+					await Promise.allSettled([settle(charge.seen[0])]);
+					broker.restoreConnection();
+					await broker.idle();
+					const held = charge.attempts();
+
+					clock.advance(1);
+					await broker.idle();
+
+					expect({ held, after: charge.attempts() }).toEqual({
+						held: [[1, 1]],
+						after: [
+							[1, 1],
+							[1, 2],
+						],
+					});
+				},
+			);
 		});
 	});
 });

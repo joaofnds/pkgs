@@ -216,6 +216,12 @@ describe(Flume, () => {
 			},
 		);
 
+		it("leaves only its entry re-read pending once it starts", async () => {
+			await flume.start();
+
+			expect(clock.pendingTimers).toBe(1);
+		});
+
 		describe("when the declaration fails", () => {
 			const refused = new Error("declaration refused");
 
@@ -303,12 +309,6 @@ describe(Flume, () => {
 
 				expect(broker.connected).toBe(true);
 			});
-		});
-
-		it("leaves only its entry re-read pending once it starts", async () => {
-			await flume.start();
-
-			expect(clock.pendingTimers).toBe(1);
 		});
 
 		describe("when its options are invalid", () => {

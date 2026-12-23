@@ -81,6 +81,21 @@ describe(PositionRecreatingConsumer, () => {
 		expect(await handle.lifetime.terminal).toEqual({ status: "stopped" });
 	});
 
+	it("leaves a competing consumer's loss to end it", async () => {
+		const handle = await positions.consumeThrough(consumer, charge);
+
+		endAsLost(broker, charge);
+
+		expect([await handle.lifetime.terminal, positions.created]).toEqual([
+			{
+				status: "terminal",
+				reason: "lost",
+				cause: expect.any(TopologyLostError),
+			},
+			[],
+		]);
+	});
+
 	describe("when its position is lost while it stops", () => {
 		beforeEach(() => {
 			consumer = new LosingOnStop(broker);
@@ -105,21 +120,6 @@ describe(PositionRecreatingConsumer, () => {
 				[],
 			]);
 		});
-	});
-
-	it("leaves a competing consumer's loss to end it", async () => {
-		const handle = await positions.consumeThrough(consumer, charge);
-
-		endAsLost(broker, charge);
-
-		expect([await handle.lifetime.terminal, positions.created]).toEqual([
-			{
-				status: "terminal",
-				reason: "lost",
-				cause: expect.any(TopologyLostError),
-			},
-			[],
-		]);
 	});
 
 	describe("when its subscription was retired", () => {

@@ -108,7 +108,7 @@ describe(FakeBroker, () => {
 				broker,
 				charge,
 				async (msg) => {
-					parks.push(await outcomeOf(msg.park(msg.body, unbounded)));
+					parks.push(await rejectionOf(msg.park(msg.body, unbounded)));
 				},
 			);
 			await publishOrders(broker, 1);
@@ -161,12 +161,42 @@ describe(FakeBroker, () => {
 			});
 		});
 
+		it("stores no dead letter for a park whose connection drops before the write", async () => {
+			const charge = ordersSubscription("charge");
+			const write = broker.holdParks();
+			const holding = await RecordingMember.join(broker, charge, holds);
+			await publishOrders(broker, 1);
+			await broker.idle();
+			const parking = rejectionOf(
+				holding.seen[0].park(new Uint8Array(), unbounded),
+			);
+
+			broker.dropConnection();
+			write();
+
+			expect(await parking).toEqual(anError(SettlementUnconfirmedError));
+			expect(broker.parkedBy(charge)).toEqual([]);
+		});
+
+		it("parks a delivery in its subscription's parking", async () => {
+			const charge = ordersSubscription("charge");
+			await RecordingMember.join(broker, charge, async (msg) => {
+				await msg.park(msg.body, unbounded);
+				await msg.ack();
+			});
+
+			await publishOrders(broker, 1);
+			await broker.idle();
+
+			expect(broker.parkedBy(charge)).toEqual([Uint8Array.of(1)]);
+		});
+
 		describe("when the subscription's parking was deleted", () => {
 			it("fails a park with TopologyLostError, ends its consumer as lost and redelivers the delivery once its lease ends", async () => {
 				const charge = ordersSubscription("charge");
 				const parks: unknown[] = [];
 				const parking = await consume(broker, charge, async (msg) => {
-					parks.push(await outcomeOf(msg.park(msg.body, unbounded)));
+					parks.push(await rejectionOf(msg.park(msg.body, unbounded)));
 				});
 				server.deleteParking(charge);
 				await publishOrders(broker, 1);
@@ -251,36 +281,6 @@ describe(FakeBroker, () => {
 					),
 				).toEqual([]);
 			});
-		});
-
-		it("stores no dead letter for a park whose connection drops before the write", async () => {
-			const charge = ordersSubscription("charge");
-			const write = broker.holdParks();
-			const holding = await RecordingMember.join(broker, charge, holds);
-			await publishOrders(broker, 1);
-			await broker.idle();
-			const parking = rejectionOf(
-				holding.seen[0].park(new Uint8Array(), unbounded),
-			);
-
-			broker.dropConnection();
-			write();
-
-			expect(await parking).toEqual(anError(SettlementUnconfirmedError));
-			expect(broker.parkedBy(charge)).toEqual([]);
-		});
-
-		it("parks a delivery in its subscription's parking", async () => {
-			const charge = ordersSubscription("charge");
-			await RecordingMember.join(broker, charge, async (msg) => {
-				await msg.park(msg.body, unbounded);
-				await msg.ack();
-			});
-
-			await publishOrders(broker, 1);
-			await broker.idle();
-
-			expect(broker.parkedBy(charge)).toEqual([Uint8Array.of(1)]);
 		});
 	});
 });

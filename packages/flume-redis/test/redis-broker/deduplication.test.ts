@@ -210,103 +210,6 @@ describe(RedisBroker, () => {
 			).toHaveLength(16);
 		});
 
-		describe("when its topic's key comes to hold another type before its transaction", () => {
-			it("rejects it as lost and stores it once the topic is back", async () => {
-				using proxy = await FaultProxy.start(brokerUrl());
-				const { topic, broker } = await brokers.declare({
-					url: proxy.url,
-					deduplication: true,
-				});
-				const stream = topicStreamKey(topic);
-				const eventId = new EventId({ producer: "billing", value: "e-1" });
-				const committing = proxy.stallOn("EXEC");
-				const publishing = publishOutcome(broker, topic, eventId);
-				await committing;
-				await server.client.set(stream, "not a stream");
-				proxy.resume();
-				const refusal = await publishing;
-				await server.client.del(stream);
-				await broker.topology.createTopic(declaration(topic).topics[0]);
-
-				const retried = await publishOutcome(broker, topic, eventId);
-
-				expect({
-					refusal,
-					retried,
-					stored: await server.client.xLen(stream),
-				}).toEqual({
-					refusal: expect.objectContaining({
-						constructor: PublishRejectedError,
-						reason: "lost",
-						cause: errorReply("WRONGTYPE"),
-					}),
-					retried: "published",
-					stored: 1,
-				});
-			});
-		});
-
-		describe("when writes to its topic's entry abort its transaction", () => {
-			it("stores it once on a later attempt", async () => {
-				using proxy = await FaultProxy.start(brokerUrl());
-				const { topic, broker } = await brokers.declare({
-					url: proxy.url,
-					deduplication: true,
-				});
-				const rewritten = proxy
-					.stallOn("EXEC")
-					.then(() => server.entries.rewriteUnchanged(topicEntryKey(topic)));
-
-				const publishing = publishOutcome(
-					broker,
-					topic,
-					new EventId({ producer: "billing", value: "e-1" }),
-				);
-				await rewritten;
-				proxy.resume();
-
-				expect([
-					await publishing,
-					await server.client.xLen(topicStreamKey(topic)),
-				]).toEqual(["published", 1]);
-			});
-
-			it("rejects it as unknown once its attempts outlast the longest publish deadline, storing nothing", async () => {
-				using proxy = await FaultProxy.start(brokerUrl());
-				const clock = new FakeClock();
-				const topic = uniqueTopic();
-				const broker = await brokers.connect({
-					instance: flumeInstance(clock),
-					url: proxy.url,
-					deduplication: true,
-				});
-				await new Declarer(broker.topology).declare(declaration(topic));
-				const rewritten = proxy
-					.stallOn("EXEC")
-					.then(() => server.entries.rewriteUnchanged(topicEntryKey(topic)));
-
-				const publishing = publishOutcome(
-					broker,
-					topic,
-					new EventId({ producer: "billing", value: "e-1" }),
-				);
-				await rewritten;
-				clock.advance(MAX_PUBLISH_DEADLINE_MS);
-				proxy.resume();
-
-				expect([
-					await publishing,
-					await server.client.xLen(topicStreamKey(topic)),
-				]).toEqual([
-					expect.objectContaining({
-						constructor: PublishUnknownError,
-						reason: "deadline",
-					}),
-					0,
-				]);
-			});
-		});
-
 		it("refuses an emit as unavailable once it waited the longest publish deadline for a connection", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());
 			const clock = new FakeClock();
@@ -413,6 +316,103 @@ describe(RedisBroker, () => {
 					reason: "disconnected",
 				}),
 			);
+		});
+
+		describe("when its topic's key comes to hold another type before its transaction", () => {
+			it("rejects it as lost and stores it once the topic is back", async () => {
+				using proxy = await FaultProxy.start(brokerUrl());
+				const { topic, broker } = await brokers.declare({
+					url: proxy.url,
+					deduplication: true,
+				});
+				const stream = topicStreamKey(topic);
+				const eventId = new EventId({ producer: "billing", value: "e-1" });
+				const committing = proxy.stallOn("EXEC");
+				const publishing = publishOutcome(broker, topic, eventId);
+				await committing;
+				await server.client.set(stream, "not a stream");
+				proxy.resume();
+				const refusal = await publishing;
+				await server.client.del(stream);
+				await broker.topology.createTopic(declaration(topic).topics[0]);
+
+				const retried = await publishOutcome(broker, topic, eventId);
+
+				expect({
+					refusal,
+					retried,
+					stored: await server.client.xLen(stream),
+				}).toEqual({
+					refusal: expect.objectContaining({
+						constructor: PublishRejectedError,
+						reason: "lost",
+						cause: errorReply("WRONGTYPE"),
+					}),
+					retried: "published",
+					stored: 1,
+				});
+			});
+		});
+
+		describe("when writes to its topic's entry abort its transaction", () => {
+			it("stores it once on a later attempt", async () => {
+				using proxy = await FaultProxy.start(brokerUrl());
+				const { topic, broker } = await brokers.declare({
+					url: proxy.url,
+					deduplication: true,
+				});
+				const rewritten = proxy
+					.stallOn("EXEC")
+					.then(() => server.entries.rewriteUnchanged(topicEntryKey(topic)));
+
+				const publishing = publishOutcome(
+					broker,
+					topic,
+					new EventId({ producer: "billing", value: "e-1" }),
+				);
+				await rewritten;
+				proxy.resume();
+
+				expect([
+					await publishing,
+					await server.client.xLen(topicStreamKey(topic)),
+				]).toEqual(["published", 1]);
+			});
+
+			it("rejects it as unknown once its attempts outlast the longest publish deadline, storing nothing", async () => {
+				using proxy = await FaultProxy.start(brokerUrl());
+				const clock = new FakeClock();
+				const topic = uniqueTopic();
+				const broker = await brokers.connect({
+					instance: flumeInstance(clock),
+					url: proxy.url,
+					deduplication: true,
+				});
+				await new Declarer(broker.topology).declare(declaration(topic));
+				const rewritten = proxy
+					.stallOn("EXEC")
+					.then(() => server.entries.rewriteUnchanged(topicEntryKey(topic)));
+
+				const publishing = publishOutcome(
+					broker,
+					topic,
+					new EventId({ producer: "billing", value: "e-1" }),
+				);
+				await rewritten;
+				clock.advance(MAX_PUBLISH_DEADLINE_MS);
+				proxy.resume();
+
+				expect([
+					await publishing,
+					await server.client.xLen(topicStreamKey(topic)),
+				]).toEqual([
+					expect.objectContaining({
+						constructor: PublishUnknownError,
+						reason: "deadline",
+					}),
+					0,
+				]);
+			});
 		});
 	});
 });

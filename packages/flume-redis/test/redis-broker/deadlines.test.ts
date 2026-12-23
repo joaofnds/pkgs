@@ -7,7 +7,11 @@ import {
 	SystemClock,
 	Topic,
 } from "@joaofnds/flume";
-import { FaultProxy, pollUntil } from "@joaofnds/flume-test-support";
+import {
+	FaultProxy,
+	pollUntil,
+	rejectionOf,
+} from "@joaofnds/flume-test-support";
 import { RedisBroker } from "../../src/redis-broker";
 import { parkingStreamKey } from "../../src/redis-keys";
 import { brokerUrl } from "../broker-url";
@@ -42,9 +46,7 @@ describe(RedisBroker, () => {
 			proxy.holdNew();
 			const flume = instances.open({ url: proxy.url });
 
-			const starting = flume
-				.start({ deadlineMs: 1_000 })
-				.catch((error: unknown) => error);
+			const starting = rejectionOf(flume.start({ deadlineMs: 1_000 }));
 			await pollUntil(
 				"the broker dials",
 				() => proxy.connectionsHeld > 0,
@@ -93,9 +95,7 @@ describe(RedisBroker, () => {
 				const flume = instances.charging(topic.name, { url: proxy.url });
 				const held = proxy.stallOn(topic.name);
 
-				const ending = call(flume, topic, { deadlineMs: 1_000 }).catch(
-					(error: unknown) => error,
-				);
+				const ending = rejectionOf(call(flume, topic, { deadlineMs: 1_000 }));
 				await held;
 
 				expect(await ending).toEqual(
@@ -124,8 +124,8 @@ describe(RedisBroker, () => {
 				const held = proxy.stallOn(topic.name);
 				const caller = new AbortController();
 				const reason = new Error("deploy cancelled");
-				const ending = call(flume, topic, { signal: caller.signal }).catch(
-					(error: unknown) => error,
+				const ending = rejectionOf(
+					call(flume, topic, { signal: caller.signal }),
 				);
 				await held;
 
@@ -148,9 +148,7 @@ describe(RedisBroker, () => {
 			const flume = instances.charging(topic.name, { url: proxy.url });
 			const held = proxy.stallOn(topic.name);
 
-			const starting = flume
-				.start({ deadlineMs: 1_000 })
-				.catch((error: unknown) => error);
+			const starting = rejectionOf(flume.start({ deadlineMs: 1_000 }));
 			await held;
 
 			expect(await starting).toEqual(
@@ -192,10 +190,12 @@ describe(RedisBroker, () => {
 				const operator = await instances.operator({ url: proxy.url });
 				const held = proxy.stallOn(parkingStreamKey(chargeOf(topic)));
 
-				const ending = call(operator, topic, {
-					limit: 10,
-					deadlineMs: 1_000,
-				}).catch((error: unknown) => error);
+				const ending = rejectionOf(
+					call(operator, topic, {
+						limit: 10,
+						deadlineMs: 1_000,
+					}),
+				);
 				await held;
 
 				expect(await ending).toEqual(
@@ -218,10 +218,12 @@ describe(RedisBroker, () => {
 				const held = proxy.stallOn(parkingStreamKey(chargeOf(topic)));
 				const caller = new AbortController();
 				const reason = new Error("redrive cancelled");
-				const ending = call(operator, topic, {
-					limit: 10,
-					signal: caller.signal,
-				}).catch((error: unknown) => error);
+				const ending = rejectionOf(
+					call(operator, topic, {
+						limit: 10,
+						signal: caller.signal,
+					}),
+				);
 				await held;
 
 				caller.abort(reason);
@@ -243,12 +245,12 @@ describe(RedisBroker, () => {
 			);
 			const held = proxy.stallOn("EXEC");
 
-			const cut = await operator
-				.redrive(
+			const cut = await rejectionOf(
+				operator.redrive(
 					{ topic: topic.name, subscription: "charge" },
 					{ limit: 2, deadlineMs: 1_000 },
-				)
-				.catch((error: unknown) => error);
+				),
+			);
 			await held;
 			const afterCut = {
 				parked: await orders.parked(observer, topic),

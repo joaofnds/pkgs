@@ -110,10 +110,12 @@ describe(RedisBroker, () => {
 		])("refuses an after that is %s", async (_, after) => {
 			const broker = await brokers.connect();
 
-			const refusal = await parkingListed(broker, chargeOf(uniqueTopic()), {
-				limit: 10,
-				after,
-			});
+			const refusal = await rejectionOf(
+				parkingListed(broker, chargeOf(uniqueTopic()), {
+					limit: 10,
+					after,
+				}),
+			);
 
 			expect(refusal).toEqual(
 				new InvalidFlumeConfigurationError({
@@ -128,7 +130,9 @@ describe(RedisBroker, () => {
 			await server.client.set(parkingStreamKey(charge), "not a stream");
 			const broker = await brokers.connect();
 
-			const refusal = await parkingListed(broker, charge, { limit: 10 });
+			const refusal = await rejectionOf(
+				parkingListed(broker, charge, { limit: 10 }),
+			);
 
 			expect(refusal).toEqual(
 				expect.objectContaining({
@@ -142,9 +146,11 @@ describe(RedisBroker, () => {
 			await using user = await server.userWithout("xrange");
 			const broker = await brokers.connect({ url: user.url });
 
-			const refusal = await parkingListed(broker, chargeOf(uniqueTopic()), {
-				limit: 10,
-			});
+			const refusal = await rejectionOf(
+				parkingListed(broker, chargeOf(uniqueTopic()), {
+					limit: 10,
+				}),
+			);
 
 			expect(refusal).toEqual(
 				expect.objectContaining({
@@ -160,9 +166,11 @@ describe(RedisBroker, () => {
 			const broker = await brokers.connect({ url: proxy.url });
 			await cutOff(proxy, broker);
 
-			const refusal = await parkingListed(broker, chargeOf(uniqueTopic()), {
-				limit: 10,
-			});
+			const refusal = await rejectionOf(
+				parkingListed(broker, chargeOf(uniqueTopic()), {
+					limit: 10,
+				}),
+			);
 
 			expect(refusal).toEqual(
 				expect.objectContaining({

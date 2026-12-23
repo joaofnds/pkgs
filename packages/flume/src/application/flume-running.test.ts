@@ -141,6 +141,22 @@ describe(Flume, () => {
 			);
 		});
 
+		it("ends the subscriptions of a topic whose stream a retire deleted as retired", async () => {
+			flume.topic("orders");
+			const charge = flume.on(
+				{ topic: "orders", subscription: "charge" },
+				new RecordingHandler(),
+			);
+			await flume.start();
+
+			retireTopic(server, "orders");
+			server.deleteTopic(new Topic("orders"));
+
+			expect(await charge.terminal).toEqual(
+				expect.objectContaining({ status: "terminal", reason: "retired" }),
+			);
+		});
+
 		describe("when the first re-read after a broadcast position's deletion fails", () => {
 			it("re-reads again and ends the retired subscription without creating its position", async () => {
 				flume.topic("orders");
@@ -174,22 +190,6 @@ describe(Flume, () => {
 					positions: [],
 				});
 			});
-		});
-
-		it("ends the subscriptions of a topic whose stream a retire deleted as retired", async () => {
-			flume.topic("orders");
-			const charge = flume.on(
-				{ topic: "orders", subscription: "charge" },
-				new RecordingHandler(),
-			);
-			await flume.start();
-
-			retireTopic(server, "orders");
-			server.deleteTopic(new Topic("orders"));
-
-			expect(await charge.terminal).toEqual(
-				expect.objectContaining({ status: "terminal", reason: "retired" }),
-			);
 		});
 	});
 

@@ -153,107 +153,6 @@ describe(Flume, () => {
 				]);
 			});
 
-			describe("when the subscription's parking was deleted while no instance ran", () => {
-				let health: SubscriptionHealth;
-
-				beforeEach(async () => {
-					await deployment.startedAndStopped(ordersWith(["charge"]));
-					server.deleteParking(ordersSubscription("charge"));
-					flume.topic("orders");
-					health = flume.on(
-						{ topic: "orders", subscription: "charge" },
-						new RecordingHandler(),
-					);
-				});
-
-				it("ends the subscription as its parking lost", async () => {
-					await flume.start();
-
-					expect(health.state).toEqual({
-						status: "terminal",
-						reason: "lost",
-						cause: expect.any(ParkingLostError),
-					});
-				});
-
-				it("adds an unknown count to the subscription's expired parked messages, and no gap", async () => {
-					await flume.start();
-					await nextTurn();
-
-					expect(flume.status().gaps).toEqual([
-						expect.objectContaining({
-							subscription: "charge",
-							unknown: { count: 0, bound: "unknown" },
-							parkedUnknown: { count: 1, bound: "unknown" },
-						}),
-					]);
-				});
-
-				it("adds both a gap and an expired parked count when the position went with it", async () => {
-					server.deletePosition(ordersSubscription("charge"));
-
-					await flume.start();
-					await nextTurn();
-
-					expect(flume.status().gaps).toEqual([
-						expect.objectContaining({
-							subscription: "charge",
-							unknown: { count: 1, bound: "unknown" },
-							parkedUnknown: { count: 1, bound: "unknown" },
-						}),
-					]);
-				});
-			});
-
-			describe("when a park finds the subscription's parking deleted", () => {
-				beforeEach(async () => {
-					flume.topic("orders");
-					flume.on(
-						{ topic: "orders", subscription: "charge" },
-						{
-							handle: async () => {
-								throw new PermanentFailure("the order cannot be charged");
-							},
-						},
-						{ retry: new RetryPolicy({ maxAttempts: 1 }) },
-					);
-					await flume.start();
-					server.deleteParking(ordersSubscription("charge"));
-
-					await flume.emit("orders", "one");
-					await broker.idle();
-					await nextTurn();
-				});
-
-				it("adds an unknown count to the subscription's expired parked messages, and no gap", () => {
-					expect(flume.status().gaps).toEqual([
-						expect.objectContaining({
-							subscription: "charge",
-							unknown: { count: 0, bound: "unknown" },
-							parkedUnknown: { count: 1, bound: "unknown" },
-						}),
-					]);
-				});
-
-				it("reports that count to the probe as expired parked messages of unknown number", () => {
-					expect({
-						gaps: probe.gapCalls,
-						expired: probe.parkedExpiredCalls,
-					}).toEqual({
-						gaps: [],
-						expired: [
-							{
-								topic: "orders",
-								namespace: "billing",
-								subscription: "charge",
-								count: 1,
-								bound: "unknown",
-							},
-						],
-					});
-				});
-			});
-
 			it("starts the subscriptions whose resources survive", async () => {
 				await deployment.startedAndStopped(ordersWith(["charge", "audit"]));
 				server.deletePosition(ordersSubscription("charge"));
@@ -371,6 +270,107 @@ describe(Flume, () => {
 				await flume.start();
 
 				expect(audit.state).toEqual({ status: "running" });
+			});
+
+			describe("when the subscription's parking was deleted while no instance ran", () => {
+				let health: SubscriptionHealth;
+
+				beforeEach(async () => {
+					await deployment.startedAndStopped(ordersWith(["charge"]));
+					server.deleteParking(ordersSubscription("charge"));
+					flume.topic("orders");
+					health = flume.on(
+						{ topic: "orders", subscription: "charge" },
+						new RecordingHandler(),
+					);
+				});
+
+				it("ends the subscription as its parking lost", async () => {
+					await flume.start();
+
+					expect(health.state).toEqual({
+						status: "terminal",
+						reason: "lost",
+						cause: expect.any(ParkingLostError),
+					});
+				});
+
+				it("adds an unknown count to the subscription's expired parked messages, and no gap", async () => {
+					await flume.start();
+					await nextTurn();
+
+					expect(flume.status().gaps).toEqual([
+						expect.objectContaining({
+							subscription: "charge",
+							unknown: { count: 0, bound: "unknown" },
+							parkedUnknown: { count: 1, bound: "unknown" },
+						}),
+					]);
+				});
+
+				it("adds both a gap and an expired parked count when the position went with it", async () => {
+					server.deletePosition(ordersSubscription("charge"));
+
+					await flume.start();
+					await nextTurn();
+
+					expect(flume.status().gaps).toEqual([
+						expect.objectContaining({
+							subscription: "charge",
+							unknown: { count: 1, bound: "unknown" },
+							parkedUnknown: { count: 1, bound: "unknown" },
+						}),
+					]);
+				});
+			});
+
+			describe("when a park finds the subscription's parking deleted", () => {
+				beforeEach(async () => {
+					flume.topic("orders");
+					flume.on(
+						{ topic: "orders", subscription: "charge" },
+						{
+							handle: async () => {
+								throw new PermanentFailure("the order cannot be charged");
+							},
+						},
+						{ retry: new RetryPolicy({ maxAttempts: 1 }) },
+					);
+					await flume.start();
+					server.deleteParking(ordersSubscription("charge"));
+
+					await flume.emit("orders", "one");
+					await broker.idle();
+					await nextTurn();
+				});
+
+				it("adds an unknown count to the subscription's expired parked messages, and no gap", () => {
+					expect(flume.status().gaps).toEqual([
+						expect.objectContaining({
+							subscription: "charge",
+							unknown: { count: 0, bound: "unknown" },
+							parkedUnknown: { count: 1, bound: "unknown" },
+						}),
+					]);
+				});
+
+				it("reports that count to the probe as expired parked messages of unknown number", () => {
+					expect({
+						gaps: probe.gapCalls,
+						expired: probe.parkedExpiredCalls,
+					}).toEqual({
+						gaps: [],
+						expired: [
+							{
+								topic: "orders",
+								namespace: "billing",
+								subscription: "charge",
+								count: 1,
+								bound: "unknown",
+							},
+						],
+					});
+				});
 			});
 		});
 	});

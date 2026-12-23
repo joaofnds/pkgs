@@ -187,9 +187,7 @@ export const topologyLossCases = {
 		const before = await fixture.resources.reportedTopicLength();
 		await fixture.resources.deleteTopic();
 
-		const after = await fixture.resources
-			.reportedTopicLength()
-			.catch((error: unknown) => error);
+		const after = await fixture.resources.reportedTopicLength();
 
 		assertClaim({
 			claim:

@@ -9,7 +9,6 @@ import {
 import { consumerBySubscription } from "../test-support/consumer-by-subscription";
 import { declaredSettings } from "../test-support/declared-settings";
 import { jobsSubscription } from "../test-support/jobs-subscription";
-import { outcomeOf } from "../test-support/outcome-of";
 import { preparedHandle } from "../test-support/prepared-handle";
 import { RunningWorkers } from "../test-support/running-workers";
 import { FakeClock, FakeProbe, FakeRandom } from "../testing";
@@ -41,7 +40,7 @@ describe(Worker, () => {
 			let probe: FakeProbe;
 			let sibling: SubscriptionHealth;
 			let failed: SubscriptionHealth;
-			let admission: unknown;
+			let admission: Promise<void>;
 
 			beforeEach(async () => {
 				probe = new FakeProbe();
@@ -61,13 +60,12 @@ describe(Worker, () => {
 				failed = run.register(waiting);
 				await run.startDeclared(waiting);
 
-				admission = await outcomeOf(
-					run.admit(waiting, declaredSettings(waiting)),
-				);
+				admission = run.admit(waiting, declaredSettings(waiting));
+				await admission;
 			});
 
-			it("settles the admission", () => {
-				expect(admission).toBeUndefined();
+			it("settles the admission", async () => {
+				expect(await admission).toBeUndefined();
 			});
 
 			it("ends the subscription with the failure", () => {

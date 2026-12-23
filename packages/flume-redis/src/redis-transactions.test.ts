@@ -1,4 +1,5 @@
-import { describe, expect, it } from "bun:test";
+import { beforeEach, describe, expect, it } from "bun:test";
+import { rejectionOf } from "@joaofnds/flume-test-support";
 import { RedisTransactions } from "./redis-transactions";
 import { RecordingConnection } from "./test-support/recording-connection";
 
@@ -54,24 +55,36 @@ describe(RedisTransactions, () => {
 	});
 
 	describe("when the watch an earlier section left cannot be cleared", () => {
-		it("fails the section without running it, and still runs the next", async () => {
-			const connection = new RecordingConnection();
-			const transactions = new RedisTransactions(connection);
-			const refusal = new Error("NOPERM");
-			const started: string[] = [];
-			connection.refuseNextUnwatch(refusal);
+		const refusal = new Error("NOPERM");
+		let transactions: RedisTransactions<RecordingConnection>;
+		let started: string[];
 
-			const failed = transactions
-				.run(async () => {
+		beforeEach(() => {
+			const connection = new RecordingConnection();
+			connection.refuseNextUnwatch(refusal);
+			transactions = new RedisTransactions(connection);
+			started = [];
+		});
+
+		it("fails the section without running it", async () => {
+			const failure = await rejectionOf(
+				transactions.run(async () => {
 					started.push("on a stale watch");
-				})
-				.catch((cause: unknown) => cause);
-			const next = transactions.run(async () => {
+				}),
+			);
+
+			expect(failure).toBe(refusal);
+			expect(started).toEqual([]);
+		});
+
+		it("still runs the next section", async () => {
+			const failed = rejectionOf(transactions.run(async () => {}));
+
+			await transactions.run(async () => {
 				started.push("next");
 			});
-			await next;
+			await failed;
 
-			expect(await failed).toBe(refusal);
 			expect(started).toEqual(["next"]);
 		});
 	});
@@ -95,7 +108,7 @@ describe(RedisTransactions, () => {
 			});
 
 			waitLimit.abort(reason);
-			const rejection = await waiting.catch((cause: unknown) => cause);
+			const rejection = await rejectionOf(waiting);
 			inProgress.resolve();
 			await Promise.all([first, behind]);
 
@@ -110,11 +123,11 @@ describe(RedisTransactions, () => {
 			waitLimit.abort(reason);
 			let ran = false;
 
-			const rejection = await transactions
-				.run(async () => {
+			const rejection = await rejectionOf(
+				transactions.run(async () => {
 					ran = true;
-				}, waitLimit.signal)
-				.catch((cause: unknown) => cause);
+				}, waitLimit.signal),
+			);
 
 			expect(rejection).toBe(reason);
 			expect(ran).toBe(false);

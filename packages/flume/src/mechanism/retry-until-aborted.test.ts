@@ -128,16 +128,26 @@ describe(retryUntilAborted, () => {
 			expect(await connected).toBe("session");
 		});
 
-		it("rejects with its reason once the attempt in flight fails, and reports no failure", async () => {
-			const dial = server.holds();
-			const rejection = rejectionOf(retryUntilAborted(retrying));
-			await nextTurn();
+		describe("while an attempt that then fails is in flight", () => {
+			let rejection: unknown;
 
-			closing.abort(closed);
-			dial.reject(wrongPassword);
+			beforeEach(async () => {
+				const dial = server.holds();
+				const retried = rejectionOf(retryUntilAborted(retrying));
+				await nextTurn();
 
-			expect(await rejection).toBe(closed);
-			expect(failures).toEqual([]);
+				closing.abort(closed);
+				dial.reject(wrongPassword);
+				rejection = await retried;
+			});
+
+			it("rejects with its reason", () => {
+				expect(rejection).toBe(closed);
+			});
+
+			it("reports no failure", () => {
+				expect(failures).toEqual([]);
+			});
 		});
 	});
 });

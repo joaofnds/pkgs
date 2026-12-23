@@ -13,7 +13,6 @@ import { elapse } from "../test-support/elapse";
 import { nextTurn, settlesWithinATurn } from "../test-support/event-loop-turn";
 import { HeldHandler } from "../test-support/held-handler";
 import { jsonEnvelope } from "../test-support/json-envelope";
-import { outcomeOf } from "../test-support/outcome-of";
 import { rejectionOf } from "../test-support/rejection-of";
 import { RunningWorkers } from "../test-support/running-workers";
 import { sendEmail } from "../test-support/send-email";
@@ -43,6 +42,32 @@ describe(Worker, () => {
 	});
 
 	afterEach(() => workers.stop());
+
+	it.each(["", "fake-instance", "0123456789ABCDEF", "0123456789abcdef0"])(
+		"rejects a broadcast delivery with the instance id %p",
+		async (instanceId) => {
+			const receiver = await connectedBroker(new FakeServer(), {
+				clock,
+				id: instanceId,
+			});
+			const sub = sendEmail({
+				handler,
+				maxAttempts: 1,
+				delivery: DeliveryMode.Broadcast,
+			});
+			await workers.running(sub, { consumer: receiver });
+
+			const delivering = receiver.deliverFresh(sub, {
+				id: "1",
+				body: jsonEnvelope({}),
+			});
+
+			expect(await rejectionOf(delivering)).toEqual(
+				anError(InvalidDeliveryError, { field: "instanceId" }),
+			);
+			expect(handler.events).toHaveLength(0);
+		},
+	);
 
 	describe("when a broadcast delivery cannot run again", () => {
 		it.each([
@@ -155,9 +180,7 @@ describe(Worker, () => {
 			});
 			await workers.running(sub);
 			handler.fail();
-			void outcomeOf(
-				broker.deliverFresh(sub, { id: "1", body: jsonEnvelope({}) }),
-			);
+			void broker.deliverFresh(sub, { id: "1", body: jsonEnvelope({}) });
 			await nextTurn();
 
 			await elapse(clock, FIRST_DELAY_MS - 1);
@@ -174,9 +197,7 @@ describe(Worker, () => {
 			});
 			await workers.running(sub);
 			handler.fail();
-			void outcomeOf(
-				broker.redeliver(sub, { id: "1", body: jsonEnvelope({}), count: 3 }),
-			);
+			void broker.redeliver(sub, { id: "1", body: jsonEnvelope({}), count: 3 });
 			await nextTurn();
 
 			await advanceInSteps(clock, { steps: 2, stepMs: 1_100 });
@@ -196,9 +217,7 @@ describe(Worker, () => {
 			});
 			await workers.running(sub);
 			handler.fail();
-			void outcomeOf(
-				broker.deliverFresh(sub, { id: "1", body: jsonEnvelope({}) }),
-			);
+			void broker.deliverFresh(sub, { id: "1", body: jsonEnvelope({}) });
 			await nextTurn();
 
 			await advanceInSteps(clock, { steps: 9, stepMs: 250 });
@@ -218,9 +237,7 @@ describe(Worker, () => {
 				handler: { handle: () => overran.promise },
 			});
 			await workers.running(sub);
-			void outcomeOf(
-				broker.deliverFresh(sub, { id: "1", body: jsonEnvelope({}) }),
-			);
+			void broker.deliverFresh(sub, { id: "1", body: jsonEnvelope({}) });
 			await advanceInSteps(clock, { steps: 5, stepMs: 1_000 });
 
 			overran.resolve();
@@ -245,7 +262,7 @@ describe(Worker, () => {
 			await nextTurn();
 
 			await w.stop(AbortSignal.abort());
-			await outcomeOf(delivering);
+			await delivering;
 			await elapse(clock, FIRST_DELAY_MS);
 
 			expect(handler.events).toHaveLength(1);
@@ -289,7 +306,7 @@ describe(Worker, () => {
 			});
 			const w = await workers.running(sub);
 			handler.fail();
-			const delivering = outcomeOf(
+			const delivering = rejectionOf(
 				broker.deliverFresh(sub, { id: "1", body: jsonEnvelope({}) }),
 			);
 			await nextTurn();
@@ -417,32 +434,6 @@ describe(Worker, () => {
 			expect(held.runs).toBe(2);
 		});
 	});
-
-	it.each(["", "fake-instance", "0123456789ABCDEF", "0123456789abcdef0"])(
-		"rejects a broadcast delivery with the instance id %p",
-		async (instanceId) => {
-			const receiver = await connectedBroker(new FakeServer(), {
-				clock,
-				id: instanceId,
-			});
-			const sub = sendEmail({
-				handler,
-				maxAttempts: 1,
-				delivery: DeliveryMode.Broadcast,
-			});
-			await workers.running(sub, { consumer: receiver });
-
-			const delivering = receiver.deliverFresh(sub, {
-				id: "1",
-				body: jsonEnvelope({}),
-			});
-
-			expect(await rejectionOf(delivering)).toEqual(
-				anError(InvalidDeliveryError, { field: "instanceId" }),
-			);
-			expect(handler.events).toHaveLength(0);
-		},
-	);
 
 	describe("when a broadcast delivery outlives its lease while its handler runs", () => {
 		let held: HeldHandler;

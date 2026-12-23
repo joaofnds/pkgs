@@ -51,6 +51,50 @@ describe(Worker, () => {
 
 	afterEach(() => workers.stop());
 
+	it("parks a delivery whose handler fails at its last attempt, with cause exhausted", async () => {
+		handler.fail();
+		const sub = sendEmail({ handler, maxAttempts: 5 });
+		await workers.running(sub);
+
+		const msg = await broker.redeliver(sub, {
+			id: "1",
+			body: jsonEnvelope({}),
+			count: 5,
+		});
+
+		expect(parkedRecord(broker, sub).details).toMatchObject({
+			source: { cause: "exhausted" },
+			deliveryCount: 5,
+		});
+		expect([handler.events.length, settlementOf(msg)]).toEqual([1, PARKED]);
+	});
+
+	it.each<[string, EventHandler]>([
+		["rejected", new RejectingHandler(new PermanentFailure("account closed"))],
+		[
+			"thrown before the handler returns",
+			new ThrowingHandler(new PermanentFailure("account closed")),
+		],
+	])(
+		"parks a permanent handler failure %s on its first invocation with the event's original bytes and identity",
+		async (_, permanent) => {
+			const sub = sendEmail({ handler: permanent });
+			await workers.running(sub);
+			const body = jsonEnvelope({ order: 42 });
+
+			const delivery = await broker.deliverFresh(sub, { id: "native-9", body });
+
+			expect(settlementOf(delivery)).toEqual(PARKED);
+
+			const record = parkedRecord(broker, sub);
+
+			expect(record.eventId).toEqual(JSON_EVENT_ID);
+			expect(record.body).toEqual(body);
+			expect(record.details.source).toEqual({ cause: "permanent-failure" });
+			expect(record.details.deliveryCount).toBe(1);
+		},
+	);
+
 	describe("when a malformed frame is redelivered", () => {
 		const body = Uint8Array.of(3);
 		let sub: Subscription;
@@ -211,24 +255,6 @@ describe(Worker, () => {
 		});
 	});
 
-	it("parks a delivery whose handler fails at its last attempt, with cause exhausted", async () => {
-		handler.fail();
-		const sub = sendEmail({ handler, maxAttempts: 5 });
-		await workers.running(sub);
-
-		const msg = await broker.redeliver(sub, {
-			id: "1",
-			body: jsonEnvelope({}),
-			count: 5,
-		});
-
-		expect(parkedRecord(broker, sub).details).toMatchObject({
-			source: { cause: "exhausted" },
-			deliveryCount: 5,
-		});
-		expect([handler.events.length, settlementOf(msg)]).toEqual([1, PARKED]);
-	});
-
 	describe("when a sixth delivery arrives past its five attempts", () => {
 		let sub: Subscription;
 
@@ -343,32 +369,6 @@ describe(Worker, () => {
 			});
 		});
 	});
-
-	it.each<[string, EventHandler]>([
-		["rejected", new RejectingHandler(new PermanentFailure("account closed"))],
-		[
-			"thrown before the handler returns",
-			new ThrowingHandler(new PermanentFailure("account closed")),
-		],
-	])(
-		"parks a permanent handler failure %s on its first invocation with the event's original bytes and identity",
-		async (_, permanent) => {
-			const sub = sendEmail({ handler: permanent });
-			await workers.running(sub);
-			const body = jsonEnvelope({ order: 42 });
-
-			const delivery = await broker.deliverFresh(sub, { id: "native-9", body });
-
-			expect(settlementOf(delivery)).toEqual(PARKED);
-
-			const record = parkedRecord(broker, sub);
-
-			expect(record.eventId).toEqual(JSON_EVENT_ID);
-			expect(record.body).toEqual(body);
-			expect(record.details.source).toEqual({ cause: "permanent-failure" });
-			expect(record.details.deliveryCount).toBe(1);
-		},
-	);
 
 	describe("when the broker does not confirm the acknowledgement of a parked delivery", () => {
 		let sub: Subscription;

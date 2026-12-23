@@ -69,7 +69,7 @@ describe(WriteConfirmation, () => {
 			expect([askedMeanwhile, questions.length]).toEqual([1, 2]);
 		});
 
-		it("leaves later writes unconfirmed when the question fails, and asks again for the next", async () => {
+		it("leaves the later writes unconfirmed when the question fails", async () => {
 			const broken = new Error("read ECONNRESET");
 			const failures = Promise.all([
 				rejectionOf(first),
@@ -79,6 +79,11 @@ describe(WriteConfirmation, () => {
 			questions[0]?.reject(broken);
 
 			expect(await failures).toEqual([broken, broken]);
+		});
+
+		it("asks again for the next write once a question has failed", async () => {
+			questions[0]?.reject(new Error("read ECONNRESET"));
+			await rejectionOf(first);
 
 			const next = confirmation.confirmed(eventId);
 			await nextTurn();

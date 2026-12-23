@@ -220,7 +220,7 @@ describe(RedisBroker, () => {
 					expect(holds).toEqual(["held", "held"]);
 				});
 
-				it("finds a delivery another instance claimed fenced, and leaves that claim in place", async () => {
+				it("finds a delivery another instance claimed fenced", async () => {
 					const delivery = await ClaimedDelivery.start({ server, brokers });
 					const msg = await delivery.first();
 					await delivery.group.claim(delivery.id, {
@@ -230,6 +230,17 @@ describe(RedisBroker, () => {
 					const holds = [await msg.extend(), await msg.nack()];
 
 					expect(holds).toEqual(["fenced", "fenced"]);
+				});
+
+				it("leaves the claim another instance made in place", async () => {
+					const delivery = await ClaimedDelivery.start({ server, brokers });
+					const msg = await delivery.first();
+					await delivery.group.claim(delivery.id, {
+						idleMs: OTHER_CLAIM_IDLE_MS,
+					});
+
+					await msg.extend();
+					await msg.nack();
 
 					const entry = await delivery.group.pendingEntry(delivery.id);
 					const idle = entry?.millisecondsSinceLastDelivery;
@@ -280,15 +291,25 @@ describe(RedisBroker, () => {
 					}).toEqual({ deliveryCount: 3, hold: "held" });
 				});
 
-				it("delivers again what a stale hand-back released, and fences the holder it released it from", async () => {
+				it("delivers again what a stale hand-back released", async () => {
 					const delivery = await ClaimedDelivery.start({ server, brokers });
-					const first = await delivery.first();
+					await delivery.first();
 
 					await delivery.group.leaveIdle(delivery.id);
 					await delivery.untilDelivered(2);
 
 					expect(delivery.deliveryCounts).toEqual([2, 3]);
-					expect(await first.extend()).toBe("fenced");
+				});
+
+				it("finds a delivery a stale hand-back gave to its next holder fenced", async () => {
+					const delivery = await ClaimedDelivery.start({ server, brokers });
+					const first = await delivery.first();
+					await delivery.group.leaveIdle(delivery.id);
+					await delivery.untilDelivered(2);
+
+					const hold = await first.extend();
+
+					expect(hold).toBe("fenced");
 				});
 			});
 		});

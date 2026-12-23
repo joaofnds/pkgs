@@ -84,12 +84,10 @@ describe(FaultProxy, () => {
 				const control = await clients.connect(upstream.url);
 
 				const stalled = proxy.stallOn(marker);
-
-				expect(await client.echoBytes(prefix)).toEqual(prefix);
-
+				await client.echoBytes(prefix);
 				const before = upstream.received();
-				const reply = client.echoBytes(suffix);
 
+				const reply = client.echoBytes(suffix);
 				const observed = await Promise.race([
 					stalled.then(() => "held"),
 					reply.then(() => "escaped"),
@@ -106,6 +104,23 @@ describe(FaultProxy, () => {
 				]);
 			},
 		);
+
+		it("keeps partial marker bytes separately for every connection", async () => {
+			const first = await clients.connect(proxy.url);
+			const second = await clients.connect(proxy.url);
+			const stalled = proxy.stallOn("é");
+			await first.echoBytes(Buffer.from([0xc3]));
+
+			const reply = second.echoBytes(Buffer.from([0xa9]));
+			const shared = await Promise.race([
+				reply.then(() => false),
+				stalled.then(() => true),
+			]);
+			proxy.resume();
+			await reply;
+
+			expect(shared).toBe(false);
+		});
 
 		describe("when traffic is already held", () => {
 			it("holds what a connection sends before the marker too", async () => {
@@ -159,42 +174,27 @@ describe(FaultProxy, () => {
 		});
 	});
 
-	it("keeps partial marker bytes separately for every connection", async () => {
-		const first = await clients.connect(proxy.url);
-		const second = await clients.connect(proxy.url);
-		const stalled = proxy.stallOn("é");
-		const lead = Buffer.from([0xc3]);
-
-		const tail = Buffer.from([0xa9]);
-
-		expect(await first.echoBytes(lead)).toEqual(lead);
-
-		const reply = second.echoBytes(tail);
-
-		const shared = await Promise.race([
-			reply.then(() => false),
-			stalled.then(() => true),
-		]);
-		proxy.resume();
-		await reply;
-
-		expect(shared).toBe(false);
-	});
-
 	describe("dropRepliesAfter", () => {
-		it("drops the reply to a forwarded command while an independent connection keeps working", async () => {
+		it("drops the reply to a forwarded command", async () => {
 			const publishing = await clients.connect(proxy.url);
-			const control = await clients.connect(proxy.url);
 			const dropped = proxy.dropRepliesAfter("write");
+
 			const outcome = publishing.echo("WRITE").catch(() => "closed");
-
 			await dropped;
-
-			expect(await control.echo("ping")).toBe("ping");
-
 			proxy.sever();
 
 			expect(await outcome).toBe("closed");
+		});
+
+		it("keeps the replies to every other connection", async () => {
+			const publishing = await clients.connect(proxy.url);
+			const other = await clients.connect(proxy.url);
+			const dropped = proxy.dropRepliesAfter("write");
+
+			publishing.send("WRITE");
+			await dropped;
+
+			expect(await other.echo("ping")).toBe("ping");
 		});
 	});
 

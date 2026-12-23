@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 import { orderEvent } from "../test-support/order-event";
-import { outcomeOf } from "../test-support/outcome-of";
 import { rejectionOf } from "../test-support/rejection-of";
 import { RecordingHandler } from "./recording-handler";
 
@@ -31,7 +30,7 @@ describe(RecordingHandler, () => {
 
 		handler.succeed();
 
-		expect(await outcomeOf(handler.handle(orderEvent("one")))).toBeUndefined();
+		expect(await handler.handle(orderEvent("one"))).toBeUndefined();
 	});
 
 	describe("reset", () => {
@@ -48,9 +47,7 @@ describe(RecordingHandler, () => {
 
 			handler.reset();
 
-			expect(
-				await outcomeOf(handler.handle(orderEvent("one"))),
-			).toBeUndefined();
+			expect(await handler.handle(orderEvent("one"))).toBeUndefined();
 		});
 	});
 });

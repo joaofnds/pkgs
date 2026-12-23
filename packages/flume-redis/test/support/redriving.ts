@@ -1,6 +1,7 @@
 import {
 	Broker,
 	ParkingPage,
+	RedriveOutcome,
 	RedriveRules,
 	SubscriptionAddress,
 } from "@joaofnds/flume";
@@ -11,8 +12,11 @@ export function redriving(
 	subscription: SubscriptionAddress,
 	page: ParkingPage,
 	rules: RedriveRules = frameMover,
-): Promise<unknown> {
-	return broker.parking
-		.redrive(subscription, page, rules, new AbortController().signal)
-		.catch((error: unknown) => error);
+): Promise<RedriveOutcome> {
+	return broker.parking.redrive(
+		subscription,
+		page,
+		rules,
+		new AbortController().signal,
+	);
 }

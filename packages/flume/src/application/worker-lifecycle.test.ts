@@ -17,7 +17,6 @@ import { DeclaredWorker } from "../test-support/declared-worker";
 import { DeliveringOnActivation } from "../test-support/delivering-on-activation";
 import { jobsSubscription } from "../test-support/jobs-subscription";
 import { jsonBytes } from "../test-support/json-bytes";
-import { outcomeOf } from "../test-support/outcome-of";
 import { preparedHandle } from "../test-support/prepared-handle";
 import { RecordingReader } from "../test-support/recording-reader";
 import { rejectionOf } from "../test-support/rejection-of";
@@ -63,6 +62,82 @@ describe(Worker, () => {
 			expect(health.state).toEqual({ status: "starting" });
 		});
 
+		it("lists each subscription's state with its cause in its status", async () => {
+			const refusedReader = preparedHandle();
+			const refusal = new Error("group deleted");
+			const run = workers.create({
+				consumer: consumerBySubscription({
+					running: () => preparedHandle(),
+					refused: () => refusedReader,
+				}),
+			});
+			run.register(jobsSubscription("running"));
+			const refused = run.register(jobsSubscription("refused"));
+			await run.startDeclared();
+
+			refusedReader.lifetime.fail("refused", refusal);
+			await refused.terminal;
+
+			expect(run.status()).toMatchObject({
+				subscriptions: [
+					{ subscription: "running", state: { status: "running" } },
+					{
+						subscription: "refused",
+						state: {
+							status: "terminal",
+							reason: "refused",
+							cause: refusal,
+						},
+					},
+				],
+			});
+		});
+
+		it("cancels a queued activation when another consumer fails first", async () => {
+			const second = new RecordingReader();
+			const run = workers.create({
+				consumer: consumerBySubscription({
+					first: () =>
+						preparedHandle({
+							activate: async () => second.lifetime.fail("refused"),
+						}),
+					second: () => second,
+				}),
+			});
+			run.register(jobsSubscription("first"));
+			const isolated = run.register(jobsSubscription("second"));
+
+			await run.startDeclared();
+			await isolated.terminal;
+			await run.stop(AbortSignal.abort());
+
+			expect(second.calls).toEqual(["stop"]);
+		});
+
+		it("acknowledges a message delivered before activation returns", async () => {
+			const frame = new Envelope({
+				id: new EventId({ producer: "fixture", value: "job" }),
+				dispatchedAt: new Date(0),
+				payload: jsonBytes("invoice"),
+			});
+			const message = new FakeDeliveredMessage({
+				topic,
+				id: "1",
+				body: frame.toBytes(),
+				deliveryCount: 1,
+				storedAtServerMs: frame.dispatchedAt.getTime(),
+				route: "topic",
+			});
+			const consumer = new DeliveringOnActivation(message);
+			const run = workers.create({ consumer });
+			run.register(jobsSubscription("billing"));
+
+			await run.startDeclared();
+			await consumer.delivered;
+
+			expect(message.acked).toBe(true);
+		});
+
 		describe("when a later prepare is refused", () => {
 			const refusal = new Error("consumer refused");
 			let second: PromiseWithResolvers<PreparedConsumer>;
@@ -87,7 +162,7 @@ describe(Worker, () => {
 				});
 				run.register(jobsSubscription("first"));
 				refused = run.register(jobsSubscription("second"));
-				started = outcomeOf(run.startDeclared());
+				started = rejectionOf(run.startDeclared());
 				await preparingSecond.promise;
 			});
 
@@ -162,7 +237,7 @@ describe(Worker, () => {
 				});
 				run.register(jobsSubscription("first"));
 				run.register(jobsSubscription("second"));
-				started = outcomeOf(run.startDeclared());
+				started = rejectionOf(run.startDeclared());
 				await installing.promise;
 			});
 
@@ -244,58 +319,6 @@ describe(Worker, () => {
 
 				expect(sibling.state.status).toBe("running");
 			});
-		});
-
-		it("lists each subscription's state with its cause in its status", async () => {
-			const refusedReader = preparedHandle();
-			const refusal = new Error("group deleted");
-			const run = workers.create({
-				consumer: consumerBySubscription({
-					running: () => preparedHandle(),
-					refused: () => refusedReader,
-				}),
-			});
-			run.register(jobsSubscription("running"));
-			const refused = run.register(jobsSubscription("refused"));
-			await run.startDeclared();
-
-			refusedReader.lifetime.fail("refused", refusal);
-			await refused.terminal;
-
-			expect(run.status()).toMatchObject({
-				subscriptions: [
-					{ subscription: "running", state: { status: "running" } },
-					{
-						subscription: "refused",
-						state: {
-							status: "terminal",
-							reason: "refused",
-							cause: refusal,
-						},
-					},
-				],
-			});
-		});
-
-		it("cancels a queued activation when another consumer fails first", async () => {
-			const second = new RecordingReader();
-			const run = workers.create({
-				consumer: consumerBySubscription({
-					first: () =>
-						preparedHandle({
-							activate: async () => second.lifetime.fail("refused"),
-						}),
-					second: () => second,
-				}),
-			});
-			run.register(jobsSubscription("first"));
-			const isolated = run.register(jobsSubscription("second"));
-
-			await run.startDeclared();
-			await isolated.terminal;
-			await run.stop(AbortSignal.abort());
-
-			expect(second.calls).toEqual(["stop"]);
 		});
 
 		describe("when a consumer fails and the cleanup of another fails", () => {
@@ -445,30 +468,6 @@ describe(Worker, () => {
 					{ subscription: "second" },
 				]);
 			});
-		});
-
-		it("acknowledges a message delivered before activation returns", async () => {
-			const frame = new Envelope({
-				id: new EventId({ producer: "fixture", value: "job" }),
-				dispatchedAt: new Date(0),
-				payload: jsonBytes("invoice"),
-			});
-			const message = new FakeDeliveredMessage({
-				topic,
-				id: "1",
-				body: frame.toBytes(),
-				deliveryCount: 1,
-				storedAtServerMs: frame.dispatchedAt.getTime(),
-				route: "topic",
-			});
-			const consumer = new DeliveringOnActivation(message);
-			const run = workers.create({ consumer });
-			run.register(jobsSubscription("billing"));
-
-			await run.startDeclared();
-			await consumer.delivered;
-
-			expect(message.acked).toBe(true);
 		});
 	});
 });

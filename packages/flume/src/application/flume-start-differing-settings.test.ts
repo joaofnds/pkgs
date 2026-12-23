@@ -375,6 +375,23 @@ describe(Flume, () => {
 					]);
 				});
 
+				it("tells the probe of each drift once while it lasts", async () => {
+					await deployment.started(
+						ordersWith(["charge"], { retry: { maxAttempts: 7 } }),
+					);
+					await startCharge(flume, 7);
+					await deployment.reconciled(
+						ordersWith(["charge"], { retry: { maxAttempts: 3 } }),
+					);
+
+					await elapse(clock, 60_000);
+					await elapse(clock, 60_000);
+
+					expect(probe.topologyDrifts).toEqual([
+						chargeAttemptsDrift({ declared: 7, actual: 3 }),
+					]);
+				});
+
 				describe("when a periodic re-read cannot read one entry", () => {
 					it("reports the entry and the broker's error", async () => {
 						await deployment.started(
@@ -661,23 +678,6 @@ describe(Flume, () => {
 					it("leaves the subscriptions of other topics running", () => {
 						expect(bill.state).toEqual({ status: "running" });
 					});
-				});
-
-				it("tells the probe of each drift once while it lasts", async () => {
-					await deployment.started(
-						ordersWith(["charge"], { retry: { maxAttempts: 7 } }),
-					);
-					await startCharge(flume, 7);
-					await deployment.reconciled(
-						ordersWith(["charge"], { retry: { maxAttempts: 3 } }),
-					);
-
-					await elapse(clock, 60_000);
-					await elapse(clock, 60_000);
-
-					expect(probe.topologyDrifts).toEqual([
-						chargeAttemptsDrift({ declared: 7, actual: 3 }),
-					]);
 				});
 			});
 		});

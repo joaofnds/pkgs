@@ -14,6 +14,7 @@ import {
 	FaultProxy,
 	frameMover,
 	pollUntil,
+	rejectionOf,
 } from "@joaofnds/flume-test-support";
 import { RedisBroker } from "../../src/redis-broker";
 import {
@@ -114,7 +115,7 @@ describe(RedisBroker, () => {
 			await server.client.del(redriveStreamKey(sub));
 			await server.parking.park(sub, "1-0");
 
-			const refusal = await redriving(broker, sub, { limit: 10 });
+			const refusal = await rejectionOf(redriving(broker, sub, { limit: 10 }));
 
 			expect({
 				refusal,
@@ -133,9 +134,8 @@ describe(RedisBroker, () => {
 		});
 
 		it("checks its rules against the subscription's record entries as the server holds them", async () => {
-			const charge = chargeOf(uniqueTopic());
+			const charge = await server.parking.redrivable("1-0");
 			await server.client.set(topicEntryKey(charge.topic), "topic entry");
-			await server.parking.park(charge, "1-0");
 			const broker = await brokers.connect();
 			const checked: RedrivenEntries[] = [];
 
@@ -164,16 +164,18 @@ describe(RedisBroker, () => {
 			const broker = await brokers.connect();
 			const refused = new Error("retired");
 
-			const refusal = await redriving(
-				broker,
-				charge,
-				{ limit: 10 },
-				{
-					...frameMover,
-					admit: () => {
-						throw refused;
+			const refusal = await rejectionOf(
+				redriving(
+					broker,
+					charge,
+					{ limit: 10 },
+					{
+						...frameMover,
+						admit: () => {
+							throw refused;
+						},
 					},
-				},
+				),
 			);
 
 			expect({
@@ -293,7 +295,9 @@ describe(RedisBroker, () => {
 			await server.client.set(redriveStreamKey(charge), "not a stream");
 			const broker = await brokers.connect();
 
-			const refusal = await redriving(broker, charge, { limit: 10 });
+			const refusal = await rejectionOf(
+				redriving(broker, charge, { limit: 10 }),
+			);
 
 			expect({
 				refusal,
@@ -315,7 +319,9 @@ describe(RedisBroker, () => {
 			await server.client.set(parkingStreamKey(charge), "not a stream");
 			const broker = await brokers.connect();
 
-			const refusal = await redriving(broker, charge, { limit: 10 });
+			const refusal = await rejectionOf(
+				redriving(broker, charge, { limit: 10 }),
+			);
 
 			expect(refusal).toEqual(
 				expect.objectContaining({
@@ -328,10 +334,12 @@ describe(RedisBroker, () => {
 		it("refuses an after that is not a stream id", async () => {
 			const broker = await brokers.connect();
 
-			const refusal = await redriving(broker, chargeOf(uniqueTopic()), {
-				limit: 10,
-				after: "next",
-			});
+			const refusal = await rejectionOf(
+				redriving(broker, chargeOf(uniqueTopic()), {
+					limit: 10,
+					after: "next",
+				}),
+			);
 
 			expect(refusal).toEqual(
 				new InvalidFlumeConfigurationError({
@@ -345,9 +353,11 @@ describe(RedisBroker, () => {
 			await using user = await server.userWithout("xrange");
 			const broker = await brokers.connect({ url: user.url });
 
-			const refusal = await redriving(broker, chargeOf(uniqueTopic()), {
-				limit: 10,
-			});
+			const refusal = await rejectionOf(
+				redriving(broker, chargeOf(uniqueTopic()), {
+					limit: 10,
+				}),
+			);
 
 			expect(refusal).toEqual(
 				expect.objectContaining({
@@ -363,9 +373,11 @@ describe(RedisBroker, () => {
 			const broker = await brokers.connect({ url: proxy.url });
 			await cutOff(proxy, broker);
 
-			const refusal = await redriving(broker, chargeOf(uniqueTopic()), {
-				limit: 10,
-			});
+			const refusal = await rejectionOf(
+				redriving(broker, chargeOf(uniqueTopic()), {
+					limit: 10,
+				}),
+			);
 
 			expect(refusal).toEqual(
 				expect.objectContaining({
@@ -380,7 +392,7 @@ describe(RedisBroker, () => {
 			const charge = await server.parking.redrivable("1-0");
 			const broker = await brokers.connect({ url: proxy.url });
 			const committing = proxy.stallOn("EXEC");
-			const refusal = redriving(broker, charge, { limit: 1 });
+			const refusal = rejectionOf(redriving(broker, charge, { limit: 1 }));
 			await committing;
 
 			proxy.sever();
@@ -414,9 +426,11 @@ describe(RedisBroker, () => {
 				systemClock,
 			);
 
-			const refusal = await redriving(broker, chargeOf(uniqueTopic()), {
-				limit: 10,
-			});
+			const refusal = await rejectionOf(
+				redriving(broker, chargeOf(uniqueTopic()), {
+					limit: 10,
+				}),
+			);
 
 			expect(refusal).toEqual(
 				expect.objectContaining({

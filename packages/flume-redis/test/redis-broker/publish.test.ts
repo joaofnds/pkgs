@@ -39,6 +39,33 @@ describe(RedisBroker, () => {
 
 	afterAll(() => server.disconnect());
 
+	it("sends nothing to the server for an emit a byte over the payload bound", async () => {
+		const topic = uniqueTopic();
+		const flume = instances.open();
+		flume.topic(topic.name, {
+			retention: Retention.window({ maxAgeMs: HOUR_MS }),
+		});
+		await flume.start();
+
+		let rejection: unknown;
+		const commands = await monitored(server.client, async () => {
+			rejection = await rejectionOf(
+				flume.emitEncoded(topic.name, new Uint8Array(MAX_PAYLOAD_BYTES + 1)),
+			);
+		});
+
+		expect({
+			rejection,
+			appends: commands.filter(({ args }) => args[0] === "XADD"),
+		}).toEqual({
+			rejection: expect.objectContaining({
+				constructor: PublishRejectedError,
+				reason: "frame-too-large",
+			}),
+			appends: [],
+		});
+	});
+
 	describe("publish", () => {
 		it("rejects a publish to a missing topic stream as lost without creating it", async () => {
 			const topic = uniqueTopic();
@@ -160,33 +187,6 @@ describe(RedisBroker, () => {
 					eventId,
 				}),
 			);
-		});
-	});
-
-	it("sends nothing to the server for an emit a byte over the payload bound", async () => {
-		const topic = uniqueTopic();
-		const flume = instances.open();
-		flume.topic(topic.name, {
-			retention: Retention.window({ maxAgeMs: HOUR_MS }),
-		});
-		await flume.start();
-
-		let rejection: unknown;
-		const commands = await monitored(server.client, async () => {
-			rejection = await rejectionOf(
-				flume.emitEncoded(topic.name, new Uint8Array(MAX_PAYLOAD_BYTES + 1)),
-			);
-		});
-
-		expect({
-			rejection,
-			appends: commands.filter(({ args }) => args[0] === "XADD"),
-		}).toEqual({
-			rejection: expect.objectContaining({
-				constructor: PublishRejectedError,
-				reason: "frame-too-large",
-			}),
-			appends: [],
 		});
 	});
 });

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { Envelope } from "../domain/envelope";
 import { MAX_PAYLOAD_BYTES } from "../domain/frame-limits";
 import { DEFAULT_RETENTION_AGE_MS } from "../domain/retention";
 import {
@@ -58,10 +59,10 @@ describe(Dispatcher, () => {
 	it("publishes a framed envelope carrying the encoded payload", async () => {
 		await new Dispatcher(options).dispatch(topic, { userId: "123" });
 
-		expect(broker.published).toHaveLength(1);
-		expect(codec.decode(publishedEnvelope(broker).payload)).toEqual({
-			userId: "123",
-		});
+		const payloads = broker.published.map(({ body }) =>
+			codec.decode(Envelope.parse(body).payload),
+		);
+		expect(payloads).toEqual([{ userId: "123" }]);
 	});
 
 	it("publishes to the topic's name", async () => {
@@ -128,6 +129,44 @@ describe(Dispatcher, () => {
 
 		expect(await dispatched).toBeUndefined();
 		expect(broker.published).toHaveLength(1);
+	});
+
+	it("publishes a frame that holds only its own bytes", async () => {
+		await new Dispatcher(options).dispatch(topic, 1);
+
+		const { body } = broker.published[0];
+
+		expect(body.buffer.byteLength).toBe(body.byteLength);
+	});
+
+	it("rejects as unknown with reason deadline when the publish outlasts its deadline", async () => {
+		broker.holdPublishes();
+		const emitted = rejectionOf(new Dispatcher(options).dispatch(topic, {}));
+		await broker.publishesHeld(1);
+
+		clock.advance(publishDeadlineMs);
+
+		expect(await emitted).toEqual(
+			anError(PublishUnknownError, { reason: "deadline" }),
+		);
+	});
+
+	it("resolves a publish the broker confirms in the last millisecond of its deadline", async () => {
+		broker.holdPublishes();
+		const emitted = new Dispatcher(options).dispatch(topic, {}).then(
+			() => "confirmed",
+			(error: unknown) => error,
+		);
+		await broker.publishesHeld(1);
+		clock.advance(publishDeadlineMs - 1);
+
+		broker.heldPublishes[0].confirm();
+		const outcome = await emitted;
+
+		expect({ outcome, unknown: probe.publishFailedCalls }).toEqual({
+			outcome: "confirmed",
+			unknown: [],
+		});
 	});
 
 	describe("dispatchEncoded", () => {
@@ -222,14 +261,6 @@ describe(Dispatcher, () => {
 			);
 			expect(broker.published).toHaveLength(0);
 		});
-	});
-
-	it("publishes a frame that holds only its own bytes", async () => {
-		await new Dispatcher(options).dispatch(topic, 1);
-
-		const { body } = broker.published[0];
-
-		expect(body.buffer.byteLength).toBe(body.byteLength);
 	});
 
 	describe("with a caller id", () => {
@@ -364,36 +395,6 @@ describe(Dispatcher, () => {
 			expect(await rejectionOf(emitted)).toEqual(
 				anError(PublishUnknownError, { reason: "unclassified", cause: boom }),
 			);
-		});
-	});
-
-	it("rejects as unknown with reason deadline when the publish outlasts its deadline", async () => {
-		broker.holdPublishes();
-		const emitted = rejectionOf(new Dispatcher(options).dispatch(topic, {}));
-		await broker.publishesHeld(1);
-
-		clock.advance(publishDeadlineMs);
-
-		expect(await emitted).toEqual(
-			anError(PublishUnknownError, { reason: "deadline" }),
-		);
-	});
-
-	it("resolves a publish the broker confirms in the last millisecond of its deadline", async () => {
-		broker.holdPublishes();
-		const emitted = new Dispatcher(options).dispatch(topic, {}).then(
-			() => "confirmed",
-			(error: unknown) => error,
-		);
-		await broker.publishesHeld(1);
-		clock.advance(publishDeadlineMs - 1);
-
-		broker.heldPublishes[0].confirm();
-		const outcome = await emitted;
-
-		expect({ outcome, unknown: probe.publishFailedCalls }).toEqual({
-			outcome: "confirmed",
-			unknown: [],
 		});
 	});
 

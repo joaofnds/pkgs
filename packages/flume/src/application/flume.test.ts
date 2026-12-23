@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { DeadLetter } from "../domain/dead-letter";
+import { Envelope } from "../domain/envelope";
 import { Flume, JsonCodec } from "../index";
 import { AbortAwaitingHandler } from "../test-support/abort-awaiting-handler";
 import { AgedOrders } from "../test-support/aged-orders";
@@ -48,11 +49,10 @@ describe(Flume, () => {
 
 		await flume.emit("user.created", { userId: "1" });
 
-		expect(broker.published).toHaveLength(1);
-
-		const envelope = publishedEnvelope(broker);
-
-		expect(new JsonCodec().decode(envelope.payload)).toEqual({ userId: "1" });
+		const payloads = broker.published.map(({ body }) =>
+			new JsonCodec().decode(Envelope.parse(body).payload),
+		);
+		expect(payloads).toEqual([{ userId: "1" }]);
 	});
 
 	it("stamps an emitted event from the injected clock", async () => {
@@ -138,6 +138,26 @@ describe(Flume, () => {
 		expect(broker.deliveries[0].retryDelayMs).toBe(500);
 	});
 
+	it("allows the same name on different topics", async () => {
+		const handler = new RecordingHandler();
+		flume.topic("user.created");
+		flume.on({ topic: "user.created", subscription: "send-welcome" }, handler);
+		flume.topic("user.deleted");
+		flume.on({ topic: "user.deleted", subscription: "send-welcome" }, handler);
+
+		await flume.start();
+
+		expect(
+			broker.isConsuming(
+				billingSubscription({
+					topic: "user.deleted",
+					name: "send-welcome",
+					handler,
+				}),
+			),
+		).toBe(true);
+	});
+
 	describe("when a handler runs past the deadline its subscription declares", () => {
 		const HANDLER_DEADLINE_MS = 1_000;
 		let first: AbortSignal;
@@ -168,26 +188,6 @@ describe(Flume, () => {
 		it("hands its delivery back", () => {
 			expect(broker.deliveries[0].nacked).toBe(true);
 		});
-	});
-
-	it("allows the same name on different topics", async () => {
-		const handler = new RecordingHandler();
-		flume.topic("user.created");
-		flume.on({ topic: "user.created", subscription: "send-welcome" }, handler);
-		flume.topic("user.deleted");
-		flume.on({ topic: "user.deleted", subscription: "send-welcome" }, handler);
-
-		await flume.start();
-
-		expect(
-			broker.isConsuming(
-				billingSubscription({
-					topic: "user.deleted",
-					name: "send-welcome",
-					handler,
-				}),
-			),
-		).toBe(true);
 	});
 
 	describe("when a handler keeps failing under the default of five attempts", () => {

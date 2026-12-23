@@ -44,6 +44,34 @@ describe(FakeBroker, () => {
 		await consume(broker, sub, async () => {});
 	});
 
+	it("refuses a close while a consumer it was never asked to stop runs", async () => {
+		expect(
+			await rejectionOf(broker.close(new AbortController().signal)),
+		).toEqual(
+			anError(FakeBrokerMisuseError, {
+				misuse: "closed-with-running-consumers",
+			}),
+		);
+	});
+
+	it("rejects a connect a close overtook before the broker answered it", async () => {
+		const dialled = new FakeServer().connect({
+			id: INSTANCE,
+			clock,
+			random: new FakeRandom(),
+		});
+		const connecting = rejectionOf(
+			dialled.connect(new AbortController().signal),
+		);
+
+		await dialled.close(new AbortController().signal);
+
+		expect([await connecting, dialled.connected]).toEqual([
+			anError(BrokerClosedError),
+			false,
+		]);
+	});
+
 	describe("when holding closes", () => {
 		let held: FakeBroker;
 
@@ -65,6 +93,17 @@ describe(FakeBroker, () => {
 					cause: reason,
 				}),
 			);
+		});
+
+		it("closes at once a broker whose close it already ended", async () => {
+			const deadline = new AbortController();
+			const first = rejectionOf(held.close(deadline.signal));
+			deadline.abort();
+			await first;
+
+			const again = held.close(new AbortController().signal);
+
+			expect(await settlesWithinATurn(again)).toBe(true);
 		});
 
 		describe("while a close is held", () => {
@@ -99,27 +138,6 @@ describe(FakeBroker, () => {
 				expect(await settlesWithinATurn(second)).toBe(true);
 			});
 		});
-
-		it("closes at once a broker whose close it already ended", async () => {
-			const deadline = new AbortController();
-			const first = rejectionOf(held.close(deadline.signal));
-			deadline.abort();
-			await first;
-
-			const again = held.close(new AbortController().signal);
-
-			expect(await settlesWithinATurn(again)).toBe(true);
-		});
-	});
-
-	it("refuses a close while a consumer it was never asked to stop runs", async () => {
-		expect(
-			await rejectionOf(broker.close(new AbortController().signal)),
-		).toEqual(
-			anError(FakeBrokerMisuseError, {
-				misuse: "closed-with-running-consumers",
-			}),
-		);
 	});
 
 	describe("when holding consumer stops", () => {
@@ -263,24 +281,6 @@ describe(FakeBroker, () => {
 				false,
 			]);
 		});
-	});
-
-	it("rejects a connect a close overtook before the broker answered it", async () => {
-		const dialled = new FakeServer().connect({
-			id: INSTANCE,
-			clock,
-			random: new FakeRandom(),
-		});
-		const connecting = rejectionOf(
-			dialled.connect(new AbortController().signal),
-		);
-
-		await dialled.close(new AbortController().signal);
-
-		expect([await connecting, dialled.connected]).toEqual([
-			anError(BrokerClosedError),
-			false,
-		]);
 	});
 
 	describe("when a caller gives up", () => {

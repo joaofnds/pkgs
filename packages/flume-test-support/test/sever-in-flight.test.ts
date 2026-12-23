@@ -43,25 +43,6 @@ describe(severInFlight, () => {
 		expect(held).toEqual([true, 1]);
 	});
 
-	describe("when too few requests wait on an answer in time", () => {
-		it("rejects and holds the traffic no longer", async () => {
-			const waiting = new FakeClock();
-			const severed = rejectionOf(
-				severInFlight({
-					proxy,
-					requests: { emits: 0, acknowledgements: 3 },
-					clock: waiting,
-				}),
-			);
-			await elapsed(0, clock);
-
-			waiting.advance(CAUGHT_WITHIN_MS);
-
-			expect(await severed).toBeInstanceOf(ConditionUnmetError);
-			expect(await client.echo("ping")).toBe("ping");
-		});
-	});
-
 	it("forwards a connection dialled afterwards", async () => {
 		await severInFlight({
 			proxy,
@@ -74,5 +55,32 @@ describe(severInFlight, () => {
 		expect(await later.echo("ping")).toBe("ping");
 
 		later.destroy();
+	});
+
+	describe("when too few requests wait on an answer in time", () => {
+		let failure: unknown;
+
+		beforeEach(async () => {
+			const waiting = new FakeClock();
+			const severed = rejectionOf(
+				severInFlight({
+					proxy,
+					requests: { emits: 0, acknowledgements: 3 },
+					clock: waiting,
+				}),
+			);
+			await elapsed(0, clock);
+
+			waiting.advance(CAUGHT_WITHIN_MS);
+			failure = await severed;
+		});
+
+		it("rejects naming the wait it gave up", () => {
+			expect(failure).toBeInstanceOf(ConditionUnmetError);
+		});
+
+		it("holds the traffic no longer", async () => {
+			expect(await client.echo("ping")).toBe("ping");
+		});
 	});
 });

@@ -37,6 +37,16 @@ describe(Worker, () => {
 
 	afterEach(() => workers.stop());
 
+	it("leaves no timer waiting once a handler returns", async () => {
+		const sub = sendEmail({ handler });
+		await workers.running(sub);
+		const before = clock.pendingTimers;
+
+		await broker.deliverFresh(sub, { id: "1", body: jsonEnvelope({}) });
+
+		expect(clock.pendingTimers).toBe(before);
+	});
+
 	describe("while a handler runs past its lease", () => {
 		let held: HeldHandler;
 		let pending: Promise<FakeDeliveredMessage>;
@@ -358,16 +368,6 @@ describe(Worker, () => {
 				}),
 			]);
 		});
-	});
-
-	it("leaves no timer waiting once a handler returns", async () => {
-		const sub = sendEmail({ handler });
-		await workers.running(sub);
-		const before = clock.pendingTimers;
-
-		await broker.deliverFresh(sub, { id: "1", body: jsonEnvelope({}) });
-
-		expect(clock.pendingTimers).toBe(before);
 	});
 
 	describe("when a handler rejects on its aborted signal", () => {
