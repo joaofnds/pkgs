@@ -25,7 +25,6 @@ import {
 	MAX_PUBLISH_DEADLINE_MS,
 	ParkedExpiry,
 	ParkedOptions,
-	ParkingLostError,
 	ParkingPage,
 	PermanentFailure,
 	PublishRefusedError,
@@ -3257,28 +3256,28 @@ describe("RedisBroker", () => {
 			});
 
 			describe("when its parking stream is deleted while its transaction waits", () => {
-				it("rejects as lost and ends the subscription", async () => {
+				it("stores its dead letter in a new parking stream", async () => {
 					using proxy = await FaultProxy.start(brokerUrl());
-					const { consumer, msg, destination, parking } = await held(
+					const { topic, msg, destination, parking } = await held(
 						flumeInstance(),
 						proxy.url,
 					);
 					const committing = proxy.stallOn("EXEC");
-					const parked = rejectionOf(msg.park(destination, FRAME));
+					const parked = msg.park(destination, FRAME);
 					await committing;
 					await inspector.del(parking);
 
 					proxy.resume();
 
-					expect([
-						await parked,
-						await inspector.exists(parking),
-						await consumer.lifetime.terminal,
-					]).toEqual([
-						expect.any(ParkingLostError),
-						0,
-						expect.objectContaining({ status: "terminal", reason: "lost" }),
-					]);
+					expect({
+						hold: await parked,
+						parked: await parkedFrames(parking),
+						pending: await pendingEntry(topic, msg.id),
+					}).toEqual({
+						hold: "held",
+						parked: [{ "dead-letter": Buffer.from(FRAME) }],
+						pending: undefined,
+					});
 				});
 			});
 

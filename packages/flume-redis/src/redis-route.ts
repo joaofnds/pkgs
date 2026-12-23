@@ -245,14 +245,14 @@ export class RedisRoute {
 		await connection.watch(mark);
 		if ((await this.hold(entry, connection)) === "fenced") return "fenced";
 
-		// A park without its stream would acknowledge the delivery while its
-		// dead letter is dropped: NOMKSTREAM skips a missing key, and a key of
-		// another type fails the XADD without aborting the XACK.
+		// A key of another type fails the XADD without aborting the XACK.
 		if ((await connection.type(parking)) !== "stream") throw this.lostParking();
 
+		// The XADD creates a stream deleted since that check. NOMKSTREAM would
+		// drop the dead letter while the XACK commits.
 		const committed = await connection
 			.multi()
-			.xAddNoMkStream(parking, "*", {
+			.xAdd(parking, "*", {
 				[DEAD_LETTER_FIELD]: Buffer.from(
 					frame.buffer,
 					frame.byteOffset,
@@ -267,9 +267,6 @@ export class RedisRoute {
 		if (committed === undefined) return "fenced";
 
 		this.trim?.acknowledged();
-		const [stored] = committed;
-		if (stored === null) throw this.lostParking();
-
 		return "held";
 	}
 
