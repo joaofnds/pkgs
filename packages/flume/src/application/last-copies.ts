@@ -2,29 +2,30 @@ import { DeliveredMessage } from "../ports/consumer";
 
 export type Attempt = (lastCopy: () => DeliveredMessage) => Promise<void>;
 
-interface Copies {
-	last: DeliveredMessage;
-}
-
 export class LastCopies {
-	private readonly running = new Map<string, Copies>();
+	private readonly running = new Map<
+		string,
+		(redelivered: DeliveredMessage) => void
+	>();
 
 	async runUnlessRunning(
 		msg: DeliveredMessage,
 		attempt: Attempt,
 	): Promise<void> {
-		const running = this.running.get(msg.id);
-		if (running !== undefined) {
-			running.last = msg;
+		const replaceLast = this.running.get(msg.id);
+		if (replaceLast !== undefined) {
+			replaceLast(msg);
 			return;
 		}
 
-		const copies: Copies = { last: msg };
+		let last = msg;
 
-		this.running.set(msg.id, copies);
+		this.running.set(msg.id, (redelivered) => {
+			last = redelivered;
+		});
 
 		try {
-			await attempt(() => copies.last);
+			await attempt(() => last);
 		} finally {
 			this.running.delete(msg.id);
 		}

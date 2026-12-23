@@ -37,7 +37,7 @@ export class DriftRecord {
 
 	private unseen(
 		drift: readonly TopologyDriftObservation[],
-	): TopologyDriftObservation[] {
+	): readonly TopologyDriftObservation[] {
 		return drift.filter((observation) => !this.has(observation));
 	}
 
