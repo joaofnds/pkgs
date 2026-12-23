@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { FakeClock, FakeRandom } from "@joaofnds/flume/testing";
-import { rejectionOf } from "@joaofnds/flume-test-support";
+import { nextTurn, rejectionOf } from "@joaofnds/flume-test-support";
 import { JetStreamApiCodes } from "@nats-io/jetstream";
 import {
 	NoRespondersError,
@@ -17,7 +17,6 @@ import {
 } from "./jetstream-answers";
 import { apiError } from "./test-support/api-error";
 import { FailingRequests } from "./test-support/failing-requests";
-import { sendingAgainOn } from "./test-support/sending-again-on";
 import { sentAgainAfter } from "./test-support/sent-again-after";
 
 const SYSTEM_TEMPORARILY_UNAVAILABLE = 10008;
@@ -98,7 +97,7 @@ describe(untilAnswered, () => {
 		const rejection = rejectionOf(
 			untilAnswered(requests.send, { clock, random, signal: unaborted }),
 		);
-		await sendingAgainOn(clock);
+		await nextTurn();
 		clock.advance(firstDelayMs);
 
 		expect({
@@ -136,7 +135,7 @@ describe(untilAnswered, () => {
 		const rejection = rejectionOf(
 			untilAnswered(requests.send, { clock, random, signal: caller.signal }),
 		);
-		await sendingAgainOn(clock);
+		await nextTurn();
 
 		caller.abort(reason);
 

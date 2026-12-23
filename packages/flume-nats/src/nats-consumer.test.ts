@@ -4,11 +4,10 @@ import {
 	extensionIntervalMs,
 	MAX_LEASE_MS,
 	ParkingLostError,
-	SystemClock,
 	TopologyLostError,
 } from "@joaofnds/flume";
 import { FakeClock, MIN_LEASE_MS } from "@joaofnds/flume/testing";
-import { elapsed, pollUntil, rejectionOf } from "@joaofnds/flume-test-support";
+import { nextTurn, rejectionOf } from "@joaofnds/flume-test-support";
 import { JetStreamApiCodes, JetStreamApiError } from "@nats-io/jetstream";
 import {
 	ClosedConnectionError,
@@ -26,7 +25,6 @@ import { arrivedPull } from "./test-support/arrived-pull";
 import { FakeStatusFeed } from "./test-support/fake-status-feed";
 import { labelPrintSubscription } from "./test-support/label-print-subscription";
 import { NatsConsumerHarness } from "./test-support/nats-consumer-harness";
-import { pullsSent } from "./test-support/pulls-sent";
 import { ReadFailures } from "./test-support/read-failures";
 import { ReceivedDelivery } from "./test-support/received-delivery";
 import { redriveOf } from "./test-support/redrive-of";
@@ -41,12 +39,12 @@ import { StubWaitingPull } from "./test-support/stub-waiting-pull";
 import { turnedAwayPull } from "./test-support/turned-away-pull";
 import { unconfirmedDelivery } from "./test-support/unconfirmed-delivery";
 
-const systemClock = new SystemClock();
 const DISCONNECT: Status = { type: "disconnect", server: "127.0.0.1:4222" };
 const RECONNECT: Status = { type: "reconnect", server: "127.0.0.1:4222" };
 const unbounded = new AbortController().signal;
 const FRAME = new Uint8Array([7]);
 const FIRST_DELAY_MS = 125;
+const SECOND_DELAY_MS = 2 * FIRST_DELAY_MS;
 const MAX_RECONNECT_DELAY_MS = 10_000;
 
 const consumerNotFound = new JetStreamApiError({
@@ -55,6 +53,7 @@ const consumerNotFound = new JetStreamApiError({
 	description: "consumer not found",
 });
 
+const FENCED_AFTER_MS = 4_001;
 const subscription = labelPrintSubscription();
 
 describe(NatsConsumer, () => {
@@ -79,8 +78,7 @@ describe(NatsConsumer, () => {
 		const failures = new ReadFailures(subject);
 
 		await subject.activate();
-
-		await failures.first();
+		await nextTurn();
 
 		expect([failures.causes, subject.lifetime.state.status]).toEqual([
 			[turnedAway],
@@ -90,24 +88,14 @@ describe(NatsConsumer, () => {
 
 	it("pulls again as soon as the connection is back instead of waiting out its pause", async () => {
 		const statuses = new FakeStatusFeed();
-		const pulls = new ScriptedPulls([
-			new StubEndedPull(new TimeoutError()),
-			new StubEndedPull(),
-		]);
-		const subject = consumers.open({ topic: pulls, statuses });
-		const failures = new ReadFailures(subject);
-		await subject.activate();
-		await failures.first();
+		const pulls = new ScriptedPulls([new StubEndedPull(new TimeoutError())]);
+		await consumers.open({ topic: pulls, statuses }).activate();
+		await nextTurn();
 		await statuses.push(DISCONNECT);
 
 		await statuses.push(RECONNECT);
 
-		await pollUntil(
-			"the second pull is fetched",
-			() => pulls.sent >= 2,
-			1_000,
-			systemClock,
-		);
+		expect(pulls.sent).toBe(2);
 	});
 
 	it("pulls for its only slot again while the server has yet to confirm the last acknowledgement", async () => {
@@ -122,18 +110,19 @@ describe(NatsConsumer, () => {
 		});
 
 		await subject.activate();
-
-		await pullsSent(pulls, 2);
+		await nextTurn();
+		const sentUnconfirmed = pulls.sent;
 		confirmed.resolve();
+
+		expect(sentUnconfirmed).toBe(2);
 	});
 
 	it("stops while it pauses after a failed pull", async () => {
 		const subject = consumers.open({
 			topic: new ScriptedPulls([turnedAwayPull()]),
 		});
-		const failures = new ReadFailures(subject);
 		await subject.activate();
-		await failures.first();
+		await nextTurn();
 
 		await subject.stop();
 
@@ -145,18 +134,13 @@ describe(NatsConsumer, () => {
 		pulls.holdLookupsUntil(new Promise(() => {}));
 		const subject = consumers.open({ topic: pulls });
 		await subject.activate();
-		await pollUntil(
-			"the lookup is sent",
-			() => pulls.lookups === 1,
-			1_000,
-			systemClock,
-		);
+		await nextTurn();
 
 		clock.advance(FIRST_DELAY_MS);
-		await pullsSent(pulls, 2);
+		await nextTurn();
 		await subject.stop();
 
-		expect(subject.lifetime.state.status).toBe("stopped");
+		expect([pulls.sent, subject.lifetime.state.status]).toEqual([2, "stopped"]);
 	});
 
 	it("reports no failed read once it has stopped", async () => {
@@ -166,16 +150,11 @@ describe(NatsConsumer, () => {
 		const subject = consumers.open({ topic: pulls });
 		const failures = new ReadFailures(subject);
 		await subject.activate();
-		await pollUntil(
-			"the lookup is sent",
-			() => pulls.lookups === 1,
-			1_000,
-			systemClock,
-		);
+		await nextTurn();
 
 		await subject.stop();
 		lookup.resolve();
-		await elapsed(0, systemClock);
+		await nextTurn();
 
 		expect(failures.causes).toEqual([]);
 	});
@@ -185,7 +164,7 @@ describe(NatsConsumer, () => {
 		const pulls = new ScriptedPulls([new StubArrivingPull(arrival.promise)]);
 		const subject = consumers.open({ topic: pulls });
 		await subject.activate();
-		await pullsSent(pulls, 1);
+		await nextTurn();
 
 		const stopping = subject.stop();
 		arrival.reject(new TimeoutError());
@@ -200,25 +179,19 @@ describe(NatsConsumer, () => {
 			turnedAwayPull(),
 			new StubEndedPull(),
 			turnedAwayPull(),
-			new StubEndedPull(),
 		]);
-		const subject = consumers.open({ topic: pulls });
-		const failures = new ReadFailures(subject);
-		await subject.activate();
-		await failures.first();
+		await consumers.open({ topic: pulls }).activate();
+		await nextTurn();
 		clock.advance(FIRST_DELAY_MS);
-		await pullsSent(pulls, 2);
-		clock.advance(250);
-		await pullsSent(pulls, 4);
+		await nextTurn();
+		clock.advance(SECOND_DELAY_MS);
+		await nextTurn();
+		const sentBeforePause = pulls.sent;
 
 		clock.advance(FIRST_DELAY_MS);
+		await nextTurn();
 
-		await pollUntil(
-			"the fifth pull is fetched",
-			() => pulls.sent >= 5,
-			1_000,
-			systemClock,
-		);
+		expect([sentBeforePause, pulls.sent]).toEqual([4, 5]);
 	});
 
 	it("ends the subscription as failed when the connection closed", async () => {
@@ -286,13 +259,13 @@ describe(NatsConsumer, () => {
 				log,
 			);
 			await consumers.open({ topic: pulls, statuses }).activate();
-			await pullsSent(pulls, 1);
+			await nextTurn();
 
 			await statuses.push(DISCONNECT);
 			clock.advance(MAX_RECONNECT_DELAY_MS);
 			log.push("back");
 			await statuses.push(RECONNECT);
-			await pullsSent(pulls, 2);
+			await nextTurn();
 
 			expect(log).toEqual(["topic 4", "stopped", "back", "topic 4"]);
 		});
@@ -303,12 +276,12 @@ describe(NatsConsumer, () => {
 			const redrive = redriveOf([new StubWaitingPull()], log);
 			const topic = new ScriptedPulls([], log);
 			await consumers.open({ topic, statuses, redrive }).activate();
-			await pullsSent(redrive, 1);
+			await nextTurn();
 
 			await statuses.push(DISCONNECT);
 			log.push("back");
 			await statuses.push(RECONNECT);
-			await pullsSent(topic, 1);
+			await nextTurn();
 
 			expect(log).toEqual(["redrive 4", "back", "topic 4"]);
 		});
@@ -320,12 +293,12 @@ describe(NatsConsumer, () => {
 			const subject = consumers.open({ topic: pulls, statuses });
 			const failures = new ReadFailures(subject);
 			await subject.activate();
-			await pullsSent(pulls, 1);
+			await nextTurn();
 			await statuses.push(DISCONNECT);
 
 			arrival.reject(new TimeoutError());
 			await statuses.push(RECONNECT);
-			await pullsSent(pulls, 2);
+			await nextTurn();
 
 			expect(failures.causes).toEqual([]);
 		});
@@ -347,15 +320,10 @@ describe(NatsConsumer, () => {
 				},
 			});
 			await subject.activate();
-			await pullsSent(pulls, 1);
+			await nextTurn();
 
 			const stopping = subject.stop().then(() => events.push("stopped"));
-			await pollUntil(
-				"the flush is sent",
-				() => events.includes("flush sent"),
-				1_000,
-				systemClock,
-			);
+			await nextTurn();
 			confirmed.resolve();
 			await stopping;
 
@@ -369,21 +337,16 @@ describe(NatsConsumer, () => {
 
 		it("resolves without a flush while disconnected, since the server dropped the pull with the connection", async () => {
 			const statuses = new FakeStatusFeed();
-			let flushes = 0;
 			const subject = consumers.open({
 				topic: new ScriptedPulls([new StubWaitingPull()]),
 				statuses,
-				flush: () => {
-					flushes++;
-					return new Promise<void>(() => {});
-				},
 			});
 			await subject.activate();
 			await statuses.push(DISCONNECT);
 
 			await subject.stop();
 
-			expect(flushes).toBe(0);
+			expect(consumers.flushes).toBe(0);
 		});
 
 		it("stops when the connection drops before the server confirms", async () => {
@@ -453,16 +416,11 @@ describe(NatsConsumer, () => {
 			});
 
 			await subject.activate();
-
-			await pollUntil(
-				"the topic is pulled",
-				() => log.length === 2,
-				1_000,
-				systemClock,
-			);
+			await nextTurn();
+			const pulled = [...log];
 			handling.resolve();
 
-			expect(log).toEqual(["redrive 4", "topic 3"]);
+			expect(pulled).toEqual(["redrive 4", "topic 3"]);
 		});
 
 		it("pulls no topic while they fill every slot", async () => {
@@ -471,25 +429,14 @@ describe(NatsConsumer, () => {
 				arrivedPull(),
 			);
 			const handling = Promise.withResolvers<void>();
-			let handled = 0;
 			const subject = consumers.open({
 				topic: new ScriptedPulls([], log),
 				redrive: redriveOf([new StubJoinedPull(redriven)], log),
-				deliver: () => {
-					handled++;
-					return handling.promise;
-				},
+				deliver: () => handling.promise,
 			});
 
 			await subject.activate();
-
-			await pollUntil(
-				"every slot is taken",
-				() => handled === subscription.slots,
-				1_000,
-				systemClock,
-			);
-			await elapsed(0, systemClock);
+			await nextTurn();
 			const whileFull = [...log];
 			handling.resolve();
 
@@ -505,13 +452,7 @@ describe(NatsConsumer, () => {
 					redrive: redriveOf([arrivedPull()], log),
 				})
 				.activate();
-
-			await pollUntil(
-				"the topic is pulled twice",
-				() => log.length === 4,
-				1_000,
-				systemClock,
-			);
+			await nextTurn();
 
 			expect(log).toEqual(["redrive 4", "topic 4", "redrive 4", "topic 4"]);
 		});
@@ -587,7 +528,7 @@ describe(NatsConsumer, () => {
 			await subject.activate();
 			const msg = await delivery.message;
 
-			clock.advance(4_001);
+			clock.advance(FENCED_AFTER_MS);
 
 			expect(await msg.extend()).toBe("held");
 		});
@@ -620,20 +561,13 @@ describe(NatsConsumer, () => {
 
 		it("stops without deleting its position while disconnected, since the server deletes an unread one itself", async () => {
 			const statuses = new FakeStatusFeed();
-			const deleted: string[] = [];
-			const subject = consumers.open({
-				sub: broadcast,
-				statuses,
-				deletePosition: async () => {
-					deleted.push("position");
-				},
-			});
+			const subject = consumers.open({ sub: broadcast, statuses });
 			await subject.activate();
 			await statuses.push(DISCONNECT);
 
 			await subject.stop();
 
-			expect(deleted).toEqual([]);
+			expect(consumers.deletedPositions).toBe(0);
 		});
 
 		describe("when the server refuses to delete its position", () => {
@@ -668,17 +602,12 @@ describe(NatsConsumer, () => {
 
 	describe("when a competing subscription stops", () => {
 		it("keeps its position for the other instances", async () => {
-			const deleted: string[] = [];
-			const subject = consumers.open({
-				deletePosition: async () => {
-					deleted.push("position");
-				},
-			});
+			const subject = consumers.open();
 			await subject.activate();
 
 			await subject.stop();
 
-			expect(deleted).toEqual([]);
+			expect(consumers.deletedPositions).toBe(0);
 		});
 	});
 
@@ -691,13 +620,7 @@ describe(NatsConsumer, () => {
 			const subject = consumers.open({ topic });
 
 			await subject.activate();
-
-			await pollUntil(
-				"the subscription ends",
-				() => subject.lifetime.state.status === "terminal",
-				1_000,
-				systemClock,
-			);
+			await nextTurn();
 
 			expect(subject.lifetime.state).toEqual({
 				status: "terminal",
@@ -715,8 +638,7 @@ describe(NatsConsumer, () => {
 			const failures = new ReadFailures(subject);
 
 			await subject.activate();
-
-			await failures.first();
+			await nextTurn();
 
 			expect([failures.causes, subject.lifetime.state.status]).toEqual([
 				[expect.any(PullStatusError)],
@@ -845,14 +767,14 @@ describe(NatsConsumer, () => {
 			]);
 			const redrive = redriveOf();
 			await consumers.open({ topic, redrive }).activate();
-			await pullsSent(topic, 3);
+			await nextTurn();
 			const sentWithinSecond = redrive.sent;
 
 			clock.advance(1_000);
 			waiting.stop();
-			await pullsSent(redrive, 2);
+			await nextTurn();
 
-			expect(sentWithinSecond).toBe(1);
+			expect([sentWithinSecond, redrive.sent]).toEqual([1, 2]);
 		});
 	});
 
@@ -868,18 +790,22 @@ describe(NatsConsumer, () => {
 			const subject = consumers.open({ topic, redrive });
 			const failures = new ReadFailures(subject);
 			await subject.activate();
-			await pullsSent(topic, 3);
+			await nextTurn();
 			const sentWithinDelay = redrive.sent;
 
 			clock.advance(FIRST_DELAY_MS);
 			waiting.stop();
+			await nextTurn();
 
-			await pullsSent(redrive, 2);
-
-			expect([sentWithinDelay, failures.causes]).toEqual([
-				1,
-				[expect.any(TimeoutError)],
-			]);
+			expect({
+				sentWithinDelay,
+				sent: redrive.sent,
+				failures: failures.causes,
+			}).toEqual({
+				sentWithinDelay: 1,
+				sent: 2,
+				failures: [expect.any(TimeoutError)],
+			});
 		});
 	});
 
@@ -906,7 +832,7 @@ describe(NatsConsumer, () => {
 		it("counts its lease from when the pull was sent", async () => {
 			const msg = await consumers.deliveredLate({
 				leaseMs: 6_000,
-				waitMs: 4_001,
+				waitMs: FENCED_AFTER_MS,
 			});
 
 			expect(await msg.extend()).toBe("fenced");

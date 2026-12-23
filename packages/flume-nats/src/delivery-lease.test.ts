@@ -4,14 +4,13 @@ import {
 	SettlementUnconfirmedError,
 } from "@joaofnds/flume";
 import { FakeClock, FakeRandom } from "@joaofnds/flume/testing";
-import { rejectionOf } from "@joaofnds/flume-test-support";
+import { nextTurn, rejectionOf } from "@joaofnds/flume-test-support";
 import {
 	PermissionViolationError,
 	RequestError,
 } from "@nats-io/transport-node";
 import { DeliveryLease } from "./delivery-lease";
 import { FailingRequests } from "./test-support/failing-requests";
-import { sendingAgainOn } from "./test-support/sending-again-on";
 import { UnfencedLease } from "./unfenced-lease";
 
 const unbounded = new AbortController().signal;
@@ -64,7 +63,7 @@ describe(DeliveryLease, () => {
 		clock.advance(1_000);
 
 		const renewal = lease.renew(extensions.confirm);
-		await sendingAgainOn(clock);
+		await nextTurn();
 		clock.advance(RETRY_DELAY_MS);
 		await renewal;
 		clock.advance(HELD_FOR_MS);
@@ -89,7 +88,7 @@ describe(DeliveryLease, () => {
 		connection.reconnecting = true;
 
 		const renewal = lease.renew(extensions.confirm);
-		await sendingAgainOn(clock);
+		await nextTurn();
 		connection.reconnecting = false;
 		clock.advance(RETRY_DELAY_MS);
 		await renewal;
@@ -103,7 +102,7 @@ describe(DeliveryLease, () => {
 		clock.advance(HELD_FOR_MS);
 
 		const rejection = rejectionOf(lease.renew(extensions.confirm));
-		await sendingAgainOn(clock);
+		await nextTurn();
 		clock.advance(RETRY_DELAY_MS);
 
 		expect({ rejection: await rejection, sentAt: extensions.sentAt }).toEqual({
@@ -118,7 +117,7 @@ describe(DeliveryLease, () => {
 			failure: new SettlementUnconfirmedError(),
 		});
 		const renewal = lease.renew(extensions.confirm);
-		await sendingAgainOn(clock);
+		await nextTurn();
 
 		await lease.handBack(async () => {});
 		clock.advance(RETRY_DELAY_MS);
@@ -166,7 +165,7 @@ describe(DeliveryLease, () => {
 		clock.advance(HELD_FOR_MS + 1);
 
 		const acknowledged = lease.acknowledge(acknowledgements.confirm, unbounded);
-		await sendingAgainOn(clock);
+		await nextTurn();
 		clock.advance(RETRY_DELAY_MS);
 		await acknowledged;
 
@@ -183,7 +182,7 @@ describe(DeliveryLease, () => {
 			failures: 1,
 		});
 		const acknowledged = lease.acknowledge(acknowledgements.confirm, unbounded);
-		await sendingAgainOn(clock);
+		await nextTurn();
 
 		clock.advance(RETRY_DELAY_MS - 1);
 		const waiting = clock.pendingTimers;
@@ -200,9 +199,9 @@ describe(DeliveryLease, () => {
 		const rejection = rejectionOf(
 			lease.acknowledge(acknowledgements.confirm, unbounded),
 		);
-		await sendingAgainOn(clock);
+		await nextTurn();
 		clock.advance(HELD_FOR_MS);
-		await sendingAgainOn(clock);
+		await nextTurn();
 		clock.advance(LEASE_MS - HELD_FOR_MS);
 
 		expect({

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
-import { MAX_PUBLISH_DEADLINE_MS, SystemClock } from "@joaofnds/flume";
+import { MAX_PUBLISH_DEADLINE_MS } from "@joaofnds/flume";
 import { FakeClock, FakeRandom } from "@joaofnds/flume/testing";
-import { elapsed, rejectionOf } from "@joaofnds/flume-test-support";
+import { nextTurn, rejectionOf } from "@joaofnds/flume-test-support";
 import { JetStreamApiError } from "@nats-io/jetstream";
 import {
 	IN_PROCESS_RETRY_DELAY_MS,
@@ -10,11 +10,9 @@ import {
 } from "./repeated-while-in-process";
 import { apiError } from "./test-support/api-error";
 import { FailingRequests } from "./test-support/failing-requests";
-import { sendingAgainOn } from "./test-support/sending-again-on";
 import { undecided } from "./test-support/undecided";
 
 const DUPLICATE_IN_PROCESS = 10158;
-const systemClock = new SystemClock();
 
 const inProcess = new JetStreamApiError({
 	code: 503,
@@ -58,9 +56,9 @@ describe(repeatedWhileInProcess, () => {
 			connection,
 			signals: [],
 		});
-		await sendingAgainOn(clock);
+		await nextTurn();
 		clock.advance(delayMs - 1);
-		await elapsed(0, systemClock);
+		await nextTurn();
 		const sentEarly = publishes.sentAt.length - 1;
 		clock.advance(1);
 
@@ -88,7 +86,7 @@ describe(repeatedWhileInProcess, () => {
 			},
 			{ clock, random, connection, signals: [] },
 		);
-		await sendingAgainOn(clock);
+		await nextTurn();
 		clock.advance(delayMs);
 		await answer;
 
@@ -116,7 +114,7 @@ describe(repeatedWhileInProcess, () => {
 					signals: [],
 				}),
 			);
-			await sendingAgainOn(clock);
+			await nextTurn();
 			clock.advance(delayMs);
 
 			expect({
@@ -139,7 +137,7 @@ describe(repeatedWhileInProcess, () => {
 				signals: [],
 			}),
 		);
-		await sendingAgainOn(clock);
+		await nextTurn();
 		clock.advance(delayMs);
 
 		expect(await rejection).toEqual(undecided(full));
@@ -158,7 +156,7 @@ describe(repeatedWhileInProcess, () => {
 				signals: [],
 			}),
 		);
-		await sendingAgainOn(clock);
+		await nextTurn();
 		dropping.connected = false;
 		clock.advance(delayMs);
 
@@ -181,7 +179,7 @@ describe(repeatedWhileInProcess, () => {
 				signals: [caller.signal],
 			}),
 		);
-		await sendingAgainOn(clock);
+		await nextTurn();
 		caller.abort();
 
 		expect({

@@ -10,7 +10,7 @@ export class ReadFailures {
 		consumer.lifetime.observeReadFailures((cause) => this.causes.push(cause));
 	}
 
-	first(withinMs = 1_000): Promise<void> {
+	first(withinMs: number): Promise<void> {
 		return pollUntil(
 			"a failed read is reported",
 			() => this.causes.length > 0,

@@ -5,12 +5,11 @@ import {
 	Topic,
 } from "@joaofnds/flume";
 import { FakeClock, FakeRandom } from "@joaofnds/flume/testing";
-import { rejectionOf } from "@joaofnds/flume-test-support";
+import { nextTurn, rejectionOf } from "@joaofnds/flume-test-support";
 import { TimeoutError } from "@nats-io/transport-node";
 import { DeliveryLease } from "./delivery-lease";
 import { NatsDeliveredMessage } from "./nats-delivered-message";
 import { ScriptedParkingPublisher } from "./test-support/scripted-parking-publisher";
-import { sendingAgainOn } from "./test-support/sending-again-on";
 import { SpyJetStreamDelivery } from "./test-support/spy-jet-stream-delivery";
 
 const unbounded = new AbortController().signal;
@@ -187,7 +186,7 @@ describe(NatsDeliveredMessage, () => {
 		it("sends that of a parked delivery again, since its dead letter is stored", async () => {
 			const park = msg.park(FRAME, unbounded);
 			parking.confirm();
-			await sendingAgainOn(clock);
+			await nextTurn();
 
 			delivery.answerWith(async () => {});
 			clock.advance(LEASE_MS / 2);
@@ -203,7 +202,7 @@ describe(NatsDeliveredMessage, () => {
 			const stopping = new AbortController();
 			const park = rejectionOf(msg.park(FRAME, stopping.signal));
 			parking.confirm();
-			await sendingAgainOn(clock);
+			await nextTurn();
 
 			stopping.abort();
 

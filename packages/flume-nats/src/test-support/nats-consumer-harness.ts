@@ -9,6 +9,7 @@ import {
 	FakeClock,
 	FakeRandom,
 } from "@joaofnds/flume/testing";
+import { nextTurn } from "@joaofnds/flume-test-support";
 import { GuardedBrokerProbe } from "../guarded-broker-probe";
 import { NatsConnectionState } from "../nats-connection-state";
 import { NatsConsumer } from "../nats-consumer";
@@ -16,7 +17,6 @@ import { JetStreamDelivery } from "../nats-delivered-message";
 import { Routes } from "../pull-source";
 import { FakeStatusFeed } from "./fake-status-feed";
 import { labelPrintSubscription } from "./label-print-subscription";
-import { pullsSent } from "./pulls-sent";
 import { ReceivedDelivery } from "./received-delivery";
 import { RecordingBrokerProbe } from "./recording-broker-probe";
 import { redriveOf } from "./redrive-of";
@@ -44,6 +44,24 @@ export class NatsConsumerHarness {
 		random: new FakeRandom(0.5),
 	});
 	private readonly opened: NatsConsumer[] = [];
+	private flushed = 0;
+	private deleted = 0;
+
+	private readonly countFlush = async (): Promise<void> => {
+		this.flushed += 1;
+	};
+
+	private readonly countDeletedPosition = async (): Promise<void> => {
+		this.deleted += 1;
+	};
+
+	get flushes(): number {
+		return this.flushed;
+	}
+
+	get deletedPositions(): number {
+		return this.deleted;
+	}
 
 	open({
 		topic = new ScriptedPulls(),
@@ -52,9 +70,9 @@ export class NatsConsumerHarness {
 		sub = labelPrintSubscription(),
 		terms = { leaseMs: sub.leaseMs, removesAcknowledged: false },
 		deliver = async () => {},
-		flush = async () => {},
+		flush = this.countFlush,
 		parking = new ScriptedParkingPublisher(),
-		deletePosition = async () => {},
+		deletePosition = this.countDeletedPosition,
 	}: NatsConsumerSettings = {}): NatsConsumer {
 		const consumer = new NatsConsumer({
 			sub,
@@ -92,7 +110,7 @@ export class NatsConsumerHarness {
 			sub: labelPrintSubscription({ leaseMs }),
 			deliver: delivery.receive,
 		}).activate();
-		await pullsSent(topic, 1);
+		await nextTurn();
 
 		this.clock.advance(waitMs);
 		arrival.resolve(new SpyJetStreamDelivery());
