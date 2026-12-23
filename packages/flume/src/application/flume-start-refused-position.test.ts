@@ -185,5 +185,22 @@ describe(Flume, () => {
 				).toMatchObject({ state: "active" });
 			});
 		});
+
+		describe("when the server refuses a broadcast position for permission", () => {
+			it("rejects with the refusal, which no wait clears", async () => {
+				const denied = new TopologyWriteRefusedError("permission");
+				await deployment.startedOwnerOf("orders");
+				server.failPositionCreatesWith(denied);
+				flume.on(
+					{ topic: "orders", subscription: "refresh-cache" },
+					new RecordingHandler(),
+					{ delivery: DeliveryMode.Broadcast },
+				);
+
+				const rejection = await rejectionOf(flume.start());
+
+				expect(rejection).toBe(denied);
+			});
+		});
 	});
 });

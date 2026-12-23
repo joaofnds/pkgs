@@ -49,22 +49,22 @@ export type PositionResource =
 	  };
 
 /**
- * Each call settles within a bound of the adapter's own. Each method that
- * writes rejects with TopologyWriteRefusedError when the broker refuses the
- * write for a cause that clears by itself.
+ * Each call settles within a bound of the adapter's own. A read rejects with
+ * TopologyReadRefusedError: reason disconnected while the connection is down
+ * or when it breaks before the reply, permission when the broker denies these
+ * credentials the read, and unavailable when the broker cannot answer for a
+ * cause that clears by itself. A method that writes rejects with
+ * TopologyWriteRefusedError: reason memory or unavailable when the broker
+ * refuses the write for a cause that clears by itself or leaves it unanswered,
+ * and permission when it denies these credentials the write.
  */
 export interface TopologyStore {
 	readonly capsTopicBytes: boolean;
 	readonly capsTopicEntries: boolean;
-	/** How many messages the topic's stream holds, zero when the stream is gone. Rejects with `TopologyReadRefusedError` when the broker refuses the read. */
+	/** How many messages the topic's stream holds, zero when the stream is gone. */
 	topicLength(topic: Topic): Promise<number>;
 	/** Rejects with TopologyLostError when the broker tells its time only through the record, and the record is gone. */
 	serverTime(): Promise<number>;
-	/**
-	 * Rejects with TopologyReadRefusedError, reason disconnected without
-	 * reading while the connection is down, and reason permission when the
-	 * broker refuses the read to these credentials.
-	 */
 	readEntry(address: TopologyEntryAddress): Promise<StoredEntry>;
 	/**
 	 * Writes the entry `entryAt` gives for the server's time where none exists,

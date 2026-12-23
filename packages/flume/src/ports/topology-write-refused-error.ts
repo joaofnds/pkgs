@@ -1,6 +1,7 @@
 import { CausedError } from "./caused-error";
 
-export type TopologyWriteRefusedReason = "memory" | "unavailable";
+export type TopologyWriteRefusedReason =
+	"memory" | "permission" | "unavailable";
 
 export class TopologyWriteRefusedError extends CausedError {
 	constructor(
@@ -9,5 +10,9 @@ export class TopologyWriteRefusedError extends CausedError {
 	) {
 		super(`topology write refused: ${reason}`, cause);
 		this.name = "TopologyWriteRefusedError";
+	}
+
+	get clearsByItself(): boolean {
+		return this.reason !== "permission";
 	}
 }

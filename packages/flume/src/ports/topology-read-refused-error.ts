@@ -1,6 +1,7 @@
 import { CausedError } from "./caused-error";
 
-export type TopologyReadRefusedReason = "disconnected" | "permission";
+export type TopologyReadRefusedReason =
+	"disconnected" | "permission" | "unavailable";
 
 export class TopologyReadRefusedError extends CausedError {
 	constructor(

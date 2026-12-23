@@ -10,8 +10,16 @@ export function publishFailureOfRead(
 	if (!(cause instanceof TopologyReadRefusedError))
 		return new PublishRefusedError("record-unavailable", eventId, cause);
 
-	if (cause.reason === "permission")
-		return new PublishRejectedError("permission", eventId, cause.cause);
-
-	return new PublishRefusedError("disconnected", eventId, cause.cause);
+	switch (cause.reason) {
+		case "permission":
+			return new PublishRejectedError("permission", eventId, cause.cause);
+		case "disconnected":
+			return new PublishRefusedError("disconnected", eventId, cause.cause);
+		case "unavailable":
+			return new PublishRefusedError(
+				"record-unavailable",
+				eventId,
+				cause.cause,
+			);
+	}
 }

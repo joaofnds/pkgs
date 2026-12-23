@@ -15,7 +15,7 @@ export class InstancePosition implements PositionSource {
 		try {
 			return await foundOrCreated(this.store, subscription, "new");
 		} catch (cause) {
-			if (cause instanceof TopologyWriteRefusedError)
+			if (cause instanceof TopologyWriteRefusedError && cause.clearsByItself)
 				return { kind: "position-refused", cause };
 
 			throw cause;

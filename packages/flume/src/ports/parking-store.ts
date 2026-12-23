@@ -40,9 +40,8 @@ export interface RedriveOutcome {
 export interface ParkingStore {
 	/**
 	 * Rejects with `InvalidFlumeConfigurationError` when `after` is not a
-	 * position this broker lists, with `TopologyReadRefusedError` while the
-	 * broker is disconnected or denies the read, and with the signal's reason
-	 * once it aborts.
+	 * position this broker lists, with `TopologyReadRefusedError` as a read of
+	 * `TopologyStore` does, and with the signal's reason once it aborts.
 	 */
 	list(
 		subscription: SubscriptionAddress,
@@ -55,9 +54,8 @@ export interface ParkingStore {
 	 * the parking, each entry once however many redrives overlap. Rejects
 	 * with what `rules.admit` throws, moving nothing, with
 	 * `TopologyLostError` when the redrive route is gone or either stream
-	 * holds something else, with `TopologyWriteRefusedError` when the broker
-	 * refuses the move for a cause that clears by itself or leaves it
-	 * unanswered, and otherwise as `list` does. A move already sent when the
+	 * holds something else, with `TopologyWriteRefusedError` as a write of
+	 * `TopologyStore` does, and otherwise as `list` does. A move already sent when the
 	 * signal aborts still runs to its end.
 	 */
 	redrive(

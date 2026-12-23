@@ -314,6 +314,26 @@ describe(Flume, () => {
 			});
 		});
 
+		describe("when the broker refuses to read the topic's entry for a cause that clears by itself", () => {
+			it("refuses the event as record-unavailable, keeping the broker's error, without publishing it", async () => {
+				const loading = new Error("LOADING the dataset in memory");
+				await flume.start();
+				broker.failTopologyCallsWith(
+					new TopologyReadRefusedError("unavailable", loading),
+				);
+
+				const emitted = flume.emit("orders", "one");
+
+				expect(await rejectionOf(emitted)).toEqual(
+					anError(PublishRefusedError, {
+						reason: "record-unavailable",
+						cause: loading,
+					}),
+				);
+				expect(broker.published).toHaveLength(0);
+			});
+		});
+
 		describe("when the broker refuses this instance permission to read the topic's entry", () => {
 			it("rejects the event as permission, keeping the broker's error, without publishing it", async () => {
 				const denial = new Error(
