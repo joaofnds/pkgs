@@ -2,19 +2,19 @@ import { beforeEach, describe, expect, it } from "bun:test";
 import { PermissionViolationError, Status } from "@nats-io/transport-node";
 import { GuardedBrokerProbe } from "./guarded-broker-probe";
 import { NatsConnectionState } from "./nats-connection-state";
+import { FakeStatusFeed } from "./test-support/fake-status-feed";
 import { RecordingBrokerProbe } from "./test-support/recording-broker-probe";
-import { StatusFeed } from "./test-support/status-feed";
 
 const disconnect: Status = { type: "disconnect", server: "127.0.0.1:4222" };
 const reconnect: Status = { type: "reconnect", server: "127.0.0.1:4222" };
 
 describe(NatsConnectionState, () => {
-	let feed: StatusFeed;
+	let feed: FakeStatusFeed;
 	let probe: RecordingBrokerProbe;
 	let state: NatsConnectionState;
 
 	beforeEach(() => {
-		feed = new StatusFeed();
+		feed = new FakeStatusFeed();
 		probe = new RecordingBrokerProbe();
 		state = new NatsConnectionState(feed, new GuardedBrokerProbe(probe));
 	});

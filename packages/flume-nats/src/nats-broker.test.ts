@@ -5,6 +5,7 @@ import {
 	FakeRandom,
 } from "@joaofnds/flume/testing";
 import { NatsBroker } from "./nats-broker";
+import { RecordingBrokerProbe } from "./test-support/recording-broker-probe";
 import { UnansweredDials } from "./test-support/unanswered-dials";
 
 describe(NatsBroker, () => {
@@ -16,7 +17,7 @@ describe(NatsBroker, () => {
 				clock: new FakeClock(),
 				random: new FakeRandom(0.5),
 			}),
-			{ servers, replicas: 1 },
+			{ servers, replicas: 1, probe: new RecordingBrokerProbe() },
 			dials.dial,
 		);
 		const controller = new AbortController();

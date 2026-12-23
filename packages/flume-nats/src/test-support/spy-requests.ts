@@ -4,13 +4,13 @@ import {
 	Payload,
 	RequestOptions,
 } from "@nats-io/transport-node";
-import { ReplyMsg } from "./reply-msg";
+import { StubReply } from "./stub-reply";
 
 export class SpyRequests implements Pick<NatsConnection, "request"> {
 	readonly sent: { subject: string; payload: string; timeout: number }[] = [];
 
 	constructor(
-		private readonly answer: () => Promise<Msg> = async () => new ReplyMsg(),
+		private readonly answer: () => Promise<Msg> = async () => new StubReply(),
 	) {}
 
 	async request(

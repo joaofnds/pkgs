@@ -1,6 +1,6 @@
 import { FakeClock } from "@joaofnds/flume/testing";
 
-export class UnansweredRequests {
+export class FailingRequests {
 	private readonly clock: FakeClock;
 	private readonly failure: Error;
 	private readonly takesMs: number;

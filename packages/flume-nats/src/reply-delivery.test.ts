@@ -8,8 +8,8 @@ import {
 } from "@nats-io/transport-node";
 import { NotAJetStreamDeliveryError } from "./not-a-jetstream-delivery-error";
 import { ReplyDelivery, settlesDeliveryOf } from "./reply-delivery";
-import { ReplyMsg } from "./test-support/reply-msg";
 import { SpyRequests } from "./test-support/spy-requests";
+import { StubReply } from "./test-support/stub-reply";
 
 const ACK_SUBJECT =
 	"$JS.ACK.flume__orders__redrive.shipping__label_print.3.42.7.1700000000123456789.0";
@@ -19,7 +19,7 @@ const DOMAIN_ACK_SUBJECT =
 describe(ReplyDelivery, () => {
 	it("reads its stream position, attempt and store time from the server's acknowledgement subject", () => {
 		const delivery = new ReplyDelivery(
-			new ReplyMsg(ACK_SUBJECT),
+			new StubReply(ACK_SUBJECT),
 			new SpyRequests(),
 		);
 
@@ -32,7 +32,7 @@ describe(ReplyDelivery, () => {
 
 	it("reads them from an acknowledgement subject that names a domain and an account", () => {
 		const delivery = new ReplyDelivery(
-			new ReplyMsg(DOMAIN_ACK_SUBJECT),
+			new StubReply(DOMAIN_ACK_SUBJECT),
 			new SpyRequests(),
 		);
 
@@ -69,7 +69,7 @@ describe(ReplyDelivery, () => {
 		async ({ settle, payload }) => {
 			const requests = new SpyRequests();
 
-			await settle(new ReplyDelivery(new ReplyMsg(ACK_SUBJECT), requests));
+			await settle(new ReplyDelivery(new StubReply(ACK_SUBJECT), requests));
 
 			expect(requests.sent).toEqual([
 				{ subject: ACK_SUBJECT, payload, timeout: 1_000 },
@@ -89,7 +89,7 @@ describe(ReplyDelivery, () => {
 		"fails a settlement that met $unanswered as unconfirmed",
 		async ({ failure }) => {
 			const delivery = new ReplyDelivery(
-				new ReplyMsg(ACK_SUBJECT),
+				new StubReply(ACK_SUBJECT),
 				new SpyRequests(() => Promise.reject(failure)),
 			);
 
@@ -105,7 +105,7 @@ describe(ReplyDelivery, () => {
 	it("fails a settlement the server denies with the denial", async () => {
 		const denial = new RequestError("denied");
 		const delivery = new ReplyDelivery(
-			new ReplyMsg(ACK_SUBJECT),
+			new StubReply(ACK_SUBJECT),
 			new SpyRequests(() => Promise.reject(denial)),
 		);
 
@@ -117,7 +117,7 @@ describe(ReplyDelivery, () => {
 			"refuses the reply %p",
 			(reply) => {
 				expect(
-					() => new ReplyDelivery(new ReplyMsg(reply), new SpyRequests()),
+					() => new ReplyDelivery(new StubReply(reply), new SpyRequests()),
 				).toThrow(NotAJetStreamDeliveryError);
 			},
 		);

@@ -10,8 +10,8 @@ import {
 	repeatedWhileInProcess,
 } from "./repeated-while-in-process";
 import { apiError } from "./test-support/api-error";
+import { FailingRequests } from "./test-support/failing-requests";
 import { sendingAgainOn } from "./test-support/sending-again-on";
-import { UnansweredRequests } from "./test-support/unanswered-requests";
 import { undecided } from "./test-support/undecided";
 
 const DUPLICATE_IN_PROCESS = 10158;
@@ -47,7 +47,7 @@ describe(repeatedWhileInProcess, () => {
 
 	it("waits a random share longer than the shortest delay before it repeats a publish still in process", async () => {
 		const clock = new FakeClock();
-		const publishes = new UnansweredRequests({
+		const publishes = new FailingRequests({
 			clock,
 			failure: inProcess,
 			failures: 1,
@@ -74,7 +74,7 @@ describe(repeatedWhileInProcess, () => {
 
 	it("gives a repeat only the time the publish before it left", async () => {
 		const clock = new FakeClock();
-		const publishes = new UnansweredRequests({
+		const publishes = new FailingRequests({
 			clock,
 			failure: inProcess,
 			takesMs: 4_000,
@@ -103,7 +103,7 @@ describe(repeatedWhileInProcess, () => {
 		"rejects as undecided when %p ms are left for a repeat, which the client would refuse to send",
 		async (leftMs) => {
 			const clock = new FakeClock();
-			const publishes = new UnansweredRequests({
+			const publishes = new FailingRequests({
 				clock,
 				failure: inProcess,
 				takesMs: PUBLISH_REQUEST_TIMEOUT_MS - delayMs - leftMs,
@@ -149,7 +149,7 @@ describe(repeatedWhileInProcess, () => {
 	it("rejects as undecided without a repeat once the connection is down, so the repeat does not queue", async () => {
 		const clock = new FakeClock();
 		const dropping = { connected: true };
-		const publishes = new UnansweredRequests({ clock, failure: inProcess });
+		const publishes = new FailingRequests({ clock, failure: inProcess });
 
 		const rejection = rejectionOf(
 			repeatedWhileInProcess(publishes.send, {
@@ -172,7 +172,7 @@ describe(repeatedWhileInProcess, () => {
 	it("rejects as undecided without a repeat once its caller stops waiting", async () => {
 		const clock = new FakeClock();
 		const caller = new AbortController();
-		const publishes = new UnansweredRequests({ clock, failure: inProcess });
+		const publishes = new FailingRequests({ clock, failure: inProcess });
 
 		const rejection = rejectionOf(
 			repeatedWhileInProcess(publishes.send, {
@@ -194,7 +194,7 @@ describe(repeatedWhileInProcess, () => {
 	it("rejects with any other failure without a repeat", async () => {
 		const clock = new FakeClock();
 		const failure = new Error("the connection closed");
-		const publishes = new UnansweredRequests({ clock, failure });
+		const publishes = new FailingRequests({ clock, failure });
 
 		const rejection = await rejectionOf(
 			repeatedWhileInProcess(publishes.send, {

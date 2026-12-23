@@ -45,6 +45,7 @@ export class DeliveryLease implements Lease {
 	/** A hand-back ends it, since an extension that lands after one takes the delivery again for a whole lease. */
 	async renew(extend: () => Promise<void>): Promise<void> {
 		const { clock } = this.props;
+
 		await this.untilConfirmed(
 			async () => {
 				if (this.handedBack) return;
@@ -75,6 +76,7 @@ export class DeliveryLease implements Lease {
 	/** Sends the hand-back once, since a repeat of one that landed takes the delivery from its next holder. */
 	async handBack(send: () => Promise<void>): Promise<void> {
 		this.handedBack = true;
+
 		if (this.props.connection.reconnecting)
 			throw new SettlementUnconfirmedError();
 
@@ -99,6 +101,7 @@ export class DeliveryLease implements Lease {
 					unconfirmed = cause;
 				}
 			}
+
 			await pause(jittered(RETRY_DELAY_MS, random), { clock, signals });
 		} while (worthwhile());
 

@@ -1,7 +1,7 @@
 import { JetStreamDelivery } from "../nats-delivered-message";
 import { Pull } from "../pull-source";
 
-export class EndedPull implements Pull {
+export class StubEndedPull implements Pull {
 	constructor(private readonly failure?: unknown) {}
 
 	[Symbol.asyncIterator](): AsyncIterator<JetStreamDelivery> {

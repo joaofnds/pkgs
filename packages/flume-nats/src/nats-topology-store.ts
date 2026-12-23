@@ -25,6 +25,11 @@ import { TopicConsumers } from "./topic-consumers";
 import { TopicStreams } from "./topic-streams";
 import { topologyRead, topologyWrite } from "./topology-refusal";
 
+interface Positions {
+	inspect(subscription: Subscription): Promise<PositionResource>;
+	create(subscription: Subscription, start: SubscriptionStart): Promise<void>;
+}
+
 export class NatsTopologyStore implements TopologyStore {
 	readonly capsTopicBytes = true;
 	readonly capsTopicEntries = true;
@@ -110,9 +115,7 @@ export class NatsTopologyStore implements TopologyStore {
 
 	inspectPosition(subscription: Subscription): Promise<PositionResource> {
 		return this.reading(() =>
-			subscription.delivery === DeliveryMode.Broadcast
-				? this.broadcast.inspect(subscription)
-				: this.competing.inspect(subscription),
+			this.positions(subscription).inspect(subscription),
 		);
 	}
 
@@ -121,9 +124,7 @@ export class NatsTopologyStore implements TopologyStore {
 		start: SubscriptionStart,
 	): Promise<void> {
 		return topologyWrite(() =>
-			subscription.delivery === DeliveryMode.Broadcast
-				? this.broadcast.create(subscription)
-				: this.competing.create(subscription, start),
+			this.positions(subscription).create(subscription, start),
 		);
 	}
 
@@ -142,6 +143,12 @@ export class NatsTopologyStore implements TopologyStore {
 
 	deleteOwnPosition(subscription: Subscription): Promise<void> {
 		return topologyWrite(() => this.broadcast.delete(subscription));
+	}
+
+	private positions({ delivery }: Subscription): Positions {
+		return delivery === DeliveryMode.Broadcast
+			? this.broadcast
+			: this.competing;
 	}
 
 	private async reading<T>(read: () => Promise<T>): Promise<T> {

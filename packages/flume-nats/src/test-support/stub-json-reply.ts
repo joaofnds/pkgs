@@ -1,6 +1,6 @@
 import { Msg } from "@nats-io/transport-node";
 
-export class JsonReply implements Msg {
+export class StubJsonReply implements Msg {
 	readonly subject = "_INBOX.reply";
 	readonly sid = 1;
 	readonly data: Uint8Array;

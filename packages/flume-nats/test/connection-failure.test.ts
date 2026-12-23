@@ -62,7 +62,11 @@ describe.concurrent("NatsBroker when its connection fails", () => {
 					broker: (instance) =>
 						new NatsBroker(
 							instance,
-							{ servers: [proxy.url], replicas: 1 },
+							{
+								servers: [proxy.url],
+								replicas: 1,
+								probe: new RecordingBrokerProbe(),
+							},
 							dials.dial,
 						),
 					probe: new FakeProbe(),

@@ -4,9 +4,7 @@ import { SpyJetStreamDelivery } from "./spy-jet-stream-delivery";
 export function unconfirmedDelivery(): SpyJetStreamDelivery {
 	const delivery = new SpyJetStreamDelivery();
 
-	delivery.answer = async () => {
-		throw new SettlementUnconfirmedError();
-	};
+	delivery.answerWith(() => Promise.reject(new SettlementUnconfirmedError()));
 
 	return delivery;
 }

@@ -1,11 +1,11 @@
 import { JetStreamDelivery } from "../nats-delivered-message";
 import { Pull } from "../pull-source";
 
-export class ArrivingPull implements Pull {
-	constructor(private readonly arrival: Promise<JetStreamDelivery>) {}
+export class StubJoinedPull implements Pull {
+	constructor(private readonly pulls: readonly Pull[]) {}
 
 	async *[Symbol.asyncIterator](): AsyncIterator<JetStreamDelivery> {
-		yield await this.arrival;
+		for (const pull of this.pulls) yield* pull;
 	}
 
 	stop(): void {}

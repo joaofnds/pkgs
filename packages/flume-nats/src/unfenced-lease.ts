@@ -1,9 +1,8 @@
-import { DeliveryLease } from "./delivery-lease";
 import { Lease } from "./nats-delivered-message";
 
 /** The lease of a delivery no other instance can take over, so its holder is never fenced. */
 export class UnfencedLease implements Lease {
-	constructor(private readonly lease: DeliveryLease) {}
+	constructor(private readonly lease: Lease) {}
 
 	fenced(): boolean {
 		return false;

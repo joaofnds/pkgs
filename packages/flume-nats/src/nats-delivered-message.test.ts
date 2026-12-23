@@ -82,7 +82,7 @@ describe(NatsDeliveredMessage, () => {
 
 	it("fails a hand-back the server did not confirm", async () => {
 		const failure = new TimeoutError();
-		delivery.answer = () => Promise.reject(failure);
+		delivery.answerWith(() => Promise.reject(failure));
 
 		expect(await rejectionOf(msg.nack())).toBe(failure);
 	});
@@ -166,7 +166,7 @@ describe(NatsDeliveredMessage, () => {
 			settle: (msg: NatsDeliveredMessage) => msg.nack(),
 		},
 	])("tells its consumer of $settlement that failed", async ({ settle }) => {
-		delivery.answer = () => Promise.reject(new Error("refused"));
+		delivery.answerWith(() => Promise.reject(new Error("refused")));
 
 		await rejectionOf(settle(msg));
 
@@ -177,7 +177,7 @@ describe(NatsDeliveredMessage, () => {
 		const unconfirmed = new SettlementUnconfirmedError();
 
 		beforeEach(() => {
-			delivery.answer = () => Promise.reject(unconfirmed);
+			delivery.answerWith(() => Promise.reject(unconfirmed));
 		});
 
 		it("fails the acknowledgement", async () => {
@@ -189,7 +189,7 @@ describe(NatsDeliveredMessage, () => {
 			parking.confirm();
 			await sendingAgainOn(clock);
 
-			delivery.answer = async () => {};
+			delivery.answerWith(async () => {});
 			clock.advance(LEASE_MS / 2);
 
 			expect([await park, delivery.acknowledgements]).toEqual(["held", 2]);
@@ -199,7 +199,7 @@ describe(NatsDeliveredMessage, () => {
 	describe("when its park's signal aborts before the server confirms its acknowledgement", () => {
 		it("fails the park at once and sends no other acknowledgement", async () => {
 			const unconfirmed = new SettlementUnconfirmedError();
-			delivery.answer = () => Promise.reject(unconfirmed);
+			delivery.answerWith(() => Promise.reject(unconfirmed));
 			const stopping = new AbortController();
 			const park = rejectionOf(msg.park(FRAME, stopping.signal));
 			parking.confirm();
@@ -262,7 +262,7 @@ describe(NatsDeliveredMessage, () => {
 
 		it("finds it fenced when that long passed since a confirmed extension was sent, however late it was confirmed", async () => {
 			const confirmation = Promise.withResolvers<void>();
-			delivery.answer = () => confirmation.promise;
+			delivery.answerWith(() => confirmation.promise);
 			clock.advance(3_000);
 			const extension = msg.extend();
 			clock.advance(1_000);
@@ -276,7 +276,7 @@ describe(NatsDeliveredMessage, () => {
 		});
 
 		it("still finds it fenced while an extension sent before then is unconfirmed", async () => {
-			delivery.answer = () => new Promise(() => {});
+			delivery.answerWith(() => new Promise(() => {}));
 			clock.advance(3_000);
 			void msg.extend();
 			clock.advance(1_001);

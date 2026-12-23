@@ -12,8 +12,8 @@ import { PurgeOpts } from "@nats-io/jetstream";
 import { ConsumerListIncompleteError } from "../src/consumer-list-incomplete-error";
 import { parkingStreamName, topicStreamName } from "../src/nats-names";
 import { NatsRetentionSweep } from "../src/nats-retention-sweep";
-import { JsonReply } from "../src/test-support/json-reply";
 import { SpyRequests } from "../src/test-support/spy-requests";
+import { StubJsonReply } from "../src/test-support/stub-json-reply";
 import { ApiRequests } from "./support/api-requests";
 import { atMost } from "./support/at-most";
 import { createRecordStream } from "./support/create-record-stream";
@@ -310,7 +310,7 @@ describe(NatsRetentionSweep, () => {
 				inspector.replacing({
 					connection: new SpyRequests(
 						async () =>
-							new JsonReply({ total: 1, missing: ["billing__charge"] }),
+							new StubJsonReply({ total: 1, missing: ["billing__charge"] }),
 					),
 				}),
 			);

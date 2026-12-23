@@ -133,6 +133,7 @@ export class RecordedPurge {
 			intent: undefined,
 			sweptAtMs: undefined,
 		});
+
 		report(sweep, intent.counts, expiries);
 
 		return "completed";
@@ -160,6 +161,7 @@ export class RecordedPurge {
 			...stored.record,
 			intent: { purgeBelow, counts, parkings },
 		});
+
 		const topicPurge = await this.purgePlanned(sweep, steps, plan);
 		const parkingPurge = await steps.run(
 			purgeOf(parkingStreamName(topic)),
@@ -246,6 +248,7 @@ export class RecordedPurge {
 					? undefined
 					: (sweptAtMs ?? stored.writtenAtMs),
 		});
+
 		report(sweep, taken, expiries);
 	}
 

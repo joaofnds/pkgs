@@ -2,21 +2,21 @@ import { describe, expect, it } from "bun:test";
 import { rejectionOf } from "@joaofnds/flume-test-support";
 import { ConsumerListIncompleteError } from "./consumer-list-incomplete-error";
 import { listedConsumers } from "./listed-consumers";
+import { FakeConsumerList } from "./test-support/fake-consumer-list";
 import { namesListedBy } from "./test-support/names-listed-by";
-import { PagedConsumerList } from "./test-support/paged-consumer-list";
 
 const STREAM = "flume__orders";
 
 describe(listedConsumers, () => {
 	it("lists no consumer of a stream that has none", async () => {
-		const server = new PagedConsumerList({ names: [], pageSize: 2 });
+		const server = new FakeConsumerList({ names: [], pageSize: 2 });
 
 		expect(await namesListedBy(server, STREAM)).toEqual([]);
 	});
 
 	it("lists every page once, each request starting at the last consumer of the page before", async () => {
 		const names = ["a", "b", "c", "d", "e", "f"];
-		const server = new PagedConsumerList({ names, pageSize: 3 });
+		const server = new FakeConsumerList({ names, pageSize: 3 });
 
 		expect({
 			listed: await namesListedBy(server, STREAM),
@@ -25,7 +25,7 @@ describe(listedConsumers, () => {
 	});
 
 	it("rejects naming each consumer whose server did not answer", async () => {
-		const server = new PagedConsumerList({
+		const server = new FakeConsumerList({
 			names: ["a", "b", "c"],
 			pageSize: 3,
 			unanswered: ["b"],
@@ -41,7 +41,7 @@ describe(listedConsumers, () => {
 	});
 
 	it("rejects when a consumer deleted between two pages moved a later one past them", async () => {
-		const server = new PagedConsumerList({
+		const server = new FakeConsumerList({
 			names: ["a", "b", "c", "d", "e"],
 			pageSize: 3,
 			changes: [{ before: 2, change: (names) => names.splice(0, 1) }],
@@ -53,7 +53,7 @@ describe(listedConsumers, () => {
 	});
 
 	it("rejects when a page brings no consumer past the one before", async () => {
-		const server = new PagedConsumerList({ names: ["a", "b"], pageSize: 1 });
+		const server = new FakeConsumerList({ names: ["a", "b"], pageSize: 1 });
 
 		expect(await rejectionOf(listedConsumers(server, STREAM))).toBeInstanceOf(
 			ConsumerListIncompleteError,
@@ -61,7 +61,7 @@ describe(listedConsumers, () => {
 	});
 
 	it("lists a consumer created after the page before", async () => {
-		const server = new PagedConsumerList({
+		const server = new FakeConsumerList({
 			names: ["a", "b", "c", "d"],
 			pageSize: 3,
 			changes: [{ before: 2, change: (names) => names.push("e") }],

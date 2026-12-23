@@ -1,7 +1,7 @@
 import { JetStreamDelivery } from "../nats-delivered-message";
 import { Pull } from "../pull-source";
 
-export class WaitingPull implements Pull {
+export class StubWaitingPull implements Pull {
 	private readonly stopped = Promise.withResolvers<void>();
 
 	constructor(private readonly onStop: () => void = () => {}) {}

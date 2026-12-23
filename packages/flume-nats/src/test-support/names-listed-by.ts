@@ -1,8 +1,8 @@
 import { listedConsumers } from "../listed-consumers";
-import { PagedConsumerList } from "./paged-consumer-list";
+import { FakeConsumerList } from "./fake-consumer-list";
 
 export async function namesListedBy(
-	server: PagedConsumerList,
+	server: FakeConsumerList,
 	stream: string,
 ): Promise<string[]> {
 	return (await listedConsumers(server, stream)).map(({ name }) => name);

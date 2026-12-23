@@ -26,6 +26,7 @@ import { NatsBrokerAlreadyConnectedError } from "./nats-broker-already-connected
 import { NatsBrokerNotConnectedError } from "./nats-broker-not-connected-error";
 import {
 	NatsBrokerOptions,
+	ObservedNatsBrokerOptions,
 	validateNatsBrokerOptions,
 } from "./nats-broker-options";
 import { isPermanentDialError } from "./nats-connection";
@@ -45,7 +46,10 @@ import { NatsTopologyStore } from "./nats-topology-store";
 import { Route, Routes } from "./pull-source";
 
 export function natsBroker(options: NatsBrokerOptions): BrokerFactory {
-	return (instance) => new NatsBroker(instance, options, connect);
+	const { probe = new LoggingBrokerProbe(new ConsoleProbeLogger(console)) } =
+		options;
+
+	return (instance) => new NatsBroker(instance, { ...options, probe }, connect);
 }
 
 interface Connecting {
@@ -65,16 +69,20 @@ export class NatsBroker implements Broker {
 
 	constructor(
 		readonly instance: FlumeInstance,
-		options: NatsBrokerOptions,
+		options: ObservedNatsBrokerOptions,
 		dialServer: typeof connect,
 	) {
 		validateNatsBrokerOptions(options);
 
-		const { servers, authenticator, deduplication = false } = options;
+		const {
+			servers,
+			authenticator,
+			replicas,
+			probe,
+			deduplication = false,
+		} = options;
 
-		this.probe = new GuardedBrokerProbe(
-			options.probe ?? new LoggingBrokerProbe(new ConsoleProbeLogger(console)),
-		);
+		this.probe = new GuardedBrokerProbe(probe);
 		this.dialler = new NatsDialler(
 			dialServer,
 			{ servers: [...servers], authenticator },
@@ -88,7 +96,7 @@ export class NatsBroker implements Broker {
 		});
 		this.topology = new NatsTopologyStore({
 			session: () => this.open(),
-			replicas: options.replicas,
+			replicas,
 			instance,
 		});
 		this.parking = new NatsParkingStore(() => this.open(), instance);

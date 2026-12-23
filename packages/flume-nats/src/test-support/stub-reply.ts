@@ -1,6 +1,6 @@
 import { Msg, MsgHdrs } from "@nats-io/transport-node";
 
-export class ReplyMsg implements Msg {
+export class StubReply implements Msg {
 	readonly subject = "_INBOX.pull";
 	readonly sid = 1;
 	readonly data = new Uint8Array([1, 2]);

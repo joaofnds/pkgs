@@ -102,6 +102,7 @@ export class TopicStreams {
 		await this.requests.send(() =>
 			streams.update(name, { ...info.config, ...this.config(declaration) }),
 		);
+
 		await this.shared.reconcile(TOPOLOGY_STREAM);
 	}
 

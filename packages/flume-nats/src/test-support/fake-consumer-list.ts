@@ -1,6 +1,6 @@
 import { ConsumerInfo } from "@nats-io/jetstream";
 import { Msg, NatsConnection } from "@nats-io/transport-node";
-import { JsonReply } from "./json-reply";
+import { StubJsonReply } from "./stub-json-reply";
 
 interface ListingRequest {
 	readonly offset: number;
@@ -11,7 +11,7 @@ export interface ListingChange {
 	readonly change: (names: string[]) => void;
 }
 
-export class PagedConsumerList implements Pick<NatsConnection, "request"> {
+export class FakeConsumerList implements Pick<NatsConnection, "request"> {
 	readonly offsets: number[] = [];
 	private readonly names: string[];
 	private readonly pageSize: number;
@@ -40,7 +40,7 @@ export class PagedConsumerList implements Pick<NatsConnection, "request"> {
 
 		const page = this.names.slice(offset, offset + this.pageSize);
 
-		return new JsonReply({
+		return new StubJsonReply({
 			total: this.names.length,
 			consumers: page
 				.filter((name) => !this.unanswered.has(name))

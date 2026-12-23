@@ -102,6 +102,7 @@ export class NatsConsumer implements PreparedConsumer {
 				if (!this.connection.connected) this.pull?.stop();
 			}),
 		];
+
 		this.owner.run();
 		this.reading = this.read();
 	}
@@ -203,6 +204,7 @@ export class NatsConsumer implements PreparedConsumer {
 				: this.instance.clock.after(delayMs, woken.resolve);
 
 		await woken.promise;
+
 		cancel();
 		unwatch();
 	}
@@ -228,6 +230,7 @@ export class NatsConsumer implements PreparedConsumer {
 		batch: number,
 	): Promise<PullFailure | undefined> {
 		const pulledAtMs = this.instance.clock.monotonicNow();
+
 		try {
 			this.pull = route.source.pull({
 				batch,
@@ -295,6 +298,7 @@ export class NatsConsumer implements PreparedConsumer {
 		const loss = await this.lossOf(route);
 
 		this.lookingUp = false;
+
 		if (loss !== undefined)
 			this.end(
 				"lost",

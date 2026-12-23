@@ -10,8 +10,8 @@ import {
 	RequestError,
 } from "@nats-io/transport-node";
 import { DeliveryLease } from "./delivery-lease";
+import { FailingRequests } from "./test-support/failing-requests";
 import { sendingAgainOn } from "./test-support/sending-again-on";
-import { UnansweredRequests } from "./test-support/unanswered-requests";
 import { UnfencedLease } from "./unfenced-lease";
 
 const unbounded = new AbortController().signal;
@@ -56,7 +56,7 @@ describe(DeliveryLease, () => {
 	});
 
 	it("sends an extension the server did not confirm again, and counts the lease from the one confirmed", async () => {
-		const extensions = new UnansweredRequests({
+		const extensions = new FailingRequests({
 			clock,
 			failure: new SettlementUnconfirmedError(),
 			failures: 1,
@@ -81,7 +81,7 @@ describe(DeliveryLease, () => {
 	});
 
 	it("sends no extension while the connection is down, and one once it is back", async () => {
-		const extensions = new UnansweredRequests({
+		const extensions = new FailingRequests({
 			clock,
 			failure: new SettlementUnconfirmedError(),
 			failures: 0,
@@ -99,7 +99,7 @@ describe(DeliveryLease, () => {
 
 	it("rejects an extension the server never confirmed once the lease can no longer be counted on", async () => {
 		const failure = new SettlementUnconfirmedError();
-		const extensions = new UnansweredRequests({ clock, failure });
+		const extensions = new FailingRequests({ clock, failure });
 		clock.advance(HELD_FOR_MS);
 
 		const rejection = rejectionOf(lease.renew(extensions.confirm));
@@ -113,7 +113,7 @@ describe(DeliveryLease, () => {
 	});
 
 	it("sends no extension again once the delivery is handed back, which would take it again", async () => {
-		const extensions = new UnansweredRequests({
+		const extensions = new FailingRequests({
 			clock,
 			failure: new SettlementUnconfirmedError(),
 		});
@@ -128,7 +128,7 @@ describe(DeliveryLease, () => {
 	});
 
 	it("sends no hand-back while the connection is down, since one that lands later can take the delivery from another holder", async () => {
-		const handBacks = new UnansweredRequests({
+		const handBacks = new FailingRequests({
 			clock,
 			failure: new SettlementUnconfirmedError(),
 			failures: 0,
@@ -144,7 +144,7 @@ describe(DeliveryLease, () => {
 	});
 
 	it("sends an acknowledgement again until the server confirms it, though the lease is no longer counted on", async () => {
-		const acknowledgements = new UnansweredRequests({
+		const acknowledgements = new FailingRequests({
 			clock,
 			failure: new SettlementUnconfirmedError(),
 			failures: 1,
@@ -163,7 +163,7 @@ describe(DeliveryLease, () => {
 	});
 
 	it("waits a random share longer than the shortest delay before it sends one again", async () => {
-		const acknowledgements = new UnansweredRequests({
+		const acknowledgements = new FailingRequests({
 			clock,
 			failure: new SettlementUnconfirmedError(),
 			failures: 1,
@@ -181,7 +181,7 @@ describe(DeliveryLease, () => {
 
 	it("rejects an acknowledgement nobody confirmed for a lease", async () => {
 		const failure = new SettlementUnconfirmedError();
-		const acknowledgements = new UnansweredRequests({ clock, failure });
+		const acknowledgements = new FailingRequests({ clock, failure });
 
 		const rejection = rejectionOf(
 			lease.acknowledge(acknowledgements.confirm, unbounded),
@@ -201,7 +201,7 @@ describe(DeliveryLease, () => {
 		const failure = new RequestError("denied", {
 			cause: new PermissionViolationError("denied", "publish", "$JS.ACK.x"),
 		});
-		const extensions = new UnansweredRequests({ clock, failure });
+		const extensions = new FailingRequests({ clock, failure });
 
 		const rejection = await rejectionOf(lease.renew(extensions.confirm));
 
@@ -215,7 +215,7 @@ describe(DeliveryLease, () => {
 describe(UnfencedLease, () => {
 	it("is never fenced, and still sends an extension after its lease ended", async () => {
 		const clock = new FakeClock();
-		const extensions = new UnansweredRequests({
+		const extensions = new FailingRequests({
 			clock,
 			failure: new SettlementUnconfirmedError(),
 			failures: 0,

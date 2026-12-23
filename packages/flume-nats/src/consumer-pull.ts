@@ -35,10 +35,12 @@ export class ConsumerPull implements Pull {
 
 	async *[Symbol.asyncIterator](): AsyncIterator<JetStreamDelivery> {
 		let delivered = 0;
+
 		try {
 			for await (const reply of this.replies) {
 				this.cancelSilenceLimit();
 				this.cancelSilenceLimit = this.limitSilence();
+
 				if (isStatus(reply)) {
 					const { code, description } = reply.headers;
 					if (code === NO_MESSAGES || code === PULL_EXPIRED) return;
@@ -51,6 +53,7 @@ export class ConsumerPull implements Pull {
 
 				if (delivered === this.props.batch) return;
 			}
+
 			if (this.unanswered) throw this.unanswered;
 		} finally {
 			this.stop();

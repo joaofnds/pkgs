@@ -1,6 +1,6 @@
 import { PullStatusError } from "../pull-status-error";
-import { EndedPull } from "./ended-pull";
+import { StubEndedPull } from "./stub-ended-pull";
 
-export function turnedAwayPull(): EndedPull {
-	return new EndedPull(new PullStatusError(409, "Exceeded MaxWaiting"));
+export function turnedAwayPull(): StubEndedPull {
+	return new StubEndedPull(new PullStatusError(409, "Exceeded MaxWaiting"));
 }

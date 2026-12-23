@@ -1,17 +1,15 @@
-import { Clock, SystemClock } from "@joaofnds/flume";
+import { nextTurn } from "@joaofnds/flume-test-support";
 import { Status } from "@nats-io/transport-node";
 
-export class StatusFeed implements AsyncIterable<Status> {
+export class FakeStatusFeed implements AsyncIterable<Status> {
 	private readonly queued: (Status | Error | "end")[] = [];
 	private waiting?: () => void;
-
-	constructor(private readonly clock: Clock = new SystemClock()) {}
 
 	push(item: Status | Error | "end"): Promise<void> {
 		this.queued.push(item);
 		this.waiting?.();
 
-		return new Promise((resolve) => this.clock.after(0, resolve));
+		return nextTurn();
 	}
 
 	async *[Symbol.asyncIterator](): AsyncIterator<Status> {

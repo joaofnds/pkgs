@@ -14,7 +14,7 @@ import { NatsConnectionState } from "../nats-connection-state";
 import { NatsConsumer } from "../nats-consumer";
 import { JetStreamDelivery } from "../nats-delivered-message";
 import { Routes } from "../pull-source";
-import { ArrivingPull } from "./arriving-pull";
+import { FakeStatusFeed } from "./fake-status-feed";
 import { labelPrintSubscription } from "./label-print-subscription";
 import { pullsSent } from "./pulls-sent";
 import { ReceivedDelivery } from "./received-delivery";
@@ -23,12 +23,12 @@ import { redriveOf } from "./redrive-of";
 import { ScriptedParkingPublisher } from "./scripted-parking-publisher";
 import { ScriptedPulls } from "./scripted-pulls";
 import { SpyJetStreamDelivery } from "./spy-jet-stream-delivery";
-import { StatusFeed } from "./status-feed";
+import { StubArrivingPull } from "./stub-arriving-pull";
 
 export interface NatsConsumerSettings {
 	readonly topic?: ScriptedPulls;
 	readonly redrive?: ScriptedPulls;
-	readonly statuses?: StatusFeed;
+	readonly statuses?: FakeStatusFeed;
 	readonly sub?: Subscription;
 	readonly terms?: ConsumerTerms;
 	readonly deliver?: (msg: DeliveredMessage) => Promise<void>;
@@ -48,7 +48,7 @@ export class NatsConsumerHarness {
 	open({
 		topic = new ScriptedPulls(),
 		redrive = redriveOf(),
-		statuses = new StatusFeed(),
+		statuses = new FakeStatusFeed(),
 		sub = labelPrintSubscription(),
 		terms = { leaseMs: sub.leaseMs, removesAcknowledged: false },
 		deliver = async () => {},
@@ -84,7 +84,7 @@ export class NatsConsumerHarness {
 		readonly waitMs: number;
 	}): Promise<DeliveredMessage> {
 		const arrival = Promise.withResolvers<JetStreamDelivery>();
-		const topic = new ScriptedPulls([new ArrivingPull(arrival.promise)]);
+		const topic = new ScriptedPulls([new StubArrivingPull(arrival.promise)]);
 		const delivery = new ReceivedDelivery();
 
 		await this.open({

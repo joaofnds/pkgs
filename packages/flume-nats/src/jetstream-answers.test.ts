@@ -16,9 +16,9 @@ import {
 	untilAnswered,
 } from "./jetstream-answers";
 import { apiError } from "./test-support/api-error";
+import { FailingRequests } from "./test-support/failing-requests";
 import { sendingAgainOn } from "./test-support/sending-again-on";
 import { sentAgainAfter } from "./test-support/sent-again-after";
-import { UnansweredRequests } from "./test-support/unanswered-requests";
 
 const SYSTEM_TEMPORARILY_UNAVAILABLE = 10008;
 
@@ -49,7 +49,7 @@ describe(untilAnswered, () => {
 		"waits a random share longer than the shortest delay before it sends a request $failed again",
 		async ({ failure }) => {
 			const clock = new FakeClock();
-			const requests = new UnansweredRequests({ clock, failure, failures: 1 });
+			const requests = new FailingRequests({ clock, failure, failures: 1 });
 
 			const answer = untilAnswered(requests.send, {
 				clock,
@@ -67,7 +67,7 @@ describe(untilAnswered, () => {
 
 	it("waits twice as long after each failure in a row, up to the longest delay", async () => {
 		const clock = new FakeClock();
-		const requests = new UnansweredRequests({
+		const requests = new FailingRequests({
 			clock,
 			failure: new TimeoutError(),
 			failures: 7,
@@ -89,7 +89,7 @@ describe(untilAnswered, () => {
 	it("rejects with the last failure once it has sent the request for as long as it may", async () => {
 		const clock = new FakeClock();
 		const failure = new TimeoutError();
-		const requests = new UnansweredRequests({
+		const requests = new FailingRequests({
 			clock,
 			failure,
 			takesMs: UNANSWERED_FOR_MS / 2,
@@ -113,7 +113,7 @@ describe(untilAnswered, () => {
 	it("sends a request the server refused for any other cause once", async () => {
 		const clock = new FakeClock();
 		const failure = apiError(JetStreamApiCodes.StreamNotFound);
-		const requests = new UnansweredRequests({ clock, failure });
+		const requests = new FailingRequests({ clock, failure });
 
 		const rejection = await rejectionOf(
 			untilAnswered(requests.send, { clock, random, signal: unaborted }),
@@ -127,7 +127,7 @@ describe(untilAnswered, () => {
 
 	it("rejects with its signal's reason once the signal aborts, sending the request no more", async () => {
 		const clock = new FakeClock();
-		const requests = new UnansweredRequests({
+		const requests = new FailingRequests({
 			clock,
 			failure: new TimeoutError(),
 		});
@@ -165,7 +165,7 @@ describe(untilAnswered, () => {
 
 	it("sends nothing for a signal that has already aborted", async () => {
 		const clock = new FakeClock();
-		const requests = new UnansweredRequests({
+		const requests = new FailingRequests({
 			clock,
 			failure: new TimeoutError(),
 		});
