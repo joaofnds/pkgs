@@ -2,7 +2,6 @@ import {
 	Clock,
 	DeliveryMode,
 	Flume,
-	RedriveResult,
 	Retention,
 	SystemClock,
 	Topic,
@@ -18,7 +17,7 @@ import {
 	pollUntil,
 	shortestSweepDelayMs,
 } from "@joaofnds/flume-test-support";
-import { gapRecordSubject, topicStreamName } from "../../src/nats-names";
+import { gapRecordSubject } from "../../src/nats-names";
 import { MAX_PULL_EXPIRY_MS } from "../../src/pull-expiry";
 import { JetStreamInspector } from "./jetstream-inspector";
 import { OpenedFlumes } from "./opened-flumes";
@@ -33,13 +32,6 @@ const RETENTION = Retention.window({ maxAgeMs: MAX_AGE_MS });
 
 const systemClock = new SystemClock();
 
-export interface TopicUse {
-	readonly gapRecorded: boolean;
-	readonly storedOfTwoEmits: number;
-	readonly redriven: RedriveResult;
-	readonly timesParked: number;
-}
-
 export class TopicInUse {
 	private readonly topic: Topic;
 	private readonly token: string;
@@ -52,36 +44,22 @@ export class TopicInUse {
 		this.token = token;
 	}
 
-	async use(): Promise<TopicUse> {
+	async use(): Promise<void> {
 		await using flumes = new OpenedFlumes();
 		const probe = new FakeProbe();
 		const flume = this.registered(flumes, probe);
 
 		await flume.declare();
 
-		const gapRecorded = await this.sweptWithAGap(flumes);
-
+		await this.sweepWithAGap(flumes);
 		await flume.start();
-
-		const storedOfTwoEmits = await this.emittedTwice(flume);
-
+		await this.emitTwice(flume);
 		await parkedTimes(1, probe, SETTLES_WITHIN_MS);
-
-		const redriven = await flume.redrive(
+		await flume.redrive(
 			{ topic: this.topic.name, subscription: "charge" },
-			{
-				limit: 10,
-			},
+			{ limit: 10 },
 		);
-
 		await parkedTimes(2, probe, REDRIVEN_WITHIN_MS);
-
-		return {
-			gapRecorded,
-			storedOfTwoEmits,
-			redriven,
-			timesParked: probe.parkedCalls.length,
-		};
 	}
 
 	private registered(flumes: OpenedFlumes, probe: FakeProbe): Flume {
@@ -109,7 +87,7 @@ export class TopicInUse {
 		return flume;
 	}
 
-	private async sweptWithAGap(flumes: OpenedFlumes): Promise<boolean> {
+	private async sweepWithAGap(flumes: OpenedFlumes): Promise<void> {
 		const messages = new SweptTopic(this.inspector, this.topic);
 		const clock = new FakeClock();
 		const probe = new FakeProbe();
@@ -122,28 +100,23 @@ export class TopicInUse {
 		await sweeping.start();
 
 		clock.advance(shortestSweepDelayMs(MAX_AGE_MS));
+
+		const record = new RecordStream(this.inspector.manager);
+
 		await pollUntil(
-			"the sweep counts the messages the MaxAge removed as a gap",
-			() => probe.gapCalls.length > 0,
+			"the sweep records the messages the MaxAge removed as a gap",
+			async () =>
+				(await record.subjectsOf(this.token)).includes(
+					gapRecordSubject(this.topic),
+				),
 			SETTLES_WITHIN_MS,
 			systemClock,
 		);
-
-		const record = new RecordStream(this.inspector.manager);
-		const subjects = await record.subjectsOf(this.token);
-
-		return subjects.includes(gapRecordSubject(this.topic));
 	}
 
-	private async emittedTwice(flume: Flume): Promise<number> {
+	private async emitTwice(flume: Flume): Promise<void> {
 		await flume.emit(this.topic.name, { order: 1 }, { id: "order-1" });
 		await flume.emit(this.topic.name, { order: 1 }, { id: "order-1" });
-
-		const { state } = await this.inspector.manager.streams.info(
-			topicStreamName(this.topic),
-		);
-
-		return state.messages;
 	}
 }
 

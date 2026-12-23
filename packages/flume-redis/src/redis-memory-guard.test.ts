@@ -48,19 +48,23 @@ describe(RedisMemoryGuard, () => {
 		expect(refusalOf(guard, eventId)).toEqual(refusedEmit("memory", eventId));
 	});
 
-	it("refuses emits with reason memory from the first read after memory reaches 90%, and admits them again once it falls", async () => {
+	it("refuses emits with reason memory from the first read after memory reaches 90%", async () => {
 		await guard.start(new AbortController().signal);
 
 		info.answer(infoMemory({ used: 950, max: 1_000 }));
 		await nextMemoryRead(clock);
-		const high = refusalOf(guard, eventId);
+
+		expect(refusalOf(guard, eventId)).toEqual(refusedEmit("memory", eventId));
+	});
+
+	it("admits emits again from the first read after memory falls below 90%", async () => {
+		info.answer(infoMemory({ used: 950, max: 1_000 }));
+		await guard.start(new AbortController().signal);
+
 		info.answer(infoMemory({ used: 500, max: 1_000 }));
 		await nextMemoryRead(clock);
 
-		expect({ high, low: refusalOf(guard, eventId) }).toEqual({
-			high: refusedEmit("memory", eventId),
-			low: "admitted",
-		});
+		expect(refusalOf(guard, eventId)).toBe("admitted");
 	});
 
 	it("refuses emits with reason eviction-policy while a read finds an allkeys policy", async () => {

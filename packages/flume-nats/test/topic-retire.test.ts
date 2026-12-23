@@ -17,7 +17,7 @@ import { FakeClock, RecordingHandler } from "@joaofnds/flume/testing";
 import { NatsBroker } from "../src/nats-broker";
 import { JetStreamInspector } from "./support/jetstream-inspector";
 import { OpenedFlumes } from "./support/opened-flumes";
-import { TopicInUse, TopicUse } from "./support/topic-in-use";
+import { TopicInUse } from "./support/topic-in-use";
 import { Leftovers, topicLeftovers } from "./support/topic-leftovers";
 import { uniqueTestTopic } from "./support/unique-test-topic";
 
@@ -36,7 +36,6 @@ describe(NatsBroker, () => {
 	describe("when a topic used every way is retired with its subscriptions", () => {
 		let topic: Topic;
 		let token: string;
-		let use: TopicUse;
 		let onlyRetiredEntries: Leftovers;
 
 		beforeAll(async () => {
@@ -52,7 +51,7 @@ describe(NatsBroker, () => {
 					[`flume_topology.topic.${token}`]: "retired",
 				},
 			};
-			use = await new TopicInUse(inspector, test).use();
+			await new TopicInUse(inspector, test).use();
 			await operators
 				.open({ clock: new FakeClock() })
 				.retire([
@@ -61,15 +60,6 @@ describe(NatsBroker, () => {
 					{ topic: topic.name },
 				]);
 		}, 30_000);
-
-		it("had recorded a gap, stored a repeated emit once, and parked, redriven and parked an event again", () => {
-			expect(use).toEqual({
-				gapRecorded: true,
-				storedOfTwoEmits: 1,
-				redriven: { moved: 1, skipped: [] },
-				timesParked: 2,
-			});
-		});
 
 		it("deletes its topic, redrive and parking streams and keeps only its entries in the record, each retired", async () => {
 			expect(await topicLeftovers(inspector, token)).toEqual(

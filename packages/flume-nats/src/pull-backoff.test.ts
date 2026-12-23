@@ -13,17 +13,23 @@ describe(PullBackoff, () => {
 		backoff = new PullBackoff(new FakeRandom(0.5), terms);
 	});
 
-	it("doubles the delay with each failure and starts over after an answer", () => {
-		const delays = [backoff.failed(), backoff.failed()];
-
-		backoff.succeeded();
-		delays.push(backoff.failed());
+	it("doubles the delay with each failure in a row", () => {
+		const delays = Array.from({ length: 3 }, () => backoff.failed());
 
 		expect(delays).toEqual([
 			FIRST_DELAY_MS,
 			2 * FIRST_DELAY_MS,
-			FIRST_DELAY_MS,
+			4 * FIRST_DELAY_MS,
 		]);
+	});
+
+	it("waits the first delay again after an answer", () => {
+		backoff.failed();
+		backoff.failed();
+
+		backoff.succeeded();
+
+		expect(backoff.failed()).toBe(FIRST_DELAY_MS);
 	});
 
 	it("waits no longer than the lease, since the server removes a broadcast position left unpulled for three", () => {
