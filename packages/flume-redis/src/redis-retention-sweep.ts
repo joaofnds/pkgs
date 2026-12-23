@@ -1,4 +1,5 @@
 import {
+	FlumeInstance,
 	InstancePosition,
 	LostResource,
 	PermittedSteps,
@@ -28,15 +29,14 @@ import {
 import { isErrorCode } from "./reply-codes";
 import { groupsOf, streamDeleted } from "./stream-groups";
 import { SweepIntents } from "./sweep-intents";
-import { SweepClaim, SweepLock } from "./sweep-lock";
+import { SweepLock } from "./sweep-lock";
+import { sweepPermissions } from "./sweep-permissions";
 import { SweepTransactions } from "./sweep-transactions";
 import { TopicTrim } from "./topic-trim";
 import { trimAcknowledged } from "./trim-acknowledged";
 
 export class RedisRetentionSweep implements RetentionSweep {
-	private readonly permissions = new SweepPermissions((cause) =>
-		isErrorCode(cause, "NOPERM"),
-	);
+	private readonly permissions: SweepPermissions;
 	private readonly lock: SweepLock;
 	private readonly intents: SweepIntents;
 	private readonly topicTrim: TopicTrim;
@@ -47,14 +47,15 @@ export class RedisRetentionSweep implements RetentionSweep {
 	constructor(
 		private readonly control: RedisConnection,
 		transactions: SweepTransactions,
-		instanceId: string,
+		instance: Pick<FlumeInstance, "id" | "clock">,
 	) {
-		this.lock = new SweepLock(control, transactions, instanceId);
+		this.permissions = sweepPermissions(instance.clock);
+		this.lock = new SweepLock(control, transactions, instance.id);
 		this.intents = new SweepIntents(control, transactions);
 		this.topicTrim = new TopicTrim(control, transactions, this.intents);
 		this.parkingTrim = new ParkingTrim(transactions, this.intents);
 		this.totals = new GapTotalsStore(control);
-		this.positions = new InstancePositions(control);
+		this.positions = new InstancePositions(control, instance.clock);
 	}
 
 	observePositions(topic: Topic): Promise<PositionObservation> {
@@ -65,15 +66,16 @@ export class RedisRetentionSweep implements RetentionSweep {
 		return this.positions.delete(position);
 	}
 
-	/** An instance that lacks the rights for a step leaves the lock alone, so an instance that holds them sweeps the topic each period. */
 	async sweep(sweep: TopicSweep): Promise<void> {
-		const steps = this.permissions.steps(sweep.topic);
 		try {
-			if ((await this.claim(steps, sweep)) === "held") return;
-
-			await this.runClaimed(steps, sweep);
+			await this.permissions.attempt(sweep.topic, (steps) =>
+				this.sweepPermitted(steps, sweep),
+			);
 		} catch (cause) {
-			throw refusalOf(cause);
+			if (isErrorCode(cause, "OOM"))
+				throw new SweepRefusedError({ reason: "memory", cause });
+
+			throw cause;
 		}
 	}
 
@@ -107,31 +109,28 @@ export class RedisRetentionSweep implements RetentionSweep {
 		);
 	}
 
-	private async claim(
-		steps: PermittedSteps,
-		{ topic, periodMs }: TopicSweep,
-	): Promise<SweepClaim | undefined> {
-		if (steps.lacksRights) return undefined;
-
-		return steps.run(sweepLockKey(topic), () =>
-			this.lock.claim(topic, periodMs),
-		);
-	}
-
-	private async runClaimed(
+	/** An instance that lacks the rights for a step leaves the lock alone, so an instance that holds them sweeps the topic each period. */
+	private async sweepPermitted(
 		steps: PermittedSteps,
 		sweep: TopicSweep,
 	): Promise<void> {
+		if (steps.lacksRights) return this.runSteps(steps, sweep);
+
+		const { topic, periodMs } = sweep;
+		const claim = await steps.run(`lock ${sweepLockKey(topic)}`, () =>
+			this.lock.claim(topic, periodMs),
+		);
+		if (claim.status === "ran" && claim.value === "held") return;
+
 		try {
 			await this.runSteps(steps, sweep);
-
-			const refusal = steps.refusal();
-			if (refusal !== undefined) throw refusal;
 		} catch (cause) {
-			await this.lock.release(sweep.topic);
+			await this.lock.release(topic);
 
 			throw cause;
 		}
+
+		if (steps.lacksRights) await this.lock.release(topic);
 	}
 
 	private async runSteps(
@@ -142,19 +141,20 @@ export class RedisRetentionSweep implements RetentionSweep {
 		const stream = topicStreamKey(topic);
 
 		if (strategy === "untilAcknowledged")
-			await steps.run(stream, () =>
+			await steps.run(removeAcknowledged(stream), () =>
 				this.trimPresent(stream, "everything", signal),
 			);
-		await steps.run(subscriptionIndexKey(topic), () =>
+
+		await steps.run(`list ${subscriptionIndexKey(topic)}`, () =>
 			this.trimRedriveStreams(steps, topic, signal),
 		);
-		await steps.run(sweepIntentKey(topic), () =>
+		await steps.run(`settle ${sweepIntentKey(topic)}`, () =>
 			this.intents.settleDead(sweep),
 		);
-		await steps.run(stream, () => this.topicTrim.trim(sweep));
+		await steps.run(removeAged(stream), () => this.topicTrim.trim(sweep));
 
 		for (const parking of parkings)
-			await steps.run(parkingStreamKey(parking.subscription), () =>
+			await steps.run(removeAged(parkingStreamKey(parking.subscription)), () =>
 				this.parkingTrim.trim(parking, sweep),
 			);
 	}
@@ -173,7 +173,7 @@ export class RedisRetentionSweep implements RetentionSweep {
 
 			const stream = redriveStreamKey(subscription);
 
-			await steps.run(stream, () =>
+			await steps.run(removeAcknowledged(stream), () =>
 				this.trimPresent(stream, "nothing", signal),
 			);
 		}
@@ -190,11 +190,10 @@ export class RedisRetentionSweep implements RetentionSweep {
 	}
 }
 
-function refusalOf(cause: unknown): unknown {
-	if (isErrorCode(cause, "NOPERM"))
-		return new SweepRefusedError("permission", cause);
+function removeAcknowledged(stream: string): string {
+	return `remove acknowledged messages from ${stream}`;
+}
 
-	if (isErrorCode(cause, "OOM")) return new SweepRefusedError("memory", cause);
-
-	return cause;
+function removeAged(stream: string): string {
+	return `remove aged messages from ${stream}`;
 }

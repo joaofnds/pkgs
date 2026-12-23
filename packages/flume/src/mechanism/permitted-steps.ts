@@ -1,47 +1,44 @@
-import { SweepRefusedError } from "../ports/sweep-refused-error";
+import { RefusedSteps } from "./refused-steps";
+
+export type StepOutcome<T> =
+	| { readonly status: "ran"; readonly value: T }
+	| { readonly status: "refused" };
 
 export class PermittedSteps {
-	private readonly fresh = new Map<string, unknown>();
+	private readonly found = new Map<string, unknown>();
 
 	constructor(
-		private readonly refused: Set<string>,
+		private readonly known: RefusedSteps,
 		private readonly deniedPermission: (cause: unknown) => boolean,
 	) {}
 
+	get refusals(): ReadonlyMap<string, unknown> {
+		return this.found;
+	}
+
 	get lacksRights(): boolean {
-		return this.refused.size > 0 || this.fresh.size > 0;
+		return this.found.size > 0 || this.known.resting;
 	}
 
 	permitted(step: string): boolean {
-		return !this.refused.has(step) && !this.fresh.has(step);
+		return !this.found.has(step) && !this.known.rests(step);
 	}
 
-	async run<T>(step: string, work: () => Promise<T>): Promise<T | undefined> {
-		if (!this.permitted(step)) return undefined;
+	async run<T>(step: string, work: () => Promise<T>): Promise<StepOutcome<T>> {
+		if (!this.permitted(step)) return { status: "refused" };
 
 		try {
-			return await work();
+			const value = await work();
+
+			this.known.remove(step);
+
+			return { status: "ran", value };
 		} catch (cause) {
 			if (!this.deniedPermission(cause)) throw cause;
 
-			this.fresh.set(step, cause);
+			this.found.set(step, cause);
 
-			return undefined;
+			return { status: "refused" };
 		}
-	}
-
-	refusal(): SweepRefusedError | undefined {
-		if (this.fresh.size === 0) return undefined;
-
-		for (const step of this.fresh.keys()) this.refused.add(step);
-
-		const causes = [...this.fresh.values()];
-
-		return new SweepRefusedError(
-			"permission",
-			causes.length === 1
-				? causes[0]
-				: new AggregateError(causes, "the broker refused several steps"),
-		);
 	}
 }

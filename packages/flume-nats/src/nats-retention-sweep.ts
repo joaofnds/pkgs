@@ -2,6 +2,7 @@ import {
 	FlumeInstance,
 	InstancePosition,
 	LostResource,
+	PermittedSteps,
 	PositionObservation,
 	RetentionSweep,
 	SubscriptionAddress,
@@ -26,7 +27,7 @@ import { topicBacklog } from "./topic-backlog";
 const SERVER_JUDGED = "server-judged";
 
 export class NatsRetentionSweep implements RetentionSweep {
-	private readonly permissions = new SweepPermissions(deniedPermission);
+	private readonly permissions: SweepPermissions;
 	private readonly records: GapRecordStore;
 	private readonly purge: RecordedPurge;
 
@@ -34,6 +35,10 @@ export class NatsRetentionSweep implements RetentionSweep {
 		private readonly session: () => JetStreamSession,
 		instance: Pick<FlumeInstance, "clock" | "random">,
 	) {
+		this.permissions = new SweepPermissions({
+			clock: instance.clock,
+			deniedPermission,
+		});
 		this.records = new GapRecordStore(session, instance);
 		this.purge = new RecordedPurge(session, this.records);
 	}
@@ -55,21 +60,10 @@ export class NatsRetentionSweep implements RetentionSweep {
 		}
 	}
 
-	async sweep(sweep: TopicSweep): Promise<void> {
-		const steps = this.permissions.steps(sweep.topic);
-
-		try {
-			await steps.run(gapRecordSubject(sweep.topic), () =>
-				this.purge.run(sweep, steps),
-			);
-		} catch (cause) {
-			if (meetsAnotherWrite(cause)) return;
-
-			throw cause;
-		}
-
-		const refusal = steps.refusal();
-		if (refusal !== undefined) throw refusal;
+	sweep(sweep: TopicSweep): Promise<void> {
+		return this.permissions.attempt(sweep.topic, (steps) =>
+			this.sweepPermitted(steps, sweep),
+		);
 	}
 
 	lost(
@@ -85,5 +79,18 @@ export class NatsRetentionSweep implements RetentionSweep {
 
 	backlog(topic: Topic): Promise<readonly SubscriptionBacklog[]> {
 		return topicBacklog(this.session().manager, topic);
+	}
+
+	private async sweepPermitted(
+		steps: PermittedSteps,
+		sweep: TopicSweep,
+	): Promise<void> {
+		try {
+			await steps.run(`record gaps in ${gapRecordSubject(sweep.topic)}`, () =>
+				this.purge.run(sweep, steps),
+			);
+		} catch (cause) {
+			if (!meetsAnotherWrite(cause)) throw cause;
+		}
 	}
 }

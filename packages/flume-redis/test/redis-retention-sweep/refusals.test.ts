@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { SweepRefusedError } from "@joaofnds/flume";
+import { FakeClock } from "@joaofnds/flume/testing";
 import { rejectionOf } from "@joaofnds/flume-test-support";
 import { SimpleError } from "redis";
 import {
@@ -11,6 +12,7 @@ import { RedisRetentionSweep } from "../../src/redis-retention-sweep";
 import { beforeFirst } from "../support/before-first";
 import { chargeOf } from "../support/charge-of";
 import { denialsLogged } from "../support/denials-logged";
+import { readsIntentsOnly } from "../support/reads-intents-only";
 import { SweepHarness } from "../support/sweep-harness";
 import { CUTOFF_MS } from "../support/sweep-runs";
 import { sweepingUser } from "../support/sweeping-user";
@@ -18,6 +20,7 @@ import { trimOnly } from "../support/trim-only";
 import { uniqueTopic } from "../support/unique-topic";
 
 const ANOTHER_INSTANCE_ID = "00000000000000bb";
+const FIVE_MINUTES_MS = 5 * 60_000;
 
 describe(RedisRetentionSweep, () => {
 	let harness: SweepHarness;
@@ -148,6 +151,55 @@ describe(RedisRetentionSweep, () => {
 			await harness.sweeps.run(topic, { by: user.sweep });
 
 			expect(await harness.server.client.exists(sweepLockKey(topic))).toBe(0);
+		});
+	});
+
+	describe("when its user is given the right to trim the topic", () => {
+		it("trims the topic once five minutes have passed since the refusal", async () => {
+			const topic = uniqueTopic();
+			const ids = await harness.topics.store(topic);
+			const clock = new FakeClock();
+			await using user = await sweepingUser(
+				harness.server,
+				trimOnly(parkingStreamKey(chargeOf(topic))),
+				clock,
+			);
+			await rejectionOf(harness.sweeps.run(topic, { by: user.sweep }));
+			await user.grant(["+xtrim"]);
+			clock.advance(FIVE_MINUTES_MS);
+
+			await harness.sweeps.run(topic, { by: user.sweep });
+
+			expect(await harness.topics.ids(topic)).toEqual(ids.slice(3));
+		});
+	});
+
+	describe("when its user may trim the topic but record no intent", () => {
+		it("removes what every subscription acknowledged on its later sweeps", async () => {
+			const topic = uniqueTopic();
+			const ids = await harness.topics.store(topic);
+			await harness.topics.subscribe(chargeOf(topic), {
+				read: 5,
+				acknowledged: 2,
+			});
+			await using user = await sweepingUser(
+				harness.server,
+				readsIntentsOnly(topic),
+			);
+			await rejectionOf(
+				harness.sweeps.run(topic, {
+					strategy: "untilAcknowledged",
+					by: user.sweep,
+				}),
+			);
+			await harness.server.groupOf(chargeOf(topic)).acknowledge(...ids);
+
+			await harness.sweeps.run(topic, {
+				strategy: "untilAcknowledged",
+				by: user.sweep,
+			});
+
+			expect(await harness.topics.ids(topic)).toEqual([]);
 		});
 	});
 

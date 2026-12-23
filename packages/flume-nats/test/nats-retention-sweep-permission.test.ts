@@ -6,7 +6,8 @@ import {
 	expect,
 	it,
 } from "bun:test";
-import { SweepRefusedError, Topic } from "@joaofnds/flume";
+import { SweepRefusedError, SystemRandom, Topic } from "@joaofnds/flume";
+import { FakeClock } from "@joaofnds/flume/testing";
 import { rejectionOf } from "@joaofnds/flume-test-support";
 import {
 	PermissionViolationError,
@@ -25,6 +26,8 @@ import { SweptSubscription } from "./support/swept-subscription";
 import { STORED, SweptTopic } from "./support/swept-topic";
 import { topicSweep } from "./support/topic-sweep";
 import { totalsOf } from "./support/totals-of";
+
+const FIVE_MINUTES_MS = 5 * 60_000;
 
 describe(NatsRetentionSweep, () => {
 	let inspector: JetStreamInspector;
@@ -100,6 +103,28 @@ describe(NatsRetentionSweep, () => {
 				remaining: [4, 5],
 				totals: { ...NOTHING, neverDelivered: atMost(3) },
 			});
+		});
+	});
+
+	describe("when its user is given the right to purge the topic", () => {
+		it("purges the topic once five minutes have passed since the refusal", async () => {
+			const cutoffMs = await orders.store();
+			await using unpermitted = await JetStreamInspector.connect({
+				authenticator: asUser("nopurge"),
+			});
+			let session = unpermitted;
+			const clock = new FakeClock();
+			const sweep = new NatsRetentionSweep(() => session, {
+				clock,
+				random: new SystemRandom(),
+			});
+			await rejectionOf(sweep.sweep(topicSweep(topic, cutoffMs)));
+			session = inspector;
+			clock.advance(FIVE_MINUTES_MS);
+
+			await sweep.sweep(topicSweep(topic, cutoffMs));
+
+			expect(await orders.remaining()).toEqual([4, 5]);
 		});
 	});
 

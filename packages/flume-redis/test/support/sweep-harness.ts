@@ -15,6 +15,8 @@ import { SweptTopics } from "./swept-topics";
 
 export const SWEEP_INSTANCE_ID = "sweep-test-instance";
 
+const SWEEPING_INSTANCE = { id: SWEEP_INSTANCE_ID, clock: new SystemClock() };
+
 export class SweepHarness {
 	readonly server: InspectedServer;
 	readonly control: RedisConnection;
@@ -87,7 +89,7 @@ export class SweepHarness {
 		return new RedisRetentionSweep(
 			control,
 			new RedisTransactions(transaction),
-			SWEEP_INSTANCE_ID,
+			SWEEPING_INSTANCE,
 		);
 	}
 
@@ -95,7 +97,7 @@ export class SweepHarness {
 		return new RedisRetentionSweep(
 			this.control,
 			diesAfterFirstTrim(new RedisTransactions(this.transaction)),
-			SWEEP_INSTANCE_ID,
+			SWEEPING_INSTANCE,
 		);
 	}
 

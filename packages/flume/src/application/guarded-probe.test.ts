@@ -284,12 +284,23 @@ describe(GuardedProbe, () => {
 		expect(delegate.failedCalls[0].error.message).toBe("storage unavailable");
 	});
 
-	it("observes a sweep step the broker refused with the refusal's reason", () => {
-		probe.sweepFailed(topic, new SweepRefusedError("permission"));
+	it("observes the sweep steps the broker refused with their names, the reason and each error", () => {
+		probe.sweepFailed(
+			topic,
+			new SweepRefusedError({
+				reason: "permission",
+				steps: ["trim orders", "trim parking"],
+				cause: new AggregateError([
+					new Error("NOPERM 1"),
+					new Error("NOPERM 2"),
+				]),
+			}),
+		);
 
 		expect(delegate.sweepFailedCalls[0].error).toEqual({
 			name: "SweepRefusedError",
-			message: "sweep refused: permission",
+			message:
+				"sweep refused for permission: trim orders, trim parking (AggregateError: NOPERM 1, NOPERM 2)",
 			stack: expect.any(String),
 			reason: "permission",
 		});

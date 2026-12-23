@@ -100,27 +100,24 @@ export class RecordedPurge {
 	): Promise<"completed" | "held"> {
 		const { topic, signal } = sweep;
 		const { manager } = this.session();
-		const stream = topicStreamName(topic);
-		const parkingStream = parkingStreamName(topic);
 		const recorded = intent.parkings ?? {};
 		const bounds = await purgeBounds(manager, sweep, info);
 
 		if (info !== undefined) {
 			const purgeBelow = Math.min(intent.purgeBelow, bounds.purgeBelow);
-			const end = await steps.run(stream, () =>
+			const topicPurge = await steps.run(purgeOf(topicStreamName(topic)), () =>
 				purgeTopic(manager, topic, { first: bounds.first, purgeBelow }, signal),
 			);
-			if (end !== "finished") return "held";
+			if (topicPurge.status === "refused" || topicPurge.value === "stopped")
+				return "held";
 		}
-		if (!steps.permitted(stream)) return "held";
 
 		const parkings = parkingsWithin({ recorded, allowed: bounds.parkings });
-
-		await steps.run(parkingStream, () =>
-			purgeParkings(manager, topic, parkings),
+		const parkingPurge = await steps.run(
+			purgeOf(parkingStreamName(topic)),
+			() => purgeParkings(manager, topic, parkings),
 		);
-
-		if (!steps.permitted(parkingStream)) return "held";
+		if (parkingPurge.status === "refused") return "held";
 
 		const { totals, parked = {} } = stored.record;
 		const expiries = unknownExpiries(topic, Object.keys(recorded));
@@ -142,7 +139,7 @@ export class RecordedPurge {
 		steps: PermittedSteps,
 		{ stored, info }: SweepState,
 	): Promise<void> {
-		const { topic, signal } = sweep;
+		const { topic } = sweep;
 		const { manager } = this.session();
 		const plan = await this.plan(sweep, steps, info);
 		if (removesNothing(plan)) {
@@ -151,24 +148,35 @@ export class RecordedPurge {
 			return;
 		}
 
-		const { purgesTopic, purgeBelow, counts, parkings } = plan;
+		const { purgeBelow, counts, parkings } = plan;
 		const sequence = await this.records.write(topic, stored, {
 			...stored.record,
 			intent: { purgeBelow, counts, parkings },
 		});
-		const topicPurge = purgesTopic
-			? await steps.run(topicStreamName(topic), () =>
-					purgeTopic(manager, topic, plan, signal),
-				)
-			: undefined;
-		const expiries = await steps.run(parkingStreamName(topic), () =>
-			purgeParkings(manager, topic, parkings),
+		const topicPurge = await this.purgePlanned(sweep, steps, plan);
+		const parkingPurge = await steps.run(
+			purgeOf(parkingStreamName(topic)),
+			() => purgeParkings(manager, topic, parkings),
 		);
 
 		await this.recordPurged(sweep, { ...stored, sequence }, plan, {
 			topicPurge,
-			expiries: expiries ?? [],
+			expiries: parkingPurge.status === "ran" ? parkingPurge.value : [],
 		});
+	}
+
+	private async purgePlanned(
+		{ topic, signal }: TopicSweep,
+		steps: PermittedSteps,
+		plan: PurgePlan,
+	): Promise<PurgeEnd | "skipped"> {
+		if (!plan.purgesTopic) return "skipped";
+
+		const purge = await steps.run(purgeOf(topicStreamName(topic)), () =>
+			purgeTopic(this.session().manager, topic, plan, signal),
+		);
+
+		return purge.status === "ran" ? purge.value : "skipped";
 	}
 
 	private async plan(
@@ -180,11 +188,11 @@ export class RecordedPurge {
 		const { connection, manager } = this.session();
 		const bounds = await purgeBounds(manager, sweep, info);
 		const { first } = bounds;
-		const parkings = steps.permitted(parkingStreamName(topic))
+		const parkings = steps.permitted(purgeOf(parkingStreamName(topic)))
 			? bounds.parkings
 			: {};
 
-		if (info === undefined || !steps.permitted(topicStreamName(topic)))
+		if (info === undefined || !steps.permitted(purgeOf(topicStreamName(topic))))
 			return {
 				purgesTopic: false,
 				first,
@@ -211,7 +219,7 @@ export class RecordedPurge {
 			topicPurge,
 			expiries,
 		}: {
-			readonly topicPurge: PurgeEnd | undefined;
+			readonly topicPurge: PurgeEnd | "skipped";
 			readonly expiries: readonly ParkedExpiry[];
 		},
 	): Promise<void> {
@@ -251,6 +259,10 @@ export class RecordedPurge {
 	private streamInfo(stream: string): Promise<StreamInfo | undefined> {
 		return unlessMissing(() => this.session().manager.streams.info(stream));
 	}
+}
+
+function purgeOf(stream: string): string {
+	return `purge ${stream}`;
 }
 
 /** A removal outside flume leaves nothing below the cutoff and is still counted, by the purge that moves its consumers past it. */

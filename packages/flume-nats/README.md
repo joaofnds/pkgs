@@ -117,8 +117,9 @@ needs these.
 ```
 
 A service without them reports `sweep_failed` once for each topic, with reason
-`permission`, and leaves the removal to the others. If no service has them, nothing is
-removed at its age and the streams keep growing.
+`permission`, and leaves the removal to the others. It asks again every five minutes, so
+rights added later need no restart. If no service has them, nothing is removed at its age
+and the streams keep growing.
 
 ## What it creates
 

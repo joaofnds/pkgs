@@ -5,6 +5,7 @@ import { asUser } from "./as-user";
 export interface ServerUser extends AsyncDisposable {
 	readonly name: string;
 	readonly url: string;
+	grant(rules: string[]): Promise<void>;
 }
 
 interface AccessControl {
@@ -23,6 +24,9 @@ export async function serverUser(
 	return {
 		name,
 		url: asUser({ name, server: brokerUrl() }),
+		grant: async (granted) => {
+			await server.aclSetUser(name, granted);
+		},
 		[Symbol.asyncDispose]: async () => {
 			await server.aclDelUser(name);
 		},

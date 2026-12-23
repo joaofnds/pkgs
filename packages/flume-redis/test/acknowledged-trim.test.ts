@@ -18,6 +18,8 @@ import { OpenedConnections } from "./support/opened-connections";
 import { OpenedTrims } from "./support/opened-trims";
 import { uniqueTopic } from "./support/unique-topic";
 
+const FIVE_MINUTES_MS = 5 * 60_000;
+
 const systemClock = new SystemClock();
 
 describe(AcknowledgedTrim, () => {
@@ -295,7 +297,7 @@ describe(AcknowledgedTrim, () => {
 	});
 
 	describe("when its user may not trim the stream", () => {
-		it("reports the refusal once, for permission, and runs no trim again", async () => {
+		it("reports the refusal once, for permission, and runs no trim a period later", async () => {
 			const topic = uniqueTopic();
 			const stream = topicStreamKey(topic);
 			const key = acknowledgedTrimKey(topic, stream);
@@ -315,15 +317,12 @@ describe(AcknowledgedTrim, () => {
 			);
 			await control.del(key);
 
-			trim.acknowledged();
-			const scheduled = clock.pendingTimers;
 			clock.advance(ACKNOWLEDGED_TRIM_PERIOD_MS);
 			trim.acknowledged();
 			await trim.stop();
 
 			expect({
 				failures,
-				scheduled,
 				ranAgain: (await control.exists(key)) === 1,
 			}).toEqual({
 				failures: [
@@ -335,9 +334,35 @@ describe(AcknowledgedTrim, () => {
 						}),
 					}),
 				],
-				scheduled: 0,
 				ranAgain: false,
 			});
+		});
+
+		it("trims again once five minutes have passed since it was given the right", async () => {
+			const topic = uniqueTopic();
+			const stream = topicStreamKey(topic);
+			await server.streams.append(stream, 1);
+			await using denied = await connectionWithout(server, "xtrim");
+			const { trim, clock, failures } = trims.open({
+				control: denied.connection,
+				topic,
+				stream,
+			});
+			trim.acknowledged();
+			await pollUntil(
+				"the trim is refused",
+				() => failures.length > 0,
+				5_000,
+				systemClock,
+			);
+			await denied.grant(["+xtrim"]);
+			await control.del(acknowledgedTrimKey(topic, stream));
+			clock.advance(FIVE_MINUTES_MS);
+
+			trim.acknowledged();
+			await trim.stop();
+
+			expect(await server.streams.ids(stream)).toEqual([]);
 		});
 
 		it("runs no trim that waited behind the refused one", async () => {

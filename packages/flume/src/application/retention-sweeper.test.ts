@@ -422,7 +422,7 @@ describe(RetentionSweeper, () => {
 
 	describe("when the broker refuses a sweep for permission", () => {
 		it("sweeps the topic again next period, so the broker runs the steps it may", async () => {
-			const refused = new SweepRefusedError("permission");
+			const refused = new SweepRefusedError({ reason: "permission" });
 			store.failWith(refused);
 			sweeping.sweepOrdersKeptFor(MINUTE_MS);
 
@@ -447,7 +447,7 @@ describe(RetentionSweeper, () => {
 				removedWhilePending: { count: 0, bound: "exact" },
 				unknown: 0,
 			};
-			store.failWith(new SweepRefusedError("permission"));
+			store.failWith(new SweepRefusedError({ reason: "permission" }));
 			const started = sweeping.sweepOrdersKeptFor(MINUTE_MS);
 			await elapse(clock, 4_800);
 
@@ -460,7 +460,7 @@ describe(RetentionSweeper, () => {
 		});
 
 		it("keeps sweeping its other topics", async () => {
-			store.failOn(orders, new SweepRefusedError("permission"));
+			store.failOn(orders, new SweepRefusedError({ reason: "permission" }));
 			const started = sweeping.sweeper(0);
 			started.track(refunds);
 			started.govern(windowSettings(MINUTE_MS, [orders, refunds]));
@@ -480,7 +480,7 @@ describe(RetentionSweeper, () => {
 
 	describe("when the broker refuses a sweep for memory", () => {
 		it("reports the refusal and sweeps again next period", async () => {
-			const refused = new SweepRefusedError("memory");
+			const refused = new SweepRefusedError({ reason: "memory" });
 			store.failWith(refused);
 			sweeping.sweepOrdersKeptFor(MINUTE_MS);
 

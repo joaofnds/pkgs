@@ -1,4 +1,5 @@
 import {
+	Clock,
 	InstancePosition,
 	ObservedPosition,
 	PositionActivity,
@@ -14,19 +15,22 @@ import {
 } from "./redis-position";
 import { isErrorCode } from "./reply-codes";
 import { groupsOf, streamDeleted } from "./stream-groups";
+import { sweepPermissions } from "./sweep-permissions";
 
 const NO_READER = "no-reader";
 
 type GroupConsumers = Awaited<ReturnType<RedisConnection["xInfoConsumers"]>>;
 
 export class InstancePositions {
-	private readonly permissions = new SweepPermissions((cause) =>
-		isErrorCode(cause, "NOPERM"),
-	);
+	private readonly permissions: SweepPermissions;
 	/** Counts the control connection's connects, so two observations a reconnect separates read as made on different connections. */
 	private connects = 0;
 
-	constructor(private readonly control: RedisConnection) {
+	constructor(
+		private readonly control: RedisConnection,
+		clock: Clock,
+	) {
+		this.permissions = sweepPermissions(clock);
 		control.on("ready", () => {
 			this.connects += 1;
 		});
@@ -35,21 +39,23 @@ export class InstancePositions {
 	/** A group's idle time counts from its instance's last read or extension. */
 	async observe(topic: Topic): Promise<PositionObservation> {
 		const connection = String(this.connects);
-		const steps = this.permissions.steps(topic);
-		const positions = await steps.run("observe", () => this.positionsOf(topic));
-		const refusal = steps.refusal();
-		if (refusal !== undefined) throw refusal;
+		const read = await this.permissions.attempt(topic, (steps) =>
+			steps.run(`read broadcast positions of ${topicStreamKey(topic)}`, () =>
+				this.positionsOf(topic),
+			),
+		);
 
-		return { connection, positions: positions ?? [] };
+		return { connection, positions: read.status === "ran" ? read.value : [] };
 	}
 
 	async delete(position: InstancePosition): Promise<void> {
-		const steps = this.permissions.steps(position.subscription.topic);
+		const { topic } = position.subscription;
 
-		await steps.run("destroy", () => this.destroyGroup(position));
-
-		const refusal = steps.refusal();
-		if (refusal !== undefined) throw refusal;
+		await this.permissions.attempt(topic, (steps) =>
+			steps.run(`delete broadcast positions of ${topicStreamKey(topic)}`, () =>
+				this.destroyGroup(position),
+			),
+		);
 	}
 
 	private async positionsOf(topic: Topic): Promise<ObservedPosition[]> {

@@ -116,12 +116,14 @@ export { DeliverySlots } from "./mechanism/delivery-slots";
 export { SHORTEST_PERIOD_SHARE } from "./mechanism/jittered-period";
 export { observeSafely } from "./mechanism/observe-safely";
 export { pause } from "./mechanism/pause";
+export type { StepOutcome } from "./mechanism/permitted-steps";
 export { PermittedSteps } from "./mechanism/permitted-steps";
 export { reconnectDelayMs } from "./mechanism/reconnect-delay";
 export {
 	type Retrying,
 	retryUntilAborted,
 } from "./mechanism/retry-until-aborted";
+export type { SweepPermissionsOptions } from "./mechanism/sweep-permissions";
 export { SweepPermissions } from "./mechanism/sweep-permissions";
 export { untilAborted } from "./mechanism/until-aborted";
 export { BrokerClosedError } from "./ports/broker-closed-error";
@@ -209,7 +211,10 @@ export type {
 } from "./ports/retention-sweep";
 export { RollbackFailedError } from "./ports/rollback-failed-error";
 export { SettlementUnconfirmedError } from "./ports/settlement-unconfirmed-error";
-export type { SweepRefusedReason } from "./ports/sweep-refused-error";
+export type {
+	SweepRefusal,
+	SweepRefusedReason,
+} from "./ports/sweep-refused-error";
 export { SweepRefusedError } from "./ports/sweep-refused-error";
 export { TopologyLostError } from "./ports/topology-lost-error";
 export type { TopologyReadRefusedReason } from "./ports/topology-read-refused-error";

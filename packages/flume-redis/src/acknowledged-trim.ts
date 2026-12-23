@@ -1,12 +1,13 @@
 import {
 	CancelTimer,
 	FlumeInstance,
-	SweepRefusedError,
+	SweepPermissions,
 	Topic,
 } from "@joaofnds/flume";
 import { RedisConnection } from "./redis-connection";
 import { acknowledgedTrimKey } from "./redis-keys";
 import { isErrorCode } from "./reply-codes";
+import { sweepPermissions } from "./sweep-permissions";
 import { trimAcknowledged } from "./trim-acknowledged";
 
 export const ACKNOWLEDGED_TRIM_PERIOD_MS = 1_000;
@@ -25,7 +26,7 @@ export class AcknowledgedTrim {
 	private trailing?: CancelTimer;
 	private runs: Promise<void> = Promise.resolve();
 	private stopped = false;
-	private refused = false;
+	private readonly permissions: SweepPermissions;
 
 	private readonly control: RedisConnection;
 	private readonly topic: Topic;
@@ -41,10 +42,11 @@ export class AcknowledgedTrim {
 		this.withoutGroups = options.withoutGroups;
 		this.instance = options.instance;
 		this.failed = options.failed;
+		this.permissions = sweepPermissions(options.instance.clock);
 	}
 
 	acknowledged(): void {
-		if (this.stopped || this.refused || this.trailing !== undefined) return;
+		if (this.stopped || this.trailing !== undefined) return;
 
 		const sinceMs =
 			this.lastRunAtMs === undefined
@@ -52,6 +54,7 @@ export class AcknowledgedTrim {
 				: this.instance.clock.monotonicNow() - this.lastRunAtMs;
 		if (sinceMs >= ACKNOWLEDGED_TRIM_PERIOD_MS) {
 			this.run();
+
 			return;
 		}
 
@@ -74,8 +77,16 @@ export class AcknowledgedTrim {
 	private run(): void {
 		this.lastRunAtMs = this.instance.clock.monotonicNow();
 		this.runs = this.runs
-			.then(() => this.trim())
-			.catch((cause) => this.runFailed(cause));
+			.then(() => this.trimPermitted())
+			.catch((cause) => this.failed(cause));
+	}
+
+	private async trimPermitted(): Promise<void> {
+		await this.permissions.attempt(this.topic, (steps) =>
+			steps.run(`remove acknowledged messages from ${this.stream}`, () =>
+				this.trim(),
+			),
+		);
 	}
 
 	/**
@@ -85,25 +96,14 @@ export class AcknowledgedTrim {
 	 * since freeing memory is what the server then needs.
 	 */
 	private async trim(): Promise<void> {
-		if (this.refused) return;
-
 		const claim = await this.claim();
 		if (claim === "held") {
 			this.acknowledged();
+
 			return;
 		}
 
 		await trimAcknowledged(this.control, this.stream, this.withoutGroups);
-	}
-
-	private runFailed(cause: unknown): void {
-		if (!isErrorCode(cause, "NOPERM")) {
-			this.failed(cause);
-			return;
-		}
-
-		this.refused = true;
-		this.failed(new SweepRefusedError("permission", cause));
 	}
 
 	private async claim(): Promise<"claimed" | "held" | "unclaimed"> {
@@ -116,6 +116,7 @@ export class AcknowledgedTrim {
 					expiration: { type: "PX", value: ACKNOWLEDGED_TRIM_PERIOD_MS },
 				},
 			);
+
 			return reply === null ? "held" : "claimed";
 		} catch (cause) {
 			if (isErrorCode(cause, "OOM")) return "unclaimed";

@@ -101,7 +101,7 @@ export class RedisBroker implements Broker {
 		this.retention = new RedisRetentionSweep(
 			this.control,
 			this.transactions,
-			instance.id,
+			instance,
 		);
 		this.probe = new GuardedBrokerProbe(
 			options.probe ?? new LoggingBrokerProbe(new ConsoleProbeLogger(console)),
