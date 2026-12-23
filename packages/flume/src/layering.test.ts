@@ -2,6 +2,31 @@ import { describe, expect, it } from "bun:test";
 import { coreSources } from "./test-support/core-sources";
 import { importsOutside } from "./test-support/imports-outside";
 
+const IMPORTS_BY_LAYER = [
+	{ layer: "domain", imports: [] },
+	{ layer: "ports", imports: ["domain"] },
+	{ layer: "mechanism", imports: ["ports", "domain"] },
+	{ layer: "clock", imports: ["ports"] },
+	{ layer: "codec", imports: ["ports"] },
+	{ layer: "random", imports: ["ports"] },
+	{ layer: "probe", imports: ["ports", "domain"] },
+	{
+		layer: "application",
+		imports: [
+			"mechanism",
+			"clock",
+			"codec",
+			"random",
+			"probe",
+			"ports",
+			"domain",
+		],
+	},
+	{
+		layer: "testing",
+		imports: ["mechanism", "clock", "ports", "domain"],
+	},
+];
 const ASYNC_ROUTINE = /\basync\s+(?:function\b|\(|\w+\s*[(<])/;
 const MUTABLE_STATE = [
 	/^(?:export )?(?:let|var) /m,
@@ -12,18 +37,8 @@ const MUTABLE_STATE = [
 const CLASS = /^(?:export )?(?:abstract )?class \w+(?: extends (\w+))?/gm;
 
 describe("core layering", () => {
-	it("keeps the domain free of every other layer", () => {
-		expect(importsOutside("domain", ["domain"])).toEqual([]);
-	});
-
-	it("lets ports depend on the domain alone", () => {
-		expect(importsOutside("ports", ["ports", "domain"])).toEqual([]);
-	});
-
-	it("lets the mechanism adapters share depend on ports and the domain alone", () => {
-		expect(
-			importsOutside("mechanism", ["mechanism", "ports", "domain"]),
-		).toEqual([]);
+	it.each(IMPORTS_BY_LAYER)("lets $layer import only $imports", (row) => {
+		expect(importsOutside(row.layer, [row.layer, ...row.imports])).toEqual([]);
 	});
 
 	it("keeps every class in ports an error the ports name", () => {
