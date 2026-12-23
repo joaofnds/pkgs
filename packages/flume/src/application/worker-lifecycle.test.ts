@@ -4,11 +4,11 @@ import {
 	EventId,
 	JsonCodec,
 	type PreparedConsumer,
+	RollbackFailedError,
 	type SubscriptionHealth,
 	Topic,
 	WorkerAlreadyStartedError,
 	WorkerEndedError,
-	WorkerRollbackFailedError,
 	WorkerStopFailedError,
 } from "../index";
 import { anError } from "../test-support/an-error";
@@ -331,7 +331,7 @@ describe(Worker, () => {
 
 			it("fails the startup naming the binding failure and the cleanup failure apart", async () => {
 				expect(await start).toEqual(
-					anError(WorkerRollbackFailedError, {
+					anError(RollbackFailedError, {
 						failure: denied,
 						rollback: anError(WorkerStopFailedError, {
 							errors: [

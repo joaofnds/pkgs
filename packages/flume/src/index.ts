@@ -39,7 +39,6 @@ export type {
 	RetireRejectedReason,
 } from "./application/retire-rejected-error";
 export { RetireRejectedError } from "./application/retire-rejected-error";
-export { RollbackFailedError } from "./application/rollback-failed-error";
 export type { StartOptions } from "./application/start-options";
 export { StopFailedError } from "./application/stop-failed-error";
 export type {
@@ -57,7 +56,6 @@ export type {
 	WorkerFailure,
 	WorkerOutcome,
 } from "./application/worker-outcome";
-export { WorkerRollbackFailedError } from "./application/worker-rollback-failed-error";
 export { WorkerStopFailedError } from "./application/worker-stop-failed-error";
 export type {
 	SubscriptionHealth,
@@ -157,7 +155,6 @@ export type {
 	ConsumerOutcome,
 	ConsumerState,
 } from "./ports/consumer-observation";
-export { ConsumerRollbackFailedError } from "./ports/consumer-rollback-failed-error";
 export type { FailureObservation } from "./ports/failure-observation";
 export type { FlumeInstance } from "./ports/flume-instance";
 export { InvalidTimerDelayError } from "./ports/invalid-timer-delay-error";
@@ -218,6 +215,7 @@ export type {
 	SweptGap,
 	TopicSweep,
 } from "./ports/retention-sweep";
+export { RollbackFailedError } from "./ports/rollback-failed-error";
 export { SettlementUnconfirmedError } from "./ports/settlement-unconfirmed-error";
 export type { SweepRefusedReason } from "./ports/sweep-refused-error";
 export { SweepRefusedError } from "./ports/sweep-refused-error";

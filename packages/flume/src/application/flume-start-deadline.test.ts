@@ -4,9 +4,9 @@ import {
 	DeliveryMode,
 	Flume,
 	FlumeStoppedError,
+	RollbackFailedError,
 	type SubscriptionHealth,
 	Topic,
-	WorkerRollbackFailedError,
 } from "../index";
 import { anError } from "../test-support/an-error";
 import { chargingAndRefunding } from "../test-support/charging-and-refunding";
@@ -333,7 +333,7 @@ describe(Flume, () => {
 				clock.advance(5_000);
 
 				expect(await starting).toEqual(
-					anError(WorkerRollbackFailedError, {
+					anError(RollbackFailedError, {
 						failure: permissionRefused,
 						rollback: anError(DeadlineExceededError, {
 							operation: "start",
@@ -389,7 +389,7 @@ describe(Flume, () => {
 				clock.advance(5_000);
 
 				expect(await starting).toEqual(
-					anError(WorkerRollbackFailedError, {
+					anError(RollbackFailedError, {
 						failure: cancelled,
 						rollback: anError(DeadlineExceededError, {
 							operation: "start",

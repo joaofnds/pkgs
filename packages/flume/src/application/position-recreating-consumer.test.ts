@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from "bun:test";
 import { DeliveryMode, Topic } from "../index";
 import { MAX_RECONNECT_DELAY_MS } from "../mechanism/reconnect-delay";
 import { Consumer } from "../ports/consumer";
-import { ConsumerRollbackFailedError } from "../ports/consumer-rollback-failed-error";
+import { RollbackFailedError } from "../ports/rollback-failed-error";
 import { TopologyLostError } from "../ports/topology-lost-error";
 import { AlteringLaterConsumers } from "../test-support/altering-later-consumers";
 import { anError } from "../test-support/an-error";
@@ -267,7 +267,7 @@ describe(PositionRecreatingConsumer, () => {
 			await nextTurn();
 
 			expect(failures).toEqual([
-				anError(ConsumerRollbackFailedError, {
+				anError(RollbackFailedError, {
 					failure: refused,
 					rollback: unclosed,
 				}),

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { ConsumerRollbackFailedError } from "../ports/consumer-rollback-failed-error";
+import { RollbackFailedError } from "../ports/rollback-failed-error";
 import { anError } from "../test-support/an-error";
 import { rejectionOf } from "../test-support/rejection-of";
 import { ScriptedConsumer } from "../test-support/scripted-consumer";
@@ -53,7 +53,7 @@ describe(activateConsumer, () => {
 			const failure = await rejectionOf(activateConsumer(prepared));
 
 			expect(failure).toEqual(
-				anError(ConsumerRollbackFailedError, {
+				anError(RollbackFailedError, {
 					failure: refused,
 					rollback: unclosed,
 					cause: refused,

@@ -1,7 +1,7 @@
 import { untilAborted } from "../mechanism/until-aborted";
 import { CloseIncompleteError } from "../ports/close-incomplete-error";
 import { Broker } from "../ports/consumer";
-import { RollbackFailedError } from "./rollback-failed-error";
+import { RollbackFailedError } from "../ports/rollback-failed-error";
 
 export async function whileConnected(
 	broker: Broker,
@@ -18,6 +18,7 @@ export async function whileConnected(
 	await broker.close(signal);
 }
 
+/** A close the signal cut short goes on by itself, and reporting it would hide the deadline or the stop that ended the call. */
 export async function closeAfter(
 	failure: unknown,
 	broker: Broker,

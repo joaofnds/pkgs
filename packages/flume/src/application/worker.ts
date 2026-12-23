@@ -9,6 +9,7 @@ import { Consumer, DeliveredMessage } from "../ports/consumer";
 import { ConsumerFailure } from "../ports/consumer-observation";
 import { Random } from "../ports/random";
 import { LostResource } from "../ports/retention-sweep";
+import { RollbackFailedError } from "../ports/rollback-failed-error";
 import { TopologyReadRefusedError } from "../ports/topology-read-refused-error";
 import { AttemptServices } from "./attempt-services";
 import { DuplicateSubscriptionError } from "./duplicate-subscription-error";
@@ -23,7 +24,6 @@ import { WorkerAlreadyStartedError } from "./worker-already-started-error";
 import { WorkerAttempt } from "./worker-attempt";
 import { WorkerEndedError } from "./worker-ended-error";
 import { WorkerFailure, WorkerOutcome } from "./worker-outcome";
-import { WorkerRollbackFailedError } from "./worker-rollback-failed-error";
 import { WorkerStopFailedError } from "./worker-stop-failed-error";
 import {
 	StartPulling,
@@ -293,7 +293,7 @@ export class Worker {
 		try {
 			await untilAborted(this.stop(AbortSignal.abort()), deadline);
 		} catch (rollback) {
-			throw new WorkerRollbackFailedError({ failure, rollback });
+			throw new RollbackFailedError({ failure, rollback });
 		}
 	}
 
