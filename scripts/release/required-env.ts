@@ -1,8 +1,8 @@
-import assert from "node:assert/strict";
+import { ReleaseRefusedError } from "./release-refused-error.ts";
 
 export function requiredEnv(name: string): string {
 	const value = process.env[name];
-	assert.ok(value, `missing ${name}`);
+	if (!value) throw new ReleaseRefusedError(`missing ${name}`);
 
 	return value;
 }

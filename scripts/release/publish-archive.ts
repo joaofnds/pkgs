@@ -1,10 +1,10 @@
-import assert from "node:assert/strict";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { requireGates } from "./gates.ts";
 import { parseManifest } from "./manifest.ts";
 import { QualifiedArchive } from "./qualified-archive.ts";
+import { requireThat } from "./require-that.ts";
 import { requiredEnv } from "./required-env.ts";
 import { runCommand } from "./run-command.ts";
 
@@ -12,6 +12,7 @@ export const REGISTRY = "https://npm.pkg.github.com";
 
 const UNREACHABLE_REGISTRY = "http://127.0.0.1:1";
 const PUBLISH_TIMEOUT_MS = 60_000;
+const UNPACK_TIMEOUT_MS = 10_000;
 
 export type PublishMode = "release" | "dry-run";
 
@@ -58,17 +59,16 @@ async function requirePackedManifest(
 	archive: QualifiedArchive,
 	file: string,
 ): Promise<void> {
-	const { stdout } = await runCommand("tar", [
-		"-xOzf",
-		file,
-		"package/package.json",
-	]);
-	const packed = parseManifest(stdout);
+	const manifest = await runCommand(
+		"tar",
+		["-xOzf", file, "package/package.json"],
+		{ timeout: UNPACK_TIMEOUT_MS },
+	);
+	const packed = parseManifest(manifest);
 
-	assert.equal(packed.name, archive.name, "archive package name differs");
-	assert.equal(
-		packed.version,
-		archive.version,
+	requireThat(packed.name === archive.name, "archive package name differs");
+	requireThat(
+		packed.version === archive.version,
 		"archive package version differs",
 	);
 }
@@ -102,7 +102,7 @@ async function upload(
 
 	await writeFile(npmrc, npmrcFor(registry), { mode: 0o600 });
 
-	const { stdout } = await runCommand(
+	return runCommand(
 		"bun",
 		[
 			"publish",
@@ -120,8 +120,6 @@ async function upload(
 			timeout: PUBLISH_TIMEOUT_MS,
 		},
 	);
-
-	return stdout;
 }
 
 function npmrcFor(registry: string): string {

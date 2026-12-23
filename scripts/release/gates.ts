@@ -1,7 +1,7 @@
-import assert from "node:assert/strict";
+import { requireThat } from "./require-that.ts";
 
 export const gates: readonly string[] = [];
 
 export function requireGates(): void {
-	assert.ok(gates.length > 0, "no qualification gate is defined");
+	requireThat(gates.length > 0, "no qualification gate is defined");
 }

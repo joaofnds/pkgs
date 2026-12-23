@@ -1,13 +1,16 @@
-import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import { gates } from "./gates.ts";
-import { Library, libraries, packageName } from "./libraries.ts";
+import { Library, libraries } from "./libraries.ts";
 import { Manifest, parseManifest } from "./manifest.ts";
 import { parseQualification, Qualification } from "./qualification.ts";
+import { requireThat } from "./require-that.ts";
 import { requiredEnv } from "./required-env.ts";
 import { runCommand } from "./run-command.ts";
+
+const REVISION_TIMEOUT_MS = 10_000;
 
 const root = resolve(import.meta.dirname, "../..");
 
@@ -19,32 +22,27 @@ export async function readQualification(
 	directory: string,
 ): Promise<Qualification> {
 	const bytes = await readFile(join(directory, "qualification.json"));
-	assert.equal(
-		sha256(bytes),
-		requiredEnv("FLUME_QUALIFICATION_SHA256"),
+	requireThat(
+		sha256(bytes) === requiredEnv("FLUME_QUALIFICATION_SHA256"),
 		"qualification differs from the CI result",
 	);
 
 	const qualification = parseQualification(bytes.toString());
 
-	assert.equal(
-		qualification.revision,
-		await revision(),
+	requireThat(
+		qualification.revision === (await revision()),
 		"stale release revision",
 	);
-	assert.equal(
-		qualification.run,
-		requiredEnv("GITHUB_RUN_ID"),
+	requireThat(
+		qualification.run === requiredEnv("GITHUB_RUN_ID"),
 		"stale qualification run",
 	);
-	assert.equal(
-		qualification.attempt,
-		requiredEnv("GITHUB_RUN_ATTEMPT"),
+	requireThat(
+		qualification.attempt === requiredEnv("GITHUB_RUN_ATTEMPT"),
 		"stale qualification attempt",
 	);
-	assert.deepEqual(
-		qualification.versions,
-		await versions(),
+	requireThat(
+		isDeepStrictEqual(qualification.versions, await versions()),
 		"stale package versions",
 	);
 
@@ -56,23 +54,19 @@ export async function readQualifiedArchive(
 	library: Library,
 	{ passed, archives, versions }: Qualification,
 ): Promise<QualifiedArchive> {
-	assert.deepEqual(passed, gates, "incomplete qualification matrix");
-	assert.deepEqual(
-		archives.map(({ name }) => name),
-		libraries.map(packageName),
-		"incomplete qualification archives",
+	requireThat(
+		isDeepStrictEqual(passed, gates),
+		"incomplete qualification matrix",
 	);
 
-	const archive = archives.find(({ name }) => name === packageName(library));
-	assert.ok(archive);
-	assert.equal(
-		archive.version,
-		versions[archive.name],
+	const archive = archives[library];
+	requireThat(
+		archive.version === versions[archive.name],
 		"stale archive version",
 	);
 
 	const bytes = await readFile(join(directory, "archives", `${library}.tgz`));
-	assert.equal(sha256(bytes), archive.digest, "qualified archive changed");
+	requireThat(sha256(bytes) === archive.digest, "qualified archive changed");
 
 	return { name: archive.name, version: archive.version, bytes };
 }
@@ -82,11 +76,12 @@ function sha256(data: Buffer): string {
 }
 
 async function revision(): Promise<string> {
-	const { stdout } = await runCommand("git", ["rev-parse", "HEAD"], {
+	const head = await runCommand("git", ["rev-parse", "HEAD"], {
 		cwd: root,
+		timeout: REVISION_TIMEOUT_MS,
 	});
 
-	return stdout.trim();
+	return head.trim();
 }
 
 async function versions(): Promise<Readonly<Record<string, string>>> {

@@ -1,4 +1,3 @@
-import assert from "node:assert/strict";
 import { requireGates } from "./release/gates.ts";
 import { isLibrary, Library, packageName } from "./release/libraries.ts";
 import {
@@ -10,6 +9,8 @@ import {
 	readQualification,
 	readQualifiedArchive,
 } from "./release/qualified-archive.ts";
+import { ReleaseRefusedError } from "./release/release-refused-error.ts";
+import { requireThat } from "./release/require-that.ts";
 import { requiredEnv } from "./release/required-env.ts";
 
 const PERMITTED_ARGUMENTS: ReadonlySet<string> = new Set([
@@ -37,15 +38,16 @@ function releasedLibrary(): Library {
 		/^@joaofnds\//,
 		"",
 	);
-	assert.ok(isLibrary(name), "unknown Flume release project");
+	requireThat(isLibrary(name), "unknown Flume release project");
 
 	return name;
 }
 
 function publishMode(args: readonly string[]): PublishMode {
-	assert.ok(
-		args.every((arg) => PERMITTED_ARGUMENTS.has(arg)),
-		`unsupported release argument: ${args.join(" ")}`,
+	const unsupported = args.filter((arg) => !PERMITTED_ARGUMENTS.has(arg));
+	requireThat(
+		unsupported.length === 0,
+		`unsupported release argument ${unsupported.join(" ")}`,
 	);
 
 	const dryRun =
@@ -58,12 +60,12 @@ function publishMode(args: readonly string[]): PublishMode {
 async function main([operation, ...args]: readonly string[]): Promise<void> {
 	if (operation === "local" || operation === "qualify") requireGates();
 
-	assert.equal(operation, "publish", "unknown release operation");
+	requireThat(operation === "publish", "unknown release operation");
 
 	console.log(await publish(releasedLibrary(), publishMode(args)));
 }
 
-void main(process.argv.slice(2)).catch((error) => {
-	console.error(error);
+void main(process.argv.slice(2)).catch((error: unknown) => {
+	console.error(error instanceof ReleaseRefusedError ? error.message : error);
 	process.exitCode = 1;
 });
