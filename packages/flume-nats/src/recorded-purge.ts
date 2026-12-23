@@ -100,7 +100,7 @@ export class RecordedPurge {
 		if (info !== undefined) {
 			const purgeBelow = Math.min(intent.purgeBelow, bounds.purgeBelow);
 			const topicPurge = await steps.run(purgeOf(topicStreamName(topic)), () =>
-				purgeTopic(manager, topic, { first: bounds.first, purgeBelow }, signal),
+				purgeTopic(manager, topic, { ...bounds, purgeBelow }, signal),
 			);
 			if (topicPurge.status === "refused" || topicPurge.value === "stopped")
 				return "held";
@@ -189,24 +189,22 @@ export class RecordedPurge {
 		const { topic } = sweep;
 		const { connection, manager } = this.session();
 		const bounds = await purgeBounds(manager, sweep, info);
-		const { first } = bounds;
 		const parkings = steps.permitted(purgeOf(parkingStreamName(topic)))
 			? bounds.parkings
 			: {};
 
 		if (info === undefined || !steps.permitted(purgeOf(topicStreamName(topic))))
 			return {
+				...bounds,
 				purgesTopic: false,
-				first,
-				purgeBelow: first,
+				purgeBelow: bounds.first,
 				counts: {},
 				parkings,
 			};
 
 		return {
+			...bounds,
 			purgesTopic: true,
-			first,
-			purgeBelow: bounds.purgeBelow,
 			counts: await purgeGaps(connection, topic, bounds),
 			parkings,
 		};

@@ -9,7 +9,11 @@ const FIRST_SEQUENCE = 1;
 
 export type ParkingBounds = Readonly<Record<string, number>>;
 
-export interface PurgeBounds extends StreamPurge {
+export interface TopicPurge extends StreamPurge {
+	readonly storedMessages: number;
+}
+
+export interface PurgeBounds extends TopicPurge {
 	readonly parkings: ParkingBounds;
 }
 
@@ -20,12 +24,22 @@ export async function purgeBounds(
 ): Promise<PurgeBounds> {
 	const parkings = await boundsOfParkings(manager, sweep);
 	if (info === undefined)
-		return { first: FIRST_SEQUENCE, purgeBelow: FIRST_SEQUENCE, parkings };
+		return {
+			first: FIRST_SEQUENCE,
+			purgeBelow: FIRST_SEQUENCE,
+			storedMessages: 0,
+			parkings,
+		};
 
 	const first = Math.max(FIRST_SEQUENCE, info.state.first_seq);
 	const below = await sequenceAt(manager, info, sweep.cutoffServerMs);
 
-	return { first, purgeBelow: Math.max(first, below), parkings };
+	return {
+		first,
+		purgeBelow: Math.max(first, below),
+		storedMessages: info.state.messages,
+		parkings,
+	};
 }
 
 export function parkingsWithin({

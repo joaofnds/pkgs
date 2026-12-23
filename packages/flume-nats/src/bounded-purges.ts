@@ -1,17 +1,20 @@
 import { ParkedExpiry, Topic } from "@joaofnds/flume";
-import { JetStreamManager } from "@nats-io/jetstream";
+import { JetStreamManager, StreamAPI } from "@nats-io/jetstream";
 import {
 	parkingStreamName,
 	parkingSubject,
 	subscriptionOfConsumer,
 	topicStreamName,
 } from "./nats-names";
-import { StreamPurge } from "./position-gaps";
-import { ParkingBounds } from "./purge-bounds";
+import { ParkingBounds, TopicPurge } from "./purge-bounds";
 
 const PURGE_STEP = 10_000;
 
 export type PurgeEnd = "finished" | "stopped";
+
+export interface PurgingManager {
+	readonly streams: Pick<StreamAPI, "purge">;
+}
 
 export interface ParkingPurge {
 	readonly end: PurgeEnd;
@@ -19,18 +22,19 @@ export interface ParkingPurge {
 }
 
 export async function purgeTopic(
-	manager: JetStreamManager,
+	manager: PurgingManager,
 	topic: Topic,
-	{ first, purgeBelow }: StreamPurge,
+	{ first, purgeBelow, storedMessages }: TopicPurge,
 	signal: AbortSignal,
 ): Promise<PurgeEnd> {
 	const last = Math.max(first, purgeBelow);
+	const step = storedMessages > PURGE_STEP ? PURGE_STEP : last - first;
 	let below = first;
 
 	do {
 		if (signal.aborted) return "stopped";
 
-		below = Math.min(below + PURGE_STEP, last);
+		below = Math.min(below + step, last);
 		await manager.streams.purge(topicStreamName(topic), { seq: below });
 	} while (below < last);
 
