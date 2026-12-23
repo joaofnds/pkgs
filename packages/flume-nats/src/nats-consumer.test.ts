@@ -592,6 +592,53 @@ describe(NatsConsumer, () => {
 
 			expect(log).toEqual(["handled", "deleted"]);
 		});
+
+		it("stops without deleting its position while disconnected, since the server deletes an unread one itself", async () => {
+			const statuses = new StatusFeed();
+			const deleted: string[] = [];
+			const subject = consumers.open({
+				sub: broadcast,
+				statuses,
+				deletePosition: async () => {
+					deleted.push("position");
+				},
+			});
+			await subject.activate();
+			await statuses.push(DISCONNECT);
+
+			await subject.stop();
+
+			expect(deleted).toEqual([]);
+		});
+
+		describe("when the server refuses to delete its position", () => {
+			const refusal = new RequestError("connection disconnected");
+			let subject: NatsConsumer;
+			let failures: ReadFailures;
+
+			beforeEach(async () => {
+				subject = consumers.open({
+					sub: broadcast,
+					deletePosition: async () => {
+						throw refusal;
+					},
+				});
+				failures = new ReadFailures(subject);
+				await subject.activate();
+			});
+
+			it("stops", async () => {
+				await subject.stop();
+
+				expect(subject.lifetime.state.status).toBe("stopped");
+			});
+
+			it("reports the refusal as a failed read", async () => {
+				await subject.stop();
+
+				expect(failures.causes).toEqual([refusal]);
+			});
+		});
 	});
 
 	describe("when a competing subscription stops", () => {

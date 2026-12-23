@@ -110,10 +110,12 @@ export class NatsConsumer implements PreparedConsumer {
 		this.halt();
 
 		await this.reading;
-		await this.dropPullOnServer();
+		await this.tidyOnServer(this.flush);
 		await this.slots.settled();
+
 		if (this.sub.delivery === DeliveryMode.Broadcast)
-			await this.deletePosition();
+			await this.tidyOnServer(this.deletePosition);
+
 		this.owner.stop();
 	}
 
@@ -128,10 +130,14 @@ export class NatsConsumer implements PreparedConsumer {
 		);
 	}
 
-	private async dropPullOnServer(): Promise<void> {
+	private async tidyOnServer(step: () => Promise<void>): Promise<void> {
 		if (!this.connection.connected) return;
 
-		await this.flush().catch((cause) => this.owner.readFailed(cause));
+		try {
+			await step();
+		} catch (cause) {
+			this.owner.readFailed(cause);
+		}
 	}
 
 	private async read(): Promise<void> {
