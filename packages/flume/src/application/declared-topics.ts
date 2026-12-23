@@ -1,8 +1,7 @@
 import { EventId } from "../domain/event-id";
-import { InvalidRecordEntryError } from "../domain/invalid-record-entry-error";
 import { Topic } from "../domain/topic";
 import { TopicSettings, TopologyEntry } from "../domain/topology-entry";
-import { UnsupportedRecordVersionError } from "../domain/unsupported-record-version-error";
+import { UnreadableRecordEntryError } from "../domain/unreadable-record-entry-error";
 import { Clock } from "../ports/clock";
 import { PublishRejectedError } from "../ports/publish-rejected-error";
 import { StoredEntry, TopologyStore } from "../ports/topology-store";
@@ -96,11 +95,8 @@ export class DeclaredTopics {
 		try {
 			return TopologyEntry.decode(entry.bytes, "topic");
 		} catch (cause) {
-			if (cause instanceof InvalidRecordEntryError)
-				throw new PublishRejectedError("invalid-record", eventId);
-
-			if (cause instanceof UnsupportedRecordVersionError)
-				throw new PublishRejectedError("unsupported-record-version", eventId);
+			if (cause instanceof UnreadableRecordEntryError)
+				throw new PublishRejectedError(cause.reason, eventId);
 
 			throw cause;
 		}

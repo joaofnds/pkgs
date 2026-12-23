@@ -11,7 +11,7 @@ import {
 	TopicSettings,
 	TopologyEntry,
 } from "../domain/topology-entry";
-import { UnsupportedRecordVersionError } from "../domain/unsupported-record-version-error";
+import { UnreadableRecordEntryError } from "../domain/unreadable-record-entry-error";
 import { Bytes } from "../ports/codec";
 import { Declaration } from "../ports/declaration";
 import { TopologyDriftObservation } from "../ports/probe";
@@ -28,6 +28,7 @@ import { TopologyWriteRefusedError } from "../ports/topology-write-refused-error
 import { DeclarationMode } from "./declaration-mode";
 import { DeclarationOutcome, DeclarationTally } from "./declaration-outcome";
 import { SubscriptionTerms } from "./governing-terms";
+import { readableEntry } from "./readable-entry";
 import { RetiredName, RetireRejectedError } from "./retire-rejected-error";
 import { SubscriptionEnding, TopologyEndReason } from "./topology-end";
 import {
@@ -51,14 +52,6 @@ const RETIRED: Declared = Object.freeze({ kind: "ended", reason: "retired" });
 const NOT_DECLARED: Declared = Object.freeze({
 	kind: "ended",
 	reason: "not-declared",
-});
-const INVALID_RECORD: Declared = Object.freeze({
-	kind: "ended",
-	reason: "invalid-record",
-});
-const UNSUPPORTED_RECORD_VERSION: Declared = Object.freeze({
-	kind: "ended",
-	reason: "unsupported-record-version",
 });
 
 interface PositionRefused {
@@ -461,7 +454,7 @@ export class Declarer {
 		const recorded =
 			stored.kind === "absent"
 				? undefined
-				: decodedOrUnreadable(stored.bytes, address.kind);
+				: readableEntry(stored.bytes, address.kind);
 		const recordDrift = recorded?.differencesFrom(own) ?? [];
 
 		return {
@@ -575,7 +568,7 @@ export class Declarer {
 		const entry = await this.store.readEntry(topicAddress(declaration));
 		if (entry.kind === "absent") return;
 
-		const recorded = decodedOrUnreadable(entry.bytes, "topic");
+		const recorded = readableEntry(entry.bytes, "topic");
 		if (recorded === undefined) return;
 
 		if (recorded.owner !== declaration.owner)
@@ -791,27 +784,8 @@ async function readable<T>(settle: () => Promise<T>): Promise<T | Declared> {
 	try {
 		return await settle();
 	} catch (cause) {
-		if (cause instanceof InvalidRecordEntryError) return INVALID_RECORD;
-
-		if (cause instanceof UnsupportedRecordVersionError)
-			return UNSUPPORTED_RECORD_VERSION;
-
-		throw cause;
-	}
-}
-
-function decodedOrUnreadable(
-	bytes: Bytes,
-	kind: TopologyEntryAddress["kind"],
-): TopologyEntry | undefined {
-	try {
-		return TopologyEntry.decode(bytes, kind);
-	} catch (cause) {
-		if (
-			cause instanceof InvalidRecordEntryError ||
-			cause instanceof UnsupportedRecordVersionError
-		)
-			return undefined;
+		if (cause instanceof UnreadableRecordEntryError)
+			return { kind: "ended", reason: cause.reason };
 
 		throw cause;
 	}

@@ -1,7 +1,6 @@
 import { DeliveryMode } from "../domain/delivery-mode";
-import { InvalidRecordEntryError } from "../domain/invalid-record-entry-error";
 import { TopologyEntry } from "../domain/topology-entry";
-import { UnsupportedRecordVersionError } from "../domain/unsupported-record-version-error";
+import { UnreadableRecordEntryError } from "../domain/unreadable-record-entry-error";
 import { RedrivenEntries } from "../ports/parking-store";
 import { StoredEntry, TopologyEntryAddress } from "../ports/topology-store";
 import { ParkingRejectedError } from "./parking-rejected-error";
@@ -36,11 +35,8 @@ function decoded(
 	try {
 		return TopologyEntry.decode(bytes, kind);
 	} catch (error) {
-		if (error instanceof InvalidRecordEntryError)
-			throw new ParkingRejectedError("invalid-record", error);
-
-		if (error instanceof UnsupportedRecordVersionError)
-			throw new ParkingRejectedError("unsupported-record-version", error);
+		if (error instanceof UnreadableRecordEntryError)
+			throw new ParkingRejectedError(error.reason, error);
 
 		throw error;
 	}

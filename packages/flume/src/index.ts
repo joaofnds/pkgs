@@ -111,6 +111,7 @@ export type {
 export { TopologyEntry } from "./domain/topology-entry";
 export { TopologyMismatchError } from "./domain/topology-mismatch-error";
 export { TruncatedDeadLetterError } from "./domain/truncated-dead-letter-error";
+export { UnreadableRecordEntryError } from "./domain/unreadable-record-entry-error";
 export { UnsupportedEnvelopeVersionError } from "./domain/unsupported-envelope-version-error";
 export { UnsupportedRecordVersionError } from "./domain/unsupported-record-version-error";
 export { ConsumerLifetime } from "./mechanism/consumer-lifetime";

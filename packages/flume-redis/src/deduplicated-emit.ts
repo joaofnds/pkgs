@@ -1,7 +1,6 @@
 import {
 	Clock,
 	EventId,
-	InvalidRecordEntryError,
 	MAX_PUBLISH_DEADLINE_MS,
 	PublishRefusedError,
 	PublishRejectedError,
@@ -9,7 +8,7 @@ import {
 	Topic,
 	TopologyEntry,
 	TopologyReadRefusedError,
-	UnsupportedRecordVersionError,
+	UnreadableRecordEntryError,
 } from "@joaofnds/flume";
 import { WatchError } from "redis";
 import { publishFailureOf } from "./publish-failure";
@@ -153,15 +152,8 @@ function rejectionOf(cause: unknown, eventId: EventId): unknown {
 	)
 		return cause;
 
-	if (cause instanceof InvalidRecordEntryError)
-		return new PublishRejectedError("invalid-record", eventId, cause);
-
-	if (cause instanceof UnsupportedRecordVersionError)
-		return new PublishRejectedError(
-			"unsupported-record-version",
-			eventId,
-			cause,
-		);
+	if (cause instanceof UnreadableRecordEntryError)
+		return new PublishRejectedError(cause.reason, eventId, cause);
 
 	if (
 		cause instanceof TopologyReadRefusedError &&

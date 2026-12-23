@@ -1,15 +1,9 @@
 import { broadcastThresholdMs } from "../domain/broadcast-threshold";
 import { DeliveryMode } from "../domain/delivery-mode";
-import { InvalidRecordEntryError } from "../domain/invalid-record-entry-error";
 import { SubscriptionAddress } from "../domain/subscription-address";
 import { sweepPeriodMs } from "../domain/sweep-period";
 import { Topic } from "../domain/topic";
-import {
-	TopicSettings,
-	TopologyEntry,
-	TopologyEntryKind,
-} from "../domain/topology-entry";
-import { UnsupportedRecordVersionError } from "../domain/unsupported-record-version-error";
+import { TopicSettings, TopologyEntry } from "../domain/topology-entry";
 import { InFlightWork } from "../mechanism/in-flight-work";
 import { CancelTimer, Clock } from "../ports/clock";
 import { Random } from "../ports/random";
@@ -25,6 +19,7 @@ import {
 } from "../ports/retention-sweep";
 import { TopologyStore } from "../ports/topology-store";
 import { DeadPositions } from "./dead-positions";
+import { readableEntry } from "./readable-entry";
 import { ServerClock } from "./server-clock";
 
 export interface RetentionSweeperOptions {
@@ -251,7 +246,7 @@ export class RetentionSweeper {
 		const { topology } = this.options;
 		const stored = await topology.readEntry({ kind: "topic", topic });
 		if (stored.kind === "present") {
-			const entry = decoded(stored.bytes, "topic");
+			const entry = readableEntry(stored.bytes, "topic");
 			if (entry === undefined) return;
 
 			if (entry.state === "retired") {
@@ -350,7 +345,7 @@ export class RetentionSweeper {
 			});
 			const entry =
 				stored.kind === "present"
-					? decoded(stored.bytes, "subscription")
+					? readableEntry(stored.bytes, "subscription")
 					: undefined;
 
 			listed.push({ subscription, entry });
@@ -367,24 +362,6 @@ export class RetentionSweeper {
 interface ListedSubscription {
 	readonly subscription: SubscriptionAddress;
 	readonly entry?: TopologyEntry;
-}
-
-/** An entry this version cannot read is left to an instance that can, so it holds back no other part of the sweep. */
-function decoded(
-	bytes: Uint8Array,
-	kind: TopologyEntryKind,
-): TopologyEntry | undefined {
-	try {
-		return TopologyEntry.decode(bytes, kind);
-	} catch (cause) {
-		if (
-			cause instanceof InvalidRecordEntryError ||
-			cause instanceof UnsupportedRecordVersionError
-		)
-			return undefined;
-
-		throw cause;
-	}
 }
 
 /** Each listed subscription whose active entry says it parks, with its recorded parking age before `nowMs`. */
