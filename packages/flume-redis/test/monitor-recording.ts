@@ -5,7 +5,6 @@ interface Barrier {
 	readonly reached: () => void;
 }
 
-/** Records the lines `MONITOR` prints for every command the server runs, from `start` to `stop`, on a duplicate of the inspector's connection. */
 export class MonitorRecording {
 	private readonly monitor: ReturnType<typeof createClient>;
 	private lines: string[] = [];
@@ -20,7 +19,6 @@ export class MonitorRecording {
 		await this.monitor.monitor((line) => this.record(line));
 	}
 
-	/** The lines printed since the last take, through every command sent before this call. */
 	async take(): Promise<string[]> {
 		const token = `barrier-${crypto.randomUUID()}`;
 		const reached = Promise.withResolvers<void>();

@@ -35,7 +35,6 @@ describe(requireBroadcastPositionKept, () => {
 	let app: LedgerInstance;
 	let destination: LedgerDestination;
 
-	/** Starts an instance that reads the topic with a broadcast subscription. */
 	async function started(
 		broker: BrokerFactory,
 	): Promise<{ app: LedgerInstance; destination: LedgerDestination }> {

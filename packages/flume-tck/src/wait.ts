@@ -48,7 +48,6 @@ export class ConditionWait {
 		);
 	}
 
-	/** Runs `work` with a signal that aborts with `ConditionUnmetError` once the delivery timeout passes. */
 	within<T>(
 		condition: string,
 		work: (signal: AbortSignal) => Promise<T>,
@@ -56,7 +55,6 @@ export class ConditionWait {
 		return withinDeadline(condition, work, this.withinMs, this.clock);
 	}
 
-	/** Checks `met` every 10 ms, within the delivery timeout plus `afterMs`. */
 	poll(
 		condition: string,
 		met: () => boolean | Promise<boolean>,

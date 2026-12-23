@@ -8,7 +8,6 @@ import { LedgerInstance } from "./delivery-ledger";
 
 const EMIT_INTERVAL_MS = 20;
 
-/** Emits a new key every few milliseconds until stopped, and settles every emit it started. */
 export class SteadyProducer {
 	readonly keys: string[] = [];
 	/** Each emit's failure that came from something other than the publish, handled as the emit starts so a refusal never goes unhandled. */
@@ -25,7 +24,6 @@ export class SteadyProducer {
 		this.running = this.produce();
 	}
 
-	/** Stops producing, settles every emit, and returns each emit's failure that came from something other than the publish. */
 	stop(): Promise<readonly unknown[]> {
 		this.stopping ??= this.settle();
 		return this.stopping;

@@ -12,7 +12,6 @@ interface AccessControl {
 	aclDelUser(name: string): Promise<unknown>;
 }
 
-/** Creates a user the server holds to the ACL `rules`, and deletes it once disposed. */
 export async function serverUser(
 	server: AccessControl,
 	rules: readonly string[],

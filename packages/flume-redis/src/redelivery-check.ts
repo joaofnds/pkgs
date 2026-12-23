@@ -12,7 +12,6 @@ export class RedeliveryCheck {
 
 	constructor(private readonly clock: Clock) {}
 
-	/** How long until it asks again, in whole milliseconds, and 0 once it is due. */
 	get dueInMs(): number {
 		const elapsedMs = this.clock.monotonicNow() - this.lastAtMs;
 		return Math.max(0, Math.ceil(REDELIVERY_CHECK_PERIOD_MS - elapsedMs));

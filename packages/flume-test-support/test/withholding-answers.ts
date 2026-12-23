@@ -2,7 +2,6 @@ import { BrokerFactory } from "@joaofnds/flume";
 import { overridingSettlements } from "../src/overriding-settlements";
 import { tappedBroker } from "../src/tapped-broker";
 
-/** The broker `factory` builds, except that each emit and acknowledgement it takes while `withheld` holds a promise is answered only once that promise resolves, as over a link that stopped carrying replies. */
 export function withholdingAnswers(
 	factory: BrokerFactory,
 	withheld: () => Promise<void> | undefined,

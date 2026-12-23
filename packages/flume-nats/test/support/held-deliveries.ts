@@ -1,6 +1,5 @@
 import { DeliveredMessage } from "@joaofnds/flume";
 
-/** Keeps every delivery it is given unsettled, each holding its slot, until released. */
 export class HeldDeliveries {
 	readonly messages: DeliveredMessage[] = [];
 	private readonly released = Promise.withResolvers<void>();

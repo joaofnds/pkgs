@@ -556,7 +556,6 @@ export class ContractFixture {
 		return new SweepRendezvous(parties, this.collector());
 	}
 
-	/** Records each sweep turn the instances given it end. */
 	sweepTurns(): SweepTurns {
 		return new SweepTurns(this.collector());
 	}
@@ -607,7 +606,6 @@ export class ContractFixture {
 		return this.wait.until(condition, met, options);
 	}
 
-	/** Checks `met` again until it holds, within the delivery timeout plus `afterMs`. */
 	poll(
 		condition: string,
 		met: () => boolean | Promise<boolean>,

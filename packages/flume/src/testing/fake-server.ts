@@ -56,7 +56,6 @@ interface Position {
 	readonly settings: readonly BrokerSetting[];
 }
 
-/** A subscription as the names its record entry is stored under. */
 export interface SubscriptionNames {
 	readonly topic: string;
 	readonly namespace: string;
@@ -341,7 +340,6 @@ export class FakeServer {
 		);
 	}
 
-	/** Each competing subscription's messages its group has not yet delivered, and what its parking holds. */
 	backlog(topic: Topic): readonly SubscriptionBacklog[] {
 		return [...this.groups.values()]
 			.filter(
@@ -613,7 +611,6 @@ export class FakeServer {
 		return positions;
 	}
 
-	/** How many of the subscription's deliveries the server holds pending, or of the given instance's for a broadcast one. */
 	pendingDeliveries(
 		subscription: SubscriptionAddress,
 		instanceId?: string,

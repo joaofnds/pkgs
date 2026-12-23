@@ -1,6 +1,5 @@
 import { RedisClient } from "./redis-reads";
 
-/** The server's id of each connection that gave itself `name`. */
 export async function connectionIdsNamed(
 	inspector: RedisClient,
 	name: string,

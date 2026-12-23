@@ -1,6 +1,5 @@
 import { JetStreamManager } from "@nats-io/jetstream";
 
-/** When the server stored one message of a stream. */
 export async function storedAtMs(
 	manager: JetStreamManager,
 	stream: string,

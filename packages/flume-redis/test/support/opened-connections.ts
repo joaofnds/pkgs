@@ -3,7 +3,6 @@ import { createLink, RedisConnection } from "../../src/redis-connection";
 import { RedisLink } from "../../src/redis-link";
 import { brokerUrl } from "../broker-url";
 
-/** The connections a test opens the way the adapter opens its own, closed together. */
 export class OpenedConnections implements AsyncDisposable {
 	private readonly random = new SystemRandom();
 	private readonly links: RedisLink[] = [];

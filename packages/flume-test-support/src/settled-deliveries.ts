@@ -13,7 +13,6 @@ export interface SettlementWait {
 
 const QUIET_MS = 1_000;
 
-/** Waits until the broker holds none of the destinations' deliveries pending. */
 export function nothingPending({
 	pending,
 	destinations,

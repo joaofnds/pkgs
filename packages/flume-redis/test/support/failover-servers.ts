@@ -12,15 +12,12 @@ import { RedisClient } from "./redis-reads";
 import { usedMemory } from "./used-memory";
 
 const REPLICATION_FILE = join(__dirname, "..", "..", "replication.yaml");
-/** Where memory sits against maxmemory once filled: above the guard's 90%, and below maxmemory, so each server still takes writes. */
 const NEAR_MAXMEMORY = 0.95;
-/** The guard's threshold, as a share of maxmemory. */
 const GUARD_THRESHOLD = 0.9;
 /** A value large enough that what the two servers hold apart from the data they share is small beside it. */
 const FILLER_BYTES = 32 * 1024 * 1024;
 const FILLER_KEY = "flume-test-filler";
 
-/** A Redis primary and its replica, reached through endpoints that a failover points from the one to the other. */
 export class FailoverServers implements AsyncDisposable {
 	readonly replica: RedisClient;
 	private readonly replication: RedisReplication;
@@ -46,7 +43,6 @@ export class FailoverServers implements AsyncDisposable {
 		this.resources = props.resources;
 	}
 
-	/** Starts both servers, and returns once the replica follows the primary. */
 	static async start(random: Random, clock: Clock): Promise<FailoverServers> {
 		await using starting = new AsyncDisposableStack();
 		const replication = starting.use(
@@ -75,7 +71,6 @@ export class FailoverServers implements AsyncDisposable {
 		});
 	}
 
-	/** Opens an endpoint that forwards to the primary, and to the promoted replica after a failover. */
 	async endpoint(): Promise<FaultProxy> {
 		const endpoint = this.resources.use(
 			await FaultProxy.start(this.primaryUrl),
@@ -84,7 +79,6 @@ export class FailoverServers implements AsyncDisposable {
 		return endpoint;
 	}
 
-	/** Pauses the primary, as one that stopped answering, and refuses every connection for `outageMs` before the replica is promoted and takes them. */
 	async failOver({ outageMs }: { readonly outageMs: number }): Promise<void> {
 		await this.replication.pausePrimary();
 		for (const endpoint of this.endpoints) {
@@ -101,7 +95,6 @@ export class FailoverServers implements AsyncDisposable {
 		}
 	}
 
-	/** Promotes the replica and makes the primary follow it, with every open connection left to the server it reached, as a planned switchover does. */
 	async switchOver(): Promise<void> {
 		const primary: RedisClient = createClient({ url: this.primaryUrl });
 		await primary.connect();
@@ -148,12 +141,10 @@ export class FailoverServers implements AsyncDisposable {
 		}
 	}
 
-	/** Takes the filler off the promoted replica, which leaves its memory below the guard's threshold. */
 	async freeMemory(): Promise<void> {
 		await this.replica.del(FILLER_KEY);
 	}
 
-	/** How many messages of the topic the replica holds. */
 	async storedOnReplica(topic: string): Promise<number> {
 		return this.replica.xLen(topicStreamKey(new Topic(topic)));
 	}

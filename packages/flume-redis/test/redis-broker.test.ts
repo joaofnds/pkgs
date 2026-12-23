@@ -1707,7 +1707,6 @@ describe("RedisBroker", () => {
 			return (entries ?? []).map(({ message }) => ({ ...message }));
 		}
 
-		/** A charge subscription with its redrive stream, and a dead letter parked at each stream id. */
 		async function redrivable(...ids: string[]): Promise<SubscriptionAddress> {
 			const charge = chargeOf(uniqueTopic());
 			await inspector.xGroupCreate(
@@ -3641,7 +3640,6 @@ describe("RedisBroker", () => {
 	});
 
 	describe("when the server cannot serve for a while", () => {
-		/** A subscription with one slot, held by its delivery, so that it reads again only once told to. */
 		async function heldDelivery() {
 			const topic = uniqueTopic();
 			const instance = createFlumeInstance({

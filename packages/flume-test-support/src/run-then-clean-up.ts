@@ -1,4 +1,3 @@
-/** Runs `run`, then every cleanup step in order whatever happened, and reports every failure: one alone, several in an AggregateError led by the run's own. */
 export async function runThenCleanUp<T>(
 	run: () => Promise<T>,
 	cleanUp: readonly (() => Promise<void>)[],

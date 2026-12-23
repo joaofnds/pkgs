@@ -2,7 +2,6 @@ import { Clock } from "@joaofnds/flume";
 
 const SAMPLE_INTERVAL_MS = 5;
 
-/** Reads whether the instance is connected every few milliseconds until stopped, keeping each value it changed to. */
 export class ConnectedWatch {
 	private readonly states: boolean[] = [];
 	private cancel: () => void = () => {};
@@ -14,7 +13,6 @@ export class ConnectedWatch {
 		this.sample();
 	}
 
-	/** Stops reading and returns each value read, in the order it changed. */
 	stop(): readonly boolean[] {
 		this.cancel();
 		return [...this.states];

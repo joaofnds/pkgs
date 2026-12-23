@@ -1,7 +1,6 @@
 import { createClient } from "redis";
 import { MonitorRecording } from "./monitor-recording";
 
-/** A line `MONITOR` printed: when the command ran, the address of the connection that sent it, and its arguments. */
 export interface MonitorLine {
 	readonly atMs: number;
 	readonly address: string;

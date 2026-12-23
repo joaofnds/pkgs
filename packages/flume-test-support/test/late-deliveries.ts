@@ -3,7 +3,6 @@ import { elapsed } from "../src/elapsed";
 
 const HELD_MS = 200;
 
-/** Delivers the first message at once and holds every other until some time has passed, counting the deliveries flume has under way. */
 export class LateDeliveries {
 	running = 0;
 	private delivered = 0;

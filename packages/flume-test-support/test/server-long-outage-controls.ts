@@ -8,7 +8,6 @@ import { LongOutageControls } from "../src/long-outage-scenario";
 import { serverBroadcastPositions } from "./server-broadcast-positions";
 import { serverPendingDeliveries } from "./server-pending-deliveries";
 
-/** Runs the scenario on a fake server through an outage of three sample periods, where the cut drops every connection. */
 export function serverLongOutageControls(
 	server: FakeServer,
 	clock: FakeClock,

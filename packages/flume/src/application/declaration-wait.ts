@@ -24,7 +24,6 @@ export interface DeclarationWaitOptions {
 	/** How long to wait before the declaration's next settle, after `failedSettles` settles that left a subscription waiting. */
 	readonly delayMs: (failedSettles: number) => number;
 	readonly declarer: Declarer;
-	/** Whether the subscription still waits, which one that ended for another cause no longer does. */
 	readonly waits: (subscription: Subscription) => boolean;
 	readonly admit: (
 		subscription: Subscription,
@@ -57,7 +56,6 @@ export class DeclarationWait {
 		this.timers.clear();
 	}
 
-	/** Waits for the settles in flight at the stop, which can still create a position and admit its subscription, and rejects with `signal`'s reason when it aborts first. */
 	drained(signal: AbortSignal): Promise<void> {
 		return this.inFlight.drained(signal);
 	}

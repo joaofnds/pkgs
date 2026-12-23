@@ -14,10 +14,8 @@ import { ServerStoredEvents } from "./server-stored-events";
 import { withLostAcknowledgement } from "./with-lost-acknowledgement";
 
 const LEASE_MS = 5_000;
-/** How long after the failover the new primary hands back a lost claim, as its claimant's next read cycle does once it reconnects. */
 const RECLAIM_AFTER_FAILOVER_MS = 100;
 
-/** Runs the scenario on a fake server standing for the old primary and the replica both. The stall holds every extension the holder asks for until it resumes, so its lease ends as a stalled process's does, and the failover fails each held one, since the primary it went to never answers. The claimant's acknowledgement of the held event, which it claims before the failover, is lost, and the server hands that delivery back `handBackAfterMs` after the failover, shortly by default, as a new primary holding it idle past its lease does at the claimant's next read cycle. The replica holds each delivery at the count the holder saw until the failover, after which it holds none pending. */
 export function serverFailoverControls(
 	server: FakeServer,
 	clock: FakeClock,

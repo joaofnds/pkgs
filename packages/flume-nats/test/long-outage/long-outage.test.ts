@@ -19,7 +19,6 @@ const OUTAGE_MS = 10 * 60_000;
 const SAMPLE_EVERY_MS = 60_000;
 /** Keeps the broadcast threshold, three leases, past the outage. */
 const LEASE_MS = 240_000;
-/** The client dials again within its longest reconnect delay, 10 s, once the server answers, and the instance's consumers resume. */
 const SETTLE_WITHIN_MS = 30_000;
 /** An event id has 36 characters, so a client that kept the id of each emit it refused would keep more than this for each. */
 const EVENT_ID_BYTES = 36;

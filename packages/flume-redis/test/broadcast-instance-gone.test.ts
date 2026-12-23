@@ -77,7 +77,6 @@ describe.concurrent(
 			return `billing:refresh-cache:b:${instanceId}`;
 		}
 
-		/** The group an instance left behind while its one read waited on the server. */
 		async function leftReading(
 			topic: Topic,
 			instanceId: string,

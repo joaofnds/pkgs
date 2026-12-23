@@ -1,4 +1,3 @@
-/** The server `scripts/with-services.ts` started for the parallel test worker that `env` describes. */
 export function workerServerUrl(
 	scheme: "redis" | "nats",
 	env: Readonly<Record<string, string | undefined>>,

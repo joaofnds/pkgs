@@ -9,9 +9,7 @@ export const CHECK_INTERVAL_MS = 3_000;
 export interface RedisLivenessOptions {
 	readonly connection: CheckedConnection;
 	readonly clock: Clock;
-	/** How long the server may leave a check unanswered. */
 	readonly answerWithinMs: number;
-	/** Takes the one failure that ends the watch. */
 	readonly failed: (failure: Error) => void;
 }
 

@@ -30,9 +30,7 @@ export interface RedisLinkOptions<Connection> {
 	readonly name: string;
 	readonly clock: Clock;
 	readonly random: Random;
-	/** How long the server may leave a check unanswered. */
 	readonly answerWithinMs: number;
-	/** Whether another dial cannot fix the failure of a `connect`, such as a refused password. */
 	readonly isPermanent: (cause: unknown) => boolean;
 }
 
@@ -52,7 +50,6 @@ export class RedisLink<Connection extends LinkedConnection = LinkedConnection> {
 	private readonly redialDelay: RedialDelay;
 	private readonly observers: LinkObserver[] = [];
 	private closing = new AbortController();
-	/** The dial or close in progress, which the next dial waits for. */
 	private settling: Promise<unknown> = Promise.resolve();
 	private established = false;
 
@@ -77,7 +74,6 @@ export class RedisLink<Connection extends LinkedConnection = LinkedConnection> {
 		this.connection.on("error", (cause) => this.lose(cause));
 	}
 
-	/** Whether the connection is open to a server that took writes when last asked. */
 	get isOpen(): boolean {
 		return this.established && this.connection.isReady;
 	}
@@ -86,11 +82,6 @@ export class RedisLink<Connection extends LinkedConnection = LinkedConnection> {
 		this.observers.push(observer);
 	}
 
-	/**
-	 * Rejects with a permanent failure, and with `BrokerClosedError` once the
-	 * link ends. A signal that aborts meanwhile ends the link, and the connect
-	 * rejects with the signal's reason once a dial in flight has closed.
-	 */
 	async connect(
 		signal: AbortSignal = new AbortController().signal,
 	): Promise<void> {
@@ -122,7 +113,6 @@ export class RedisLink<Connection extends LinkedConnection = LinkedConnection> {
 		await this.settling;
 	}
 
-	/** Closes the connection at once, and resolves when a dial in flight has closed too. */
 	async end(): Promise<void> {
 		this.halt(new BrokerClosedError());
 		await this.settling;

@@ -137,7 +137,6 @@ export const topicLimitCases = {
 	},
 };
 
-/** What a byte-limit case observes: `capped` on a broker that caps a topic's bytes, and the refused declaration's field on one that cannot. */
 function byteCapped(fixture: ContractFixture, capped: string): string {
 	return fixture.capsTopicBytes ? capped : "retention.maxBytes";
 }

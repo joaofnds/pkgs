@@ -149,7 +149,6 @@ describe("NatsBroker holding deliveries", () => {
 		);
 	}
 
-	/** Cuts the consuming broker's connection while a pull waits for more, and returns once it is back. */
 	async function cut(proxy: FaultProxy): Promise<void> {
 		await pollUntil(
 			"a pull waits on the server",

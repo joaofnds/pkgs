@@ -7,7 +7,6 @@ import { RedisClient } from "./redis-reads";
 const RESTART_FILE = join(__dirname, "..", "..", "restart.yaml");
 const SERVICE = "redis";
 
-/** A Redis server of its own that starts again with the data and configuration it stopped with. */
 export class RestartableRedis implements AsyncDisposable {
 	private constructor(private readonly project: ComposeProject) {}
 
@@ -20,7 +19,6 @@ export class RestartableRedis implements AsyncDisposable {
 		);
 	}
 
-	/** Docker publishes the server on a new port at each start, so read the URL again after one. */
 	async url(): Promise<string> {
 		return `redis://${await this.project.address(SERVICE, 6379)}`;
 	}
@@ -33,7 +31,6 @@ export class RestartableRedis implements AsyncDisposable {
 		await this.project.start(SERVICE);
 	}
 
-	/** Runs `use` with a client of its own, connected to the server where it is now. */
 	async withClient<T>(use: (client: RedisClient) => Promise<T>): Promise<T> {
 		const client: RedisClient = createClient({ url: await this.url() });
 		await client.connect();

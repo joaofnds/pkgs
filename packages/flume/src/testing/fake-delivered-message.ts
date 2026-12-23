@@ -110,7 +110,6 @@ export class FakeDeliveredMessage implements DeliveredMessage {
 		this.parkAcknowledgementError = error;
 	}
 
-	/** Stores each park and then acknowledges the delivery over and over, unconfirmed, until the park's signal aborts. */
 	loseParkAcknowledgements(): void {
 		this.losesParkAcknowledgements = true;
 	}

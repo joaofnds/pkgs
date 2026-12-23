@@ -1,4 +1,3 @@
-/** The replica, once it stopped replicating, held the held event at a delivery count other than the one the holder saw, so a failover to it could not show what the holder finds when a claim made on the old primary is lost. */
 export class UnreplicatedDeliveryError extends Error {
 	constructor(
 		readonly messageId: string,

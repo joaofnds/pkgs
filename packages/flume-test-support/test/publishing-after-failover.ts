@@ -1,7 +1,6 @@
 import { EventId } from "@joaofnds/flume";
 import { FailoverControls } from "../src/failover-scenario";
 
-/** The controls with each emit published once the failover is over going through `publish`, which gets a call to the broker's own publish. */
 export function publishingAfterFailover(
 	controls: FailoverControls,
 	publish: (stored: () => Promise<void>, eventId: EventId) => Promise<void>,

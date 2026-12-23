@@ -954,7 +954,6 @@ type ByteLimitCaseName =
 	| "refuses an emit as full when it would take a topic past maxBytes"
 	| "admits an emit within the maxBytes a reconcile raised";
 
-/** Mutants of the byte-limit cases on a profile whose broker cannot cap a topic's bytes. Each runs its case on a server that caps them, where no declaration is refused. */
 export const refusalMutants: Record<ByteLimitCaseName, Mutant> = {
 	"refuses an emit as full when it would take a topic past maxBytes": {
 		decorator: () => (healthy) => healthy,

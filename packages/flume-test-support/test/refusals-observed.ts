@@ -1,7 +1,6 @@
 import { FakeBroker, FakeServer } from "@joaofnds/flume/testing";
 import { FaultUnderLoadControls } from "../src/fault-under-load-scenario";
 
-/** Connects to `server`, and resolves `refused` once the broker refuses a publish. */
 export function refusalsObserved(
 	server: FakeServer,
 	refused: PromiseWithResolvers<void>,

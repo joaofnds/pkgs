@@ -126,7 +126,6 @@ describe("NatsBroker on a three-server cluster", () => {
 		);
 	}
 
-	/** Pauses the server until the returned value is disposed. */
 	async function pausing(server: NatsClusterServer): Promise<AsyncDisposable> {
 		await cluster.pause(server);
 		return { [Symbol.asyncDispose]: () => cluster.unpause(server) };

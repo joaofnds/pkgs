@@ -16,9 +16,7 @@ const LEASE_MS = 5_000;
 const REFUSAL_WITHIN_MS = MEMORY_READ_INTERVAL_MS + 500;
 /** Long enough that the guard reads while no server answers. */
 const OUTAGE_MS = 2 * MEMORY_READ_INTERVAL_MS;
-/** What the failover, the broker's reconnect and the guard's next read may take together. */
 const GUARD_READS_PROMOTED_WITHIN_MS = 30_000;
-/** One check of the server's role, plus the dials that follow it. */
 const MOVES_WITHIN_MS = CHECK_INTERVAL_MS + 5_000;
 
 const systemClock = new SystemClock();

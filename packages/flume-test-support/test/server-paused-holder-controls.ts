@@ -10,7 +10,6 @@ import { serverPendingDeliveries } from "./server-pending-deliveries";
 
 const LEASE_MS = 5_000;
 
-/** Runs the scenario on a fake server, where the pause holds every extension the paused instance asks for until it resumes, so its lease ends as a paused process's does. */
 export function serverPausedHolderControls(
 	server: FakeServer,
 	clock: FakeClock,

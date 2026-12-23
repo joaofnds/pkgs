@@ -1,7 +1,6 @@
 import { Clock } from "@joaofnds/flume";
 import { ConditionUnmetError } from "./condition-unmet-error";
 
-/** Runs `work` with a signal that aborts with `ConditionUnmetError` once `withinMs` passes, and settles as the work does, so the work ends itself on that abort and reports in its own words what it left unfinished. */
 export async function withinDeadline<T>(
 	condition: string,
 	work: (signal: AbortSignal) => Promise<T>,

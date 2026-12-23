@@ -25,7 +25,6 @@ import { SettledRepeat } from "./settled-repeat";
 import { withholdingAnswers } from "./withholding-answers";
 
 const OUTAGE_MS = 100;
-/** Longer than a run whose emits are confirmed again at once takes to verify its effects. */
 const RECONNECT_REPORTED_AFTER_MS = 3_000;
 
 describe(faultUnderLoadScenario, () => {

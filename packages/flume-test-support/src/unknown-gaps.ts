@@ -1,7 +1,6 @@
 import { LedgerInstance } from "./delivery-ledger";
 import { LedgerDestination } from "./ledger-destination";
 
-/** How many gaps of unknown size the instance reports for the destination, one for each time it recreated a position the broker removed. */
 export function unknownGapsOf(
 	app: LedgerInstance,
 	destination: LedgerDestination,

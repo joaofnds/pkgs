@@ -17,7 +17,6 @@ import { UnfencedLease } from "./unfenced-lease";
 const unbounded = new AbortController().signal;
 const LEASE_MS = 6_000;
 const HELD_FOR_MS = LEASE_MS - extensionIntervalMs(LEASE_MS);
-/** Half again the shortest wait, as the fake random draws it. */
 const RETRY_DELAY_MS = 375;
 
 describe(DeliveryLease, () => {

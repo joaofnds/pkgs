@@ -35,30 +35,22 @@ export interface PausedBroadcastControls {
 	readonly leaseMs: number;
 	/** How long the paused instance's position may take to be removed, at least the broadcast threshold, since a broker removes it only once it shows no activity for that long. */
 	readonly removedWithinMs: number;
-	/** How long each other step may take. */
 	readonly settleWithinMs: number;
 	readonly storedEvents: StoredEvents;
 	readonly positions: BroadcastPositions;
-	/** The broker each instance runs on: the one paused past the threshold, and the one that stays live. */
 	broker(role: PausedBroadcastRole): BrokerFactory;
-	/** Stops the paused instance's traffic with the broker both ways, as a process its host pauses sends and reads nothing. */
 	pause(position: InstancePosition): Promise<void>;
-	/** Lets the paused instance's traffic through again. */
 	resume(): Promise<void>;
 }
 
-/** What the ledger saw for one event at each instance. */
 export interface BroadcastCounts {
 	readonly paused: LedgerCounts;
 	readonly other: LedgerCounts;
 }
 
 export interface PausedBroadcastEvidence {
-	/** How many gaps of unknown size the subscription reports once the paused instance recreated its position. */
 	readonly unknownGaps: number;
-	/** An event both instances took before the pause. */
 	readonly before: BroadcastCounts;
-	/** An event emitted once the paused instance recreated its position. */
 	readonly after: BroadcastCounts;
 }
 
@@ -69,7 +61,6 @@ const QUIET_MS = 1_000;
 /** A topic this young is swept often enough for the live instance to remove the paused one's position soon after the threshold. */
 export const PAUSED_BROADCAST_TOPIC_AGE_MS = 60_000;
 
-/** Pauses a broadcast instance until its position is removed, and resumes it. It must recreate the position, report a gap of unknown size, and take an event emitted afterwards along with the live instance, which must keep its own position. */
 export async function pausedBroadcastScenario(
 	controls: PausedBroadcastControls,
 ): Promise<PausedBroadcastEvidence> {

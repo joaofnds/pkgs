@@ -39,7 +39,6 @@ export interface Pull extends AsyncIterable<JetStreamDelivery> {
 }
 
 export interface PullRequest {
-	/** The most messages the pull brings. */
 	readonly batch: number;
 	readonly expiresMs: number;
 }
@@ -50,7 +49,6 @@ export interface PullSource {
 	lookup(): Promise<unknown>;
 }
 
-/** A stream a subscription pulls from. */
 export interface Route {
 	readonly source: PullSource;
 	readonly stream: string;
@@ -141,7 +139,6 @@ export class NatsConsumer implements PreparedConsumer {
 		this.owner.stop();
 	}
 
-	/** Whether the subscription pulls or settles its deliveries by publishing to `subject`. */
 	private needs(subject: string): boolean {
 		const consumer = positionName(this.sub, this.instance.id);
 		const { topic, redrive } = this.routes;
@@ -191,7 +188,6 @@ export class NatsConsumer implements PreparedConsumer {
 		else this.redriveBackoff.failed();
 	}
 
-	/** Pulls the route once for every free slot and resolves whether it answered. A route that is gone or denied ends the subscription. */
 	private async pulled(route: Route): Promise<boolean> {
 		const failure = await this.pullOnce(route, this.freeSlots);
 		if (failure === undefined) return true;
@@ -204,7 +200,6 @@ export class NatsConsumer implements PreparedConsumer {
 		return false;
 	}
 
-	/** Waits for the connection to change or the subscription to stop, and no longer than `delayMs` when given one. */
 	private async pause(delayMs?: number): Promise<void> {
 		if (this.stopping) return;
 
@@ -234,7 +229,6 @@ export class NatsConsumer implements PreparedConsumer {
 		this.owner.fail(reason, cause);
 	}
 
-	/** Sends one pull and dispatches what it brings. One the connection drops under ends there, since the server forgets it with the connection. */
 	private async pullOnce(
 		route: Route,
 		batch: number,
@@ -255,7 +249,6 @@ export class NatsConsumer implements PreparedConsumer {
 		}
 	}
 
-	/** Reports a pull that failed with no word of why, once the server has said whether its consumer is gone. */
 	private async explain(route: Route, cause: unknown): Promise<void> {
 		const loss = await this.lossOf(route);
 		if (this.stopping) return;

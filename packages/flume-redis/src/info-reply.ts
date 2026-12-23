@@ -1,4 +1,3 @@
-/** An `INFO` reply, read as its `name:value` lines. */
 export class InfoReply {
 	private readonly fields: ReadonlyMap<string, string>;
 

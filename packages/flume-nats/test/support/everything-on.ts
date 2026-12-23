@@ -6,7 +6,6 @@ const HOUR_MS = 60 * 60 * 1000;
 
 const SWEEP_PERIOD_MS = 60_000;
 
-/** A sweep of the topic that takes every message it holds. */
 export function everythingOn(topic: Topic): TopicSweep {
 	return {
 		topic,

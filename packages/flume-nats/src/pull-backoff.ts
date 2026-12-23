@@ -5,7 +5,6 @@ import {
 	reconnectDelayMs,
 } from "@joaofnds/flume";
 
-/** How long a route whose pulls fail waits for its next one, longer after each failure in a row. */
 export class PullBackoff {
 	private failures = 0;
 	private untilMs = Number.NEGATIVE_INFINITY;

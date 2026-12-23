@@ -39,14 +39,11 @@ import { ReloadableNats } from "./support/reloadable-nats";
 const systemClock = new SystemClock();
 const random = new SystemRandom();
 const LEASE_MS = 5_000;
-/** The client gives up a dial that never answers after 5 s, and only then dials again. */
 const CONFIRM_AGAIN_WITHIN_MS = 15_000;
 const BLIP_MS = 2_000;
 /** Keeps the broadcast threshold, three leases, past an outage as long as the client's connect timeout or its half-open bound, so the live instance's broadcast position stays. */
 const OUTAGE_LEASE_MS = 15_000;
-/** A ping every 10 s with two left unanswered closes a half-open connection within about 30 s. */
 const HALF_OPEN_CLOSED_WITHIN_MS = 30_000;
-/** The longest the client takes to dial again once it closes the connection, the first reconnect delay included. */
 const REDIAL_MS = 1_000;
 /** The server removes a paused instance's broadcast position after the threshold, three leases, at its next inactivity check, which ran within 12 s of the threshold in probes. */
 const POSITION_REMOVED_WITHIN_MS = broadcastThresholdMs(LEASE_MS) + 20_000;
@@ -338,7 +335,6 @@ describe.concurrent("NatsBroker under the fault scenarios", () => {
 			settleWithinMs: 15_000,
 			storedEvents,
 			broker: natsBroker({ servers: [brokerUrl()], replicas: 1 }),
-			/** A stream's consumers live in it, so deleting the stream deletes the consumer too. */
 			deleteTopology: async () => {
 				await manager.streams.delete(topicStreamName(new Topic(topic)));
 			},

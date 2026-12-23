@@ -40,11 +40,8 @@ import { ParkingHandler } from "./support/parking-handler";
 const MAX_AGE_MS = 60_000;
 /** The delay of each sweep under `FakeRandom(0)`: the shortest share of the period, 80%, where the period is a tenth of the age. */
 const ONE_PERIOD_MS = 0.8 * (MAX_AGE_MS / 10);
-/** The shortest deduplication window a topic declares, so its publish markers expire within the test. */
 const DEDUPLICATION_WINDOW_MS = 1_000;
-/** A sweep, a park and the expiry of a key that lasts a second each settle well within this. */
 const SETTLES_WITHIN_MS = 5_000;
-/** A consumer reads its redrive route after its topic read, which blocks for up to `READ_BLOCK_MS` of real time when the topic holds nothing new. */
 const REDRIVEN_WITHIN_MS = READ_BLOCK_MS + SETTLES_WITHIN_MS;
 
 const systemClock = new SystemClock();
@@ -53,7 +50,6 @@ const random = new SystemRandom();
 describe("RedisBroker", () => {
 	let inspector: ReturnType<typeof createClient>;
 	const flumes: Flume[] = [];
-	/** One source for every instance a test builds, so each draws its own instance id. */
 	let randomness: FakeRandom;
 
 	beforeEach(() => {
@@ -136,7 +132,6 @@ describe("RedisBroker", () => {
 			return flume;
 		}
 
-		/** Stores two entries long ago, outside flume, which the sweep removes before the charge reads them. */
 		async function sweptWithAGap(): Promise<void> {
 			for (const order of [1, 2])
 				await inspector.xAdd(topicStreamKey(topic), `${order}-0`, {

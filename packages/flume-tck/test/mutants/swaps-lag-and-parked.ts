@@ -16,7 +16,6 @@ class SwappedBacklog extends RetentionSweepDecorator {
 	}
 }
 
-/** Reports what each subscription's parking holds as its lag, and its lag as what its parking holds. */
 export class SwapsLagAndParked extends BrokerDecorator {
 	override get retention(): RetentionSweep {
 		return new SwappedBacklog(this.inner.retention);

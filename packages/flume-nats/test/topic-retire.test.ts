@@ -45,9 +45,7 @@ const MAX_AGE_MS = 60_000;
 const ONE_PERIOD_MS = 0.8 * (MAX_AGE_MS / 10);
 /** The age of a MaxAge set outside flume, as long as the topic's deduplication window, which a MaxAge may not undercut. */
 const SERVER_MAX_AGE_MS = 1_000;
-/** A sweep and a park each settle well within this, as does a MaxAge of `SERVER_MAX_AGE_MS`. */
 const SETTLES_WITHIN_MS = 5_000;
-/** A consumer pulls its redrive route after its topic pull, which waits up to `MAX_PULL_EXPIRY_MS` when the topic holds nothing new. */
 const REDRIVEN_WITHIN_MS = MAX_PULL_EXPIRY_MS + SETTLES_WITHIN_MS;
 
 const systemClock = new SystemClock();
@@ -57,7 +55,6 @@ describe("NatsBroker", () => {
 	let inspector: NatsConnection;
 	let manager: JetStreamManager;
 	const flumes: Flume[] = [];
-	/** One source for every instance a test builds, so each draws its own instance id. */
 	let randomness: FakeRandom;
 
 	beforeEach(() => {
@@ -122,7 +119,6 @@ describe("NatsBroker", () => {
 			return flume;
 		}
 
-		/** Lets a MaxAge set outside flume remove every message of the topic stream, none of which the charge received, and lifts it. */
 		async function serverAgedOut(): Promise<void> {
 			const js = jetstream(inspector);
 			for (const order of [1, 2])
@@ -227,7 +223,6 @@ describe("NatsBroker", () => {
 			return names.sort();
 		}
 
-		/** The subjects the record holds for the topic. */
 		async function recordOf(): Promise<string[]> {
 			const { state } = await manager.streams.info(TOPOLOGY_STREAM, {
 				subjects_filter: ">",

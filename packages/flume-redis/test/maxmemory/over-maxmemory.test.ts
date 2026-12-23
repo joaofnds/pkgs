@@ -209,7 +209,6 @@ describe("RedisBroker over maxmemory", () => {
 		};
 	}
 
-	/** Has the server refuse the park of the held order for memory, then frees the memory and waits until the order is parked. */
 	async function parkedOnceMemoryFalls(orders: {
 		readonly probe: FakeProbe;
 		readonly decline: () => void;

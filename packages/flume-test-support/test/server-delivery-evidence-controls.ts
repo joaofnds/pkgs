@@ -9,7 +9,6 @@ import { serverPendingDeliveries } from "./server-pending-deliveries";
 
 const LEASE_MS = 5_000;
 
-/** Runs the scenario on a fake server, where the cut drops every connection the first instance opened. */
 export function serverDeliveryEvidenceControls(
 	server: FakeServer,
 	clock: FakeClock,

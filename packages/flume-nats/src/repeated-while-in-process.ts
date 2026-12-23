@@ -8,14 +8,8 @@ export const PUBLISH_REQUEST_TIMEOUT_MS = MAX_PUBLISH_DEADLINE_MS;
 /** The client refuses to send a request with less time than this. */
 const SHORTEST_REQUEST_TIMEOUT_MS = 1;
 
-/** The shortest wait before a publish the server answered as a duplicate still in process is repeated. */
 export const IN_PROCESS_RETRY_DELAY_MS = 100;
 
-/**
- * Publishes under a message id, and again while the server answers that the
- * first message of that id is still on its way to its stream's quorum. Each
- * publish is given the time that is left for it.
- */
 export async function repeatedWhileInProcess<T>(
 	publish: (timeoutMs: number) => Promise<T>,
 	{ clock, random }: { readonly clock: Clock; readonly random: Random },

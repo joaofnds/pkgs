@@ -33,23 +33,16 @@ export interface DeliveryEvidenceControls {
 	readonly leaseMs: number;
 	/** How long an event may take to take effect or be parked. When the run interrupts a handler, it must exceed the lease, since the interrupted event comes again only once its lease ends. */
 	readonly settleWithinMs: number;
-	/** Whether the cut lands while a handler runs, before its event is acknowledged, rather than once every event is settled. */
 	readonly interruptBeforeAck: boolean;
 	readonly storedEvents: StoredEvents;
 	readonly pending: PendingDeliveries;
-	/** The broker each instance runs on: the first, and the one started again after the cut. */
 	broker(phase: DeliveryEvidencePhase): BrokerFactory;
-	/** Cuts the first instance off from the broker, as a process that dies does. */
 	cut(): Promise<void>;
 }
 
-/** What the ledger saw for each event. */
 export interface DeliveryEvidence {
-	/** An event its handler takes effect for. */
 	readonly normal: LedgerCounts;
-	/** An event its handler refuses for good, so it is parked. */
 	readonly parked: LedgerCounts;
-	/** An event whose handler the cut interrupts, emitted only when `interruptBeforeAck` holds. */
 	readonly interrupted: LedgerCounts;
 }
 
@@ -59,7 +52,6 @@ const INTERRUPTED = "interrupted";
 const SUBSCRIPTION = "receipt";
 const PARKED_LIMIT = 10;
 
-/** Settles a normal and a poisoned event, cuts the broker, optionally while a third event's handler runs, and starts the instance again. Every event must take effect or be parked once, and the interrupted one must come again and take effect once. */
 export async function deliveryEvidenceScenario(
 	controls: DeliveryEvidenceControls,
 ): Promise<DeliveryEvidence> {

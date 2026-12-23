@@ -1,7 +1,6 @@
 import { Pull } from "../nats-consumer";
 import { JetStreamDelivery } from "../nats-delivered-message";
 
-/** Brings nothing and ends when it is stopped. */
 export class WaitingPull implements Pull {
 	private readonly stopped = Promise.withResolvers<void>();
 

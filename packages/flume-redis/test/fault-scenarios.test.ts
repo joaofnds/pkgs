@@ -37,11 +37,8 @@ const systemClock = new SystemClock();
 const random = new SystemRandom();
 const LEASE_MS = 5_000;
 const BLIP_MS = 2_000;
-/** The socket timeout of every connection but a reading one, whose timeout adds the read's block time. */
 const SOCKET_TIMEOUT_MS = READ_SOCKET_TIMEOUT_MS - READ_BLOCK_MS;
-/** The longest the client takes to dial again once its socket timeout fires, the first reconnect delay included. */
 const REDIAL_MS = 1_000;
-/** A gone instance's broadcast position is removed within the threshold, three leases, and four sweeps of the scenario's topic. */
 const POSITION_REMOVED_WITHIN_MS =
 	broadcastThresholdMs(LEASE_MS) +
 	4 * sweepPeriodMs(PAUSED_BROADCAST_TOPIC_AGE_MS);
@@ -350,7 +347,6 @@ describe.concurrent("RedisBroker under the fault scenarios", () => {
 			storedEvents,
 			pending,
 			broker: redisBroker({ url: user.url }),
-			/** Every key of a topic carries its name in braces, so this pattern keeps the kept topic's keys and no other. */
 			revoke: async () => {
 				await inspector.aclSetUser(user.name, [
 					"resetkeys",
@@ -389,7 +385,6 @@ describe.concurrent("RedisBroker under the fault scenarios", () => {
 			settleWithinMs: 15_000,
 			storedEvents,
 			broker: redisBroker({ url: brokerUrl() }),
-			/** A stream's groups live in it, so deleting the stream deletes the group too. */
 			deleteTopology: async () => {
 				await inspector.del(topicStreamKey(new Topic(topic)));
 			},

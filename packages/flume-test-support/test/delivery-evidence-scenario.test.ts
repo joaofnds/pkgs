@@ -17,7 +17,6 @@ import { runOnClock } from "./run-on-clock";
 import { serverDeliveryEvidenceControls } from "./server-delivery-evidence-controls";
 import { SettledRepeat } from "./settled-repeat";
 
-/** Longer than the run takes to see the event's effect and the other event parked. */
 const ACKNOWLEDGED_AFTER_MS = 500;
 
 describe(deliveryEvidenceScenario, () => {

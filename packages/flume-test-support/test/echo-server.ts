@@ -1,6 +1,5 @@
 import net from "node:net";
 
-/** Sends back what each connection sends it. */
 export class EchoServer {
 	private constructor(
 		private readonly server: net.Server,

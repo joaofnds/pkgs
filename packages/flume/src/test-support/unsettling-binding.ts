@@ -5,7 +5,6 @@ function unconfirmed(): never {
 	throw new SettlementUnconfirmedError();
 }
 
-/** Stores a dead letter and confirms nothing after it, as a connection that drops in between does. */
 export const unsettlingBinding: DeliveryBinding = {
 	isCurrent: () => true,
 	publish: async () => {},

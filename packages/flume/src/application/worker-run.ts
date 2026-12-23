@@ -48,7 +48,6 @@ export interface StartPlan {
 	readonly retentions: ReadonlyMap<string, TopicSettings>;
 }
 
-/** When a start stops preparing consumers, and when it stops waiting on the rollback that stops the ones it prepared. */
 export interface StartSignals {
 	readonly cutoff: AbortSignal;
 	readonly deadline: AbortSignal;
@@ -222,7 +221,6 @@ export class WorkerRun {
 		binding.reportFailure({ status: "terminal", reason: "refused", cause });
 	}
 
-	/** Whether the subscription waits to be admitted, which one that ended meanwhile no longer does. */
 	waits(sub: Subscription): boolean {
 		return this.liveBinding(sub)?.state.status === "starting";
 	}

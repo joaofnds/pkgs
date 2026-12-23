@@ -1,6 +1,5 @@
 import { Clock, Random, reconnectDelayMs } from "@joaofnds/flume";
 
-/** How long a connection stays open before its loss counts as a new one. */
 export const LASTING_MS = 10_000;
 
 /**

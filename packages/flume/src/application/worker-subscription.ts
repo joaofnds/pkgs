@@ -52,7 +52,6 @@ export class WorkerSubscription {
 	private closing?: Promise<void>;
 	private pulling?: Promise<void>;
 	private droppedCount = 0;
-	/** The last copy the broker gave out of each broadcast message whose handler runs, by message id. */
 	private readonly running = new Map<string, DeliveredMessage>();
 	private readonly deliveries = new InFlightWork();
 	readonly observation: SubscriptionHealth;

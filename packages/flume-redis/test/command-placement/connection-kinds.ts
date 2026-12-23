@@ -10,7 +10,6 @@ const CONNECTION_KINDS = [
 
 export type ConnectionKind = (typeof CONNECTION_KINDS)[number];
 
-/** What a group of commands is for, and the signatures of the commands in it. */
 interface CommandKind {
 	readonly name: string;
 	readonly commands: readonly string[];
@@ -266,7 +265,6 @@ const COMMAND_KINDS: Record<ConnectionKind, readonly CommandKind[]> = {
 const FLUME_CONNECTION =
 	/^flume:[^:]+:(?:(control|transaction|publish)|(publish:\d+)|(read:.+))$/;
 
-/** The kind of a flume connection, by the name it gave itself, or undefined for a connection flume did not open. */
 function connectionKindOf(name: string): ConnectionKind | undefined {
 	const match = FLUME_CONNECTION.exec(name);
 	if (match === null) return undefined;
@@ -285,7 +283,6 @@ function runs(kind: ConnectionKind, signature: string): boolean {
 	);
 }
 
-/** Each signature some flume connection sent although none of that connection's kinds sends it, once per connection kind. */
 export function misplacedCommands(
 	sent: readonly SentCommand[],
 ): MisplacedCommand[] {
@@ -300,7 +297,6 @@ export function misplacedCommands(
 	return [...misplaced.values()];
 }
 
-/** The kinds of flume connection that sent at least one of the commands, in the order of `CONNECTION_KINDS`. */
 export function connectionKindsSeen(
 	sent: readonly SentCommand[],
 ): ConnectionKind[] {

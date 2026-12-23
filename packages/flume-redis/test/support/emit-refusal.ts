@@ -1,7 +1,6 @@
 import { Clock, Flume, PublishRefusedError } from "@joaofnds/flume";
 import { pollUntil } from "@joaofnds/flume-test-support";
 
-/** What became of an emit: "stored", the reason the broker refused it, or the error it failed with. */
 export function refusal(emit: Promise<void>): Promise<unknown> {
 	return emit.then(
 		() => "stored",
@@ -10,7 +9,6 @@ export function refusal(emit: Promise<void>): Promise<unknown> {
 	);
 }
 
-/** Emits until one is refused with `reason`, and returns how long that took. */
 export async function refusedWithin(
 	flume: Flume,
 	{ topic, reason }: { readonly topic: string; readonly reason: string },

@@ -3,7 +3,6 @@ import { InfoReply } from "./info-reply";
 import { ReadOnlyServerError } from "./read-only-server-error";
 import { ServerUnresponsiveError } from "./server-unresponsive-error";
 
-/** What the check uses of a connection. A reading connection answers in bytes. */
 export interface CheckedConnection {
 	info(section: string): Promise<{ toString(): string }>;
 }

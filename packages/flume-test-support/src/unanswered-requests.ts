@@ -1,6 +1,5 @@
 import { RequestsInFlight } from "./requests-in-flight";
 
-/** Counts an instance's emits and acknowledgements while they wait on the broker's answer. */
 export class UnansweredRequests implements RequestsInFlight {
 	private readonly waiting = { emits: 0, acknowledgements: 0 };
 

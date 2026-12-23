@@ -7,7 +7,6 @@ export interface SettlementOverrides {
 	readonly park?: DeliveredMessage["park"];
 }
 
-/** `message`, with the settlements `overrides` names replaced. */
 export function overridingSettlements(
 	message: DeliveredMessage,
 	overrides: SettlementOverrides,

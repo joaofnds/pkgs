@@ -2,7 +2,6 @@ import { FailoverControls } from "../src/failover-scenario";
 import { overridingSettlements } from "../src/overriding-settlements";
 import { tappedBroker } from "../src/tapped-broker";
 
-/** The controls with each extension the holder asks for while stalled answered "fenced" once it resumes, as a primary that took the delivery over answers a command the stall held. */
 export function answeringStalledExtensionsFenced(
 	controls: FailoverControls,
 ): FailoverControls {

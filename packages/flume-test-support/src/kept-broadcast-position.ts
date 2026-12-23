@@ -4,7 +4,6 @@ import { LedgerInstance } from "./delivery-ledger";
 import { LedgerDestination } from "./ledger-destination";
 import { LostBroadcastPositionError } from "./lost-broadcast-position-error";
 
-/** The broadcast position the instance reads the destination's events from. */
 export function positionOf(
 	app: LedgerInstance,
 	destination: LedgerDestination,

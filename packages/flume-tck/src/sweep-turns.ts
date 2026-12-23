@@ -12,7 +12,6 @@ import { RetentionAlteredBroker } from "./retention-altered-broker";
 export class SweepTurns {
 	constructor(readonly ended: Collector<string>) {}
 
-	/** How many turns of `topic` have ended. */
 	of(topic: string): number {
 		return this.ended.items.filter((ended) => ended === topic).length;
 	}

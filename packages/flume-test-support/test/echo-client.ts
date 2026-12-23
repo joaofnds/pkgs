@@ -1,6 +1,5 @@
 import net from "node:net";
 
-/** One connection to an `EchoServer`, or to a proxy in front of one. */
 export class EchoClient {
 	readonly closed: Promise<void>;
 	private didConnect = false;

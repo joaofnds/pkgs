@@ -82,7 +82,6 @@ describe.concurrent("NatsBroker when its connection fails", () => {
 	}
 
 	describe("when the server is unreachable for a minute under publish load", () => {
-		/** Emits a full publish window in each second of the outage, and returns the outcome of every emit. */
 		async function emitEachSecond(
 			flume: Flume,
 			topic: Topic,

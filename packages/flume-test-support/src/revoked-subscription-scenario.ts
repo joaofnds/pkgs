@@ -22,29 +22,22 @@ import { StoredEvents } from "./stored-events";
 export interface RevokedSubscriptionControls {
 	readonly clock: Clock;
 	readonly random: Random;
-	/** The topic of the subscription whose rights the revoke takes away, and the topic of the one that keeps them. */
 	readonly topics: { readonly revoked: string; readonly kept: string };
-	/** How long each step may take. */
 	readonly settleWithinMs: number;
 	readonly storedEvents: StoredEvents;
 	readonly pending: PendingDeliveries;
 	readonly broker: BrokerFactory;
-	/** Takes away the running instance's rights to the revoked topic's resources, and leaves its rights to the kept topic's. */
 	revoke(): Promise<void>;
 }
 
 export interface RevokedSubscriptionEvidence {
 	readonly revoked: {
-		/** How the revoked subscription ended. */
 		readonly state: ConsumerState;
-		/** An event it took before the revoke. */
 		readonly before: LedgerCounts;
 	};
 	readonly kept: {
-		/** The kept subscription's state once it took the event emitted after the revoke. */
 		readonly state: ConsumerState;
 		readonly before: LedgerCounts;
-		/** An event emitted once the revoked subscription ended. */
 		readonly after: LedgerCounts;
 	};
 }
@@ -53,7 +46,6 @@ const BEFORE = "before";
 const AFTER = "after";
 const SUBSCRIPTION = "receipt";
 
-/** Runs one instance with a subscription on each of two topics, revokes its rights to one topic's resources, and requires that subscription to end with the cause while the other keeps taking events. */
 export async function revokedSubscriptionScenario(
 	controls: RevokedSubscriptionControls,
 ): Promise<RevokedSubscriptionEvidence> {

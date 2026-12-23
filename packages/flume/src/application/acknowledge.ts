@@ -3,14 +3,12 @@ import { Clock } from "../ports/clock";
 import { DeliveredMessage } from "../ports/consumer";
 import { Random } from "../ports/random";
 
-/** The shortest wait before an acknowledgement nobody confirmed is sent again, and the most that chance adds to it. */
 const RETRY_DELAY_MS = 250;
 
 export interface AcknowledgementTerms {
 	readonly leaseMs: number;
 	readonly clock: Clock;
 	readonly random: Random;
-	/** One of them aborts once the instance may settle nothing more. */
 	readonly signals: readonly AbortSignal[];
 }
 

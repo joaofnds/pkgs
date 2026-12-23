@@ -12,12 +12,10 @@ import { groupOf } from "./group-of";
 
 export type RedisClient = ReturnType<typeof createClient>;
 
-/** Runs one read against the server, apart from flume. */
 export type RedisRead = <T>(
 	read: (client: RedisClient) => Promise<T>,
 ) => Promise<T>;
 
-/** Reads whether the topic's stream holds the event. */
 export function storedEventsIn(read: RedisRead): StoredEvents {
 	return {
 		has: ({ topic, eventId }) =>
@@ -33,7 +31,6 @@ export function storedEventsIn(read: RedisRead): StoredEvents {
 	};
 }
 
-/** Reads whether the topic's stream holds the instance's broadcast group. */
 export function positionsIn(read: RedisRead): BroadcastPositions {
 	return {
 		has: (position) =>
@@ -48,7 +45,6 @@ export function positionsIn(read: RedisRead): BroadcastPositions {
 	};
 }
 
-/** Reads how many deliveries the destination's group holds pending. */
 export function pendingIn(read: RedisRead): PendingDeliveries {
 	return {
 		count: (destination) =>

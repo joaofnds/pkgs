@@ -65,12 +65,10 @@ export class FakeGroup {
 		this.leaseMs = sub.leaseMs;
 	}
 
-	/** Holds each later delivery and extension for `leaseMs`. */
 	reconcileLease(leaseMs: number): void {
 		this.leaseMs = leaseMs;
 	}
 
-	/** How long no member read the group or extended a delivery, where a connected member with a free slot reads all the time. */
 	idleMs(nowMs: number): number {
 		const reading = this.members.some((member) => this.reads(member));
 		if (reading || this.activeAtMs === undefined) return 0;
@@ -78,12 +76,10 @@ export class FakeGroup {
 		return nowMs - this.activeAtMs;
 	}
 
-	/** How many entries the group holds that no member has received yet. */
 	get undelivered(): number {
 		return this.ready.filter(({ deliveryCount }) => deliveryCount === 1).length;
 	}
 
-	/** How many entries the group handed to a member and has not settled, those waiting to be handed out again included. */
 	get pending(): number {
 		return this.owed.size - this.undelivered;
 	}
@@ -131,7 +127,6 @@ export class FakeGroup {
 		return member;
 	}
 
-	/** Hands the member nothing until it reconnects, and leaves what it holds with it. */
 	disconnect(member: GroupMember): void {
 		if (this.reads(member)) this.activeAtMs = member.clock.monotonicNow();
 
@@ -143,14 +138,12 @@ export class FakeGroup {
 		this.dispatchReady();
 	}
 
-	/** Hands the member nothing more, while it still settles what it holds. */
 	quiesce(member: GroupMember): void {
 		member.stopping = true;
 		const at = this.members.indexOf(member);
 		if (at >= 0) this.members.splice(at, 1);
 	}
 
-	/** Ends a member, whose unsettled deliveries return only as their leases end. */
 	leave(member: GroupMember): void {
 		member.stopped = true;
 		this.quiesce(member);

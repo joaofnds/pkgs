@@ -515,7 +515,6 @@ export class NatsTopologyStore implements TopologyStore {
 		);
 	}
 
-	/** Creates a stream or a consumer. One that is there already counts as created, whatever its settings. */
 	private async ensure(create: () => Promise<unknown>): Promise<void> {
 		try {
 			await this.answered(create);
@@ -528,7 +527,6 @@ export class NatsTopologyStore implements TopologyStore {
 		}
 	}
 
-	/** What the request answers, none when it names a stream or a consumer that is gone. */
 	private unlessMissing<T>(request: () => Promise<T>): Promise<T | undefined> {
 		return unlessMissing(() => this.answered(request));
 	}

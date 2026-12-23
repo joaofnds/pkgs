@@ -6,7 +6,6 @@ export interface InProcessAnswers extends AsyncDisposable {
 	silence(): void;
 }
 
-/** Answers each publish to the subject as JetStream answers a message id whose first message has not reached its quorum, until silenced. */
 export async function inProcessAnswers(
 	subject: string,
 ): Promise<InProcessAnswers> {

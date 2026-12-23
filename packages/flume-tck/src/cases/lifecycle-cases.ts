@@ -3,7 +3,6 @@ import { assertClaim } from "../assert-claim";
 import { ContractFixture } from "../contract-fixture";
 import { outcomeOf } from "../outcome";
 
-/** Runs a consumer that acknowledges the message `settled` and leaves the later message `left` to its lease, then stops it. */
 async function lifetime(
 	fixture: ContractFixture,
 	{ settled, left }: { readonly settled: number; readonly left: number },

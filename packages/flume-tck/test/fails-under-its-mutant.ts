@@ -6,7 +6,6 @@ import { failedOn } from "./failed-on";
 import { fakeBrokerServer } from "./fake-broker-server";
 import { rejectionOf } from "./rejection-of";
 
-/** Runs a case under its mutant on a profile that states whether the broker caps a topic's bytes, and expects it to fail on the mutant's claim. */
 export function failsUnderItsMutant({
 	capsTopicBytes,
 }: {

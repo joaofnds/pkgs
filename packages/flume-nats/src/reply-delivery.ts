@@ -8,7 +8,6 @@ import { NotAJetStreamDeliveryError } from "./not-a-jetstream-delivery-error";
 const CONFIRMATION_TIMEOUT_MS = 1_000;
 const ACK_PREFIX = "$JS.ACK.";
 
-/** A delivery read from a pull's raw reply, settled on the reply's own subject. */
 export class ReplyDelivery implements JetStreamDelivery {
 	readonly seq: number;
 	readonly data: Uint8Array;
@@ -45,7 +44,6 @@ export class ReplyDelivery implements JetStreamDelivery {
 		return this.confirmed("+ACK");
 	}
 
-	/** Sends the settlement as a request, which the consumer's leader answers once it has taken it. */
 	private async confirmed(payload: string): Promise<void> {
 		try {
 			await this.connection.request(this.reply, payload, {
@@ -59,7 +57,6 @@ export class ReplyDelivery implements JetStreamDelivery {
 	}
 }
 
-/** Whether `subject` settles a delivery of the consumer. */
 export function settlesDeliveryOf(
 	{ stream, consumer }: { readonly stream: string; readonly consumer: string },
 	subject: string,
@@ -68,7 +65,6 @@ export function settlesDeliveryOf(
 	return tokens?.[4] === stream && tokens[5] === consumer;
 }
 
-/** The tokens of an acknowledgement subject in its long form, none when `subject` is not one. */
 function ackSubjectTokens(subject: string): string[] | undefined {
 	const tokens = subject.split(".");
 	if (tokens.length === 9) tokens.splice(2, 0, "_", "");

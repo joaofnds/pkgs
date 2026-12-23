@@ -8,7 +8,6 @@ interface Settled {
 	redeliver(): Promise<unknown>;
 }
 
-/** Delivers again the first event acknowledged through a subscription it watches, as a server that forgot the settlement does. */
 export class SettledRepeat {
 	private first?: Settled;
 

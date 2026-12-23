@@ -158,7 +158,6 @@ export class RedisConsumer implements PreparedConsumer {
 		if (left > 0) await this.readTopic(left, READ_BLOCK_MS);
 	}
 
-	/** Resolves the slots left free. With none left more may wait, so the check stays due. */
 	private async takeRedeliveries(free: number): Promise<number> {
 		let left = free;
 		for (const route of this.routes) {

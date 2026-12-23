@@ -1,12 +1,10 @@
 import { StoredEvent, StoredEvents } from "../src/stored-events";
 
 export interface StoredEventsHold {
-	/** Resolves once a read has begun under the hold. */
 	readonly reading: Promise<void>;
 	release(): void;
 }
 
-/** Reads `inner`, and keeps back the answer of each read begun under a hold until its release, as a slow reply from the broker does. */
 export class HeldStoredEvents implements StoredEvents {
 	private readonly holds: {
 		began(): void;
@@ -23,7 +21,6 @@ export class HeldStoredEvents implements StoredEvents {
 		return found;
 	}
 
-	/** Holds each read from now on, those begun after the release excepted. */
 	hold(): StoredEventsHold {
 		const reading = Promise.withResolvers<void>();
 		const released = Promise.withResolvers<void>();

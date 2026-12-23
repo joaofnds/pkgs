@@ -45,7 +45,6 @@ const BINARY_REPLIES = { [RESP_TYPES.BLOB_STRING]: Buffer };
 const ABSENT: BrokerResource = { kind: "absent" };
 const PRESENT: BrokerResource = { kind: "present", settings: [] };
 
-/** A consumer group, named by its stream and its own name. */
 interface StreamGroup {
 	readonly stream: string;
 	readonly group: string;

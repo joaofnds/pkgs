@@ -21,22 +21,16 @@ import { unknownGapsOf } from "./unknown-gaps";
 export interface DeletedTopologyControls {
 	readonly clock: Clock;
 	readonly random: Random;
-	/** The topic whose stream and group the run deletes. */
 	readonly topic: string;
-	/** How long each step may take. */
 	readonly settleWithinMs: number;
 	readonly storedEvents: StoredEvents;
 	readonly broker: BrokerFactory;
-	/** Deletes the topic's stream and its subscription's group on the broker, apart from flume. */
 	deleteTopology(): Promise<void>;
 }
 
 export interface DeletedTopologyEvidence {
-	/** How the subscription ended. */
 	readonly state: ConsumerState;
-	/** How many gaps of unknown size the subscription reports once it ended. */
 	readonly unknownGaps: number;
-	/** An event it took before the deletion. */
 	readonly before: LedgerCounts;
 }
 
@@ -44,7 +38,6 @@ const BEFORE = "before";
 const SUBSCRIPTION = "receipt";
 const QUIET_MS = 1_000;
 
-/** Deletes a running subscription's stream and group outside flume, and requires the subscription to end as lost and report a gap of unknown size. */
 export async function deletedTopologyScenario(
 	controls: DeletedTopologyControls,
 ): Promise<DeletedTopologyEvidence> {

@@ -14,11 +14,9 @@ export interface EffectSubscription {
 	readonly subscription: LedgerSubscription;
 	readonly journal: EffectJournal;
 	readonly options?: SubscribeOptions;
-	/** Runs before the effect is written, so a scenario can hold the event or refuse it by throwing. */
 	readonly beforeEffect?: (key: string) => Promise<void>;
 }
 
-/** Subscribes a handler that writes each event's effect to the journal and tells the ledger every record the journal holds for it. */
 export function subscribeEffects({
 	ledger,
 	app,

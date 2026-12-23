@@ -75,7 +75,6 @@ const PURGE_STEP = 10_000;
 /** The most writes one loss makes to a record other instances keep changing; the sweeper makes the loss again at the topic's next turn. */
 const LOSS_RECORD_WRITES = 10;
 
-/** The shortest wait before a loss is written again to a record another instance changed first. */
 export const LOSS_RETRY_DELAY_MS = 20;
 
 const NOTHING_EXPIRED: ParkedExpiryTotals = { expired: 0, unknown: 0 };
@@ -517,7 +516,6 @@ function within({
 	return kept;
 }
 
-/** The subscription's competing consumer, none when the subscription is broadcast or its consumer or stream is gone. */
 function competingConsumer(
 	manager: JetStreamManager,
 	subscription: SubscriptionAddress,
@@ -530,7 +528,6 @@ function competingConsumer(
 	);
 }
 
-/** How many messages the topic's parking holds on each subscription's subject, none while it has no parking. */
 async function parkedBySubject(
 	manager: JetStreamManager,
 	topic: Topic,

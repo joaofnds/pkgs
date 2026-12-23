@@ -39,29 +39,21 @@ export interface PausedHolderControls {
 	readonly settleWithinMs: number;
 	readonly storedEvents: StoredEvents;
 	readonly pending: PendingDeliveries;
-	/** The broker each instance runs on: the one paused while it holds the event, and the one that takes it over. */
 	broker(role: PausedHolderRole): BrokerFactory;
-	/** Stops the paused instance's traffic with the broker both ways, as a process its host pauses sends and reads nothing. */
 	pause(): Promise<void>;
-	/** Lets the paused instance's traffic through again. */
 	resume(): Promise<void>;
 }
 
 export interface PausedHolderEvidence {
-	/** What the ledger saw for the event the paused instance held. */
 	readonly held: LedgerCounts;
-	/** What the first extension of the paused instance to find the delivery fenced found, and each one after it, while its handler ran for two extension intervals more. */
 	readonly extensionsOnceFenced: readonly Hold[];
-	/** How often the paused instance acknowledged the event. */
 	readonly acknowledgements: number;
-	/** How often the paused instance handed the event back. */
 	readonly handBacks: number;
 }
 
 const HELD = "held";
 const SUBSCRIPTION = "receipt";
 
-/** Pauses an instance past its lease while its handler holds an event, and resumes it once another instance took the event to its effect. The paused instance must find the delivery fenced and acknowledge it once its handler succeeds, and the event must take effect once. */
 export async function pausedHolderScenario(
 	controls: PausedHolderControls,
 ): Promise<PausedHolderEvidence> {
@@ -164,7 +156,6 @@ class PausedHolderRun {
 		};
 	}
 
-	/** Pauses the holder until the other instance has settled the event the holder's handler still holds. */
 	private async takeOverWhilePaused(): Promise<Opened> {
 		await this.controls.pause();
 		this.awaitingResume = true;

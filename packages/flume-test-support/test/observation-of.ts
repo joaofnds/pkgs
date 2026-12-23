@@ -1,6 +1,5 @@
 import { InstancePosition, PositionObservation } from "@joaofnds/flume";
 
-/** An observation of `positions`, each quiet since the last. */
 export function observationOf(
 	positions: readonly InstancePosition[],
 	connection = "connection",

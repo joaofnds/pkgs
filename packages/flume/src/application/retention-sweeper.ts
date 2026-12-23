@@ -48,7 +48,6 @@ interface Loss {
 	readonly resource: LostResource;
 }
 
-/** One scheduled sweep of a topic, bounded by its period. */
 interface SweepTurn {
 	readonly topic: Topic;
 	readonly retention: TopicSettings;
@@ -96,7 +95,6 @@ export class RetentionSweeper {
 		this.turns.clear();
 	}
 
-	/** Waits for the sweeps and loss records in progress to end, so the broker closes under none of them, and rejects with `signal`'s reason when it aborts first. */
 	drained(signal: AbortSignal): Promise<void> {
 		return this.inFlight.drained(signal);
 	}

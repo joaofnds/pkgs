@@ -59,11 +59,6 @@ export function requireMaxPayload(server: ServerInfo | undefined): void {
 		throw new MaxPayloadTooSmallError(server.max_payload);
 }
 
-/**
- * Whether a first connection failed for a reason another dial cannot fix: the
- * server refused the credentials, denied the JetStream check that follows, or
- * accepts no message as large as flume's largest.
- */
 export function isPermanentDialError(cause: unknown): boolean {
 	const failure =
 		cause instanceof Error && cause.cause instanceof PermissionViolationError

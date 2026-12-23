@@ -58,7 +58,6 @@ export interface LedgerEmitOptions {
 	) => "refused" | "rejected" | "unknown";
 }
 
-/** One emission's identity, the topic it went to and the key that names it there. */
 export interface LedgerEmission {
 	readonly topic: string;
 	readonly key: string;
@@ -167,7 +166,6 @@ export class DeliveryLedger {
 		return this.emissions.get(emissionId(emission))?.outcome;
 	}
 
-	/** The event each of `emissions` the broker confirmed stores, by the emission's key. */
 	confirmedEvents(
 		emissions: readonly LedgerEmission[],
 	): ReadonlyMap<string, StoredEvent> {
@@ -455,7 +453,6 @@ export class DeliveryLedger {
 		}
 	}
 
-	/** Counts a delivery, and returns `message` recording that the broker took its settlement. */
 	private counted(
 		destination: LedgerDestination,
 		key: string,
@@ -554,7 +551,6 @@ export class DeliveryLedger {
 	}
 }
 
-/** Whether `watch`'s destination is owed `emission`'s event once the broker stores it. */
 function entitled(
 	{ destination, since }: Watch,
 	{ topic, order }: Emission,
@@ -562,7 +558,6 @@ function entitled(
 	return topic === destination.topic && order >= since;
 }
 
-/** Interrupts every delivery so far of an event the broker holds unsettled while `fault` is under way. */
 function interruptUnsettled(
 	{ holdsSettled }: LedgerFault,
 	{

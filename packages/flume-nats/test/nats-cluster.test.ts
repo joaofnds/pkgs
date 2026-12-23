@@ -13,7 +13,6 @@ import { rejectionOf } from "./rejection-of";
 import { clusterObserver } from "./support/cluster-observer";
 
 const CLUSTER_FILE = join(__dirname, "..", "cluster.yaml");
-/** The exit code of a process SIGKILL ended, 128 plus the signal's number, 9. */
 const SIGKILL_EXIT_CODE = 137;
 
 describe(NatsCluster, () => {

@@ -2,12 +2,10 @@ import { ConsumerInfo } from "@nats-io/jetstream";
 import { Msg, NatsConnection } from "@nats-io/transport-node";
 
 export interface ListingChange {
-	/** The request before which the change lands, the first being 1. */
 	readonly before: number;
 	readonly change: (names: string[]) => void;
 }
 
-/** A server that lists a stream's consumers by name, a page at a time, while consumers come and go between the pages. */
 export class PagedConsumerList implements Pick<NatsConnection, "request"> {
 	readonly offsets: number[] = [];
 	private readonly names: string[];
@@ -18,7 +16,6 @@ export class PagedConsumerList implements Pick<NatsConnection, "request"> {
 	constructor(options: {
 		readonly names: readonly string[];
 		readonly pageSize: number;
-		/** The consumers whose own server does not answer the listing. */
 		readonly unanswered?: readonly string[];
 		readonly changes?: readonly ListingChange[];
 	}) {
@@ -45,7 +42,6 @@ export class PagedConsumerList implements Pick<NatsConnection, "request"> {
 	}
 }
 
-/** The one part of a reply the adapter reads. */
 export function replyOf(body: unknown): Msg {
 	return { json: () => body } as unknown as Msg;
 }

@@ -12,7 +12,6 @@ import { parkedExpired } from "../support/parked-expired";
 
 const systemClock = new SystemClock();
 const random = new SystemRandom();
-/** The shortest parking age a subscription may declare. */
 const PARKING_AGE_MS = 3_600_000;
 const OBSERVED_FOR_MS = 65 * 60_000;
 const SUBSCRIPTION = "receipt";

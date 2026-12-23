@@ -1,7 +1,6 @@
 import { Envelope, FakeServer } from "@joaofnds/flume/testing";
 import { StoredEvent, StoredEvents } from "../src/stored-events";
 
-/** Reads the events published to the fake server, as an adapter's test reads its broker's stream. */
 export class ServerStoredEvents implements StoredEvents {
 	constructor(private readonly server: FakeServer) {}
 

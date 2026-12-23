@@ -50,51 +50,42 @@ export class FakeRedisClient extends EventEmitter implements LinkedConnection {
 		this.emit("end");
 	}
 
-	/** Refuses the next dials, one with each cause. */
 	refuseDials(...causes: readonly Error[]): void {
 		this.refusals.push(...causes);
 	}
 
-	/** Holds the next dial before its socket opens. */
 	holdDial(): PromiseWithResolvers<void> {
 		this.held = Promise.withResolvers<void>();
 		return this.held;
 	}
 
-	/** Breaks the connection the way a reset socket does. */
 	drop(cause: Error = new Error("socket closed")): void {
 		this.disconnect(cause);
 		this.isOpen = false;
 		this.emit("error", cause);
 	}
 
-	/** Leaves what this connection sends unanswered, until a new dial opens another. */
 	fallSilent(): void {
 		this.answer = "silence";
 	}
 
-	/** Leaves what every later connection sends unanswered. */
 	fallSilentOnceOpen(): void {
 		this.answerOnceOpen = "silence";
 	}
 
-	/** Leaves the handshake of every later dial unanswered. */
 	fallSilentInHandshakes(): void {
 		this.handshake = "silence";
 	}
 
-	/** Answers every later ping and check of this connection with an error. */
 	refuseCommands(): void {
 		this.answer = "refusal";
 	}
 
-	/** Answers everything still waiting, and each ping and check from now on. */
 	answerAgain(): void {
 		this.answer = "reply";
 		for (const { resolve } of this.unanswered.splice(0)) resolve();
 	}
 
-	/** Makes the server a replica, as a failover does to the primary it replaces. */
 	demote(options: { readonly writable: boolean } = { writable: false }): void {
 		this.replication = options.writable ? WRITABLE_REPLICA : REPLICA;
 	}

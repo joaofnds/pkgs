@@ -1,7 +1,6 @@
 import { Pull } from "../nats-consumer";
 import { JetStreamDelivery } from "../nats-delivered-message";
 
-/** Ends at once, with `failure` when given one. */
 export class EndedPull implements Pull {
 	constructor(private readonly failure?: unknown) {}
 

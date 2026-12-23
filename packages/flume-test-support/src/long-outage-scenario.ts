@@ -29,30 +29,22 @@ export interface LongOutageControls {
 	readonly random: Random;
 	readonly topic: string;
 	readonly leaseMs: number;
-	/** How long the broker stays unreachable, a whole number of sample periods. */
 	readonly outageMs: number;
-	/** How often the run reads the heap during the outage, a whole number of seconds. */
 	readonly sampleEveryMs: number;
-	/** How long each step around the outage may take: the slots filling, the broker reading disconnected and connected again, and every confirmed emit taking effect. */
 	readonly settleWithinMs: number;
 	readonly broker: BrokerFactory;
 	readonly storedEvents: StoredEvents;
 	readonly pending: PendingDeliveries;
 	readonly positions: BroadcastPositions;
-	/** The bytes the heap holds after a forced collection. */
 	heapAfterCollection(): number;
-	/** Makes the broker unreachable. */
 	cut(): void;
-	/** Makes it reachable again. */
 	restore(): void;
 }
 
 export interface LongOutageEvidence {
 	/** How much the heap grew for each emit refused between the second sample and the last. The first sample is left out, since what the outage runs for the first time still grows the heap until then. */
 	readonly keptPerRefusedEmitBytes: number;
-	/** How the emits made during the outage settled, counted by outcome. */
 	readonly outageOutcomes: Record<string, number>;
-	/** Deliveries a handler still held when the outage ended. */
 	readonly heldSlots: number;
 }
 
@@ -61,7 +53,6 @@ const SECOND_MS = 1_000;
 const HELD = keysForEverySlot("held");
 const WAITING = keysForEverySlot("waiting");
 
-/** Holds every slot of a subscription while as many events wait at the broker, then keeps the broker unreachable while emitting a publish window each second and reading the heap after a collection each sample period. Once the broker returns it must confirm an emit, that event and every event confirmed before the outage must take effect, and the broker must still hold the broadcast position. */
 export async function longOutageScenario(
 	controls: LongOutageControls,
 ): Promise<LongOutageEvidence> {
@@ -141,7 +132,6 @@ class LongOutageRun {
 		);
 	}
 
-	/** Settles every event at the broadcast subscription, since one the cut interrupts comes again only once its lease ends, long after the outage. */
 	private async settleBroadcast(cache: LedgerDestination): Promise<void> {
 		await pollUntil(
 			"the broadcast subscription takes every event to its effect",
@@ -155,7 +145,6 @@ class LongOutageRun {
 		await nothingPending(this.settlementOf([cache]));
 	}
 
-	/** Emits an event for each key, and rejects unless the broker confirms it. */
 	private async emitEach(keys: readonly string[]): Promise<void> {
 		for (const key of keys)
 			await this.app.emit({ topic: this.controls.topic, key });
@@ -172,7 +161,6 @@ class LongOutageRun {
 		};
 	}
 
-	/** Cuts the broker off for the outage, and resolves once the instance reads connected again. */
 	private async outage(): Promise<LongOutageEvidence> {
 		this.controls.cut();
 		await pollUntil(

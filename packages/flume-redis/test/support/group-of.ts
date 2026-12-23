@@ -8,7 +8,6 @@ export interface GroupOfDestination {
 	readonly group: string;
 }
 
-/** The stream a destination reads and its group there, which for a broadcast destination is its own instance's. */
 export function groupOf(destination: LedgerDestination): GroupOfDestination {
 	const subscription = new SubscriptionAddress({
 		topic: new Topic(destination.topic),

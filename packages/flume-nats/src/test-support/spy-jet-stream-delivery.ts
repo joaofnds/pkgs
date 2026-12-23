@@ -1,6 +1,5 @@
 import { JetStreamDelivery } from "../nats-delivered-message";
 
-/** Records each settlement sent for the delivery, each answered as `answer` says, confirmed at once by default. */
 export class SpyJetStreamDelivery implements JetStreamDelivery {
 	readonly seq = 7;
 	readonly data = new Uint8Array([1]);

@@ -6,7 +6,6 @@ import {
 	PreparedConsumer,
 } from "../ports/consumer";
 
-/** Prepares the first consumer as `inner` does, and every later one as `alter` changes it. */
 export class AlteringLaterConsumers implements Consumer {
 	private prepared = 0;
 

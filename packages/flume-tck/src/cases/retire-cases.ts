@@ -61,7 +61,6 @@ async function retiredCharge(fixture: ContractFixture): Promise<void> {
 		.retire([{ topic: fixture.topic, subscription: "charge" }]);
 }
 
-/** The subscriptions whose gaps the instance's status counts, which it reads back from the server after it reports one. */
 function subscriptionsWithAGap(app: Flume): string[] {
 	return app
 		.status()

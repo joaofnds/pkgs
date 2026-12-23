@@ -1,6 +1,5 @@
 import { Clock } from "../ports/clock";
 
-/** Resolves once `ms` have passed on the clock, or as soon as one of `signals` aborts. */
 export function pause(
 	ms: number,
 	{

@@ -7,7 +7,6 @@ import { SetUp } from "./set-up";
 
 const DELIVERY_TIMEOUT_MS = 1_000;
 
-/** Sets up each broker the fixture connects with the next of `setUps`, in the order it connects them. */
 export function fixtureOn(
 	clock: FakeClock,
 	...setUps: SetUp[]

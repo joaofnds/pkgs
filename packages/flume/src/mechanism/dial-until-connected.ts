@@ -5,9 +5,7 @@ import { reconnectDelayMs } from "./reconnect-delay";
 
 export interface Dialling<Connection> {
 	readonly dial: () => Promise<Connection>;
-	/** Whether another dial cannot fix the failure, such as a refused password. */
 	readonly isPermanent: (cause: unknown) => boolean;
-	/** Takes each failure another dial follows. */
 	readonly failed: (cause: unknown) => void;
 	readonly clock: Clock;
 	readonly random: Random;

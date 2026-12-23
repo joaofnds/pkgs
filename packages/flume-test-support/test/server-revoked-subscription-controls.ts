@@ -9,7 +9,6 @@ import { serverPendingDeliveries } from "./server-pending-deliveries";
 
 const REVOKED = "orders";
 
-/** Runs the scenario on a fake server, where the revoke ends every consumer of the revoked topic as lost, standing in for a broker refusing its reads. */
 export function serverRevokedSubscriptionControls(
 	server: FakeServer,
 	clock: FakeClock,

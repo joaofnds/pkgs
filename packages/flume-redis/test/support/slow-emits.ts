@@ -13,12 +13,10 @@ const DAY_MS = 86_400_000;
 export interface SlowEmitsOptions {
 	readonly clock: Clock;
 	readonly topic: string;
-	/** Has each second's first emit read the topic's length on the control connection. */
 	readonly maxEntries?: number;
 	readonly broker: BrokerFactory;
 }
 
-/** Emits twice a second, slowly enough that a connection's window of publishes in flight takes half a minute to fill. */
 export class SlowEmits implements AsyncDisposable {
 	private confirmed = false;
 	private cancelNext: CancelTimer = () => {};
@@ -47,7 +45,6 @@ export class SlowEmits implements AsyncDisposable {
 		return emits;
 	}
 
-	/** Whether the emit that settled last was confirmed. */
 	get confirmedLast(): boolean {
 		return this.confirmed;
 	}

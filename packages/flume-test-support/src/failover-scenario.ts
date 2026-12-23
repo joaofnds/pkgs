@@ -42,7 +42,6 @@ import { UnreplicatedDeliveryError } from "./unreplicated-delivery-error";
 
 export type FailoverRole = "holder" | "claimant";
 
-/** One delivery a subscription holds pending. */
 export interface PendingDelivery {
 	readonly destination: LedgerDestination;
 	readonly messageId: string;
@@ -55,37 +54,23 @@ export interface FailoverControls {
 	readonly leaseMs: number;
 	/** How long each step may take. It must exceed the lease, since the claimant takes the held event only once the holder's lease ends. */
 	readonly settleWithinMs: number;
-	/** Reads the new primary, which the run does only once the failover is over. */
 	readonly storedEvents: StoredEvents;
-	/** Reads the new primary, which the run does only once the failover is over. */
 	readonly pending: PendingDeliveries;
 	readonly positions: BroadcastPositions;
-	/** The broker each instance reaches through its own endpoint: the holder, stalled while its handler holds an event, and the claimant, which takes the event over and emits the load. */
 	broker(role: FailoverRole): BrokerFactory;
-	/** Stops the replica replicating, so it keeps what it held at that moment. */
 	stopReplication(): Promise<void>;
-	/** The delivery count the replica holds for a pending delivery, and 0 when it holds it settled or not at all. */
 	deliveryCountOnReplica(delivery: PendingDelivery): Promise<number>;
-	/** The id of each message the replica holds as delivered to the destination and settled. */
 	settledOnReplica(destination: LedgerDestination): Promise<readonly string[]>;
-	/** Stops the holder's traffic both ways, as a process its host pauses sends and reads nothing. */
 	stallHolder(): Promise<void>;
-	/** Lets the holder's traffic through its endpoint again. */
 	resumeHolder(): Promise<void>;
-	/** Promotes the replica in place of a primary that stopped answering, and resolves once every endpoint forwards to it. */
 	failover(): Promise<void>;
 }
 
 export interface FailoverEvidence {
-	/** What the ledger saw for the event the holder held. */
 	readonly held: LedgerCounts;
-	/** What the broker answered to each of the holder's extensions once it resumed, while its handler ran for two extension intervals past the first answer. */
 	readonly extensionsAfterFailover: readonly Hold[];
-	/** How many of the holder's acknowledgements of the held event the broker took. */
 	readonly holderAcknowledgements: number;
-	/** How many times the holder handed the held event back. */
 	readonly holderHandBacks: number;
-	/** Emits started once the failover was over that the broker stored. */
 	readonly storedAfterFailover: number;
 }
 
@@ -95,7 +80,6 @@ const BROADCAST = "cache";
 const NAMESPACE = "failover";
 const TOPIC_AGE_MS = 60_000;
 
-/** Stops the replica replicating while the holder's handler holds an event, lets the claimant take the event over on the old primary while the holder is stalled past its lease, then fails over to the replica, which still holds the event at the holder's count. The holder stays stalled until the new primary delivers the event again, which must happen within a lease of the failover. The run fails unless the replica still holds the event at the holder's count once the claimant has taken it over, or when an event the replica held settled, or one settled on the new primary, is delivered again. It reports what the extensions the new primary answered once the holder resumed found. The run then goes on until the holder has observed the claimant's broadcast position on the new primary twice, the dead-position threshold apart, and begun another observation, by when a holder that judged it dead has deleted it. It fails when the holder does not get that far. Every emit must settle, every stored one take effect, and the claimant keep that position. */
 export async function failoverScenario(
 	controls: FailoverControls,
 ): Promise<FailoverEvidence> {
@@ -261,7 +245,6 @@ class FailoverRun {
 		return producer;
 	}
 
-	/** Stalls the holder until the claimant has taken the held event over, then fails over. Returns how often the event had been delivered by then. */
 	private async failOverPastLease(receipt: LedgerDestination): Promise<number> {
 		await this.controls.stallHolder();
 		this.holderStalled = true;
@@ -285,7 +268,6 @@ class FailoverRun {
 		return new Set(ids.map((id) => this.keysById.get(id)));
 	}
 
-	/** Resumes the holder, waits for the broker to answer one of its extensions and for two more to come due, then lets its handler finish and waits for its acknowledgement. Returns how many of its extensions the broker had answered before it resumed. */
 	private async resumeHolder(): Promise<number> {
 		const answeredBefore = this.settlements.extensionsAnswered;
 		await this.controls.resumeHolder();
@@ -327,7 +309,6 @@ class FailoverRun {
 			);
 	}
 
-	/** Fails the run unless the new primary stores every one of `keys` the broker confirmed. */
 	private async requireConfirmedStored(keys: readonly string[]): Promise<void> {
 		const confirmed = this.ledger.confirmedEvents(
 			keys.map((key) => ({ topic: this.controls.topic, key })),

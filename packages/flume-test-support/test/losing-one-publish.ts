@@ -6,7 +6,6 @@ import {
 } from "@joaofnds/flume";
 import { FakeServer } from "@joaofnds/flume/testing";
 
-/** The broker `factory` builds on `server`, except that its first publish made once `losing` returns true reaches the instance's broadcast subscription alone, is stored nowhere and comes back unknown, as an event does that dies with a primary before its replica holds it. */
 export function losingOnePublish(
 	factory: BrokerFactory,
 	server: FakeServer,

@@ -33,12 +33,10 @@ export class NatsCluster implements AsyncDisposable {
 		await this.project.unpause(server);
 	}
 
-	/** Kills a server at once, so it hands nothing over to its peers. */
 	async kill(server: NatsClusterServer): Promise<void> {
 		await this.project.kill(server);
 	}
 
-	/** The code a server that no longer runs exited with: 137 once killed. */
 	async exitCode(server: NatsClusterServer): Promise<number> {
 		return this.project.exitCode(server);
 	}

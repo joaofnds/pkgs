@@ -5,7 +5,6 @@ import { serverPendingDeliveries } from "./server-pending-deliveries";
 
 const LEASE_MS = 5_000;
 
-/** Runs the scenario on a fake server, with `fault` as its fault. */
 export function serverFaultUnderLoadControls(
 	server: FakeServer,
 	clock: FakeClock,

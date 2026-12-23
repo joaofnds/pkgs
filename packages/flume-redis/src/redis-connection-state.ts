@@ -24,7 +24,6 @@ export class RedisConnectionState {
 		return this.links.every(({ isOpen }) => isOpen);
 	}
 
-	/** Reports `connected` as soon as every connection is open. */
 	follow(): void {
 		this.following = true;
 		this.reported = undefined;

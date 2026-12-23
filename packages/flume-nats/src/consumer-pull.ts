@@ -13,7 +13,6 @@ import { ReplyDelivery } from "./reply-delivery";
 const NO_MESSAGES = 404;
 const PULL_EXPIRED = 408;
 
-/** The replies to one pull request: up to its batch of messages, or fewer and then the status the server ended it with. */
 export class ConsumerPull implements Pull {
 	private readonly dueAt: number;
 	private unanswered?: TimeoutError;
@@ -23,7 +22,6 @@ export class ConsumerPull implements Pull {
 		private readonly replies: Subscription,
 		private readonly props: {
 			readonly batch: number;
-			/** How long after it is sent the server is due to end the pull. */
 			readonly expiresMs: number;
 			/** How long the server may stay silent past that moment, or past a later reply. */
 			readonly latenessMs: number;

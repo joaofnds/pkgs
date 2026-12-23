@@ -3,7 +3,6 @@ import { MalformedFrameError } from "./malformed-frame-error";
 
 const LINE_END = "\r\n";
 
-/** One command a Redis client sent, read from its RESP array of bulk strings. */
 export interface RedisCommand extends Framed {
 	readonly args: readonly string[];
 }
@@ -25,7 +24,6 @@ function sizeIn(line: string): number {
 	return Number(line.slice(1));
 }
 
-/** Reads the command at the start of `bytes`, or nothing while it is incomplete. */
 export function commandAt(bytes: Buffer): RedisCommand | undefined {
 	const header = lineAt(bytes, 0);
 	if (!header) return undefined;

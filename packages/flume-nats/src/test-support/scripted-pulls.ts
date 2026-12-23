@@ -1,7 +1,6 @@
 import { Pull, PullRequest, PullSource } from "../nats-consumer";
 import { WaitingPull } from "./waiting-pull";
 
-/** Answers each pull with the next of its script, then with what `exhausted` gives. */
 export class ScriptedPulls implements PullSource {
 	sent = 0;
 	lookupFailure: unknown;

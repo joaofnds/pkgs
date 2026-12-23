@@ -51,7 +51,6 @@ describe(NatsDeliveredMessage, () => {
 		});
 	}
 
-	/** Resolves once an unconfirmed acknowledgement waits on the clock to be sent again. */
 	function sendingAgain(): Promise<void> {
 		return pollUntil(
 			"the acknowledgement waits to be sent again",

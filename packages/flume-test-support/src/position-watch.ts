@@ -2,12 +2,10 @@ import { Clock, InstancePosition, PositionObservation } from "@joaofnds/flume";
 
 export interface PositionWatchOptions {
 	readonly position: InstancePosition;
-	/** How long a position must go without activity before an instance deletes it as dead. */
 	readonly thresholdMs: number;
 	readonly clock: Clock;
 }
 
-/** Tells when an instance has had what it takes to delete another's broadcast position: two observations of it on one connection, the threshold apart, and the time to act on them. */
 export class PositionWatch {
 	private first?: { readonly connection: string; readonly atMs: number };
 	private spanned = false;
@@ -15,7 +13,6 @@ export class PositionWatch {
 
 	constructor(private readonly options: PositionWatchOptions) {}
 
-	/** Whether the instance has begun another observation after the two, which it does only once each deletion they led to is over. */
 	get judged(): boolean {
 		return this.acted;
 	}

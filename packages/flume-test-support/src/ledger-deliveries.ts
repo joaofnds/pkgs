@@ -6,7 +6,6 @@ interface Delivery {
 	interrupted: boolean;
 }
 
-/** Every delivery of one event to one destination. A fault explains one repeat of the deliveries it interrupted. */
 export class LedgerDeliveries {
 	private readonly all: Delivery[] = [];
 
@@ -18,17 +17,14 @@ export class LedgerDeliveries {
 		return this.all.some(({ interrupted }) => interrupted);
 	}
 
-	/** Whether the broker confirmed a settlement that no fault made it lose. */
 	get settled(): boolean {
 		return this.all.some(({ settled, interrupted }) => settled && !interrupted);
 	}
 
-	/** Whether a fault interrupted every delivery so far, so the event may be delivered again. */
 	get mayRepeat(): boolean {
 		return this.all.every(({ interrupted }) => interrupted);
 	}
 
-	/** Records a delivery, and returns `message` recording here that the broker took its settlement. */
 	add(message: DeliveredMessage): DeliveredMessage {
 		const delivery: Delivery = { settled: false, interrupted: false };
 		this.all.push(delivery);

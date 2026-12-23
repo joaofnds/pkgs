@@ -33,33 +33,26 @@ export interface FaultUnderLoadControls {
 	readonly leaseMs: number;
 	/** How long a confirmed emit may take to reach its effect. It must exceed the lease, since a delivery in flight at the fault comes again only once its lease ends. */
 	readonly deliverWithinMs: number;
-	/** How long the broker may take to confirm an emit before the fault, to confirm one again after it, and the instance to report itself connected again. */
 	readonly confirmAgainWithinMs: number;
 	readonly broker: BrokerFactory;
 	readonly storedEvents: StoredEvents;
 	readonly pending: PendingDeliveries;
 	readonly positions: BroadcastPositions;
-	/** Where the handler writes its effects. An in-memory journal by default. */
 	readonly journal?: EffectJournal;
 	/** Breaks the broker's connections, or the broker itself, and resolves once the broker serves again. The fault starts while several handlers run and an emit starts every few milliseconds, so one that first stops the broker's answers and waits with `untilInFlight` catches emits and acknowledgements unanswered. */
 	fault(requests: RequestsInFlight): Promise<void>;
 }
 
 export interface FaultUnderLoadEvidence {
-	/** Emits started before the fault that the broker confirmed. */
 	readonly confirmedBeforeFault: number;
-	/** Emits started once the fault began that the broker confirmed. */
 	readonly confirmedAfterFault: number;
-	/** Effect records the competing subscription's handler wrote, for every emit that reached it. */
 	readonly effects: number;
-	/** Each value `status()` reported for `connected`, in the order it changed. */
 	readonly connectedStates: readonly boolean[];
 }
 
 /** How long each handler runs: long enough that several run at any moment of the load, and short enough that a subscription keeps up with it. */
 const HANDLER_MS = 50;
 
-/** Emits steadily through a broker whose connections fail, then recover. A competing and a broadcast subscription take every emit, neither may report a gap, and the broker must still hold the broadcast position. Every emit must settle, the broker must confirm emits again and the instance report itself connected within `confirmAgainWithinMs`, and every confirmed emit must take effect once within `deliverWithinMs`. */
 export async function faultUnderLoadScenario(
 	controls: FaultUnderLoadControls,
 ): Promise<FaultUnderLoadEvidence> {
@@ -83,7 +76,6 @@ class FaultUnderLoadRun {
 	private readonly requests = new UnansweredRequests();
 	private handling = 0;
 	private settled = 0;
-	/** Settles once the fault resolves. Until then the broker may serve no reads, so the ledger reads it apart from flume only afterwards. */
 	private faultOver: Promise<void> = Promise.resolve();
 
 	constructor(private readonly controls: FaultUnderLoadControls) {
@@ -170,7 +162,6 @@ class FaultUnderLoadRun {
 		});
 	}
 
-	/** `message`, counted here while its acknowledgement waits on an answer and once it is settled. */
 	private counted(message: DeliveredMessage): DeliveredMessage {
 		return overridingSettlements(message, {
 			ack: async () => {
@@ -234,7 +225,6 @@ class FaultUnderLoadRun {
 		};
 	}
 
-	/** Breaks the broker, and resolves once it serves again, confirms an emit started since, and the instance reports itself connected. */
 	private async recover(producer: SteadyProducer): Promise<void> {
 		this.faultOver = this.controls.fault(this.requests);
 		await this.faultOver;
@@ -247,7 +237,6 @@ class FaultUnderLoadRun {
 		);
 	}
 
-	/** Resolves once the broker confirms an emit the producer starts from now on. */
 	private emitConfirmed(
 		condition: string,
 		producer: SteadyProducer,

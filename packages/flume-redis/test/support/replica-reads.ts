@@ -5,7 +5,6 @@ import {
 import { groupOf } from "./group-of";
 import { RedisRead } from "./redis-reads";
 
-/** Reads the delivery count the server holds for a pending delivery, and 0 when it holds none. */
 export function deliveryCountIn(
 	read: RedisRead,
 ): (delivery: PendingDelivery) => Promise<number> {

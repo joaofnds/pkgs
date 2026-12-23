@@ -10,12 +10,10 @@ import { jittered } from "./jittered";
 import { NatsConnectionState } from "./nats-connection-state";
 import { Lease } from "./nats-delivered-message";
 
-/** The shortest wait before a settlement nobody confirmed is sent again. */
 const RETRY_DELAY_MS = 250;
 
 interface RepeatTerms {
 	readonly worthwhile: () => boolean;
-	/** One of them aborts to end the wait before the next try. */
 	readonly signals: readonly AbortSignal[];
 }
 

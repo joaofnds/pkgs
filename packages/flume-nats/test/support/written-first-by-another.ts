@@ -1,6 +1,5 @@
 import { JetStreamClient } from "@nats-io/jetstream";
 
-/** Lets another instance write `record` to `subject` just before the first write through this client. */
 export function writtenFirstByAnother(
 	client: JetStreamClient,
 	subject: string,

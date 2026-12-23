@@ -40,7 +40,6 @@ describe(RedisLink, () => {
 		link.observe(observer);
 	});
 
-	/** Runs what is ready to run, with no time passing on the link's clock. */
 	function turn(): Promise<void> {
 		return elapsed(0, systemClock);
 	}

@@ -14,7 +14,6 @@ function hasBody(node: ts.Node): boolean {
 	);
 }
 
-/** Names each function of the file at `path` that spans more than `maxLines`, by its first line. */
 export function functionsLongerThan(maxLines: number, path: string): string[] {
 	const text = readFileSync(path, "utf8");
 	const tree = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true);

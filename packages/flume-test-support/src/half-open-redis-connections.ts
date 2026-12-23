@@ -7,14 +7,7 @@ interface Connection {
 	silenced: boolean;
 }
 
-/**
- * Learns the name each Redis connection gives itself with `CLIENT SETNAME`,
- * and makes one named connection half-open on demand: it stays open but passes
- * nothing either way, the way a connection whose network path died looks to
- * both ends. A connection dialled afterwards under the same name forwards.
- */
 export class HalfOpenRedisConnections {
-	/** The latest connection to take each name, which is the one a client still uses. */
 	private readonly named = new Map<string, Connection>();
 
 	filter(): ConnectionFilter {
@@ -39,7 +32,6 @@ export class HalfOpenRedisConnections {
 		};
 	}
 
-	/** Silences the connection that holds the first name, in the order names were taken, that `matches` accepts, and returns that name. */
 	silence(matches: (name: string) => boolean): string {
 		for (const [name, connection] of this.named) {
 			if (!matches(name)) continue;

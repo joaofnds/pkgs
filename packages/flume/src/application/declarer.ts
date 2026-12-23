@@ -72,7 +72,6 @@ const WAITING: Settled = Object.freeze({ kind: "waiting" });
 
 type TopicState = "undeclared" | "active" | "retired";
 
-/** What a reconcile does next for one entry, or how the entry settled already. */
 type ReconcileStep =
 	| Declared
 	| { readonly kind: "create" }
@@ -104,7 +103,6 @@ interface ObservedEntry {
 	readonly subscriptionKey?: string;
 }
 
-/** The entry the store holds beside the one this instance would write. */
 interface EntryPair {
 	readonly recorded: TopologyEntry;
 	readonly own: TopologyEntry;

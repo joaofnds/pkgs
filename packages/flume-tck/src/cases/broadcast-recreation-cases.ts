@@ -98,7 +98,6 @@ function unknownGaps(app: Flume): number[] {
 	return app.status().gaps.map((gaps) => gaps.unknown.count);
 }
 
-/** Whether the instance's status, which it reads back from the server after it reports a gap, counts one of unknown size. */
 function countsUnknownGap(app: Flume): boolean {
 	return unknownGaps(app).some((count) => count > 0);
 }

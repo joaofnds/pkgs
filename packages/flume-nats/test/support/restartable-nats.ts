@@ -7,7 +7,6 @@ import { connect } from "@nats-io/transport-node";
 const RESTART_FILE = join(__dirname, "..", "restart.yaml");
 const SERVICE = "nats";
 
-/** A NATS server of its own that starts again with the streams it stopped with. */
 export class RestartableNats implements AsyncDisposable {
 	private constructor(private readonly project: ComposeProject) {}
 
@@ -33,7 +32,6 @@ export class RestartableNats implements AsyncDisposable {
 		await this.project.start(SERVICE);
 	}
 
-	/** Runs `use` with a manager on a connection of its own to the server where it is now. */
 	async withManager<T>(
 		use: (manager: JetStreamManager) => Promise<T>,
 	): Promise<T> {

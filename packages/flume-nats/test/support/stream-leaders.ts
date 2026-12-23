@@ -13,7 +13,6 @@ import { listedConsumers } from "../../src/listed-consumers";
 /** How long the cluster may take to elect new leaders, one of its servers missing. An election took 5 to 13 s on this cluster when measured. */
 const ELECTED_WITHIN_MS = 20_000;
 
-/** The answer of a server that knows no leader for what the request names. */
 const SYSTEM_TEMPORARILY_UNAVAILABLE = 10008;
 
 interface StepDownReply {
@@ -21,7 +20,6 @@ interface StepDownReply {
 	readonly error?: { readonly description: string };
 }
 
-/** The cluster servers leading a stream and each of its consumers. */
 export class StreamLeaders {
 	private readonly connection: NatsConnection;
 	private readonly manager: JetStreamManager;
@@ -45,7 +43,6 @@ export class StreamLeaders {
 		return clusterServer(info.cluster?.leader);
 	}
 
-	/** Has `server` lead the stream. */
 	async moveStream(server: NatsClusterServer): Promise<void> {
 		await this.move({
 			api: `STREAM.LEADER.STEPDOWN.${this.stream}`,
@@ -57,7 +54,6 @@ export class StreamLeaders {
 		});
 	}
 
-	/** Has `server` lead the consumer. */
 	async moveConsumer(
 		consumer: string,
 		server: NatsClusterServer,
@@ -72,7 +68,6 @@ export class StreamLeaders {
 		});
 	}
 
-	/** Has the stream's leader lead every consumer of the stream too, and returns that server. */
 	async gather(): Promise<NatsClusterServer> {
 		const leader = await this.streamLeader();
 		for (const { name } of await listedConsumers(this.connection, this.stream))
@@ -81,12 +76,10 @@ export class StreamLeaders {
 		return leader;
 	}
 
-	/** Returns once the stream and each of its consumers have a leader. */
 	elected(): Promise<void> {
 		return this.ledBy(() => true);
 	}
 
-	/** Returns once the stream and each of its consumers are led by a server other than `lost`. */
 	electedWithout(lost: NatsClusterServer): Promise<void> {
 		return this.ledBy((server) => server !== lost);
 	}
@@ -103,7 +96,6 @@ export class StreamLeaders {
 		);
 	}
 
-	/** The server leading the stream, then each server leading one of its consumers. */
 	private async current(): Promise<(string | undefined)[]> {
 		const info = await answered(() => this.manager.streams.info(this.stream));
 		const consumers = await answered(() =>
@@ -117,7 +109,6 @@ export class StreamLeaders {
 		];
 	}
 
-	/** Asks the leader `leader` reads to hand its leadership to `server`, as an operator's step-down does, and returns once it has. */
 	private async move({
 		api,
 		server,
@@ -147,7 +138,6 @@ export class StreamLeaders {
 	}
 }
 
-/** The cluster server `leader` names. */
 function clusterServer(leader: string | undefined): NatsClusterServer {
 	const server = NatsCluster.servers.find((name) => name === leader);
 	if (server === undefined)
@@ -158,7 +148,6 @@ function clusterServer(leader: string | undefined): NatsClusterServer {
 	return server;
 }
 
-/** What `read` returns, or `undefined` while a stream or a consumer it reads has no leader to answer it. */
 async function answered<T>(read: () => Promise<T>): Promise<T | undefined> {
 	try {
 		return await read();

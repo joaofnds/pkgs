@@ -4,7 +4,6 @@ import { withinDeadline } from "./within-deadline";
 
 const POLL_INTERVAL_MS = 10;
 
-/** Checks `met` every 10 ms until it holds, `withinMs` has passed, or one check has gone unanswered for `withinMs`. */
 export async function pollUntil(
 	condition: string,
 	met: () => boolean | Promise<boolean>,

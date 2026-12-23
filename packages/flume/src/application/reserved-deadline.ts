@@ -15,7 +15,6 @@ export interface ReservedTimers extends DeadlineTimer {
 	readonly cutoff: AbortSignal;
 }
 
-/** Starts the timer that aborts its signal with the operation's `DeadlineExceededError` once `deadlineMs` pass on `clock`. */
 export function startDeadline(
 	clock: Clock,
 	operation: DeadlineOperation,

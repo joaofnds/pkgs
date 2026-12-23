@@ -1,6 +1,5 @@
 import { InstancePosition } from "@joaofnds/flume";
 
-/** A live instance lost its broadcast position during a run, which removes positions only of instances that stopped showing activity. */
 export class LostBroadcastPositionError extends Error {
 	constructor(readonly position: InstancePosition) {
 		super(

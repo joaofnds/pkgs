@@ -1,9 +1,7 @@
 import { parseMonitorLine } from "../monitored-commands";
 
 export interface SentCommand {
-	/** The name the connection's handshake gave it, or "" when it gave none. */
 	readonly connection: string;
-	/** The command, the kind of flume key it names, the mode that sets it apart from the command's other uses, and whether a `WATCH` or a `MULTI` was open when it ran, as in "queued XADD park *". */
 	readonly signature: string;
 }
 
@@ -25,7 +23,6 @@ const WITH_SUBCOMMAND = new Set([
 	"XINFO",
 ]);
 
-/** Reads the lines `MONITOR` prints, in order, into the commands each connection sent. */
 export class SentCommands {
 	private readonly connections = new Map<string, Connection>();
 
@@ -131,7 +128,6 @@ function modeOf(command: string, args: readonly string[]): string | undefined {
 	}
 }
 
-/** The id an `XADD` asks for, read past its `NOMKSTREAM` and trim options: "*" for one the server picks. */
 function entryIdOf(args: readonly string[]): string | undefined {
 	let at = 2;
 	if (args[at]?.toUpperCase() === "NOMKSTREAM") at += 1;

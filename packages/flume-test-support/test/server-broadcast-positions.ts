@@ -1,7 +1,6 @@
 import { FakeServer } from "@joaofnds/flume/testing";
 import { BroadcastPositions } from "../src/broadcast-positions";
 
-/** Reads the fake server's broadcast positions, as an adapter's test reads its broker's. */
 export function serverBroadcastPositions(
 	server: FakeServer,
 ): BroadcastPositions {

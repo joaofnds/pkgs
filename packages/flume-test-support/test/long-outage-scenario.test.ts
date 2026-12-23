@@ -18,13 +18,9 @@ import { SettledRepeat } from "./settled-repeat";
 import { withholdingDeliveries } from "./withholding-deliveries";
 
 const PUBLISH_WINDOW = 64;
-/** The slots of the competing subscription, as many as the events the run emits first. */
 const SLOTS = 4;
-/** Longer than the run takes to see every slot held. */
 const ACKNOWLEDGED_AFTER_MS = 500;
-/** The id the controls' random gives the only instance. */
 const FIRST_INSTANCE_ID = "0001020304050607";
-/** The id the server gives the second event it stores. */
 const SECOND_ID = "2";
 
 describe(longOutageScenario, () => {

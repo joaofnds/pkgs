@@ -21,12 +21,10 @@ export class NatsConnectionState {
 		return this.status === "connected";
 	}
 
-	/** Whether the driver is dialling again, which a closed connection never does. */
 	get reconnecting(): boolean {
 		return this.status === "reconnecting";
 	}
 
-	/** Calls `listener` after the connection drops, comes back or closes. */
 	onChange(listener: () => void): () => void {
 		this.changeListeners.add(listener);
 		return () => this.changeListeners.delete(listener);

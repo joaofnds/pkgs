@@ -59,9 +59,7 @@ import { WaitingPull } from "./test-support/waiting-pull";
 const systemClock = new SystemClock();
 const DISCONNECT: Status = { type: "disconnect", server: "127.0.0.1:4222" };
 const RECONNECT: Status = { type: "reconnect", server: "127.0.0.1:4222" };
-/** Half of the first reconnect delay's ceiling, as the fake random draws it. */
 const FIRST_DELAY_MS = 125;
-/** The longest pause after a failed pull. */
 const MAX_RECONNECT_DELAY_MS = 10_000;
 
 const consumerNotFound = new JetStreamApiError({

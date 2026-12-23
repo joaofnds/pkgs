@@ -47,12 +47,10 @@ export class ComposeProject implements AsyncDisposable {
 		await this.compose("unpause", service);
 	}
 
-	/** Kills a service at once, so it has no chance to shut down. */
 	async kill(service: string): Promise<void> {
 		await this.compose("kill", service);
 	}
 
-	/** The code the service's container last exited with. */
 	async exitCode(service: string): Promise<number> {
 		const code = await this.compose(
 			"ps",

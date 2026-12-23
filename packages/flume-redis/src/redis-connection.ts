@@ -61,7 +61,6 @@ const PERMANENT_REPLIES: ReadonlySet<string> = new Set([
 	"WRONGTYPE",
 ]);
 
-/** The replies to a handshake whose user or password the server does not accept. */
 const REFUSED_CREDENTIALS: ReadonlySet<string> = new Set([
 	"WRONGPASS",
 	"NOAUTH",

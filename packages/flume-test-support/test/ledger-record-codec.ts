@@ -1,6 +1,5 @@
 import { Codec, JsonCodec } from "@joaofnds/flume";
 
-/** A codec that encodes only the ledger's own records. */
 export function ledgerRecordCodec(): Codec {
 	const records = new JsonCodec();
 	return {

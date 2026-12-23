@@ -61,7 +61,6 @@ const CHUNK_ENTRIES = 10_000;
 const PENDING_LISTED = CHUNK_ENTRIES + 1;
 /** A retained start or another sweep's intent aborts a chunk, and the retry reads the groups again. */
 const CHUNK_RETRIES = 10;
-/** The dead intents one read returns and settles before the sweep checks its period again. */
 const INTENTS_SETTLED = 100;
 /** The field of a topic's gaps hash holding the deletion mark its sweeps last counted, which no subscription's field can be, as each holds a colon. */
 const COUNTED_DELETION = "counted-deletion";
@@ -682,7 +681,6 @@ async function recordCounts(
 	return counts;
 }
 
-/** What a sweep writes with each trim and deletes with its count: the group whose parking it trimmed, or none for the topic itself. */
 interface SweepIntent {
 	readonly id: string;
 	readonly message: { readonly park?: string };

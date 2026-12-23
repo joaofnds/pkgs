@@ -278,7 +278,6 @@ describe(NatsRetentionSweep, () => {
 		};
 	}
 
-	/** Counts the listings of the topic stream's consumers by the requests a listener on their API subject receives. */
 	async function consumerListingsOf(topic: Topic) {
 		const listener = await connect({ servers: brokerUrl() });
 		const listings = listener.subscribe(
@@ -725,7 +724,6 @@ describe(NatsRetentionSweep, () => {
 	});
 
 	describe("backlog", () => {
-		/** Declares the subscription's entry, as its namespace's start does, and creates its competing consumer. */
 		async function subscribed(
 			subscription: SubscriptionAddress,
 			progress: { read: number; acknowledged: readonly number[] },
@@ -1105,7 +1103,6 @@ describe(NatsRetentionSweep, () => {
 	});
 
 	describe("when a newer version wrote fields this one does not know to the topic's record", () => {
-		/** A record of a newer version, its subscription's totals and expiries included. */
 		function newerRecord(topic: Topic) {
 			const charged = consumerName(charge(topic));
 			return {

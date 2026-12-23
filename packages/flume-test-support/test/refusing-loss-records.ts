@@ -1,7 +1,6 @@
 import { Bytes, EventId, RetentionSweep, Topic } from "@joaofnds/flume";
 import { ForwardingBroker } from "./forwarding-broker";
 
-/** Refuses to record every loss, as a server at its memory limit does. */
 export class RefusingLossRecords extends ForwardingBroker {
 	override get retention(): RetentionSweep {
 		const { retention } = this.inner;

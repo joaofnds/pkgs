@@ -26,7 +26,6 @@ const INITIAL_SETTINGS: ServerSettings = {
 	maxPayload: 1024 * 1024,
 };
 
-/** A NATS server in a container of its own, whose configuration reload takes rights from its `runtime` user or lowers the largest message it accepts. Every user's password is its name. */
 export class ReloadableNats implements AsyncDisposable {
 	static readonly sharedUser = "shared";
 	static readonly runtimeUser = "runtime";
@@ -93,7 +92,6 @@ export class ReloadableNats implements AsyncDisposable {
 		}
 	}
 
-	/** Replaces the runtime user's denied subjects with `subject` and resolves once the server has reloaded. */
 	deny(subject: string, operation: NatsOperation): Promise<void> {
 		return this.reload({
 			...this.settings,
@@ -101,7 +99,6 @@ export class ReloadableNats implements AsyncDisposable {
 		});
 	}
 
-	/** Refuses every message whose headers and body together pass `bytes`, and resolves once the server has reloaded. */
 	limitPayload(bytes: number): Promise<void> {
 		return this.reload({ ...this.settings, maxPayload: bytes });
 	}

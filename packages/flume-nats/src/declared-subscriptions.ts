@@ -6,7 +6,6 @@ import {
 	TOPOLOGY_STREAM,
 } from "./nats-names";
 
-/** Each subscription of the topic whose entry the topology stream holds. */
 export async function declaredSubscriptions(
 	manager: JetStreamManager,
 	topic: Topic,

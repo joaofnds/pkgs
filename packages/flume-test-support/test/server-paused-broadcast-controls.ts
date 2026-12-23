@@ -10,7 +10,6 @@ import { serverBroadcastPositions } from "./server-broadcast-positions";
 
 const LEASE_MS = 5_000;
 
-/** Runs the scenario on a fake server, where the pause drops every connection the paused instance opened and deletes its position at once, standing in for a removal past the threshold. */
 export function serverPausedBroadcastControls(
 	server: FakeServer,
 	clock: FakeClock,

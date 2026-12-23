@@ -2,7 +2,6 @@ import { Flume } from "../application/flume";
 import { SubscriptionEndObservation } from "../ports/probe";
 import { FakeProbe } from "../testing/fake-probe";
 
-/** Stops its instance as soon as one of its subscriptions ends, as a host that treats an end as fatal does. */
 export class StoppingProbe extends FakeProbe {
 	private readonly stopping = Promise.withResolvers<void>();
 	private instance?: Flume;

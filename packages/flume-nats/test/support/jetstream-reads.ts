@@ -13,12 +13,10 @@ import {
 	topicStreamName,
 } from "../../src/nats-names";
 
-/** Runs one read against the server's JetStream, apart from flume. */
 export type JetStreamRead = <T>(
 	read: (manager: JetStreamManager) => Promise<T>,
 ) => Promise<T>;
 
-/** Reads whether the topic's stream holds the event. */
 export function storedEventsIn(read: JetStreamRead): StoredEvents {
 	return {
 		has: ({ topic, eventId }) =>
@@ -35,7 +33,6 @@ export function storedEventsIn(read: JetStreamRead): StoredEvents {
 	};
 }
 
-/** Reads whether the topic's stream holds the instance's broadcast consumer. */
 export function positionsIn(read: JetStreamRead): BroadcastPositions {
 	return {
 		has: (position) =>
@@ -48,7 +45,6 @@ export function positionsIn(read: JetStreamRead): BroadcastPositions {
 	};
 }
 
-/** Reads how many deliveries the destination's consumer holds pending. */
 export function pendingIn(read: JetStreamRead): PendingDeliveries {
 	return {
 		count: (destination) =>
@@ -62,7 +58,6 @@ export function pendingIn(read: JetStreamRead): PendingDeliveries {
 	};
 }
 
-/** The consumer a destination reads its topic through, which for a broadcast destination is its own instance's. */
 function consumerOf(destination: LedgerDestination): string {
 	const subscription = new SubscriptionAddress({
 		topic: new Topic(destination.topic),

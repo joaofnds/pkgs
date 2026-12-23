@@ -1,6 +1,5 @@
 type Answer = () => Promise<string>;
 
-/** A server that answers each dial with the next outcome it was given. */
 export class ScriptedDials {
 	private readonly answersLeft: Answer[] = [];
 	dials = 0;
@@ -22,7 +21,6 @@ export class ScriptedDials {
 			this.answersLeft.push(() => Promise.reject(cause));
 	}
 
-	/** Holds the next dial open until the caller settles it. */
 	holds(): PromiseWithResolvers<string> {
 		const held = Promise.withResolvers<string>();
 		this.answersLeft.push(() => held.promise);

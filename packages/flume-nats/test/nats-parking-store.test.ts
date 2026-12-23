@@ -23,9 +23,7 @@ import { labelPrintOf } from "./support/label-print-of";
 import { sessionThrough } from "./support/session-through";
 import { uniqueTestTopic } from "./support/unique-test-topic";
 
-/** How long the store's client waits for each answer, short so a test may let one pass. */
 const ANSWERED_WITHIN_MS = 200;
-/** Longer than any wait between two tries. */
 const NEXT_TRY_WITHIN_MS = 1_000;
 
 const random = new SystemRandom();
@@ -58,7 +56,6 @@ describe(NatsParkingStore, () => {
 
 	afterEach(() => opened.disposeAsync());
 
-	/** A label printer declared on a topic of its own, with one entry parked for it. */
 	async function oneParked() {
 		const { topic } = uniqueTestTopic();
 		const broker = natsBroker({ servers: [brokerUrl()], replicas: 1 })(

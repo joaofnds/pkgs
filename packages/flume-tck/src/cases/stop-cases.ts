@@ -5,7 +5,6 @@ import { CollectingHandler } from "../collecting-handler";
 import { ContractFixture } from "../contract-fixture";
 import { Gate } from "../gate";
 
-/** Cuts handlers off one second in, the stop deadline less its one-second release reserve. */
 const STOP_DEADLINE_MS = 2_000;
 
 interface Stopping {
@@ -16,7 +15,6 @@ interface Stopping {
 	readonly survivor: CollectingHandler;
 }
 
-/** An instance whose handler runs the first event until `running` opens, and a surviving instance that joins once it runs. */
 async function stoppingWhileHandling(
 	fixture: ContractFixture,
 ): Promise<Stopping> {

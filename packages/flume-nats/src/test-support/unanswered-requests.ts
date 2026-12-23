@@ -1,12 +1,10 @@
 import { FakeClock } from "@joaofnds/flume/testing";
 
-/** A request to a cluster that fails its first `failures` sends with `failure`, each after `takesMs`, and answers every later one. */
 export class UnansweredRequests {
 	private readonly clock: FakeClock;
 	private readonly failure: Error;
 	private readonly takesMs: number;
 	private readonly failures: number;
-	/** When each send began, in ms on the clock. */
 	readonly sentAt: number[] = [];
 
 	constructor(props: {

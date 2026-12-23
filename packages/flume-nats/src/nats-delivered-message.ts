@@ -30,7 +30,6 @@ export interface ParkingPublisher {
 	): Promise<void>;
 }
 
-/** How long a delivery's holder may still settle it, and how often it sends each settlement. */
 export interface Lease {
 	fenced(): boolean;
 	renew(extend: () => Promise<void>): Promise<void>;
@@ -39,7 +38,6 @@ export interface Lease {
 }
 
 export interface Parking {
-	/** The stream the delivery came from, a topic's or a redrive route's. */
 	readonly source: string;
 	readonly publisher: ParkingPublisher;
 }
@@ -51,7 +49,6 @@ export interface NatsDelivery {
 	readonly lease: Lease;
 	readonly parking: Parking;
 	readonly instanceId?: string;
-	/** Told of each settlement that failed. */
 	readonly unsettled: () => void;
 }
 

@@ -22,7 +22,6 @@ const random = new SystemRandom();
 const HOUR_MS = 60 * 60 * 1000;
 
 describe.concurrent("NatsBroker publish window", () => {
-	/** A second client through the proxy, connected before it stalls, whose requests the stall holds as it holds the adapter's. */
 	async function witnessThrough(
 		proxy: FaultProxy,
 		running: AsyncDisposableStack,
@@ -32,7 +31,6 @@ describe.concurrent("NatsBroker publish window", () => {
 		return witness;
 	}
 
-	/** Publishes through the stalled proxy and settles once the publish times out, under `timeout` or, without one, under the client's own default. */
 	function timedOut(
 		witness: NatsConnection,
 		topic: string,
