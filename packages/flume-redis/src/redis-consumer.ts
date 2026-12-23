@@ -45,6 +45,7 @@ export class RedisConsumer implements PreparedConsumer {
 	private reopened = Promise.withResolvers<void>();
 	private reads?: Promise<void>;
 	private readerId?: number;
+	private failedReads = 0;
 	private stopping = false;
 
 	private readonly sub: Subscription;
@@ -116,47 +117,52 @@ export class RedisConsumer implements PreparedConsumer {
 	}
 
 	private async read(): Promise<void> {
-		let failedReads = 0;
 		while (!this.stopping) {
-			if (!this.reading.isOpen) {
-				await Promise.race([this.reopened.promise, this.stopped.promise]);
-				continue;
-			}
-
 			const free = this.sub.slots - this.inFlight.size;
-			if (free === 0) {
-				await Promise.race(this.inFlight);
-				continue;
-			}
 
-			try {
-				await this.readOnce(free);
-				failedReads = 0;
-			} catch (cause) {
-				if (isErrorCode(cause, "NOGROUP")) {
-					this.end("lost", new TopologyLostError(cause));
-				} else if (isPermanentReply(cause)) {
-					this.end("failed", cause);
-				} else if (this.reading.isOpen) {
-					this.owner.readFailed(cause);
-					await this.pause(
-						reconnectDelayMs(this.instance.random, failedReads++),
-					);
-				}
-			}
+			if (!this.reading.isOpen)
+				await Promise.race([this.reopened.promise, this.stopped.promise]);
+			else if (free === 0) await Promise.race(this.inFlight);
+			else await this.readInto(free);
 		}
+	}
+
+	private async readInto(free: number): Promise<void> {
+		try {
+			await this.readOnce(free);
+			this.failedReads = 0;
+		} catch (cause) {
+			await this.recover(cause);
+		}
+	}
+
+	private async recover(cause: unknown): Promise<void> {
+		if (isErrorCode(cause, "NOGROUP"))
+			return this.end("lost", new TopologyLostError(cause));
+
+		if (isPermanentReply(cause)) return this.end("failed", cause);
+
+		if (!this.reading.isOpen) return;
+
+		const delayMs = reconnectDelayMs(this.instance.random, this.failedReads);
+
+		this.failedReads += 1;
+		this.owner.readFailed(cause);
+
+		await this.pause(delayMs);
 	}
 
 	/** A read that skips the check waits only until the check is due, since a longer one would put it off. */
 	private async readOnce(free: number): Promise<void> {
 		const { dueInMs } = this.redeliveries;
 		if (dueInMs > 0) {
-			await this.readTopic(free, dueInMs);
+			await this.readTopic({ free, blockMs: dueInMs });
+
 			return;
 		}
 
 		const left = await this.takeRedeliveries(free);
-		if (left > 0) await this.readTopic(left, READ_BLOCK_MS);
+		if (left > 0) await this.readTopic({ free: left, blockMs: READ_BLOCK_MS });
 	}
 
 	private async takeRedeliveries(free: number): Promise<number> {
@@ -165,6 +171,7 @@ export class RedisConsumer implements PreparedConsumer {
 		for (const route of this.routes) {
 			if (left > 0) left -= this.dispatchAll(await route.claim(left));
 		}
+
 		if (left > 0 && this.redrive)
 			left -= this.dispatchAll(await this.redrive.readNew(left, {}));
 		if (left > 0) this.redeliveries.checked();
@@ -173,12 +180,13 @@ export class RedisConsumer implements PreparedConsumer {
 	}
 
 	private async unblockReader(): Promise<void> {
+		const { readerId } = this;
+		if (readerId === undefined) return;
+
 		if (!this.reading.isOpen || !this.control.isReady) return;
 
-		if (this.readerId === undefined) return;
-
 		await this.control
-			.clientUnblock(this.readerId)
+			.clientUnblock(readerId)
 			.catch((cause) => this.owner.readFailed(cause));
 	}
 
@@ -203,13 +211,20 @@ export class RedisConsumer implements PreparedConsumer {
 		this.owner.fail(reason, cause);
 	}
 
-	private async readTopic(free: number, blockMs: number): Promise<void> {
+	private async readTopic({
+		free,
+		blockMs,
+	}: {
+		readonly free: number;
+		readonly blockMs: number;
+	}): Promise<void> {
 		this.readerId ??= await this.reader.clientId();
 		this.dispatchAll(await this.topic.readNew(free, { BLOCK: blockMs }));
 	}
 
 	private dispatchAll(batch: readonly RedisDeliveredMessage[]): number {
 		for (const msg of batch) this.dispatch(msg);
+
 		return batch.length;
 	}
 
@@ -217,6 +232,7 @@ export class RedisConsumer implements PreparedConsumer {
 		const delivery = this.deliver(msg)
 			.catch(() => {})
 			.finally(() => this.inFlight.delete(delivery));
+
 		this.inFlight.add(delivery);
 	}
 }
