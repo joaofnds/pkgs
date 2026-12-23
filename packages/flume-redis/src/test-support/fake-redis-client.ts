@@ -6,7 +6,6 @@ const PRIMARY = "# Replication\r\nrole:master\r\n";
 const REPLICA = "# Replication\r\nrole:slave\r\nslave_read_only:1\r\n";
 const WRITABLE_REPLICA = "# Replication\r\nrole:slave\r\nslave_read_only:0\r\n";
 
-/** As the driver does, it refuses to dial while it is open, and a dial whose socket opens after `destroy()` becomes ready all the same. */
 export class FakeRedisClient extends EventEmitter implements LinkedConnection {
 	isReady = false;
 	dials = 0;

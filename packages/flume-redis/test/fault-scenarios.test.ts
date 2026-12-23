@@ -23,7 +23,10 @@ import {
 } from "@joaofnds/flume-test-support";
 import { SimpleError } from "redis";
 import { redisBroker } from "../src/redis-broker";
-import { READ_BLOCK_MS, READ_SOCKET_TIMEOUT_MS } from "../src/redis-connection";
+import {
+	READ_SOCKET_TIMEOUT_MS,
+	SOCKET_TIMEOUT_MS,
+} from "../src/redis-connection";
 import { topicStreamKey } from "../src/redis-keys";
 import { CHECK_INTERVAL_MS } from "../src/redis-liveness";
 import { RecordingBrokerProbe } from "../src/test-support/recording-broker-probe";
@@ -36,7 +39,6 @@ const systemClock = new SystemClock();
 const random = new SystemRandom();
 const LEASE_MS = 5_000;
 const BLIP_MS = 2_000;
-const SOCKET_TIMEOUT_MS = READ_SOCKET_TIMEOUT_MS - READ_BLOCK_MS;
 const REDIAL_MS = 1_000;
 const POSITION_REMOVED_WITHIN_MS =
 	broadcastThresholdMs(LEASE_MS) +

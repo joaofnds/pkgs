@@ -11,11 +11,9 @@ import { PENDING_LISTED } from "./sweep-chunk";
 export interface GroupPosition {
 	readonly name: string;
 	readonly lastDelivered: StreamId;
-	/** Trims leave `lag` defined, so a nil one means an `XDEL` outside flume removed an entry the group has yet to read. */
 	readonly deletedOutside: boolean;
 }
 
-/** Every entry a chunk removed lies at or past `first` and below both `removedUntil` and `cutoff`. */
 export interface ChunkRemoval {
 	readonly first: StreamId;
 	readonly removedUntil: StreamId;
@@ -54,7 +52,7 @@ function groupGaps(
 		id.isBefore(removedUntil),
 	).length;
 	const uncountable =
-		truncated(pending, removedUntil) ||
+		mayOmitRemoved(pending, removedUntil) ||
 		(deletedUncounted && position.deletedOutside);
 
 	return [
@@ -81,12 +79,6 @@ function groupGaps(
 	];
 }
 
-/**
- * A group below `first` received none of the removed entries, and one at or
- * past either end received them all. A group in between read into the range
- * after the chunk read positions, so what it did not hold is at most what it
- * never received.
- */
 function neverDelivered(
 	lastDelivered: StreamId,
 	{
@@ -108,8 +100,7 @@ function neverDelivered(
 	return { count: notPending, bound: "atMost" };
 }
 
-/** A full list whose last id the chunk removed may have left out further removed pending entries. */
-function truncated(
+function mayOmitRemoved(
 	pending: readonly StreamId[],
 	removedUntil: StreamId,
 ): boolean {

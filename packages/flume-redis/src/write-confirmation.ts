@@ -1,9 +1,8 @@
 import { EventId, PublishUnknownError } from "@joaofnds/flume";
 import { RedisConfirmation } from "./redis-broker-options";
-import { RedisConnection } from "./redis-connection";
+import { RedisConnection, SOCKET_TIMEOUT_MS } from "./redis-connection";
 
-/** Below the 10 s socket timeout of the connection that waits. */
-export const CONFIRMATION_TIMEOUT_MS = 5_000;
+export const CONFIRMATION_TIMEOUT_MS = SOCKET_TIMEOUT_MS / 2;
 
 export interface Confirmation {
 	confirmed(eventId: EventId): Promise<void>;

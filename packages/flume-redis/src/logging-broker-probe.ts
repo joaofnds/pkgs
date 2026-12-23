@@ -47,7 +47,6 @@ export class LoggingBrokerProbe implements BrokerProbe {
 	}
 }
 
-/** The driver throws these, so their stacks name nothing in the service. */
 function summaryOf({
 	name,
 	message,

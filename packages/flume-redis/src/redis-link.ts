@@ -19,7 +19,6 @@ export interface LinkedConnection extends CheckedConnection {
 }
 
 export interface RedisLinkOptions<Connection> {
-	/** A client of the driver that never dials again on its own. */
 	readonly connection: Connection;
 	readonly name: string;
 	readonly clock: Clock;

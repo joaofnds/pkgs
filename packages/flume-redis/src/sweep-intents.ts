@@ -23,6 +23,7 @@ import { groupsOf } from "./stream-groups";
 import { runUntilCommitted, SweepTransactions } from "./sweep-transactions";
 
 const INTENTS_SETTLED = 100;
+const DEAD_AFTER_PERIODS = 2;
 
 export interface SweepIntent {
 	readonly topic: Topic;
@@ -39,11 +40,6 @@ interface IntentEntry {
 	readonly message: { readonly park?: string };
 }
 
-/**
- * A sweep writes an intent in the transaction that trims a stream and removes
- * it in the one that counts what the trim took, so an intent left behind marks
- * a trim whose sweep died between the two.
- */
 export class SweepIntents {
 	constructor(
 		private readonly control: RedisConnection,
@@ -76,11 +72,10 @@ export class SweepIntents {
 		});
 	}
 
-	/** An intent older than twice the period belongs to a sweep that died between its trim and its count. */
 	async settleDead(sweep: TopicSweep): Promise<void> {
 		const { topic, periodMs, signal } = sweep;
 		const now = await serverTimeMs(this.control);
-		const deadBefore = `(${now - 2 * periodMs}-0`;
+		const deadBefore = `(${now - DEAD_AFTER_PERIODS * periodMs}-0`;
 
 		while (!signal.aborted) {
 			const entries = await this.control.xRange(

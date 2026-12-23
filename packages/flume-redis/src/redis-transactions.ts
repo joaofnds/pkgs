@@ -15,11 +15,6 @@ export class RedisTransactions<C extends WatchingConnection = RedisConnection> {
 		return this.connection.isReady;
 	}
 
-	/**
-	 * A `waitLimit` that aborts before the section starts rejects the call
-	 * with its reason, and the section never runs. Once started, a section
-	 * runs to its end and its own outcome is the call's.
-	 */
 	run<T>(
 		section: (connection: C) => Promise<T>,
 		waitLimit?: AbortSignal,

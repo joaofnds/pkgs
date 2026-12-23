@@ -34,7 +34,6 @@ export class ParkingTrim {
 		private readonly intents: SweepIntents,
 	) {}
 
-	/** An approximate trim keeps a message until its node fills, so once a chunk removes nothing, one exact trim takes the rest. */
 	async trim(
 		{ subscription, cutoffServerMs }: ParkingSweep,
 		{ signal, expired }: TopicSweep,

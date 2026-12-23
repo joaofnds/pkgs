@@ -80,7 +80,6 @@ export function validateRedisBrokerOptions(options: RedisBrokerOptions): void {
 		});
 }
 
-/** A copy, so no later change to the caller's options reaches the broker. */
 export function confirmationSetting(
 	confirm: RedisConfirmation | undefined,
 ): RedisConfirmation {

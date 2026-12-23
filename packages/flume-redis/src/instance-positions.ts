@@ -23,7 +23,6 @@ type GroupConsumers = Awaited<ReturnType<RedisConnection["xInfoConsumers"]>>;
 
 export class InstancePositions {
 	private readonly permissions: SweepPermissions;
-	/** Counts the control connection's connects, so two observations a reconnect separates read as made on different connections. */
 	private connects = 0;
 
 	constructor(
@@ -36,7 +35,6 @@ export class InstancePositions {
 		});
 	}
 
-	/** A group's idle time counts from its instance's last read or extension. */
 	async observe(topic: Topic): Promise<PositionObservation> {
 		const connection = String(this.connects);
 		const read = await this.permissions.attempt(topic, (steps) =>

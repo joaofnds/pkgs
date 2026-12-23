@@ -28,7 +28,6 @@ export interface RedisConsumerOptions {
 	readonly sub: Subscription;
 	readonly terms: ConsumerTerms;
 	readonly deliver: (msg: DeliveredMessage) => Promise<void>;
-	/** Connected already, and ended by the consumer. */
 	readonly reading: RedisLink<RedisReadingConnection>;
 	readonly control: RedisConnection;
 	readonly transactions: RedisTransactions;

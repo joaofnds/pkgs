@@ -21,7 +21,6 @@ interface MemoryReading {
 	readonly loading: boolean;
 }
 
-/** A read taken while the server loads its dataset keeps the last reading, since its memory climbs from near nothing until the load ends. */
 export class RedisMemoryGuard {
 	private refusal?: PublishRefusedReason;
 	private use?: MemoryUse;

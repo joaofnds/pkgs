@@ -24,8 +24,7 @@ type PendingReply = readonly { readonly id: unknown }[];
 
 interface TrimBounds {
 	readonly ageCutoff: StreamId;
-	/** The cutoff the last chunk removed nothing below, which an approximate trim leaves once the entries fill no whole node. */
-	readonly exactAt?: string;
+	readonly nothingTrimmedAt?: string;
 }
 
 interface ChunkPlan {
@@ -58,10 +57,10 @@ export class TopicTrim {
 		counted,
 	}: TopicSweep): Promise<void> {
 		const ageCutoff = StreamId.firstAt(cutoffServerMs);
-		let exactAt: string | undefined;
+		let nothingTrimmedAt: string | undefined;
 
 		while (!signal.aborted) {
-			const chunk = await this.trimOnce(topic, { ageCutoff, exactAt });
+			const chunk = await this.trimOnce(topic, { ageCutoff, nothingTrimmedAt });
 			if (chunk === undefined) return;
 
 			const { plan, removed, intent, gaps } = chunk;
@@ -72,7 +71,7 @@ export class TopicTrim {
 
 			for (const gap of recorded) counted(gap);
 
-			exactAt =
+			nothingTrimmedAt =
 				plan.trims === "approximately" && removed === 0
 					? plan.cutoff.toString()
 					: undefined;
@@ -103,7 +102,7 @@ export class TopicTrim {
 async function planChunk(
 	connection: RedisConnection,
 	topic: Topic,
-	{ ageCutoff, exactAt }: TrimBounds,
+	{ ageCutoff, nothingTrimmedAt }: TrimBounds,
 ): Promise<ChunkPlan | undefined> {
 	const stream = topicStreamKey(topic);
 
@@ -125,7 +124,7 @@ async function planChunk(
 	return {
 		first,
 		cutoff,
-		trims: exactAt === cutoff.toString() ? "exactly" : "approximately",
+		trims: nothingTrimmedAt === cutoff.toString() ? "exactly" : "approximately",
 		groups: positions.map(({ name }) => name),
 		deleted,
 		deletedUncounted,
@@ -234,7 +233,6 @@ function firstEntry(info: {
 	return id === undefined ? undefined : StreamId.parse(String(id));
 }
 
-/** The highest id an `XDEL` removed from the stream, which only a later `XDEL` changes, so each value marks a deletion to count once. */
 function deletedMark(info: {
 	readonly "max-deleted-entry-id"?: unknown;
 }): string {
