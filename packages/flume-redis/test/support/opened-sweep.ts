@@ -1,4 +1,4 @@
-import { SystemClock } from "@joaofnds/flume";
+import { SystemClock, SystemRandom } from "@joaofnds/flume";
 import { RedisRetentionSweep } from "../../src/redis-retention-sweep";
 import { RedisTransactions } from "../../src/redis-transactions";
 import { OpenedConnections } from "./opened-connections";
@@ -16,12 +16,14 @@ export class OpenedSweep implements AsyncDisposable {
 
 	static async open(instanceId: string): Promise<OpenedSweep> {
 		const connections = new OpenedConnections();
+		const clock = new SystemClock();
 		const retention = new RedisRetentionSweep(
 			await connections.open(instanceId),
 			new RedisTransactions(
 				await connections.open(`${instanceId}-transaction`),
+				{ clock, random: new SystemRandom() },
 			),
-			{ id: instanceId, clock: new SystemClock() },
+			{ id: instanceId, clock },
 		);
 
 		return new OpenedSweep(retention, connections);

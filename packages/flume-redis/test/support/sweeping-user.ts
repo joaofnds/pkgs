@@ -1,4 +1,4 @@
-import { Clock, SystemClock } from "@joaofnds/flume";
+import { Clock, SystemClock, SystemRandom } from "@joaofnds/flume";
 import { RedisRetentionSweep } from "../../src/redis-retention-sweep";
 import { RedisTransactions } from "../../src/redis-transactions";
 import { InspectedServer } from "./inspected-server";
@@ -25,7 +25,10 @@ export async function sweepingUser(
 		name,
 		sweep: new RedisRetentionSweep(
 			await connections.open(`${name}-control`, url),
-			new RedisTransactions(await connections.open(`${name}-transaction`, url)),
+			new RedisTransactions(
+				await connections.open(`${name}-transaction`, url),
+				{ clock, random: new SystemRandom() },
+			),
 			{ id: SWEEP_INSTANCE_ID, clock },
 		),
 		grant: user.grant,

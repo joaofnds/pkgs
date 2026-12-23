@@ -1,9 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { ParkedExpiry } from "@joaofnds/flume";
 import { rejectionOf } from "@joaofnds/flume-test-support";
-import { WatchError } from "redis";
 import { sweepIntentKey, topicStreamKey } from "../../src/redis-keys";
 import { RedisRetentionSweep } from "../../src/redis-retention-sweep";
+import { TransactionContendedError } from "../../src/transaction-contended-error";
 import { billingSubscription } from "../support/billing-subscription";
 import { chargeOf } from "../support/charge-of";
 import { deletingBefore } from "../support/deleting-before";
@@ -335,7 +335,7 @@ describe(RedisRetentionSweep, () => {
 			);
 
 			expect({ failure, attempts }).toEqual({
-				failure: expect.any(WatchError),
+				failure: expect.any(TransactionContendedError),
 				attempts: 11,
 			});
 		});

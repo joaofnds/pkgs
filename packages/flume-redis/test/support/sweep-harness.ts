@@ -1,4 +1,5 @@
 import { SystemClock } from "@joaofnds/flume";
+import { FakeRandom } from "@joaofnds/flume/testing";
 import { cutOff, FaultProxy, reconnected } from "@joaofnds/flume-test-support";
 import { RedisConnection } from "../../src/redis-connection";
 import { RedisRetentionSweep } from "../../src/redis-retention-sweep";
@@ -6,7 +7,7 @@ import { RedisTopologyStore } from "../../src/redis-topology-store";
 import { RedisTransactions } from "../../src/redis-transactions";
 import { brokerUrl } from "../broker-url";
 import { diesAfterFirstTrim } from "./dies-after-first-trim";
-import { HeldChunks } from "./held-chunks";
+import { HeldCommands } from "./held-commands";
 import { InspectedServer } from "./inspected-server";
 import { OpenedConnections } from "./opened-connections";
 import { SweepIntents } from "./sweep-intents";
@@ -15,8 +16,13 @@ import { SweptTopics } from "./swept-topics";
 
 export const SWEEP_INSTANCE_ID = "sweep-test-instance";
 
+const SENT_BY_CHUNKS_ALONE = "XTRIM";
 const systemClock = new SystemClock();
-const SWEEPING_INSTANCE = { id: SWEEP_INSTANCE_ID, clock: systemClock };
+const SWEEPING_INSTANCE = {
+	id: SWEEP_INSTANCE_ID,
+	clock: systemClock,
+	random: new FakeRandom(0),
+};
 
 export class SweepHarness {
 	readonly server: InspectedServer;
@@ -26,7 +32,7 @@ export class SweepHarness {
 	readonly proxy: FaultProxy;
 	readonly retention: RedisRetentionSweep;
 	readonly heldSweep: RedisRetentionSweep;
-	readonly chunks: HeldChunks;
+	readonly chunks: HeldCommands;
 	readonly sweeps: SweepRuns;
 	readonly topology: RedisTopologyStore;
 	readonly topics: SweptTopics;
@@ -49,11 +55,11 @@ export class SweepHarness {
 		this.connections = props.connections;
 		this.retention = this.sweepOver();
 		this.heldSweep = this.sweepOver({ transaction: this.proxied });
-		this.chunks = new HeldChunks(this.proxy);
+		this.chunks = new HeldCommands(this.proxy, SENT_BY_CHUNKS_ALONE);
 		this.sweeps = new SweepRuns(this.retention);
 		this.topology = new RedisTopologyStore(
 			this.control,
-			new RedisTransactions(this.transaction),
+			new RedisTransactions(this.transaction, SWEEPING_INSTANCE),
 			SWEEP_INSTANCE_ID,
 		);
 		this.topics = new SweptTopics(this.server);
@@ -89,7 +95,7 @@ export class SweepHarness {
 	} = {}): RedisRetentionSweep {
 		return new RedisRetentionSweep(
 			control,
-			new RedisTransactions(transaction),
+			new RedisTransactions(transaction, SWEEPING_INSTANCE),
 			SWEEPING_INSTANCE,
 		);
 	}
@@ -97,7 +103,9 @@ export class SweepHarness {
 	dyingSweep(): RedisRetentionSweep {
 		return new RedisRetentionSweep(
 			this.control,
-			diesAfterFirstTrim(new RedisTransactions(this.transaction)),
+			diesAfterFirstTrim(
+				new RedisTransactions(this.transaction, SWEEPING_INSTANCE),
+			),
 			SWEEPING_INSTANCE,
 		);
 	}

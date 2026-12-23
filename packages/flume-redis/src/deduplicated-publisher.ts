@@ -1,18 +1,16 @@
 import {
 	Bytes,
-	Clock,
-	Deadline,
 	EventId,
+	FlumeInstance,
 	MAX_PUBLISH_DEADLINE_MS,
 	Publisher,
 	PublishRefusedError,
 	PublishRejectedError,
-	PublishUnknownError,
 	Topic,
 	TopicEntry,
 	UnreadableRecordEntryError,
 } from "@joaofnds/flume";
-import { MultiErrorReply, WatchError } from "redis";
+import { MultiErrorReply } from "redis";
 import { asBuffer } from "./as-buffer";
 import { DeduplicationWaitExceededError } from "./deduplication-wait-exceeded-error";
 import { publishFailureOf } from "./publish-failure";
@@ -27,6 +25,7 @@ import {
 	topicStreamKey,
 } from "./redis-keys";
 import { RedisLink } from "./redis-link";
+import { untilCommitted } from "./until-committed";
 import { confirmationOf } from "./write-confirmation";
 
 interface Emit {
@@ -35,28 +34,27 @@ interface Emit {
 	readonly marker: string;
 	readonly fields: Record<string, Buffer>;
 	readonly eventId: EventId;
-	readonly deadline: Deadline;
 }
 
 export interface DeduplicatedPublisherOptions {
 	readonly links: readonly RedisLink<RedisConnection>[];
 	readonly confirm: RedisConfirmation;
-	readonly clock: Clock;
+	readonly instance: Pick<FlumeInstance, "clock" | "random">;
 }
 
 export class DeduplicatedPublisher implements Publisher {
 	private readonly pool: RedisDeduplicationPool<RedisLink<RedisConnection>>;
 	private readonly confirm: RedisConfirmation;
-	private readonly clock: Clock;
+	private readonly instance: Pick<FlumeInstance, "clock" | "random">;
 
 	constructor(options: DeduplicatedPublisherOptions) {
 		this.pool = new RedisDeduplicationPool({
 			links: options.links,
-			clock: options.clock,
+			clock: options.instance.clock,
 			waitLimitMs: MAX_PUBLISH_DEADLINE_MS,
 		});
 		this.confirm = options.confirm;
-		this.clock = options.clock;
+		this.instance = options.instance;
 	}
 
 	publish(topic: Topic, body: Bytes, eventId: EventId): Promise<void> {
@@ -66,7 +64,6 @@ export class DeduplicatedPublisher implements Publisher {
 			marker: publishMarkerKey(topic, eventId),
 			fields: { [ENVELOPE_FIELD]: asBuffer(body) },
 			eventId,
-			deadline: new Deadline(this.clock, MAX_PUBLISH_DEADLINE_MS),
 		};
 
 		return this.pool
@@ -86,27 +83,24 @@ export class DeduplicatedPublisher implements Publisher {
 		link: RedisLink<RedisConnection>,
 		emit: Emit,
 	): Promise<void> {
-		while (!(await attempt(link, emit)))
-			if (emit.deadline.passed)
-				throw new PublishUnknownError("deadline", emit.eventId);
-	}
-}
+		const { clock, random } = this.instance;
 
-async function attempt(
-	link: RedisLink<RedisConnection>,
-	emit: Emit,
-): Promise<boolean> {
-	try {
-		return await storeOnce(link, emit);
-	} catch (cause) {
-		throw rejectionOf(cause, emit.eventId);
+		try {
+			await untilCommitted(() => storeOnce(link, emit), {
+				clock,
+				random,
+				signals: [],
+			});
+		} catch (cause) {
+			throw rejectionOf(cause, emit.eventId);
+		}
 	}
 }
 
 async function storeOnce(
 	link: RedisLink<RedisConnection>,
 	emit: Emit,
-): Promise<boolean> {
+): Promise<void> {
 	if (!link.isOpen) throw new PublishRefusedError("disconnected", emit.eventId);
 
 	const { connection } = link;
@@ -128,34 +122,27 @@ async function storeOnce(
 	if (streamType !== "stream")
 		throw new PublishRejectedError("lost", emit.eventId);
 
-	if (marker !== null) return markedAgainForConfirmation(connection, emit);
-
-	return appendedWithMarker(
-		connection,
-		emit,
-		entry.settings.deduplicationWindowMs,
-	);
+	if (marker === null)
+		await appendWithMarker(
+			connection,
+			emit,
+			entry.settings.deduplicationWindowMs,
+		);
+	else await markAgainForConfirmation(connection, emit);
 }
 
-async function markedAgainForConfirmation(
+async function markAgainForConfirmation(
 	connection: RedisConnection,
-	emit: Emit,
-): Promise<boolean> {
-	const rewritten = await connection.set(emit.marker, "1", {
-		condition: "XX",
-		expiration: "KEEPTTL",
-	});
-
-	await connection.unwatch();
-
-	return rewritten !== null;
+	{ marker }: Emit,
+): Promise<void> {
+	await connection.multi().set(marker, "1", { expiration: "KEEPTTL" }).exec();
 }
 
-async function appendedWithMarker(
+async function appendWithMarker(
 	connection: RedisConnection,
 	emit: Emit,
 	windowMs: number,
-): Promise<boolean> {
+): Promise<void> {
 	let refusal: unknown;
 
 	try {
@@ -164,10 +151,8 @@ async function appendedWithMarker(
 			.xAddNoMkStream(emit.stream, "*", emit.fields)
 			.set(emit.marker, "1", { expiration: { type: "PX", value: windowMs } })
 			.exec();
-		if (id !== null) return true;
+		if (id !== null) return;
 	} catch (cause) {
-		if (cause instanceof WatchError) return false;
-
 		if (!(cause instanceof MultiErrorReply)) throw cause;
 
 		[refusal] = cause.errors();

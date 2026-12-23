@@ -1,12 +1,25 @@
 import { beforeEach, describe, expect, it } from "bun:test";
+import { FakeClock, FakeRandom } from "@joaofnds/flume/testing";
 import { rejectionOf } from "@joaofnds/flume-test-support";
+import { WatchError } from "redis";
 import { RedisTransactions } from "./redis-transactions";
+import { ContendedCommits } from "./test-support/contended-commits";
 import { RecordingConnection } from "./test-support/recording-connection";
 
 describe(RedisTransactions, () => {
+	const clock = new FakeClock();
+	const instance = { clock, random: new FakeRandom(0.5) };
+
+	beforeEach(() => {
+		clock.reset();
+	});
+
 	it("starts a section only once the one before it ended, and clears the watch that one left first", async () => {
 		const events: string[] = [];
-		const transactions = new RedisTransactions(new RecordingConnection(events));
+		const transactions = new RedisTransactions(
+			new RecordingConnection(events),
+			instance,
+		);
 		const inProgress = Promise.withResolvers<void>();
 
 		const sections = [
@@ -32,7 +45,10 @@ describe(RedisTransactions, () => {
 	});
 
 	it("starts a park or record write ahead of sweep work queued before it", async () => {
-		const transactions = new RedisTransactions(new RecordingConnection());
+		const transactions = new RedisTransactions(
+			new RecordingConnection(),
+			instance,
+		);
 		const inProgress = Promise.withResolvers<void>();
 		const started: string[] = [];
 
@@ -62,7 +78,7 @@ describe(RedisTransactions, () => {
 		beforeEach(() => {
 			const connection = new RecordingConnection();
 			connection.refuseNextUnwatch(refusal);
-			transactions = new RedisTransactions(connection);
+			transactions = new RedisTransactions(connection, instance);
 			started = [];
 		});
 
@@ -91,7 +107,10 @@ describe(RedisTransactions, () => {
 
 	describe("when a wait limit aborts before the section starts", () => {
 		it("rejects with the limit's reason and never runs the section", async () => {
-			const transactions = new RedisTransactions(new RecordingConnection());
+			const transactions = new RedisTransactions(
+				new RecordingConnection(),
+				instance,
+			);
 			const inProgress = Promise.withResolvers<void>();
 			const waitLimit = new AbortController();
 			const reason = new Error("waited too long");
@@ -117,7 +136,10 @@ describe(RedisTransactions, () => {
 		});
 
 		it("rejects a section whose limit had aborted when it was queued", async () => {
-			const transactions = new RedisTransactions(new RecordingConnection());
+			const transactions = new RedisTransactions(
+				new RecordingConnection(),
+				instance,
+			);
 			const waitLimit = new AbortController();
 			const reason = new Error("waited too long");
 			waitLimit.abort(reason);
@@ -136,7 +158,10 @@ describe(RedisTransactions, () => {
 
 	describe("when a wait limit aborts once the section started", () => {
 		it("leaves the call's outcome to the section", async () => {
-			const transactions = new RedisTransactions(new RecordingConnection());
+			const transactions = new RedisTransactions(
+				new RecordingConnection(),
+				instance,
+			);
 			const inProgress = Promise.withResolvers<void>();
 			const waitLimit = new AbortController();
 			const running = transactions.run(async () => {
@@ -148,6 +173,55 @@ describe(RedisTransactions, () => {
 			inProgress.resolve();
 
 			expect(await running).toBe("parked");
+		});
+	});
+
+	describe("when another write aborts a section's transaction", () => {
+		it("runs the section again behind what was queued meanwhile", async () => {
+			const transactions = new RedisTransactions(
+				new RecordingConnection(),
+				instance,
+			);
+			const started: string[] = [];
+			const commits = new ContendedCommits(clock, 1);
+			const contended = transactions.run(() => {
+				started.push("contended");
+				return commits.commit();
+			});
+			await transactions.run(async () => {
+				started.push("behind");
+			});
+
+			clock.advance(10);
+
+			expect({ outcome: await contended, started }).toEqual({
+				outcome: "committed",
+				started: ["contended", "behind", "contended"],
+			});
+		});
+
+		it("rejects with its wait limit's reason, without another run, once the limit aborts", async () => {
+			const transactions = new RedisTransactions(
+				new RecordingConnection(),
+				instance,
+			);
+			const waitLimit = new AbortController();
+			const reason = new Error("waited too long");
+			let runs = 0;
+			const rejection = rejectionOf(
+				transactions.run(async () => {
+					runs += 1;
+					throw new WatchError();
+				}, waitLimit.signal),
+			);
+			await transactions.run(async () => {});
+
+			waitLimit.abort(reason);
+
+			expect({ rejection: await rejection, runs }).toEqual({
+				rejection: reason,
+				runs: 1,
+			});
 		});
 	});
 });

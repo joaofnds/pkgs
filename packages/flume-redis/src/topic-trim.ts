@@ -14,7 +14,7 @@ import { StreamGroups, streamDeleted } from "./stream-groups";
 import { StreamId } from "./stream-id";
 import { CHUNK_ENTRIES, PENDING_LISTED } from "./sweep-chunk";
 import { SweepIntents } from "./sweep-intents";
-import { runUntilCommitted, SweepTransactions } from "./sweep-transactions";
+import { SweepTransactions } from "./sweep-transactions";
 
 const COUNTED_DELETION = "counted-deletion";
 const NOTHING_DELETED = "0-0";
@@ -82,7 +82,7 @@ export class TopicTrim {
 		bounds: TrimBounds,
 	): Promise<TrimmedChunk | undefined> {
 		try {
-			return await runUntilCommitted(this.transactions, async (connection) => {
+			return await this.transactions.runSweepWork(async (connection) => {
 				const plan = await planChunk(connection, topic, bounds);
 
 				return plan && trimChunk(connection, topic, plan);

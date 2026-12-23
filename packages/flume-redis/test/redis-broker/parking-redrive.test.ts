@@ -10,6 +10,7 @@ import {
 	TopologyReadRefusedError,
 	TopologyWriteRefusedError,
 } from "@joaofnds/flume";
+import { FakeRandom } from "@joaofnds/flume/testing";
 import {
 	cutOff,
 	FaultProxy,
@@ -23,12 +24,15 @@ import {
 	parkingStreamKey,
 	redriveStreamKey,
 	topicEntryKey,
+	unparkMarkKey,
 } from "../../src/redis-keys";
+import { TransactionContendedError } from "../../src/transaction-contended-error";
 import { UnexpectedRedisTypeError } from "../../src/unexpected-redis-type-error";
 import { brokerUrl } from "../broker-url";
 import { chargeOf } from "../support/charge-of";
 import { errorReply } from "../support/error-reply";
 import { flumeInstance } from "../support/flume-instance";
+import { HeldCommands } from "../support/held-commands";
 import { InspectedServer } from "../support/inspected-server";
 import { OpenedBrokers } from "../support/opened-brokers";
 import { redriveUntilEmpty } from "../support/redrive-until-empty";
@@ -288,6 +292,40 @@ describe(RedisBroker, () => {
 				outcome: { moved: 0, skipped: [] },
 				redriven: [],
 				expired: [expect.objectContaining({ count: 1 })],
+			});
+		});
+
+		it("refuses as unavailable once 11 attempts were aborted by other redrives, leaving the page parked", async () => {
+			using proxy = await FaultProxy.start(brokerUrl());
+			const charge = await server.parking.redrivable("1-0");
+			const broker = await brokers.connect({
+				instance: { ...flumeInstance(), random: new FakeRandom(0) },
+				url: proxy.url,
+			});
+
+			const { outcome, held: attempts } = await new HeldCommands(
+				proxy,
+				"EXEC",
+			).whileEveryHeld(
+				() => server.client.set(unparkMarkKey(charge), ""),
+				() => redriving(broker, charge, { limit: 1 }),
+			);
+
+			expect({
+				outcome,
+				attempts,
+				parked: await server.parking.parkedIds(charge),
+			}).toEqual({
+				outcome: {
+					status: "rejected",
+					reason: expect.objectContaining({
+						constructor: TopologyReadRefusedError,
+						reason: "unavailable",
+						cause: expect.any(TransactionContendedError),
+					}),
+				},
+				attempts: 11,
+				parked: ["1-0"],
 			});
 		});
 

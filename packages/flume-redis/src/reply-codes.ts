@@ -1,4 +1,5 @@
 import { ErrorReply } from "redis";
+import { TransactionContendedError } from "./transaction-contended-error";
 
 const PASSING_REPLIES: ReadonlySet<string> = new Set([
 	"LOADING",
@@ -26,7 +27,10 @@ export function isErrorCode(error: unknown, code: string): boolean {
 }
 
 export function clearsByItself(error: unknown): boolean {
-	return error instanceof ErrorReply && PASSING_REPLIES.has(replyCode(error));
+	return (
+		error instanceof TransactionContendedError ||
+		(error instanceof ErrorReply && PASSING_REPLIES.has(replyCode(error)))
+	);
 }
 
 export function isPermanentReply(error: unknown): boolean {

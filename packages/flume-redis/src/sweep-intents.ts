@@ -20,7 +20,7 @@ import {
 import { subscriptionOfPosition } from "./redis-position";
 import { serverTimeMs } from "./server-time";
 import { groupsOf } from "./stream-groups";
-import { runUntilCommitted, SweepTransactions } from "./sweep-transactions";
+import { SweepTransactions } from "./sweep-transactions";
 
 const INTENTS_SETTLED = 100;
 const DEAD_AFTER_PERIODS = 2;
@@ -52,7 +52,7 @@ export class SweepIntents {
 	): Promise<readonly Loss[]> {
 		const intents = sweepIntentKey(topic);
 
-		return runUntilCommitted(this.transactions, async (connection) => {
+		return this.transactions.runSweepWork(async (connection) => {
 			await connection.watch(intents);
 
 			const standing = await connection.xRange(intents, id, id);

@@ -4,9 +4,8 @@ import {
 	MAX_PUBLISH_DEADLINE_MS,
 	PublishRefusedError,
 	PublishRejectedError,
-	PublishUnknownError,
 } from "@joaofnds/flume";
-import { Declarer, FakeClock } from "@joaofnds/flume/testing";
+import { Declarer, FakeClock, FakeRandom } from "@joaofnds/flume/testing";
 import { FaultProxy, rejectionOf } from "@joaofnds/flume-test-support";
 import { RedisBroker } from "../../src/redis-broker";
 import { deduplicationConnectionName } from "../../src/redis-connection-names";
@@ -16,12 +15,14 @@ import {
 	topicEntryKey,
 	topicStreamKey,
 } from "../../src/redis-keys";
+import { TransactionContendedError } from "../../src/transaction-contended-error";
 import { brokerUrl } from "../broker-url";
 import { monitored } from "../monitored-commands";
 import { connectionsWatchingTwice } from "../support/connections-watching-twice";
 import { declaration } from "../support/declaration";
 import { errorReply } from "../support/error-reply";
 import { flumeInstance } from "../support/flume-instance";
+import { HeldCommands } from "../support/held-commands";
 import { InspectedServer } from "../support/inspected-server";
 import { OpenedBrokers } from "../support/opened-brokers";
 import { publishNamed } from "../support/publish-named";
@@ -30,6 +31,7 @@ import { uniqueTopic } from "../support/unique-topic";
 describe(RedisBroker, () => {
 	let server: InspectedServer;
 	const brokers = new OpenedBrokers();
+	const retryingAtOnce = { ...flumeInstance(), random: new FakeRandom(0) };
 
 	beforeAll(async () => {
 		server = await InspectedServer.connect();
@@ -250,50 +252,6 @@ describe(RedisBroker, () => {
 			);
 		});
 
-		it("counts the wait for a connection against the time an emit may keep attempting", async () => {
-			using proxy = await FaultProxy.start(brokerUrl());
-			const clock = new FakeClock();
-			const topic = uniqueTopic();
-			const broker = await brokers.connect({
-				instance: flumeInstance(clock),
-				url: proxy.url,
-				deduplication: true,
-				deduplicationConnections: 1,
-			});
-			await new Declarer(broker.topology).declare(declaration(topic));
-			const held = proxy.stallOn("EXEC");
-			const holding = publishNamed(
-				broker,
-				topic,
-				new EventId({ producer: "billing", value: "e-1" }),
-			);
-			await held;
-			const waiting = rejectionOf(
-				publishNamed(
-					broker,
-					topic,
-					new EventId({ producer: "billing", value: "e-2" }),
-				),
-			);
-			clock.advance(MAX_PUBLISH_DEADLINE_MS - 1);
-			proxy.resume();
-			const rewritten = proxy
-				.stallOn("EXEC")
-				.then(() => server.entries.rewriteUnchanged(topicEntryKey(topic)));
-			await holding;
-			await rewritten;
-
-			clock.advance(1);
-			proxy.resume();
-
-			expect(await waiting).toEqual(
-				expect.objectContaining({
-					constructor: PublishUnknownError,
-					reason: "deadline",
-				}),
-			);
-		});
-
 		it("refuses as disconnected on a connection it reopened until the server has said it takes writes", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());
 			const instance = flumeInstance();
@@ -383,41 +341,62 @@ describe(RedisBroker, () => {
 				expect(await server.client.xLen(topicStreamKey(topic))).toBe(1);
 			});
 
-			it("rejects it as unknown once its attempts outlast the longest publish deadline, storing nothing", async () => {
+			it("refuses it as unavailable once 11 attempts were aborted, storing nothing", async () => {
 				using proxy = await FaultProxy.start(brokerUrl());
-				const clock = new FakeClock();
-				const topic = uniqueTopic();
-				const broker = await brokers.connect({
-					instance: flumeInstance(clock),
+				const commits = new HeldCommands(proxy, "EXEC");
+				const { topic, broker } = await brokers.declare({
+					instance: retryingAtOnce,
 					url: proxy.url,
 					deduplication: true,
 				});
-				await new Declarer(broker.topology).declare(declaration(topic));
-				const rewritten = proxy
-					.stallOn("EXEC")
-					.then(() => server.entries.rewriteUnchanged(topicEntryKey(topic)));
 
-				const publishing = rejectionOf(
-					publishNamed(
-						broker,
-						topic,
-						new EventId({ producer: "billing", value: "e-1" }),
-					),
+				const { outcome, held: attempts } = await commits.whileEveryHeld(
+					() => server.entries.rewriteUnchanged(topicEntryKey(topic)),
+					() =>
+						publishNamed(
+							broker,
+							topic,
+							new EventId({ producer: "billing", value: "e-1" }),
+						),
 				);
-				await rewritten;
-				clock.advance(MAX_PUBLISH_DEADLINE_MS);
-				proxy.resume();
 
-				expect([
-					await publishing,
-					await server.client.xLen(topicStreamKey(topic)),
-				]).toEqual([
-					expect.objectContaining({
-						constructor: PublishUnknownError,
-						reason: "deadline",
-					}),
-					0,
-				]);
+				expect({
+					outcome,
+					attempts,
+					stored: await server.client.xLen(topicStreamKey(topic)),
+				}).toEqual({
+					outcome: {
+						status: "rejected",
+						reason: expect.objectContaining({
+							constructor: PublishRefusedError,
+							reason: "unavailable",
+							cause: expect.any(TransactionContendedError),
+						}),
+					},
+					attempts: 11,
+					stored: 0,
+				});
+			});
+		});
+
+		describe("when its deduplication window ends before it marks a repeated emit again", () => {
+			it("stores the emit anew", async () => {
+				using proxy = await FaultProxy.start(brokerUrl());
+				const { topic, broker } = await brokers.declare({
+					instance: retryingAtOnce,
+					url: proxy.url,
+					deduplication: true,
+				});
+				const eventId = new EventId({ producer: "billing", value: "e-1" });
+				await publishNamed(broker, topic, eventId);
+
+				await new HeldCommands(proxy, "EXEC").whileHeld(
+					1,
+					() => server.client.del(publishMarkerKey(topic, eventId)),
+					() => publishNamed(broker, topic, eventId),
+				);
+
+				expect(await server.client.xLen(topicStreamKey(topic))).toBe(2);
 			});
 		});
 	});

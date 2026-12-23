@@ -96,7 +96,7 @@ export class RedisBroker implements Broker {
 		this.links = [control, ...publishing.links, transaction];
 		this.control = control.connection;
 		this.publisher = publishing.publisher;
-		this.transactions = new RedisTransactions(transaction.connection);
+		this.transactions = new RedisTransactions(transaction.connection, instance);
 		this.topology = new RedisTopologyStore(
 			this.control,
 			this.transactions,
@@ -260,7 +260,7 @@ export class RedisBroker implements Broker {
 			publisher: new DeduplicatedPublisher({
 				links,
 				confirm,
-				clock: instance.clock,
+				instance,
 			}),
 		};
 	}

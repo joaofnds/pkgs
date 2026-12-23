@@ -12,7 +12,6 @@ import {
 	unlistedPosition,
 	untilAborted,
 } from "@joaofnds/flume";
-import { WatchError } from "redis";
 import { asBuffer } from "./as-buffer";
 import { readStoredEntry } from "./read-stored-entry";
 import { BINARY_REPLIES, RedisConnection } from "./redis-connection";
@@ -71,18 +70,12 @@ export class RedisParkingStore implements ParkingStore {
 	): Promise<RedriveOutcome> {
 		requireListedPosition(page);
 
-		for (;;) {
-			try {
-				return await topologyRead(this.transactions, () =>
-					this.transactions.run(
-						(connection) => redriveOnce(connection, subscription, page, rules),
-						signal,
-					),
-				);
-			} catch (cause) {
-				if (!(cause instanceof WatchError)) throw cause;
-			}
-		}
+		return topologyRead(this.transactions, () =>
+			this.transactions.run(
+				(connection) => redriveOnce(connection, subscription, page, rules),
+				signal,
+			),
+		);
 	}
 }
 

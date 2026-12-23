@@ -12,6 +12,7 @@ import { RedisTopologyStore } from "../../src/redis-topology-store";
 import { RedisTransactions } from "../../src/redis-transactions";
 import { declaration } from "../support/declaration";
 import { deletingBeforeGroupsRead } from "../support/deleting-before-groups-read";
+import { flumeInstance } from "../support/flume-instance";
 import { InspectedServer } from "../support/inspected-server";
 import { OpenedBrokers } from "../support/opened-brokers";
 import { OpenedConnections } from "../support/opened-connections";
@@ -90,7 +91,7 @@ describe(RedisBroker, () => {
 				const { sub } = await brokers.declare();
 				const store = new RedisTopologyStore(
 					deletingBeforeGroupsRead(control, streamOf(sub)),
-					new RedisTransactions(control),
+					new RedisTransactions(control, flumeInstance()),
 					"0123456789abcdef",
 				);
 

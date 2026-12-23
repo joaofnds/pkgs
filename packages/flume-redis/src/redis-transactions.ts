@@ -1,4 +1,6 @@
+import { FlumeInstance } from "@joaofnds/flume";
 import { RedisConnection } from "./redis-connection";
+import { untilCommitted } from "./until-committed";
 import { WatchingConnection } from "./watching-connection";
 
 type Start = () => Promise<void>;
@@ -8,7 +10,10 @@ export class RedisTransactions<C extends WatchingConnection = RedisConnection> {
 	private readonly queuedSweepWork: Start[] = [];
 	private draining = false;
 
-	constructor(private readonly connection: C) {}
+	constructor(
+		private readonly connection: C,
+		private readonly instance: Pick<FlumeInstance, "clock" | "random">,
+	) {}
 
 	get isReady(): boolean {
 		return this.connection.isReady;
@@ -18,11 +23,26 @@ export class RedisTransactions<C extends WatchingConnection = RedisConnection> {
 		section: (connection: C) => Promise<T>,
 		waitLimit?: AbortSignal,
 	): Promise<T> {
-		return this.enqueue(this.queuedAheadOfSweepWork, section, waitLimit);
+		return this.committed(
+			() => this.enqueue(this.queuedAheadOfSweepWork, section, waitLimit),
+			waitLimit ? [waitLimit] : [],
+		);
 	}
 
 	runSweepWork<T>(section: (connection: C) => Promise<T>): Promise<T> {
-		return this.enqueue(this.queuedSweepWork, section);
+		return this.committed(
+			() => this.enqueue(this.queuedSweepWork, section),
+			[],
+		);
+	}
+
+	private committed<T>(
+		attempt: () => Promise<T>,
+		signals: readonly AbortSignal[],
+	): Promise<T> {
+		const { clock, random } = this.instance;
+
+		return untilCommitted(attempt, { clock, random, signals });
 	}
 
 	private enqueue<T>(
