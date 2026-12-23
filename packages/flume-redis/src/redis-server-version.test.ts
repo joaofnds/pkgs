@@ -24,16 +24,13 @@ describe(requireSupportedServer, () => {
 		],
 		["Redis 8.12.0", { redis_version: "8.12.0" }],
 	])("accepts %s", (_, fields) => {
-		const check = () => requireSupportedServer(infoServer(fields));
-
-		expect(check).not.toThrow();
+		expect(() => requireSupportedServer(infoServer(fields))).not.toThrow();
 	});
 
 	it("refuses Redis 7.0, naming the version", () => {
-		const check = () =>
-			requireSupportedServer(infoServer({ redis_version: "7.0.15" }));
-
-		expect(check).toThrow(
+		expect(() =>
+			requireSupportedServer(infoServer({ redis_version: "7.0.15" })),
+		).toThrow(
 			expect.objectContaining({
 				constructor: UnsupportedRedisServerError,
 				server: "redis",
@@ -44,12 +41,11 @@ describe(requireSupportedServer, () => {
 	});
 
 	it("reads the Valkey version over the Redis version a Valkey server reports", () => {
-		const check = () =>
+		expect(() =>
 			requireSupportedServer(
 				infoServer({ redis_version: "7.2.4", valkey_version: "7.0.0" }),
-			);
-
-		expect(check).toThrow(
+			),
+		).toThrow(
 			expect.objectContaining({
 				constructor: UnsupportedRedisServerError,
 				server: "valkey",
@@ -67,9 +63,7 @@ describe(requireSupportedServer, () => {
 			"unstable",
 		],
 	])("refuses a server that reports %s as unreadable", (_, fields, version) => {
-		const check = () => requireSupportedServer(infoServer(fields));
-
-		expect(check).toThrow(
+		expect(() => requireSupportedServer(infoServer(fields))).toThrow(
 			expect.objectContaining({
 				constructor: UnsupportedRedisServerError,
 				server: "redis",

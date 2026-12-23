@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 import { GuardedBrokerProbe } from "./guarded-broker-probe";
 import { LoggingBrokerProbe } from "./logging-broker-probe";
+import { CapableError } from "./test-support/capable-error";
 import { RecordingBrokerProbe } from "./test-support/recording-broker-probe";
+import { RejectingLogger } from "./test-support/rejecting-logger";
 import { ThrowingBrokerProbe } from "./test-support/throwing-broker-probe";
 
 const calls: {
@@ -85,12 +87,7 @@ describe(GuardedBrokerProbe, () => {
 	);
 
 	it("strips capabilities from observed failures", () => {
-		const fault = Object.assign(new Error("NOPERM"), {
-			body: Uint8Array.of(1),
-			ack() {},
-		});
-
-		probe.nodeSizeUnknown(fault);
+		probe.nodeSizeUnknown(new CapableError("NOPERM"));
 
 		expect(delegate.nodeSizeUnknownCauses).toEqual([
 			{ name: "Error", message: "NOPERM", stack: expect.any(String) },
@@ -109,17 +106,7 @@ describe(GuardedBrokerProbe, () => {
 
 	describe("when the delegate's logger rejects", () => {
 		const rejecting = new GuardedBrokerProbe(
-			new LoggingBrokerProbe({
-				async info() {
-					throw new Error("logger unavailable");
-				},
-				async warn() {
-					throw new Error("logger unavailable");
-				},
-				async error() {
-					throw new Error("logger unavailable");
-				},
-			}),
+			new LoggingBrokerProbe(new RejectingLogger()),
 		);
 
 		it.each(calls)("contains the rejection of $call", ({ invoke }) => {
@@ -133,9 +120,7 @@ describe(GuardedBrokerProbe, () => {
 		const throwing = new GuardedBrokerProbe(new ThrowingBrokerProbe());
 
 		it.each(calls)("contains the failure of $call", ({ invoke }) => {
-			const call = () => invoke(throwing);
-
-			expect(call).not.toThrow();
+			expect(() => invoke(throwing)).not.toThrow();
 		});
 	});
 });

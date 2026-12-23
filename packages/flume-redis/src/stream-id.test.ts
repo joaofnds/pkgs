@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { StreamId } from "./stream-id";
 
-describe("StreamId", () => {
+describe(StreamId, () => {
 	it("reads the milliseconds and the sequence of an id", () => {
 		expect(StreamId.parse("1700000000000-3").toString()).toBe(
 			"1700000000000-3",
@@ -18,13 +18,17 @@ describe("StreamId", () => {
 		);
 	});
 
-	it("orders ids by millisecond, then by sequence", () => {
-		const ordered = ["2-0", "1-9", "1-10", "10-0"]
-			.map(StreamId.parse)
-			.toSorted((a, b) => (a.isBefore(b) ? -1 : b.isBefore(a) ? 1 : 0))
-			.map(String);
+	it.each([
+		["the same millisecond and an earlier sequence", "1-9", "1-10"],
+		["an earlier millisecond and a later sequence", "1-10", "2-0"],
+		["an earlier millisecond of fewer digits", "2-0", "10-0"],
+	])("puts an id of %s first", (_, earlier, later) => {
+		const [first, second] = [earlier, later].map(StreamId.parse);
 
-		expect(ordered).toEqual(["1-9", "1-10", "2-0", "10-0"]);
+		expect([first.isBefore(second), second.isBefore(first)]).toEqual([
+			true,
+			false,
+		]);
 	});
 
 	it.each(["", "5", "5-3-1", "x-1"])("refuses %p as an id", (id) => {

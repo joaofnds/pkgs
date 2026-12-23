@@ -14,10 +14,9 @@ describe(requireBoundedNodeSize, () => {
 		},
 		{ node: "one byte a node", entries: "100", bytes: "1" },
 	])("accepts $node", ({ entries, bytes }) => {
-		const check = () =>
-			requireBoundedNodeSize(nodeSizeSettings({ entries, bytes }));
-
-		expect(check).not.toThrow();
+		expect(() =>
+			requireBoundedNodeSize(nodeSizeSettings({ entries, bytes })),
+		).not.toThrow();
 	});
 
 	it.each([
@@ -52,10 +51,9 @@ describe(requireBoundedNodeSize, () => {
 	])(
 		"refuses $node, naming the setting",
 		({ entries, bytes, setting, value }) => {
-			const check = () =>
-				requireBoundedNodeSize(nodeSizeSettings({ entries, bytes }));
-
-			expect(check).toThrow(
+			expect(() =>
+				requireBoundedNodeSize(nodeSizeSettings({ entries, bytes })),
+			).toThrow(
 				expect.objectContaining({
 					constructor: UnsupportedNodeSizeError,
 					setting,
@@ -66,10 +64,9 @@ describe(requireBoundedNodeSize, () => {
 	);
 
 	it("refuses a reply that leaves out a setting", () => {
-		const check = () =>
-			requireBoundedNodeSize({ "stream-node-max-entries": "100" });
-
-		expect(check).toThrow(
+		expect(() =>
+			requireBoundedNodeSize({ "stream-node-max-entries": "100" }),
+		).toThrow(
 			expect.objectContaining({
 				constructor: UnsupportedNodeSizeError,
 				setting: "stream-node-max-bytes",

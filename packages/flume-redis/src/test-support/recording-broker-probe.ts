@@ -11,6 +11,10 @@ export class RecordingBrokerProbe implements BrokerProbe {
 	readonly confirmUnreachableCalls: RedisUnreachableConfirmation[] = [];
 	memoryUnboundedCalls = 0;
 
+	get dialFailedMessages(): string[] {
+		return this.dialFailedCauses.map(({ message }) => message);
+	}
+
 	connected(): void {
 		this.connectionEvents.push("connected");
 	}

@@ -32,14 +32,27 @@ describe(redisBroker, () => {
 				"probe.memoryUnbounded",
 			],
 			[
+				"a deduplication switch that is not a boolean",
+				{ url, deduplication: "yes" },
+				"deduplication",
+			],
+			[
+				"a confirmation of another name",
+				{ url, confirm: "replicas" },
+				"confirm",
+			],
+			[
+				"confirmation by replicas with a setting it does not read",
+				{ url, confirm: { replicas: 1, timeoutMs: 1 } },
+				"confirm",
+			],
+			[
 				"an option the adapter does not have",
 				{ url, readCount: 10 },
 				"readCount",
 			],
 		])("refuses %s, naming its field", (_, options, field) => {
-			const build = () => redisBroker(options)(instance);
-
-			expect(build).toThrow(
+			expect(() => redisBroker(options)(instance)).toThrow(
 				expect.objectContaining({
 					constructor: InvalidFlumeConfigurationError,
 					field,

@@ -1,14 +1,14 @@
 import { beforeEach, describe, expect, it } from "bun:test";
-import { SystemClock } from "@joaofnds/flume";
-import { FakeClock, FakeRandom } from "@joaofnds/flume/testing";
-import { elapsed } from "@joaofnds/flume-test-support";
+import { FakeClock } from "@joaofnds/flume/testing";
 import { GuardedBrokerProbe } from "./guarded-broker-probe";
 import { RedisConnectionState } from "./redis-connection-state";
 import { RedisLink } from "./redis-link";
 import { FakeRedisClient } from "./test-support/fake-redis-client";
+import { linkOver } from "./test-support/link-over";
+import { nextTurn } from "./test-support/next-turn";
 import { RecordingBrokerProbe } from "./test-support/recording-broker-probe";
+import { startedWith } from "./test-support/started-with";
 
-const systemClock = new SystemClock();
 const LONGEST_DELAY_MS = 10_000;
 
 describe(RedisConnectionState, () => {
@@ -27,36 +27,16 @@ describe(RedisConnectionState, () => {
 		control = new FakeRedisClient();
 		publish = new FakeRedisClient();
 		probe = new RecordingBrokerProbe();
-		links = [linkTo(control), linkTo(publish)];
+		links = [linkOver(control, clock), linkOver(publish, clock)];
 		state = new RedisConnectionState(links, new GuardedBrokerProbe(probe));
 	});
 
-	function linkTo(connection: FakeRedisClient): RedisLink {
-		return new RedisLink({
-			connection,
-			name: "flume:control",
-			clock,
-			random: new FakeRandom(0.5),
-			answerWithinMs: 30_000,
-			isPermanent: () => false,
-		});
-	}
-
-	function turn(): Promise<void> {
-		return elapsed(0, systemClock);
-	}
-
-	async function connected(): Promise<void> {
-		await Promise.all(links.map((link) => link.connect()));
-		state.follow();
-	}
-
 	it("reports one outage while several connections are lost", async () => {
-		await connected();
+		await startedWith(links, state);
 
 		control.drop(reset);
 		publish.drop(refused);
-		await turn();
+		await nextTurn();
 
 		expect([probe.connectionEvents, probe.disconnectedCauses]).toEqual([
 			["connected", "disconnected", "reconnected"],
@@ -65,15 +45,15 @@ describe(RedisConnectionState, () => {
 	});
 
 	it("reports the return only once every connection is back", async () => {
-		await connected();
+		await startedWith(links, state);
 		const dial = publish.holdDial();
 		control.drop(reset);
 		publish.drop(reset);
-		await turn();
+		await nextTurn();
 		const whileOneIsDown = [...probe.connectionEvents];
 
 		dial.resolve();
-		await turn();
+		await nextTurn();
 
 		expect([whileOneIsDown, probe.connectionEvents]).toEqual([
 			["connected", "disconnected"],
@@ -90,17 +70,17 @@ describe(RedisConnectionState, () => {
 			const whileDown = [...probe.connectionEvents];
 
 			dial.resolve();
-			await turn();
+			await nextTurn();
 
 			expect([whileDown, probe.connectionEvents]).toEqual([[], ["connected"]]);
 		});
 	});
 
 	it("reports a start after an outage it stopped in as connected", async () => {
-		await connected();
+		await startedWith(links, state);
 		control.drop(reset);
 		state.unfollow();
-		await turn();
+		await nextTurn();
 
 		state.follow();
 
@@ -112,46 +92,45 @@ describe(RedisConnectionState, () => {
 	});
 
 	it("reports nothing of a connection lost once it no longer follows", async () => {
-		await connected();
+		await startedWith(links, state);
 		state.unfollow();
 
 		control.drop(reset);
-		await turn();
+		await nextTurn();
 
 		expect(probe.connectionEvents).toEqual(["connected"]);
 	});
 
 	describe("failed dials", () => {
-		function messages(): string[] {
-			return probe.dialFailedCauses.map(({ message }) => message);
-		}
-
 		it("reports each message once however many connections meet it", async () => {
 			control.refuseDials(refused, loading, refused);
 			publish.refuseDials(refused, refused, loading);
 
-			void connected();
-			await turn();
+			void startedWith(links, state);
+			await nextTurn();
 			clock.advance(LONGEST_DELAY_MS);
-			await turn();
+			await nextTurn();
 			clock.advance(LONGEST_DELAY_MS);
-			await turn();
+			await nextTurn();
 
-			expect(messages()).toEqual(["connect ECONNREFUSED", "LOADING"]);
+			expect(probe.dialFailedMessages).toEqual([
+				"connect ECONNREFUSED",
+				"LOADING",
+			]);
 		});
 
 		it("reports a message again once a connection opened between", async () => {
 			control.refuseDials(refused);
-			const connecting = connected();
-			await turn();
+			const connecting = startedWith(links, state);
+			await nextTurn();
 			clock.advance(LONGEST_DELAY_MS);
 			await connecting;
 			control.refuseDials(refused);
 
 			control.drop(reset);
-			await turn();
+			await nextTurn();
 
-			expect(messages()).toEqual([
+			expect(probe.dialFailedMessages).toEqual([
 				"connect ECONNREFUSED",
 				"connect ECONNREFUSED",
 			]);
@@ -159,16 +138,16 @@ describe(RedisConnectionState, () => {
 
 		it("reports those of a reading connection, whose loss is no outage", async () => {
 			const reader = new FakeRedisClient();
-			const reading = linkTo(reader);
+			const reading = linkOver(reader, clock);
 			state.reportDials(reading);
-			await connected();
+			await startedWith(links, state);
 			await reading.connect();
 			reader.refuseDials(refused);
 
 			reader.drop(reset);
-			await turn();
+			await nextTurn();
 
-			expect([messages(), probe.connectionEvents]).toEqual([
+			expect([probe.dialFailedMessages, probe.connectionEvents]).toEqual([
 				["connect ECONNREFUSED"],
 				["connected"],
 			]);

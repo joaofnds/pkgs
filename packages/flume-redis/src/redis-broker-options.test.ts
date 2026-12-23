@@ -8,6 +8,7 @@ import {
 import { redisBroker } from "./redis-broker";
 import { RedisBrokerOptions } from "./redis-broker-options";
 import { RecordingBrokerProbe } from "./test-support/recording-broker-probe";
+import { RequiredOnlyBrokerProbe } from "./test-support/required-only-broker-probe";
 
 describe(redisBroker, () => {
 	const instance = createFlumeInstance({
@@ -23,12 +24,7 @@ describe(redisBroker, () => {
 			"a probe that implements only the required members",
 			{
 				url: "redis://127.0.0.1:6379",
-				probe: {
-					connected() {},
-					disconnected() {},
-					reconnected() {},
-					dialFailed() {},
-				},
+				probe: new RequiredOnlyBrokerProbe(),
 			},
 		],
 		[
@@ -60,9 +56,7 @@ describe(redisBroker, () => {
 			{ url: "redis://127.0.0.1:6379", confirm: { replicas: 2 } },
 		],
 	])("builds a broker for %s", (_, options: RedisBrokerOptions) => {
-		const build = () => redisBroker(options)(instance);
-
-		expect(build).not.toThrow();
+		expect(() => redisBroker(options)(instance)).not.toThrow();
 	});
 
 	it.each([
@@ -70,11 +64,6 @@ describe(redisBroker, () => {
 		["a URL of another protocol", { url: "http://cache:6379" }, "url"],
 		["a URL whose database is not a number", { url: "redis://cache/x" }, "url"],
 		["a host and port without a protocol", { url: "cache:6379" }, "url"],
-		[
-			"a deduplication switch that is not a boolean",
-			{ url: "redis://cache:6379", deduplication: "yes" as never },
-			"deduplication",
-		],
 		[
 			"no deduplication connection",
 			{
@@ -99,11 +88,6 @@ describe(redisBroker, () => {
 			"deduplicationConnections",
 		],
 		[
-			"a confirmation of another name",
-			{ url: "redis://cache:6379", confirm: "replicas" as never },
-			"confirm",
-		],
-		[
 			"confirmation by no replica",
 			{ url: "redis://cache:6379", confirm: { replicas: 0 } },
 			"confirm",
@@ -113,20 +97,10 @@ describe(redisBroker, () => {
 			{ url: "redis://cache:6379", confirm: { replicas: 1.5 } },
 			"confirm",
 		],
-		[
-			"confirmation by replicas with a setting it does not read",
-			{
-				url: "redis://cache:6379",
-				confirm: { replicas: 1, timeoutMs: 1 } as never,
-			},
-			"confirm",
-		],
 	])(
 		"refuses %s, naming its field",
 		(_, options: RedisBrokerOptions, field) => {
-			const build = () => redisBroker(options)(instance);
-
-			expect(build).toThrow(
+			expect(() => redisBroker(options)(instance)).toThrow(
 				expect.objectContaining({
 					constructor: InvalidFlumeConfigurationError,
 					field,
