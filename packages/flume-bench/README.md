@@ -64,5 +64,3 @@ have landed.
 
 These are process failures on one Docker host with storage retained. They say
 nothing about losing power, a disk or a site.
-
-[REPORT.md](REPORT.md) holds an earlier comparison with BullMQ and its method.
