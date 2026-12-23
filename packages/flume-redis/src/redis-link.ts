@@ -106,15 +106,15 @@ export class RedisLink<Connection extends LinkedConnection = LinkedConnection> {
 		}
 	}
 
-	/** Ends the link once the server has answered everything sent before. */
+	/** Ends the link once the server has answered everything sent before, and at once while the link is not open. */
 	async close(): Promise<void> {
+		if (!this.isOpen) return this.end();
+
 		this.closing.abort(new BrokerClosedError());
-		const answered = this.connection.isReady
-			? this.connection.ping()
-			: Promise.resolve();
-		this.settling = Promise.allSettled([this.settling, answered]).then(() =>
-			this.release(),
-		);
+		this.settling = Promise.allSettled([
+			this.settling,
+			this.connection.ping(),
+		]).then(() => this.release());
 		await this.settling;
 	}
 

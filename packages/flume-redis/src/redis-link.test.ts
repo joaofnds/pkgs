@@ -434,6 +434,37 @@ describe(RedisLink, () => {
 			expect([client.dials, clock.pendingTimers]).toEqual([1, 0]);
 		});
 
+		it("closes at once a connection it dials again whose handshake the server leaves unanswered", async () => {
+			client.fallSilentInHandshakes();
+			client.drop(reset);
+			await turn();
+
+			await link.close();
+
+			expect([client.socketOpen, clock.pendingTimers]).toEqual([false, 0]);
+		});
+
+		it("closes at once a connection it dials again whose check the server leaves unanswered", async () => {
+			client.fallSilentOnceOpen();
+			client.drop(reset);
+			await turn();
+
+			await link.close();
+
+			expect([client.socketOpen, clock.pendingTimers]).toEqual([false, 0]);
+		});
+
+		it("rejects a connect it overtakes while the server has yet to answer the check", async () => {
+			await link.end();
+			client.fallSilentOnceOpen();
+			const rejection = rejectionOf(link.connect());
+			await turn();
+
+			await link.close();
+
+			expect(await rejection).toBeInstanceOf(BrokerClosedError);
+		});
+
 		it("closes a connection already ended", async () => {
 			await link.end();
 

@@ -23,6 +23,7 @@ export class FakeRedisClient extends EventEmitter implements LinkedConnection {
 	private held?: PromiseWithResolvers<void>;
 	private answer: "reply" | "silence" | "refusal" = "reply";
 	private answerOnceOpen: "reply" | "silence" = "reply";
+	private handshake: "reply" | "silence" = "reply";
 	private replication = PRIMARY;
 	private readonly unanswered: PromiseWithResolvers<void>[] = [];
 
@@ -77,6 +78,11 @@ export class FakeRedisClient extends EventEmitter implements LinkedConnection {
 		this.answerOnceOpen = "silence";
 	}
 
+	/** Leaves the handshake of every later dial unanswered. */
+	fallSilentInHandshakes(): void {
+		this.handshake = "silence";
+	}
+
 	/** Answers every later ping and check of this connection with an error. */
 	refuseCommands(): void {
 		this.answer = "refusal";
@@ -118,6 +124,10 @@ export class FakeRedisClient extends EventEmitter implements LinkedConnection {
 				new ErrorReply("BUSY Redis is busy running a script"),
 			);
 
+		return this.leftUnanswered();
+	}
+
+	private leftUnanswered(): Promise<void> {
 		const waiting = Promise.withResolvers<void>();
 		this.unanswered.push(waiting);
 		return waiting.promise;
@@ -134,6 +144,7 @@ export class FakeRedisClient extends EventEmitter implements LinkedConnection {
 		this.answer = this.answerOnceOpen;
 		this.emit("connect");
 		if (!this.socketOpen) throw new Error("Socket closed unexpectedly");
+		if (this.handshake === "silence") await this.leftUnanswered();
 	}
 
 	private fail(cause: unknown): void {
