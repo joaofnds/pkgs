@@ -4,6 +4,7 @@ import { reconnectDelayMs } from "../mechanism/reconnect-delay";
 import { Clock } from "../ports/clock";
 import { Random } from "../ports/random";
 import { refusedPermission } from "../ports/refused-permission";
+import { TopologyEntryAddress } from "../ports/topology-store";
 import { DECLARATION_REREAD_PERIOD_MS } from "./declaration-reread-period";
 import {
 	DeclarationWait,
@@ -109,7 +110,7 @@ export class TopologyUpkeep {
 	}
 
 	private apply(observation: TopologyObservation): void {
-		const { worker, topics, registrations } = this.options;
+		const { worker, topics } = this.options;
 		const { drift, unread, retired, retentions } = observation;
 
 		worker.govern(observation);
@@ -119,11 +120,18 @@ export class TopologyUpkeep {
 			unread.map(({ source }) => source),
 		);
 
-		for (const address of retired)
-			for (const subscription of registrations.subscriptionsAt(address))
-				worker.end({ subscription, reason: "retired" });
+		for (const address of retired) this.endRetired(address);
 
 		for (const entry of unread) this.reportUnread(entry);
+	}
+
+	private endRetired(address: TopologyEntryAddress): void {
+		const { worker, topics, registrations } = this.options;
+
+		if (address.kind === "topic") topics.forget(address.topic);
+
+		for (const subscription of registrations.subscriptionsAt(address))
+			worker.end({ subscription, reason: "retired" });
 	}
 
 	private reportUnread({ address, source, cause }: UnreadEntry): void {

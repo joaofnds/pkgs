@@ -8,6 +8,7 @@ import {
 	Retention,
 	Topic,
 	TopologyReadRefusedError,
+	TopologyWriteRefusedError,
 } from "../index";
 import { anError } from "../test-support/an-error";
 import { corruptEntry } from "../test-support/corrupt-entry";
@@ -205,6 +206,23 @@ describe(Flume, () => {
 					anError(PublishRejectedError, { reason: "retired" }),
 				);
 				expect(broker.published).toHaveLength(0);
+			});
+
+			it("rejects the event as retired once a re-read finds the topic retired while the server refuses to delete its stream", async () => {
+				server.failTopicDeletesWith(
+					new TopologyWriteRefusedError("permission"),
+				);
+				await flume.start();
+				await flume.emit("orders", "one");
+				retireTopic(server, "orders");
+				await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
+
+				const emitted = flume.emit("orders", "two");
+
+				expect(await rejectionOf(emitted)).toEqual(
+					anError(PublishRejectedError, { reason: "retired" }),
+				);
+				expect(broker.published).toHaveLength(1);
 			});
 
 			it("rejects the event as retired once the retire deletes a stream it published to", async () => {
