@@ -105,9 +105,8 @@ async function storeOnce(
 
 	const { connection } = link;
 
-	await connection.watch([emit.marker, emit.entry]);
-
-	const [streamType, stored, marker] = await Promise.all([
+	const [, streamType, stored, marker] = await Promise.all([
+		connection.watch([emit.marker, emit.entry]),
 		connection.type(emit.stream),
 		readStoredEntry(connection, emit.entry),
 		connection.get(emit.marker),
