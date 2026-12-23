@@ -23,6 +23,7 @@ export interface FakeDelivery {
 	readonly storedAtServerMs: number;
 	readonly route: DeliveryRoute;
 	readonly instanceId?: string;
+	readonly invalidFrame?: DeliveredMessage["invalidFrame"];
 	readonly binding?: DeliveryBinding;
 }
 
@@ -34,6 +35,7 @@ export class FakeDeliveredMessage implements DeliveredMessage {
 	readonly storedAtServerMs: number;
 	readonly route: DeliveryRoute;
 	readonly instanceId?: string;
+	readonly invalidFrame?: DeliveredMessage["invalidFrame"];
 	private readonly binding?: DeliveryBinding;
 	acked = false;
 	nacked = false;
@@ -42,6 +44,7 @@ export class FakeDeliveredMessage implements DeliveredMessage {
 	retryDelayMs?: number;
 	parked?: Bytes;
 	private ackError: unknown;
+	private handBackError: unknown;
 	private parkError: unknown;
 	private parkAcknowledgementError: unknown;
 	private losesParkAcknowledgements = false;
@@ -58,6 +61,7 @@ export class FakeDeliveredMessage implements DeliveredMessage {
 		this.storedAtServerMs = delivery.storedAtServerMs;
 		this.route = delivery.route;
 		this.instanceId = delivery.instanceId;
+		this.invalidFrame = delivery.invalidFrame;
 		this.binding = delivery.binding;
 	}
 
@@ -117,6 +121,14 @@ export class FakeDeliveredMessage implements DeliveredMessage {
 		this.ackError = error;
 	}
 
+	restoreAck(): void {
+		this.ackError = undefined;
+	}
+
+	failHandBackWith(error: unknown): void {
+		this.handBackError = error;
+	}
+
 	async ack(): Promise<void> {
 		if (this.ackError !== undefined) throw this.ackError;
 
@@ -125,6 +137,8 @@ export class FakeDeliveredMessage implements DeliveredMessage {
 	}
 
 	async nack(delayMs?: number): Promise<Hold> {
+		if (this.handBackError !== undefined) throw this.handBackError;
+
 		if (this.fenced()) return "fenced";
 
 		this.binding?.handBack(delayMs ?? 0);

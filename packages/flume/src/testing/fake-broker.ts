@@ -48,6 +48,7 @@ export interface FreshMessage {
 	readonly body: Bytes;
 	readonly topic?: Topic;
 	readonly storedAtServerMs?: number;
+	readonly invalidFrame?: DeliveredMessage["invalidFrame"];
 }
 
 export interface RepeatedMessage extends FreshMessage {
@@ -200,6 +201,10 @@ export class FakeBroker implements Broker {
 		this.connection.failClosesWith(error);
 	}
 
+	restoreCloses(): void {
+		this.connection.restoreCloses();
+	}
+
 	reportMemory(use: MemoryUse): void {
 		this.memoryUse = use;
 	}
@@ -257,6 +262,14 @@ export class FakeBroker implements Broker {
 
 	failAcksWith(error: unknown): void {
 		this.settlements.failAcksWith(error);
+	}
+
+	restoreAcks(): void {
+		this.settlements.restoreAcks();
+	}
+
+	failHandBacksWith(error: unknown): void {
+		this.settlements.failHandBacksWith(error);
 	}
 
 	failParksWith(error: unknown): void {
@@ -414,7 +427,7 @@ export class FakeBroker implements Broker {
 
 	private async deliver(
 		sub: Subscription,
-		{ id, body, count, topic, storedAtServerMs }: RepeatedMessage,
+		{ id, body, count, topic, storedAtServerMs, invalidFrame }: RepeatedMessage,
 	): Promise<FakeDeliveredMessage> {
 		const member = this.consumers.receiving(sub);
 		const delivered = this.outgoing.message(
@@ -434,7 +447,7 @@ export class FakeBroker implements Broker {
 				handBack: () => {},
 				extend: () => {},
 			},
-			topic,
+			{ topic, invalidFrame },
 		);
 
 		await member.deliver(delivered, () => {});

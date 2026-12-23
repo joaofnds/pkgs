@@ -67,6 +67,26 @@ describe(FakeBroker, () => {
 		expect(broker.deliveries).toEqual([fresh, repeated]);
 	});
 
+	it("marks a delivery invalid as an adapter marks one it cannot read", async () => {
+		const invalidFrame = { cause: new Error("frame too large") };
+
+		await broker.deliverFresh(sub, {
+			id: "1",
+			body: new Uint8Array(),
+			invalidFrame,
+		});
+
+		expect(delivered[0].invalidFrame).toBe(invalidFrame);
+	});
+
+	it("rejects a hand-back a test makes it fail", async () => {
+		const refusal = new Error("nack unconfirmed");
+		broker.failHandBacksWith(refusal);
+		await broker.deliverFresh(sub, { id: "1", body: new Uint8Array() });
+
+		expect(await rejectionOf(delivered[0].nack())).toBe(refusal);
+	});
+
 	it("reports a running consumer as consuming", () => {
 		expect(broker.isConsuming(sub)).toBe(true);
 	});

@@ -2,6 +2,7 @@ import { FakeDeliveredMessage } from "./fake-delivered-message";
 
 export class SettlementFaults {
 	private ackError: unknown;
+	private handBackError: unknown;
 	private parkError: unknown;
 	private parkAcknowledgementError: unknown;
 	private losesParkAcknowledgements = false;
@@ -9,6 +10,14 @@ export class SettlementFaults {
 
 	failAcksWith(error: unknown): void {
 		this.ackError = error;
+	}
+
+	restoreAcks(): void {
+		this.ackError = undefined;
+	}
+
+	failHandBacksWith(error: unknown): void {
+		this.handBackError = error;
 	}
 
 	failParksWith(error: unknown): void {
@@ -33,6 +42,8 @@ export class SettlementFaults {
 
 	applyTo(delivered: FakeDeliveredMessage): void {
 		if (this.ackError !== undefined) delivered.failAckWith(this.ackError);
+		if (this.handBackError !== undefined)
+			delivered.failHandBackWith(this.handBackError);
 		if (this.parkError !== undefined) delivered.failParkWith(this.parkError);
 		if (this.parkRelease !== undefined)
 			delivered.holdParksUntil(this.parkRelease);

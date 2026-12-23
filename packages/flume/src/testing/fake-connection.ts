@@ -50,6 +50,10 @@ export class FakeConnection {
 		this.closeError = error;
 	}
 
+	restoreCloses(): void {
+		this.closeError = undefined;
+	}
+
 	async dialled(signal: AbortSignal): Promise<void> {
 		signal.throwIfAborted();
 

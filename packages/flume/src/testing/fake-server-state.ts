@@ -212,8 +212,12 @@ export class FakeServerState {
 		this.losePositions((sub) => sub.topic.equals(topic));
 	}
 
-	failTopicDeletesWith(error: unknown): void {
+	failTopicDeletesWith(error: unknown): () => void {
 		this.topicDeleteError = error;
+
+		return () => {
+			if (this.topicDeleteError === error) this.topicDeleteError = undefined;
+		};
 	}
 
 	deleteTopicByFlume(topic: Topic): void {
@@ -360,8 +364,13 @@ export class FakeServerState {
 		this.losePositions((sub) => sub.key() === subscription.key());
 	}
 
-	failPositionDeletesWith(error: unknown): void {
+	failPositionDeletesWith(error: unknown): () => void {
 		this.positionDeleteError = error;
+
+		return () => {
+			if (this.positionDeleteError === error)
+				this.positionDeleteError = undefined;
+		};
 	}
 
 	deletePositionByFlume(subscription: SubscriptionAddress): void {

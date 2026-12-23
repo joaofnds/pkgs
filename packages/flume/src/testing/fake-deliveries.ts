@@ -29,6 +29,11 @@ export interface DeliveryRun {
 	readonly finished: () => void;
 }
 
+export interface DeliveryOverrides {
+	readonly topic?: Topic;
+	readonly invalidFrame?: DeliveredMessage["invalidFrame"];
+}
+
 export class FakeDeliveries {
 	private readonly delivered: FakeDeliveredMessage[] = [];
 	private readonly idleWaiters: (() => void)[] = [];
@@ -76,7 +81,7 @@ export class FakeDeliveries {
 		sub: Subscription,
 		{ entry, deliveryCount }: ReadyDelivery,
 		session: DeliverySession,
-		topic: Topic = sub.topic,
+		{ topic = sub.topic, invalidFrame }: DeliveryOverrides = {},
 	): FakeDeliveredMessage {
 		const message = new FakeDeliveredMessage({
 			topic,
@@ -85,6 +90,7 @@ export class FakeDeliveries {
 			deliveryCount,
 			storedAtServerMs: entry.storedAtServerMs,
 			route: entry.route,
+			invalidFrame,
 			instanceId:
 				sub.delivery === DeliveryMode.Broadcast
 					? this.options.instance.id
