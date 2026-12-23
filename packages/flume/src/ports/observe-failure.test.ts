@@ -23,6 +23,25 @@ describe(observeFailure, () => {
 		});
 	});
 
+	it("names every cause of an aggregate that has no message of its own", () => {
+		const refusedEverywhere = new AggregateError([
+			new Error("connect ECONNREFUSED ::1:6379"),
+			"connect ECONNREFUSED 127.0.0.1:6379",
+		]);
+
+		expect(observeFailure(refusedEverywhere)).toMatchObject({
+			name: "AggregateError",
+			message:
+				"connect ECONNREFUSED ::1:6379, connect ECONNREFUSED 127.0.0.1:6379",
+		});
+	});
+
+	it("keeps an aggregate's own message", () => {
+		const incomplete = new AggregateError([new Error("inner")], "two failed");
+
+		expect(observeFailure(incomplete)).toMatchObject({ message: "two failed" });
+	});
+
 	it("observes an error from another realm", () => {
 		const foreign = runInNewContext("new RangeError('out of range')");
 
