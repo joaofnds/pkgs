@@ -1007,9 +1007,9 @@ describe("NatsBroker", () => {
 	});
 
 	describe("when its connection drops while an acknowledgement waits for its reply", () => {
-		it("reports the failed acknowledgement and handles the delivery again after its lease", async () => {
+		it("acknowledges the delivery once the connection is back, so it is handled once", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());
-			const topic = uniqueTopic().topic;
+			const { topic, token } = uniqueTopic();
 			const probe = new FakeProbe();
 			const flume = new Flume({
 				namespace: "billing",
@@ -1030,26 +1030,20 @@ describe("NatsBroker", () => {
 			proxy.sever();
 			proxy.resume();
 			await pollUntil(
-				"the delivery is handled again and acknowledged",
+				"the delivery is acknowledged",
 				() => probe.handledCalls.length === 1,
-				4 * MIN_LEASE_MS,
+				5_000,
 				systemClock,
 			);
 
 			expect({
-				ackFailed: probe.ackFailedCalls.map(({ sub, msg }) => [
-					sub.namespace,
-					sub.name,
-					msg.deliveryCount,
-				]),
+				ackFailed: probe.ackFailedCalls,
 				runs: handler.events.map((event) => event.deliveryCount),
-				processed: probe.handledCalls.map(({ msg }) => msg.deliveryCount),
-			}).toEqual({
-				ackFailed: [["billing", "charge", 1]],
-				runs: [1, 2],
-				processed: [2],
-			});
-		}, 30_000);
+				pending: (
+					await manager.consumers.info(`flume__${token}`, "billing__charge")
+				).num_ack_pending,
+			}).toEqual({ ackFailed: [], runs: [1], pending: 0 });
+		});
 	});
 
 	describe("when a hand-back lands after another instance claimed the delivery", () => {
@@ -1157,6 +1151,7 @@ describe("NatsBroker", () => {
 			const stored = (await manager.streams.info(`flume__${token}`)).state
 				.messages;
 			handler.release();
+			await flume.stop();
 
 			expect({
 				outcomes: tally(outcomes),
