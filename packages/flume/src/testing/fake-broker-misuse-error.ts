@@ -2,6 +2,7 @@ export type FakeBrokerMisuse =
 	| "fresh-redelivery-count"
 	| "unregistered-consumer"
 	| "stopped-consumer"
+	| "unknown-position"
 	| "delivered-while-disconnected"
 	| "instance-connected"
 	| "instance-not-connected"

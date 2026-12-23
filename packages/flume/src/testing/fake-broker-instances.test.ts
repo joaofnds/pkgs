@@ -350,6 +350,17 @@ describe(FakeBroker, () => {
 					server.pendingDeliveries(broadcast, SECOND_INSTANCE),
 				]).toEqual([1, 0]);
 			});
+
+			describe("when it holds no such position", () => {
+				it("refuses to count, naming the subscription", () => {
+					expect(() => server.pendingDeliveries(broadcast, INSTANCE)).toThrow(
+						anError(FakeBrokerMisuseError, {
+							misuse: "unknown-position",
+							subject: '["orders","billing","refresh-cache"]',
+						}),
+					);
+				});
+			});
 		});
 
 		describe("when observing the broadcast positions of a topic", () => {

@@ -4,6 +4,7 @@ import { SubscriptionAddress } from "../domain/subscription-address";
 import { Topic } from "../domain/topic";
 import { InstancePosition, ObservedPosition } from "../ports/retention-sweep";
 import { BrokerResource, BrokerSetting } from "../ports/topology-store";
+import { FakeBrokerMisuseError } from "./fake-broker-misuse-error";
 import { FakeGroup, GroupEntry } from "./fake-group";
 
 interface Position {
@@ -115,7 +116,14 @@ export class FakePositions {
 	}
 
 	pending(address: HolderAddress): number {
-		return this.positions.get(holderKey(address))?.group.pending ?? 0;
+		const position = this.positions.get(holderKey(address));
+		if (position === undefined)
+			throw new FakeBrokerMisuseError(
+				"unknown-position",
+				address.subscription.key(),
+			);
+
+		return position.group.pending;
 	}
 
 	leave(position: InstancePosition): void {
