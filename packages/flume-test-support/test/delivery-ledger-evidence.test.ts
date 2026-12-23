@@ -41,41 +41,6 @@ describe(DeliveryLedger, () => {
 		expect(app.flume.status().memory).toEqual({ usedBytes: 10, maxBytes: 100 });
 	});
 
-	describe("after a delivery is acknowledged", () => {
-		let charge: LedgerDestination;
-
-		beforeEach(async () => {
-			const app = harness.instance();
-
-			charge = app.subscribe({ topic: ORDERS, name: CHARGE });
-			await harness.start(app);
-			await app.emit({ topic: ORDERS, key: ORDER });
-			await app.broker.idle();
-		});
-
-		it("counts the event lost until its effect is observed", async () => {
-			expect(await rejectionOf(ledger.verifyNow())).toEqual(
-				missingAt(CHARGE_LABEL, [ORDER]),
-			);
-		});
-
-		it("verifies once the effect is observed", async () => {
-			ledger.observe(committed(charge));
-
-			expect(await ledger.verifyNow()).toBeUndefined();
-		});
-
-		it("counts one delivery and one effect", () => {
-			ledger.observe(committed(charge));
-
-			expect(ledger.counts(charge, ORDER)).toEqual({
-				deliveries: 1,
-				effects: 1,
-				parking: 0,
-			});
-		});
-	});
-
 	it("reports delivery to the wrong topic even when the key exists there", async () => {
 		const app = harness.instance();
 		app.subscribe({ topic: ORDERS, name: CHARGE });
@@ -147,6 +112,41 @@ describe(DeliveryLedger, () => {
 				]),
 			}),
 		);
+	});
+
+	describe("after a delivery is acknowledged", () => {
+		let charge: LedgerDestination;
+
+		beforeEach(async () => {
+			const app = harness.instance();
+
+			charge = app.subscribe({ topic: ORDERS, name: CHARGE });
+			await harness.start(app);
+			await app.emit({ topic: ORDERS, key: ORDER });
+			await app.broker.idle();
+		});
+
+		it("counts the event lost until its effect is observed", async () => {
+			expect(await rejectionOf(ledger.verifyNow())).toEqual(
+				missingAt(CHARGE_LABEL, [ORDER]),
+			);
+		});
+
+		it("verifies once the effect is observed", async () => {
+			ledger.observe(committed(charge));
+
+			expect(await ledger.verifyNow()).toBeUndefined();
+		});
+
+		it("counts one delivery and one effect", () => {
+			ledger.observe(committed(charge));
+
+			expect(ledger.counts(charge, ORDER)).toEqual({
+				deliveries: 1,
+				effects: 1,
+				parking: 0,
+			});
+		});
 	});
 
 	describe("when the evidence contradicts the run", () => {

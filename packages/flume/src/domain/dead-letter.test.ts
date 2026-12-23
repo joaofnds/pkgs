@@ -191,63 +191,6 @@ describe(DeadLetter, () => {
 		expect(DeadLetter.parse(parked.toBytes()).body).toEqual(body);
 	});
 
-	describe("for an unreadable record", () => {
-		const details = parkingDetails(destination, {
-			source: { cause: "invalid-envelope", brokerId: "7" },
-		});
-		const fill =
-			MAX_PARKING_FRAME_BYTES -
-			new DeadLetter({ body: new Uint8Array(), details }).toBytes().length;
-
-		it("writes a frame exactly at the parking frame bound", () => {
-			const parkedFrame = new DeadLetter({
-				body: new Uint8Array(fill),
-				details,
-			}).toBytes();
-
-			expect(parkedFrame.length).toBe(MAX_PARKING_FRAME_BYTES);
-		});
-
-		it("refuses a body one byte past the parking frame bound", () => {
-			expect(
-				() => new DeadLetter({ body: new Uint8Array(fill + 1), details }),
-			).toThrow(anError(FrameTooLargeError, { size: fill + 1, maximum: fill }));
-		});
-	});
-
-	describe("with a maximum-sized quarantined record and the longest destination", () => {
-		const member = new SubscriptionAddress({
-			topic: new Topic("t".repeat(128)),
-			namespace: "n".repeat(64),
-			name: "s".repeat(64),
-		});
-		const position = String(Number.MAX_SAFE_INTEGER);
-		const body = new Uint8Array(MAX_LIVE_FRAME_BYTES + 512).fill(0xfe);
-		const written = parkingDetails(destination, {
-			source: {
-				cause: "invalid-envelope",
-				brokerId: position,
-			},
-			destination: member,
-			deliveryCount: 1,
-		});
-
-		it("fits the record within the parking frame bound", () => {
-			const bytes = new DeadLetter({ body, details: written }).toBytes();
-
-			expect(bytes.length).toBeLessThanOrEqual(MAX_PARKING_FRAME_BYTES);
-		});
-
-		it("round-trips the record's details and body", () => {
-			const parked = DeadLetter.parse(
-				new DeadLetter({ body, details: written }).toBytes(),
-			);
-
-			expect(parked.details).toEqual(written);
-			expect(parked.body).toEqual(body);
-		});
-	});
-
 	it("preserves a non-UTF-8 unreadable body byte for byte", () => {
 		const body = new Uint8Array([0xff, 0xfe, 0x00, 0x80]);
 
@@ -400,5 +343,62 @@ describe(DeadLetter, () => {
 		expect(() => DeadLetter.parse(overrun)).toThrow(
 			anError(TruncatedDeadLetterError, { length: 5 }),
 		);
+	});
+
+	describe("for an unreadable record", () => {
+		const details = parkingDetails(destination, {
+			source: { cause: "invalid-envelope", brokerId: "7" },
+		});
+		const fill =
+			MAX_PARKING_FRAME_BYTES -
+			new DeadLetter({ body: new Uint8Array(), details }).toBytes().length;
+
+		it("writes a frame exactly at the parking frame bound", () => {
+			const parkedFrame = new DeadLetter({
+				body: new Uint8Array(fill),
+				details,
+			}).toBytes();
+
+			expect(parkedFrame.length).toBe(MAX_PARKING_FRAME_BYTES);
+		});
+
+		it("refuses a body one byte past the parking frame bound", () => {
+			expect(
+				() => new DeadLetter({ body: new Uint8Array(fill + 1), details }),
+			).toThrow(anError(FrameTooLargeError, { size: fill + 1, maximum: fill }));
+		});
+	});
+
+	describe("with a maximum-sized quarantined record and the longest destination", () => {
+		const member = new SubscriptionAddress({
+			topic: new Topic("t".repeat(128)),
+			namespace: "n".repeat(64),
+			name: "s".repeat(64),
+		});
+		const position = String(Number.MAX_SAFE_INTEGER);
+		const body = new Uint8Array(MAX_LIVE_FRAME_BYTES + 512).fill(0xfe);
+		const written = parkingDetails(destination, {
+			source: {
+				cause: "invalid-envelope",
+				brokerId: position,
+			},
+			destination: member,
+			deliveryCount: 1,
+		});
+
+		it("fits the record within the parking frame bound", () => {
+			const bytes = new DeadLetter({ body, details: written }).toBytes();
+
+			expect(bytes.length).toBeLessThanOrEqual(MAX_PARKING_FRAME_BYTES);
+		});
+
+		it("round-trips the record's details and body", () => {
+			const parked = DeadLetter.parse(
+				new DeadLetter({ body, details: written }).toBytes(),
+			);
+
+			expect(parked.details).toEqual(written);
+			expect(parked.body).toEqual(body);
+		});
 	});
 });

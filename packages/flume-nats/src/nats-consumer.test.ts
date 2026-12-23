@@ -237,6 +237,46 @@ describe(NatsConsumer, () => {
 		});
 	});
 
+	it.each([
+		"$JS.API.CONSUMER.MSG.NEXT.flume__orders.shipping__label_print",
+		"$JS.API.CONSUMER.MSG.NEXT.flume__orders__redrive.shipping__label_print",
+		"$JS.ACK.flume__orders.shipping__label_print.1.7.1.1700000000000000000.0",
+		"$JS.ACK.flume__orders__redrive.shipping__label_print.1.7.1.1700000000000000000.0",
+	])(
+		"ends the subscription as failed once the server denies a publish to %s",
+		async (denied) => {
+			const statuses = new FakeStatusFeed();
+			const subject = consumers.open({ statuses });
+			await subject.activate();
+			const denial = new PermissionViolationError("denied", "publish", denied);
+
+			await statuses.push({ type: "error", error: denial });
+
+			expect(await subject.lifetime.terminal).toEqual({
+				status: "terminal",
+				reason: "failed",
+				cause: denial,
+			});
+		},
+	);
+
+	it("keeps the subscription running when the server denies another subscription's publish", async () => {
+		const statuses = new FakeStatusFeed();
+		const subject = consumers.open({ statuses });
+		await subject.activate();
+
+		await statuses.push({
+			type: "error",
+			error: new PermissionViolationError(
+				"denied",
+				"publish",
+				"$JS.ACK.flume__orders.billing__charge.1.7.1.1700000000000000000.0",
+			),
+		});
+
+		expect(subject.lifetime.state.status).toBe("running");
+	});
+
 	describe("when the connection drops while a pull waits", () => {
 		it("ends the pull, and sends no other until the connection is back", async () => {
 			const statuses = new FakeStatusFeed();
@@ -289,46 +329,6 @@ describe(NatsConsumer, () => {
 
 			expect(failures.causes).toEqual([]);
 		});
-	});
-
-	it.each([
-		"$JS.API.CONSUMER.MSG.NEXT.flume__orders.shipping__label_print",
-		"$JS.API.CONSUMER.MSG.NEXT.flume__orders__redrive.shipping__label_print",
-		"$JS.ACK.flume__orders.shipping__label_print.1.7.1.1700000000000000000.0",
-		"$JS.ACK.flume__orders__redrive.shipping__label_print.1.7.1.1700000000000000000.0",
-	])(
-		"ends the subscription as failed once the server denies a publish to %s",
-		async (denied) => {
-			const statuses = new FakeStatusFeed();
-			const subject = consumers.open({ statuses });
-			await subject.activate();
-			const denial = new PermissionViolationError("denied", "publish", denied);
-
-			await statuses.push({ type: "error", error: denial });
-
-			expect(await subject.lifetime.terminal).toEqual({
-				status: "terminal",
-				reason: "failed",
-				cause: denial,
-			});
-		},
-	);
-
-	it("keeps the subscription running when the server denies another subscription's publish", async () => {
-		const statuses = new FakeStatusFeed();
-		const subject = consumers.open({ statuses });
-		await subject.activate();
-
-		await statuses.push({
-			type: "error",
-			error: new PermissionViolationError(
-				"denied",
-				"publish",
-				"$JS.ACK.flume__orders.billing__charge.1.7.1.1700000000000000000.0",
-			),
-		});
-
-		expect(subject.lifetime.state.status).toBe("running");
 	});
 
 	describe("when stopped", () => {
@@ -512,6 +512,7 @@ describe(NatsConsumer, () => {
 				1_000,
 				systemClock,
 			);
+
 			expect(log).toEqual(["redrive 4", "topic 4", "redrive 4", "topic 4"]);
 		});
 
@@ -849,8 +850,8 @@ describe(NatsConsumer, () => {
 
 			clock.advance(1_000);
 			waiting.stop();
-
 			await pullsSent(redrive, 2);
+
 			expect(sentWithinSecond).toBe(1);
 		});
 	});

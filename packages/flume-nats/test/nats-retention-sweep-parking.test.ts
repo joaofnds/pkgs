@@ -59,6 +59,32 @@ describe(NatsRetentionSweep, () => {
 		audit = new SweptSubscription(inspector, orders, "audit");
 	});
 
+	it("reports no expired parked messages when the write of their count fails", async () => {
+		await orders.store();
+		const sequences = await charge.park();
+		const cutoffServerMs = await charge.parkedAt(sequences[3]);
+		const expired: ParkedExpiry[] = [];
+
+		const failure = await rejectionOf(
+			disconnectedAfter(1, inspector).sweep(
+				topicSweep(topic, 0, {
+					parkings: [{ subscription: charge.address, cutoffServerMs }],
+					expired: (expiry) => expired.push(expiry),
+				}),
+			),
+		);
+
+		expect({
+			failure,
+			parked: await charge.stillParked(),
+			expired,
+		}).toEqual({
+			failure: new Error("the sweep lost its connection"),
+			parked: sequences.slice(3),
+			expired: [],
+		});
+	});
+
 	describe("when a subscription's parking holds messages past its parking age", () => {
 		it("purges each parked message stored before the parking's cutoff", async () => {
 			await orders.store();
@@ -133,29 +159,6 @@ describe(NatsRetentionSweep, () => {
 					charge: { expired: 1, unknown: 0 },
 					audit: { expired: 4, unknown: 0 },
 				},
-			});
-		});
-
-		describe("when the topic's stream was deleted outside flume", () => {
-			it("purges each parked message stored before the parking's cutoff and counts it expired", async () => {
-				await orders.store();
-				const sequences = await charge.park();
-				const cutoffServerMs = await charge.parkedAt(sequences[3]);
-				await inspector.manager.streams.delete(topicStreamName(topic));
-
-				await retention.sweep(
-					topicSweep(topic, 0, {
-						parkings: [{ subscription: charge.address, cutoffServerMs }],
-					}),
-				);
-
-				expect({
-					parked: await charge.stillParked(),
-					expired: await expiredOf(retention, charge.address),
-				}).toEqual({
-					parked: sequences.slice(3),
-					expired: { expired: 3, unknown: 0 },
-				});
 			});
 		});
 
@@ -323,31 +326,28 @@ describe(NatsRetentionSweep, () => {
 				parked: await charge.stillParked(),
 			}).toEqual({ parkedByThen: sequences, parked: [] });
 		});
-	});
 
-	it("reports no expired parked messages when the write of their count fails", async () => {
-		await orders.store();
-		const sequences = await charge.park();
-		const cutoffServerMs = await charge.parkedAt(sequences[3]);
-		const expired: ParkedExpiry[] = [];
+		describe("when the topic's stream was deleted outside flume", () => {
+			it("purges each parked message stored before the parking's cutoff and counts it expired", async () => {
+				await orders.store();
+				const sequences = await charge.park();
+				const cutoffServerMs = await charge.parkedAt(sequences[3]);
+				await inspector.manager.streams.delete(topicStreamName(topic));
 
-		const failure = await rejectionOf(
-			disconnectedAfter(1, inspector).sweep(
-				topicSweep(topic, 0, {
-					parkings: [{ subscription: charge.address, cutoffServerMs }],
-					expired: (expiry) => expired.push(expiry),
-				}),
-			),
-		);
+				await retention.sweep(
+					topicSweep(topic, 0, {
+						parkings: [{ subscription: charge.address, cutoffServerMs }],
+					}),
+				);
 
-		expect({
-			failure,
-			parked: await charge.stillParked(),
-			expired,
-		}).toEqual({
-			failure: new Error("the sweep lost its connection"),
-			parked: sequences.slice(3),
-			expired: [],
+				expect({
+					parked: await charge.stillParked(),
+					expired: await expiredOf(retention, charge.address),
+				}).toEqual({
+					parked: sequences.slice(3),
+					expired: { expired: 3, unknown: 0 },
+				});
+			});
 		});
 	});
 

@@ -61,23 +61,6 @@ describe(RedisConnectionState, () => {
 		]);
 	});
 
-	describe("when a connection is lost before the start is done", () => {
-		it("reports connected only once it is back, and no outage", async () => {
-			await Promise.all(
-				links.map((link) => link.connect(new AbortController().signal)),
-			);
-			const dial = control.holdDial();
-			control.drop(reset);
-			state.follow();
-			const whileDown = [...probe.connectionEvents];
-
-			dial.resolve();
-			await nextTurn();
-
-			expect([whileDown, probe.connectionEvents]).toEqual([[], ["connected"]]);
-		});
-	});
-
 	it("reports a start after an outage it stopped in as connected", async () => {
 		await startedWith(links, state);
 		control.drop(reset);
@@ -101,6 +84,23 @@ describe(RedisConnectionState, () => {
 		await nextTurn();
 
 		expect(probe.connectionEvents).toEqual(["connected"]);
+	});
+
+	describe("when a connection is lost before the start is done", () => {
+		it("reports connected only once it is back, and no outage", async () => {
+			await Promise.all(
+				links.map((link) => link.connect(new AbortController().signal)),
+			);
+			const dial = control.holdDial();
+			control.drop(reset);
+			state.follow();
+			const whileDown = [...probe.connectionEvents];
+
+			dial.resolve();
+			await nextTurn();
+
+			expect([whileDown, probe.connectionEvents]).toEqual([[], ["connected"]]);
+		});
 	});
 
 	describe("failed dials", () => {

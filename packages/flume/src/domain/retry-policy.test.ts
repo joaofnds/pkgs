@@ -6,6 +6,33 @@ import { retryDelayMs } from "./retry-policy";
 const highestJitter = 1 - Number.EPSILON;
 
 describe(RetryPolicy, () => {
+	it.each([1, 20])(
+		"accepts %p attempts, at the edge of the range of 1 to 20",
+		(maxAttempts) => {
+			expect(new RetryPolicy({ maxAttempts }).maxAttempts).toBe(maxAttempts);
+		},
+	);
+
+	it.each([
+		["0", 0],
+		["21", 21],
+		["a fraction", 2.5],
+		["infinity", Infinity],
+		["not a number", Number.NaN],
+	])("refuses %s attempts, outside the range of 1 to 20", (_, maxAttempts) => {
+		expect(() => new RetryPolicy({ maxAttempts })).toThrow(
+			anError(InvalidDeclarationError, {
+				field: "subscription.maxAttempts",
+			}),
+		);
+	});
+
+	it("refuses a change to its attempts", () => {
+		const retry = new RetryPolicy({ maxAttempts: 3 });
+
+		expect(() => Object.assign(retry, { maxAttempts: 99 })).toThrow(TypeError);
+	});
+
 	describe("exhaustedBy", () => {
 		it.each([
 			{ maxAttempts: 1, deliveryCount: 1, exhausted: true },
@@ -35,33 +62,6 @@ describe(RetryPolicy, () => {
 				);
 			},
 		);
-	});
-
-	it.each([1, 20])(
-		"accepts %p attempts, at the edge of the range of 1 to 20",
-		(maxAttempts) => {
-			expect(new RetryPolicy({ maxAttempts }).maxAttempts).toBe(maxAttempts);
-		},
-	);
-
-	it.each([
-		["0", 0],
-		["21", 21],
-		["a fraction", 2.5],
-		["infinity", Infinity],
-		["not a number", Number.NaN],
-	])("refuses %s attempts, outside the range of 1 to 20", (_, maxAttempts) => {
-		expect(() => new RetryPolicy({ maxAttempts })).toThrow(
-			anError(InvalidDeclarationError, {
-				field: "subscription.maxAttempts",
-			}),
-		);
-	});
-
-	it("refuses a change to its attempts", () => {
-		const retry = new RetryPolicy({ maxAttempts: 3 });
-
-		expect(() => Object.assign(retry, { maxAttempts: 99 })).toThrow(TypeError);
 	});
 
 	describe(retryDelayMs, () => {

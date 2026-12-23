@@ -153,6 +153,7 @@ describe(NatsBroker, () => {
 				REDRIVEN_WITHIN_MS,
 				systemClock,
 			);
+
 			expect({
 				redriven,
 				ackFailed: probe.ackFailedCalls,
@@ -182,6 +183,7 @@ describe(NatsBroker, () => {
 				SETTLES_WITHIN_MS,
 				systemClock,
 			);
+
 			expect(probe.ackFailedCalls).toEqual([]);
 		});
 

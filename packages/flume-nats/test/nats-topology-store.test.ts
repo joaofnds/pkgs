@@ -35,6 +35,32 @@ describe(NatsTopologyStore, () => {
 
 	afterEach(() => brokers.close());
 
+	it("refuses as permission a topic's length its user may not read, keeping the server's error", async () => {
+		const broker = await brokers.connect({ authenticator: asUser("noinfo") });
+
+		expect(await rejectionOf(broker.topology.topicLength(topic))).toEqual(
+			expect.objectContaining({
+				constructor: TopologyReadRefusedError,
+				reason: "permission",
+				cause: expect.any(Error),
+			}),
+		);
+	});
+
+	it("refuses as permission a position its user may not delete, keeping the server's error", async () => {
+		const broker = await brokers.connect({ authenticator: asUser("nopurge") });
+
+		expect(
+			await rejectionOf(broker.topology.deletePosition(labelPrintOf(topic))),
+		).toEqual(
+			expect.objectContaining({
+				constructor: TopologyWriteRefusedError,
+				reason: "permission",
+				cause: expect.any(Error),
+			}),
+		);
+	});
+
 	describe("when the server leaves a request unanswered for thirty seconds", () => {
 		let proxy: FaultProxy;
 		let proxied: JetStreamInspector;
@@ -97,31 +123,5 @@ describe(NatsTopologyStore, () => {
 				}),
 			);
 		});
-	});
-
-	it("refuses as permission a topic's length its user may not read, keeping the server's error", async () => {
-		const broker = await brokers.connect({ authenticator: asUser("noinfo") });
-
-		expect(await rejectionOf(broker.topology.topicLength(topic))).toEqual(
-			expect.objectContaining({
-				constructor: TopologyReadRefusedError,
-				reason: "permission",
-				cause: expect.any(Error),
-			}),
-		);
-	});
-
-	it("refuses as permission a position its user may not delete, keeping the server's error", async () => {
-		const broker = await brokers.connect({ authenticator: asUser("nopurge") });
-
-		expect(
-			await rejectionOf(broker.topology.deletePosition(labelPrintOf(topic))),
-		).toEqual(
-			expect.objectContaining({
-				constructor: TopologyWriteRefusedError,
-				reason: "permission",
-				cause: expect.any(Error),
-			}),
-		);
 	});
 });

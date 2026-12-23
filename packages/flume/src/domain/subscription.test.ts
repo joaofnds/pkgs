@@ -19,6 +19,22 @@ import {
 } from "./subscription";
 
 describe(Subscription, () => {
+	it.each<[NameKind, { readonly namespace: string; readonly name: string }]>([
+		["subscription", { namespace: "billing", name: "charge_card" }],
+		["namespace", { namespace: "Billing", name: "charge" }],
+	])("refuses an ill-formed %s name", (kind, names) => {
+		expect(
+			() =>
+				new Subscription({
+					topic: new Topic("orders"),
+					...names,
+					handler: new RecordingHandler(),
+					retry: new RetryPolicy({ maxAttempts: 1 }),
+					delivery: DeliveryMode.Competing,
+				}),
+		).toThrow(anError(InvalidNameError, { kind }));
+	});
+
 	describe("key", () => {
 		it("matches another subscription with the same topic and name", () => {
 			expect(billingSubscription({ topic: "t", name: "n" }).key()).toBe(
@@ -43,22 +59,6 @@ describe(Subscription, () => {
 				billingSubscription({ topic: "a.b", name: "c" }).key(),
 			);
 		});
-	});
-
-	it.each<[NameKind, { readonly namespace: string; readonly name: string }]>([
-		["subscription", { namespace: "billing", name: "charge_card" }],
-		["namespace", { namespace: "Billing", name: "charge" }],
-	])("refuses an ill-formed %s name", (kind, names) => {
-		expect(
-			() =>
-				new Subscription({
-					topic: new Topic("orders"),
-					...names,
-					handler: new RecordingHandler(),
-					retry: new RetryPolicy({ maxAttempts: 1 }),
-					delivery: DeliveryMode.Competing,
-				}),
-		).toThrow(anError(InvalidNameError, { kind }));
 	});
 
 	describe("from", () => {

@@ -51,20 +51,6 @@ describe(RedisRetentionSweep, () => {
 		});
 	});
 
-	describe("when a chunk removes more pending entries than one reply lists", () => {
-		it("counts a gap of unknown size beside what the reply listed", async () => {
-			const charge = await pendingInNodes(server, ONE_NODE, 10_002);
-
-			await sweep.runs.run(charge.topic, { cutoffServerMs: 10_003 });
-
-			expect(await sweep.runs.totalsOf(charge)).toEqual({
-				...NO_GAPS,
-				removedWhilePending: exact(10_001),
-				unknown: 1,
-			});
-		});
-	});
-
 	it("expires and counts every parked entry past its age when one node holds the parking", async () => {
 		const charge = chargeOf(uniqueTopic());
 		await storeInNodes(server.client, ONE_NODE, {
@@ -85,6 +71,20 @@ describe(RedisRetentionSweep, () => {
 		}).toEqual({
 			expired: [{ subscription: charge, count: 10_050, bound: "exact" }],
 			left: 0,
+		});
+	});
+
+	describe("when a chunk removes more pending entries than one reply lists", () => {
+		it("counts a gap of unknown size beside what the reply listed", async () => {
+			const charge = await pendingInNodes(server, ONE_NODE, 10_002);
+
+			await sweep.runs.run(charge.topic, { cutoffServerMs: 10_003 });
+
+			expect(await sweep.runs.totalsOf(charge)).toEqual({
+				...NO_GAPS,
+				removedWhilePending: exact(10_001),
+				unknown: 1,
+			});
 		});
 	});
 });

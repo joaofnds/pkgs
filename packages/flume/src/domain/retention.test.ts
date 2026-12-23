@@ -6,6 +6,12 @@ const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
 
 describe(Retention, () => {
+	it("defaults to untilAcknowledged with an age of 7 days", () => {
+		expect(Retention.DEFAULT).toEqual(
+			Retention.untilAcknowledged({ maxAgeMs: 7 * DAY }),
+		);
+	});
+
 	describe.each([
 		["untilAcknowledged", Retention.untilAcknowledged],
 		["window", Retention.window],
@@ -64,11 +70,5 @@ describe(Retention, () => {
 				);
 			});
 		});
-	});
-
-	it("defaults to untilAcknowledged with an age of 7 days", () => {
-		expect(Retention.DEFAULT).toEqual(
-			Retention.untilAcknowledged({ maxAgeMs: 7 * DAY }),
-		);
 	});
 });
