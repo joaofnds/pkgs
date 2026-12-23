@@ -1,5 +1,5 @@
 import { Clock } from "@joaofnds/flume";
-import { pollUntil } from "@joaofnds/flume-test-support";
+import { pollUntil, rejectionOf } from "@joaofnds/flume-test-support";
 import { createClient } from "redis";
 import { isErrorCode } from "../src/reply-codes";
 
@@ -33,9 +33,9 @@ export class ServerFaults {
 
 		await this.inspector.configSet("busy-reply-threshold", "100");
 
-		const running = scripting
-			.eval("while true do end", { keys: [], arguments: [] })
-			.catch(() => {});
+		const running = rejectionOf(
+			scripting.eval("while true do end", { keys: [], arguments: [] }),
+		);
 
 		await this.answering("BUSY");
 

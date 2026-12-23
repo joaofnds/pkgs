@@ -454,7 +454,7 @@ describe(Flume, () => {
 				await owner.emit("orders", "one");
 				const producer = onUncapped.instance({ namespace: "billing" });
 				await producer.start();
-				await producer.emit("orders", "two").catch(() => {});
+				await rejectionOf(producer.emit("orders", "two"));
 				const reconciler = onUncapped.instance({ namespace: "orders" });
 				reconciler.topic("orders", {
 					retention: Retention.window({ maxAgeMs: 3_600_000 }),
