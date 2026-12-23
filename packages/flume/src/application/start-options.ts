@@ -1,27 +1,24 @@
 import { InvalidFlumeConfigurationError } from "../domain/invalid-flume-configuration-error";
 import { refuseUnsupportedOptions } from "../domain/refuse-unsupported-options";
+import { CallBounds, parseCallBounds } from "./call-bounds";
 import { DeclarationMode } from "./declaration-mode";
-import { requireTimerDelay } from "./require-timer-delay";
 
-const DEFAULT_START_DEADLINE_MS = 30_000;
-
-export interface StartOptions {
-	readonly signal?: AbortSignal;
-	readonly deadlineMs?: number;
+export interface StartOptions extends CallBounds {
 	readonly declare?: DeclarationMode;
 }
 
 export function parseStartOptions({
 	signal,
-	deadlineMs = DEFAULT_START_DEADLINE_MS,
+	deadlineMs,
 	declare = "create",
 	...unsupported
 }: StartOptions) {
 	refuseUnsupportedOptions(unsupported, "start");
-	requireTimerDelay("start.deadlineMs", deadlineMs);
 	requireDeclarationMode(declare);
 
-	return { signal, deadlineMs, declare };
+	const bounds = parseCallBounds("start", { signal, deadlineMs });
+
+	return { ...bounds, declare };
 }
 
 function requireDeclarationMode(mode: DeclarationMode): void {

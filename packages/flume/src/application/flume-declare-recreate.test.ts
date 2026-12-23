@@ -3,6 +3,7 @@ import {
 	DeclarationIncompleteError,
 	Flume,
 	InvalidDeclarationError,
+	InvalidFlumeConfigurationError,
 	Retention,
 	Topic,
 	TopologyMismatchError,
@@ -413,6 +414,39 @@ describe(Flume, () => {
 					);
 
 					expect(server.topicEntry("orders")).toBeUndefined();
+				});
+			});
+
+			describe("when a target does not say what it names", () => {
+				it("refuses an undefined subscription instead of taking the topic", async () => {
+					flume.topic("orders");
+
+					const failure = await rejectionOf(
+						flume.declare({
+							recreate: [{ topic: "orders", subscription: undefined }],
+						}),
+					);
+
+					expect(failure).toEqual(
+						anError(InvalidFlumeConfigurationError, {
+							field: "declare.recreate.subscription",
+						}),
+					);
+				});
+
+				it("refuses a misspelled key instead of taking the topic", async () => {
+					const misspelled = { topic: "orders", subscripton: "charge" };
+					flume.topic("orders");
+
+					const failure = await rejectionOf(
+						flume.declare({ recreate: [misspelled] }),
+					);
+
+					expect(failure).toEqual(
+						anError(InvalidFlumeConfigurationError, {
+							field: "declare.recreate.subscripton",
+						}),
+					);
 				});
 			});
 

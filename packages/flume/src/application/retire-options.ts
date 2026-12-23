@@ -1,25 +1,14 @@
 import { refuseUnsupportedOptions } from "../domain/refuse-unsupported-options";
-import { requireTimerDelay } from "./require-timer-delay";
+import { CallBounds, parseCallBounds } from "./call-bounds";
 
-const DEFAULT_RETIRE_DEADLINE_MS = 30_000;
-
-export interface RetireTarget {
-	readonly topic: string;
-	readonly subscription?: string;
-}
-
-export interface RetireOptions {
-	readonly signal?: AbortSignal;
-	readonly deadlineMs?: number;
-}
+export interface RetireOptions extends CallBounds {}
 
 export function parseRetireOptions({
 	signal,
-	deadlineMs = DEFAULT_RETIRE_DEADLINE_MS,
+	deadlineMs,
 	...unsupported
 }: RetireOptions) {
 	refuseUnsupportedOptions(unsupported, "retire");
-	requireTimerDelay("retire.deadlineMs", deadlineMs);
 
-	return { signal, deadlineMs };
+	return parseCallBounds("retire", { signal, deadlineMs });
 }

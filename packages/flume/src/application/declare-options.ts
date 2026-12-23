@@ -1,30 +1,21 @@
 import { InvalidDeclarationError } from "../domain/invalid-declaration-error";
 import { refuseUnsupportedOptions } from "../domain/refuse-unsupported-options";
-import { requireTimerDelay } from "./require-timer-delay";
+import { CallBounds, parseCallBounds } from "./call-bounds";
+import { TopologyTarget } from "./topology-target";
 
-const DEFAULT_DECLARE_DEADLINE_MS = 30_000;
-
-export interface RecreateTarget {
-	readonly topic: string;
-	readonly subscription?: string;
-}
-
-export interface DeclareOptions {
-	readonly signal?: AbortSignal;
-	readonly deadlineMs?: number;
+export interface DeclareOptions extends CallBounds {
 	readonly reconcile?: boolean;
-	readonly recreate?: readonly RecreateTarget[];
+	readonly recreate?: readonly TopologyTarget[];
 }
 
 export function parseDeclareOptions({
 	signal,
-	deadlineMs = DEFAULT_DECLARE_DEADLINE_MS,
+	deadlineMs,
 	reconcile = false,
 	recreate = [],
 	...unsupported
 }: DeclareOptions) {
 	refuseUnsupportedOptions(unsupported, "declare");
-	requireTimerDelay("declare.deadlineMs", deadlineMs);
 
 	if (reconcile && recreate.length > 0)
 		throw new InvalidDeclarationError({
@@ -32,5 +23,7 @@ export function parseDeclareOptions({
 			requirement: "a declaration of its own, apart from a reconcile",
 		});
 
-	return { signal, deadlineMs, reconcile, recreate };
+	const bounds = parseCallBounds("declare", { signal, deadlineMs });
+
+	return { ...bounds, reconcile, recreate };
 }

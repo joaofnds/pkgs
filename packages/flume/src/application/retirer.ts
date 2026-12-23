@@ -3,8 +3,9 @@ import { Topic } from "../domain/topic";
 import { TopologyEntry } from "../domain/topology-entry";
 import { TopologyStore } from "../ports/topology-store";
 import { EntryRef, subscriptionEntry, topicEntry } from "./entry-ref";
-import { RetiredName, RetireRejectedError } from "./retire-rejected-error";
+import { RetireRejectedError } from "./retire-rejected-error";
 import { TopologyRecord } from "./topology-record";
+import { TopologyTarget } from "./topology-target";
 
 /** The record entry goes first, so no instance declares again what this deletes. */
 export class Retirer {
@@ -48,7 +49,7 @@ export class Retirer {
 
 	private async retireEntry(
 		ref: EntryRef<TopologyEntry>,
-		target: RetiredName,
+		target: TopologyTarget,
 	): Promise<void> {
 		for (;;) {
 			const current = await this.record.read(ref);

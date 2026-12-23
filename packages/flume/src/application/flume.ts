@@ -9,6 +9,7 @@ import { Clock } from "../ports/clock";
 import { Bytes } from "../ports/codec";
 import { Broker } from "../ports/consumer";
 import { ParkingPage } from "../ports/parking-store";
+import { TopologyEntryAddress } from "../ports/topology-store";
 import { whileConnected } from "./broker-connection";
 import { createFlumeInstance } from "./create-flume-instance";
 import { DeclarationIncompleteError } from "./declaration-incomplete-error";
@@ -40,20 +41,18 @@ import { Reconciler } from "./reconciler";
 import { Registrations } from "./registrations";
 import { ReservedDeadline, startDeadline } from "./reserved-deadline";
 import { RetentionSweeper } from "./retention-sweeper";
-import {
-	parseRetireOptions,
-	RetireOptions,
-	RetireTarget,
-} from "./retire-options";
+import { parseRetireOptions, RetireOptions } from "./retire-options";
 import { Retirer } from "./retirer";
 import { ServerClock } from "./server-clock";
 import { parseStartOptions, StartOptions } from "./start-options";
 import { parseSubscribeOptions, SubscribeOptions } from "./subscribe-options";
 import { SubscriptionParking } from "./subscription-parking";
 import { SubscriptionTarget } from "./subscription-target";
+import { targetAddress } from "./target-address";
 import { parseTopicOptions, TopicOptions } from "./topic-options";
 import { TopologyObserver } from "./topology-observer";
 import { TopologyRecord } from "./topology-record";
+import { TopologyTarget } from "./topology-target";
 import { TopologyUpkeep } from "./topology-upkeep";
 import { undeclaredTargets } from "./undeclared-targets";
 import { Worker, WorkerOptions } from "./worker";
@@ -190,23 +189,21 @@ export class Flume {
 	topic(name: string, options: TopicOptions = {}): void {
 		this.registrations.requireOpen();
 
-		const { retention, deduplicationWindowMs } = parseTopicOptions(options);
+		const topic = new Topic(name);
+		const declaration = new TopicDeclaration({
+			...parseTopicOptions(options),
+			topic,
+			owner: this.namespace,
+		});
+
 		if (
-			retention.maxBytes !== undefined &&
+			declaration.retention.maxBytes !== undefined &&
 			!this.broker.topology.capsTopicBytes
 		)
 			throw new InvalidDeclarationError({
 				field: "retention.maxBytes",
 				requirement: "unset on a broker that cannot cap a topic's bytes",
 			});
-
-		const topic = new Topic(name);
-		const declaration = new TopicDeclaration({
-			topic,
-			owner: this.namespace,
-			retention,
-			deduplicationWindowMs,
-		});
 
 		this.registrations.addTopic(declaration);
 		this.declaredTopics.add(topic);
@@ -268,7 +265,9 @@ export class Flume {
 
 		const { signal, deadlineMs, reconcile, recreate } =
 			parseDeclareOptions(options);
-		const recreation = this.registrations.recreation(recreate);
+		const recreation = this.registrations.recreation(
+			this.addressesOf(recreate, "declare.recreate"),
+		);
 		const declaration = this.registrations.declaration();
 		const settle = reconcile
 			? () => this.reconciler.reconcile(declaration)
@@ -281,19 +280,17 @@ export class Flume {
 	}
 
 	async retire(
-		targets: readonly RetireTarget[],
+		targets: readonly TopologyTarget[],
 		options: RetireOptions = {},
 	): Promise<void> {
 		this.work.requireIdle();
 
 		const { signal, deadlineMs } = parseRetireOptions(options);
-		const retirements = targets.map((target) => this.retirement(target));
+		const addresses = this.addressesOf(targets, "retire.targets");
 
 		return this.whileConnected(
 			{ operation: "retire", deadlineMs, signal },
-			async () => {
-				for (const retire of retirements) await retire();
-			},
+			() => this.retireEach(addresses),
 		);
 	}
 
@@ -369,10 +366,11 @@ export class Flume {
 		) => Promise<T>,
 	): Promise<T> {
 		const { page, signal, deadlineMs } = parseParkedOptions(operation, options);
-		const address = this.addressOf(
-			new Topic(target.topic),
-			target.subscription,
-		);
+		const address = new SubscriptionAddress({
+			topic: new Topic(target.topic),
+			namespace: this.namespace,
+			name: target.subscription,
+		});
 
 		return this.work.within(
 			startDeadline(this.clock, operation, deadlineMs),
@@ -385,19 +383,23 @@ export class Flume {
 		);
 	}
 
-	private retirement(target: RetireTarget): () => Promise<void> {
-		const topic = new Topic(target.topic);
+	private addressesOf(
+		targets: readonly TopologyTarget[],
+		field: string,
+	): readonly TopologyEntryAddress[] {
+		const { namespace } = this;
 
-		if (target.subscription === undefined)
-			return () => this.retirer.retireTopic(topic, this.namespace);
-
-		const subscription = this.addressOf(topic, target.subscription);
-
-		return () => this.retirer.retire(subscription);
+		return targets.map((target) => targetAddress(target, { field, namespace }));
 	}
 
-	private addressOf(topic: Topic, name: string): SubscriptionAddress {
-		return new SubscriptionAddress({ topic, namespace: this.namespace, name });
+	private async retireEach(
+		addresses: readonly TopologyEntryAddress[],
+	): Promise<void> {
+		for (const address of addresses) {
+			if (address.kind === "topic")
+				await this.retirer.retireTopic(address.topic, this.namespace);
+			else await this.retirer.retire(address.subscription);
+		}
 	}
 
 	private whileConnected(

@@ -445,6 +445,44 @@ describe(Flume, () => {
 			});
 		});
 
+		describe("when a target does not say what it names", () => {
+			const target = { topic: "orders", subscription: undefined };
+
+			it("refuses an undefined subscription instead of taking the topic", async () => {
+				expect(await rejectionOf(flume.retire([target]))).toEqual(
+					anError(InvalidFlumeConfigurationError, {
+						field: "retire.targets.subscription",
+					}),
+				);
+			});
+
+			it("refuses a misspelled key instead of taking the topic", async () => {
+				const misspelled = { topic: "orders", subscripton: "charge" };
+
+				expect(await rejectionOf(flume.retire([misspelled]))).toEqual(
+					anError(InvalidFlumeConfigurationError, {
+						field: "retire.targets.subscripton",
+					}),
+				);
+			});
+
+			it("retires none of the targets", async () => {
+				await deployment.declared(ordersWith(["charge"]), { clock });
+
+				await rejectionOf(flume.retire([charge, target]));
+
+				expect(
+					entryState(
+						server.subscriptionEntry({
+							topic: "orders",
+							namespace: "billing",
+							name: "charge",
+						}),
+					),
+				).toBe("active");
+			});
+		});
+
 		describe("when its options are invalid", () => {
 			it.each([0, -1, 1.5, Number.NaN, 2 ** 31])(
 				"refuses a deadline of %p",

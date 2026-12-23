@@ -4,10 +4,7 @@ export { DeadlineExceededError } from "./application/deadline-exceeded-error";
 export type { UndeclaredTarget } from "./application/declaration-incomplete-error";
 export { DeclarationIncompleteError } from "./application/declaration-incomplete-error";
 export type { DeclarationMode } from "./application/declaration-mode";
-export type {
-	DeclareOptions,
-	RecreateTarget,
-} from "./application/declare-options";
+export type { DeclareOptions } from "./application/declare-options";
 export type { PublishOptions } from "./application/dispatcher";
 export { DuplicateSubscriptionError } from "./application/duplicate-subscription-error";
 export type { RedriveResult } from "./application/flume";
@@ -33,11 +30,8 @@ export type { ParkingRejectedReason } from "./application/parking-rejected-error
 export { ParkingRejectedError } from "./application/parking-rejected-error";
 export { MAX_PUBLISH_DEADLINE_MS } from "./application/publish-deadline";
 export { RegistrationClosedError } from "./application/registration-closed-error";
-export type { RetireOptions, RetireTarget } from "./application/retire-options";
-export type {
-	RetiredName,
-	RetireRejectedReason,
-} from "./application/retire-rejected-error";
+export type { RetireOptions } from "./application/retire-options";
+export type { RetireRejectedReason } from "./application/retire-rejected-error";
 export { RetireRejectedError } from "./application/retire-rejected-error";
 export type { StartOptions } from "./application/start-options";
 export { StopFailedError } from "./application/stop-failed-error";
@@ -48,6 +42,7 @@ export type {
 export type { SubscriptionTarget } from "./application/subscription-target";
 export type { TopicOptions } from "./application/topic-options";
 export type { TopologyEndReason } from "./application/topology-end";
+export type { TopologyTarget } from "./application/topology-target";
 export type { PortContract } from "./application/validate-port";
 export { validatePort } from "./application/validate-port";
 export { WorkerAlreadyStartedError } from "./application/worker-already-started-error";

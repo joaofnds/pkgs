@@ -228,8 +228,9 @@ await deploy.stop();
   from the server by other means. Until then its subscription ends as `lost`.
 - `retire([target])` ends a subscription your code no longer registers and deletes its
   position. Leave `subscription` out to retire a topic you own, once each of its
-  subscriptions is retired. A name that was never declared is rejected. A subscription
-  nobody retires holds events until their age.
+  subscriptions is retired. A `subscription` that is undefined is refused, and so is a
+  name that was never declared. A subscription nobody retires holds events until their
+  age.
 
 All of them run on an instance that has not started. To keep creation rights out of
 your services, run `declare()` from a deploy step and start them with

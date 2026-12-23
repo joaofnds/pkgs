@@ -1,34 +1,26 @@
 import { InvalidFlumeConfigurationError } from "../domain/invalid-flume-configuration-error";
 import { refuseUnsupportedOptions } from "../domain/refuse-unsupported-options";
-import { requireTimerDelay } from "./require-timer-delay";
+import { CallBounds, parseCallBounds } from "./call-bounds";
 
 export const MAX_PARKED_LIMIT = 100;
-const DEFAULT_PARKED_DEADLINE_MS = 30_000;
 
-export interface ParkedOptions {
+export interface ParkedOptions extends CallBounds {
 	readonly limit: number;
 	readonly after?: string;
-	readonly signal?: AbortSignal;
-	readonly deadlineMs?: number;
 }
 
 export type ParkingOperation = "parked" | "redrive";
 
 export function parseParkedOptions(
 	operation: ParkingOperation,
-	{
-		limit,
-		after,
-		signal,
-		deadlineMs = DEFAULT_PARKED_DEADLINE_MS,
-		...unsupported
-	}: ParkedOptions,
+	{ limit, after, signal, deadlineMs, ...unsupported }: ParkedOptions,
 ) {
 	refuseUnsupportedOptions(unsupported, operation);
-	requireTimerDelay(`${operation}.deadlineMs`, deadlineMs);
 	requireParkedLimit(`${operation}.limit`, limit);
 
-	return { page: { limit, after }, signal, deadlineMs };
+	const bounds = parseCallBounds(operation, { signal, deadlineMs });
+
+	return { ...bounds, page: { limit, after } };
 }
 
 function requireParkedLimit(field: string, limit: number): void {

@@ -1,8 +1,7 @@
 import { TopologyEndReason } from "./topology-end";
+import { describeTarget, TopologyTarget } from "./topology-target";
 
-export interface UndeclaredTarget {
-	readonly topic: string;
-	readonly subscription?: string;
+export interface UndeclaredTarget extends TopologyTarget {
 	readonly reason: TopologyEndReason;
 }
 
@@ -15,10 +14,6 @@ export class DeclarationIncompleteError extends Error {
 	}
 }
 
-function describe({ topic, subscription, reason }: UndeclaredTarget): string {
-	const target =
-		subscription === undefined
-			? `topic ${topic}`
-			: `subscription ${subscription} on ${topic}`;
-	return `${target} (${reason})`;
+function describe(target: UndeclaredTarget): string {
+	return `${describeTarget(target)} (${target.reason})`;
 }

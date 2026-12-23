@@ -93,12 +93,52 @@ describe(Flume, () => {
 		});
 
 		it.each([
+			["start", () => flume.start({ signal: "soon" })],
+			["declare", () => flume.declare({ signal: "soon" })],
+			["retire", () => flume.retire([], { signal: "soon" })],
+			[
+				"parked",
+				() =>
+					flume.parked(
+						{ topic: "orders", subscription: "charge" },
+						{ limit: 1, signal: "soon" },
+					),
+			],
+			[
+				"redrive",
+				() =>
+					flume.redrive(
+						{ topic: "orders", subscription: "charge" },
+						{ limit: 1, signal: "soon" },
+					),
+			],
+		])(
+			"refuses a %s signal that is no AbortSignal",
+			async (operation, call) => {
+				expect(await rejectionOf(call())).toEqual(
+					anError(InvalidFlumeConfigurationError, {
+						field: `${operation}.signal`,
+					}),
+				);
+			},
+		);
+
+		it("starts after a start refused for its signal", async () => {
+			await rejectionOf(flume.start({ signal: "soon" }));
+
+			await flume.start();
+
+			expect(flume.status().connected).toBe(true);
+		});
+
+		it.each([
 			["an option it does not support", { partitions: 3 }, "topic.partitions"],
 			[
 				"a retention not built by Retention",
 				{ retention: { strategy: "untilAcknowledged", maxAgeMs: 1 } },
 				"retention",
 			],
+			["a null retention", { retention: null }, "retention"],
 		])("refuses a topic with %s, naming it", (_, options, field) => {
 			expect(() => flume.topic("orders", options)).toThrow(
 				anError(InvalidDeclarationError, { field }),
@@ -130,11 +170,6 @@ describe(Flume, () => {
 				"a probe that leaves out an event",
 				{ probe: Object.assign(new FakeProbe(), { gap: undefined }) },
 				"probe.gap",
-			],
-			[
-				"a consumer end policy, which it no longer takes",
-				{ onConsumerEnded: () => "stop" },
-				"onConsumerEnded",
 			],
 		])("refuses %s, naming it", (_, options, field) => {
 			expect(

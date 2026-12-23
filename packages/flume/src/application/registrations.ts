@@ -1,10 +1,13 @@
 import { InvalidDeclarationError } from "../domain/invalid-declaration-error";
 import { Subscription } from "../domain/subscription";
-import { subscriptionKey } from "../domain/subscription-address";
+import {
+	SubscriptionAddress,
+	subscriptionKey,
+} from "../domain/subscription-address";
+import { Topic } from "../domain/topic";
 import { TopicDeclaration } from "../domain/topic-declaration";
 import { Declaration } from "../ports/declaration";
 import { TopologyEntryAddress } from "../ports/topology-store";
-import { RecreateTarget } from "./declare-options";
 import { Recreation } from "./recreation";
 import { RegistrationClosedError } from "./registration-closed-error";
 
@@ -43,13 +46,13 @@ export class Registrations {
 		};
 	}
 
-	recreation(targets: readonly RecreateTarget[]): Recreation {
+	recreation(addresses: readonly TopologyEntryAddress[]): Recreation {
 		const topics: TopicDeclaration[] = [];
 		const subscriptions: Subscription[] = [];
 
-		for (const { topic, subscription } of targets) {
-			if (subscription === undefined) topics.push(this.topicNamed(topic));
-			else subscriptions.push(this.subscriptionNamed({ topic, subscription }));
+		for (const address of addresses) {
+			if (address.kind === "topic") topics.push(this.declared(address.topic));
+			else subscriptions.push(this.registered(address.subscription));
 		}
 
 		return { topics, subscriptions };
@@ -68,29 +71,25 @@ export class Registrations {
 		);
 	}
 
-	private topicNamed(name: string): TopicDeclaration {
-		const declaration = [...this.topics.values()].find(
-			({ topic }) => topic.name === name,
-		);
+	private declared(topic: Topic): TopicDeclaration {
+		const declaration = this.topics.get(topic.key());
 		if (declaration === undefined)
 			throw new InvalidDeclarationError({
 				field: "recreate",
-				requirement: `topics this instance declared, and ${name} is not one`,
+				requirement: `topics this instance declared, and ${topic.name} is not one`,
 			});
 
 		return declaration;
 	}
 
-	private subscriptionNamed(target: Required<RecreateTarget>): Subscription {
+	private registered({ topic, name }: SubscriptionAddress): Subscription {
 		const subscription = this.subscriptions.find(
-			(registered) =>
-				registered.topic.name === target.topic &&
-				registered.name === target.subscription,
+			(candidate) => candidate.topic.equals(topic) && candidate.name === name,
 		);
 		if (subscription === undefined)
 			throw new InvalidDeclarationError({
 				field: "recreate",
-				requirement: `subscriptions this instance registered, and ${target.topic} ${target.subscription} is not one`,
+				requirement: `subscriptions this instance registered, and ${topic.name} ${name} is not one`,
 			});
 
 		return subscription;
