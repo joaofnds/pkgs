@@ -1,7 +1,7 @@
 import { TopologyEndReason } from "../application/topology-end";
 
 export class ScriptedEnding {
-	private readonly answer = Promise.withResolvers<TopologyEndReason>();
+	private answer = Promise.withResolvers<TopologyEndReason>();
 	reads = 0;
 
 	readonly read = (): Promise<TopologyEndReason> => {
@@ -14,7 +14,10 @@ export class ScriptedEnding {
 		this.answer.resolve(reason);
 	}
 
-	fails(cause: unknown): void {
-		this.answer.reject(cause);
+	failsOnce(cause: unknown): void {
+		const { reject } = this.answer;
+
+		this.answer = Promise.withResolvers<TopologyEndReason>();
+		reject(cause);
 	}
 }

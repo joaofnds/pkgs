@@ -7,12 +7,12 @@ import {
 	ConsumerTerms,
 	DeliveredMessage,
 	DeliveryMode,
-	dialUntilConnected,
 	EventId,
 	FlumeInstance,
 	ParkingStore,
 	PreparedConsumer,
 	RetentionSweep,
+	retryUntilAborted,
 	Subscription,
 	Topic,
 } from "@joaofnds/flume";
@@ -210,8 +210,8 @@ export class NatsBroker implements Broker {
 	}
 
 	private async establish(signal: AbortSignal): Promise<void> {
-		this.session = await dialUntilConnected({
-			dial: () => this.dialler.dial(signal),
+		this.session = await retryUntilAborted({
+			attempt: () => this.dialler.dial(signal),
 			isPermanent: isPermanentDialError,
 			failed: (cause) => this.probe.dialFailed(cause),
 			clock: this.instance.clock,

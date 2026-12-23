@@ -121,15 +121,15 @@ export { UnsupportedEnvelopeVersionError } from "./domain/unsupported-envelope-v
 export { UnsupportedRecordVersionError } from "./domain/unsupported-record-version-error";
 export { ConsumerLifetime } from "./mechanism/consumer-lifetime";
 export { DeliverySlots } from "./mechanism/delivery-slots";
-export {
-	type Dialling,
-	dialUntilConnected,
-} from "./mechanism/dial-until-connected";
 export { SHORTEST_PERIOD_SHARE } from "./mechanism/jittered-period";
 export { observeSafely } from "./mechanism/observe-safely";
 export { pause } from "./mechanism/pause";
 export { PermittedSteps } from "./mechanism/permitted-steps";
 export { reconnectDelayMs } from "./mechanism/reconnect-delay";
+export {
+	type Retrying,
+	retryUntilAborted,
+} from "./mechanism/retry-until-aborted";
 export { SweepPermissions } from "./mechanism/sweep-permissions";
 export { untilAborted } from "./mechanism/until-aborted";
 export { BrokerClosedError } from "./ports/broker-closed-error";

@@ -18,7 +18,7 @@ import { GuardedProbe } from "./guarded-probe";
 import { GoverningSettings, RecordedSettings } from "./recorded-settings";
 import { ServerClock } from "./server-clock";
 import { StartPlan, StartSignals } from "./start-plan";
-import { endedBy, failedBy, lostWith } from "./terminal-failure";
+import { endedBy, failedBy, resourcesLostBy } from "./terminal-failure";
 import { TopologyEnd } from "./topology-end";
 import { WorkerAlreadyStartedError } from "./worker-already-started-error";
 import { WorkerAttempt } from "./worker-attempt";
@@ -269,7 +269,7 @@ export class Worker {
 		this.probe.subscriptionEnded(sub, failure);
 
 		if (failure.reason === "lost")
-			for (const resource of lostWith(failure)) this.lost(sub, resource);
+			for (const resource of resourcesLostBy(failure)) this.lost(sub, resource);
 
 		if (this.open) {
 			void Promise.allSettled([binding.close()]);

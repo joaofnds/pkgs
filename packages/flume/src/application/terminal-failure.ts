@@ -1,4 +1,4 @@
-import { ConsumerFailure } from "../ports/consumer-observation";
+import { ConsumerFailure, ConsumerState } from "../ports/consumer-observation";
 import { ParkingLostError } from "../ports/parking-lost-error";
 import { LostResources } from "../ports/retention-sweep";
 import { TopologyLostError } from "../ports/topology-lost-error";
@@ -19,7 +19,11 @@ export function endedBy(ending: SubscriptionEnding): ConsumerFailure {
 	};
 }
 
-export function lostWith({ cause }: ConsumerFailure): LostResources {
+export function isLoss(state: ConsumerState): boolean {
+	return state.status === "terminal" && state.reason === "lost";
+}
+
+export function resourcesLostBy({ cause }: ConsumerFailure): LostResources {
 	if (cause instanceof TopologyLostError) return cause.lost;
 
 	return ["messages"];

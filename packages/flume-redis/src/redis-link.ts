@@ -1,9 +1,9 @@
 import {
 	BrokerClosedError,
 	Clock,
-	dialUntilConnected,
 	pause,
 	Random,
+	retryUntilAborted,
 } from "@joaofnds/flume";
 import { RedialDelay } from "./redial-delay";
 import { RedisLiveness } from "./redis-liveness";
@@ -162,8 +162,8 @@ export class RedisLink<Connection extends LinkedConnection = LinkedConnection> {
 				? Promise.resolve()
 				: pause(afterMs, { clock, signals: [signal] });
 		const due = Promise.all([this.settling, waited]);
-		const connected = dialUntilConnected({
-			dial: async () => {
+		const connected = retryUntilAborted({
+			attempt: async () => {
 				await due;
 
 				signal.throwIfAborted();

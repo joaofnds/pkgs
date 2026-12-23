@@ -338,8 +338,8 @@ export class Flume {
 
 		return new Worker({
 			...services,
-			consumer: new LossCheckingConsumer(
-				new PositionRecreatingConsumer({
+			consumer: new LossCheckingConsumer({
+				consumer: new PositionRecreatingConsumer({
 					consumer: this.broker,
 					endingOf,
 					recreate: (subscription) =>
@@ -352,7 +352,8 @@ export class Flume {
 				}),
 				endingOf,
 				clock,
-			),
+				random,
+			}),
 			lost: (subscription, resource) => {
 				void this.sweeper.lost(subscription, resource);
 			},

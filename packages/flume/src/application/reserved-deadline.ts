@@ -28,7 +28,7 @@ export function startDeadline(
 	return { deadline: deadline.signal, cancel };
 }
 
-/** The cutoff comes before the deadline, and the time between them is kept to undo or release what the stopped work holds. */
+/** With the cutoff at the deadline, stopped work would have no time left to undo or release what it holds. */
 export class ReservedDeadline {
 	private readonly cutoffMs: number;
 

@@ -1,8 +1,10 @@
+import { observeSafely } from "../mechanism/observe-safely";
 import {
 	ConsumerObservation,
 	ConsumerOutcome,
 	ConsumerState,
 } from "../ports/consumer-observation";
+import { isLoss } from "./terminal-failure";
 import { TopologyEndReason } from "./topology-end";
 
 const RUNNING: ConsumerState = Object.freeze({ status: "running" });
@@ -15,10 +17,13 @@ export class LossCheckedObservation implements ConsumerObservation {
 	readonly terminal: Promise<ConsumerOutcome>;
 	private checked?: Promise<ConsumerOutcome>;
 	private settled?: ConsumerOutcome;
+	private readonly readFailureListeners = new Set<(cause: unknown) => void>();
 
 	constructor(
 		private readonly observed: ConsumerObservation,
-		private readonly endingOf: () => Promise<TopologyEndReason>,
+		private readonly explain: (
+			failed: (cause: unknown) => void,
+		) => Promise<TopologyEndReason>,
 	) {
 		this.terminal = observed.terminal.then((outcome) => this.check(outcome));
 	}
@@ -45,6 +50,7 @@ export class LossCheckedObservation implements ConsumerObservation {
 	}
 
 	observeReadFailures(listener: (cause: unknown) => void): void {
+		this.readFailureListeners.add(listener);
 		this.observed.observeReadFailures(listener);
 	}
 
@@ -55,15 +61,21 @@ export class LossCheckedObservation implements ConsumerObservation {
 	private check(outcome: ConsumerOutcome): Promise<ConsumerOutcome> {
 		if (!isLoss(outcome)) return Promise.resolve(outcome);
 
-		this.checked ??= this.endingOf().then((reason) => {
-			this.settled = reason === "retired" ? RETIRED : outcome;
-			return this.settled;
-		});
+		this.checked ??= this.explained(outcome);
 
 		return this.checked;
 	}
-}
 
-function isLoss(state: ConsumerState): boolean {
-	return state.status === "terminal" && state.reason === "lost";
+	private async explained(loss: ConsumerOutcome): Promise<ConsumerOutcome> {
+		const reason = await this.explain((cause) => this.readFailed(cause));
+
+		this.settled = reason === "retired" ? RETIRED : loss;
+
+		return this.settled;
+	}
+
+	private readFailed(cause: unknown): void {
+		for (const listener of this.readFailureListeners)
+			observeSafely(() => listener(cause));
+	}
 }

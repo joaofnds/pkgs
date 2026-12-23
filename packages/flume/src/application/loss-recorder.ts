@@ -20,7 +20,7 @@ export interface LossRecorderOptions {
 }
 
 export class LossRecorder {
-	private readonly unrecorded = new Map<string, Loss[]>();
+	private readonly unrecorded = new Map<string, readonly Loss[]>();
 
 	constructor(private readonly options: LossRecorderOptions) {}
 
@@ -30,7 +30,7 @@ export class LossRecorder {
 		try {
 			await this.options.store.lost(loss.subscription, loss.resource);
 		} catch (cause) {
-			this.pending(topic).push(loss);
+			this.unrecorded.set(topic.key(), [...this.pending(topic), loss]);
 			this.options.failed(topic, cause);
 
 			return false;
@@ -42,9 +42,7 @@ export class LossRecorder {
 	}
 
 	async recordPending(topic: Topic): Promise<void> {
-		const pending = this.pending(topic);
-
-		for (const loss of [...pending]) {
+		for (const loss of this.pending(topic)) {
 			try {
 				await this.options.store.lost(loss.subscription, loss.resource);
 			} catch (cause) {
@@ -53,17 +51,17 @@ export class LossRecorder {
 				return;
 			}
 
-			pending.splice(pending.indexOf(loss), 1);
+			this.unrecorded.set(
+				topic.key(),
+				this.pending(topic).filter((pending) => pending !== loss),
+			);
+
 			this.report(loss);
 		}
 	}
 
-	private pending(topic: Topic): Loss[] {
-		const pending = this.unrecorded.get(topic.key()) ?? [];
-
-		this.unrecorded.set(topic.key(), pending);
-
-		return pending;
+	private pending(topic: Topic): readonly Loss[] {
+		return this.unrecorded.get(topic.key()) ?? [];
 	}
 
 	private report({ subscription, resource }: Loss): void {

@@ -1,8 +1,7 @@
 import { Subscription } from "../domain/subscription";
 import { activateConsumer } from "../mechanism/activate-consumer";
 import { ConsumerLifetime } from "../mechanism/consumer-lifetime";
-import { pause } from "../mechanism/pause";
-import { reconnectDelayMs } from "../mechanism/reconnect-delay";
+import { retryUntilAborted } from "../mechanism/retry-until-aborted";
 import { Clock } from "../ports/clock";
 import {
 	Consumer,
@@ -17,6 +16,7 @@ import {
 } from "../ports/consumer-observation";
 import { Random } from "../ports/random";
 import { TopologyLostError } from "../ports/topology-lost-error";
+import { isLoss } from "./terminal-failure";
 import { TopologyEndReason } from "./topology-end";
 
 export interface PositionRecreation {
@@ -65,6 +65,7 @@ export class RecreatablePosition implements PreparedConsumer {
 			observeSweepFailures: (listener: (cause: unknown) => void) =>
 				owner.observeSweepFailures(listener),
 		});
+
 		this.follow(first);
 	}
 
@@ -102,30 +103,30 @@ export class RecreatablePosition implements PreparedConsumer {
 		try {
 			await this.recreated();
 		} catch (cause) {
+			if (this.stopping.signal.aborted) return;
+
 			this.owner.fail("lost", cause);
 		}
 	}
 
 	private async recreated(): Promise<void> {
-		const { sub } = this.recreation;
-		const ending = await this.retrying(() => this.recreation.endingOf(sub));
-		if (ending === undefined || this.stopping.signal.aborted) return;
+		const { sub, endingOf, recreate, lost } = this.recreation;
+		const { signal } = this.stopping;
+		const ending = await this.retrying(() => endingOf(sub));
+
+		signal.throwIfAborted();
 
 		if (ending === "retired") {
 			this.owner.fail("retired");
 			return;
 		}
 
-		const recreated = await this.retrying(async () => {
-			await this.recreation.recreate(sub);
-			return true;
-		});
-		if (!recreated || this.stopping.signal.aborted) return;
+		await this.retrying(() => recreate(sub));
+		signal.throwIfAborted();
 
-		this.recreation.lost(sub);
+		lost(sub);
 
 		const next = await this.retrying(() => this.activated());
-		if (!next) return;
 
 		this.current = next;
 		this.follow(next);
@@ -139,31 +140,21 @@ export class RecreatablePosition implements PreparedConsumer {
 		);
 	}
 
-	private async retrying<T>(step: () => Promise<T>): Promise<T | undefined> {
-		for (let failed = 0; !this.stopping.signal.aborted; failed++) {
-			try {
-				return await step();
-			} catch (cause) {
-				if (cause instanceof TopologyLostError) throw cause;
+	private retrying<T>(attempt: () => Promise<T>): Promise<T> {
+		const { clock, random } = this.recreation;
 
-				if (this.stopping.signal.aborted) return undefined;
-
-				this.owner.readFailed(cause);
-				await pause(reconnectDelayMs(this.recreation.random, failed), {
-					clock: this.recreation.clock,
-					signals: [this.stopping.signal],
-				});
-			}
-		}
-		return undefined;
+		return retryUntilAborted({
+			attempt,
+			isPermanent: (cause) => cause instanceof TopologyLostError,
+			failed: (cause) => this.owner.readFailed(cause),
+			clock,
+			random,
+			signal: this.stopping.signal,
+		});
 	}
 
 	private settle(outcome: ConsumerOutcome): void {
 		if (outcome.status === "stopped") this.owner.stop();
 		else this.owner.fail(outcome.reason, outcome.cause);
 	}
-}
-
-function isLoss(outcome: ConsumerOutcome): boolean {
-	return outcome.status === "terminal" && outcome.reason === "lost";
 }
