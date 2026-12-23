@@ -118,7 +118,7 @@ async function redriveOnce(
 	// MULTI does not roll back: an XADD failing on a key of another type would
 	// still let the XDEL drop the batch from the parking.
 	const type = await connection.type(redrive);
-	if (type !== "stream" && type !== "none")
+	if (type !== "stream")
 		throw new TopologyLostError(
 			new UnexpectedRedisTypeError({ key: redrive, type }),
 		);

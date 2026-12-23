@@ -1929,9 +1929,21 @@ describe("RedisBroker", () => {
 			return (entries ?? []).map(({ message }) => ({ ...message }));
 		}
 
-		it("moves the page's chosen entries oldest first into the subscription's redrive stream and deletes them from its parking", async () => {
+		/** A charge subscription with its redrive stream, and a dead letter parked at each stream id. */
+		async function redrivable(...ids: string[]): Promise<SubscriptionAddress> {
 			const charge = chargeOf(uniqueTopic());
-			await parked(charge, "1-0", "2-0", "3-0");
+			await inspector.xGroupCreate(
+				redriveStreamKey(charge),
+				"billing:charge",
+				"0",
+				{ MKSTREAM: true },
+			);
+			await parked(charge, ...ids);
+			return charge;
+		}
+
+		it("moves the page's chosen entries oldest first into the subscription's redrive stream and deletes them from its parking", async () => {
+			const charge = await redrivable("1-0", "2-0", "3-0");
 			const broker = await connectedBroker();
 
 			const outcome = await redriving(broker, charge, { limit: 2 });
@@ -1948,7 +1960,7 @@ describe("RedisBroker", () => {
 		});
 
 		it("leaves an entry its rules skip parked and returns it", async () => {
-			const charge = chargeOf(uniqueTopic());
+			const charge = await redrivable();
 			await inspector.xAdd(parkingStreamKey(charge), "1-0", {
 				note: "foreign",
 			});
@@ -1974,8 +1986,7 @@ describe("RedisBroker", () => {
 		});
 
 		it("starts after the listed position it is given", async () => {
-			const charge = chargeOf(uniqueTopic());
-			await parked(charge, "1-0", "2-0", "3-0");
+			const charge = await redrivable("1-0", "2-0", "3-0");
 			const broker = await connectedBroker();
 
 			await redriving(broker, charge, { limit: 1, after: "1-0" });
@@ -1989,7 +2000,7 @@ describe("RedisBroker", () => {
 			});
 		});
 
-		it("writes its batch into the redrive stream again after it was deleted outside flume", async () => {
+		it("rejects as lost when the redrive stream is gone, leaving the page parked", async () => {
 			const topic = uniqueTopic();
 			const broker = await connectedBroker();
 			const declared = declaration(topic);
@@ -1998,9 +2009,22 @@ describe("RedisBroker", () => {
 			await inspector.del(redriveStreamKey(sub));
 			await parked(sub, "1-0");
 
-			await redriving(broker, sub, { limit: 10 });
+			const refusal = await redriving(broker, sub, { limit: 10 });
 
-			expect(await redriven(sub)).toEqual([{ envelope: "frame 1-0" }]);
+			expect({
+				refusal,
+				parked: await stillParked(sub),
+				redriven: await redriven(sub),
+			}).toEqual({
+				refusal: expect.objectContaining({
+					constructor: TopologyLostError,
+					cause: expect.objectContaining({
+						message: `${redriveStreamKey(sub)} holds nothing where flume keeps a stream`,
+					}),
+				}),
+				parked: ["1-0"],
+				redriven: [],
+			});
 		});
 
 		it("checks its rules against the subscription's record entries as the server holds them", async () => {
@@ -2031,8 +2055,7 @@ describe("RedisBroker", () => {
 		});
 
 		it("moves nothing when its rules refuse the entries, rejecting with their refusal", async () => {
-			const charge = chargeOf(uniqueTopic());
-			await parked(charge, "1-0", "2-0");
+			const charge = await redrivable("1-0", "2-0");
 			const broker = await connectedBroker();
 			const refused = new Error("retired");
 
@@ -2056,9 +2079,8 @@ describe("RedisBroker", () => {
 		});
 
 		it("moves each entry once while brokers on other connections redrive the same parking", async () => {
-			const charge = chargeOf(uniqueTopic());
 			const ids = Array.from({ length: 30 }, (_, i) => `${i + 1}-0`);
-			await parked(charge, ...ids);
+			const charge = await redrivable(...ids);
 			const brokers = await Promise.all([1, 2, 3].map(() => connectedBroker()));
 
 			await Promise.all(
@@ -2104,8 +2126,7 @@ describe("RedisBroker", () => {
 
 		it("moves the page in one attempt while its subscription parks deliveries", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());
-			const charge = chargeOf(uniqueTopic());
-			await parked(charge, "1-0");
+			const charge = await redrivable("1-0");
 			const broker = await connectedBroker(flumeInstance(), proxy.url);
 			const committing = proxy.stallOn("EXEC");
 			const outcome = redriving(broker, charge, { limit: 1 });
@@ -2125,8 +2146,7 @@ describe("RedisBroker", () => {
 
 		it("moves no message the retention sweep expired while its transaction waited", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());
-			const charge = chargeOf(uniqueTopic());
-			await parked(charge, "1-0");
+			const charge = await redrivable("1-0");
 			const broker = await connectedBroker(flumeInstance(), proxy.url);
 			const committing = proxy.stallOn("EXEC");
 			const outcome = redriving(broker, charge, { limit: 1 });
