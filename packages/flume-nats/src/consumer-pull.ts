@@ -15,6 +15,7 @@ const PULL_EXPIRED = 408;
 
 /** The replies to one pull request: up to its batch of messages, or fewer and then the status the server ended it with. */
 export class ConsumerPull implements Pull {
+	private readonly dueAt: number;
 	private unanswered?: TimeoutError;
 	private cancelSilenceLimit: CancelTimer;
 
@@ -22,12 +23,15 @@ export class ConsumerPull implements Pull {
 		private readonly replies: Subscription,
 		private readonly props: {
 			readonly batch: number;
-			/** The longest wait for each reply. */
-			readonly silenceLimitMs: number;
+			/** How long after it is sent the server is due to end the pull. */
+			readonly expiresMs: number;
+			/** How long the server may stay silent past that moment, or past a later reply. */
+			readonly latenessMs: number;
 			readonly clock: Clock;
 			readonly connection: NatsConnection;
 		},
 	) {
+		this.dueAt = props.clock.monotonicNow() + props.expiresMs;
 		this.cancelSilenceLimit = this.limitSilence();
 	}
 
@@ -60,9 +64,10 @@ export class ConsumerPull implements Pull {
 	}
 
 	private limitSilence(): CancelTimer {
-		const { clock, silenceLimitMs } = this.props;
+		const { clock, latenessMs } = this.props;
+		const untilDueMs = Math.max(0, this.dueAt - clock.monotonicNow());
 
-		return clock.after(silenceLimitMs, () => {
+		return clock.after(untilDueMs + latenessMs, () => {
 			this.unanswered = new TimeoutError();
 			this.stop();
 		});

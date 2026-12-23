@@ -131,39 +131,52 @@ describe(ConsumerPulls, () => {
 			},
 		);
 
-		it("fails a pull once the server has sent nothing for that long since its last message, and no sooner", async () => {
-			const silenceLimitMs = EXPIRES_MS + ANSWER_LATENESS_MS;
-			const pull = pulls("waiting", pullSubject({ stream, consumer })).pull({
-				batch: 5,
-				expiresMs: EXPIRES_MS,
-			});
-			const arrived: string[] = [];
-			let ended = false;
-			const ending = rejectionOf(delivered(pull, arrived)).finally(() => {
-				ended = true;
-			});
-			const arrival = (count: number) =>
-				pollUntil(
-					`message ${count} arrives`,
-					() => arrived.length === count,
-					1_000,
-					systemClock,
-				);
-			await arrival(3);
+		it.each([
+			{
+				lastAtMs: EXPIRES_MS / 2,
+				failsAtMs: EXPIRES_MS + ANSWER_LATENESS_MS,
+				since: "the server was due to end it",
+			},
+			{
+				lastAtMs: EXPIRES_MS + 1,
+				failsAtMs: EXPIRES_MS + 1 + ANSWER_LATENESS_MS,
+				since: "a message that came after the server was due to end it",
+			},
+		])(
+			"fails a pull left silent for two seconds since $since, and no sooner",
+			async ({ lastAtMs, failsAtMs }) => {
+				const pull = pulls("waiting", pullSubject({ stream, consumer })).pull({
+					batch: 5,
+					expiresMs: EXPIRES_MS,
+				});
+				const arrived: string[] = [];
+				let ended = false;
+				const ending = rejectionOf(delivered(pull, arrived)).finally(() => {
+					ended = true;
+				});
+				const arrival = (count: number) =>
+					pollUntil(
+						`message ${count} arrives`,
+						() => arrived.length === count,
+						1_000,
+						systemClock,
+					);
+				await arrival(3);
+				clock.advance(lastAtMs);
+				await jetstream(connection).publish(stream, "4");
+				await arrival(4);
 
-			clock.advance(silenceLimitMs - 1);
-			await jetstream(connection).publish(stream, "4");
-			await arrival(4);
-			clock.advance(silenceLimitMs - 1);
-			await connection.flush();
-			const endedEarly = ended;
-			clock.advance(1);
+				clock.advance(failsAtMs - lastAtMs - 1);
+				await connection.flush();
+				const endedEarly = ended;
+				clock.advance(1);
 
-			expect({ endedEarly, failure: await ending }).toEqual({
-				endedEarly: false,
-				failure: expect.any(TimeoutError),
-			});
-		});
+				expect({ endedEarly, failure: await ending }).toEqual({
+					endedEarly: false,
+					failure: expect.any(TimeoutError),
+				});
+			},
+		);
 	});
 
 	describe("from a server that answers by hand", () => {

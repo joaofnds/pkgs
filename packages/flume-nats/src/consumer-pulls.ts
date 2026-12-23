@@ -3,7 +3,7 @@ import { createInbox, NatsConnection, nanos } from "@nats-io/transport-node";
 import { ConsumerPull } from "./consumer-pull";
 import { Pull, PullRequest, PullSource } from "./nats-consumer";
 
-/** How long the server may stay silent past the moment it is due to end a pull. */
+/** How long the server may stay silent past the moment it is due to end a pull, or past a later reply. */
 const ANSWER_LATENESS_MS = 2_000;
 
 /** Whether a pull waits for messages to arrive, or takes only those the consumer holds ready. */
@@ -33,7 +33,8 @@ export class ConsumerPulls implements PullSource {
 		const inbox = createInbox();
 		const pull = new ConsumerPull(connection.subscribe(inbox), {
 			batch,
-			silenceLimitMs: (waits ? expiresMs : 0) + ANSWER_LATENESS_MS,
+			expiresMs: waits ? expiresMs : 0,
+			latenessMs: ANSWER_LATENESS_MS,
 			clock,
 			connection,
 		});
