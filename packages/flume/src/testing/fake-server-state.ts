@@ -394,11 +394,7 @@ export class FakeServerState {
 			);
 		}
 
-		return {
-			moved: entries.length - skipped.length,
-			skipped,
-			last: entries.at(-1)?.position,
-		};
+		return { moved: entries.length - skipped.length, skipped };
 	}
 
 	parkedEntries(

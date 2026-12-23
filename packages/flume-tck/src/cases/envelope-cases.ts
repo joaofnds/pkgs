@@ -61,9 +61,7 @@ export const envelopeCases = {
 
 			const redriven = await app.redrive(
 				{ topic: fixture.topic, subscription: "charge" },
-				{
-					limit: 1,
-				},
+				{ limit: 2 },
 			);
 			await fixture.until(
 				"the redriven event is handled",

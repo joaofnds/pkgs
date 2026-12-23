@@ -96,7 +96,7 @@ export class NatsParkingStore implements ParkingStore {
 			if (stored) moved++;
 		}
 
-		return { moved, skipped, last: messages.at(-1)?.seq.toString() };
+		return { moved, skipped };
 	}
 
 	private requireConnected(): void {

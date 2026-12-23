@@ -476,7 +476,7 @@ describe(Flume, () => {
 		});
 
 		describe("when messages that cannot run again head the parking", () => {
-			it("reads past them until it moves its limit", async () => {
+			beforeEach(async () => {
 				await flume.redrive(
 					{ topic: "orders", subscription: "charge" },
 					{ limit: 100 },
@@ -497,19 +497,33 @@ describe(Flume, () => {
 				server.record(ordersSubscription("charge").parkingAddress(), runnable);
 				server.record(ordersSubscription("charge").parkingAddress(), runnable);
 				server.record(ordersSubscription("charge").parkingAddress(), runnable);
+			});
 
+			it("looks at no more messages than its limit, those it skips included", async () => {
 				const redriven = await flume.redrive(
 					{ topic: "orders", subscription: "charge" },
-					{
-						limit: 2,
-					},
+					{ limit: 2 },
 				);
 
 				expect([
 					redriven.moved,
 					redriven.skipped.map((message) => message.kind),
 					(await parkedPositions(flume, "charge")).length,
-				]).toEqual([2, ["undecodable"], 2]);
+				]).toEqual([1, ["undecodable"], 3]);
+			});
+
+			it("moves the messages behind them when it starts after the last one it skipped", async () => {
+				const first = await flume.redrive(
+					{ topic: "orders", subscription: "charge" },
+					{ limit: 1 },
+				);
+
+				const next = await flume.redrive(
+					{ topic: "orders", subscription: "charge" },
+					{ limit: 100, after: first.skipped[0].position },
+				);
+
+				expect([first.moved, next]).toEqual([0, { moved: 3, skipped: [] }]);
 			});
 		});
 

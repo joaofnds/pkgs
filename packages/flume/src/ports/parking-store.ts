@@ -34,7 +34,6 @@ export interface RedriveRules {
 export interface RedriveOutcome {
 	readonly moved: number;
 	readonly skipped: readonly ParkedEntry[];
-	readonly last?: string;
 }
 
 export interface ParkingStore {

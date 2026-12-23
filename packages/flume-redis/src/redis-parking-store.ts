@@ -103,7 +103,6 @@ async function redriveOnce(
 	});
 
 	const entries = await readPage(connection, subscription, page);
-	const last = entries.at(-1)?.position;
 	const moves: Move[] = [];
 	const skipped: ParkedEntry[] = [];
 
@@ -114,7 +113,7 @@ async function redriveOnce(
 		else skipped.push(entry);
 	}
 
-	if (moves.length === 0) return { moved: 0, skipped, last };
+	if (moves.length === 0) return { moved: 0, skipped };
 
 	// MULTI does not roll back: an XADD failing on a key of another type would
 	// still let the XDEL drop the batch from the parking.
@@ -136,7 +135,7 @@ async function redriveOnce(
 	transaction.set(mark, "", { PX: MARK_TTL_MS });
 	await refusedForMemory(() => transaction.exec());
 
-	return { moved: moves.length, skipped, last };
+	return { moved: moves.length, skipped };
 }
 
 async function readPage(

@@ -30,31 +30,11 @@ export class SubscriptionParking {
 		return this.parking.list(address, page, signal);
 	}
 
-	async redrive(
+	redrive(
 		address: SubscriptionAddress,
 		page: ParkingPage,
 		signal: AbortSignal,
 	): Promise<RedriveOutcome> {
-		const skipped: ParkedEntry[] = [];
-		let moved = 0;
-		let after = page.after;
-
-		while (moved < page.limit) {
-			const batch = await this.parking.redrive(
-				address,
-				{ limit: page.limit - moved, after },
-				redriveRules,
-				signal,
-			);
-
-			moved += batch.moved;
-			skipped.push(...batch.skipped);
-
-			if (batch.last === undefined) break;
-
-			after = batch.last;
-		}
-
-		return { moved, skipped };
+		return this.parking.redrive(address, page, redriveRules, signal);
 	}
 }

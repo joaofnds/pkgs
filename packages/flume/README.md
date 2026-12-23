@@ -161,8 +161,10 @@ console.log(moved, skipped.length);
 ```
 
 `redrive` hands parked events back to the subscription that parked them, with their
-original ids. It skips a message it cannot read. Pass the last `position` you saw as
-`after` to read the next page. Both need a started instance.
+original ids. One call looks at up to `limit` messages and leaves parked any it cannot
+read. To move the ones behind those, pass the last skipped `position` as `after`.
+`parked` takes the last `position` you saw as `after` to read the next page. Both need
+a started instance.
 
 Broadcast events are never parked. After the last attempt they are dropped and
 reported.
