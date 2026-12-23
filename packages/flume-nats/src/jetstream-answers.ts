@@ -23,23 +23,25 @@ export async function untilAnswered<T>(
 	}: {
 		readonly clock: Clock;
 		readonly random: Random;
-		readonly signal?: AbortSignal;
+		readonly signal: AbortSignal;
 	},
 ): Promise<T> {
 	const firstSentAt = clock.monotonicNow();
+
 	for (let resends = 0; ; resends += 1) {
-		signal?.throwIfAborted();
+		signal.throwIfAborted();
 
 		try {
-			return await (signal ? untilAborted(request(), signal) : request());
+			return await untilAborted(request(), signal);
 		} catch (cause) {
 			if (!wentUnanswered(cause)) throw cause;
 
 			if (clock.monotonicNow() - firstSentAt >= UNANSWERED_FOR_MS) throw cause;
 		}
+
 		await pause(jittered(resendDelayMs(resends), random), {
 			clock,
-			signals: signal ? [signal] : [],
+			signals: [signal],
 		});
 	}
 }

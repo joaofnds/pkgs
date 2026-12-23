@@ -24,6 +24,7 @@ const SYSTEM_TEMPORARILY_UNAVAILABLE = 10008;
 
 describe(untilAnswered, () => {
 	const random = new FakeRandom(0.5);
+	const unaborted = new AbortController().signal;
 	const firstDelayMs = FIRST_RESEND_DELAY_MS * 1.5;
 
 	it.each([
@@ -50,7 +51,11 @@ describe(untilAnswered, () => {
 			const clock = new FakeClock();
 			const requests = new UnansweredRequests({ clock, failure, failures: 1 });
 
-			const answer = untilAnswered(requests.send, { clock, random });
+			const answer = untilAnswered(requests.send, {
+				clock,
+				random,
+				signal: unaborted,
+			});
 			await sentAgainAfter(firstDelayMs, clock);
 
 			expect({ answer: await answer, sentAt: requests.sentAt }).toEqual({
@@ -68,7 +73,11 @@ describe(untilAnswered, () => {
 			failures: 7,
 		});
 
-		const answer = untilAnswered(requests.send, { clock, random });
+		const answer = untilAnswered(requests.send, {
+			clock,
+			random,
+			signal: unaborted,
+		});
 		await Array.fromAsync([15, 30, 60, 120, 240, 375, 375], (delayMs) =>
 			sentAgainAfter(delayMs, clock),
 		);
@@ -87,7 +96,7 @@ describe(untilAnswered, () => {
 		});
 
 		const rejection = rejectionOf(
-			untilAnswered(requests.send, { clock, random }),
+			untilAnswered(requests.send, { clock, random, signal: unaborted }),
 		);
 		await sendingAgainOn(clock);
 		clock.advance(firstDelayMs);
@@ -107,7 +116,7 @@ describe(untilAnswered, () => {
 		const requests = new UnansweredRequests({ clock, failure });
 
 		const rejection = await rejectionOf(
-			untilAnswered(requests.send, { clock, random }),
+			untilAnswered(requests.send, { clock, random, signal: unaborted }),
 		);
 
 		expect({ rejection, sentAt: requests.sentAt }).toEqual({

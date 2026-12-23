@@ -5,12 +5,16 @@ const STREAM_EXISTS_WITH_OTHER_SETTINGS = 10058;
 const CONSUMER_EXISTS_WITH_OTHER_SETTINGS = 10148;
 
 export class AnsweredRequests {
+	private readonly unaborted = new AbortController().signal;
+
 	constructor(
 		private readonly instance: Pick<FlumeInstance, "clock" | "random">,
 	) {}
 
 	send<T>(request: () => Promise<T>): Promise<T> {
-		return untilAnswered(request, this.instance);
+		const { clock, random } = this.instance;
+
+		return untilAnswered(request, { clock, random, signal: this.unaborted });
 	}
 
 	unlessMissing<T>(request: () => Promise<T>): Promise<T | undefined> {
