@@ -53,16 +53,17 @@ export class NatsDialler {
 		const connection = await this.dialServer(
 			connectionOptions(this.settings, this.instance.random),
 		);
-		const state = new NatsConnectionState(connection.status(), this.probe);
 
 		try {
 			requireMaxPayload(connection.info);
 
+			const manager = await jetstreamManager(connection);
+
 			return {
 				connection,
-				state,
+				state: new NatsConnectionState(connection.status(), this.probe),
 				settlements: new RequestsPerTurn(connection, this.instance.clock),
-				manager: await jetstreamManager(connection),
+				manager,
 				client: jetstream(connection),
 			};
 		} catch (cause) {

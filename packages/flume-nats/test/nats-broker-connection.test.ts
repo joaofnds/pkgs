@@ -437,6 +437,28 @@ describe(NatsBroker, () => {
 			expect(probe.connectionEvents).toEqual(["connected"]);
 		});
 
+		it("reports no outage of a connection lost before it could serve", async () => {
+			let dials = 0;
+			using proxy = await FaultProxy.start(brokerUrl(), () => {
+				dials += 1;
+			});
+			const probe = new RecordingBrokerProbe();
+			const broker = brokers.create({ servers: [proxy.url], probe });
+			const lookedUp = proxy.stallOn("$JS.API.INFO");
+			void rejectionOf(broker.connect(unbounded));
+			await lookedUp;
+
+			proxy.sever();
+			await pollUntil(
+				"the driver dials again",
+				() => dials === 2,
+				5_000,
+				systemClock,
+			);
+
+			expect(probe.connectionEvents).toEqual([]);
+		});
+
 		it("reports a connect after a close as connected, with no outage", async () => {
 			const probe = new RecordingBrokerProbe();
 			const broker = brokers.create({ probe });
