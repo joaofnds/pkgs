@@ -3,10 +3,18 @@ import { RedisTransactions } from "./redis-transactions";
 
 class RecordingConnection {
 	readonly isReady = true;
+	private readonly refusals: Error[] = [];
 
 	constructor(private readonly events: string[] = []) {}
 
+	refuseNextUnwatch(refusal: Error): void {
+		this.refusals.push(refusal);
+	}
+
 	async unwatch(): Promise<void> {
+		const refusal = this.refusals.shift();
+		if (refusal !== undefined) throw refusal;
+
 		this.events.push("unwatched");
 	}
 }
@@ -60,6 +68,29 @@ describe(RedisTransactions, () => {
 		await Promise.all(sections);
 
 		expect(started).toEqual(["park in progress", "park", "sweep chunk"]);
+	});
+
+	describe("when the watch an earlier section left cannot be cleared", () => {
+		it("fails the section without running it, and still runs the next", async () => {
+			const connection = new RecordingConnection();
+			const transactions = new RedisTransactions(connection);
+			const refusal = new Error("NOPERM");
+			const started: string[] = [];
+			connection.refuseNextUnwatch(refusal);
+
+			const failed = transactions
+				.run(async () => {
+					started.push("on a stale watch");
+				})
+				.catch((cause: unknown) => cause);
+			const next = transactions.run(async () => {
+				started.push("next");
+			});
+			await next;
+
+			expect(await failed).toBe(refusal);
+			expect(started).toEqual(["next"]);
+		});
 	});
 
 	describe("when a wait limit aborts before the section starts", () => {
