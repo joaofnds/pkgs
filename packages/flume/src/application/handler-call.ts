@@ -54,8 +54,7 @@ export class HandlerCall {
 		return new Event({
 			topic: this.delivery.msg.topic,
 			payload: this.services.codec.decode(envelope.payload),
-			id: envelope.id.value,
-			producer: envelope.id.producer,
+			id: envelope.id,
 			deliveryCount: attempt,
 			dispatchedAt: new Date(envelope.dispatchedAt.getTime()),
 		});

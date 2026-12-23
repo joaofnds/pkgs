@@ -1,7 +1,7 @@
 import { ParkingSource } from "../domain/dead-letter";
+import { requireDeliveryCount } from "../domain/delivery-count";
 import { DeliveryMode } from "../domain/delivery-mode";
 import { Envelope } from "../domain/envelope";
-import { InvalidDeliveryError } from "../domain/invalid-delivery-error";
 import { expiresBeforeRetry } from "../domain/retention-deadline";
 import { retryDelayMs } from "../domain/retry-policy";
 import { UnsupportedEnvelopeVersionError } from "../domain/unsupported-envelope-version-error";
@@ -66,14 +66,11 @@ export class WorkerAttempt {
 			throw cause;
 		}
 
-		if (!Number.isSafeInteger(msg.deliveryCount) || msg.deliveryCount < 1)
-			return this.settlement.handBack({
-				cause: new InvalidDeliveryError({
-					field: "count",
-					requirement: "a positive safe integer",
-				}),
-				stage: "delivery",
-			});
+		try {
+			requireDeliveryCount(msg.deliveryCount);
+		} catch (cause) {
+			return this.settlement.handBack({ cause, stage: "delivery" });
+		}
 
 		if (msg.invalidFrame)
 			return this.giveUpUnreadable(msg.invalidFrame.cause, "envelope");

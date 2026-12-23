@@ -1,11 +1,10 @@
-import { Event, Topic } from "../index";
+import { Event, EventId, Topic } from "../index";
 
 export function orderEvent(payload: unknown): Event {
 	return new Event({
 		topic: new Topic("orders"),
 		payload,
-		id: "order-42",
-		producer: "billing",
+		id: new EventId({ producer: "billing", value: "order-42" }),
 		deliveryCount: 1,
 		dispatchedAt: new Date(0),
 	});

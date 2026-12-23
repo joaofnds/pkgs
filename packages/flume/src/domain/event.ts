@@ -1,3 +1,6 @@
+import { requireDeliveryCount } from "./delivery-count";
+import { EventId } from "./event-id";
+import { InvalidDeliveryError } from "./invalid-delivery-error";
 import { Topic } from "./topic";
 
 export class Event<T = unknown> {
@@ -11,15 +14,22 @@ export class Event<T = unknown> {
 	constructor(props: {
 		topic: Topic;
 		payload: T;
-		id: string;
-		producer: string;
+		id: EventId;
 		deliveryCount: number;
 		dispatchedAt: Date;
 	}) {
+		requireDeliveryCount(props.deliveryCount);
+
+		if (Number.isNaN(props.dispatchedAt.getTime()))
+			throw new InvalidDeliveryError({
+				field: "dispatch date",
+				requirement: "a valid date",
+			});
+
 		this.topic = props.topic;
 		this.payload = props.payload;
-		this.id = props.id;
-		this.producer = props.producer;
+		this.id = props.id.value;
+		this.producer = props.id.producer;
 		this.deliveryCount = props.deliveryCount;
 		this.dispatchedAt = props.dispatchedAt;
 	}

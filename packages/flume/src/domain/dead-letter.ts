@@ -1,3 +1,4 @@
+import { isDeliveryCount } from "./delivery-count";
 import { Envelope } from "./envelope";
 import { EventId } from "./event-id";
 import {
@@ -70,7 +71,7 @@ function validateDetails(details: ParkingDetails): void {
 	)
 		throw new InvalidDeadLetterError("broker id");
 
-	if (!Number.isSafeInteger(deliveryCount) || deliveryCount < 1)
+	if (!isDeliveryCount(deliveryCount))
 		throw new InvalidDeadLetterError("delivery count");
 
 	if (Number.isNaN(parkedAt.getTime()))
