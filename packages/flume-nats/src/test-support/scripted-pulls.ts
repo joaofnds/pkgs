@@ -1,4 +1,4 @@
-import { Pull, PullRequest, PullSource } from "../nats-consumer";
+import { Pull, PullRequest, PullSource } from "../pull-source";
 import { WaitingPull } from "./waiting-pull";
 
 export class ScriptedPulls implements PullSource {

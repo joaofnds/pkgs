@@ -1,7 +1,7 @@
 import { Clock } from "@joaofnds/flume";
 import { createInbox, NatsConnection, nanos } from "@nats-io/transport-node";
 import { ConsumerPull } from "./consumer-pull";
-import { Pull, PullRequest, PullSource } from "./nats-consumer";
+import { Pull, PullRequest, PullSource } from "./pull-source";
 
 const ANSWER_LATENESS_MS = 2_000;
 

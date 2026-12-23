@@ -1,4 +1,4 @@
-import { Pull } from "../nats-consumer";
+import { Pull } from "../pull-source";
 import { EndedPull } from "./ended-pull";
 import { ScriptedPulls } from "./scripted-pulls";
 

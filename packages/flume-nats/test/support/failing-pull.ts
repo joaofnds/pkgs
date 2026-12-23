@@ -1,6 +1,6 @@
 import { SystemClock } from "@joaofnds/flume";
 import { pollUntil } from "@joaofnds/flume-test-support";
-import { Pull } from "../../src/nats-consumer";
+import { Pull } from "../../src/pull-source";
 import { rejectionOf } from "../rejection-of";
 import { deliveredBodies } from "./delivered-bodies";
 

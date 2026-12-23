@@ -1,5 +1,5 @@
-import { Pull } from "../nats-consumer";
 import { JetStreamDelivery } from "../nats-delivered-message";
+import { Pull } from "../pull-source";
 
 export class JoinedPull implements Pull {
 	constructor(private readonly pulls: readonly Pull[]) {}

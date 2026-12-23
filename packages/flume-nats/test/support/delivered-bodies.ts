@@ -1,4 +1,4 @@
-import { Pull } from "../../src/nats-consumer";
+import { Pull } from "../../src/pull-source";
 
 export async function deliveredBodies(
 	pull: Pull,

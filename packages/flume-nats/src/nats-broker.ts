@@ -30,7 +30,7 @@ import {
 	validateNatsBrokerOptions,
 } from "./nats-broker-options";
 import { isPermanentDialError } from "./nats-connection";
-import { NatsConsumer, Route, Routes } from "./nats-consumer";
+import { NatsConsumer } from "./nats-consumer";
 import { NatsDialler } from "./nats-dialler";
 import {
 	positionName,
@@ -43,6 +43,7 @@ import { NatsParkingStore } from "./nats-parking-store";
 import { NatsPublisher } from "./nats-publisher";
 import { NatsRetentionSweep } from "./nats-retention-sweep";
 import { NatsTopologyStore } from "./nats-topology-store";
+import { Route, Routes } from "./pull-source";
 
 export function natsBroker(options: NatsBrokerOptions): BrokerFactory {
 	return (instance) => new NatsBroker(instance, options, connect);

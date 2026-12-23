@@ -11,8 +11,9 @@ import {
 } from "@joaofnds/flume/testing";
 import { GuardedBrokerProbe } from "../guarded-broker-probe";
 import { NatsConnectionState } from "../nats-connection-state";
-import { NatsConsumer, Routes } from "../nats-consumer";
+import { NatsConsumer } from "../nats-consumer";
 import { JetStreamDelivery } from "../nats-delivered-message";
+import { Routes } from "../pull-source";
 import { ArrivingPull } from "./arriving-pull";
 import { labelPrintSubscription } from "./label-print-subscription";
 import { pullsSent } from "./pulls-sent";

@@ -13,8 +13,8 @@ import {
 	RecordingHandler,
 } from "@joaofnds/flume/testing";
 import { pollUntil } from "@joaofnds/flume-test-support";
-import { MAX_PULL_EXPIRY_MS } from "../../src/nats-consumer";
 import { gapRecordSubject, topicStreamName } from "../../src/nats-names";
+import { MAX_PULL_EXPIRY_MS } from "../../src/pull-expiry";
 import { JetStreamInspector } from "./jetstream-inspector";
 import { OpenedFlumes } from "./opened-flumes";
 import { ParkingHandler } from "./parking-handler";

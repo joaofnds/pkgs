@@ -5,7 +5,6 @@ import {
 	DeliveredMessage,
 	DeliveryMode,
 	DeliverySlots,
-	extensionIntervalMs,
 	FlumeInstance,
 	PreparedConsumer,
 	Subscription,
@@ -20,46 +19,11 @@ import {
 } from "./nats-delivered-message";
 import { positionName, pullSubject } from "./nats-names";
 import { PullBackoff } from "./pull-backoff";
+import { pullExpiryMs } from "./pull-expiry";
 import { classifyPullError, PullEnding } from "./pull-failure";
+import { Pull, Route, Routes } from "./pull-source";
 import { settlesDeliveryOf } from "./reply-delivery";
 import { UnfencedLease } from "./unfenced-lease";
-
-export const MAX_PULL_EXPIRY_MS = 5_000;
-/** Short enough that a delivery reaches its holder before the shortest lease's first extension is due. */
-export const MIN_PULL_EXPIRY_MS = 1_000;
-
-export function pullExpiryMs(leaseMs: number): number {
-	return Math.max(
-		MIN_PULL_EXPIRY_MS,
-		Math.min(MAX_PULL_EXPIRY_MS, Math.floor(extensionIntervalMs(leaseMs) / 2)),
-	);
-}
-
-export interface Pull extends AsyncIterable<JetStreamDelivery> {
-	stop(): void;
-}
-
-export interface PullRequest {
-	readonly batch: number;
-	readonly expiresMs: number;
-}
-
-export interface PullSource {
-	pull(request: PullRequest): Pull;
-	/** Rejects with the server's refusal when the consumer the source pulls from is gone. */
-	lookup(): Promise<unknown>;
-}
-
-export interface Route {
-	readonly source: PullSource;
-	readonly stream: string;
-}
-
-export interface Routes {
-	readonly topic: Route;
-	/** A competing subscription's, pulled first on every cycle, so its source answers with what it holds ready instead of waiting for more. */
-	readonly redrive?: Route;
-}
 
 interface PullFailure {
 	readonly cause: unknown;

@@ -15,7 +15,6 @@ import {
 	usernamePasswordAuthenticator,
 } from "@nats-io/transport-node";
 import { natsBroker } from "../src/index";
-import { pullExpiryMs } from "../src/nats-consumer";
 import {
 	consumerName,
 	parkingStreamName,
@@ -24,6 +23,7 @@ import {
 	topicStreamName,
 	topicSubject,
 } from "../src/nats-names";
+import { pullExpiryMs } from "../src/pull-expiry";
 import { brokerUrl } from "./broker-url";
 
 export const nats: BrokerProfile = {

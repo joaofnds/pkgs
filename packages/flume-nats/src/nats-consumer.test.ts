@@ -18,14 +18,10 @@ import {
 	TimeoutError,
 } from "@nats-io/transport-node";
 import { rejectionOf } from "../test/rejection-of";
-import {
-	MAX_PULL_EXPIRY_MS,
-	MIN_PULL_EXPIRY_MS,
-	NatsConsumer,
-	pullExpiryMs,
-} from "./nats-consumer";
+import { NatsConsumer } from "./nats-consumer";
 import { JetStreamDelivery } from "./nats-delivered-message";
 import { parkMessageId } from "./nats-names";
+import { pullExpiryMs } from "./pull-expiry";
 import { PullStatusError } from "./pull-status-error";
 import { arrivedPull } from "./test-support/arrived-pull";
 import { ArrivingPull } from "./test-support/arriving-pull";
@@ -861,24 +857,4 @@ describe(NatsConsumer, () => {
 			},
 		);
 	});
-});
-
-describe(pullExpiryMs, () => {
-	it.each([
-		{ leaseMs: MIN_LEASE_MS, expiryMs: MIN_PULL_EXPIRY_MS },
-		{ leaseMs: 12_000, expiryMs: 2_000 },
-		{ leaseMs: MAX_LEASE_MS, expiryMs: MAX_PULL_EXPIRY_MS },
-	])(
-		"pulls for $expiryMs ms under a $leaseMs ms lease",
-		({ leaseMs, expiryMs }) => {
-			expect(pullExpiryMs(leaseMs)).toBe(expiryMs);
-		},
-	);
-
-	it.each([MIN_LEASE_MS, 5_999, 6_000, MAX_LEASE_MS])(
-		"ends a pull before the first extension of a %i ms lease",
-		(leaseMs) => {
-			expect(pullExpiryMs(leaseMs)).toBeLessThan(extensionIntervalMs(leaseMs));
-		},
-	);
 });
