@@ -8,6 +8,7 @@ import { Codec } from "../ports/codec";
 import { BrokerFactory } from "../ports/consumer";
 import { Probe } from "../ports/probe";
 import { Random } from "../ports/random";
+import { ConsoleProbeLogger } from "../probe/console-probe-logger";
 import { LoggingProbe } from "../probe/logging-probe";
 import { SystemRandom } from "../random/system-random";
 import { publishDeadline } from "./publish-deadline";
@@ -80,7 +81,7 @@ export function parseFlumeOptions({
 	codec = new JsonCodec(),
 	clock = new SystemClock(),
 	random = new SystemRandom(),
-	probe = new LoggingProbe(),
+	probe = new LoggingProbe(new ConsoleProbeLogger()),
 	publishDeadlineMs,
 	stopDeadlineMs = DEFAULT_STOP_DEADLINE_MS,
 	...unsupported

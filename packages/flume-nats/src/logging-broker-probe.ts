@@ -1,14 +1,8 @@
-import {
-	ConsoleProbeLogger,
-	FailureObservation,
-	ProbeLogger,
-} from "@joaofnds/flume";
+import { FailureObservation, ProbeLogger } from "@joaofnds/flume";
 import { BrokerProbe } from "./broker-probe";
 
 export class LoggingBrokerProbe implements BrokerProbe {
-	constructor(
-		private readonly logger: ProbeLogger = new ConsoleProbeLogger(),
-	) {}
+	constructor(private readonly logger: ProbeLogger) {}
 
 	connected() {
 		return this.logger.info("flume.broker.connected", {});

@@ -5,6 +5,7 @@ import {
 	Bytes,
 	Clock,
 	CloseIncompleteError,
+	ConsoleProbeLogger,
 	ConsumerTerms,
 	DeliveredMessage,
 	EventId,
@@ -103,7 +104,7 @@ export class RedisBroker implements Broker {
 			instance.id,
 		);
 		this.probe = new GuardedBrokerProbe(
-			options.probe ?? new LoggingBrokerProbe(),
+			options.probe ?? new LoggingBrokerProbe(new ConsoleProbeLogger()),
 		);
 		this.state = new RedisConnectionState(this.links, this.probe);
 		this.memoryGuard = new RedisMemoryGuard(

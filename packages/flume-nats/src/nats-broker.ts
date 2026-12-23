@@ -3,6 +3,7 @@ import {
 	BrokerClosedError,
 	BrokerFactory,
 	Bytes,
+	ConsoleProbeLogger,
 	ConsumerTerms,
 	DeliveredMessage,
 	DeliveryMode,
@@ -72,7 +73,7 @@ export class NatsBroker implements Broker {
 		const { servers, authenticator, deduplication = false } = options;
 
 		this.probe = new GuardedBrokerProbe(
-			options.probe ?? new LoggingBrokerProbe(),
+			options.probe ?? new LoggingBrokerProbe(new ConsoleProbeLogger()),
 		);
 		this.dialler = new NatsDialler(
 			dialServer,

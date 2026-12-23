@@ -1,14 +1,8 @@
-import {
-	ConsoleProbeLogger,
-	FailureObservation,
-	ProbeLogger,
-} from "@joaofnds/flume";
+import { FailureObservation, ProbeLogger } from "@joaofnds/flume";
 import { BrokerProbe, RedisUnreachableConfirmation } from "./broker-probe";
 
 export class LoggingBrokerProbe implements BrokerProbe {
-	constructor(
-		private readonly logger: ProbeLogger = new ConsoleProbeLogger(),
-	) {}
+	constructor(private readonly logger: ProbeLogger) {}
 
 	nodeSizeUnknown(failure: FailureObservation) {
 		return this.logger.warn("flume.broker.node_size_unknown", { failure });

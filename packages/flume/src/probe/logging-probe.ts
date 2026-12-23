@@ -15,13 +15,10 @@ import {
 	TopologyRereadFailureObservation,
 } from "../ports/probe";
 import { ProcessingTiming } from "../ports/processing-timing";
-import { ConsoleProbeLogger } from "./console-probe-logger";
 import { ProbeLogger } from "./probe-logger";
 
 export class LoggingProbe implements Probe {
-	constructor(
-		private readonly logger: ProbeLogger = new ConsoleProbeLogger(),
-	) {}
+	constructor(private readonly logger: ProbeLogger) {}
 
 	subscriptionEnded(
 		event: SubscriptionEndObservation,
