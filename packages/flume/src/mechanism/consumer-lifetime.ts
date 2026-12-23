@@ -41,6 +41,7 @@ export class ConsumerLifetime implements ConsumerObservation {
 
 	observeTerminal(listener: (outcome: ConsumerOutcome) => void): () => void {
 		const state = this.current;
+
 		if (hasEnded(state)) observeSafely(() => listener(state));
 		else this.listeners.add(listener);
 

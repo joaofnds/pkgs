@@ -54,6 +54,7 @@ export class FakeConsumer implements PreparedConsumer {
 
 		const { sub, instanceId, server, connection } = this.options;
 		const group = server.groupOf({ subscription: sub, instanceId });
+
 		if (group) this.join(group);
 		else this.markLost(new TopologyLostError({ lost: ["messages"] }));
 

@@ -1,5 +1,5 @@
-import { wholeTimerDelay } from "../clock/timer-delay";
 import { CancelTimer, Clock } from "../ports/clock";
+import { wholeTimerDelay } from "./timer-delay";
 
 export class SystemClock implements Clock {
 	now(): Date {
