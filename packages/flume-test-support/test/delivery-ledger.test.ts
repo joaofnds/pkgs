@@ -16,8 +16,6 @@ import {
 } from "@joaofnds/flume";
 import {
 	DEFAULT_LEASE_MS,
-	DeadLetter,
-	Envelope,
 	FakeBroker,
 	FakeClock,
 	FakeRandom,
@@ -34,7 +32,6 @@ import { LostEventsError } from "../src/lost-events-error";
 import { overridingSettlements } from "../src/overriding-settlements";
 import { ReusedKeyError } from "../src/reused-key-error";
 import { tappedBroker } from "../src/tapped-broker";
-import { UnquietLedgerError } from "../src/unquiet-ledger-error";
 import { UnresolvedEnrollmentError } from "../src/unresolved-enrollment-error";
 import { UnwatchedTopicError } from "../src/unwatched-topic-error";
 import { AckOnReceiptBroker } from "./ack-on-receipt-broker";
@@ -47,6 +44,8 @@ import { landHeldPublish } from "./land-held-publish";
 import { ledgerRecordCodec } from "./ledger-record-codec";
 import { microtasksDrained } from "./microtasks-drained";
 import { microtasksPassed } from "./microtasks-passed";
+import { missingAt } from "./missing-at";
+import { parkedPayload } from "./parked-payload";
 import { RefusingBroker } from "./refusing-broker";
 import { rejectionOf } from "./rejection-of";
 import { RelabellingBroker } from "./relabelling-broker";
@@ -55,6 +54,7 @@ import { runOnClock } from "./run-on-clock";
 import { ServerStoredEvents } from "./server-stored-events";
 import { StoringReplyLosingBroker } from "./storing-reply-losing-broker";
 import { StubStoredEvents } from "./stub-stored-events";
+import { unquietFor } from "./unquiet-for";
 
 const STOP_CUTOFF_MS = 29_000;
 const ORDERS = "orders";
@@ -108,23 +108,6 @@ function deliverPublished(
 	];
 
 	return broker.deliverFresh(sub, { id: `record-${options.index ?? 0}`, body });
-}
-
-function parkedPayload(server: FakeServer, sub: Subscription) {
-	const [{ body }] = server.publishedTo(sub.parkingAddress());
-
-	return codec.decode(Envelope.parse(DeadLetter.parse(body).body).payload);
-}
-
-function missingAt(label: string, keys: string[]): LostEventsError {
-	return anError(LostEventsError, { missing: new Map([[label, keys]]) });
-}
-
-function unquietFor(quietFor: number) {
-	return expect.objectContaining({
-		constructor: UnquietLedgerError,
-		quietFor,
-	});
 }
 
 const CHARGE_LABEL = '"charge" on "orders" in "ns"';
