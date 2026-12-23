@@ -6,8 +6,9 @@ import {
 	expect,
 	it,
 } from "bun:test";
-import { SystemClock, Topic } from "@joaofnds/flume";
-import { topicStreamName } from "../src/nats-names";
+import { SystemClock, Topic, TopologyReadRefusedError } from "@joaofnds/flume";
+import { rejectionOf } from "@joaofnds/flume-test-support";
+import { parkingStreamName, topicStreamName } from "../src/nats-names";
 import { NatsRetentionSweep } from "../src/nats-retention-sweep";
 import { ApiRequests } from "./support/api-requests";
 import { createRecordStream } from "./support/create-record-stream";
@@ -113,6 +114,29 @@ describe(NatsRetentionSweep, () => {
 			await retention.backlog(topic);
 
 			expect(await listings.heard()).toEqual([]);
+		});
+
+		describe("when the connection is down", () => {
+			it("refuses as disconnected without asking the server", async () => {
+				const { connection, manager, client } = inspector;
+				const disconnected = retentionSweepOver(
+					{ connection, manager, client, state: { connected: false } },
+					systemClock,
+				);
+				await using requests = await ApiRequests.on(
+					`$JS.API.STREAM.INFO.${parkingStreamName(topic)}`,
+				);
+
+				const refusal = await rejectionOf(disconnected.backlog(topic));
+
+				expect({ refusal, asked: await requests.heard() }).toEqual({
+					refusal: expect.objectContaining({
+						constructor: TopologyReadRefusedError,
+						reason: "disconnected",
+					}),
+					asked: [],
+				});
+			});
 		});
 	});
 });

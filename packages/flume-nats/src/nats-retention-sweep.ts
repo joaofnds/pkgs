@@ -23,6 +23,7 @@ import {
 import { deniedPermission } from "./publish-failure";
 import { RecordedPurge } from "./recorded-purge";
 import { topicBacklog } from "./topic-backlog";
+import { topologyRead } from "./topology-refusal";
 
 const SERVER_JUDGED = "server-judged";
 
@@ -77,7 +78,9 @@ export class NatsRetentionSweep implements RetentionSweep {
 	}
 
 	backlog(topic: Topic): Promise<readonly SubscriptionBacklog[]> {
-		return topicBacklog(this.session().manager, topic);
+		const { manager, state } = this.session();
+
+		return topologyRead(state, () => topicBacklog(manager, topic));
 	}
 
 	private async sweepPermitted(
