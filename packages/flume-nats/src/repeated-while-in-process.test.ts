@@ -4,12 +4,12 @@ import { FakeClock, FakeRandom } from "@joaofnds/flume/testing";
 import { pollUntil } from "@joaofnds/flume-test-support";
 import { JetStreamApiError } from "@nats-io/jetstream";
 import { rejectionOf } from "../test/rejection-of";
-import { elapsed } from "./elapsed";
 import {
 	IN_PROCESS_RETRY_DELAY_MS,
 	PUBLISH_REQUEST_TIMEOUT_MS,
 	repeatedWhileInProcess,
 } from "./repeated-while-in-process";
+import { elapsed } from "./test-support/elapsed";
 import { UnansweredRequests } from "./test-support/unanswered-requests";
 
 const DUPLICATE_IN_PROCESS = 10158;

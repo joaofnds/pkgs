@@ -9,7 +9,6 @@ import {
 	TimeoutError,
 } from "@nats-io/transport-node";
 import { rejectionOf } from "../test/rejection-of";
-import { elapsed } from "./elapsed";
 import {
 	FIRST_RESEND_DELAY_MS,
 	isLostWrite,
@@ -18,6 +17,7 @@ import {
 	unlessMissing,
 	untilAnswered,
 } from "./jetstream-answers";
+import { elapsed } from "./test-support/elapsed";
 import { UnansweredRequests } from "./test-support/unanswered-requests";
 
 const SYSTEM_TEMPORARILY_UNAVAILABLE = 10008;

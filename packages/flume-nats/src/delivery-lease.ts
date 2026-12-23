@@ -2,16 +2,22 @@ import {
 	Clock,
 	ConsumerTerms,
 	extensionIntervalMs,
+	pause,
 	Random,
 	SettlementUnconfirmedError,
 } from "@joaofnds/flume";
-import { elapsed } from "./elapsed";
 import { jittered } from "./jittered";
 import { NatsConnectionState } from "./nats-connection-state";
 import { Lease } from "./nats-delivered-message";
 
 /** The shortest wait before a settlement nobody confirmed is sent again. */
 const RETRY_DELAY_MS = 250;
+
+interface RepeatTerms {
+	readonly worthwhile: () => boolean;
+	/** One of them aborts to end the wait before the next try. */
+	readonly signals: readonly AbortSignal[];
+}
 
 /** The lease of a delivery the server gives to another instance once it ends, held by time since JetStream has no fencing token. */
 export class DeliveryLease implements Lease {
@@ -52,18 +58,22 @@ export class DeliveryLease implements Lease {
 				await extend();
 				this.anchoredAtMs = sentAtMs;
 			},
-			() => !this.fenced(),
+			{ worthwhile: () => !this.fenced(), signals: [] },
 		);
 	}
 
-	/** Sends the acknowledgement until the server confirms it, for as long as a lease. */
-	async acknowledge(send: () => Promise<void>): Promise<void> {
+	/** Sends the acknowledgement until the server confirms it, for as long as a lease and never again once the signal aborts. */
+	async acknowledge(
+		send: () => Promise<void>,
+		signal: AbortSignal,
+	): Promise<void> {
 		const { terms, clock } = this.props;
 		const lastTryBeforeMs = clock.monotonicNow() + terms.leaseMs;
-		await this.untilConfirmed(
-			send,
-			() => clock.monotonicNow() < lastTryBeforeMs,
-		);
+		await this.untilConfirmed(send, {
+			worthwhile: () =>
+				!signal.aborted && clock.monotonicNow() < lastTryBeforeMs,
+			signals: [signal],
+		});
 	}
 
 	/** Sends the hand-back once, since a repeat of one that landed takes the delivery from its next holder. */
@@ -78,7 +88,7 @@ export class DeliveryLease implements Lease {
 	/** Sends nothing while the connection is down, since the driver drops what it buffers until its last dial and sends the rest however late. */
 	private async untilConfirmed(
 		send: () => Promise<void>,
-		worthwhile: () => boolean,
+		{ worthwhile, signals }: RepeatTerms,
 	): Promise<void> {
 		const { clock, random, connection } = this.props;
 		let unconfirmed = new SettlementUnconfirmedError();
@@ -92,7 +102,7 @@ export class DeliveryLease implements Lease {
 					unconfirmed = cause;
 				}
 			}
-			await elapsed(jittered(RETRY_DELAY_MS, random), clock);
+			await pause(jittered(RETRY_DELAY_MS, random), { clock, signals });
 		} while (worthwhile());
 
 		throw unconfirmed;

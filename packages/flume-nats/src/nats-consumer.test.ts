@@ -31,7 +31,6 @@ import {
 	TimeoutError,
 } from "@nats-io/transport-node";
 import { rejectionOf } from "../test/rejection-of";
-import { elapsed } from "./elapsed";
 import { GuardedBrokerProbe } from "./guarded-broker-probe";
 import { NatsConnectionState } from "./nats-connection-state";
 import {
@@ -45,6 +44,7 @@ import { JetStreamDelivery } from "./nats-delivered-message";
 import { parkMessageId } from "./nats-names";
 import { PullStatusError } from "./pull-status-error";
 import { ArrivingPull } from "./test-support/arriving-pull";
+import { elapsed } from "./test-support/elapsed";
 import { EndedPull } from "./test-support/ended-pull";
 import { JoinedPull } from "./test-support/joined-pull";
 import { RecordingBrokerProbe } from "./test-support/recording-broker-probe";
@@ -554,6 +554,7 @@ describe(NatsConsumer, () => {
 						const park = msg.park(
 							subscription.parkingAddress(),
 							new Uint8Array([7]),
+							new AbortController().signal,
 						);
 						parkStarted.resolve();
 						await park.catch(() => {});
@@ -654,7 +655,11 @@ describe(NatsConsumer, () => {
 				redrive,
 				parking,
 				deliver: async (msg) => {
-					void msg.park(subscription.parkingAddress(), new Uint8Array([7]));
+					void msg.park(
+						subscription.parkingAddress(),
+						new Uint8Array([7]),
+						new AbortController().signal,
+					);
 					parked.resolve();
 				},
 			});
@@ -893,6 +898,19 @@ describe(NatsConsumer, () => {
 				},
 				statuses,
 			);
+
+			expect(topic.lookups).toBe(0);
+		});
+
+		it("looks nothing up once it has stopped", async () => {
+			const topic = new ScriptedPulls();
+			const held: DeliveredMessage[] = [];
+			const subject = await unconfirmed(topic, async (msg) => {
+				held.push(msg);
+			});
+			await subject.stop();
+
+			await rejectionOf(held[0].ack());
 
 			expect(topic.lookups).toBe(0);
 		});

@@ -34,7 +34,7 @@ export interface ParkingPublisher {
 export interface Lease {
 	fenced(): boolean;
 	renew(extend: () => Promise<void>): Promise<void>;
-	acknowledge(send: () => Promise<void>): Promise<void>;
+	acknowledge(send: () => Promise<void>, signal: AbortSignal): Promise<void>;
 	handBack(send: () => Promise<void>): Promise<void>;
 }
 
@@ -104,7 +104,11 @@ export class NatsDeliveredMessage implements DeliveredMessage {
 		return "held";
 	}
 
-	async park(destination: ParkingAddress, frame: Bytes): Promise<Hold> {
+	async park(
+		destination: ParkingAddress,
+		frame: Bytes,
+		signal: AbortSignal,
+	): Promise<Hold> {
 		if (this.lease.fenced()) return "fenced";
 
 		const { source, publisher } = this.parking;
@@ -117,7 +121,7 @@ export class NatsDeliveredMessage implements DeliveredMessage {
 				storedAtMs: this.storedAtMs,
 			}),
 		);
-		await this.lease.acknowledge(() => this.ack());
+		await this.lease.acknowledge(() => this.ack(), signal);
 		return "held";
 	}
 

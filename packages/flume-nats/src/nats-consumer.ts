@@ -290,7 +290,7 @@ export class NatsConsumer implements PreparedConsumer {
 	}
 
 	private async endIfGone(route: Route): Promise<void> {
-		if (this.lookingUp || !this.connection.connected) return;
+		if (this.stopping || this.lookingUp || !this.connection.connected) return;
 
 		this.lookingUp = true;
 		const loss = await this.lossOf(route);

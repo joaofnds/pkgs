@@ -13,8 +13,8 @@ export class UnfencedLease implements Lease {
 		return this.lease.renew(extend);
 	}
 
-	acknowledge(send: () => Promise<void>): Promise<void> {
-		return this.lease.acknowledge(send);
+	acknowledge(send: () => Promise<void>, signal: AbortSignal): Promise<void> {
+		return this.lease.acknowledge(send, signal);
 	}
 
 	handBack(send: () => Promise<void>): Promise<void> {

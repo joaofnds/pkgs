@@ -14,6 +14,7 @@ import { NatsDeliveredMessage } from "./nats-delivered-message";
 import { ScriptedParkingPublisher } from "./test-support/scripted-parking-publisher";
 import { SpyJetStreamDelivery } from "./test-support/spy-jet-stream-delivery";
 
+const unbounded = new AbortController().signal;
 const LEASE_MS = 6_000;
 const TWO_THIRDS_MS = 4_000;
 const STORED_AT_MS = 1_700_000_000_123;
@@ -47,6 +48,16 @@ describe(NatsDeliveredMessage, () => {
 				unsettled++;
 			},
 		});
+	}
+
+	/** Resolves once an unconfirmed acknowledgement waits on the clock to be sent again. */
+	function sendingAgain(): Promise<void> {
+		return pollUntil(
+			"the acknowledgement waits to be sent again",
+			() => clock.pendingTimers === 1,
+			1_000,
+			new SystemClock(),
+		);
 	}
 
 	beforeEach(() => {
@@ -112,7 +123,7 @@ describe(NatsDeliveredMessage, () => {
 	it("parks a delivery it holds on its parking address under the park id of its source stream and position", async () => {
 		const msg = pulled();
 
-		const park = msg.park(destination, FRAME);
+		const park = msg.park(destination, FRAME, unbounded);
 		parking.confirm();
 
 		expect(await park).toBe("held");
@@ -127,7 +138,7 @@ describe(NatsDeliveredMessage, () => {
 
 	it("acknowledges a delivery it parks only once the server confirmed its dead letter stored", async () => {
 		const msg = pulled();
-		const park = msg.park(destination, FRAME);
+		const park = msg.park(destination, FRAME, unbounded);
 		await Promise.resolve();
 		const acksBeforeConfirmation = delivery.acknowledgements;
 
@@ -170,14 +181,9 @@ describe(NatsDeliveredMessage, () => {
 		});
 
 		it("sends that of a parked delivery again, since its dead letter is stored", async () => {
-			const park = pulled().park(destination, FRAME);
+			const park = pulled().park(destination, FRAME, unbounded);
 			parking.confirm();
-			await pollUntil(
-				"the acknowledgement waits to be sent again",
-				() => clock.pendingTimers === 1,
-				1_000,
-				new SystemClock(),
-			);
+			await sendingAgain();
 
 			delivery.answer = async () => {};
 			clock.advance(LEASE_MS / 2);
@@ -186,12 +192,33 @@ describe(NatsDeliveredMessage, () => {
 		});
 	});
 
+	describe("when its park's signal aborts before the server confirms its acknowledgement", () => {
+		it("fails the park at once and sends no other acknowledgement", async () => {
+			const unconfirmed = new SettlementUnconfirmedError();
+			delivery.answer = () => Promise.reject(unconfirmed);
+			const stopping = new AbortController();
+			const park = rejectionOf(
+				pulled().park(destination, FRAME, stopping.signal),
+			);
+			parking.confirm();
+			await sendingAgain();
+
+			stopping.abort();
+
+			expect({
+				rejection: await park,
+				acknowledgements: delivery.acknowledgements,
+				timers: clock.pendingTimers,
+			}).toEqual({ rejection: unconfirmed, acknowledgements: 1, timers: 0 });
+		});
+	});
+
 	describe("when the server refuses to store its dead letter", () => {
 		it("fails the park with the refusal and leaves the delivery unacknowledged", async () => {
 			const refusal = new Error("parking refused");
 			const msg = pulled();
 
-			const park = msg.park(destination, FRAME);
+			const park = msg.park(destination, FRAME, unbounded);
 			parking.refuse(refusal);
 
 			expect([
@@ -216,7 +243,7 @@ describe(NatsDeliveredMessage, () => {
 			const msg = pulled();
 			clock.advance(TWO_THIRDS_MS + 1);
 
-			const hold = await msg.park(destination, FRAME);
+			const hold = await msg.park(destination, FRAME, unbounded);
 
 			expect([hold, parking.published, delivery.acknowledgements]).toEqual([
 				"fenced",

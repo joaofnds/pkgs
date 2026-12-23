@@ -1,5 +1,4 @@
-import { Clock, MAX_PUBLISH_DEADLINE_MS, Random } from "@joaofnds/flume";
-import { elapsed } from "./elapsed";
+import { Clock, MAX_PUBLISH_DEADLINE_MS, pause, Random } from "@joaofnds/flume";
 import { jittered } from "./jittered";
 import { duplicateInProcess } from "./publish-failure";
 
@@ -26,7 +25,10 @@ export async function repeatedWhileInProcess<T>(
 		} catch (cause) {
 			if (!duplicateInProcess(cause)) throw cause;
 
-			await elapsed(jittered(IN_PROCESS_RETRY_DELAY_MS, random), clock);
+			await pause(jittered(IN_PROCESS_RETRY_DELAY_MS, random), {
+				clock,
+				signals: [],
+			});
 			timeoutMs =
 				PUBLISH_REQUEST_TIMEOUT_MS - (clock.monotonicNow() - startedAt);
 			if (timeoutMs <= 0) throw cause;

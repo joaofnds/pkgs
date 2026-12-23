@@ -15,6 +15,7 @@ import { DeliveryLease } from "./delivery-lease";
 import { UnansweredRequests } from "./test-support/unanswered-requests";
 import { UnfencedLease } from "./unfenced-lease";
 
+const unbounded = new AbortController().signal;
 const LEASE_MS = 6_000;
 const HELD_FOR_MS = LEASE_MS - extensionIntervalMs(LEASE_MS);
 /** Half again the shortest wait, as the fake random draws it. */
@@ -161,7 +162,7 @@ describe(DeliveryLease, () => {
 		});
 		clock.advance(HELD_FOR_MS + 1);
 
-		const acknowledged = lease.acknowledge(acknowledgements.confirm);
+		const acknowledged = lease.acknowledge(acknowledgements.confirm, unbounded);
 		await sendingAgainOn(clock);
 		clock.advance(RETRY_DELAY_MS);
 		await acknowledged;
@@ -178,7 +179,7 @@ describe(DeliveryLease, () => {
 			failure: new SettlementUnconfirmedError(),
 			failures: 1,
 		});
-		const acknowledged = lease.acknowledge(acknowledgements.confirm);
+		const acknowledged = lease.acknowledge(acknowledgements.confirm, unbounded);
 		await sendingAgainOn(clock);
 
 		clock.advance(RETRY_DELAY_MS - 1);
@@ -193,7 +194,9 @@ describe(DeliveryLease, () => {
 		const failure = new SettlementUnconfirmedError();
 		const acknowledgements = new UnansweredRequests({ clock, failure });
 
-		const rejection = rejectionOf(lease.acknowledge(acknowledgements.confirm));
+		const rejection = rejectionOf(
+			lease.acknowledge(acknowledgements.confirm, unbounded),
+		);
 		await sendingAgainOn(clock);
 		clock.advance(HELD_FOR_MS);
 		await sendingAgainOn(clock);
