@@ -40,9 +40,11 @@ export class Envelope {
 		payload: Uint8Array,
 	): Uint8Array {
 		validateFrameSize(payload, MAX_PAYLOAD_BYTES);
+
 		const dispatchedAt = metadata.dispatchedAt.getTime();
 
 		Envelope.validateTimestamp(dispatchedAt);
+
 		const producer = encoder.encode(metadata.id.producer);
 		const value = encoder.encode(metadata.id.value);
 		const headerLength = FIXED_HEADER_BYTES + producer.length + value.length;
@@ -64,6 +66,7 @@ export class Envelope {
 
 	static parse(bytes: Uint8Array): Envelope {
 		validateFrameSize(bytes, MAX_LIVE_FRAME_BYTES);
+
 		if (bytes.byteLength === 0) throw new InvalidEnvelopeError("version");
 
 		const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -77,6 +80,7 @@ export class Envelope {
 		const time = view.getFloat64(TIMESTAMP_OFFSET);
 
 		Envelope.validateTimestamp(time);
+
 		const producerLength = view.getUint16(PRODUCER_LENGTH_OFFSET);
 		const valueLength = view.getUint16(ID_LENGTH_OFFSET);
 		const producerEnd = FIXED_HEADER_BYTES + producerLength;

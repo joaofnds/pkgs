@@ -37,20 +37,29 @@ export class TopicCapacity {
 
 	/** Whether an emit to the topic waits on a read of its length. */
 	caps(topic: Topic): boolean {
-		return !this.store.capsTopicEntries && this.limits.has(topic.key());
+		return this.limit(topic) !== undefined;
 	}
 
 	async admit(topic: Topic, eventId: EventId): Promise<void> {
-		const maxEntries = this.limits.get(topic.key());
-		if (maxEntries === undefined || this.store.capsTopicEntries) return;
+		const maxEntries = this.limit(topic);
+		if (maxEntries === undefined) return;
 
-		let length: number;
+		const length = await this.lengthBefore(eventId, topic);
+		if (length >= maxEntries) throw new PublishRefusedError("full", eventId);
+	}
+
+	private limit(topic: Topic): number | undefined {
+		if (this.store.capsTopicEntries) return undefined;
+
+		return this.limits.get(topic.key());
+	}
+
+	private async lengthBefore(eventId: EventId, topic: Topic): Promise<number> {
 		try {
-			length = await this.length(topic);
+			return await this.length(topic);
 		} catch (cause) {
 			throw publishFailureOfRead(cause, eventId);
 		}
-		if (length >= maxEntries) throw new PublishRefusedError("full", eventId);
 	}
 
 	private length(topic: Topic): Promise<number> {

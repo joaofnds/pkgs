@@ -3,7 +3,7 @@ import { TopicDeclaration } from "../domain/topic-declaration";
 import { Declaration } from "../ports/declaration";
 import { TopologyStore } from "../ports/topology-store";
 import { DeclarationMode } from "./declaration-mode";
-import { DeclarationOutcome, DeclarationTally } from "./declaration-outcome";
+import { DeclarationOutcome } from "./declaration-outcome";
 import {
 	DeclarationSettlement,
 	endedWith,
@@ -12,6 +12,7 @@ import {
 	RETIRED,
 	WAITING,
 } from "./declaration-settlement";
+import { DeclarationTally } from "./declaration-tally";
 import { topicEntry } from "./entry-ref";
 import { Recreation } from "./recreation";
 import { SubscriptionDeclarer } from "./subscription-declarer";

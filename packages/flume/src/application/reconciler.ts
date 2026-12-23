@@ -9,7 +9,7 @@ import { TopicEntry, TopicSettings } from "../domain/topic-entry";
 import { EntrySettings, TopologyEntry } from "../domain/topology-entry";
 import { Declaration } from "../ports/declaration";
 import { PositionResource, TopologyStore } from "../ports/topology-store";
-import { DeclarationOutcome, DeclarationTally } from "./declaration-outcome";
+import { DeclarationOutcome } from "./declaration-outcome";
 import {
 	DeclarationSettlement,
 	endedWith,
@@ -18,6 +18,7 @@ import {
 	RETIRED,
 	WAITING,
 } from "./declaration-settlement";
+import { DeclarationTally } from "./declaration-tally";
 import { EntryRef, subscriptionEntry, topicEntry } from "./entry-ref";
 import {
 	NO_POSITION_READ,

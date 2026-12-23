@@ -37,9 +37,11 @@ export class PublishWindow {
 			};
 
 			this.waiting.add(publish);
+
 			const cancelTimer = deadline.onExpiry(() => {
 				this.waiting.delete(publish);
 				reject(new PublishRefusedError("window-full", eventId));
+
 				this.admitWaiting();
 			});
 		});
@@ -60,6 +62,7 @@ export class PublishWindow {
 			release: () => {
 				this.count--;
 				this.bytes -= bytes;
+
 				this.admitWaiting();
 			},
 		};

@@ -15,27 +15,34 @@ const VERSION = 4;
 const HEADER_BYTES = 3;
 export const MAX_METADATA_BYTES =
 	MAX_PARKING_FRAME_BYTES - MAX_LIVE_FRAME_BYTES - HEADER_BYTES;
+
 const encoder = new TextEncoder();
 const decoder = new TextDecoder("utf-8", { fatal: true });
+
 const READABLE_CAUSES = [
 	"exhausted",
 	"delivery-limit",
 	"permanent-failure",
 	"retention-deadline",
 ] as const;
+
 const UNREADABLE_CAUSES = [
 	"invalid-envelope",
 	"unsupported-envelope-version",
 ] as const;
+
 export interface ReadableSource {
 	readonly cause: (typeof READABLE_CAUSES)[number];
 }
+
 export interface UnreadableSource {
 	readonly cause: (typeof UNREADABLE_CAUSES)[number];
 	readonly brokerId: string;
 }
+
 export type ParkingSource = ReadableSource | UnreadableSource;
 export type ParkingCause = ParkingSource["cause"];
+
 export interface ParkingDetails {
 	readonly source: ParkingSource;
 	readonly destination: ParkingAddress;
@@ -72,6 +79,7 @@ function validateSource(source: unknown): asserts source is ParkingSource {
 
 function validateDetails(details: ParkingDetails): void {
 	validateSource(details.source);
+
 	if (!(details.destination instanceof ParkingAddress))
 		throw new InvalidDeadLetterError("destination");
 
@@ -148,6 +156,14 @@ function readDestination(destination: unknown): ParkingAddress {
 	}
 }
 
+function decodeMetadata(encoded: Uint8Array): unknown {
+	try {
+		return JSON.parse(decoder.decode(encoded));
+	} catch (cause) {
+		throw new InvalidDeadLetterError("metadata", cause);
+	}
+}
+
 function readMetadata(metadata: unknown): ParkingDetails {
 	if (!isRecord(metadata)) throw new InvalidDeadLetterError("metadata");
 
@@ -192,19 +208,25 @@ export class DeadLetter {
 	readonly details: ParkingDetails;
 	readonly eventId?: EventId;
 	private readonly frame: Uint8Array;
+
 	constructor(props: { body: Uint8Array; details: ParkingDetails }) {
 		validateDetails(props.details);
+
 		if (readable(props.details.source))
 			this.eventId = envelopeIn(props.body).id;
+
 		this.frame = encode(props.body, props.details);
 		this.body = props.body;
 		this.details = props.details;
 	}
+
 	toBytes(): Uint8Array {
 		return this.frame;
 	}
+
 	static parse(bytes: Uint8Array): DeadLetter {
 		validateFrameSize(bytes, MAX_PARKING_FRAME_BYTES);
+
 		if (bytes.length < HEADER_BYTES)
 			throw new TruncatedDeadLetterError(bytes.length);
 
@@ -220,14 +242,7 @@ export class DeadLetter {
 		if (metadataLength === 0 || metadataLength > MAX_METADATA_BYTES)
 			throw new InvalidDeadLetterError("metadata length");
 
-		let metadata: unknown;
-		try {
-			metadata = JSON.parse(
-				decoder.decode(bytes.subarray(HEADER_BYTES, metadataEnd)),
-			);
-		} catch (cause) {
-			throw new InvalidDeadLetterError("metadata", cause);
-		}
+		const metadata = decodeMetadata(bytes.subarray(HEADER_BYTES, metadataEnd));
 
 		return new DeadLetter({
 			body: bytes.slice(metadataEnd),
