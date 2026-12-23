@@ -78,7 +78,7 @@ async function removeTestContainers(): Promise<number> {
 		await Bun.sleep(250);
 	if (left.length === 0) return 0;
 	console.error(`Removing test containers that outlived the run: ${left}`);
-	return Bun.spawn(["docker", "rm", "--force", ...left], {
+	return Bun.spawn(["docker", "rm", "--force", "--volumes", ...left], {
 		stdout: "ignore",
 		stderr: "inherit",
 		timeout: 30_000,
