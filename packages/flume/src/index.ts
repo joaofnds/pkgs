@@ -4,22 +4,15 @@ export { DeadlineExceededError } from "./application/deadline-exceeded-error";
 export type { UndeclaredTarget } from "./application/declaration-incomplete-error";
 export { DeclarationIncompleteError } from "./application/declaration-incomplete-error";
 export type { DeclarationMode } from "./application/declaration-mode";
+export type {
+	DeclareOptions,
+	RecreateTarget,
+} from "./application/declare-options";
 export type { PublishOptions } from "./application/dispatcher";
 export { MAX_PUBLISH_DEADLINE_MS } from "./application/dispatcher";
 export { DuplicateSubscriptionError } from "./application/duplicate-subscription-error";
-export type {
-	DeclareOptions,
-	ParkedOptions,
-	RecreateTarget,
-	RedriveResult,
-	RetireOptions,
-	RetireTarget,
-	RetryOptions,
-	StartOptions,
-	SubscribeOptions,
-	TopicOptions,
-} from "./application/flume";
-export { Flume, MAX_PARKED_LIMIT } from "./application/flume";
+export type { RedriveResult } from "./application/flume";
+export { Flume } from "./application/flume";
 export { FlumeAlreadyStartedError } from "./application/flume-already-started-error";
 export { FlumeBusyError } from "./application/flume-busy-error";
 export type {
@@ -35,16 +28,25 @@ export type {
 	ParkedMessage,
 	UndecodableParkedRecord,
 } from "./application/parked-message";
+export type { ParkedOptions } from "./application/parked-options";
+export { MAX_PARKED_LIMIT } from "./application/parked-options";
 export type { ParkingRejectedReason } from "./application/parking-rejected-error";
 export { ParkingRejectedError } from "./application/parking-rejected-error";
 export { RegistrationClosedError } from "./application/registration-closed-error";
+export type { RetireOptions, RetireTarget } from "./application/retire-options";
 export type {
 	RetiredName,
 	RetireRejectedReason,
 } from "./application/retire-rejected-error";
 export { RetireRejectedError } from "./application/retire-rejected-error";
 export { RollbackFailedError } from "./application/rollback-failed-error";
+export type { StartOptions } from "./application/start-options";
 export { StopFailedError } from "./application/stop-failed-error";
+export type {
+	RetryOptions,
+	SubscribeOptions,
+} from "./application/subscribe-options";
+export type { TopicOptions } from "./application/topic-options";
 export type { TopologyEndReason } from "./application/topology-end";
 export type { PortContract, PortMembers } from "./application/validate-port";
 export { validatePort } from "./application/validate-port";

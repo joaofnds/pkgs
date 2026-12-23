@@ -29,6 +29,7 @@ import { DeclarationMode } from "./declaration-mode";
 import { DeclarationOutcome, DeclarationTally } from "./declaration-outcome";
 import { SubscriptionTerms } from "./governing-terms";
 import { readableEntry } from "./readable-entry";
+import { Recreation } from "./recreation";
 import { RetiredName, RetireRejectedError } from "./retire-rejected-error";
 import { SubscriptionEnding, TopologyEndReason } from "./topology-end";
 import {
@@ -73,11 +74,6 @@ type ReconcileStep =
 			readonly current: Bytes;
 			readonly next: TopologyEntry;
 	  };
-
-export interface Recreation {
-	readonly topics: readonly TopicDeclaration[];
-	readonly subscriptions: readonly Subscription[];
-}
 
 const NO_POSITION_READ: PositionResource = Object.freeze({
 	kind: "present",

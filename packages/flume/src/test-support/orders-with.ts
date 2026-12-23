@@ -1,4 +1,4 @@
-import { SubscribeOptions } from "../application/flume";
+import { SubscribeOptions } from "../application/subscribe-options";
 import { Flume } from "../index";
 import { RecordingHandler } from "../testing/recording-handler";
 
