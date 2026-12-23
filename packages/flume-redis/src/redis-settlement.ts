@@ -137,14 +137,16 @@ export class RedisSettlement implements Settlement {
 		const parkingStream = parkingStreamKey(sub);
 		const mark = parkMarkKey(sub, { stream, id: entry.id });
 
-		await connection.watch(mark);
-
-		if ((await this.hold(entry, connection)) === "fenced") return "fenced";
+		const [, hold, parkingType] = await Promise.all([
+			connection.watch(mark),
+			this.hold(entry, connection),
+			connection.type(parkingStream),
+		]);
+		if (hold === "fenced") return hold;
 
 		// Without it, an XADD that fails on a key of another type would still let
 		// the XACK drop the message.
-		if ((await connection.type(parkingStream)) !== "stream")
-			throw this.lostParking();
+		if (parkingType !== "stream") throw this.lostParking();
 
 		// NOMKSTREAM would drop the dead letter of a stream deleted since that
 		// check while the XACK commits.
