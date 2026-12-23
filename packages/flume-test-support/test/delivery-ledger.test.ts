@@ -19,11 +19,9 @@ import {
 	FakeRandom,
 	FakeServer,
 } from "@joaofnds/flume/testing";
-import {
-	DeliveryLedger,
-	LedgerInstance,
-	LedgerObservation,
-} from "../src/delivery-ledger";
+import { DeliveryLedger } from "../src/delivery-ledger";
+import { LedgerObservation } from "../src/ledger-evidence";
+import { LedgerInstance } from "../src/ledger-instance";
 import { LedgerDestination } from "../src/ledger-destination";
 import { LedgerEvidenceError } from "../src/ledger-evidence-error";
 import { LostEventsError } from "../src/lost-events-error";

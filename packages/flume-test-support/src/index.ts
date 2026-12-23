@@ -14,16 +14,6 @@ export type {
 	DeliveryEvidencePhase,
 } from "./delivery-evidence-scenario";
 export { deliveryEvidenceScenario } from "./delivery-evidence-scenario";
-export type {
-	LedgerCounts,
-	LedgerEmission,
-	LedgerEmitOptions,
-	LedgerInstance,
-	LedgerObservation,
-	LedgerPublishOutcome,
-	LedgerSubscribeOptions,
-	LedgerSubscription,
-} from "./delivery-ledger";
 export { DeliveryLedger } from "./delivery-ledger";
 export type { EffectJournal } from "./effect-journal";
 export { MemoryEffectJournal } from "./effect-journal";
@@ -46,12 +36,20 @@ export { faultUnderLoadScenario } from "./fault-under-load-scenario";
 export { HalfOpenRedisConnections } from "./half-open-redis-connections";
 export { HeldHandler } from "./held-handler";
 export type { LedgerDestination } from "./ledger-destination";
+export type { LedgerEmission, LedgerPublishOutcome } from "./ledger-emission";
+export type { LedgerCounts, LedgerObservation } from "./ledger-evidence";
 export type {
 	LedgerEvidenceFailure,
 	LedgerEvidenceProblem,
 } from "./ledger-evidence-error";
 export { LedgerEvidenceError } from "./ledger-evidence-error";
 export type { LedgerFault } from "./ledger-fault";
+export type {
+	LedgerEmitOptions,
+	LedgerInstance,
+	LedgerSubscribeOptions,
+	LedgerSubscription,
+} from "./ledger-instance";
 export type {
 	LongOutageControls,
 	LongOutageEvidence,

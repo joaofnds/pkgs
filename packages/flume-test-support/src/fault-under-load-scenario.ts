@@ -8,12 +8,13 @@ import {
 } from "@joaofnds/flume";
 import { BroadcastPositions } from "./broadcast-positions";
 import { ConnectedWatch } from "./connected-watch";
-import { DeliveryLedger, LedgerInstance } from "./delivery-ledger";
+import { DeliveryLedger } from "./delivery-ledger";
 import { EffectJournal, MemoryEffectJournal } from "./effect-journal";
 import { subscribeEffects } from "./effect-subscription";
 import { elapsed } from "./elapsed";
 import { requireBroadcastPositionKept } from "./kept-broadcast-position";
 import { LedgerDestination } from "./ledger-destination";
+import { LedgerInstance } from "./ledger-instance";
 import { overridingSettlements } from "./overriding-settlements";
 import { PendingDeliveries } from "./pending-deliveries";
 import { pollUntil } from "./poll-until";
@@ -131,14 +132,7 @@ class FaultUnderLoadRun {
 				async () => {
 					watch.stop();
 				},
-				async () => {
-					const failures = await producer.stop();
-					if (failures.length > 0)
-						throw new AggregateError(
-							failures,
-							"emits failed for a reason other than the publish",
-						);
-				},
+				() => producer.finish(),
 				() => this.app.flume.stop(),
 			],
 		);

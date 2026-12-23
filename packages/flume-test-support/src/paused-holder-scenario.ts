@@ -6,16 +6,14 @@ import {
 	JsonCodec,
 	Random,
 } from "@joaofnds/flume";
-import {
-	DeliveryLedger,
-	LedgerCounts,
-	LedgerInstance,
-} from "./delivery-ledger";
+import { DeliveryLedger } from "./delivery-ledger";
 import { MemoryEffectJournal } from "./effect-journal";
 import { subscribeEffects } from "./effect-subscription";
 import { elapsed } from "./elapsed";
 import { HeldHandler } from "./held-handler";
 import { LedgerDestination } from "./ledger-destination";
+import { LedgerCounts } from "./ledger-evidence";
+import { LedgerInstance } from "./ledger-instance";
 import { PendingDeliveries } from "./pending-deliveries";
 import { pollUntil } from "./poll-until";
 import { RecordedSettlements } from "./recorded-settlements";

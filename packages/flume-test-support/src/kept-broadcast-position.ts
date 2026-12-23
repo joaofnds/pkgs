@@ -1,7 +1,7 @@
 import { InstancePosition, SubscriptionAddress, Topic } from "@joaofnds/flume";
 import { BroadcastPositions } from "./broadcast-positions";
-import { LedgerInstance } from "./delivery-ledger";
 import { LedgerDestination } from "./ledger-destination";
+import { LedgerInstance } from "./ledger-instance";
 import { LostBroadcastPositionError } from "./lost-broadcast-position-error";
 
 export function positionOf(

@@ -7,13 +7,14 @@ import {
 } from "@joaofnds/flume";
 import { PUBLISH_WINDOW_MAX_COUNT } from "@joaofnds/flume/testing";
 import { BroadcastPositions } from "./broadcast-positions";
-import { DeliveryLedger, LedgerInstance } from "./delivery-ledger";
+import { DeliveryLedger } from "./delivery-ledger";
 import { MemoryEffectJournal } from "./effect-journal";
 import { subscribeEffects } from "./effect-subscription";
 import { elapsed } from "./elapsed";
 import { outcomeOf, tally } from "./emit-outcomes";
 import { requireBroadcastPositionKept } from "./kept-broadcast-position";
 import { LedgerDestination } from "./ledger-destination";
+import { LedgerInstance } from "./ledger-instance";
 import { PendingDeliveries } from "./pending-deliveries";
 import { pollUntil } from "./poll-until";
 import { runThenCleanUp } from "./run-then-clean-up";

@@ -11,7 +11,8 @@ import {
 	FakeServer,
 	sweepPeriodMs,
 } from "@joaofnds/flume/testing";
-import { DeliveryLedger, LedgerInstance } from "../src/delivery-ledger";
+import { DeliveryLedger } from "../src/delivery-ledger";
+import { LedgerInstance } from "../src/ledger-instance";
 import {
 	positionOf,
 	requireBroadcastPositionKept,

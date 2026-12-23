@@ -9,11 +9,7 @@ import {
 	Retention,
 } from "@joaofnds/flume";
 import { BroadcastPositions } from "./broadcast-positions";
-import {
-	DeliveryLedger,
-	LedgerCounts,
-	LedgerInstance,
-} from "./delivery-ledger";
+import { DeliveryLedger } from "./delivery-ledger";
 import { MemoryEffectJournal } from "./effect-journal";
 import { subscribeEffects } from "./effect-subscription";
 import {
@@ -21,7 +17,10 @@ import {
 	requireBroadcastPositionKept,
 } from "./kept-broadcast-position";
 import { LedgerDestination } from "./ledger-destination";
+import { LedgerCounts } from "./ledger-evidence";
+import { LedgerInstance } from "./ledger-instance";
 import { pollUntil } from "./poll-until";
+import { QUIET_MS } from "./quiet-window";
 import { runThenCleanUp } from "./run-then-clean-up";
 import { StoredEvents } from "./stored-events";
 import { unknownGapsOf } from "./unknown-gaps";
@@ -57,7 +56,6 @@ export interface PausedBroadcastEvidence {
 const BEFORE = "before";
 const AFTER = "after";
 const SUBSCRIPTION = "cache";
-const QUIET_MS = 1_000;
 /** A topic this young is swept often enough for the live instance to remove the paused one's position soon after the threshold. */
 export const PAUSED_BROADCAST_TOPIC_AGE_MS = 60_000;
 

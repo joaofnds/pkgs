@@ -1,6 +1,7 @@
 import { MAX_PUBLISH_DEADLINE_MS } from "@joaofnds/flume";
 import { FakeBroker, FakeClock } from "@joaofnds/flume/testing";
-import { LedgerEmission, LedgerInstance } from "../src/delivery-ledger";
+import { LedgerEmission } from "../src/ledger-emission";
+import { LedgerInstance } from "../src/ledger-instance";
 
 export async function emitPastDeadline(
 	app: LedgerInstance & { readonly broker: FakeBroker },

@@ -3,6 +3,7 @@ import { DeliveryLedger } from "./delivery-ledger";
 import { LedgerDestination } from "./ledger-destination";
 import { PendingDeliveries } from "./pending-deliveries";
 import { pollUntil } from "./poll-until";
+import { QUIET_MS } from "./quiet-window";
 
 export interface SettlementWait {
 	readonly pending: PendingDeliveries;
@@ -10,8 +11,6 @@ export interface SettlementWait {
 	readonly withinMs: number;
 	readonly clock: Clock;
 }
-
-const QUIET_MS = 1_000;
 
 export function nothingPending({
 	pending,

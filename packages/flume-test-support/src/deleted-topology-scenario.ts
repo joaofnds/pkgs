@@ -5,15 +5,14 @@ import {
 	JsonCodec,
 	Random,
 } from "@joaofnds/flume";
-import {
-	DeliveryLedger,
-	LedgerCounts,
-	LedgerInstance,
-} from "./delivery-ledger";
+import { DeliveryLedger } from "./delivery-ledger";
 import { MemoryEffectJournal } from "./effect-journal";
 import { subscribeEffects } from "./effect-subscription";
 import { LedgerDestination } from "./ledger-destination";
+import { LedgerCounts } from "./ledger-evidence";
+import { LedgerInstance } from "./ledger-instance";
 import { pollUntil } from "./poll-until";
+import { QUIET_MS } from "./quiet-window";
 import { runThenCleanUp } from "./run-then-clean-up";
 import { StoredEvents } from "./stored-events";
 import { unknownGapsOf } from "./unknown-gaps";
@@ -36,7 +35,6 @@ export interface DeletedTopologyEvidence {
 
 const BEFORE = "before";
 const SUBSCRIPTION = "receipt";
-const QUIET_MS = 1_000;
 
 export async function deletedTopologyScenario(
 	controls: DeletedTopologyControls,

@@ -4,7 +4,7 @@ import {
 	PublishRejectedError,
 	PublishUnknownError,
 } from "@joaofnds/flume";
-import { LedgerInstance } from "./delivery-ledger";
+import { LedgerInstance } from "./ledger-instance";
 
 const EMIT_INTERVAL_MS = 20;
 
@@ -27,6 +27,16 @@ export class SteadyProducer {
 	stop(): Promise<readonly unknown[]> {
 		this.stopping ??= this.settle();
 		return this.stopping;
+	}
+
+	/** Stops, and fails on any emit that failed for a reason other than its publish. */
+	async finish(): Promise<void> {
+		const failures = await this.stop();
+		if (failures.length > 0)
+			throw new AggregateError(
+				failures,
+				"emits failed for a reason other than the publish",
+			);
 	}
 
 	private async settle(): Promise<readonly unknown[]> {

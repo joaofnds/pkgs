@@ -1,4 +1,4 @@
-import { LedgerObservation } from "../src/delivery-ledger";
+import { LedgerObservation } from "../src/ledger-evidence";
 import { LedgerDestination } from "../src/ledger-destination";
 
 export function parked(

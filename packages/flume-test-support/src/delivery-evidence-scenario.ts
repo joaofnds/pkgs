@@ -5,14 +5,12 @@ import {
 	PermanentFailure,
 	Random,
 } from "@joaofnds/flume";
-import {
-	DeliveryLedger,
-	LedgerCounts,
-	LedgerInstance,
-} from "./delivery-ledger";
+import { DeliveryLedger } from "./delivery-ledger";
 import { MemoryEffectJournal } from "./effect-journal";
 import { subscribeEffects } from "./effect-subscription";
 import { LedgerDestination } from "./ledger-destination";
+import { LedgerCounts } from "./ledger-evidence";
+import { LedgerInstance } from "./ledger-instance";
 import { ledgerKeyIn } from "./ledger-key";
 import { PendingDeliveries } from "./pending-deliveries";
 import { pollUntil } from "./poll-until";

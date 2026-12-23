@@ -1,5 +1,5 @@
-import { LedgerInstance } from "./delivery-ledger";
 import { LedgerDestination } from "./ledger-destination";
+import { LedgerInstance } from "./ledger-instance";
 
 export function unknownGapsOf(
 	app: LedgerInstance,

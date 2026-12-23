@@ -1,5 +1,6 @@
 import net from "node:net";
-import { type ProxiedPair, RequestMarker } from "./request-marker";
+import { ConnectionPair } from "./connection-pair";
+import { RequestMarker } from "./request-marker";
 
 /** Returns, for each chunk one connection carries, the bytes to forward. */
 export interface ConnectionFilter {
@@ -7,57 +8,45 @@ export interface ConnectionFilter {
 	reply(chunk: Buffer): Buffer;
 }
 
+interface Upstream {
+	readonly scheme: string;
+	readonly host: string;
+	readonly port: number;
+}
+
+type Arrival = "forward" | "refuse" | "hold";
+
 export class FaultProxy implements Disposable {
-	private readonly server: net.Server;
-	private readonly pairs = new Set<ProxiedPair>();
-	private readonly silenced = new WeakSet<ProxiedPair>();
-	private readonly buffered: Array<() => void> = [];
-	private stallTrigger?: { marker: RequestMarker; held(): void };
+	private readonly pairs = new Set<ConnectionPair>();
+	private readonly held = new Set<net.Socket>();
+	private readonly lingered = new Set<net.Socket>();
+	private readonly buffered: (() => void)[] = [];
+	private stallTrigger?: { readonly marker: RequestMarker; held(): void };
 	private replyFault?: {
 		readonly marker: RequestMarker;
 		readonly dropped: () => void;
-		connection?: ProxiedPair;
+		connection?: ConnectionPair;
 	};
 	private stalled = false;
-	private refusing = false;
-	private holding = false;
-	private readonly held = new Set<net.Socket>();
+	private arrival: Arrival = "forward";
 	private lingering = false;
-	private readonly lingered = new Set<net.Socket>();
-	private connectionFilter?: () => ConnectionFilter;
+	private filterFor?: () => ConnectionFilter;
 
-	private readonly scheme: string;
-	private upstreamHost: string;
-	private upstreamPort: number;
-
-	private constructor(props: {
-		server: net.Server;
-		scheme: string;
-		upstreamHost: string;
-		upstreamPort: number;
-	}) {
-		this.server = props.server;
-		this.scheme = props.scheme;
-		this.upstreamHost = props.upstreamHost;
-		this.upstreamPort = props.upstreamPort;
-	}
+	private constructor(
+		private readonly server: net.Server,
+		private upstream: Upstream,
+	) {}
 
 	static async start(
 		upstreamUrl: string,
 		onDial?: () => void,
 	): Promise<FaultProxy> {
-		const upstream = upstreamOf(upstreamUrl);
 		const server = net.createServer();
-		const proxy = new FaultProxy({
-			server,
-			scheme: upstream.scheme,
-			upstreamHost: upstream.host,
-			upstreamPort: upstream.port,
-		});
+		const proxy = new FaultProxy(server, upstreamOf(upstreamUrl));
 
 		server.on("connection", (client) => {
 			onDial?.();
-			proxy.connect(client);
+			proxy.accept(client);
 		});
 		await new Promise<void>((resolve) =>
 			server.listen(0, "127.0.0.1", resolve),
@@ -68,15 +57,18 @@ export class FaultProxy implements Disposable {
 
 	get url(): string {
 		const address = this.server.address();
-		if (address === null || typeof address === "string") {
+		if (address === null || typeof address === "string")
 			throw new Error("fault proxy is not listening");
-		}
 
-		return `${this.scheme}//127.0.0.1:${address.port}`;
+		return `${this.upstream.scheme}//127.0.0.1:${address.port}`;
 	}
 
 	get activeConnections(): number {
 		return this.pairs.size;
+	}
+
+	get connectionsHeld(): number {
+		return this.held.size;
 	}
 
 	get isStalled(): boolean {
@@ -95,8 +87,7 @@ export class FaultProxy implements Disposable {
 		return held.promise;
 	}
 
-	// Holds traffic both ways on every current and later connection until
-	// resume(), the way the connections of a paused process look to the server.
+	/** Holds traffic both ways on every current and later connection until `resume()`, the way the connections of a paused process look to the server. */
 	stall(): void {
 		this.stalled = true;
 	}
@@ -116,70 +107,45 @@ export class FaultProxy implements Disposable {
 		this.replyFault = undefined;
 		this.stallTrigger = undefined;
 		this.stalled = false;
-		const pending = this.buffered.splice(0);
-
-		for (const flush of pending) flush();
+		for (const flush of this.buffered.splice(0)) flush();
 	}
 
 	sever(): void {
 		this.replyFault = undefined;
-		for (const pair of [...this.pairs]) {
-			pair.client.destroy();
-			pair.upstream.destroy();
-		}
+		for (const pair of this.pairs) pair.destroy();
 		this.pairs.clear();
 	}
 
-	// Dials each connection accepted afterwards to `upstreamUrl`, the way a
-	// server that came back on another port is reached again. Live
-	// connections keep their upstream.
 	retarget(upstreamUrl: string): void {
-		const upstream = upstreamOf(upstreamUrl);
-
-		this.upstreamHost = upstream.host;
-		this.upstreamPort = upstream.port;
+		this.upstream = upstreamOf(upstreamUrl);
 	}
 
-	// Keeps every live connection open but passes nothing either way, the way
-	// a connection whose network path died looks to both ends. Connections
-	// dialled afterwards forward as usual.
+	/** Keeps every live connection open but passes nothing either way, the way a dead network path looks to both ends. Later connections forward as usual. */
 	silence(): void {
-		for (const pair of this.pairs) this.silenced.add(pair);
+		for (const pair of this.pairs) pair.silenced = true;
 	}
 
-	// Keeps listening but closes each new connection on arrival. Closing the
-	// listener instead would free the port for anything else to bind.
+	/** Closes each new connection on arrival and keeps listening, since closing the listener would free the port for anything else to bind. */
 	refuseNew(): void {
-		this.refusing = true;
+		this.arrival = "refuse";
 	}
 
-	// Accepts each new connection, discards what it sends and never answers,
-	// the way a peer that stopped responding looks to the client. A held
-	// connection ends when the client gives up on it or at close().
+	/** Accepts each new connection and never answers it, the way a peer that stopped responding looks to the client. */
 	holdNew(): void {
-		this.holding = true;
-	}
-
-	get connectionsHeld(): number {
-		return this.held.size;
-	}
-
-	// Passes what each connection dialled afterwards carries through a filter
-	// of its own, which sees that connection's bytes from the first one on.
-	filterConnections(create: () => ConnectionFilter): void {
-		this.connectionFilter = create;
-	}
-
-	// Keeps each connection's upstream open after its client closes, until
-	// close(), the way a server that has not yet seen a client leave still
-	// serves what that client was waiting on.
-	lingerUpstreams(): void {
-		this.lingering = true;
+		this.arrival = "hold";
 	}
 
 	acceptNew(): void {
-		this.refusing = false;
-		this.holding = false;
+		this.arrival = "forward";
+	}
+
+	filterConnections(create: () => ConnectionFilter): void {
+		this.filterFor = create;
+	}
+
+	/** Keeps each connection's upstream open after its client closes, until `close()`, the way a server that has not yet seen a client leave still serves what that client was waiting on. */
+	lingerUpstreams(): void {
+		this.lingering = true;
 	}
 
 	close(): void {
@@ -187,9 +153,8 @@ export class FaultProxy implements Disposable {
 		this.stalled = false;
 		this.buffered.length = 0;
 		this.sever();
-		for (const client of this.held) client.destroy();
+		for (const socket of [...this.held, ...this.lingered]) socket.destroy();
 		this.held.clear();
-		for (const upstream of this.lingered) upstream.destroy();
 		this.lingered.clear();
 		this.server.close();
 	}
@@ -198,98 +163,95 @@ export class FaultProxy implements Disposable {
 		this.close();
 	}
 
-	private connect(client: net.Socket): void {
-		// Without these listeners a write onto a destroyed socket is an uncaught
-		// exception that ends the test process.
-		client.on("error", () => {});
-		if (this.refusing) {
-			client.destroy();
-			return;
-		}
+	private accept(client: net.Socket): void {
+		outliveErrors(client);
 
-		if (this.holding) {
-			this.held.add(client);
-			client.on("close", () => this.held.delete(client));
-			client.resume();
+		if (this.arrival === "refuse") client.destroy();
+		else if (this.arrival === "hold") this.hold(client);
+		else this.forward(client);
+	}
 
-			return;
-		}
+	private hold(client: net.Socket): void {
+		this.held.add(client);
+		client.on("close", () => this.held.delete(client));
+		client.resume();
+	}
 
-		const filter = this.connectionFilter?.();
-		const upstream = net.connect(this.upstreamPort, this.upstreamHost);
+	private forward(client: net.Socket): void {
+		const upstream = net.connect(this.upstream.port, this.upstream.host);
 
-		upstream.on("error", () => {});
-		const pair: ProxiedPair = { client, upstream };
+		outliveErrors(upstream);
+		const pair = new ConnectionPair({ client, upstream });
 
 		this.pairs.add(pair);
+		this.dropOnClose(pair);
+		this.carry(pair, this.filterFor?.());
+	}
 
-		const drop = (): void => {
+	private dropOnClose(pair: ConnectionPair): void {
+		pair.client.on("close", () => {
 			this.pairs.delete(pair);
-			client.destroy();
-			upstream.destroy();
-		};
-
-		client.on("close", () => {
-			if (!this.lingering) {
-				drop();
-				return;
-			}
-
+			if (this.lingering) this.lingered.add(pair.upstream);
+			else pair.destroy();
+		});
+		pair.upstream.on("close", () => {
 			this.pairs.delete(pair);
-			this.lingered.add(upstream);
+			this.lingered.delete(pair.upstream);
+			pair.destroy();
 		});
-		upstream.on("close", () => {
-			this.lingered.delete(upstream);
-			drop();
-		});
+	}
 
-		client.on("data", (chunk) => {
-			if (this.silenced.has(pair)) return;
+	private carry(pair: ConnectionPair, filter?: ConnectionFilter): void {
+		pair.client.on("data", (chunk: Buffer) => {
+			if (pair.silenced) return;
 
-			const fault = this.replyFault;
-			if (fault && !fault.connection && fault.marker.matches(pair, chunk))
-				fault.connection = pair;
-			if (!this.stalled && this.stallTrigger?.marker.matches(pair, chunk)) {
-				this.stalled = true;
-				this.stallTrigger.held();
-			}
-			const request = filter ? filter.request(Buffer.from(chunk)) : chunk;
-			if (request.length > 0) this.forward(request, upstream);
+			this.armOn(pair, chunk);
+			this.send(filter?.request(Buffer.from(chunk)) ?? chunk, pair.upstream);
 		});
-		upstream.on("data", (chunk) => {
-			if (this.silenced.has(pair)) return;
+		pair.upstream.on("data", (chunk: Buffer) => {
+			if (pair.silenced) return;
 
 			if (this.replyFault?.connection === pair) {
 				this.replyFault.dropped();
 				return;
 			}
 
-			const reply = filter ? filter.reply(Buffer.from(chunk)) : chunk;
-			if (reply.length > 0) this.forward(reply, client);
+			this.send(filter?.reply(Buffer.from(chunk)) ?? chunk, pair.client);
 		});
 	}
 
-	private forward(chunk: string | Buffer, destination: net.Socket): void {
-		if (!this.stalled) {
-			if (!destination.destroyed) destination.write(chunk);
-			return;
-		}
+	private armOn(pair: ConnectionPair, chunk: Buffer): void {
+		const fault = this.replyFault;
+		if (fault && !fault.connection && fault.marker.matches(pair, chunk))
+			fault.connection = pair;
 
-		this.buffered.push(() => {
+		if (!this.stalled && this.stallTrigger?.marker.matches(pair, chunk)) {
+			this.stalled = true;
+			this.stallTrigger.held();
+		}
+	}
+
+	private send(chunk: Buffer, destination: net.Socket): void {
+		if (chunk.length === 0) return;
+
+		const write = () => {
 			if (!destination.destroyed) destination.write(chunk);
-		});
+		};
+
+		if (this.stalled) this.buffered.push(write);
+		else write();
 	}
 }
 
-function upstreamOf(upstreamUrl: string): {
-	scheme: string;
-	host: string;
-	port: number;
-} {
+/** A write onto a destroyed socket is an uncaught exception that ends the test process, unless something listens for it. */
+function outliveErrors(socket: net.Socket): void {
+	socket.on("error", () => {});
+}
+
+function upstreamOf(upstreamUrl: string): Upstream {
 	const upstream = new URL(upstreamUrl);
-	if (upstream.port === "") {
+	if (upstream.port === "")
 		throw new Error(`fault proxy upstream has no port: ${upstreamUrl}`);
-	}
 
 	return {
 		scheme: upstream.protocol,

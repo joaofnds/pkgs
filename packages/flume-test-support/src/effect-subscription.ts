@@ -1,11 +1,8 @@
 import { SubscribeOptions } from "@joaofnds/flume";
-import {
-	DeliveryLedger,
-	LedgerInstance,
-	LedgerSubscription,
-} from "./delivery-ledger";
+import { DeliveryLedger } from "./delivery-ledger";
 import { EffectJournal } from "./effect-journal";
 import { LedgerDestination } from "./ledger-destination";
+import { LedgerInstance, LedgerSubscription } from "./ledger-instance";
 import { ledgerKeyOf } from "./ledger-key";
 
 export interface EffectSubscription {

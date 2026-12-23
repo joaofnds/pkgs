@@ -1,16 +1,14 @@
-import net from "node:net";
 import { StringDecoder } from "node:string_decoder";
+import { ConnectionPair } from "./connection-pair";
 
-export interface ProxiedPair {
-	readonly client: net.Socket;
-	readonly upstream: net.Socket;
+interface RequestStream {
+	readonly decoder: StringDecoder;
+	overlap: Buffer;
 }
 
+/** Finds a text in what one connection sends, whatever its case and wherever the reads split it. */
 export class RequestMarker {
-	private readonly streams = new WeakMap<
-		ProxiedPair,
-		{ decoder: StringDecoder; suffix: Buffer }
-	>();
+	private readonly streams = new WeakMap<ConnectionPair, RequestStream>();
 	private readonly needle: Buffer;
 
 	constructor(text: string) {
@@ -19,21 +17,32 @@ export class RequestMarker {
 		this.needle = Buffer.from(text.toUpperCase());
 	}
 
-	matches(pair: ProxiedPair, chunk: Buffer | string): boolean {
-		let stream = this.streams.get(pair);
-		if (!stream) {
-			stream = { decoder: new StringDecoder("utf8"), suffix: Buffer.alloc(0) };
-			this.streams.set(pair, stream);
-		}
-		// A read can end inside a UTF-8 code point. Fold only complete code
-		// points, then search their bytes with this socket's prior overlap.
-		const bytes = typeof chunk === "string" ? Buffer.from(chunk) : chunk;
-		const normalized = Buffer.from(stream.decoder.write(bytes).toUpperCase());
-		const request = Buffer.concat([stream.suffix, normalized]);
-		const offset = Math.max(0, request.length - this.needle.length + 1);
+	matches(pair: ConnectionPair, chunk: Buffer): boolean {
+		const stream = this.streamOf(pair);
+		const wholeCodePoints = stream.decoder.write(chunk);
+		const request = Buffer.concat([
+			stream.overlap,
+			Buffer.from(wholeCodePoints.toUpperCase()),
+		]);
 
-		stream.suffix = Buffer.from(request.subarray(offset));
+		stream.overlap = Buffer.from(
+			request.subarray(Math.max(0, request.length - this.needle.length + 1)),
+		);
 
 		return request.includes(this.needle);
+	}
+
+	private streamOf(pair: ConnectionPair): RequestStream {
+		const existing = this.streams.get(pair);
+		if (existing) return existing;
+
+		const created: RequestStream = {
+			decoder: new StringDecoder("utf8"),
+			overlap: Buffer.alloc(0),
+		};
+
+		this.streams.set(pair, created);
+
+		return created;
 	}
 }

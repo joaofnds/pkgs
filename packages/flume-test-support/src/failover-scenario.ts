@@ -13,11 +13,7 @@ import {
 } from "@joaofnds/flume";
 import { sweepPeriodMs } from "@joaofnds/flume/testing";
 import { BroadcastPositions } from "./broadcast-positions";
-import {
-	DeliveryLedger,
-	LedgerCounts,
-	LedgerInstance,
-} from "./delivery-ledger";
+import { DeliveryLedger } from "./delivery-ledger";
 import { MemoryEffectJournal } from "./effect-journal";
 import { subscribeEffects } from "./effect-subscription";
 import { elapsed } from "./elapsed";
@@ -27,6 +23,8 @@ import {
 	requireBroadcastPositionKept,
 } from "./kept-broadcast-position";
 import { destinationId, LedgerDestination } from "./ledger-destination";
+import { LedgerCounts } from "./ledger-evidence";
+import { LedgerInstance } from "./ledger-instance";
 import { ledgerKeyIn } from "./ledger-key";
 import { LostConfirmedEmitsError } from "./lost-confirmed-emits-error";
 import { PendingDeliveries } from "./pending-deliveries";
@@ -127,14 +125,7 @@ class FailoverRun {
 				async () => {
 					if (this.holderStalled) await this.controls.resumeHolder();
 				},
-				async () => {
-					const failures = (await this.producer?.stop()) ?? [];
-					if (failures.length > 0)
-						throw new AggregateError(
-							failures,
-							"emits failed for a reason other than the publish",
-						);
-				},
+				async () => this.producer?.finish(),
 				async () => {
 					for (const app of this.running.splice(0)) await app.flume.stop();
 				},
@@ -145,21 +136,54 @@ class FailoverRun {
 	private async run(): Promise<FailoverEvidence> {
 		const holder = this.open("holder");
 		const receipt = this.subscribeReceipt(holder, "holder");
+
 		await this.start(holder);
 		await this.holdEvent(holder);
 
 		const claimant = this.open("claimant");
+
 		this.subscribeReceipt(claimant, "claimant");
 		const cache = this.subscribeBroadcast(claimant);
+
 		await this.start(claimant);
 		const producer = await this.loadFrom(claimant);
 
 		await this.controls.stopReplication();
+		const deliveredBefore = await this.loseUnreplicated(receipt, cache);
+
+		this.failedOver.resolve();
+		const emittedBefore = producer.keys.length;
+		const watch = this.watchPosition(claimant, cache);
+
+		await this.untilDeliveredAgain(receipt, deliveredBefore);
+		const answeredBefore = await this.resumeHolder();
+
+		await this.requireConfirmedStored(producer.keys.slice(0, emittedBefore));
+		await this.untilJudged(watch);
+		await producer.stop();
+		await this.settle(claimant, { receipt, cache });
+
+		return {
+			held: this.ledger.counts(receipt, HELD),
+			extensionsAfterFailover:
+				this.settlements.extensionsAnsweredAfter(answeredBefore),
+			holderAcknowledgements: this.settlements.acknowledgements,
+			holderHandBacks: this.settlements.handBacks,
+			storedAfterFailover: this.stored(producer.keys.slice(emittedBefore)),
+		};
+	}
+
+	/** Fails over to a replica that stopped replicating, so it holds settled only what had reached it by then, and returns how often the held event was delivered before. */
+	private async loseUnreplicated(
+		receipt: LedgerDestination,
+		cache: LedgerDestination,
+	): Promise<number> {
 		const settled = new Map([
 			[destinationId(receipt), await this.keysSettledOnReplica(receipt)],
 			[destinationId(cache), await this.keysSettledOnReplica(cache)],
 		]);
-		const deliveredBeforeFailover = await this.ledger.duringFault(
+
+		return this.ledger.duringFault(
 			{
 				losesUnconfirmed: true,
 				holdsSettled: (destination, key) =>
@@ -167,27 +191,37 @@ class FailoverRun {
 			},
 			() => this.failOverPastLease(receipt),
 		);
-		this.failedOver.resolve();
-		const failoverEnd = producer.keys.length;
+	}
+
+	private watchPosition(
+		app: LedgerInstance,
+		destination: LedgerDestination,
+	): PositionWatch {
 		const watch = new PositionWatch({
-			position: positionOf(claimant, cache),
+			position: positionOf(app, destination),
 			thresholdMs: broadcastThresholdMs(this.controls.leaseMs),
 			clock: this.controls.clock,
 		});
+
 		this.positionWatch = watch;
 
-		await pollUntil(
+		return watch;
+	}
+
+	private untilDeliveredAgain(
+		receipt: LedgerDestination,
+		deliveredBefore: number,
+	): Promise<void> {
+		return pollUntil(
 			"the new primary delivers the held event again",
-			() =>
-				this.ledger.counts(receipt, HELD).deliveries > deliveredBeforeFailover,
+			() => this.ledger.counts(receipt, HELD).deliveries > deliveredBefore,
 			this.controls.leaseMs,
 			this.controls.clock,
 		);
-		const answeredBefore = await this.resumeHolder();
+	}
 
-		await this.requireConfirmedStored(producer.keys.slice(0, failoverEnd));
-
-		await pollUntil(
+	private untilJudged(watch: PositionWatch): Promise<void> {
+		return pollUntil(
 			"the holder has had what it takes to delete the claimant's broadcast position",
 			() => watch.judged,
 			broadcastThresholdMs(this.controls.leaseMs) +
@@ -195,7 +229,18 @@ class FailoverRun {
 				this.controls.settleWithinMs,
 			this.controls.clock,
 		);
-		await producer.stop();
+	}
+
+	private async settle(
+		claimant: LedgerInstance,
+		{
+			receipt,
+			cache,
+		}: {
+			readonly receipt: LedgerDestination;
+			readonly cache: LedgerDestination;
+		},
+	): Promise<void> {
 		await everythingSettled({
 			ledger: this.ledger,
 			pending: this.controls.pending,
@@ -208,15 +253,6 @@ class FailoverRun {
 			claimant,
 			cache,
 		);
-
-		return {
-			held: this.ledger.counts(receipt, HELD),
-			extensionsAfterFailover:
-				this.settlements.extensionsAnsweredAfter(answeredBefore),
-			holderAcknowledgements: this.settlements.acknowledgements,
-			holderHandBacks: this.settlements.handBacks,
-			storedAfterFailover: this.stored(producer.keys.slice(failoverEnd)),
-		};
 	}
 
 	private async holdEvent(holder: LedgerInstance): Promise<void> {
@@ -235,6 +271,7 @@ class FailoverRun {
 			this.controls.topic,
 			this.controls.clock,
 		);
+
 		this.producer = producer;
 		await pollUntil(
 			"an emit is confirmed before the replica stops replicating",
@@ -242,6 +279,7 @@ class FailoverRun {
 			this.controls.settleWithinMs,
 			this.controls.clock,
 		);
+
 		return producer;
 	}
 
@@ -256,6 +294,7 @@ class FailoverRun {
 		);
 		await this.requireReplicaHoldsHeld(receipt);
 		const { deliveries } = this.ledger.counts(receipt, HELD);
+
 		await this.controls.failover();
 
 		return deliveries;
@@ -270,6 +309,7 @@ class FailoverRun {
 
 	private async resumeHolder(): Promise<number> {
 		const answeredBefore = this.settlements.extensionsAnswered;
+
 		await this.controls.resumeHolder();
 		this.holderStalled = false;
 		await pollUntil(
@@ -289,6 +329,7 @@ class FailoverRun {
 			this.controls.settleWithinMs,
 			this.controls.clock,
 		);
+
 		return answeredBefore;
 	}
 
@@ -302,11 +343,11 @@ class FailoverRun {
 			messageId: held.id,
 		});
 		if (onReplica !== held.deliveryCount)
-			throw new UnreplicatedDeliveryError(
-				held.id,
-				held.deliveryCount,
+			throw new UnreplicatedDeliveryError({
+				messageId: held.id,
+				deliveryCount: held.deliveryCount,
 				onReplica,
-			);
+			});
 	}
 
 	private async requireConfirmedStored(keys: readonly string[]): Promise<void> {
@@ -315,6 +356,7 @@ class FailoverRun {
 		);
 
 		const lost: string[] = [];
+
 		for (const [key, event] of confirmed)
 			if (!(await this.controls.storedEvents.has(event))) lost.push(key);
 		if (lost.length > 0) throw new LostConfirmedEmitsError(lost);
@@ -345,9 +387,11 @@ class FailoverRun {
 				}),
 			codec: this.codec,
 		});
+
 		app.flume.topic(this.controls.topic, {
 			retention: Retention.window({ maxAgeMs: TOPIC_AGE_MS }),
 		});
+
 		return app;
 	}
 
@@ -356,10 +400,12 @@ class FailoverRun {
 		message: DeliveredMessage,
 	): DeliveredMessage {
 		const key = ledgerKeyIn(message.body, this.codec);
+
 		this.keysById.set(message.id, key);
 		if (role !== "holder" || key !== HELD) return message;
 
 		this.heldMessage ??= message;
+
 		return this.settlements.record(message);
 	}
 
