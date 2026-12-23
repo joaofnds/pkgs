@@ -13,6 +13,7 @@ import { ServerStoredEvents } from "./server-stored-events";
 
 export const ORDERS = "orders";
 export const REFUNDS = "refunds";
+export const ORDER = "order-1";
 
 export interface FakeLedgerInstance extends LedgerInstance {
 	readonly broker: FakeBroker;

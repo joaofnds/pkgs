@@ -6,25 +6,30 @@ import {
 	FakeServer,
 	RecordingHandler,
 } from "@joaofnds/flume/testing";
-import { altered } from "../src/altered";
 import { DeliveryLedger } from "../src/delivery-ledger";
 import { LedgerDestination } from "../src/ledger-destination";
 import { LedgerEvidenceError } from "../src/ledger-evidence-error";
 import { LedgerInstance } from "../src/ledger-instance";
 import { nextTurn } from "../src/next-turn";
 import { rejectionOf } from "../src/rejection-of";
-import { TappedBroker } from "../src/tapped-broker";
+import { acknowledgingOnReceipt } from "./acknowledging-on-receipt";
 import { anError } from "./an-error";
 import { CallbackHandler } from "./callback-handler";
-import { ChargedOrder, ORDER } from "./charged-order";
+import { ChargedOrder } from "./charged-order";
 import { committed } from "./committed";
 import { DecliningHandler } from "./declining-handler";
 import { deliverPublished } from "./deliver-published";
 import { GatedHandler } from "./gated-handler";
-import { FakeLedgerInstance, LedgerHarness, ORDERS } from "./ledger-harness";
+import {
+	FakeLedgerInstance,
+	LedgerHarness,
+	ORDER,
+	ORDERS,
+} from "./ledger-harness";
 import { missingAt } from "./missing-at";
 import { parked } from "./parked";
 import { parkedPayload } from "./parked-payload";
+import { parkingFenced } from "./parking-fenced";
 import { route } from "./route";
 
 const STOP_CUTOFF_MS = 29_000;
@@ -304,13 +309,7 @@ describe(DeliveryLedger, () => {
 
 		it("accepts one repeat of a delivery whose park found it fenced", async () => {
 			await order.app.flume.stop();
-			const fenced = harness.instance({
-				wrap: (inner) =>
-					new TappedBroker(inner, {
-						delivered: (_sub, message) =>
-							altered(message, { park: async () => "fenced" }),
-					}),
-			});
+			const fenced = harness.instance({ wrap: parkingFenced });
 			const charge = fenced.subscribe(
 				{ topic: ORDERS, name: CHARGE },
 				{
@@ -412,15 +411,7 @@ describe(DeliveryLedger, () => {
 
 		beforeEach(async () => {
 			handler = new GatedHandler();
-			first = harness.instance({
-				wrap: (inner) =>
-					new TappedBroker(inner, {
-						handling: async (message, handle) => {
-							await message.ack();
-							await handle();
-						},
-					}),
-			});
+			first = harness.instance({ wrap: acknowledgingOnReceipt });
 			charge = first.subscribe({ topic: ORDERS, name: CHARGE }, { handler });
 			await harness.start(first);
 			await first.emit({ topic: ORDERS, key: ORDER });

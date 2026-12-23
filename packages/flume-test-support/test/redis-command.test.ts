@@ -9,10 +9,6 @@ describe(commandAt, () => {
 		expect(commandAt(bytes)).toEqual({ length: 20, args: ["GET", "k"] });
 	});
 
-	it("reads nothing while the command is incomplete", () => {
-		expect(commandAt(Buffer.from("*2\r\n$3\r\nGET\r\n$1\r\n"))).toBeUndefined();
-	});
-
 	it.each(["*x", "*-1", "*1.5"])(
 		"refuses a command whose argument count is %s",
 		(header) => {
@@ -36,4 +32,12 @@ describe(commandAt, () => {
 			);
 		},
 	);
+
+	describe("when the command is incomplete", () => {
+		it("reads nothing", () => {
+			expect(
+				commandAt(Buffer.from("*2\r\n$3\r\nGET\r\n$1\r\n")),
+			).toBeUndefined();
+		});
+	});
 });

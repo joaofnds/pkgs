@@ -37,51 +37,67 @@ describe(pollUntil, () => {
 		expect(checks).toBe(2);
 	});
 
-	it("checks until its time is up, then rejects naming the condition", async () => {
-		const checks = new RecordedChecks(clock, () => false);
-
-		const rejection = await rejectionOf(
-			runOnClock(clock, pollUntil("never", checks.met, 30, clock)),
-		);
-
-		expect([checks.checkedAt, rejection]).toEqual([
-			[0, 10, 20, 30],
-			anError(ConditionUnmetError, { condition: "never", withinMs: 30 }),
-		]);
-	});
-
-	it("takes the answer of the check it makes as its time runs out", async () => {
-		const checks = new RecordedChecks(clock, async () => {
-			await elapsed(20, clock);
-			return clock.monotonicNow() >= 50;
-		});
-
-		await runOnClock(clock, pollUntil("the read holds", checks.met, 30, clock));
-
-		expect(checks.checkedAt).toEqual([0, 30]);
-	});
-
 	it("leaves no timer on the clock once the condition holds", async () => {
 		await pollUntil("the first check", async () => true, 30, clock);
 
 		expect(clock.pendingTimers).toBe(0);
 	});
 
-	it("rejects with a check's failure", async () => {
-		const failure = new Error("the stream is gone");
+	describe("when the condition never holds", () => {
+		let checks: RecordedChecks;
+		let polling: Promise<void>;
 
-		const rejection = await rejectionOf(
-			pollUntil(
-				"the read holds",
-				async () => {
-					throw failure;
-				},
-				1_000,
+		beforeEach(() => {
+			checks = new RecordedChecks(clock, () => false);
+			polling = runOnClock(clock, pollUntil("never", checks.met, 30, clock));
+		});
+
+		it("rejects naming the condition", async () => {
+			expect(await rejectionOf(polling)).toEqual(
+				anError(ConditionUnmetError, { condition: "never", withinMs: 30 }),
+			);
+		});
+
+		it("makes its last check as its time runs out", async () => {
+			await rejectionOf(polling);
+
+			expect(checks.checkedAt).toEqual([0, 10, 20, 30]);
+		});
+	});
+
+	describe("when its time runs out while the last check is unanswered", () => {
+		it("takes that check's answer", async () => {
+			const checks = new RecordedChecks(clock, async () => {
+				await elapsed(20, clock);
+				return clock.monotonicNow() >= 50;
+			});
+
+			await runOnClock(
 				clock,
-			),
-		);
+				pollUntil("the read holds", checks.met, 30, clock),
+			);
 
-		expect(rejection).toBe(failure);
+			expect(checks.checkedAt).toEqual([0, 30]);
+		});
+	});
+
+	describe("when a check fails", () => {
+		it("rejects with that failure", async () => {
+			const failure = new Error("the stream is gone");
+
+			const rejection = await rejectionOf(
+				pollUntil(
+					"the read holds",
+					async () => {
+						throw failure;
+					},
+					1_000,
+					clock,
+				),
+			);
+
+			expect(rejection).toBe(failure);
+		});
 	});
 
 	describe("when a check goes unanswered for as long as the condition may take", () => {

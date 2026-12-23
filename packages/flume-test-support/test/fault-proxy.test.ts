@@ -16,6 +16,7 @@ import { EchoServer } from "./echo-server";
 import { ROUND_TRIP_BYTES, roundTrip } from "./round-trip";
 import { withoutDrop } from "./without-drop";
 
+const PING_BYTES = 4;
 const clock = new SystemClock();
 
 describe(FaultProxy, () => {
@@ -97,11 +98,11 @@ describe(FaultProxy, () => {
 				proxy.resume();
 				const resumed = await reply;
 
-				expect([observed, forwarded, resumed]).toEqual([
-					"held",
-					ROUND_TRIP_BYTES,
-					suffix,
-				]);
+				expect({ observed, forwarded, resumed }).toEqual({
+					observed: "held",
+					forwarded: ROUND_TRIP_BYTES,
+					resumed: suffix,
+				});
 			},
 		);
 
@@ -229,7 +230,7 @@ describe(FaultProxy, () => {
 			const client = await clients.connect(proxy.url);
 			await client.echo("ping");
 
-			expect(moved.received()).toBe(4);
+			expect(moved.received()).toBe(PING_BYTES);
 		});
 	});
 
@@ -244,9 +245,10 @@ describe(FaultProxy, () => {
 			const fresh = await clients.connect(proxy.url);
 			await fresh.echo("ping");
 
-			expect([upstream.received() - before, proxy.activeConnections]).toEqual([
-				4, 2,
-			]);
+			expect({
+				forwarded: upstream.received() - before,
+				activeConnections: proxy.activeConnections,
+			}).toEqual({ forwarded: PING_BYTES, activeConnections: 2 });
 		});
 
 		it("forwards a connection dialled afterwards", async () => {

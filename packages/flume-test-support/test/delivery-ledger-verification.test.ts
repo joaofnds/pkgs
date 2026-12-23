@@ -5,10 +5,14 @@ import { LedgerDestination } from "../src/ledger-destination";
 import { LedgerEvidenceError } from "../src/ledger-evidence-error";
 import { rejectionOf } from "../src/rejection-of";
 import { anError } from "./an-error";
-import { ORDER } from "./charged-order";
 import { committed } from "./committed";
 import { deliverPublished } from "./deliver-published";
-import { FakeLedgerInstance, LedgerHarness, ORDERS } from "./ledger-harness";
+import {
+	FakeLedgerInstance,
+	LedgerHarness,
+	ORDER,
+	ORDERS,
+} from "./ledger-harness";
 import { missingAt } from "./missing-at";
 import { unquietFor } from "./unquiet-for";
 
@@ -29,21 +33,6 @@ describe(DeliveryLedger, () => {
 	afterEach(() => harness.stop());
 
 	describe("verify", () => {
-		it.each([
-			["a negative deadline", { within: -1 }],
-			["a negative quiet window", { within: 20, quietFor: -1 }],
-		])("refuses %s", async (_, bounds) => {
-			const verifying = ledger.verify(bounds);
-
-			expect(await rejectionOf(verifying)).toBeInstanceOf(RangeError);
-		});
-
-		it("refuses a quiet window that leaves no time to observe completion", async () => {
-			const verifying = ledger.verify({ within: 20, quietFor: 20 });
-
-			expect(await rejectionOf(verifying)).toBeInstanceOf(RangeError);
-		});
-
 		describe("when an event awaits its effect", () => {
 			let app: FakeLedgerInstance;
 			let charge: LedgerDestination;
@@ -147,6 +136,21 @@ describe(DeliveryLedger, () => {
 
 					expect(await rejectionOf(verifying)).toEqual(unquietFor(40));
 				});
+			});
+		});
+
+		describe.each([
+			["its deadline is negative", { within: -1 }],
+			["its quiet window is negative", { within: 20, quietFor: -1 }],
+			[
+				"its quiet window leaves no time to observe completion",
+				{ within: 20, quietFor: 20 },
+			],
+		])("when %s", (_, bounds) => {
+			it("refuses to verify", async () => {
+				const verifying = ledger.verify(bounds);
+
+				expect(await rejectionOf(verifying)).toBeInstanceOf(RangeError);
 			});
 		});
 	});

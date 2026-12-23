@@ -5,9 +5,12 @@ import { nextTurn } from "../src/next-turn";
 import { anError } from "./an-error";
 import { committed } from "./committed";
 import { deliverPublished } from "./deliver-published";
-import { FakeLedgerInstance, LedgerHarness, ORDERS } from "./ledger-harness";
-
-export const ORDER = "order-1";
+import {
+	FakeLedgerInstance,
+	LedgerHarness,
+	ORDER,
+	ORDERS,
+} from "./ledger-harness";
 
 export class ChargedOrder {
 	private constructor(

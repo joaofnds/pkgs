@@ -26,11 +26,15 @@ describe(HalfOpenRedisConnections, () => {
 
 		const silenced = connections.silence((name) => name.endsWith(":control"));
 
-		expect([
+		expect({
 			silenced,
-			connection.request(redisRequest("PING")).length,
-			connection.reply(REPLY).length,
-		]).toEqual(["flume:a:control", 0, 0]);
+			requestBytes: connection.request(redisRequest("PING")).length,
+			replyBytes: connection.reply(REPLY).length,
+		}).toEqual({
+			silenced: "flume:a:control",
+			requestBytes: 0,
+			replyBytes: 0,
+		});
 	});
 
 	it("forwards both ways on the connections it did not silence", () => {

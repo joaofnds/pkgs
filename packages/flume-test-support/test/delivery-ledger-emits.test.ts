@@ -12,10 +12,9 @@ import { ReusedKeyError } from "../src/reused-key-error";
 import { UnresolvedEnrollmentError } from "../src/unresolved-enrollment-error";
 import { UnwatchedTopicError } from "../src/unwatched-topic-error";
 import { anError } from "./an-error";
-import { ORDER } from "./charged-order";
 import { committed } from "./committed";
 import { HeldBroker } from "./held-broker";
-import { LedgerHarness, ORDERS, REFUNDS } from "./ledger-harness";
+import { LedgerHarness, ORDER, ORDERS, REFUNDS } from "./ledger-harness";
 import { ledgerRecordCodec } from "./ledger-record-codec";
 import { missingAt } from "./missing-at";
 import { RecordingClassifier } from "./recording-classifier";
@@ -37,61 +36,6 @@ describe(DeliveryLedger, () => {
 	afterEach(() => harness.stop());
 
 	describe("emit", () => {
-		it("refuses a key another concurrent emit has reserved", async () => {
-			const app = harness.instance();
-			app.subscribe({ topic: ORDERS, name: CHARGE });
-			await harness.start(app);
-
-			const [, second] = await Promise.allSettled([
-				app.emit({ topic: ORDERS, key: ORDER }),
-				app.emit({ topic: ORDERS, key: ORDER }),
-			]);
-
-			expect(second).toEqual({
-				status: "rejected",
-				reason: expect.any(ReusedKeyError),
-			});
-		});
-
-		it("publishes a concurrently emitted key once", async () => {
-			const app = harness.instance();
-			app.subscribe({ topic: ORDERS, name: CHARGE });
-			await harness.start(app);
-
-			await Promise.allSettled([
-				app.emit({ topic: ORDERS, key: ORDER }),
-				app.emit({ topic: ORDERS, key: ORDER }),
-			]);
-
-			expect(server.publishedTo(ORDERS)).toHaveLength(1);
-		});
-
-		it("refuses a reused topic key after confirmation", async () => {
-			const app = harness.instance();
-			app.subscribe({ topic: ORDERS, name: CHARGE });
-			await harness.start(app);
-			await app.emit({ topic: ORDERS, key: ORDER });
-
-			const reused = app.emit({ topic: ORDERS, key: ORDER });
-
-			expect(await rejectionOf(reused)).toEqual(
-				anError(ReusedKeyError, { topic: ORDERS, key: ORDER }),
-			);
-		});
-
-		it("refuses an unwatched topic before publication", async () => {
-			const app = harness.instance();
-			app.subscribe({ topic: ORDERS, name: CHARGE });
-			await harness.start(app);
-
-			const unwatched = app.emit({ topic: REFUNDS, key: ORDER });
-
-			expect(await rejectionOf(unwatched)).toEqual(
-				anError(UnwatchedTopicError, { topic: REFUNDS }),
-			);
-			expect(server.published).toHaveLength(0);
-		});
-
 		it("accepts the synthetic evidence fields in a caller codec's input representation", async () => {
 			const app = harness.instance({ codec: ledgerRecordCodec() });
 			const charge = app.subscribe({ topic: ORDERS, name: CHARGE });
@@ -107,6 +51,62 @@ describe(DeliveryLedger, () => {
 			ledger.observe(committed(charge));
 
 			expect(await ledger.verifyNow()).toBeUndefined();
+		});
+
+		describe("when two emits of one key run at once", () => {
+			let emits: readonly PromiseSettledResult<void>[];
+
+			beforeEach(async () => {
+				const app = harness.instance();
+
+				app.subscribe({ topic: ORDERS, name: CHARGE });
+				await harness.start(app);
+				emits = await Promise.allSettled([
+					app.emit({ topic: ORDERS, key: ORDER }),
+					app.emit({ topic: ORDERS, key: ORDER }),
+				]);
+			});
+
+			it("publishes the key once", () => {
+				expect(server.publishedTo(ORDERS)).toHaveLength(1);
+			});
+
+			it("refuses the second", () => {
+				expect(emits[1]).toEqual({
+					status: "rejected",
+					reason: anError(ReusedKeyError, { topic: ORDERS, key: ORDER }),
+				});
+			});
+		});
+
+		describe("when the key was confirmed on the topic before", () => {
+			it("refuses it", async () => {
+				const app = harness.instance();
+				app.subscribe({ topic: ORDERS, name: CHARGE });
+				await harness.start(app);
+				await app.emit({ topic: ORDERS, key: ORDER });
+
+				const reused = app.emit({ topic: ORDERS, key: ORDER });
+
+				expect(await rejectionOf(reused)).toEqual(
+					anError(ReusedKeyError, { topic: ORDERS, key: ORDER }),
+				);
+			});
+		});
+
+		describe("when no subscription watches the topic", () => {
+			it("refuses the emit before it is published", async () => {
+				const app = harness.instance();
+				app.subscribe({ topic: ORDERS, name: CHARGE });
+				await harness.start(app);
+
+				const unwatched = app.emit({ topic: REFUNDS, key: ORDER });
+
+				expect(await rejectionOf(unwatched)).toEqual(
+					anError(UnwatchedTopicError, { topic: REFUNDS }),
+				);
+				expect(server.published).toHaveLength(0);
+			});
 		});
 	});
 

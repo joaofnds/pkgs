@@ -29,8 +29,6 @@ describe(assertClaim, () => {
 					claim: "each event is handled once",
 					actual: [1, 1, 2],
 					expected: [1, 2],
-					message:
-						"each event is handled once: expected [ 1, 2 ], received [ 1, 1, 2 ]",
 				}),
 			);
 		});

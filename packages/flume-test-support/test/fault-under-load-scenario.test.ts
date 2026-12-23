@@ -43,16 +43,6 @@ describe(faultUnderLoadScenario, () => {
 		drill = new FaultUnderLoadDrill(server, clock);
 	});
 
-	describe("when its delivery bound does not exceed the lease", () => {
-		it("refuses to run", async () => {
-			const refusal = await drill.failureOf({
-				deliverWithinMs: drill.controls.leaseMs,
-			});
-
-			expect([refusal, drill.faults]).toEqual([expect.any(RangeError), 0]);
-		});
-	});
-
 	describe("when the broker confirms emits on both sides of the fault", () => {
 		it("reports each confirmed emit taking effect once", async () => {
 			const { confirmedBeforeFault, confirmedAfterFault, effects } =
@@ -393,6 +383,16 @@ describe(faultUnderLoadScenario, () => {
 				});
 
 			expect(effects).toBe(confirmedBeforeFault + confirmedAfterFault);
+		});
+	});
+
+	describe("when its delivery bound does not exceed the lease", () => {
+		it("refuses to run", async () => {
+			const refusal = await drill.failureOf({
+				deliverWithinMs: drill.controls.leaseMs,
+			});
+
+			expect([refusal, drill.faults]).toEqual([expect.any(RangeError), 0]);
 		});
 	});
 });

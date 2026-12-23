@@ -16,6 +16,7 @@ import { holdingItsConnect } from "./holding-its-connect";
 import { refusingReplacementsWith } from "./refusing-replacements-with";
 
 const DELIVERY_TIMEOUT_MS = 1_000;
+const POLL_INTERVAL_MS = 10;
 
 const closeEndedByTheDeliveryTimeout: CloseIncompleteError =
 	expect.objectContaining({
@@ -39,7 +40,7 @@ describe(ContractFixture, () => {
 				fixture.poll("the read holds", failingFromSecondRead(failure)),
 			);
 			await nextTurn();
-			clock.advance(10);
+			clock.advance(POLL_INTERVAL_MS);
 
 			expect(await ending).toBe(failure);
 		});

@@ -8,7 +8,6 @@ import { LostEventsError } from "../src/lost-events-error";
 import { nextTurn } from "../src/next-turn";
 import { rejectionOf } from "../src/rejection-of";
 import { anError } from "./an-error";
-import { ORDER } from "./charged-order";
 import { committed } from "./committed";
 import { emitPastDeadline } from "./emit-past-deadline";
 import { ForgettingBroker } from "./forgetting-broker";
@@ -17,6 +16,7 @@ import { landHeldPublish } from "./land-held-publish";
 import {
 	FakeLedgerInstance,
 	LedgerHarness,
+	ORDER,
 	ORDERS,
 	REFUNDS,
 } from "./ledger-harness";

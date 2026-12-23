@@ -24,17 +24,20 @@ describe(untilInFlight, () => {
 		expect(clock.monotonicNow()).toBeGreaterThanOrEqual(1_000);
 	});
 
-	it.each([
+	describe.each([
 		["emits", { emits: 2, acknowledgements: 3 }],
 		["acknowledgements", { emits: 3, acknowledgements: 2 }],
-	])(
-		"rejects with too few %s ever waiting on an answer",
-		async (_kind, requests) => {
+	])("when only two %s ever wait on an answer", (_kind, requests) => {
+		it("rejects naming the wait", async () => {
 			const failure = await rejectionOf(
 				runOnClock(clock, untilInFlight(requests, clock)),
 			);
 
-			expect(failure).toEqual(anError(ConditionUnmetError));
-		},
-	);
+			expect(failure).toEqual(
+				anError(ConditionUnmetError, {
+					condition: "emits and acknowledgements wait on the broker's answer",
+				}),
+			);
+		});
+	});
 });

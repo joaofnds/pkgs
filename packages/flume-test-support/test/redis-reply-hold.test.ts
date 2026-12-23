@@ -76,13 +76,15 @@ describe(holdRedisRepliesFrom, () => {
 		).toBe(ENTRIES.subarray(0, 14).toString());
 	});
 
-	it("forwards replies that carry its marker while holding answers false", () => {
-		const filter = holdRedisRepliesFrom("held", () => false);
-
-		expect(filter.reply(ENTRIES)).toEqual(ENTRIES);
-	});
-
 	it("forwards every command it is sent", () => {
 		expect(holdRedisRepliesFrom("held").request(READ_HELD)).toEqual(READ_HELD);
+	});
+
+	describe("when it is told not to hold", () => {
+		it("forwards replies that carry its marker", () => {
+			const filter = holdRedisRepliesFrom("held", () => false);
+
+			expect(filter.reply(ENTRIES)).toEqual(ENTRIES);
+		});
 	});
 });

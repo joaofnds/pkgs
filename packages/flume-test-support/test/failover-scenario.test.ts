@@ -35,6 +35,7 @@ import { SettledRepeat } from "./settled-repeat";
 import { tappingHolderObservations } from "./tapping-holder-observations";
 import { TimedPositionCheck } from "./timed-position-check";
 
+const HIGHEST_FRACTION = 0.999;
 const CLAIMANT_ID = "08090a0b0c0d0e0f";
 
 describe(failoverScenario, () => {
@@ -113,7 +114,10 @@ describe(failoverScenario, () => {
 	it("checks the claimant's broadcast position only once the holder has observed it twice after the failover, the dead-position threshold apart", async () => {
 		const check = new TimedPositionCheck(drill, clock);
 
-		await drill.run({ ...check.controls, random: new FakeRandom(0.999) });
+		await drill.run({
+			...check.controls,
+			random: new FakeRandom(HIGHEST_FRACTION),
+		});
 
 		expect(check.observedForMs).toBeGreaterThanOrEqual(
 			broadcastThresholdMs(drill.controls.leaseMs),
