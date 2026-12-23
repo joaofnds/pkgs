@@ -9,12 +9,13 @@ import {
 import { ParkedExpiry, SystemClock, Topic } from "@joaofnds/flume";
 import { rejectionOf } from "@joaofnds/flume-test-support";
 import { PurgeOpts } from "@nats-io/jetstream";
-import { topicStreamName } from "../src/nats-names";
+import { parkingStreamName, topicStreamName } from "../src/nats-names";
 import { NatsRetentionSweep } from "../src/nats-retention-sweep";
 import { atMost } from "./support/at-most";
 import { createRecordStream } from "./support/create-record-stream";
 import { disconnectedAfter } from "./support/disconnected-after";
 import { dyingAtItsPurge } from "./support/dying-at-its-purge";
+import { endedAtPurgeOf } from "./support/ended-at-purge-of";
 import { expiredOf } from "./support/expired-of";
 import { JetStreamInspector } from "./support/jetstream-inspector";
 import { NOTHING } from "./support/nothing-lost";
@@ -24,6 +25,7 @@ import { retentionSweepOver } from "./support/retention-sweep-over";
 import { SweptSubscription } from "./support/swept-subscription";
 import { SweptTopic } from "./support/swept-topic";
 import { topicSweep } from "./support/topic-sweep";
+import { withStreamCalls } from "./support/with-stream-calls";
 
 const systemClock = new SystemClock();
 const SHORT_PERIOD_MS = 200;
@@ -254,6 +256,72 @@ describe(NatsRetentionSweep, () => {
 			);
 
 			expect(await charge.stillParked()).toEqual(sequences);
+		});
+
+		it("purges no further subscription's parking once its period has passed, and counts what it purged", async () => {
+			await orders.store();
+			const charged = await charge.park();
+			const audited = await audit.park();
+			const cutoffServerMs = systemClock.now().getTime();
+			const period = new AbortController();
+			const cutShort = endedAtPurgeOf(parkingStreamName(topic), {
+				inspector,
+				period,
+			});
+
+			await cutShort.sweep(
+				topicSweep(topic, 0, {
+					signal: period.signal,
+					parkings: [charge, audit].map(({ address }) => ({
+						subscription: address,
+						cutoffServerMs,
+					})),
+				}),
+			);
+
+			expect({
+				charge: await charge.stillParked(),
+				audit: await audit.stillParked(),
+				expired: await expiredOf(retention, charge.address),
+			}).toEqual({
+				charge: [],
+				audit: audited,
+				expired: { expired: charged.length, unknown: 0 },
+			});
+		});
+
+		it("records no purge once its period has passed while it looked for what to purge, so the next sweep runs at once", async () => {
+			await orders.store();
+			const sequences = await charge.park();
+			const parkings = [
+				{
+					subscription: charge.address,
+					cutoffServerMs: systemClock.now().getTime(),
+				},
+			];
+			const period = new AbortController();
+			const cutShort = retentionSweepOver(
+				inspector.replacing({
+					manager: withStreamCalls(inspector.manager, {
+						info: (stream, options) => {
+							period.abort();
+
+							return inspector.manager.streams.info(stream, options);
+						},
+					}),
+				}),
+			);
+			await cutShort.sweep(
+				topicSweep(topic, 0, { signal: period.signal, parkings }),
+			);
+			const parkedByThen = await charge.stillParked();
+
+			await retention.sweep(topicSweep(topic, 0, { parkings }));
+
+			expect({
+				parkedByThen,
+				parked: await charge.stillParked(),
+			}).toEqual({ parkedByThen: sequences, parked: [] });
 		});
 	});
 

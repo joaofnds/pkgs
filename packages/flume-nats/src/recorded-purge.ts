@@ -102,6 +102,7 @@ export class RecordedPurge {
 		const { manager } = this.session();
 		const recorded = intent.parkings ?? {};
 		const bounds = await purgeBounds(manager, sweep, info);
+		if (signal.aborted) return "held";
 
 		if (info !== undefined) {
 			const purgeBelow = Math.min(intent.purgeBelow, bounds.purgeBelow);
@@ -115,9 +116,13 @@ export class RecordedPurge {
 		const parkings = parkingsWithin({ recorded, allowed: bounds.parkings });
 		const parkingPurge = await steps.run(
 			purgeOf(parkingStreamName(topic)),
-			() => purgeParkings(manager, topic, parkings),
+			() => purgeParkings(manager, topic, parkings, signal),
 		);
-		if (parkingPurge.status === "refused") return "held";
+		if (
+			parkingPurge.status === "refused" ||
+			parkingPurge.value.end === "stopped"
+		)
+			return "held";
 
 		const { totals, parked = {} } = stored.record;
 		const expiries = unknownExpiries(topic, Object.keys(recorded));
@@ -139,9 +144,11 @@ export class RecordedPurge {
 		steps: PermittedSteps,
 		{ stored, info }: SweepState,
 	): Promise<void> {
-		const { topic } = sweep;
+		const { topic, signal } = sweep;
 		const { manager } = this.session();
 		const plan = await this.plan(sweep, steps, info);
+		if (signal.aborted) return;
+
 		if (removesNothing(plan)) {
 			if (plan.purgesTopic) await this.recordSwept(topic, stored);
 
@@ -156,12 +163,13 @@ export class RecordedPurge {
 		const topicPurge = await this.purgePlanned(sweep, steps, plan);
 		const parkingPurge = await steps.run(
 			purgeOf(parkingStreamName(topic)),
-			() => purgeParkings(manager, topic, parkings),
+			() => purgeParkings(manager, topic, parkings, signal),
 		);
 
 		await this.recordPurged(sweep, { ...stored, sequence }, plan, {
 			topicPurge,
-			expiries: parkingPurge.status === "ran" ? parkingPurge.value : [],
+			expiries:
+				parkingPurge.status === "ran" ? parkingPurge.value.expiries : [],
 		});
 	}
 

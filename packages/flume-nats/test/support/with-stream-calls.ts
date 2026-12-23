@@ -1,18 +1,20 @@
 import { JetStreamManager } from "@nats-io/jetstream";
 
-export function purgedBy(
+type StreamCalls = Pick<JetStreamManager["streams"], "purge" | "info">;
+
+export function withStreamCalls(
 	manager: JetStreamManager,
-	purge: JetStreamManager["streams"]["purge"],
+	calls: Partial<StreamCalls>,
 ): JetStreamManager {
 	const streams = new Proxy(manager.streams, {
 		get(target, property) {
-			if (property === "purge") return purge;
-
-			const value = Reflect.get(target, property, target);
+			const value =
+				Reflect.get(calls, property) ?? Reflect.get(target, property, target);
 
 			return typeof value === "function" ? value.bind(target) : value;
 		},
 	});
+
 	return new Proxy(manager, {
 		get(target, property) {
 			if (property === "streams") return streams;

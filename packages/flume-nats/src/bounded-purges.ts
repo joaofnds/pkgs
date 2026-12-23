@@ -13,6 +13,11 @@ const PURGE_STEP = 10_000;
 
 export type PurgeEnd = "finished" | "stopped";
 
+export interface ParkingPurge {
+	readonly end: PurgeEnd;
+	readonly expiries: readonly ParkedExpiry[];
+}
+
 /** It purges at least once, since a purge that removes nothing still moves each consumer's delivered sequence up to the first message, so a removal outside flume is counted once. */
 export async function purgeTopic(
 	manager: JetStreamManager,
@@ -37,10 +42,13 @@ export async function purgeParkings(
 	manager: JetStreamManager,
 	topic: Topic,
 	parkings: ParkingBounds,
-): Promise<readonly ParkedExpiry[]> {
+	signal: AbortSignal,
+): Promise<ParkingPurge> {
 	const expiries: ParkedExpiry[] = [];
 
 	for (const [consumer, seq] of Object.entries(parkings)) {
+		if (signal.aborted) return { end: "stopped", expiries };
+
 		const subscription = subscriptionOfConsumer(topic, consumer);
 		if (subscription === undefined) continue;
 
@@ -48,9 +56,10 @@ export async function purgeParkings(
 			filter: parkingSubject(subscription),
 			seq,
 		});
+
 		if (purged > 0)
 			expiries.push({ subscription, count: purged, bound: "exact" });
 	}
 
-	return expiries;
+	return { end: "finished", expiries };
 }

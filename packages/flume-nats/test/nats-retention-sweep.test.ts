@@ -21,7 +21,6 @@ import { disconnectedAfter } from "./support/disconnected-after";
 import { dyingAtItsPurge } from "./support/dying-at-its-purge";
 import { JetStreamInspector } from "./support/jetstream-inspector";
 import { NOTHING } from "./support/nothing-lost";
-import { purgedBy } from "./support/purged-by";
 import { RecordedGaps } from "./support/recorded-gaps";
 import { recordingPurges } from "./support/recording-purges";
 import { retentionSweepOver } from "./support/retention-sweep-over";
@@ -30,6 +29,7 @@ import { SweptSubscription } from "./support/swept-subscription";
 import { STORED, SweptTopic } from "./support/swept-topic";
 import { PERIOD_MS, topicSweep } from "./support/topic-sweep";
 import { totalsOf } from "./support/totals-of";
+import { withStreamCalls } from "./support/with-stream-calls";
 
 const systemClock = new SystemClock();
 const SHORT_PERIOD_MS = 200;
@@ -268,11 +268,13 @@ describe(NatsRetentionSweep, () => {
 			const purges: (PurgeOpts | undefined)[] = [];
 			const cutShort = retentionSweepOver(
 				inspector.replacing({
-					manager: purgedBy(inspector.manager, (stream, options) => {
-						purges.push(options);
-						period.abort();
+					manager: withStreamCalls(inspector.manager, {
+						purge: (stream, options) => {
+							purges.push(options);
+							period.abort();
 
-						return inspector.manager.streams.purge(stream, options);
+							return inspector.manager.streams.purge(stream, options);
+						},
 					}),
 				}),
 			);

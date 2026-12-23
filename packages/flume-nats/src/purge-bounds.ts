@@ -1,4 +1,4 @@
-import { ParkingSweep, Topic, TopicSweep } from "@joaofnds/flume";
+import { TopicSweep } from "@joaofnds/flume";
 import { JetStreamManager, StreamInfo } from "@nats-io/jetstream";
 import { unlessMissing } from "./jetstream-answers";
 import { consumerName, parkingStreamName, parkingSubject } from "./nats-names";
@@ -13,22 +13,16 @@ export interface PurgeBounds extends StreamPurge {
 
 export async function purgeBounds(
 	manager: JetStreamManager,
-	{ topic, cutoffServerMs, parkings }: TopicSweep,
+	sweep: TopicSweep,
 	info: StreamInfo | undefined,
 ): Promise<PurgeBounds> {
-	const parkingBounds = await boundsOfParkings(manager, topic, parkings);
-
-	if (info === undefined)
-		return { first: 0, purgeBelow: 0, parkings: parkingBounds };
+	const parkings = await boundsOfParkings(manager, sweep);
+	if (info === undefined) return { first: 0, purgeBelow: 0, parkings };
 
 	const first = info.state.first_seq;
-	const below = await sequenceAt(manager, info, cutoffServerMs);
+	const below = await sequenceAt(manager, info, sweep.cutoffServerMs);
 
-	return {
-		first,
-		purgeBelow: Math.max(first, below),
-		parkings: parkingBounds,
-	};
+	return { first, purgeBelow: Math.max(first, below), parkings };
 }
 
 export function parkingsWithin({
@@ -50,8 +44,7 @@ export function parkingsWithin({
 
 async function boundsOfParkings(
 	manager: JetStreamManager,
-	topic: Topic,
-	parkings: readonly ParkingSweep[],
+	{ topic, parkings, signal }: TopicSweep,
 ): Promise<ParkingBounds> {
 	const stream = parkingStreamName(topic);
 	const info = await unlessMissing(() => manager.streams.info(stream));
@@ -60,12 +53,15 @@ async function boundsOfParkings(
 	const bounds: Record<string, number> = {};
 
 	for (const { subscription, cutoffServerMs } of parkings) {
+		if (signal.aborted) break;
+
 		const below = await sequenceAt(manager, info, cutoffServerMs);
 		const firstParked = await firstOnSubject(manager, {
 			stream,
 			subject: parkingSubject(subscription),
 			from: info.state.first_seq,
 		});
+
 		if (firstParked !== undefined && firstParked.seq < below)
 			bounds[consumerName(subscription)] = below;
 	}
