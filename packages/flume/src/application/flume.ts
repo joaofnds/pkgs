@@ -226,7 +226,6 @@ export class Flume {
 		const health = this.worker.register(subscription);
 
 		this.registrations.addSubscription(subscription);
-		this.sweeper.track(subscription.topic);
 
 		return health;
 	}

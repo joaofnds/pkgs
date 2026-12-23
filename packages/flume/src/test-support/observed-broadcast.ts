@@ -29,13 +29,13 @@ export class ObservedBroadcast {
 		connection = () => "first",
 		instanceId = this.gone.instanceId,
 		declaredAs = this.props.subscription,
-		alsoTracking = [],
+		alsoSweeping = [],
 	}: {
 		readonly activity?: () => PositionActivity;
 		readonly connection?: () => string;
 		readonly instanceId?: string;
 		readonly declaredAs?: Subscription;
-		readonly alsoTracking?: readonly Topic[];
+		readonly alsoSweeping?: readonly Topic[];
 	} = {}): void {
 		const { subscription, sweeping, store, server, maxAgeMs } = this.props;
 		const sweeper = sweeping.sweeper(0);
@@ -46,10 +46,8 @@ export class ObservedBroadcast {
 			positions: [{ ...this.gone, instanceId, activity: activity() }],
 		}));
 
-		for (const topic of alsoTracking) sweeper.track(topic);
-
 		sweeper.govern(
-			windowSettings(maxAgeMs, [subscription.topic, ...alsoTracking]),
+			windowSettings(maxAgeMs, [subscription.topic, ...alsoSweeping]),
 		);
 		sweeper.start();
 	}

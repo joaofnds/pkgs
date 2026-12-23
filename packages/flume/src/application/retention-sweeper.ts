@@ -1,10 +1,7 @@
 import { SubscriptionAddress } from "../domain/subscription-address";
-import { sweepPeriodMs } from "../domain/sweep-period";
 import { Topic } from "../domain/topic";
 import { TopicSettings } from "../domain/topic-entry";
 import { InFlightWork } from "../mechanism/in-flight-work";
-import { jitteredPeriodMs } from "../mechanism/jittered-period";
-import { CancelTimer } from "../ports/clock";
 import { Random } from "../ports/random";
 import {
 	LostResource,
@@ -12,6 +9,7 @@ import {
 	SubscriptionGaps,
 } from "../ports/retention-sweep";
 import { Loss, LossRecorder } from "./loss-recorder";
+import { SweepTurns } from "./sweep-turns";
 import { SweepTurn, TopicCleanup, TopicCleanupOptions } from "./topic-cleanup";
 
 export interface RetentionSweeperOptions extends TopicCleanupOptions {
@@ -19,9 +17,7 @@ export interface RetentionSweeperOptions extends TopicCleanupOptions {
 }
 
 export class RetentionSweeper {
-	private readonly topics = new Map<string, Topic>();
-	private readonly retentions = new Map<string, TopicSettings>();
-	private readonly turns = new Map<string, CancelTimer>();
+	private readonly turns = new Map<string, SweepTurns>();
 	private readonly totals = new Map<string, readonly SubscriptionGaps[]>();
 	private readonly backlogs = new Map<string, readonly SubscriptionBacklog[]>();
 	private readonly inFlight = new InFlightWork();
@@ -40,30 +36,24 @@ export class RetentionSweeper {
 		this.cleanup = new TopicCleanup(reporting);
 	}
 
-	track(topic: Topic): void {
-		this.topics.set(topic.name, topic);
-		this.begin(topic.name);
-	}
-
 	govern(retentions: ReadonlyMap<string, TopicSettings>): void {
-		for (const [key, retention] of retentions) {
-			this.retentions.set(key, retention);
-			this.begin(key);
+		for (const [name, retention] of retentions) {
+			const governed = this.turns.get(name);
+
+			if (governed === undefined) this.add(new Topic(name), retention);
+			else governed.govern(retention);
 		}
 	}
 
 	start(): void {
 		this.running = true;
-		for (const key of this.topics.keys()) this.begin(key);
+
+		for (const turns of this.turns.values()) this.run(turns);
 	}
 
 	stop(): void {
 		this.running = false;
 		this.stopping.abort();
-
-		for (const cancel of this.turns.values()) cancel();
-
-		this.turns.clear();
 	}
 
 	drained(signal: AbortSignal): Promise<void> {
@@ -85,6 +75,27 @@ export class RetentionSweeper {
 		return this.inFlight.track(this.recordLoss({ subscription, resource }));
 	}
 
+	private add(topic: Topic, retention: TopicSettings): void {
+		const { clock, random } = this.options;
+		const turns = new SweepTurns({
+			topic,
+			retention,
+			clock,
+			random,
+			stopping: this.stopping.signal,
+			sweep: (turn) => this.sweep(turn),
+		});
+
+		this.turns.set(topic.name, turns);
+
+		if (this.running) this.run(turns);
+	}
+
+	private run(turns: SweepTurns): void {
+		void this.inFlight.track(this.readTotals(turns.topic));
+		void this.inFlight.track(turns.run());
+	}
+
 	private async recordLoss(loss: Loss): Promise<void> {
 		const landed = await this.losses.record(loss);
 
@@ -98,56 +109,6 @@ export class RetentionSweeper {
 		} catch (cause) {
 			this.failed(topic, cause);
 		}
-	}
-
-	private begin(key: string): void {
-		const topic = this.topics.get(key);
-
-		if (!this.running || this.turns.has(key)) return;
-
-		if (topic === undefined || !this.retentions.has(key)) return;
-
-		this.schedule(key);
-		void this.inFlight.track(this.readTotals(topic));
-	}
-
-	private schedule(key: string): void {
-		const retention = this.retentions.get(key);
-		if (!this.running || retention === undefined) return;
-
-		const { clock, random } = this.options;
-		const delayMs = jitteredPeriodMs(random, sweepPeriodMs(retention.maxAgeMs));
-
-		this.turns.set(
-			key,
-			clock.after(delayMs, () => {
-				void this.inFlight.track(this.turn(key));
-			}),
-		);
-	}
-
-	private async turn(key: string): Promise<void> {
-		const topic = this.topics.get(key);
-		const retention = this.retentions.get(key);
-		if (topic === undefined || retention === undefined) return;
-
-		const periodMs = sweepPeriodMs(retention.maxAgeMs);
-		const period = new AbortController();
-		const cancel = this.options.clock.after(periodMs, () => period.abort());
-
-		try {
-			await this.sweep({
-				topic,
-				retention,
-				periodMs,
-				signal: AbortSignal.any([period.signal, this.stopping.signal]),
-			});
-		} finally {
-			cancel();
-		}
-
-		this.turns.delete(key);
-		this.schedule(key);
 	}
 
 	private async sweep(turn: SweepTurn): Promise<void> {

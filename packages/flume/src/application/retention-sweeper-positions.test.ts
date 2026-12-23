@@ -79,7 +79,7 @@ describe(RetentionSweeper, () => {
 
 		it("judges the positions of each topic it observes apart", async () => {
 			broadcast.sweepWhile({
-				alsoTracking: [refunds],
+				alsoSweeping: [refunds],
 			});
 
 			await advanceInSteps(clock, { steps: 5, stepMs: PERIOD_MS });

@@ -252,7 +252,6 @@ describe(RetentionSweeper, () => {
 			recordTopic(server, orders, MINUTE_MS);
 			rewrittenEntry(server, topicAddress("orders"), change);
 			const started = sweeping.sweeper(0);
-			started.track(refunds);
 			started.govern(windowSettings(MINUTE_MS, [orders, refunds]));
 			started.start();
 

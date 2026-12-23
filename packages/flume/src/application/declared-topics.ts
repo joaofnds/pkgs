@@ -10,7 +10,7 @@ import { publishFailureOfRead } from "./publish-failure-of-read";
 import { RetentionSweeper } from "./retention-sweeper";
 import { TopicCapacity } from "./topic-capacity";
 
-export type TopicSweeps = Pick<RetentionSweeper, "track" | "govern">;
+export type TopicSweeps = Pick<RetentionSweeper, "govern">;
 
 export class DeclaredTopics {
 	private readonly known = new Map<string, Topic>();
@@ -26,7 +26,6 @@ export class DeclaredTopics {
 
 	add(topic: Topic): void {
 		this.known.set(topic.name, topic);
-		this.sweeper.track(topic);
 	}
 
 	forget(topic: Topic): void {

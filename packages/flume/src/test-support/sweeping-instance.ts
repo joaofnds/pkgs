@@ -36,7 +36,8 @@ export class SweepingInstance {
 
 	sweeper(fraction = 0.5): RetentionSweeper {
 		const { clock, store, server } = this.props;
-		const sweeper = new RetentionSweeper({
+
+		return new RetentionSweeper({
 			instanceId: SweepingInstance.ID,
 			store,
 			clock,
@@ -53,10 +54,6 @@ export class SweepingInstance {
 			counted: (gap) => this.counted.push(gap),
 			expired: (expiry) => this.expired.push(expiry),
 		});
-
-		sweeper.track(new Topic("orders"));
-
-		return sweeper;
 	}
 
 	sweepOrdersKeptFor(maxAgeMs: number): RetentionSweeper {

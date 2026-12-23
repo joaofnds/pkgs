@@ -261,9 +261,8 @@ describe(RetentionSweeper, () => {
 		store.holdBacklog(backlog);
 		const topics = sweeping.sweeper();
 		topics.start();
-		topics.govern(windowSettings(HOUR_MS, [refunds]));
 
-		topics.track(refunds);
+		topics.govern(windowSettings(HOUR_MS, [refunds]));
 		await nextTurn();
 
 		expect(topics.backlog()).toEqual(backlog);
@@ -325,13 +324,13 @@ describe(RetentionSweeper, () => {
 		expect(store.sweeps).toHaveLength(1);
 	});
 
-	it("sweeps a topic it starts using after reading its retention", async () => {
+	it("sweeps a topic it starts using while running", async () => {
 		const started = sweeping.sweeper(0);
 		started.start();
-		started.govern(windowSettings(MINUTE_MS, [orders, refunds]));
+		started.govern(windowSettings(MINUTE_MS, [orders]));
 		await elapse(clock, 4_800);
 
-		started.track(refunds);
+		started.govern(windowSettings(MINUTE_MS, [refunds]));
 		await elapse(clock, 4_800);
 
 		expect(store.sweeps.map(({ topic }) => topic.name)).toEqual([
@@ -462,7 +461,6 @@ describe(RetentionSweeper, () => {
 		it("keeps sweeping its other topics", async () => {
 			store.failOn(orders, new SweepRefusedError({ reason: "permission" }));
 			const started = sweeping.sweeper(0);
-			started.track(refunds);
 			started.govern(windowSettings(MINUTE_MS, [orders, refunds]));
 			started.start();
 
