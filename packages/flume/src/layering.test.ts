@@ -27,16 +27,29 @@ const IMPORTS_BY_LAYER = [
 		imports: ["mechanism", "clock", "ports", "domain"],
 	},
 ];
-const ASYNC_ROUTINE = /\basync\s+(?:function\b|\(|\w+\s*[(<])/;
+const ASYNC_ROUTINE = /\basync\s+(?:function\b|\(|\w+\s*[(<])|\.then\(/;
 const MUTABLE_STATE = [
 	/^(?:export )?(?:let|var) /m,
-	/^(?:export )?const \w+\s*(?::[^=]+)?=\s*new (?:Map|Set|WeakMap|WeakSet)\b/m,
+	/^(?:export )?const \w+\s*(?::[^=]+)?=\s*(?:new (?:Map|Set|WeakMap|WeakSet)\b|\[\]|\{\})/m,
 	/^\s+(?:(?:private|protected|public) )?static (?!readonly\b|async\b|get\b|set\b)\w+\s*[?!]?\s*[:=;]/m,
-	/^\s+(?:(?:private|protected|public) )?static readonly \w+\s*(?::[^=]+)?=\s*new (?:Map|Set|WeakMap|WeakSet)\b/m,
+	/^\s+(?:(?:private|protected|public) )?static readonly \w+\s*(?::[^=]+)?=\s*(?:new (?:Map|Set|WeakMap|WeakSet)\b|\[\]|\{\})/m,
 ];
 const CLASS = /^(?:export )?(?:abstract )?class \w+(?: extends (\w+))?/gm;
 
+const OUTSIDE_THE_LAYERS = [".", "test-support"];
+
 describe("core layering", () => {
+	it("holds no folder without a rule", () => {
+		const folders = new Set(coreSources().map((file) => file.layer));
+
+		expect([...folders].sort()).toEqual(
+			[
+				...OUTSIDE_THE_LAYERS,
+				...IMPORTS_BY_LAYER.map((row) => row.layer),
+			].sort(),
+		);
+	});
+
 	it.each(IMPORTS_BY_LAYER)("lets $layer import only $imports", (row) => {
 		expect(importsOutside(row.layer, [row.layer, ...row.imports])).toEqual([]);
 	});

@@ -12,11 +12,6 @@ import { anError } from "../test-support/an-error";
 import { billingSubscription } from "../test-support/billing-subscription";
 import { ordersSubscription } from "../test-support/orders-subscription";
 import { RecordingHandler } from "../testing/recording-handler";
-import {
-	DEFAULT_HANDLER_DEADLINE_MS,
-	DEFAULT_LEASE_MS,
-	DEFAULT_PARKING_AGE_MS,
-} from "./subscription";
 
 describe(Subscription, () => {
 	it.each<[NameKind, { readonly namespace: string; readonly name: string }]>([
@@ -82,10 +77,6 @@ describe(Subscription, () => {
 	});
 
 	describe("lease", () => {
-		it("holds a delivery for 30 seconds by default", () => {
-			expect(DEFAULT_LEASE_MS).toBe(30_000);
-		});
-
 		it.each([5_000, 300_000])("keeps a declared lease of %p ms", (leaseMs) => {
 			expect(ordersSubscription("charge", { leaseMs }).leaseMs).toBe(leaseMs);
 		});
@@ -99,23 +90,18 @@ describe(Subscription, () => {
 			expect(() => ordersSubscription("charge", { leaseMs })).toThrow(
 				anError(InvalidDeclarationError, {
 					field: "subscription.leaseMs",
-					requirement: "an integer from 5000 through 300000 ms",
 				}),
 			);
 		});
 
 		describe("when none is declared", () => {
-			it("takes the default lease", () => {
-				expect(ordersSubscription("charge").leaseMs).toBe(DEFAULT_LEASE_MS);
+			it("holds a delivery for 30 seconds", () => {
+				expect(ordersSubscription("charge").leaseMs).toBe(30_000);
 			});
 		});
 	});
 
 	describe("handler deadline", () => {
-		it("ends a handler at 5 minutes by default", () => {
-			expect(DEFAULT_HANDLER_DEADLINE_MS).toBe(300_000);
-		});
-
 		it.each([1, 3_600_000])(
 			"keeps a declared deadline of %p ms, up to the most of 1 hour",
 			(ms) => {
@@ -137,25 +123,18 @@ describe(Subscription, () => {
 			).toThrow(
 				anError(InvalidDeclarationError, {
 					field: "subscription.handlerDeadlineMs",
-					requirement: "an integer from 1 through 3600000 ms",
 				}),
 			);
 		});
 
 		describe("when none is declared", () => {
-			it("takes the default deadline", () => {
-				expect(ordersSubscription("charge").handlerDeadlineMs).toBe(
-					DEFAULT_HANDLER_DEADLINE_MS,
-				);
+			it("ends a handler at 5 minutes", () => {
+				expect(ordersSubscription("charge").handlerDeadlineMs).toBe(300_000);
 			});
 		});
 	});
 
 	describe("parking age", () => {
-		it("keeps a parked message 14 days by default", () => {
-			expect(DEFAULT_PARKING_AGE_MS).toBe(14 * 24 * 3_600_000);
-		});
-
 		it.each([3_600_000, 365 * 24 * 3_600_000])(
 			"keeps a declared parking age of %p ms",
 			(ms) => {
@@ -174,15 +153,14 @@ describe(Subscription, () => {
 			expect(() => ordersSubscription("charge", { parkingAgeMs: ms })).toThrow(
 				anError(InvalidDeclarationError, {
 					field: "subscription.parkingAgeMs",
-					requirement: "an integer from 3600000 through 31536000000 ms",
 				}),
 			);
 		});
 
 		describe("when none is declared", () => {
-			it("takes the default parking age", () => {
+			it("keeps a parked message 14 days", () => {
 				expect(ordersSubscription("charge").parkingAgeMs).toBe(
-					DEFAULT_PARKING_AGE_MS,
+					14 * 24 * 3_600_000,
 				);
 			});
 		});

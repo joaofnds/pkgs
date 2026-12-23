@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { beforeEach, describe, expect, it } from "bun:test";
 import { DEFAULT_LEASE_MS, MIN_LEASE_MS } from "../domain/subscription";
 import { type DeliveredMessage, SettlementUnconfirmedError } from "../index";
 import { acks } from "../test-support/acks";
@@ -8,6 +8,7 @@ import { crashesAtAttempt } from "../test-support/crashes-at-attempt";
 import { expiredOrder } from "../test-support/expired-order";
 import { holds } from "../test-support/holds";
 import { nacksAttempt } from "../test-support/nacks-attempt";
+import { neverReturns } from "../test-support/never-returns";
 import { nextTurn } from "../test-support/next-turn";
 import { ordersSubscription } from "../test-support/orders-subscription";
 import { publishOrders } from "../test-support/publish-orders";
@@ -29,14 +30,6 @@ describe(FakeBroker, () => {
 	});
 
 	describe("when routing what is published to a live topic", () => {
-		let held: PromiseWithResolvers<void>;
-
-		beforeEach(() => {
-			held = Promise.withResolvers<void>();
-		});
-
-		afterEach(() => held.resolve());
-
 		const settlements = [
 			["extend", (msg: DeliveredMessage) => msg.extend()],
 			["nack", (msg: DeliveredMessage) => msg.nack()],
@@ -50,7 +43,7 @@ describe(FakeBroker, () => {
 			const busy = await RecordingMember.join(
 				broker,
 				ordersSubscription("charge", { slots: 1 }),
-				() => held.promise,
+				neverReturns,
 			);
 			await publishOrders(broker, 1);
 			await nextTurn();

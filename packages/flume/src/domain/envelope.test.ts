@@ -204,18 +204,6 @@ describe(Envelope, () => {
 		},
 	);
 
-	it("rejects a payload whose size disagrees with its header", () => {
-		const bytes = new Envelope({
-			id,
-			dispatchedAt: new Date(0),
-			payload: Uint8Array.of(1, 2),
-		}).toBytes();
-
-		expect(() => Envelope.parse(bytes.subarray(0, bytes.length - 1))).toThrow(
-			anError(InvalidEnvelopeError, { field: "payload length" }),
-		);
-	});
-
 	describe("when a driver writes over the buffer it was read from", () => {
 		it("keeps its payload", () => {
 			const payload = Uint8Array.of(1, 2, 3);

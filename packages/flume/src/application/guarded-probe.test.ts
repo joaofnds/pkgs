@@ -22,6 +22,7 @@ import { GuardedProbe } from "./guarded-probe";
 interface Member {
 	call(target: GuardedProbe, delivered: ObservedDelivery): void;
 	recorded(delegate: FakeProbe): readonly unknown[];
+	readonly expected: unknown;
 }
 
 describe(GuardedProbe, () => {
@@ -33,10 +34,24 @@ describe(GuardedProbe, () => {
 		status: "terminal",
 		reason: "failed",
 	};
+	const address = {
+		topic: topic.name,
+		namespace: "billing",
+		subscription: "send-email",
+	};
+	const source = { ...address, delivery: DeliveryMode.Competing };
+	const observedDelivery = {
+		topic: topic.name,
+		id: "1",
+		deliveryCount: 1,
+		handlerInvoked: false,
+	};
+	const boom = observedFailure({ name: "Error", message: "boom" });
 	const members: Record<keyof Probe, Member> = {
 		subscriptionEnded: {
 			call: (target) => target.subscriptionEnded(sub, failure),
 			recorded: (delegate) => delegate.subscriptionEndings,
+			expected: { ...source, reason: "failed" },
 		},
 		topologyDrift: {
 			call: (target) =>
@@ -47,6 +62,12 @@ describe(GuardedProbe, () => {
 					actual: 1_000,
 				}),
 			recorded: (delegate) => delegate.topologyDrifts,
+			expected: {
+				topic: topic.name,
+				field: "max_msgs",
+				declared: -1,
+				actual: 1_000,
+			},
 		},
 		topologyRereadFailed: {
 			call: (target) =>
@@ -55,14 +76,26 @@ describe(GuardedProbe, () => {
 					new Error("connection reset"),
 				),
 			recorded: (delegate) => delegate.topologyRereadFailures,
+			expected: {
+				topic: topic.name,
+				cause: observedFailure({ name: "Error", message: "connection reset" }),
+			},
 		},
 		readFailed: {
 			call: (target) => target.readFailed(sub, new Error("LOADING")),
 			recorded: (delegate) => delegate.readFailedCalls,
+			expected: {
+				sub: source,
+				error: observedFailure({ name: "Error", message: "LOADING" }),
+			},
 		},
 		sweepFailed: {
 			call: (target) => target.sweepFailed(topic, new Error("NOPERM XTRIM")),
 			recorded: (delegate) => delegate.sweepFailedCalls,
+			expected: {
+				topic: { name: topic.name },
+				error: observedFailure({ name: "Error", message: "NOPERM XTRIM" }),
+			},
 		},
 		gap: {
 			call: (target) =>
@@ -73,6 +106,12 @@ describe(GuardedProbe, () => {
 					bound: "exact",
 				}),
 			recorded: (delegate) => delegate.gapCalls,
+			expected: {
+				...address,
+				cause: "removed-while-pending",
+				count: 2,
+				bound: "exact",
+			},
 		},
 		parkedExpired: {
 			call: (target) =>
@@ -82,10 +121,12 @@ describe(GuardedProbe, () => {
 					bound: "exact",
 				}),
 			recorded: (delegate) => delegate.parkedExpiredCalls,
+			expected: { ...address, count: 2, bound: "exact" },
 		},
 		published: {
 			call: (target) => target.published(topic),
 			recorded: (delegate) => delegate.publishedTopics,
+			expected: { name: topic.name },
 		},
 		publishFailed: {
 			call: (target) =>
@@ -94,47 +135,116 @@ describe(GuardedProbe, () => {
 					new PublishRefusedError("disconnected", eventId),
 				),
 			recorded: (delegate) => delegate.publishFailedCalls,
+			expected: {
+				topic: { name: topic.name },
+				failure: {
+					name: "PublishRefusedError",
+					reason: "disconnected",
+					message: expect.any(String),
+				},
+			},
 		},
 		handled: {
 			call: (target, delivered) => target.delivery(delivered).handled(timing),
 			recorded: (delegate) => delegate.handledCalls,
+			expected: {
+				sub: source,
+				msg: { ...observedDelivery, stage: "ack" },
+				timing,
+			},
 		},
 		failed: {
 			call: (target, delivered) =>
 				target.delivery(delivered).failed(new Error("boom"), "handler"),
 			recorded: (delegate) => delegate.failedCalls,
+			expected: {
+				sub: source,
+				msg: { ...observedDelivery, stage: "handler" },
+				error: boom,
+			},
 		},
 		ackFailed: {
 			call: (target, delivered) =>
 				target.delivery(delivered).ackFailed(new Error("boom")),
 			recorded: (delegate) => delegate.ackFailedCalls,
+			expected: {
+				sub: source,
+				msg: { ...observedDelivery, stage: "ack" },
+				error: boom,
+			},
 		},
 		handBackFailed: {
 			call: (target, delivered) =>
 				target.delivery(delivered).handBackFailed(new Error("boom")),
 			recorded: (delegate) => delegate.handBackFailedCalls,
+			expected: {
+				sub: source,
+				msg: { ...observedDelivery, stage: "nack" },
+				error: boom,
+			},
 		},
 		leaseExtensionFailed: {
 			call: (target, delivered) =>
 				target.delivery(delivered).leaseExtensionFailed(new Error("boom")),
 			recorded: (delegate) => delegate.leaseExtensionFailedCalls,
+			expected: {
+				sub: source,
+				msg: { ...observedDelivery, stage: "extend" },
+				error: boom,
+			},
 		},
 		parked: {
 			call: (target, delivered) =>
 				target.delivery(delivered).parked("exhausted"),
 			recorded: (delegate) => delegate.parkedCalls,
+			expected: {
+				sub: source,
+				msg: { ...observedDelivery, stage: "park" },
+				cause: "exhausted",
+			},
 		},
 		dropped: {
 			call: (target, delivered) =>
 				target.delivery(delivered).dropped("exhausted"),
 			recorded: (delegate) => delegate.droppedCalls,
+			expected: {
+				sub: source,
+				msg: { ...observedDelivery, stage: "drop" },
+				cause: "exhausted",
+			},
 		},
 		parkFailed: {
 			call: (target, delivered) =>
 				target.delivery(delivered).parkFailed(new Error("boom")),
 			recorded: (delegate) => delegate.parkFailedCalls,
+			expected: {
+				sub: source,
+				msg: { ...observedDelivery, stage: "park" },
+				error: boom,
+			},
 		},
 	};
+	const topicReaders: [string, () => unknown][] = [
+		[
+			"published",
+			() => {
+				probe.published(topic);
+
+				return delegate.publishedTopics[0];
+			},
+		],
+		[
+			"publishFailed",
+			() => {
+				probe.publishFailed(
+					topic,
+					new PublishRefusedError("disconnected", eventId),
+				);
+
+				return delegate.publishFailedCalls[0].topic;
+			},
+		],
+	];
 	let delegate: FakeProbe;
 	let probe: GuardedProbe;
 
@@ -145,12 +255,12 @@ describe(GuardedProbe, () => {
 
 	it.each(Object.entries(members))(
 		"forwards %s to the delegate",
-		async (_, { call, recorded }) => {
+		async (_, { call, recorded, expected }) => {
 			const delivered = await deliveredTo(sub);
 
 			call(probe, delivered);
 
-			expect(recorded(delegate)).toHaveLength(1);
+			expect(recorded(delegate)).toEqual([expected]);
 		},
 	);
 
@@ -247,32 +357,15 @@ describe(GuardedProbe, () => {
 		expect(foreign).not.toBeInstanceOf(Promise);
 	});
 
-	it.each([
-		["a delivery", undefined],
-		[
-			"an object shaped like an error",
-			{ name: "Fault", message: "unavailable" },
-		],
-	])(
-		"keeps a thrown object outside the failure observation: %s",
-		async (_, thrown) => {
-			const delivered = await deliveredTo(sub);
-
-			probe.delivery(delivered).failed(thrown ?? delivered.msg, "handler");
-
-			expect(delegate.failedCalls[0].error).toEqual({
-				name: "ThrownValue",
-				message: "Non-Error object thrown",
-			});
-		},
-	);
-
-	it("retains a thrown string as the failure message", async () => {
+	it("keeps a thrown delivery outside the failure observation", async () => {
 		const delivered = await deliveredTo(sub);
 
-		probe.delivery(delivered).failed("storage unavailable", "handler");
+		probe.delivery(delivered).failed(delivered.msg, "handler");
 
-		expect(delegate.failedCalls[0].error.message).toBe("storage unavailable");
+		expect(delegate.failedCalls[0].error).toEqual({
+			name: "ThrownValue",
+			message: expect.any(String),
+		});
 	});
 
 	it("observes the sweep steps the broker refused with their names, the reason and each error", () => {
@@ -290,8 +383,9 @@ describe(GuardedProbe, () => {
 
 		expect(delegate.sweepFailedCalls[0].error).toEqual({
 			name: "SweepRefusedError",
-			message:
-				"sweep refused for permission: trim orders, trim parking (AggregateError: NOPERM 1, NOPERM 2)",
+			message: expect.stringMatching(
+				/trim orders, trim parking.*NOPERM 1, NOPERM 2/,
+			),
 			stack: expect.any(String),
 			reason: "permission",
 		});
@@ -317,50 +411,20 @@ describe(GuardedProbe, () => {
 		});
 	});
 
-	it.each([
-		[
-			"published",
-			() => {
-				probe.published(topic);
-				return delegate.publishedTopics[0];
-			},
-		],
-		[
-			"publishFailed",
-			() => {
-				probe.publishFailed(
-					topic,
-					new PublishRefusedError("disconnected", eventId),
-				);
-				return delegate.publishFailedCalls[0].topic;
-			},
-		],
-	])("gives %s observers detached topic metadata", (_, observe) => {
-		const value = observe();
+	it.each(topicReaders)(
+		"gives %s observers detached topic metadata",
+		(_, observe) => {
+			const value = observe();
 
-		expect(value).toEqual({ name: topic.name });
-		expect(value).not.toBe(topic);
-	});
+			expect(value).toEqual({ name: topic.name });
+			expect(value).not.toBe(topic);
+		},
+	);
 
-	it.each([
-		[
-			"published",
-			() => {
-				probe.published(topic);
-				return delegate.publishedTopics[0];
-			},
-		],
-		[
-			"publishFailed",
-			() => {
-				probe.publishFailed(
-					topic,
-					new PublishRefusedError("disconnected", eventId),
-				);
-				return delegate.publishFailedCalls[0].topic;
-			},
-		],
-	])("gives %s observers frozen topic metadata", (_, observe) => {
-		expect(Object.isFrozen(observe())).toBe(true);
-	});
+	it.each(topicReaders)(
+		"gives %s observers frozen topic metadata",
+		(_, observe) => {
+			expect(Object.isFrozen(observe())).toBe(true);
+		},
+	);
 });

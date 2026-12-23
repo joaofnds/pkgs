@@ -22,6 +22,9 @@ import { RecordingHandler } from "../testing/recording-handler";
 import { DeadlineExceededError } from "./deadline-exceeded-error";
 import { Worker } from "./worker";
 
+const LEASE_MS = 5_000;
+const THIRD_OF_LEASE_MS = 1_666;
+
 describe(Worker, () => {
 	let broker: FakeBroker;
 	let clock: FakeClock;
@@ -58,7 +61,7 @@ describe(Worker, () => {
 			held = new HeldHandler();
 
 			const sub = sendEmail({
-				leaseMs: 5_000,
+				leaseMs: LEASE_MS,
 				handler: held,
 			});
 			await workers.running(sub);
@@ -77,19 +80,19 @@ describe(Worker, () => {
 			const beforeAThird = delivered.extensions;
 
 			await elapse(clock, 1);
-			await advanceInSteps(clock, { steps: 11, stepMs: 1_666 });
+			await advanceInSteps(clock, { steps: 11, stepMs: THIRD_OF_LEASE_MS });
 
 			expect([beforeAThird, delivered.extensions]).toEqual([0, 12]);
 		});
 
 		it("sends no extension while the previous one is unanswered", async () => {
 			const answer = delivered.holdExtensions();
-			await advanceInSteps(clock, { steps: 3, stepMs: 1_666 });
+			await advanceInSteps(clock, { steps: 3, stepMs: THIRD_OF_LEASE_MS });
 			const whileUnanswered = delivered.extensions;
 
 			answer();
 			await nextTurn();
-			await elapse(clock, 1_666);
+			await elapse(clock, THIRD_OF_LEASE_MS);
 
 			expect([whileUnanswered, delivered.extensions]).toEqual([1, 2]);
 		});
@@ -97,7 +100,7 @@ describe(Worker, () => {
 		it("keeps extending after the broker refuses an extension", async () => {
 			delivered.failExtensionsWith(new Error("connection lost"));
 
-			await advanceInSteps(clock, { steps: 2, stepMs: 1_666 });
+			await advanceInSteps(clock, { steps: 2, stepMs: THIRD_OF_LEASE_MS });
 
 			expect(delivered.extensions).toBe(2);
 		});
@@ -105,7 +108,7 @@ describe(Worker, () => {
 		it("reports each refused extension", async () => {
 			delivered.failExtensionsWith(new Error("connection lost"));
 
-			await advanceInSteps(clock, { steps: 2, stepMs: 1_666 });
+			await advanceInSteps(clock, { steps: 2, stepMs: THIRD_OF_LEASE_MS });
 
 			expect(
 				probe.leaseExtensionFailedCalls.map(({ msg, error }) => ({
@@ -128,23 +131,23 @@ describe(Worker, () => {
 		});
 
 		it("stops extending once the handler returns", async () => {
-			await advanceInSteps(clock, { steps: 12, stepMs: 1_666 });
+			await advanceInSteps(clock, { steps: 12, stepMs: THIRD_OF_LEASE_MS });
 			held.release();
 			await pending;
 
-			await advanceInSteps(clock, { steps: 12, stepMs: 1_666 });
+			await advanceInSteps(clock, { steps: 12, stepMs: THIRD_OF_LEASE_MS });
 
 			expect(delivered.extensions).toBe(12);
 		});
 
 		describe("when another instance claims the delivery", () => {
 			beforeEach(async () => {
-				clock.advance(1_666);
+				clock.advance(THIRD_OF_LEASE_MS);
 				delivered.fence();
 			});
 
 			it("stops extending it once an extension finds it fenced", async () => {
-				await advanceInSteps(clock, { steps: 3, stepMs: 1_666 });
+				await advanceInSteps(clock, { steps: 3, stepMs: THIRD_OF_LEASE_MS });
 
 				expect(delivered).toMatchObject({
 					extensions: 1,
@@ -214,7 +217,7 @@ describe(Worker, () => {
 
 		beforeEach(async () => {
 			const sub = sendEmail({
-				leaseMs: 5_000,
+				leaseMs: LEASE_MS,
 				handler: new RejectingHandler(new PermanentFailure("account closed")),
 			});
 			await workers.running(sub);
@@ -230,7 +233,7 @@ describe(Worker, () => {
 		});
 
 		it("extends the delivery every third of its lease", async () => {
-			await advanceInSteps(clock, { steps: 3, stepMs: 1_666 });
+			await advanceInSteps(clock, { steps: 3, stepMs: THIRD_OF_LEASE_MS });
 
 			expect(delivered.extensions).toBe(3);
 		});
@@ -238,7 +241,7 @@ describe(Worker, () => {
 		it("reports each refused extension", async () => {
 			delivered.failExtensionsWith(new Error("connection lost"));
 
-			await advanceInSteps(clock, { steps: 2, stepMs: 1_666 });
+			await advanceInSteps(clock, { steps: 2, stepMs: THIRD_OF_LEASE_MS });
 
 			expect(
 				probe.leaseExtensionFailedCalls.map(({ msg, error }) => ({
@@ -261,11 +264,11 @@ describe(Worker, () => {
 		});
 
 		it("stops extending once the park ends", async () => {
-			await advanceInSteps(clock, { steps: 3, stepMs: 1_666 });
+			await advanceInSteps(clock, { steps: 3, stepMs: THIRD_OF_LEASE_MS });
 			releasePark();
 			await pending;
 
-			await advanceInSteps(clock, { steps: 3, stepMs: 1_666 });
+			await advanceInSteps(clock, { steps: 3, stepMs: THIRD_OF_LEASE_MS });
 
 			expect(delivered.extensions).toBe(3);
 		});
@@ -281,7 +284,7 @@ describe(Worker, () => {
 			held = new HeldHandler();
 
 			const sub = sendEmail({
-				leaseMs: 5_000,
+				leaseMs: LEASE_MS,
 				handlerDeadlineMs: 10_000,
 				handler: held,
 			});
@@ -312,11 +315,11 @@ describe(Worker, () => {
 		});
 
 		it("stops extending the delivery at the deadline", async () => {
-			await advanceInSteps(clock, { steps: 6, stepMs: 1_666 });
+			await advanceInSteps(clock, { steps: 6, stepMs: THIRD_OF_LEASE_MS });
 			clock.advance(4);
 			const atDeadline = delivered.extensions;
 
-			await advanceInSteps(clock, { steps: 12, stepMs: 1_666 });
+			await advanceInSteps(clock, { steps: 12, stepMs: THIRD_OF_LEASE_MS });
 
 			expect([atDeadline, delivered.extensions]).toEqual([6, 6]);
 		});

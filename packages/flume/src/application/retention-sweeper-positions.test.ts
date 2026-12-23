@@ -182,40 +182,44 @@ describe(RetentionSweeper, () => {
 		});
 
 		describe("when deleting a dead position fails", () => {
-			it("reports the failure and deletes the position at the next observation", async () => {
-				const refused = new Error("refused");
+			const refused = new Error("refused");
+
+			beforeEach(async () => {
 				store.failNextPositionDeleteWith(refused);
 				broadcast.sweepWhile();
 
 				await advanceInSteps(clock, { steps: 6, stepMs: PERIOD_MS });
+			});
 
-				expect({
-					failures: sweeping.failures,
-					deleted: store.deletedPositions,
-					sweeps: store.sweeps.length,
-				}).toEqual({
-					failures: [{ topic: orders, cause: refused }],
-					deleted: [broadcast.gone],
-					sweeps: 6,
-				});
+			it("reports the failure", () => {
+				expect(sweeping.failures).toEqual([{ topic: orders, cause: refused }]);
+			});
+
+			it("deletes the position at the next observation", () => {
+				expect(store.deletedPositions).toEqual([broadcast.gone]);
+			});
+
+			it("sweeps the topic each period", () => {
+				expect(store.sweeps).toHaveLength(6);
 			});
 		});
 
 		describe("when observing fails", () => {
-			it("reports the failure and still sweeps the topic", async () => {
-				const refused = new Error("refused");
+			const refused = new Error("refused");
+
+			beforeEach(async () => {
 				store.failObservationsWith(refused);
 				broadcast.sweepWhile();
 
 				await advanceInSteps(clock, { steps: 1, stepMs: PERIOD_MS });
+			});
 
-				expect({
-					failures: sweeping.failures,
-					sweeps: store.sweeps.length,
-				}).toEqual({
-					failures: [{ topic: orders, cause: refused }],
-					sweeps: 1,
-				});
+			it("reports the failure", () => {
+				expect(sweeping.failures).toEqual([{ topic: orders, cause: refused }]);
+			});
+
+			it("still sweeps the topic", () => {
+				expect(store.sweeps).toHaveLength(1);
 			});
 		});
 	});

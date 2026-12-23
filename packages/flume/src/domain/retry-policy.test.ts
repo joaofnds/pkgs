@@ -35,31 +35,41 @@ describe(RetryPolicy, () => {
 
 	describe("exhaustedBy", () => {
 		it.each([
-			{ maxAttempts: 1, deliveryCount: 1, exhausted: true },
-			{ maxAttempts: 2, deliveryCount: 1, exhausted: false },
-			{ maxAttempts: 2, deliveryCount: 2, exhausted: true },
+			{ maxAttempts: 1, deliveryCount: 1 },
+			{ maxAttempts: 2, deliveryCount: 2 },
 		])(
-			"maxAttempts $maxAttempts is exhausted by a failure at delivery $deliveryCount → $exhausted",
-			({ maxAttempts, deliveryCount, exhausted }) => {
+			"holds for a failure at delivery $deliveryCount of $maxAttempts",
+			({ maxAttempts, deliveryCount }) => {
 				expect(
 					new RetryPolicy({ maxAttempts }).exhaustedBy(deliveryCount),
-				).toBe(exhausted);
+				).toBe(true);
 			},
 		);
+
+		it("does not hold for a failure at delivery 1 of 2", () => {
+			expect(new RetryPolicy({ maxAttempts: 2 }).exhaustedBy(1)).toBe(false);
+		});
 	});
 
 	describe("pastLimit", () => {
 		it.each([
-			{ maxAttempts: 1, deliveryCount: 1, past: false },
-			{ maxAttempts: 1, deliveryCount: 2, past: true },
-			{ maxAttempts: 2, deliveryCount: 2, past: false },
-			{ maxAttempts: 2, deliveryCount: 3, past: true },
+			{ maxAttempts: 1, deliveryCount: 2 },
+			{ maxAttempts: 2, deliveryCount: 3 },
 		])(
-			"maxAttempts $maxAttempts puts delivery $deliveryCount past the limit → $past",
-			({ maxAttempts, deliveryCount, past }) => {
+			"holds for delivery $deliveryCount under $maxAttempts attempts",
+			({ maxAttempts, deliveryCount }) => {
 				expect(new RetryPolicy({ maxAttempts }).pastLimit(deliveryCount)).toBe(
-					past,
+					true,
 				);
+			},
+		);
+
+		it.each([1, 2])(
+			"does not hold for delivery %p under as many attempts",
+			(attempts) => {
+				expect(
+					new RetryPolicy({ maxAttempts: attempts }).pastLimit(attempts),
+				).toBe(false);
 			},
 		);
 	});

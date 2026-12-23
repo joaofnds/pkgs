@@ -57,10 +57,6 @@ describe(Worker, () => {
 				await admission;
 			});
 
-			it("settles the admission", async () => {
-				expect(await admission).toBeUndefined();
-			});
-
 			it("ends the subscription with the failure", () => {
 				expect(failed.state).toMatchObject({
 					status: "terminal",

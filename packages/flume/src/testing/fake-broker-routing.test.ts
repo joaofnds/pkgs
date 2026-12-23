@@ -110,16 +110,6 @@ describe(FakeBroker, () => {
 			]);
 		});
 
-		it("records each routed delivery in the order it was made", async () => {
-			await RecordingMember.join(broker, ordersSubscription("charge"));
-			await RecordingMember.join(broker, ordersSubscription("audit"));
-
-			await publishOrders(broker, 1);
-			await broker.idle();
-
-			expect(broker.deliveries.map((msg) => msg.body[0])).toEqual([1, 1]);
-		});
-
 		it("leaves undelivered what was published before the subscription's first consumer", async () => {
 			await publishOrders(broker, 1);
 

@@ -67,30 +67,6 @@ describe(Flume, () => {
 			});
 		});
 
-		describe.each([
-			["declares", {}],
-			["reconciles", { reconcile: true }],
-		])("when it %s a broadcast subscription", (_, options) => {
-			beforeEach(async () => {
-				registerCharge(flume, { delivery: DeliveryMode.Broadcast });
-
-				await flume.declare(options);
-			});
-
-			it("writes the subscription's entry", () => {
-				expect(entryState(chargeEntry(server))).toBe("active");
-			});
-
-			it("creates no position for an instance that never reads it", () => {
-				expect(
-					server.inspectPosition(
-						ordersSubscription("charge", { delivery: DeliveryMode.Broadcast }),
-						flume.instanceId,
-					).kind,
-				).toBe("absent");
-			});
-		});
-
 		it("closes the broker once declared", async () => {
 			flume.topic("orders");
 
@@ -157,6 +133,30 @@ describe(Flume, () => {
 			expect(() => register(flume)).toThrow(RegistrationClosedError);
 
 			await declaring;
+		});
+
+		describe.each([
+			["declares", {}],
+			["reconciles", { reconcile: true }],
+		])("when it %s a broadcast subscription", (_, options) => {
+			beforeEach(async () => {
+				registerCharge(flume, { delivery: DeliveryMode.Broadcast });
+
+				await flume.declare(options);
+			});
+
+			it("writes the subscription's entry", () => {
+				expect(entryState(chargeEntry(server))).toBe("active");
+			});
+
+			it("creates no position for an instance that never reads it", () => {
+				expect(
+					server.inspectPosition(
+						ordersSubscription("charge", { delivery: DeliveryMode.Broadcast }),
+						flume.instanceId,
+					).kind,
+				).toBe("absent");
+			});
 		});
 
 		describe("while a declare runs", () => {

@@ -1,11 +1,21 @@
 import { describe, expect, it } from "bun:test";
+import { InvalidTimerDelayError } from "../ports/invalid-timer-delay-error";
+import { anError } from "../test-support/an-error";
 import { SystemClock } from "./system-clock";
 
 describe(SystemClock, () => {
-	it("wakes after a delay of part of a millisecond, as the time left to a deadline on this clock is", async () => {
-		const clock = new SystemClock();
+	it("wakes after a delay of part of a millisecond", async () => {
+		const woken = Promise.withResolvers<string>();
 
-		await new Promise<void>((resolve) => clock.after(0.5, resolve));
+		new SystemClock().after(0.5, () => woken.resolve("woken"));
+
+		expect(await woken.promise).toBe("woken");
+	});
+
+	it("refuses a delay that is no number", () => {
+		expect(() => new SystemClock().after(Number.NaN, () => {})).toThrow(
+			anError(InvalidTimerDelayError),
+		);
 	});
 
 	it("ends a turn once the work already queued in it has run", async () => {

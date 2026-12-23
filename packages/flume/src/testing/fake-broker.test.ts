@@ -186,7 +186,9 @@ describe(FakeBroker, () => {
 		await broker.publish(new Topic("a"), new Uint8Array([1]), eventId);
 		await broker.publish(new Topic("b"), new Uint8Array([2]), eventId);
 
-		expect(broker.publishedTo("b")).toHaveLength(1);
+		expect(broker.publishedTo("b").map(({ body }) => body)).toEqual([
+			Uint8Array.of(2),
+		]);
 	});
 
 	it("refuses publishes with the seeded cause and the event id, recording nothing", async () => {

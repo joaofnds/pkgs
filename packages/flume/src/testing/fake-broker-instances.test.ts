@@ -7,6 +7,7 @@ import { connectedBroker } from "../test-support/connected-broker";
 import { consumeDeclared } from "../test-support/consume-declared";
 import { holds } from "../test-support/holds";
 import { neverReturns } from "../test-support/never-returns";
+import { nextTurn } from "../test-support/next-turn";
 import { observedPositions } from "../test-support/observed-positions";
 import { ordersOwnedBy } from "../test-support/orders-owned-by";
 import { ordersSubscription } from "../test-support/orders-subscription";
@@ -357,17 +358,27 @@ describe(FakeBroker, () => {
 				slots: 1,
 			});
 
-			it("shows a position whose deliveries fill its slots idle since its last delivery, and one with a free slot as reading", async () => {
+			it("shows a position whose deliveries fill its slots idle since its last delivery", async () => {
 				await consumeDeclared(broker, broadcast, neverReturns);
-				await RecordingMember.join(second, broadcast);
 				await publishOrders(broker, 1);
-				await second.idle();
+				await nextTurn();
 
 				clock.advance(7_000);
 
-				expect(await observedPositions(second, orders)).toEqual([
+				expect(await observedPositions(broker, orders)).toEqual([
 					[broadcast.key(), INSTANCE, { kind: "idle", idleMs: 7_000 }],
-					[broadcast.key(), SECOND_INSTANCE, { kind: "idle", idleMs: 0 }],
+				]);
+			});
+
+			it("shows a position with a free slot as reading", async () => {
+				await RecordingMember.join(broker, broadcast);
+				await publishOrders(broker, 1);
+				await broker.idle();
+
+				clock.advance(7_000);
+
+				expect(await observedPositions(broker, orders)).toEqual([
+					[broadcast.key(), INSTANCE, { kind: "idle", idleMs: 0 }],
 				]);
 			});
 

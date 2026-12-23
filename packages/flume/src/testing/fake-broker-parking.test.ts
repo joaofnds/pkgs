@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 import { DEFAULT_LEASE_MS } from "../domain/subscription";
 import { SettlementUnconfirmedError, TopologyLostError } from "../index";
+import { RunningConsumer } from "../ports/consumer";
 import { anError } from "../test-support/an-error";
 import { connectedBroker } from "../test-support/connected-broker";
 import { consumeDeclared } from "../test-support/consume-declared";
@@ -30,7 +31,7 @@ describe(FakeBroker, () => {
 	});
 
 	describe("when routing what is published to a live topic", () => {
-		it("keeps what a redrive moves while the subscription's position is lost, and delivers it as attempt 1 once a create makes the position again", async () => {
+		it("delivers as attempt 1 what a redrive moved while the subscription's position was lost, once a create makes the position again", async () => {
 			const audit = ordersSubscription("audit");
 			broker.server.createPosition(audit, "new");
 			broker.server.recordParked(audit, Uint8Array.of(5));
@@ -66,101 +67,6 @@ describe(FakeBroker, () => {
 			expect(charge.attempts()).toEqual([[1, 1]]);
 		});
 
-		it("redelivers a delivery whose parking write the server refused once its lease ends", async () => {
-			const charge = ordersSubscription("charge");
-			const refused = new Error("parking refused");
-			const allow = server.refuseParkingWith(charge, refused);
-			const parks: unknown[] = [];
-			const charging = await RecordingMember.join(
-				broker,
-				charge,
-				async (msg) => {
-					parks.push(await outcomeOf(msg.park(msg.body, unbounded)));
-				},
-			);
-			await publishOrders(broker, 1);
-			await broker.idle();
-
-			allow();
-			clock.advance(DEFAULT_LEASE_MS);
-			await broker.idle();
-
-			expect([
-				charging.attempts(),
-				parks,
-				broker.parkedBy(charge).length,
-			]).toEqual([
-				[
-					[1, 1],
-					[1, 2],
-				],
-				[refused, "held"],
-				1,
-			]);
-		});
-
-		it("redelivers a delivery whose park the server stored without acknowledging, and holds it parked once however often it parks again", async () => {
-			const charge = ordersSubscription("charge");
-			const refused = new Error("acknowledgement refused");
-			broker.failParkAcknowledgementsWith(refused);
-			const parks: unknown[] = [];
-			const charging = await RecordingMember.join(
-				broker,
-				charge,
-				async (msg) => {
-					parks.push(await rejectionOf(msg.park(msg.body, unbounded)));
-				},
-			);
-			await publishOrders(broker, 1);
-			await broker.idle();
-
-			clock.advance(DEFAULT_LEASE_MS);
-			await broker.idle();
-
-			expect([
-				charging.attempts(),
-				parks,
-				broker.parkedBy(charge).length,
-			]).toEqual([
-				[
-					[1, 1],
-					[1, 2],
-				],
-				[refused, refused],
-				1,
-			]);
-		});
-
-		it("keeps a delivery pending whose park's acknowledgement is lost, and fails the park only once its signal aborts", async () => {
-			const charge = ordersSubscription("charge");
-			broker.loseParkAcknowledgements();
-			const settling = new AbortController();
-			const charging = await RecordingMember.join(
-				broker,
-				charge,
-				async () => {},
-			);
-			await publishOrders(broker, 1);
-			await broker.idle();
-			const [msg] = charging.seen;
-
-			const park = rejectionOf(msg.park(msg.body, settling.signal));
-			const settledBefore = await settlesWithinATurn(park);
-			settling.abort();
-
-			expect({
-				settledBefore,
-				rejection: await park,
-				parked: broker.parkedBy(charge).length,
-				pending: broker.server.pendingDeliveries(charge),
-			}).toEqual({
-				settledBefore: false,
-				rejection: expect.any(SettlementUnconfirmedError),
-				parked: 1,
-				pending: 1,
-			});
-		});
-
 		it("stores no dead letter for a park whose connection drops before the write", async () => {
 			const charge = ordersSubscription("charge");
 			const write = broker.holdParks();
@@ -191,32 +97,118 @@ describe(FakeBroker, () => {
 			expect(broker.parkedBy(charge)).toEqual([Uint8Array.of(1)]);
 		});
 
-		describe("when the subscription's parking was deleted", () => {
-			it("fails a park with TopologyLostError, ends its consumer as lost and redelivers the delivery once its lease ends", async () => {
-				const charge = ordersSubscription("charge");
-				const parks: unknown[] = [];
-				const parking = await consumeDeclared(broker, charge, async (msg) => {
-					parks.push(await rejectionOf(msg.park(msg.body, unbounded)));
+		describe("when the server refuses the write of a park", () => {
+			const charge = ordersSubscription("charge");
+			const refused = new Error("parking refused");
+			let parks: unknown[];
+			let charging: RecordingMember;
+
+			beforeEach(async () => {
+				parks = [];
+				const allow = server.refuseParkingWith(charge, refused);
+				charging = await RecordingMember.join(broker, charge, async (msg) => {
+					parks.push(await outcomeOf(msg.park(msg.body, unbounded)));
 				});
-				server.deleteParking(charge);
 				await publishOrders(broker, 1);
 				await broker.idle();
-				const later = await RecordingMember.join(broker, charge, holds);
+				allow();
+			});
 
+			it("rejects the park with the refusal and stores no dead letter", () => {
+				expect([parks, broker.parkedBy(charge)]).toEqual([[refused], []]);
+			});
+
+			it("redelivers the delivery once its lease ends", async () => {
 				clock.advance(DEFAULT_LEASE_MS);
 				await broker.idle();
 
-				expect([parks, parking.lifetime.state, later.attempts()]).toEqual([
-					[expect.any(TopologyLostError)],
-					{
-						status: "terminal",
-						reason: "lost",
-						cause: expect.any(TopologyLostError),
-					},
-					[[1, 2]],
+				expect(charging.attempts()).toEqual([
+					[1, 1],
+					[1, 2],
+				]);
+			});
+		});
+
+		describe("when the server stores a park without acknowledging it", () => {
+			const charge = ordersSubscription("charge");
+			const refused = new Error("acknowledgement refused");
+			let parks: unknown[];
+			let charging: RecordingMember;
+
+			beforeEach(async () => {
+				parks = [];
+				broker.failParkAcknowledgementsWith(refused);
+				charging = await RecordingMember.join(broker, charge, async (msg) => {
+					parks.push(await rejectionOf(msg.park(msg.body, unbounded)));
+				});
+				await publishOrders(broker, 1);
+				await broker.idle();
+			});
+
+			it("rejects the park with the failure", () => {
+				expect(parks).toEqual([refused]);
+			});
+
+			it("redelivers the delivery once its lease ends", async () => {
+				clock.advance(DEFAULT_LEASE_MS);
+				await broker.idle();
+
+				expect(charging.attempts()).toEqual([
+					[1, 1],
+					[1, 2],
 				]);
 			});
 
+			it("holds the delivery parked once however often it parks again", async () => {
+				clock.advance(DEFAULT_LEASE_MS);
+				await broker.idle();
+
+				expect(broker.parkedBy(charge)).toHaveLength(1);
+			});
+		});
+
+		describe("when a park's acknowledgement is lost", () => {
+			const charge = ordersSubscription("charge");
+			let settling: AbortController;
+			let park: Promise<unknown>;
+
+			beforeEach(async () => {
+				broker.loseParkAcknowledgements();
+				settling = new AbortController();
+				const charging = await RecordingMember.join(
+					broker,
+					charge,
+					async () => {},
+				);
+				await publishOrders(broker, 1);
+				await broker.idle();
+				const [msg] = charging.seen;
+
+				park = rejectionOf(msg.park(msg.body, settling.signal));
+			});
+
+			it("leaves the park undecided until its signal aborts", async () => {
+				expect(await settlesWithinATurn(park)).toBe(false);
+			});
+
+			it("rejects the park as unconfirmed once its signal aborts", async () => {
+				settling.abort();
+
+				expect(await park).toEqual(anError(SettlementUnconfirmedError));
+			});
+
+			it("keeps the delivery pending beside its dead letter", async () => {
+				settling.abort();
+				await park;
+
+				expect([
+					broker.parkedBy(charge).length,
+					broker.server.pendingDeliveries(charge),
+				]).toEqual([1, 1]);
+			});
+		});
+
+		describe("when the subscription's parking was deleted", () => {
 			it("reads the position as absent until a create makes the parking again, without what it held", async () => {
 				const charge = ordersSubscription("charge");
 				server.createPosition(charge, "new");
@@ -239,6 +231,44 @@ describe(FakeBroker, () => {
 						new AbortController().signal,
 					),
 				]).toEqual([{ kind: "absent", lost: ["parking"] }, "present", []]);
+			});
+
+			describe("when a delivery is parked", () => {
+				const charge = ordersSubscription("charge");
+				let parks: unknown[];
+				let parking: RunningConsumer;
+
+				beforeEach(async () => {
+					parks = [];
+					parking = await consumeDeclared(broker, charge, async (msg) => {
+						parks.push(await rejectionOf(msg.park(msg.body, unbounded)));
+					});
+					server.deleteParking(charge);
+
+					await publishOrders(broker, 1);
+					await broker.idle();
+				});
+
+				it("fails the park with TopologyLostError", () => {
+					expect(parks).toEqual([expect.any(TopologyLostError)]);
+				});
+
+				it("ends the consumer as lost", () => {
+					expect(parking.lifetime.state).toEqual({
+						status: "terminal",
+						reason: "lost",
+						cause: expect.any(TopologyLostError),
+					});
+				});
+
+				it("redelivers the delivery once its lease ends", async () => {
+					const later = await RecordingMember.join(broker, charge, holds);
+
+					clock.advance(DEFAULT_LEASE_MS);
+					await broker.idle();
+
+					expect(later.attempts()).toEqual([[1, 2]]);
+				});
 			});
 		});
 

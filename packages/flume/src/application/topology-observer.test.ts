@@ -65,10 +65,9 @@ describe(TopologyObserver, () => {
 			[],
 		);
 
-		expect(unread.map(({ address }) => address)).toContainEqual({
-			kind: "topic",
-			topic: orders,
-		});
+		expect(unread.map(({ address }) => address)).toEqual([
+			{ kind: "topic", topic: orders },
+		]);
 	});
 
 	describe("when one is unreadable", () => {

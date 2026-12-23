@@ -95,7 +95,7 @@ describe(FakeServer, () => {
 			).toBe(true);
 		});
 
-		it("creates a topic a test deleted", async () => {
+		it("forgets that a test deleted a topic", async () => {
 			server.deleteTopic(orders);
 
 			server.reset();

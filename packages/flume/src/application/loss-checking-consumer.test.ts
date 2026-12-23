@@ -55,15 +55,25 @@ describe(LossCheckingConsumer, () => {
 
 	it("tells each terminal observer the checked ending", async () => {
 		const handle = await consume(consumer, charge, async () => {});
-		const observed: ConsumerOutcome[] = [];
-		handle.lifetime.observeTerminal((outcome) => observed.push(outcome));
+		const observed: [string, ConsumerOutcome][] = [];
+		handle.lifetime.observeTerminal((outcome) =>
+			observed.push(["first", outcome]),
+		);
+		handle.lifetime.observeTerminal((outcome) =>
+			observed.push(["second", outcome]),
+		);
 		endAsLost(broker, charge);
 
 		ending.answers("retired");
 		await handle.lifetime.terminal;
 		await nextTurn();
 
-		expect(observed).toEqual([{ status: "terminal", reason: "retired" }]);
+		const retired = { status: "terminal", reason: "retired" } as const;
+
+		expect(observed).toEqual([
+			["first", retired],
+			["second", retired],
+		]);
 	});
 
 	it("reads the record once for every observer", async () => {

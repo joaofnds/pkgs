@@ -41,7 +41,9 @@ describe(TopicCapacity, () => {
 
 		const refusal = await rejectionOf(capacity.admit(topic, eventId));
 
-		expect(refusal).toEqual(anError(PublishRefusedError, { reason: "full" }));
+		expect(refusal).toEqual(
+			anError(PublishRefusedError, { reason: "full", eventId }),
+		);
 	});
 
 	it("admits on the length it read until the read period has passed", async () => {
@@ -65,7 +67,9 @@ describe(TopicCapacity, () => {
 
 		const refusal = await rejectionOf(capacity.admit(topic, eventId));
 
-		expect(refusal).toEqual(anError(PublishRefusedError, { reason: "full" }));
+		expect(refusal).toEqual(
+			anError(PublishRefusedError, { reason: "full", eventId }),
+		);
 	});
 
 	it("admits an emit to a topic whose recorded retention no longer sets maxEntries", async () => {
@@ -98,7 +102,7 @@ describe(TopicCapacity, () => {
 			const refusal = await rejectionOf(capacity.admit(topic, eventId));
 
 			expect(refusal).toEqual(
-				anError(PublishRefusedError, { reason: "disconnected" }),
+				anError(PublishRefusedError, { reason: "disconnected", eventId }),
 			);
 		});
 	});
@@ -115,6 +119,7 @@ describe(TopicCapacity, () => {
 			expect(refusal).toEqual(
 				anError(PublishRefusedError, {
 					reason: "record-unavailable",
+					eventId,
 					cause: failure,
 				}),
 			);
@@ -129,7 +134,9 @@ describe(TopicCapacity, () => {
 
 			const refusal = await rejectionOf(capacity.admit(topic, eventId));
 
-			expect(refusal).toEqual(anError(PublishRefusedError, { reason: "full" }));
+			expect(refusal).toEqual(
+				anError(PublishRefusedError, { reason: "full", eventId }),
+			);
 		});
 	});
 });

@@ -383,125 +383,6 @@ describe(RetentionSweeper, () => {
 		});
 	});
 
-	describe("when a sweep fails", () => {
-		it("still reports the gap totals the broker holds", async () => {
-			const totals: GapTotals = {
-				neverDelivered: { count: 1, bound: "exact" },
-				removedWhilePending: { count: 0, bound: "exact" },
-				unknown: 0,
-			};
-			store.failWith(new Error("refused"));
-			const started = sweeping.sweepOrdersKeptFor(MINUTE_MS);
-			await nextTurn();
-			store.holdGaps([{ subscription: charge, totals, parked: NONE_EXPIRED }]);
-
-			await elapse(clock, SWEEP_DUE_MS);
-
-			expect(started.gaps()).toEqual([
-				{ subscription: charge, totals, parked: NONE_EXPIRED },
-			]);
-		});
-
-		it("reports the failure and sweeps again next period", async () => {
-			const refused = new Error("refused");
-			store.failWith(refused);
-			sweeping.sweepOrdersKeptFor(MINUTE_MS);
-
-			await elapse(clock, SWEEP_DUE_MS);
-			await elapse(clock, SWEEP_DUE_MS);
-
-			expect({
-				failures: sweeping.failures,
-				sweeps: store.sweeps.length,
-			}).toEqual({
-				failures: [
-					{ topic: orders, cause: refused },
-					{ topic: orders, cause: refused },
-				],
-				sweeps: 2,
-			});
-		});
-	});
-
-	describe("when the broker refuses a sweep for permission", () => {
-		it("sweeps the topic again next period, so the broker runs the steps it may", async () => {
-			const refused = new SweepRefusedError({ reason: "permission" });
-			store.failWith(refused);
-			sweeping.sweepOrdersKeptFor(MINUTE_MS);
-
-			await elapse(clock, SWEEP_DUE_MS);
-			await elapse(clock, SWEEP_DUE_MS);
-
-			expect({
-				failures: sweeping.failures,
-				sweeps: store.sweeps.length,
-			}).toEqual({
-				failures: [
-					{ topic: orders, cause: refused },
-					{ topic: orders, cause: refused },
-				],
-				sweeps: 2,
-			});
-		});
-
-		it("still reports the gap totals the broker holds each period", async () => {
-			const totals: GapTotals = {
-				neverDelivered: { count: 1, bound: "exact" },
-				removedWhilePending: { count: 0, bound: "exact" },
-				unknown: 0,
-			};
-			store.failWith(new SweepRefusedError({ reason: "permission" }));
-			const started = sweeping.sweepOrdersKeptFor(MINUTE_MS);
-			await elapse(clock, SWEEP_DUE_MS);
-
-			store.holdGaps([{ subscription: charge, totals, parked: NONE_EXPIRED }]);
-			await elapse(clock, SWEEP_DUE_MS);
-
-			expect(started.gaps()).toEqual([
-				{ subscription: charge, totals, parked: NONE_EXPIRED },
-			]);
-		});
-
-		it("keeps sweeping its other topics", async () => {
-			store.failOn(orders, new SweepRefusedError({ reason: "permission" }));
-			const started = sweeping.sweeper(0);
-			started.govern(windowSettings(MINUTE_MS, [orders, refunds]));
-			started.start();
-
-			await elapse(clock, SWEEP_DUE_MS);
-			await elapse(clock, SWEEP_DUE_MS);
-
-			expect(store.sweeps.map(({ topic }) => topic.name)).toEqual([
-				"orders",
-				"refunds",
-				"orders",
-				"refunds",
-			]);
-		});
-	});
-
-	describe("when the broker refuses a sweep for memory", () => {
-		it("reports the refusal and sweeps again next period", async () => {
-			const refused = new SweepRefusedError({ reason: "memory" });
-			store.failWith(refused);
-			sweeping.sweepOrdersKeptFor(MINUTE_MS);
-
-			await elapse(clock, SWEEP_DUE_MS);
-			await elapse(clock, SWEEP_DUE_MS);
-
-			expect({
-				failures: sweeping.failures,
-				sweeps: store.sweeps.length,
-			}).toEqual({
-				failures: [
-					{ topic: orders, cause: refused },
-					{ topic: orders, cause: refused },
-				],
-				sweeps: 2,
-			});
-		});
-	});
-
 	describe("when a subscription lost a resource deleted outside flume", () => {
 		it("records the loss", async () => {
 			await sweeping.sweeper().lost(charge, "messages");
@@ -577,7 +458,7 @@ describe(RetentionSweeper, () => {
 				});
 			});
 
-			it("records it once however many turns it takes", async () => {
+			it("records it no more once a turn succeeds", async () => {
 				store.failLossesWith(refused);
 				const started = sweeping.sweepOrdersKeptFor(MINUTE_MS);
 				await started.lost(charge, "messages");
@@ -587,19 +468,76 @@ describe(RetentionSweeper, () => {
 				await elapse(clock, SWEEP_DUE_MS);
 				await elapse(clock, SWEEP_DUE_MS);
 
-				expect({
-					losses: store.losses.length,
-					counted: sweeping.counted.length,
-				}).toEqual({
-					losses: 3,
-					counted: 1,
-				});
+				expect(sweeping.counted).toHaveLength(1);
 			});
 		});
 	});
 
+	describe.each([
+		["fails", new Error("connection lost")],
+		[
+			"is refused for permission",
+			new SweepRefusedError({ reason: "permission" }),
+		],
+		["is refused for memory", new SweepRefusedError({ reason: "memory" })],
+	])("when a sweep %s", (_, cause) => {
+		it("reports the failure each period and sweeps again", async () => {
+			store.failWith(cause);
+			sweeping.sweepOrdersKeptFor(MINUTE_MS);
+
+			await elapse(clock, SWEEP_DUE_MS);
+			await elapse(clock, SWEEP_DUE_MS);
+
+			expect({
+				failures: sweeping.failures,
+				sweeps: store.sweeps.length,
+			}).toEqual({
+				failures: [
+					{ topic: orders, cause },
+					{ topic: orders, cause },
+				],
+				sweeps: 2,
+			});
+		});
+
+		it("still reports the gap totals the broker holds", async () => {
+			const totals: GapTotals = {
+				neverDelivered: { count: 1, bound: "exact" },
+				removedWhilePending: { count: 0, bound: "exact" },
+				unknown: 0,
+			};
+			store.failWith(cause);
+			const started = sweeping.sweepOrdersKeptFor(MINUTE_MS);
+			await nextTurn();
+			store.holdGaps([{ subscription: charge, totals, parked: NONE_EXPIRED }]);
+
+			await elapse(clock, SWEEP_DUE_MS);
+
+			expect(started.gaps()).toEqual([
+				{ subscription: charge, totals, parked: NONE_EXPIRED },
+			]);
+		});
+
+		it("keeps sweeping its other topics", async () => {
+			store.failOn(orders, cause);
+			const started = sweeping.sweeper(0);
+			started.govern(windowSettings(MINUTE_MS, [orders, refunds]));
+			started.start();
+
+			await elapse(clock, SWEEP_DUE_MS);
+			await elapse(clock, SWEEP_DUE_MS);
+
+			expect(store.sweeps.map(({ topic }) => topic.name)).toEqual([
+				"orders",
+				"refunds",
+				"orders",
+				"refunds",
+			]);
+		});
+	});
+
 	describe("when stopped", () => {
-		it("ends the signal of a sweep in progress and reports no failure of it", async () => {
+		it("ends the signal of a sweep in progress", async () => {
 			const release = Promise.withResolvers<void>();
 			store.holdUntil(release.promise);
 			store.failWith(new Error("closed"));
@@ -610,10 +548,21 @@ describe(RetentionSweeper, () => {
 			release.resolve();
 			await nextTurn();
 
-			expect({
-				aborted: store.sweeps[0]?.signal.aborted,
-				failures: sweeping.failures,
-			}).toEqual({ aborted: true, failures: [] });
+			expect(store.sweeps[0].signal.aborted).toBe(true);
+		});
+
+		it("reports no failure of the sweep it ends", async () => {
+			const release = Promise.withResolvers<void>();
+			store.holdUntil(release.promise);
+			store.failWith(new Error("closed"));
+			const started = sweeping.sweepOrdersKeptFor(MINUTE_MS);
+			await elapse(clock, SWEEP_DUE_MS);
+
+			started.stop();
+			release.resolve();
+			await nextTurn();
+
+			expect(sweeping.failures).toEqual([]);
 		});
 
 		it("waits for a sweep in progress to end", async () => {

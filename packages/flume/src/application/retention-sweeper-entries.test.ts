@@ -22,6 +22,7 @@ import { FakeServer } from "../testing/fake-server";
 import { RetentionSweeper } from "./retention-sweeper";
 
 const MINUTE_MS = 60_000;
+const SWEEP_DUE_MS = 4_800;
 const orders = new Topic("orders");
 const refunds = new Topic("refunds");
 
@@ -44,7 +45,7 @@ describe(RetentionSweeper, () => {
 			retireKeepingPosition(server, charge);
 			sweeping.sweepOrdersKeptFor(MINUTE_MS);
 
-			await elapse(clock, 4_800);
+			await elapse(clock, SWEEP_DUE_MS);
 
 			expect(server.inspectPosition(charge)).toEqual({
 				kind: "absent",
@@ -56,7 +57,7 @@ describe(RetentionSweeper, () => {
 			retireKeepingPosition(server, ordersSubscription("charge"));
 			sweeping.sweepOrdersKeptFor(MINUTE_MS);
 
-			await elapse(clock, 4_800);
+			await elapse(clock, SWEEP_DUE_MS);
 
 			expect(store.sweeps.length).toBe(1);
 		});
@@ -68,7 +69,7 @@ describe(RetentionSweeper, () => {
 				server.failPositionDeletesWith(refused);
 				sweeping.sweepOrdersKeptFor(MINUTE_MS);
 
-				await elapse(clock, 4_800);
+				await elapse(clock, SWEEP_DUE_MS);
 
 				expect({
 					failures: sweeping.failures,
@@ -90,11 +91,11 @@ describe(RetentionSweeper, () => {
 				);
 				sweeping.sweepOrdersKeptFor(MINUTE_MS);
 
-				await elapse(clock, 4_800);
+				await elapse(clock, SWEEP_DUE_MS);
 			});
 
 			it("reports the refusal once over several periods", async () => {
-				await elapse(clock, 4_800);
+				await elapse(clock, SWEEP_DUE_MS);
 
 				expect(sweeping.failures).toEqual([
 					{
@@ -137,7 +138,7 @@ describe(RetentionSweeper, () => {
 			retireTopic(server, "orders");
 			sweeping.sweepOrdersKeptFor(MINUTE_MS);
 
-			await elapse(clock, 4_800);
+			await elapse(clock, SWEEP_DUE_MS);
 
 			expect({
 				topic: server.inspectTopic(orders),
@@ -156,11 +157,11 @@ describe(RetentionSweeper, () => {
 			recordTopic(server, orders, MINUTE_MS);
 			retireTopic(server, "orders");
 			sweeping.sweepOrdersKeptFor(MINUTE_MS);
-			await elapse(clock, 4_800);
+			await elapse(clock, SWEEP_DUE_MS);
 			server.createTopic(orders);
 			server.createPosition(charge, "new");
 
-			await elapse(clock, 4_800);
+			await elapse(clock, SWEEP_DUE_MS);
 
 			expect(server.inspectPosition(charge)).toEqual({
 				kind: "absent",
@@ -173,7 +174,7 @@ describe(RetentionSweeper, () => {
 			retireTopic(server, "orders");
 			sweeping.sweepOrdersKeptFor(MINUTE_MS);
 
-			await elapse(clock, 4_800);
+			await elapse(clock, SWEEP_DUE_MS);
 
 			expect(store.sweeps).toEqual([]);
 		});
@@ -187,8 +188,8 @@ describe(RetentionSweeper, () => {
 				server.failTopicDeletesWith(refused);
 				sweeping.sweepOrdersKeptFor(MINUTE_MS);
 
-				await elapse(clock, 4_800);
-				await elapse(clock, 4_800);
+				await elapse(clock, SWEEP_DUE_MS);
+				await elapse(clock, SWEEP_DUE_MS);
 
 				expect(sweeping.failures).toEqual([
 					{ topic: orders, cause: refused },
@@ -209,11 +210,11 @@ describe(RetentionSweeper, () => {
 				);
 				sweeping.sweepOrdersKeptFor(MINUTE_MS);
 
-				await elapse(clock, 4_800);
+				await elapse(clock, SWEEP_DUE_MS);
 			});
 
 			it("reports the refusal once over several periods", async () => {
-				await elapse(clock, 4_800);
+				await elapse(clock, SWEEP_DUE_MS);
 
 				expect(sweeping.failures).toEqual([
 					{
@@ -246,21 +247,27 @@ describe(RetentionSweeper, () => {
 		["holds a value outside its bounds", { settings: { maxAgeMs: 0 } }],
 		["is of a version it does not support", { version: 2, settings: {} }],
 	])("when the topic's entry %s", (_, change) => {
-		it("removes nothing of it, deletes no position its index lists, and sweeps every other topic", async () => {
-			const charge = ordersSubscription("charge");
-			retireKeepingPosition(server, charge);
+		beforeEach(async () => {
+			retireKeepingPosition(server, ordersSubscription("charge"));
 			recordTopic(server, orders, MINUTE_MS);
 			rewrittenEntry(server, topicAddress("orders"), change);
 			const started = sweeping.sweeper(0);
 			started.govern(windowSettings(MINUTE_MS, [orders, refunds]));
 			started.start();
 
-			await elapse(clock, 4_800);
+			await elapse(clock, SWEEP_DUE_MS);
+		});
 
-			expect({
-				swept: store.sweeps.map((sweep) => sweep.topic.name),
-				position: server.inspectPosition(charge).kind,
-			}).toEqual({ swept: ["refunds"], position: "present" });
+		it("sweeps every topic but that one", () => {
+			expect(store.sweeps.map((sweep) => sweep.topic.name)).toEqual([
+				"refunds",
+			]);
+		});
+
+		it("deletes no position the topic's index lists", () => {
+			expect(server.inspectPosition(ordersSubscription("charge")).kind).toBe(
+				"present",
+			);
 		});
 	});
 
@@ -269,7 +276,7 @@ describe(RetentionSweeper, () => {
 			sweeping.sweepOrdersKeptFor(MINUTE_MS);
 			recordTopic(server, orders, 2 * MINUTE_MS);
 
-			await elapse(clock, 4_800);
+			await elapse(clock, SWEEP_DUE_MS);
 
 			expect(store.sweeps.map(({ cutoffServerMs }) => cutoffServerMs)).toEqual([
 				clock.now().getTime() +
@@ -287,7 +294,7 @@ describe(RetentionSweeper, () => {
 			);
 			sweeping.sweepOrdersKeptFor(MINUTE_MS);
 
-			await elapse(clock, 4_800);
+			await elapse(clock, SWEEP_DUE_MS);
 		});
 
 		it("reports that it cannot read the entry", () => {
@@ -309,7 +316,7 @@ describe(RetentionSweeper, () => {
 			server.createEntry(topicAddress("orders"), jsonBytes({ version: 2 }));
 			sweeping.sweepOrdersKeptFor(MINUTE_MS);
 
-			await elapse(clock, 4_800);
+			await elapse(clock, SWEEP_DUE_MS);
 
 			expect({ failures: sweeping.failures, sweeps: store.sweeps }).toEqual({
 				failures: [
@@ -329,7 +336,7 @@ describe(RetentionSweeper, () => {
 			sweeping.failEntryReadsWith(refused);
 			sweeping.sweepOrdersKeptFor(MINUTE_MS);
 
-			await elapse(clock, 4_800);
+			await elapse(clock, SWEEP_DUE_MS);
 
 			expect({ failures: sweeping.failures, sweeps: store.sweeps }).toEqual({
 				failures: [{ topic: orders, cause: refused }],

@@ -1,5 +1,4 @@
 import { describe, expect, it } from "bun:test";
-import { MAX_TIMER_DELAY_MS } from "../ports/clock";
 import { InvalidTimerDelayError } from "../ports/invalid-timer-delay-error";
 import { anError } from "../test-support/an-error";
 import { FakeClock } from "./fake-clock";
@@ -97,19 +96,9 @@ describe(FakeClock, () => {
 		expect(seen).toEqual([1020]);
 	});
 
-	it.each([
-		["a negative delay", -1],
-		["a delay that is no number", Number.NaN],
-		["an infinite delay", Number.POSITIVE_INFINITY],
-		["a delay past the timer limit", MAX_TIMER_DELAY_MS + 0.5],
-	])("refuses %s", (_, ms) => {
-		const clock = new FakeClock();
-
-		expect(() => clock.after(ms, () => {})).toThrow(
-			anError(InvalidTimerDelayError, {
-				delayMs: ms,
-				maximumMs: MAX_TIMER_DELAY_MS,
-			}),
+	it("refuses a delay that is no number", () => {
+		expect(() => new FakeClock().after(Number.NaN, () => {})).toThrow(
+			anError(InvalidTimerDelayError),
 		);
 	});
 

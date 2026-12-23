@@ -98,7 +98,7 @@ describe(DeliverySlots, () => {
 		expect(await settlesWithinATurn(freed)).toBe(false);
 	});
 
-	it("has not settled while an acknowledgement is unconfirmed", async () => {
+	it("stays unsettled while an acknowledgement is unconfirmed", async () => {
 		const slots = new DeliverySlots(1);
 		slots.run(heldOrdersDelivery(), acks);
 
@@ -107,7 +107,7 @@ describe(DeliverySlots, () => {
 		expect(await settlesWithinATurn(settled)).toBe(false);
 	});
 
-	it("has settled once the broker confirms the last acknowledgement", async () => {
+	it("settles once the broker confirms the last acknowledgement", async () => {
 		const slots = new DeliverySlots(1);
 		const delivery = heldOrdersDelivery();
 		slots.run(delivery, acks);

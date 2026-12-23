@@ -260,7 +260,7 @@ describe(Worker, () => {
 		let sub: Subscription;
 
 		beforeEach(async () => {
-			sub = sendEmail({ handler });
+			sub = sendEmail({ handler, maxAttempts: 5 });
 			await workers.running(sub);
 
 			await broker.redeliver(sub, {

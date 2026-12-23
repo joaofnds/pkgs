@@ -27,6 +27,9 @@ import { FakeServer } from "../testing/fake-server";
 import { RecordingHandler } from "../testing/recording-handler";
 import { Worker } from "./worker";
 
+const LEASE_MS = 5_000;
+const THIRD_OF_LEASE_MS = 1_666;
+
 describe(Worker, () => {
 	let broker: FakeBroker;
 	let clock: FakeClock;
@@ -460,10 +463,11 @@ describe(Worker, () => {
 				count: 2,
 			});
 			await nextTurn();
+			const runsAtOnce = held.runs;
 			held.release();
 			await Promise.all([first, redelivery]);
 
-			expect(held.runs).toBe(2);
+			expect(runsAtOnce).toBe(2);
 		});
 	});
 
@@ -477,7 +481,7 @@ describe(Worker, () => {
 			held = new HeldHandler();
 			sub = sendEmail({
 				delivery: DeliveryMode.Broadcast,
-				leaseMs: 5_000,
+				leaseMs: LEASE_MS,
 				handler: held,
 			});
 
@@ -490,7 +494,7 @@ describe(Worker, () => {
 
 		afterEach(async () => {
 			held.release();
-			await advanceInSteps(clock, { steps: 12, stepMs: 1_666 });
+			await advanceInSteps(clock, { steps: 12, stepMs: THIRD_OF_LEASE_MS });
 			await pending;
 		});
 
@@ -501,7 +505,7 @@ describe(Worker, () => {
 				count: 2,
 			});
 
-			await advanceInSteps(clock, { steps: 3, stepMs: 1_666 });
+			await advanceInSteps(clock, { steps: 3, stepMs: THIRD_OF_LEASE_MS });
 
 			expect([delivered.fencedExtensions, redelivered.extensions]).toEqual([
 				0, 3,
@@ -510,10 +514,10 @@ describe(Worker, () => {
 
 		describe("when the handler runs again", () => {
 			it("extends a copy found fenced no more", async () => {
-				await elapse(clock, 1_666);
+				await elapse(clock, THIRD_OF_LEASE_MS);
 				held.fail(new Error("cache unavailable"));
 
-				await advanceInSteps(clock, { steps: 6, stepMs: 1_666 });
+				await advanceInSteps(clock, { steps: 6, stepMs: THIRD_OF_LEASE_MS });
 
 				expect(delivered.fencedExtensions).toBe(1);
 			});

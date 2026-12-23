@@ -249,12 +249,13 @@ describe(Worker, () => {
 			});
 
 			it("never pulls from any consumer", async () => {
+				const second = new RecordingReader();
 				early.lifetime.stop();
-				later.resolve(preparedHandle());
+				later.resolve(second);
 
 				await started;
 
-				expect(early.calls).not.toContain("activate");
+				expect([...early.calls, ...second.calls]).not.toContain("activate");
 			});
 		});
 
