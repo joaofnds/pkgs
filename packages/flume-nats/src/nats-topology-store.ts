@@ -26,13 +26,11 @@ import {
 	DeliverPolicy,
 	DiscardPolicy,
 	JetStreamApiCodes,
-	JetStreamClient,
-	JetStreamManager,
 	RetentionPolicy,
 	StreamConfig,
 	StreamInfo,
 } from "@nats-io/jetstream";
-import { millis, NatsConnection, nanos } from "@nats-io/transport-node";
+import { millis, nanos } from "@nats-io/transport-node";
 import { declaredSubscriptions } from "./declared-subscriptions";
 import {
 	isApiError,
@@ -40,6 +38,7 @@ import {
 	unlessMissing,
 	untilAnswered,
 } from "./jetstream-answers";
+import { JetStreamSession } from "./jetstream-session";
 import { listedConsumers } from "./listed-consumers";
 import {
 	consumerName,
@@ -60,7 +59,7 @@ import {
 	topicSubject,
 } from "./nats-names";
 import { readStoredEntry } from "./read-stored-entry";
-import { ServerTimeMissingError } from "./server-time-missing-error";
+import { serverTimeMs } from "./server-time";
 
 const ABSENT: BrokerResource = { kind: "absent" };
 const UNSET = "unset";
@@ -97,13 +96,6 @@ const RETENTION_POLICY: Readonly<Record<RetentionStrategy, RetentionPolicy>> = {
 	window: RetentionPolicy.Limits,
 };
 
-export interface JetStreamSession {
-	readonly connection: Pick<NatsConnection, "request">;
-	readonly manager: JetStreamManager;
-	readonly client: JetStreamClient;
-	readonly state: { readonly connected: boolean };
-}
-
 export class NatsTopologyStore implements TopologyStore {
 	readonly capsTopicBytes = true;
 	readonly capsTopicEntries = true;
@@ -123,11 +115,7 @@ export class NatsTopologyStore implements TopologyStore {
 	}
 
 	async serverTime(): Promise<number> {
-		const info = await this.recordStream();
-		if (info.ts === undefined)
-			throw new ServerTimeMissingError(TOPOLOGY_STREAM);
-
-		return Date.parse(info.ts);
+		return serverTimeMs(await this.recordStream());
 	}
 
 	async readEntry(address: TopologyEntryAddress): Promise<StoredEntry> {

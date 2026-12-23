@@ -1,9 +1,7 @@
 import { SystemClock, SystemRandom } from "@joaofnds/flume";
 import { createFlumeInstance } from "@joaofnds/flume/testing";
-import {
-	JetStreamSession,
-	NatsTopologyStore,
-} from "../../src/nats-topology-store";
+import { JetStreamSession } from "../../src/jetstream-session";
+import { NatsTopologyStore } from "../../src/nats-topology-store";
 
 export async function createRecordStream(
 	session: JetStreamSession,

@@ -12,7 +12,7 @@ import {
 	connect,
 	NatsConnection,
 } from "@nats-io/transport-node";
-import { JetStreamSession } from "../../src/nats-topology-store";
+import { JetStreamSession } from "../../src/jetstream-session";
 import { brokerUrl } from "../broker-url";
 
 export class JetStreamInspector implements JetStreamSession, AsyncDisposable {

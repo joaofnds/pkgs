@@ -1,3 +1,5 @@
+import { ConsumerInfo } from "@nats-io/jetstream";
+
 export interface ConsumerPosition {
 	readonly delivered: number;
 	readonly ackFloor: number;
@@ -12,6 +14,14 @@ export interface StreamPurge {
 export interface PositionGaps {
 	readonly neverDelivered: number;
 	readonly removedWhilePending: number;
+}
+
+export function positionOf(consumer: ConsumerInfo): ConsumerPosition {
+	return {
+		delivered: consumer.delivered.stream_seq,
+		ackFloor: consumer.ack_floor.stream_seq,
+		pending: consumer.num_ack_pending,
+	};
 }
 
 /**
@@ -37,4 +47,12 @@ export function positionGaps(
 			),
 		),
 	};
+}
+
+/** A purge moves each consumer's delivered sequence past what it removes, and a server limit does not, so a first sequence above the next one to deliver means a limit set outside flume removed messages the consumer had yet to receive. */
+export function removedOutside(
+	{ delivered }: Pick<ConsumerPosition, "delivered">,
+	{ first }: Pick<StreamPurge, "first">,
+): boolean {
+	return first > delivered + 1;
 }

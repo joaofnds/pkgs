@@ -20,6 +20,7 @@ import {
 } from "@nats-io/jetstream";
 import { deleteParked } from "./delete-parked";
 import { isMissing, untilAnswered, wentUnanswered } from "./jetstream-answers";
+import { JetStreamSession } from "./jetstream-session";
 import {
 	parkingStreamName,
 	parkingSubject,
@@ -30,7 +31,6 @@ import {
 	subscriptionEntrySubject,
 	topicEntrySubject,
 } from "./nats-names";
-import { JetStreamSession } from "./nats-topology-store";
 import {
 	deniedPermission,
 	duplicateInProcess,
