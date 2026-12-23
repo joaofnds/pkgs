@@ -88,7 +88,7 @@ describe(RedisBroker, () => {
 			expect([pendingBefore, await label.pendingCount()]).toEqual([1, 0]);
 		});
 
-		it("acknowledges deliveries settled together in one XACK per batch, with no transaction", async () => {
+		it("acknowledges deliveries settled together in one XACK, with no transaction", async () => {
 			const { topic, broker, sub } = await brokers.declare({ slots: 4 });
 			const deliveries = new RecordingDeliveries();
 			await brokers.consume(broker, sub, deliveries.deliver);
@@ -99,7 +99,6 @@ describe(RedisBroker, () => {
 				10_000,
 				systemClock,
 			);
-			const [first, ...rest] = deliveries.ids;
 
 			const commands = await monitored(server.client, async () => {
 				await Promise.all(deliveries.messages.map((msg) => msg.ack()));
@@ -112,8 +111,7 @@ describe(RedisBroker, () => {
 					)
 					.map(({ args }) => args),
 			).toEqual([
-				["XACK", topicStreamKey(topic), "shipping:label", first],
-				["XACK", topicStreamKey(topic), "shipping:label", ...rest],
+				["XACK", topicStreamKey(topic), "shipping:label", ...deliveries.ids],
 			]);
 			expect(await server.groupOf(sub).pendingCount()).toBe(0);
 		});
