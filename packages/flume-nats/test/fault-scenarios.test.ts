@@ -51,7 +51,7 @@ const REDIAL_MS = 1_000;
 /** The server removes a paused instance's broadcast position after the threshold, three leases, at its next inactivity check, which ran within 12 s of the threshold in probes. */
 const POSITION_REMOVED_WITHIN_MS = broadcastThresholdMs(LEASE_MS) + 20_000;
 
-describe("NatsBroker under the fault scenarios", () => {
+describe.concurrent("NatsBroker under the fault scenarios", () => {
 	let inspector: NatsConnection;
 	let manager: JetStreamManager;
 

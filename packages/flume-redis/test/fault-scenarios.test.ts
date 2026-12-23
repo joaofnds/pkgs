@@ -46,7 +46,7 @@ const POSITION_REMOVED_WITHIN_MS =
 	broadcastThresholdMs(LEASE_MS) +
 	4 * sweepPeriodMs(PAUSED_BROADCAST_TOPIC_AGE_MS);
 
-describe("RedisBroker under the fault scenarios", () => {
+describe.concurrent("RedisBroker under the fault scenarios", () => {
 	let inspector: ReturnType<typeof createClient>;
 
 	beforeAll(async () => {
