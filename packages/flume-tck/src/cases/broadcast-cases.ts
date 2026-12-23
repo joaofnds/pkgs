@@ -43,37 +43,19 @@ export const broadcastCases = {
 			await fixture.resources.topicLengthReaching(0);
 		},
 
-	"refuses to list or redrive the parked messages of a broadcast subscription, of a retired one and of one never declared, each with its cause":
+	"refuses to list or redrive the parked messages of a broadcast subscription":
 		async (fixture: ContractFixture) => {
-			const declaring = fixture.instance();
-			declaring.topic(fixture.topic);
-			declaring.on(fixture.subscription("refresh-cache"), fixture.handler(), {
+			const app = fixture.instance();
+			app.topic(fixture.topic);
+			app.on(fixture.subscription("refresh-cache"), fixture.handler(), {
 				delivery: DeliveryMode.Broadcast,
 			});
-			declaring.on(fixture.subscription("charge"), fixture.handler());
-			await declaring.declare();
-			await fixture.instance().retire([fixture.subscription("charge")]);
-			const caller = fixture.instance();
-			caller.topic(fixture.topic);
-
-			await caller.start();
+			await app.start();
 
 			assertClaim({
-				claim:
-					"listing and redriving each refuse with the cause that the subscription is broadcast, retired or not declared",
-				actual: {
-					broadcast: await parkingCalls(
-						caller,
-						fixture.subscription("refresh-cache"),
-					),
-					retired: await parkingCalls(caller, fixture.subscription("charge")),
-					undeclared: await parkingCalls(caller, fixture.subscription("audit")),
-				},
-				expected: {
-					broadcast: refusedAs("broadcast"),
-					retired: refusedAs("retired"),
-					undeclared: refusedAs("not-declared"),
-				},
+				claim: "listing and redriving are each refused as broadcast",
+				actual: await parkingCalls(app, fixture.subscription("refresh-cache")),
+				expected: refusedAs("broadcast"),
 			});
 		},
 };

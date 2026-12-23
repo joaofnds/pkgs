@@ -1,6 +1,8 @@
 import { parkingCases } from "../../src/cases/parking-cases";
 import { Mutant } from "../mutant";
 import { acknowledgesRefusedParks } from "../mutants/acknowledges-refused-parks";
+import { AdmitsEveryRedrive } from "../mutants/admits-every-redrive";
+import { IgnoresLostPositions } from "../mutants/ignores-lost-positions";
 import { ListsFromTheStart } from "../mutants/lists-from-the-start";
 import { ListsOnlyDeadLetters } from "../mutants/lists-only-dead-letters";
 import { ListsUnderTheJoinedName } from "../mutants/lists-under-the-joined-name";
@@ -34,10 +36,20 @@ export const parkingMutants: Record<keyof typeof parkingCases, Mutant> = {
 			server: (clock) => new ParksWithoutDeduplication({ clock }),
 			failsOn: "the subscription holds one parked message for the delivery",
 		},
-	"ends a subscription as lost when its park finds the parking deleted outside flume, and parks the delivery it left pending once a recreate makes the parking again":
+	"ends a subscription as lost when its park finds the parking deleted outside flume":
+		{
+			decorator: () => (healthy) => new IgnoresLostPositions(healthy),
+			failsOn: "the park fails and the subscription ends",
+		},
+	"parks the delivery a deleted parking left pending once a recreate makes the parking again":
 		{
 			decorator: () => acknowledgesRefusedParks,
 			failsOn: "the recreated subscription parks the delivery",
+		},
+	"refuses to list or redrive the parked messages of a subscription never declared":
+		{
+			decorator: () => (healthy) => new AdmitsEveryRedrive(healthy),
+			failsOn: "listing and redriving are each refused as not declared",
 		},
 	"counts an unknown number of expired parked messages for a subscription whose park finds its parking deleted, and no gap":
 		{

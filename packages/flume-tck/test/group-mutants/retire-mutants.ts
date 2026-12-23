@@ -2,10 +2,12 @@ import { retireCases } from "../../src/cases/retire-cases";
 import { claimsDeletedPositions } from "../claims-deleted-positions";
 import { claimsDeletedTopics } from "../claims-deleted-topics";
 import { Mutant } from "../mutant";
+import { AdmitsEveryRedrive } from "../mutants/admits-every-redrive";
 import { IgnoresLostPositions } from "../mutants/ignores-lost-positions";
 import { ListsNoSubscriptions } from "../mutants/lists-no-subscriptions";
 import { ReadsEveryEntryAsAbsent } from "../mutants/reads-every-entry-as-absent";
 import { ReportsReplacementsWithoutWriting } from "../mutants/reports-replacements-without-writing";
+import { StarvesRestoredPositions } from "../mutants/starves-restored-positions";
 import { topologyMutant } from "../topology-mutant";
 
 export const retireMutants: Record<keyof typeof retireCases, Mutant> = {
@@ -81,12 +83,23 @@ export const retireMutants: Record<keyof typeof retireCases, Mutant> = {
 			failsOn:
 				"the start creates the position again after the retire, and two sweeps later no part of it is left",
 		},
-	"ends a subscription recreated between a sweep's read of its retired entry and its delete as lost, and a second recreate restores it":
+	"ends a subscription recreated between a sweep's read of its retired entry and its delete as lost":
 		{
 			decorator: () => (healthy) => new IgnoresLostPositions(healthy),
 			failsOn:
 				"the recreated subscription ends once the sweep deletes its position",
 		},
+	"restores with another recreate a subscription a racing sweep deleted": {
+		decorator: () => {
+			const lost = new Set<string>();
+			return (healthy) => new StarvesRestoredPositions(healthy, lost);
+		},
+		failsOn: "the subscription recreated a second time handles a new event",
+	},
+	"refuses to list or redrive the parked messages of a retired subscription": {
+		decorator: () => (healthy) => new AdmitsEveryRedrive(healthy),
+		failsOn: "listing and redriving are each refused as retired",
+	},
 	"deletes within two sweeps the stream and position of a retired topic a racing declaration created again":
 		{
 			decorator: claimsDeletedTopics,

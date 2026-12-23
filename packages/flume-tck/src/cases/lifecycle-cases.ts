@@ -7,24 +7,31 @@ import { consumerLifetime } from "../setups/consumer-lifetime";
 import { declared } from "../setups/declared";
 
 export const lifecycleCases = {
-	"refuses an emit before start and after stop as disconnected": async (
+	"refuses an emit before start as disconnected": async (
 		fixture: ContractFixture,
 	) => {
 		const app = fixture.instance();
 		app.topic(fixture.topic);
-		const before = await outcomeOf(app.emit(fixture.topic, "before start"));
+
+		assertClaim({
+			claim: "an emit before start is refused as disconnected",
+			actual: await outcomeOf(app.emit(fixture.topic, "before start")),
+			expected: "PublishRefusedError: disconnected",
+		});
+	},
+
+	"refuses an emit after stop as disconnected": async (
+		fixture: ContractFixture,
+	) => {
+		const app = fixture.instance();
+		app.topic(fixture.topic);
 		await app.start();
 		await app.stop();
 
-		const after = await outcomeOf(app.emit(fixture.topic, "after stop"));
-
 		assertClaim({
-			claim: "an emit outside a run is refused as disconnected",
-			actual: [before, after],
-			expected: [
-				"PublishRefusedError: disconnected",
-				"PublishRefusedError: disconnected",
-			],
+			claim: "an emit after stop is refused as disconnected",
+			actual: await outcomeOf(app.emit(fixture.topic, "after stop")),
+			expected: "PublishRefusedError: disconnected",
 		});
 	},
 

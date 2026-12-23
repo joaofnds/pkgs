@@ -7,10 +7,7 @@ import {
 	Subscription,
 } from "@joaofnds/flume";
 import { BrokerDecorator, Deliver } from "@joaofnds/flume-test-support";
-
-function isLoss(state: ConsumerState): boolean {
-	return state.status === "terminal" && state.reason === "lost";
-}
+import { isLoss } from "../is-loss";
 
 export class IgnoresLostPositions extends BrokerDecorator {
 	override async prepare(

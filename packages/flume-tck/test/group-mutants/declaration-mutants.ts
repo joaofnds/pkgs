@@ -8,6 +8,7 @@ import { RecreatesExistingTopics } from "../mutants/recreates-existing-topics";
 import { RefusesExistingPositions } from "../mutants/refuses-existing-positions";
 import { ReportsNoSettings } from "../mutants/reports-no-settings";
 import { SeesOnlyItsOwnEntries } from "../mutants/sees-only-its-own-entries";
+import { StoresAnotherLease } from "../mutants/stores-another-lease";
 import { WritesEntriesOnlyForCreatedResources } from "../mutants/writes-entries-only-for-created-resources";
 import { WritesNoEntries } from "../mutants/writes-no-entries";
 import { topologyMutant } from "../topology-mutant";
@@ -97,11 +98,17 @@ export const declarationMutants: Record<keyof typeof declarationCases, Mutant> =
 					topologyMutant((store) => new RecreatesExistingTopics(store)),
 				failsOn: "both subscriptions handle both events",
 			},
-		"records a declaration stating the defaults and one omitting them as the same entries, each subscription's owned by its namespace":
+		"records a declaration stating the defaults and one omitting them as the same entries":
 			{
 				decorator: () =>
-					topologyMutant((store) => new OwnsSubscriptionEntriesAsTopic(store)),
+					topologyMutant((store) => new StoresAnotherLease(store)),
 				failsOn:
-					"the declaration omitting the defaults reports no drift and leaves the entries as the stated one wrote them, and the billing subscription's entry is owned by billing",
+					"the declaration omitting the defaults reports no drift and leaves the entries as the stated one wrote them",
 			},
+		"records each subscription as owned by the namespace that declares it": {
+			decorator: () =>
+				topologyMutant((store) => new OwnsSubscriptionEntriesAsTopic(store)),
+			failsOn:
+				"the topic stays owned by the namespace that declared it, and the billing subscription is owned by billing",
+		},
 	};

@@ -3,7 +3,6 @@ import { assertClaim } from "../assert-claim";
 import { ContractFixture } from "../contract-fixture";
 import { EVERY_PARKED } from "../every-parked";
 import { declines } from "../handlers/declines";
-import { declinesAfter } from "../handlers/declines-after";
 import { declinesEvent } from "../handlers/declines-event";
 import { ending } from "../readings/ending";
 import { listed } from "../readings/listed";
@@ -11,9 +10,13 @@ import { lostParkingsOf } from "../readings/lost-parkings-of";
 import { parkedCause } from "../readings/parked-cause";
 import { parkedExpiriesOf } from "../readings/parked-expiries-of";
 import { parkedId } from "../readings/parked-id";
+import { parkingCalls, refusedAs } from "../readings/parking-calls";
 import { parksOf } from "../readings/parks-of";
 import { charging } from "../setups/charging";
+import { declared } from "../setups/declared";
 import { emitUnderOwnIds } from "../setups/emit-under-own-ids";
+import { parkedIntoDeletedParking } from "../setups/parked-into-deleted-parking";
+import { startedProducer } from "../setups/started-producer";
 import { twoInstancesParkingEveryCharge } from "../setups/two-instances-parking-every-charge";
 import { UndecodableCodec } from "../undecodable-codec";
 
@@ -155,63 +158,58 @@ export const parkingCases = {
 			});
 		},
 
-	"ends a subscription as lost when its park finds the parking deleted outside flume, and parks the delivery it left pending once a recreate makes the parking again":
+	"ends a subscription as lost when its park finds the parking deleted outside flume":
 		async (fixture: ContractFixture) => {
-			const probe = new FakeProbe();
-			const app = fixture.instance({ probe });
-			const holding = fixture.holds.gate();
-			const declining = fixture.handler(declinesAfter(holding));
-			app.topic(fixture.topic);
-			const charge = app.on(fixture.subscription("charge"), declining, {
-				leaseMs: MIN_LEASE_MS,
+			const { charge } = await parkedIntoDeletedParking(fixture, "order-1");
+
+			assertClaim({
+				claim:
+					"the park that found the parking deleted ends the subscription as lost",
+				actual: ending(charge.state),
+				expected: { reason: "lost", cause: "TopologyLostError" },
 			});
-			await app.start();
-			await app.emit(fixture.topic, 1, { id: "order-1" });
-			await fixture.until(
-				"the handler holds the delivery",
-				() => declining.events.items.length === 1,
-			);
-			await fixture.parking.delete("charge");
-			holding.open();
-			await fixture.poll(
-				"the park fails and the subscription ends",
-				() =>
-					probe.parkFailedCalls.length > 0 &&
-					charge.state.status === "terminal",
-			);
-			const afterPark = ending(charge.state);
+		},
+
+	"parks the delivery a deleted parking left pending once a recreate makes the parking again":
+		async (fixture: ContractFixture) => {
+			const { app } = await parkedIntoDeletedParking(fixture, "order-1");
 			await app.stop();
 			const recreating = fixture.instance();
 			recreating.topic(fixture.topic);
-			recreating.on(fixture.subscription("charge"), declining, {
+			recreating.on(fixture.subscription("charge"), fixture.handler(), {
 				leaseMs: MIN_LEASE_MS,
 			});
 			await recreating.declare({
 				recreate: [fixture.subscription("charge")],
 			});
-			const laterProbe = new FakeProbe();
-			const later = fixture.instance({ probe: laterProbe });
+			const probe = new FakeProbe();
+			const later = fixture.instance({ probe });
 
-			await charging(fixture, later, declining);
+			await charging(fixture, later, fixture.handler(declines));
 			await fixture.poll(
 				"the recreated subscription parks the delivery",
-				() => laterProbe.parkedCalls.length > 0,
+				() => probe.parkedCalls.length > 0,
 				{ afterMs: MIN_LEASE_MS + fixture.retryLatenessMs },
 			);
 
 			assertClaim({
-				claim:
-					"the park that found the parking deleted ends the subscription as lost, and the delivery it left pending parks once",
-				actual: {
-					afterPark,
-					parked: (
-						await later.parked(fixture.subscription("charge"), EVERY_PARKED)
-					).map(parkedCause),
-				},
-				expected: {
-					afterPark: { reason: "lost", cause: "TopologyLostError" },
-					parked: [["order-1", "permanent-failure"]],
-				},
+				claim: "the delivery left pending parks once",
+				actual: (
+					await later.parked(fixture.subscription("charge"), EVERY_PARKED)
+				).map(parkedCause),
+				expected: [["order-1", "permanent-failure"]],
+			});
+		},
+
+	"refuses to list or redrive the parked messages of a subscription never declared":
+		async (fixture: ContractFixture) => {
+			await declared(fixture, { subscriptions: ["charge"] });
+			const caller = await startedProducer(fixture);
+
+			assertClaim({
+				claim: "listing and redriving are each refused as not declared",
+				actual: await parkingCalls(caller, fixture.subscription("audit")),
+				expected: refusedAs("not-declared"),
 			});
 		},
 

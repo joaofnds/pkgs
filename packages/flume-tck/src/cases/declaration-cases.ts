@@ -377,7 +377,7 @@ export const declarationCases = {
 			});
 		},
 
-	"records a declaration stating the defaults and one omitting them as the same entries, each subscription's owned by its namespace":
+	"records a declaration stating the defaults and one omitting them as the same entries":
 		async (fixture: ContractFixture) => {
 			const stated = fixture.instance();
 			stated.topic(fixture.topic, {
@@ -394,25 +394,37 @@ export const declarationCases = {
 			const omitted = fixture.instance();
 			omitted.topic(fixture.topic);
 			omitted.on(fixture.subscription("charge"), fixture.handler());
+
+			await omitted.declare();
+
+			assertClaim({
+				claim:
+					"the declaration omitting the defaults reports no drift and leaves the entries as the stated one wrote them",
+				actual: {
+					drift: omitted.status().drift,
+					entries: await fixture.records.topicAnd("charge"),
+				},
+				expected: { drift: [], entries: written },
+			});
+		},
+
+	"records each subscription as owned by the namespace that declares it":
+		async (fixture: ContractFixture) => {
+			await declared(fixture, { subscriptions: ["charge"] });
 			const billing = fixture.instance({ namespace: "billing" });
 			billing.on(fixture.subscription("charge"), fixture.handler());
 
-			await omitted.declare();
 			await billing.declare();
 
-			const [, billingEntry] = await fixture.records.topicAnd("charge", {
+			const [topic, subscription] = await fixture.records.topicAnd("charge", {
 				namespace: "billing",
 			});
 
 			assertClaim({
 				claim:
-					"the declaration omitting the defaults reports no drift and leaves the entries as the stated one wrote them, and the billing subscription's entry is owned by billing",
-				actual: {
-					drift: omitted.status().drift,
-					entries: await fixture.records.topicAnd("charge"),
-					billingOwner: ownerOf(billingEntry),
-				},
-				expected: { drift: [], entries: written, billingOwner: "billing" },
+					"the topic stays owned by the namespace that declared it, and the billing subscription is owned by billing",
+				actual: { topic: ownerOf(topic), subscription: ownerOf(subscription) },
+				expected: { topic: NAMESPACE, subscription: "billing" },
 			});
 		},
 };

@@ -3,16 +3,17 @@ import { assertClaim } from "../assert-claim";
 import { ContractFixture } from "../contract-fixture";
 import { ending } from "../readings/ending";
 import { outcomeOf } from "../readings/outcome-of";
+import { parkingCalls, refusedAs } from "../readings/parking-calls";
 import { stateOf } from "../readings/state-of";
 import { unknownGapsOf } from "../readings/unknown-gaps-of";
 import { declared } from "../setups/declared";
 import { recreateCharge } from "../setups/recreate-charge";
+import { recreatedUnderADelete } from "../setups/recreated-under-a-delete";
 import { retiredCharge } from "../setups/retired-charge";
 import { startedProducer } from "../setups/started-producer";
 import { sweeping } from "../setups/sweeping";
 import { untilTwoSweepsEnd } from "../setups/until-two-sweeps-end";
 import { SHORTEST_WINDOW } from "../shortest-retention";
-import { SHORTEST_WINDOW_SWEEP_PERIOD_MS } from "../sweep-period";
 
 export const retireCases = {
 	"retires a subscription by writing its entry as a tombstone and deleting its position":
@@ -301,31 +302,40 @@ export const retireCases = {
 			});
 		},
 
-	"ends a subscription recreated between a sweep's read of its retired entry and its delete as lost, and a second recreate restores it":
+	"ends a subscription recreated between a sweep's read of its retired entry and its delete as lost":
 		async (fixture: ContractFixture) => {
-			const hold = fixture.holds.deletes();
-			await sweeping(fixture, { deletes: hold });
-			await retiredCharge(fixture);
-			await fixture.until(
-				"a sweep reads the retired entry and reaches its delete",
-				() => hold.held.items.includes("charge"),
-				{ afterMs: SHORTEST_WINDOW_SWEEP_PERIOD_MS },
-			);
 			const probe = new FakeProbe();
-			const { app, charge } = await recreateCharge(fixture, { probe });
-			await app.start();
 
-			hold.release();
-			await fixture.poll(
-				"the recreated subscription ends once the sweep deletes its position",
-				() => charge.state.status === "terminal",
-			);
+			const charge = await recreatedUnderADelete(fixture, probe);
+
+			assertClaim({
+				claim: "the raced subscription ends as lost and reports it",
+				actual: {
+					ending: ending(charge.state),
+					reported: probe.subscriptionEndings.map(
+						({ subscription, reason }) => ({
+							subscription,
+							reason,
+						}),
+					),
+				},
+				expected: {
+					ending: { reason: "lost", cause: "TopologyLostError" },
+					reported: [{ subscription: "charge", reason: "lost" }],
+				},
+			});
+		},
+
+	"restores with another recreate a subscription a racing sweep deleted":
+		async (fixture: ContractFixture) => {
+			await recreatedUnderADelete(fixture, new FakeProbe());
 			await recreateCharge(fixture);
 			const later = fixture.instance();
-			later.topic(fixture.topic, { retention: SHORTEST_WINDOW });
 			const handled = fixture.handler();
+			later.topic(fixture.topic, { retention: SHORTEST_WINDOW });
 			later.on(fixture.subscription("charge"), handled);
 			await later.start();
+
 			await later.emit(fixture.topic, "after", { id: "after-1" });
 			await fixture.until(
 				"the subscription recreated a second time handles a new event",
@@ -333,23 +343,21 @@ export const retireCases = {
 			);
 
 			assertClaim({
-				claim:
-					"the raced recreate ends the subscription as lost and reports it, and the second recreate restores it",
-				actual: {
-					raced: ending(charge.state),
-					reported: probe.subscriptionEndings.map(
-						({ subscription, reason }) => ({
-							subscription,
-							reason,
-						}),
-					),
-					restored: handled.ids,
-				},
-				expected: {
-					raced: { reason: "lost", cause: "TopologyLostError" },
-					reported: [{ subscription: "charge", reason: "lost" }],
-					restored: ["after-1"],
-				},
+				claim: "the restored subscription handles the event emitted after it",
+				actual: handled.ids,
+				expected: ["after-1"],
+			});
+		},
+
+	"refuses to list or redrive the parked messages of a retired subscription":
+		async (fixture: ContractFixture) => {
+			await retiredCharge(fixture);
+			const caller = await startedProducer(fixture);
+
+			assertClaim({
+				claim: "listing and redriving are each refused as retired",
+				actual: await parkingCalls(caller, fixture.subscription("charge")),
+				expected: refusedAs("retired"),
 			});
 		},
 

@@ -5,9 +5,13 @@ import { ConnectsOnce } from "../mutants/connects-once";
 import { StoresWhileDisconnected } from "../mutants/stores-while-disconnected";
 
 export const lifecycleMutants: Record<keyof typeof lifecycleCases, Mutant> = {
-	"refuses an emit before start and after stop as disconnected": {
+	"refuses an emit before start as disconnected": {
 		decorator: () => (healthy) => new StoresWhileDisconnected(healthy),
-		failsOn: "an emit outside a run is refused as disconnected",
+		failsOn: "an emit before start is refused as disconnected",
+	},
+	"refuses an emit after stop as disconnected": {
+		decorator: () => (healthy) => new StoresWhileDisconnected(healthy),
+		failsOn: "an emit after stop is refused as disconnected",
 	},
 	"settles each delivery across successive consumer lifetimes on one broker": {
 		decorator: () => ackSettlesNothing,

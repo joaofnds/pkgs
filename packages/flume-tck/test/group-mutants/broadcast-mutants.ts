@@ -20,10 +20,9 @@ export const broadcastMutants: Record<keyof typeof broadcastCases, Mutant> = {
 			server: (clock) => new KeepsStoppedBroadcastGroups({ clock }),
 			failsOn: "the topic holds 0 messages",
 		},
-	"refuses to list or redrive the parked messages of a broadcast subscription, of a retired one and of one never declared, each with its cause":
+	"refuses to list or redrive the parked messages of a broadcast subscription":
 		{
 			decorator: () => (healthy) => new AdmitsEveryRedrive(healthy),
-			failsOn:
-				"listing and redriving each refuse with the cause that the subscription is broadcast, retired or not declared",
+			failsOn: "listing and redriving are each refused as broadcast",
 		},
 };
