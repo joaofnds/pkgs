@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { MAX_PARKING_FRAME_BYTES } from "../domain/frame-limits";
 import { PermanentFailure } from "../domain/permanent-failure";
 import { SubscriptionAddress } from "../domain/subscription-address";
 import {
@@ -115,6 +116,7 @@ describe(Worker, () => {
 			expect(parked.details.source).toEqual({
 				cause: "invalid-envelope",
 				messageId: "7",
+				size: 1,
 			});
 			expect(parked.body).toEqual(body);
 		});
@@ -209,7 +211,11 @@ describe(Worker, () => {
 
 			expect(settlementOf(delivery)).toEqual(PARKED);
 			expect(parkedRecord(broker, sub).details).toEqual({
-				source: { cause: "invalid-envelope", messageId: "1" },
+				source: {
+					cause: "invalid-envelope",
+					messageId: "1",
+					size: body.byteLength,
+				},
 				destination: new SubscriptionAddress(sub),
 				deliveryCount: 1,
 				parkedAt: clock.now(),
@@ -247,12 +253,30 @@ describe(Worker, () => {
 
 			expect(settlementOf(delivery)).toEqual(PARKED);
 			expect(parkedRecord(broker, sub).details).toEqual({
-				source: { cause, messageId: "1" },
+				source: { cause, messageId: "1", size: body.byteLength },
 				destination: new SubscriptionAddress(sub),
 				deliveryCount: 1,
 				parkedAt: clock.now(),
 			});
 			expect(parkedRecord(broker, sub).body).toEqual(body);
+		});
+	});
+
+	describe("with a frame larger than a parking frame can hold", () => {
+		it("parks the part that fits, with the size of the whole", async () => {
+			const sub = sendEmail({ handler });
+			await workers.running(sub);
+			const body = new Uint8Array(MAX_PARKING_FRAME_BYTES * 2).fill(7);
+
+			const delivery = await broker.deliverFresh(sub, { id: "1", body });
+
+			expect(settlementOf(delivery)).toEqual(PARKED);
+			expect(broker.parkedBy(sub)[0].byteLength).toBe(MAX_PARKING_FRAME_BYTES);
+			expect(parkedRecord(broker, sub).details.source).toEqual({
+				cause: "invalid-envelope",
+				messageId: "1",
+				size: MAX_PARKING_FRAME_BYTES * 2,
+			});
 		});
 	});
 

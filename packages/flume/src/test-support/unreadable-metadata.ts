@@ -5,6 +5,7 @@ export function unreadableMetadata(
 	return {
 		cause: "invalid-envelope",
 		messageId: "7",
+		size: 1,
 		destination,
 		deliveryCount: 1,
 		parkedAt: 42,

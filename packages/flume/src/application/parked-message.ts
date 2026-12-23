@@ -13,6 +13,8 @@ export interface ParkedDeadLetter {
 	readonly deliveryCount: number;
 	readonly parkedAt: Date;
 	readonly eventId?: EventId;
+	readonly size: number;
+	/** Only the first bytes of a message too large to park whole, so shorter than `size`. */
 	readonly body: Bytes;
 }
 
@@ -53,6 +55,7 @@ export function parkedMessage(entry: ParkedEntry): ParkedMessage {
 		deliveryCount: letter.details.deliveryCount,
 		parkedAt: letter.details.parkedAt,
 		...(letter.eventId && { eventId: letter.eventId }),
+		size: letter.size,
 		body: letter.body,
 	};
 }

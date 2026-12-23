@@ -52,10 +52,10 @@ describe(DeadLetter, () => {
 	);
 
 	it.each(["invalid-envelope", "unsupported-envelope-version"] as const)(
-		"round-trips an unreadable frame parked as %s with its message id and no event id",
+		"round-trips an unreadable frame parked as %s with its message id and size, and no event id",
 		(cause) => {
 			const written = parkingDetails(destination, {
-				source: { cause, messageId: "1718-0" },
+				source: { cause, messageId: "1718-0", size: 1 },
 			});
 
 			const parsed = DeadLetter.parse(
@@ -116,15 +116,29 @@ describe(DeadLetter, () => {
 	it.each<[string, Partial<ParkingDetails>, string]>([
 		[
 			"an empty message id",
-			{ source: { cause: "invalid-envelope", messageId: "" } },
+			{ source: { cause: "invalid-envelope", messageId: "", size: 1 } },
 			"message id",
 		],
 		[
 			"an ill-formed message id",
 			{
-				source: { cause: "unsupported-envelope-version", messageId: "\udc00" },
+				source: {
+					cause: "unsupported-envelope-version",
+					messageId: "\udc00",
+					size: 1,
+				},
 			},
 			"message id",
+		],
+		[
+			"a size smaller than its body",
+			{ source: { cause: "invalid-envelope", messageId: "7", size: 0 } },
+			"size",
+		],
+		[
+			"a fractional size",
+			{ source: { cause: "invalid-envelope", messageId: "7", size: 1.5 } },
+			"size",
 		],
 		["a delivery count of 0", { deliveryCount: 0 }, "delivery count"],
 		["a fractional delivery count", { deliveryCount: 1.5 }, "delivery count"],
@@ -149,6 +163,7 @@ describe(DeadLetter, () => {
 			source: {
 				cause: "invalid-envelope",
 				messageId: "7".repeat(MAX_METADATA_BYTES),
+				size: 0,
 			},
 		});
 
@@ -163,7 +178,11 @@ describe(DeadLetter, () => {
 		const parked = new DeadLetter({
 			body,
 			details: parkingDetails(destination, {
-				source: { cause: "invalid-envelope", messageId: "7" },
+				source: {
+					cause: "invalid-envelope",
+					messageId: "7",
+					size: MAX_LIVE_FRAME_BYTES + 1,
+				},
 			}),
 		});
 
@@ -177,7 +196,7 @@ describe(DeadLetter, () => {
 			new DeadLetter({
 				body,
 				details: parkingDetails(destination, {
-					source: { cause: "invalid-envelope", messageId: "7" },
+					source: { cause: "invalid-envelope", messageId: "7", size: 4 },
 				}),
 			}).toBytes(),
 		);
@@ -255,6 +274,11 @@ describe(DeadLetter, () => {
 			"message id",
 		],
 		[
+			"a size that is not a number",
+			deadLetterFrame(4, unreadableMetadata(storedDestination, { size: "1" })),
+			"size",
+		],
+		[
 			"a destination that is not an object",
 			deadLetterFrame(
 				4,
@@ -270,6 +294,7 @@ describe(DeadLetter, () => {
 				...unreadableMetadata(storedDestination),
 				cause: "exhausted",
 				messageId: undefined,
+				size: undefined,
 			}),
 			"body",
 		],
@@ -325,26 +350,34 @@ describe(DeadLetter, () => {
 	});
 
 	describe("for an unreadable record", () => {
+		const SIZE = 100_000;
 		const details = parkingDetails(destination, {
-			source: { cause: "invalid-envelope", messageId: "7" },
+			source: { cause: "invalid-envelope", messageId: "7", size: SIZE },
 		});
-		const fill =
+		const room =
 			MAX_PARKING_FRAME_BYTES -
 			new DeadLetter({ body: new Uint8Array(), details }).toBytes().length;
 
-		it("writes a frame exactly at the parking frame bound", () => {
-			const parkedFrame = new DeadLetter({
-				body: new Uint8Array(fill),
-				details,
-			}).toBytes();
+		it("keeps the whole of a body that fills the parking frame", () => {
+			const body = new Uint8Array(room).fill(1);
 
-			expect(parkedFrame.length).toBe(MAX_PARKING_FRAME_BYTES);
+			const parked = new DeadLetter({ body, details });
+
+			expect(parked.toBytes().length).toBe(MAX_PARKING_FRAME_BYTES);
+			expect(DeadLetter.parse(parked.toBytes()).body).toEqual(body);
 		});
 
-		it("refuses a body one byte past the parking frame bound", () => {
-			expect(
-				() => new DeadLetter({ body: new Uint8Array(fill + 1), details }),
-			).toThrow(anError(FrameTooLargeError, { size: fill + 1, maximum: fill }));
+		describe("when its body is larger than the parking frame", () => {
+			it("keeps the bytes that fit and the size of the whole", () => {
+				const body = new Uint8Array(SIZE).fill(1, 0, room);
+
+				const parked = DeadLetter.parse(
+					new DeadLetter({ body, details }).toBytes(),
+				);
+
+				expect(parked.body).toEqual(new Uint8Array(room).fill(1));
+				expect(parked.size).toBe(SIZE);
+			});
 		});
 	});
 
@@ -360,6 +393,7 @@ describe(DeadLetter, () => {
 			source: {
 				cause: "invalid-envelope",
 				messageId: position,
+				size: body.length,
 			},
 			destination: member,
 			deliveryCount: 1,

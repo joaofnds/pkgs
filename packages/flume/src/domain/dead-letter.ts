@@ -40,6 +40,7 @@ export interface ReadableSource {
 export interface UnreadableSource {
 	readonly cause: (typeof UNREADABLE_CAUSES)[number];
 	readonly messageId: string;
+	readonly size: number;
 }
 
 export type ParkingSource = ReadableSource | UnreadableSource;
@@ -63,19 +64,23 @@ function readable(source: ParkingSource): source is ReadableSource {
 	return isOneOf(READABLE_CAUSES, source.cause);
 }
 
-function validateDetails(details: ParkingDetails): void {
-	const { source, deliveryCount, parkedAt } = details;
-	if (
-		!readable(source) &&
-		(source.messageId === "" || !source.messageId.isWellFormed())
-	)
-		throw new InvalidDeadLetterError("message id");
-
+function validateDelivery({ deliveryCount, parkedAt }: ParkingDetails): void {
 	if (!isDeliveryCount(deliveryCount))
 		throw new InvalidDeadLetterError("delivery count");
 
 	if (Number.isNaN(parkedAt.getTime()))
 		throw new InvalidDeadLetterError("parked at");
+}
+
+function validateUnreadable(
+	{ messageId, size }: UnreadableSource,
+	body: Uint8Array,
+): void {
+	if (messageId === "" || !messageId.isWellFormed())
+		throw new InvalidDeadLetterError("message id");
+
+	if (!Number.isSafeInteger(size) || size < body.length)
+		throw new InvalidDeadLetterError("size");
 }
 
 function envelopeIn(body: Uint8Array): Envelope {
@@ -91,7 +96,10 @@ function writeMetadata(details: ParkingDetails): Record<string, unknown> {
 
 	return {
 		cause: source.cause,
-		...(readable(source) ? {} : { messageId: source.messageId }),
+		...(!readable(source) && {
+			messageId: source.messageId,
+			size: source.size,
+		}),
 		destination: {
 			topic: destination.topic.name,
 			namespace: destination.namespace,
@@ -103,7 +111,7 @@ function writeMetadata(details: ParkingDetails): Record<string, unknown> {
 }
 
 function readSource(metadata: Record<string, unknown>): ParkingSource {
-	const { cause, messageId } = metadata;
+	const { cause, messageId, size } = metadata;
 	if (isOneOf(READABLE_CAUSES, cause)) {
 		if (messageId !== undefined) throw new InvalidDeadLetterError("source");
 
@@ -116,7 +124,9 @@ function readSource(metadata: Record<string, unknown>): ParkingSource {
 	if (typeof messageId !== "string")
 		throw new InvalidDeadLetterError("message id");
 
-	return { cause, messageId };
+	if (typeof size !== "number") throw new InvalidDeadLetterError("size");
+
+	return { cause, messageId, size };
 }
 
 function readDestination(destination: unknown): SubscriptionAddress {
@@ -178,24 +188,29 @@ export class DeadLetter {
 		readonly body: Uint8Array;
 		readonly details: ParkingDetails;
 	}) {
-		validateDetails(props.details);
+		const { body, details } = props;
+		const { source } = details;
 
-		if (readable(props.details.source))
-			this.eventId = envelopeIn(props.body).id;
+		validateDelivery(details);
+		if (readable(source)) this.eventId = envelopeIn(body).id;
+		else validateUnreadable(source, body);
 
-		const metadata = encoder.encode(
-			JSON.stringify(writeMetadata(props.details)),
-		);
+		const metadata = encoder.encode(JSON.stringify(writeMetadata(details)));
 
 		validateFrameSize(metadata, MAX_METADATA_BYTES);
-		validateFrameSize(
-			props.body,
+
+		this.body = body.subarray(
+			0,
 			MAX_PARKING_FRAME_BYTES - HEADER_BYTES - metadata.length,
 		);
-
-		this.body = props.body;
-		this.details = props.details;
+		this.details = details;
 		this.metadata = metadata;
+	}
+
+	get size(): number {
+		const { source } = this.details;
+
+		return readable(source) ? this.body.length : source.size;
 	}
 
 	toBytes(): Uint8Array {

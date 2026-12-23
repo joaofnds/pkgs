@@ -148,6 +148,32 @@ describe(Flume, () => {
 			]);
 		});
 
+		describe("when a message was too large to park whole", () => {
+			it("lists the part kept, with the size of the whole", async () => {
+				const kept = new DeadLetter({
+					body: new Uint8Array(200_000),
+					details: {
+						source: {
+							cause: "invalid-envelope",
+							messageId: "7",
+							size: 200_000,
+						},
+						destination: new SubscriptionAddress(ordersSubscription("charge")),
+						deliveryCount: 1,
+						parkedAt: startedAt,
+					},
+				});
+				server.recordParked(ordersSubscription("charge"), kept.toBytes());
+
+				const listed = await flume.parked(target, { limit: 100 });
+
+				expect(listed.at(-1)).toMatchObject({
+					size: 200_000,
+					body: kept.body,
+				});
+			});
+		});
+
 		describe("when a parked record does not decode", () => {
 			it("lists it with the error that stopped its decoding", async () => {
 				server.recordParked(ordersSubscription("charge"), new Uint8Array([4]));
@@ -381,7 +407,7 @@ describe(Flume, () => {
 					new DeadLetter({
 						body: Uint8Array.of(1),
 						details: {
-							source: { cause: "invalid-envelope", messageId: "7" },
+							source: { cause: "invalid-envelope", messageId: "7", size: 1 },
 							destination: new SubscriptionAddress(
 								ordersSubscription("charge"),
 							),
