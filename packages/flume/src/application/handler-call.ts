@@ -1,16 +1,16 @@
-import { DeliveryMode } from "../domain/delivery-mode";
 import { Envelope } from "../domain/envelope";
 import { Event } from "../domain/event";
 import { PermanentFailure } from "../domain/permanent-failure";
-import { SettlementUnconfirmedError } from "../ports/settlement-unconfirmed-error";
 import { AttemptDelivery } from "./attempt-delivery";
 import { AttemptServices } from "./attempt-services";
 import { DeliveryProbe } from "./delivery-probe";
-import { HandlerOutcome, UnhandledEvent } from "./handler-outcome";
+import {
+	HandlerEnding,
+	HandlerOutcome,
+	UnhandledEvent,
+} from "./handler-outcome";
 import { HandlerRun } from "./handler-run";
 import { LeaseExtender } from "./lease-extender";
-
-type HandlerEnding = { readonly status: "returned" } | UnhandledEvent;
 
 export class HandlerCall {
 	constructor(
@@ -71,11 +71,12 @@ export class HandlerCall {
 
 		this.probe.handlerInvoked();
 
-		const ending = await this.endingOf(event, run);
+		const handling = this.handle(event, run.signal);
+		const ending = await Promise.race([handling, run.cut]);
 
 		run.end();
 
-		if (ending.status === "cut") return ending;
+		if (ending.status === "cut") return { ...ending, handling };
 
 		if (run.pastDeadline) return { status: "failed", cause: run.pastDeadline };
 
@@ -88,22 +89,6 @@ export class HandlerCall {
 				endToEndLatencyMs: clock.now().getTime() - dispatchedAtMs,
 			},
 		};
-	}
-
-	private async endingOf(
-		event: Event,
-		run: HandlerRun,
-	): Promise<HandlerEnding> {
-		const handling = this.handle(event, run.signal);
-		const ending = await Promise.race([handling, run.cut]);
-
-		if (
-			ending.status === "cut" &&
-			this.delivery.sub.delivery === DeliveryMode.Competing
-		)
-			void this.reportLateSuccess(handling);
-
-		return ending;
 	}
 
 	private async handle(
@@ -119,17 +104,5 @@ export class HandlerCall {
 
 			return { status: permanent ? "permanent" : "failed", cause };
 		}
-	}
-
-	private async reportLateSuccess(
-		handling: Promise<HandlerEnding>,
-	): Promise<void> {
-		const { status } = await handling;
-		if (status !== "returned") return;
-
-		this.probe.settlementFailed(
-			new SettlementUnconfirmedError(this.delivery.cutoff.reason),
-			"ack",
-		);
 	}
 }

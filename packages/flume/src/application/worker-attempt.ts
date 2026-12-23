@@ -5,10 +5,12 @@ import { InvalidDeliveryError } from "../domain/invalid-delivery-error";
 import { expiresBeforeRetry } from "../domain/retention-deadline";
 import { retryDelayMs } from "../domain/retry-policy";
 import { UnsupportedEnvelopeVersionError } from "../domain/unsupported-envelope-version-error";
-import { pause } from "../mechanism/pause";
 import { DeliveryStage } from "../ports/probe";
 import { AttemptDelivery } from "./attempt-delivery";
 import { AttemptServices } from "./attempt-services";
+import { BroadcastEnding } from "./broadcast-ending";
+import { CompetingEnding } from "./competing-ending";
+import { DeliveryEnding } from "./delivery-ending";
 import { DeliveryProbe } from "./delivery-probe";
 import { DeliverySettlement } from "./delivery-settlement";
 import { HandlerCall } from "./handler-call";
@@ -17,8 +19,8 @@ import { requireRoute } from "./require-route";
 
 export class WorkerAttempt {
 	private readonly probe: DeliveryProbe;
-	private readonly extension: LeaseExtender;
 	private readonly settlement: DeliverySettlement;
+	private readonly ending: DeliveryEnding;
 	private readonly call: HandlerCall;
 
 	constructor(
@@ -32,15 +34,25 @@ export class WorkerAttempt {
 			clock: services.clock,
 			refused: (cause) => probe.settlementFailed(cause, "extend"),
 		});
-
-		this.probe = probe;
-		this.extension = extension;
-		this.settlement = new DeliverySettlement(
+		const settlement = new DeliverySettlement(
 			delivery,
 			services,
 			extension,
 			probe,
 		);
+
+		this.probe = probe;
+		this.settlement = settlement;
+		this.ending =
+			delivery.sub.delivery === DeliveryMode.Broadcast
+				? new BroadcastEnding({
+						delivery,
+						clock: services.clock,
+						extension,
+						settlement,
+						probe,
+					})
+				: new CompetingEnding(settlement, probe);
 		this.call = new HandlerCall(delivery, services, extension, probe);
 	}
 
@@ -55,13 +67,13 @@ export class WorkerAttempt {
 		}
 
 		if (!Number.isSafeInteger(msg.deliveryCount) || msg.deliveryCount < 1)
-			return this.handBack(
-				new InvalidDeliveryError({
+			return this.settlement.handBack({
+				cause: new InvalidDeliveryError({
 					field: "count",
 					requirement: "a positive safe integer",
 				}),
-				"delivery",
-			);
+				stage: "delivery",
+			});
 
 		if (msg.invalidFrame)
 			return this.giveUpUnreadable(msg.invalidFrame.cause, "envelope");
@@ -74,7 +86,7 @@ export class WorkerAttempt {
 		}
 
 		if (terms.retry.pastLimit(msg.deliveryCount))
-			return this.settlement.parkOrDrop({ cause: "delivery-limit" });
+			return this.ending.giveUp({ cause: "delivery-limit" });
 
 		return this.run(envelope, msg.deliveryCount);
 	}
@@ -94,7 +106,7 @@ export class WorkerAttempt {
 			case "undecodable":
 				return this.giveUpUnreadable(outcome.cause, "decode");
 			case "cut":
-				return this.release(outcome.cause);
+				return this.ending.release(outcome);
 			case "permanent":
 				return this.giveUp(outcome.cause, "handler", {
 					cause: "permanent-failure",
@@ -109,7 +121,7 @@ export class WorkerAttempt {
 		envelope: Envelope,
 		attempt: number,
 	): Promise<void> {
-		const { sub, terms } = this.delivery;
+		const { terms } = this.delivery;
 
 		if (terms.retry.exhaustedBy(attempt))
 			return this.giveUp(cause, "handler", { cause: "exhausted" });
@@ -128,12 +140,8 @@ export class WorkerAttempt {
 		if (expiresFirst)
 			return this.giveUp(cause, "handler", { cause: "retention-deadline" });
 
-		if (sub.delivery === DeliveryMode.Competing)
-			return this.handBack(cause, "handler", delayMs);
-
-		this.probe.failed(cause, "handler");
-
-		return this.runAgainAfter(delayMs, envelope, attempt + 1);
+		if (await this.ending.retry(cause, delayMs))
+			return this.run(envelope, attempt + 1);
 	}
 
 	private remainingMs(): number {
@@ -144,46 +152,6 @@ export class WorkerAttempt {
 		return msg.storedAtMs + terms.maxAgeMs - this.services.serverClock.nowMs();
 	}
 
-	private async runAgainAfter(
-		delayMs: number,
-		envelope: Envelope,
-		attempt: number,
-	): Promise<void> {
-		const { signal, cutoff } = this.delivery;
-
-		await this.extension.whileHeld(() =>
-			pause(delayMs, {
-				clock: this.services.clock,
-				signals: [signal, cutoff],
-			}),
-		);
-
-		if (cutoff.aborted) return this.settlement.drop("stopped");
-
-		return this.run(envelope, attempt);
-	}
-
-	private async release(cause: unknown): Promise<void> {
-		if (this.delivery.sub.delivery === DeliveryMode.Competing)
-			return this.handBack(cause, "handler");
-
-		this.probe.failed(cause, "handler");
-
-		return this.settlement.drop("stopped");
-	}
-
-	private async handBack(
-		cause: unknown,
-		stage: DeliveryStage,
-		delayMs?: number,
-	): Promise<void> {
-		try {
-			await this.settlement.handBack(delayMs);
-		} finally {
-			this.probe.failed(cause, stage);
-		}
-	}
-
 	private giveUp(
 		cause: unknown,
 		stage: DeliveryStage,
@@ -191,7 +159,7 @@ export class WorkerAttempt {
 	): Promise<void> {
 		this.probe.failed(cause, stage);
 
-		return this.settlement.parkOrDrop(source);
+		return this.ending.giveUp(source);
 	}
 
 	private giveUpUnreadable(

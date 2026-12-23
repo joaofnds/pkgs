@@ -1,12 +1,17 @@
 import { DeadLetter, ParkingSource } from "../domain/dead-letter";
-import { DeliveryMode } from "../domain/delivery-mode";
 import { DropCause } from "../domain/drop-cause";
+import { DeliveryStage } from "../ports/probe";
 import { SettlementUnconfirmedError } from "../ports/settlement-unconfirmed-error";
 import { acknowledge } from "./acknowledge";
 import { AttemptDelivery } from "./attempt-delivery";
 import { AttemptServices } from "./attempt-services";
 import { DeliveryProbe } from "./delivery-probe";
 import { LeaseExtender } from "./lease-extender";
+
+export interface DeliveryFailure {
+	readonly cause: unknown;
+	readonly stage: DeliveryStage;
+}
 
 export class DeliverySettlement {
 	constructor(
@@ -37,21 +42,19 @@ export class DeliverySettlement {
 		}
 	}
 
-	async handBack(delayMs?: number): Promise<void> {
+	async handBack(
+		{ cause, stage }: DeliveryFailure,
+		delayMs?: number,
+	): Promise<void> {
 		try {
 			this.requireRunning();
 			await this.delivery.msg.nack(delayMs);
-		} catch (cause) {
-			this.probe.settlementFailed(cause, "nack");
-			throw cause;
+		} catch (refusal) {
+			this.probe.settlementFailed(refusal, "nack");
+			throw refusal;
+		} finally {
+			this.probe.failed(cause, stage);
 		}
-	}
-
-	async parkOrDrop(source: ParkingSource): Promise<void> {
-		if (this.delivery.sub.delivery === DeliveryMode.Broadcast)
-			return this.drop(source.cause);
-
-		return this.park(source);
 	}
 
 	async drop(cause: DropCause): Promise<void> {
@@ -61,7 +64,7 @@ export class DeliverySettlement {
 		this.probe.dropped(cause);
 	}
 
-	private async park(source: ParkingSource): Promise<void> {
+	async park(source: ParkingSource): Promise<void> {
 		const { sub, msg, signal, cutoff } = this.delivery;
 		const destination = sub.parkingAddress();
 
