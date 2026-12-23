@@ -1,23 +1,11 @@
-import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
 import { arch, platform, release } from "node:os";
+import { filesUnder, hashFiles } from "./hash-files";
 import { LocalBrokerLab } from "./local-broker-lab";
 import { packageManifest, packageRoot } from "./package-root";
 
-const FIXTURE_FILES = [
-	"compose.yaml",
-	"nats.conf",
-	"broker-failover.ts",
-	"local-broker-lab.ts",
-	"jetstream-failover.ts",
-	"replicated-jet-stream.ts",
-	"redis-failover.ts",
-	"replicated-redis.ts",
-];
-
 export async function provenance(lab: LocalBrokerLab) {
 	return {
-		fixtureSHA256: await fixtureHash(),
+		fixtureSHA256: hashFiles("qualification", filesUnder("qualification")),
 		platform: [platform(), arch(), release()],
 		runtime: {
 			bun: process.versions.bun,
@@ -33,15 +21,6 @@ export async function provenance(lab: LocalBrokerLab) {
 		docker: await lab.docker("version", "--format", "{{.Server.Version}}"),
 		images: await imagesOf(lab),
 	};
-}
-
-async function fixtureHash(): Promise<string> {
-	const hash = createHash("sha256");
-
-	for (const file of FIXTURE_FILES)
-		hash.update(await readFile(`qualification/${file}`));
-
-	return hash.digest("hex");
 }
 
 function natsPackageVersions(): Record<string, string> {

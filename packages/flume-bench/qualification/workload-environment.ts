@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { readdirSync, readFileSync } from "node:fs";
 import { arch, cpus, hostname, platform, release } from "node:os";
-import { dirname, join, relative } from "node:path";
+import { dirname, join } from "node:path";
+import { filesUnder, hashFiles } from "./hash-files";
 import { packageManifest, packageRoot } from "./package-root";
 
 const COMPOSE_FILES = [
@@ -62,17 +62,11 @@ function packageRecord(name: string, root: string) {
 }
 
 function builtTreeHash(root: string): string {
-	const built = readdirSync(join(root, "dist"), {
-		recursive: true,
-		withFileTypes: true,
-	}).filter((entry) => entry.isFile());
+	const built = filesUnder(join(root, "dist"));
 
 	assert.ok(built.length);
 
-	return hashFiles(root, [
-		join(root, "package.json"),
-		...built.map(({ parentPath, name }) => join(parentPath, name)),
-	]);
+	return hashFiles(root, [join(root, "package.json"), ...built]);
 }
 
 function harnessHash(bundle: string): string {
@@ -93,18 +87,4 @@ function harnessHash(bundle: string): string {
 			),
 		)
 		.digest("hex");
-}
-
-function hashFiles(base: string, files: readonly string[]): string {
-	const hash = createHash("sha256");
-
-	for (const file of files.toSorted()) {
-		const bytes = readFileSync(file);
-
-		hash
-			.update(JSON.stringify([relative(base, file), bytes.length]))
-			.update(bytes);
-	}
-
-	return hash.digest("hex");
 }

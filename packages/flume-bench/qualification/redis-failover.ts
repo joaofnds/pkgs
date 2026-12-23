@@ -20,9 +20,6 @@ export async function redisFailover(lab: LocalBrokerLab) {
 		settings,
 		replicated: replicated.id,
 		primaryOnly: primaryOnly.id,
-		missingOnPromotion: 1,
-		presentAfterOldPrimaryRestart: true,
-		settledPendingOnReplica: replicated.id,
 		promotedProgressMs,
 	};
 }

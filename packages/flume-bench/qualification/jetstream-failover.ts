@@ -49,8 +49,6 @@ export async function jetStreamFailover(lab: LocalBrokerLab) {
 		durableAckFloor,
 		restoredConsumerMs,
 		confirmed: [first.seq, second.seq],
-		missingAfterRestart: 0,
-		quorumLossOutcome: "unconfirmed",
 		electedWriteMs,
 	};
 }
