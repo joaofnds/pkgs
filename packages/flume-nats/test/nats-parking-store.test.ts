@@ -32,14 +32,20 @@ const random = new SystemRandom();
 const systemClock = new SystemClock();
 
 describe(NatsParkingStore, () => {
+	let opened: AsyncDisposableStack;
 	let proxy: FaultProxy;
 	let connection: NatsConnection;
 	let clock: FakeClock;
 	let parking: NatsParkingStore;
 
 	beforeEach(async () => {
-		proxy = await FaultProxy.start(brokerUrl());
+		opened = new AsyncDisposableStack();
+		proxy = opened.use(await FaultProxy.start(brokerUrl()));
 		connection = await connect({ servers: proxy.url });
+		opened.defer(async () => {
+			proxy.resume();
+			await connection.close();
+		});
 		clock = new FakeClock();
 		const manager = await jetstreamManager(connection, {
 			timeout: ANSWERED_WITHIN_MS,
@@ -50,11 +56,7 @@ describe(NatsParkingStore, () => {
 		});
 	});
 
-	afterEach(async () => {
-		proxy.resume();
-		await connection.close();
-		proxy.close();
-	});
+	afterEach(() => opened.disposeAsync());
 
 	/** A label printer declared on a topic of its own, with one entry parked for it. */
 	async function oneParked() {
@@ -63,9 +65,9 @@ describe(NatsParkingStore, () => {
 			createFlumeInstance({ clock: systemClock, random }),
 		);
 		const { signal } = new AbortController();
+		opened.defer(() => broker.close(signal));
 		await broker.connect(signal);
 		await new Declarer(broker.topology).declare(declaration(topic));
-		await broker.close(signal);
 		const subscription = labelPrintOf(topic);
 		await jetstream(connection).publish(parkingSubject(subscription), "first");
 		return { subscription, stream: parkingStreamName(topic) };

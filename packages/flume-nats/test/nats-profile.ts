@@ -33,10 +33,11 @@ export const nats: BrokerProfile = {
 	gapCountBound: "atMost",
 	capsTopicBytes: true,
 	server: async () => {
-		const opened = new AsyncDisposableStack();
+		await using opening = new AsyncDisposableStack();
 		const connection = await connect({ servers: brokerUrl() });
-		opened.defer(() => connection.close());
+		opening.defer(() => connection.close());
 		const { streams, consumers } = await jetstreamManager(connection);
+		const opened = opening.move();
 
 		return {
 			broker: natsBroker({ servers: [brokerUrl()], replicas: 1 }),

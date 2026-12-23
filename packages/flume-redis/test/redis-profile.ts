@@ -24,11 +24,12 @@ export const redis: BrokerProfile = {
 	gapCountBound: "exact",
 	capsTopicBytes: false,
 	server: async () => {
-		const opened = new AsyncDisposableStack();
+		await using opening = new AsyncDisposableStack();
 		const inspector = createClient({ url: brokerUrl() });
 		await inspector.connect();
-		opened.defer(() => inspector.close());
-		const user = opened.use(await serverUser(inspector, EVERYTHING));
+		opening.defer(() => inspector.close());
+		const user = opening.use(await serverUser(inspector, EVERYTHING));
+		const opened = opening.move();
 
 		return {
 			broker: redisBroker({ url: user.url }),
