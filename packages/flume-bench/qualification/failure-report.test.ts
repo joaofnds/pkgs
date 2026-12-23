@@ -1,24 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
+import { disposalFailure } from "./disposal-failure";
 import { describeFailure } from "./failure-report";
-
-async function disposalFailure() {
-	const cleanup = new AsyncDisposableStack();
-	cleanup.defer(() => {
-		throw new Error("fixture close refused");
-	});
-	cleanup.defer(() => {
-		throw new Error("oracle close refused");
-	});
-	cleanup.defer(() => {
-		throw new Error("fleet close refused");
-	});
-
-	return cleanup.disposeAsync().then(
-		() => assert.fail("disposal succeeded"),
-		(error: unknown) => error,
-	);
-}
 
 describe("describeFailure", () => {
 	test("names every error a disposal failure carries", async () => {
