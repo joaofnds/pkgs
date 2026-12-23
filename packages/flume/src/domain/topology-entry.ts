@@ -1,6 +1,7 @@
 import { isDeduplicationWindow } from "./deduplication-window";
 import { DeliveryMode } from "./delivery-mode";
 import { InvalidRecordEntryError } from "./invalid-record-entry-error";
+import { isRecord } from "./is-record";
 import { isName } from "./name";
 import {
 	isRetentionAge,
@@ -237,10 +238,6 @@ function isServerTime(value: unknown): value is number {
 	return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 function without(fields: Fields, names: readonly string[]): Fields {
 	return Object.fromEntries(
 		Object.entries(fields).filter(([name]) => !names.includes(name)),
@@ -283,6 +280,7 @@ function decodeSettings(
 
 function topicSettings(declaration: TopicDeclaration): TopicSettings {
 	const { retention, deduplicationWindowMs } = declaration;
+
 	return withLimits(
 		{
 			strategy: retention.strategy,

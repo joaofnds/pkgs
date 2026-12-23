@@ -56,6 +56,7 @@ export class TopologyObserver {
 		for (const { address, key, read } of entries) {
 			try {
 				const reading = await read();
+
 				drift.push(...reading.drift);
 				if (reading.recorded?.state === "retired") retired.push(address);
 				if (reading.terms) terms.set(key, reading.terms);

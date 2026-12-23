@@ -6,6 +6,7 @@ import {
 	validateFrameSize,
 } from "./frame-limits";
 import { InvalidDeadLetterError } from "./invalid-dead-letter-error";
+import { isRecord } from "./is-record";
 import { ParkingAddress } from "./parking-address";
 import { Topic } from "./topic";
 import { TruncatedDeadLetterError } from "./truncated-dead-letter-error";
@@ -47,10 +48,6 @@ function isOneOf<T extends string>(
 	value: unknown,
 ): value is T {
 	return values.some((candidate) => candidate === value);
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 function readable(source: ParkingSource): source is ReadableSource {
@@ -98,6 +95,7 @@ function envelopeIn(body: Uint8Array): Envelope {
 
 function writeMetadata(details: ParkingDetails): Record<string, unknown> {
 	const { source, destination, deliveryCount, parkedAt } = details;
+
 	return {
 		cause: source.cause,
 		...(readable(source) ? {} : { brokerId: source.brokerId }),
