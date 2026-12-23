@@ -10,12 +10,13 @@ import {
 import { acks } from "../test-support/acks";
 import { billingSubscription } from "../test-support/billing-subscription";
 import { connectedBroker } from "../test-support/connected-broker";
-import { nextTurn, settlesWithinATurn } from "../test-support/event-loop-turn";
 import { holds } from "../test-support/holds";
 import { nacksAttempt } from "../test-support/nacks-attempt";
+import { nextTurn } from "../test-support/next-turn";
 import { ordersSubscription } from "../test-support/orders-subscription";
 import { publishOrders } from "../test-support/publish-orders";
 import { RecordingMember } from "../test-support/recording-member";
+import { settlesWithinATurn } from "../test-support/settles-within-a-turn";
 import { windowSweep } from "../test-support/window-sweep";
 import { consume } from "./consume";
 import { FakeBroker } from "./fake-broker";

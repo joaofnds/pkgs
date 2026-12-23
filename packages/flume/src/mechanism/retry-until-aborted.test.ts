@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 import { elapse } from "../test-support/elapse";
-import { nextTurn } from "../test-support/event-loop-turn";
+import { nextTurn } from "../test-support/next-turn";
 import { rejectionOf } from "../test-support/rejection-of";
 import { ScriptedDials } from "../test-support/scripted-dials";
 import { FakeClock } from "../testing/fake-clock";

@@ -7,7 +7,7 @@ import { anError } from "../test-support/an-error";
 import { connectedBroker } from "../test-support/connected-broker";
 import { elapse } from "../test-support/elapse";
 import { endAsLost } from "../test-support/end-as-lost";
-import { nextTurn } from "../test-support/event-loop-turn";
+import { nextTurn } from "../test-support/next-turn";
 import { ordersSubscription } from "../test-support/orders-subscription";
 import { ScriptedEnding } from "../test-support/scripted-ending";
 import { consume } from "../testing/consume";

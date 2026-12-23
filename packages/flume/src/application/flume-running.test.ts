@@ -3,7 +3,7 @@ import { DeliveryMode, Flume, Topic, TopologyLostError } from "../index";
 import { MAX_RECONNECT_DELAY_MS } from "../mechanism/reconnect-delay";
 import { Deployment } from "../test-support/deployment";
 import { elapse } from "../test-support/elapse";
-import { nextTurn } from "../test-support/event-loop-turn";
+import { nextTurn } from "../test-support/next-turn";
 import { observedFailure } from "../test-support/observed-failure";
 import { ordersSubscription } from "../test-support/orders-subscription";
 import { retireSubscription } from "../test-support/retire-subscription";

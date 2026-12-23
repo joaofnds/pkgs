@@ -11,8 +11,9 @@ import {
 import { anError } from "../test-support/an-error";
 import { chargingAndRefunding } from "../test-support/charging-and-refunding";
 import { Deployment } from "../test-support/deployment";
-import { nextTurn, settlesWithinATurn } from "../test-support/event-loop-turn";
+import { nextTurn } from "../test-support/next-turn";
 import { rejectionOf } from "../test-support/rejection-of";
+import { settlesWithinATurn } from "../test-support/settles-within-a-turn";
 import { FakeBroker } from "../testing/fake-broker";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeServer } from "../testing/fake-server";

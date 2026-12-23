@@ -12,7 +12,7 @@ import {
 } from "../index";
 import { ParkingLostError } from "../ports/parking-lost-error";
 import { Deployment } from "../test-support/deployment";
-import { nextTurn } from "../test-support/event-loop-turn";
+import { nextTurn } from "../test-support/next-turn";
 import { ordersSubscription } from "../test-support/orders-subscription";
 import { ordersWith } from "../test-support/orders-with";
 import { rejectionOf } from "../test-support/rejection-of";

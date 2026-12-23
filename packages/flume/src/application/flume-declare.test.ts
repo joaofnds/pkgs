@@ -15,12 +15,13 @@ import {
 } from "../index";
 import { anError } from "../test-support/an-error";
 import { Deployment } from "../test-support/deployment";
-import { nextTurn, settlesWithinATurn } from "../test-support/event-loop-turn";
+import { nextTurn } from "../test-support/next-turn";
 import { ordersSubscription } from "../test-support/orders-subscription";
 import { ordersWith } from "../test-support/orders-with";
 import { rejectionOf } from "../test-support/rejection-of";
 import { retireSubscription } from "../test-support/retire-subscription";
 import { rewrittenEntry } from "../test-support/rewritten-entry";
+import { settlesWithinATurn } from "../test-support/settles-within-a-turn";
 import { topicAddress } from "../test-support/topic-address";
 import { FakeBroker } from "../testing/fake-broker";
 import { FakeClock } from "../testing/fake-clock";

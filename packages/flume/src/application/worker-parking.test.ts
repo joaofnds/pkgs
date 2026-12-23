@@ -12,8 +12,8 @@ import {
 import { connectedBroker } from "../test-support/connected-broker";
 import { DecodingCodec } from "../test-support/decoding-codec";
 import { envelopeBytes } from "../test-support/envelope-bytes";
-import { nextTurn, settlesWithinATurn } from "../test-support/event-loop-turn";
 import { JSON_EVENT_ID, jsonEnvelope } from "../test-support/json-envelope";
+import { nextTurn } from "../test-support/next-turn";
 import { oversizedFrame } from "../test-support/oversized-frame";
 import { parkedRecord } from "../test-support/parked-record";
 import { RejectingHandler } from "../test-support/rejecting-handler";
@@ -21,6 +21,7 @@ import { rejectionOf } from "../test-support/rejection-of";
 import { RunningWorkers } from "../test-support/running-workers";
 import { sendEmail } from "../test-support/send-email";
 import { settlementOf } from "../test-support/settlement-of";
+import { settlesWithinATurn } from "../test-support/settles-within-a-turn";
 import { ThrowingHandler } from "../test-support/throwing-handler";
 import { unboundedStart } from "../test-support/unbounded-start";
 import { FakeBroker } from "../testing/fake-broker";

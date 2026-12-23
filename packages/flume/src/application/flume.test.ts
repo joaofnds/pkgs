@@ -7,7 +7,7 @@ import { AgedOrders } from "../test-support/aged-orders";
 import { billingSubscription } from "../test-support/billing-subscription";
 import { Deployment } from "../test-support/deployment";
 import { elapse } from "../test-support/elapse";
-import { nextTurn } from "../test-support/event-loop-turn";
+import { nextTurn } from "../test-support/next-turn";
 import { ordersSubscription } from "../test-support/orders-subscription";
 import { passRetryDelays } from "../test-support/pass-retry-delays";
 import { publishedEnvelope } from "../test-support/published-envelope";

@@ -9,15 +9,16 @@ import {
 import { anError } from "../test-support/an-error";
 import { consumerBySubscription } from "../test-support/consumer-by-subscription";
 import { DeclaredWorker } from "../test-support/declared-worker";
-import { nextTurn, settlesWithinATurn } from "../test-support/event-loop-turn";
 import { FailingUnsubscribes } from "../test-support/failing-unsubscribes";
 import { HeldPreparation } from "../test-support/held-preparation";
 import { jobsSubscription } from "../test-support/jobs-subscription";
 import { LateCleanup } from "../test-support/late-cleanup";
+import { nextTurn } from "../test-support/next-turn";
 import { preparedHandle } from "../test-support/prepared-handle";
 import { rejectionOf } from "../test-support/rejection-of";
 import { RunningWorkers } from "../test-support/running-workers";
 import { ScriptedConsumer } from "../test-support/scripted-consumer";
+import { settlesWithinATurn } from "../test-support/settles-within-a-turn";
 import { FakeClock, FakeProbe, FakeRandom } from "../testing";
 import { ConsumerStopFailedError } from "./consumer-stop-failed-error";
 import { ServerClock } from "./server-clock";

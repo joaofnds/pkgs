@@ -2,8 +2,8 @@ import { Worker } from "../application/worker";
 import { DeliveryMode, type EventHandler, Subscription } from "../index";
 import { FakeBroker } from "../testing/fake-broker";
 import { FakeDeliveredMessage } from "../testing/fake-delivered-message";
-import { nextTurn } from "./event-loop-turn";
 import { jsonEnvelope } from "./json-envelope";
+import { nextTurn } from "./next-turn";
 import { ObservedWorkerOptions, RunningWorkers } from "./running-workers";
 import { sendEmail } from "./send-email";
 

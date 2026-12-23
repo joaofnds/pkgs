@@ -11,11 +11,12 @@ import {
 } from "../ports/retention-sweep";
 import { SweepRefusedError } from "../ports/sweep-refused-error";
 import { elapse } from "../test-support/elapse";
-import { nextTurn, settlesWithinATurn } from "../test-support/event-loop-turn";
+import { nextTurn } from "../test-support/next-turn";
 import { ordersSubscription } from "../test-support/orders-subscription";
 import { recordSubscription } from "../test-support/record-subscription";
 import { RecordingRetentionSweep } from "../test-support/recording-retention-sweep";
 import { rejectionOf } from "../test-support/rejection-of";
+import { settlesWithinATurn } from "../test-support/settles-within-a-turn";
 import { SweepingInstance } from "../test-support/sweeping-instance";
 import { utf8Bytes } from "../test-support/utf8-bytes";
 import { windowSettings } from "../test-support/window-settings";

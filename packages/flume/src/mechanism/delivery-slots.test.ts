@@ -1,8 +1,9 @@
 import { describe, expect, it } from "bun:test";
 import { acks } from "../test-support/acks";
-import { nextTurn, settlesWithinATurn } from "../test-support/event-loop-turn";
 import { heldOrdersDelivery } from "../test-support/held-orders-delivery";
 import { neverReturns } from "../test-support/never-returns";
+import { nextTurn } from "../test-support/next-turn";
+import { settlesWithinATurn } from "../test-support/settles-within-a-turn";
 import { DeliverySlots } from "./delivery-slots";
 
 describe(DeliverySlots, () => {

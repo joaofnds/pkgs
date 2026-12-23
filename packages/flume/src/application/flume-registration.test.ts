@@ -9,8 +9,8 @@ import {
 } from "../index";
 import { anError } from "../test-support/an-error";
 import { Deployment } from "../test-support/deployment";
-import { nextTurn } from "../test-support/event-loop-turn";
 import { HeldHandler } from "../test-support/held-handler";
+import { nextTurn } from "../test-support/next-turn";
 import { FakeBroker } from "../testing/fake-broker";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeProbe } from "../testing/fake-probe";

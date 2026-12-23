@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 import { DEFAULT_RETENTION_AGE_MS } from "../domain/retention";
 import { elapse } from "../test-support/elapse";
-import { nextTurn } from "../test-support/event-loop-turn";
 import { fakeInstance } from "../test-support/fake-instance";
 import { GatedTopologyStore } from "../test-support/gated-topology-store";
+import { nextTurn } from "../test-support/next-turn";
 import { ordersOwnedBy } from "../test-support/orders-owned-by";
 import { ordersSubscription } from "../test-support/orders-subscription";
 import { FakeClock } from "../testing/fake-clock";
