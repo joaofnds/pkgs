@@ -13,6 +13,7 @@ import { LedgerEvidenceError } from "../src/ledger-evidence-error";
 import { LostBroadcastPositionError } from "../src/lost-broadcast-position-error";
 import { LostConfirmedEmitsError } from "../src/lost-confirmed-emits-error";
 import { LostEventsError } from "../src/lost-events-error";
+import { UnhandedSettlementError } from "../src/unhanded-settlement-error";
 import { UnreplicatedDeliveryError } from "../src/unreplicated-delivery-error";
 import { anError } from "./an-error";
 import { answeringStalledExtensionsFenced } from "./answering-stalled-extensions-fenced";
@@ -259,6 +260,18 @@ describe(failoverScenario, () => {
 			});
 
 			expect(evidence.held.effects).toBe(1);
+		});
+	});
+
+	describe("when the replica holds a settled message no instance was handed", () => {
+		it("fails the run with that message", async () => {
+			const failure = await drill.failureOf({
+				settledOnReplica: async () => ["unknown-1"],
+			});
+
+			expect(failure).toEqual(
+				anError(UnhandedSettlementError, { messageId: "unknown-1" }),
+			);
 		});
 	});
 

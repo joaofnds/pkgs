@@ -38,6 +38,7 @@ import { everythingSettled } from "./settled-deliveries";
 import { SteadyProducer } from "./steady-producer";
 import { StoredEvents } from "./stored-events";
 import { TappedBroker } from "./tapped-broker";
+import { UnhandedSettlementError } from "./unhanded-settlement-error";
 import { UnreplicatedDeliveryError } from "./unreplicated-delivery-error";
 
 export type FailoverRole = "holder" | "claimant";
@@ -301,9 +302,17 @@ class FailoverRun {
 
 	private async keysSettledOnReplica(
 		destination: LedgerDestination,
-	): Promise<ReadonlySet<string | undefined>> {
+	): Promise<ReadonlySet<string>> {
 		const ids = await this.controls.settledOnReplica(destination);
-		return new Set(ids.map((id) => this.keysById.get(id)));
+
+		return new Set(ids.map((id) => this.requireKey(id)));
+	}
+
+	private requireKey(messageId: string): string {
+		const key = this.keysById.get(messageId);
+		if (key === undefined) throw new UnhandedSettlementError(messageId);
+
+		return key;
 	}
 
 	private async resumeHolder(): Promise<number> {
