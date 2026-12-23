@@ -16,6 +16,7 @@ import {
 	ParkingSweep,
 	RetentionStrategy,
 	RetryPolicy,
+	SHORTEST_SWEEP_SHARE,
 	Subscription,
 	SubscriptionAddress,
 	SweepRefusedError,
@@ -1789,17 +1790,19 @@ describe(RedisRetentionSweep, () => {
 		});
 	});
 
-	it("holds the topic's sweep lock for its period under the instance's id", async () => {
+	it("holds the topic's sweep lock under the instance's id until its next sweep may be due", async () => {
 		const topic = uniqueTopic();
 		await stored(topic);
 
 		await sweepOf(topic);
 		const lock = sweepLockKey(topic);
 
-		expect({
-			holder: await control.get(lock),
-			heldForAtMostPeriod: (await control.pTTL(lock)) <= PERIOD_MS,
-		}).toEqual({ holder: INSTANCE_ID, heldForAtMostPeriod: true });
+		const nextSweepDueMs = SHORTEST_SWEEP_SHARE * PERIOD_MS;
+		expect(await control.get(lock)).toBe(INSTANCE_ID);
+		expect(await control.pTTL(lock)).toBeWithin(
+			nextSweepDueMs / 2,
+			nextSweepDueMs + 1,
+		);
 	});
 
 	describe("when another instance holds the topic's sweep lock", () => {

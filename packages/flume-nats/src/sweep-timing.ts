@@ -1,5 +1,5 @@
-/** A sweep that finished within this share of a period ends a later one, so a topic is swept about once a period however many instances use it. */
-const RECENT_FINISH_SHARE = 0.8;
+import { SHORTEST_SWEEP_SHARE } from "@joaofnds/flume";
+
 /** An intent no older than this many periods may belong to a sweep that is still running. */
 const LIVE_INTENT_PERIODS = 2;
 
@@ -17,10 +17,10 @@ export function intentMayStillRun(
 	return writtenAtMs >= nowMs - LIVE_INTENT_PERIODS * periodMs;
 }
 
-/** Whether a sweep that finished at `sweptAtMs` finished recently enough to end this one. */
+/** Whether a sweep that finished at `sweptAtMs` finished recently enough to end this one, so a topic is swept about once a period however many instances use it. */
 export function finishedRecently(
 	sweptAtMs: number,
 	{ nowMs, periodMs }: SweepClock,
 ): boolean {
-	return sweptAtMs > nowMs - RECENT_FINISH_SHARE * periodMs;
+	return sweptAtMs > nowMs - SHORTEST_SWEEP_SHARE * periodMs;
 }

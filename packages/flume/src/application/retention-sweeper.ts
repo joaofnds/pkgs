@@ -18,6 +18,7 @@ import {
 	ParkedExpiry,
 	ParkingSweep,
 	RetentionSweep,
+	SHORTEST_SWEEP_SHARE,
 	SubscriptionBacklog,
 	SubscriptionGaps,
 	SweptGap,
@@ -25,8 +26,6 @@ import {
 import { TopologyStore } from "../ports/topology-store";
 import { DeadPositions } from "./dead-positions";
 import { ServerClock } from "./server-clock";
-
-const SHORTEST_PERIOD_SHARE = 0.8;
 
 export interface RetentionSweeperOptions {
 	/** The instance that sweeps, whose own broadcast positions it never judges. */
@@ -193,8 +192,8 @@ export class RetentionSweeper {
 		if (!this.running || retention === undefined) return;
 
 		const share =
-			SHORTEST_PERIOD_SHARE +
-			(1 - SHORTEST_PERIOD_SHARE) * this.options.random.fraction();
+			SHORTEST_SWEEP_SHARE +
+			(1 - SHORTEST_SWEEP_SHARE) * this.options.random.fraction();
 		const delayMs = Math.ceil(sweepPeriodMs(retention.maxAgeMs) * share);
 		this.turns.set(
 			key,

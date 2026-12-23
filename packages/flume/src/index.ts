@@ -206,6 +206,7 @@ export type {
 	SweptGap,
 	TopicSweep,
 } from "./ports/retention-sweep";
+export { SHORTEST_SWEEP_SHARE } from "./ports/retention-sweep";
 export { SettlementUnconfirmedError } from "./ports/settlement-unconfirmed-error";
 export type { SweepRefusedReason } from "./ports/sweep-refused-error";
 export { SweepRefusedError } from "./ports/sweep-refused-error";

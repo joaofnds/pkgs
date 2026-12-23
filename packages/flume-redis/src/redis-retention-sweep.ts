@@ -10,6 +10,7 @@ import {
 	PositionActivity,
 	PositionObservation,
 	RetentionSweep,
+	SHORTEST_SWEEP_SHARE,
 	SubscriptionAddress,
 	SubscriptionBacklog,
 	SubscriptionGaps,
@@ -286,13 +287,19 @@ export class RedisRetentionSweep implements RetentionSweep {
 		}
 	}
 
-	/** The lock saves duplicate work alone, since every step is correct without it, so a sweep the server refuses it for memory runs all the same. */
+	/** The lock saves duplicate work alone, since every step is correct without it, so a sweep the server refuses it for memory runs all the same. It ends before its holder's next sweep is due, which would otherwise find it held and skip the period. */
 	private async claim(topic: Topic, periodMs: number): Promise<Claim> {
 		try {
 			const reply = await this.control.set(
 				sweepLockKey(topic),
 				this.instanceId,
-				{ condition: "NX", expiration: { type: "PX", value: periodMs } },
+				{
+					condition: "NX",
+					expiration: {
+						type: "PX",
+						value: Math.floor(SHORTEST_SWEEP_SHARE * periodMs),
+					},
+				},
 			);
 			return reply === null ? "held" : "claimed";
 		} catch (cause) {
