@@ -1,0 +1,22 @@
+{
+	"compilerOptions": {
+		"strict": true,
+		"noEmit": true,
+		"target": "esnext",
+		"module": "preserve",
+		"moduleResolution": "bundler",
+		"moduleDetection": "force",
+		"skipLibCheck": true,
+		"typeRoots": ["../../packages/flume/node_modules/@types"],
+		"types": ["node"],
+		"paths": {
+			"@joaofnds/flume": ["../../packages/flume/dist/index.d.ts"],
+			"@joaofnds/flume/testing": ["../../packages/flume/dist/testing.d.ts"],
+			"@joaofnds/flume-redis": ["../../packages/flume-redis/dist/index.d.ts"],
+			"@joaofnds/flume-nats": ["../../packages/flume-nats/dist/index.d.ts"],
+			"@nats-io/transport-node": [
+				"../../packages/flume-nats/node_modules/@nats-io/transport-node"
+			]
+		}
+	}
+}
