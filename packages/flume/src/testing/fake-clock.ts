@@ -1,3 +1,4 @@
+import { SystemClock } from "../clock/system-clock";
 import { wholeTimerDelay } from "../clock/timer-delay";
 import { CancelTimer, Clock } from "../ports/clock";
 
@@ -40,7 +41,7 @@ export class FakeClock implements Clock {
 	}
 
 	turnEnd(): Promise<void> {
-		return Promise.resolve();
+		return new SystemClock().turnEnd();
 	}
 
 	get pendingTimers(): number {

@@ -24,6 +24,18 @@ describe(FakeClock, () => {
 		expect(fired).toEqual([]);
 	});
 
+	it("ends a turn once the work already queued in it has run", async () => {
+		const log: string[] = [];
+		const ended = new FakeClock().turnEnd().then(() => log.push("ended"));
+		void Promise.resolve()
+			.then(() => log.push("first step"))
+			.then(() => log.push("second step"));
+
+		await ended;
+
+		expect(log).toEqual(["first step", "second step", "ended"]);
+	});
+
 	it("counts the timers still waiting to fire", () => {
 		const clock = new FakeClock();
 		clock.after(10, () => {});
