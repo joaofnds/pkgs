@@ -106,7 +106,11 @@ export class RedisLink<Connection extends LinkedConnection = LinkedConnection> {
 		}
 	}
 
-	/** Ends the link once the server has answered everything sent before, and at once while the link is not open. */
+	/**
+	 * Ends the link once the server has answered everything sent before. A link that is not open
+	 * waits for no answer, only for a dial in flight to close, which takes its connect timeout when
+	 * nothing answers the dial.
+	 */
 	async close(): Promise<void> {
 		if (!this.isOpen) return this.end();
 
