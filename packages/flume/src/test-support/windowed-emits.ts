@@ -7,7 +7,7 @@ import { EventId, Topic } from "../index";
 import { envelopeBytes } from "./envelope-bytes";
 
 const FRAME_OVERHEAD_BYTES = envelopeBytes(
-	new EventId({ producer: "test", value: "e-00" }),
+	new EventId({ producer: "test", value: "e-0000" }),
 	new Uint8Array(),
 ).byteLength;
 
@@ -29,7 +29,7 @@ export class WindowedEmits {
 		readonly frameBytes: number;
 	}): Promise<void> {
 		return this.emit(
-			`e-${String(index).padStart(2, "0")}`,
+			`e-${String(index).padStart(4, "0")}`,
 			frameBytes - FRAME_OVERHEAD_BYTES,
 		);
 	}

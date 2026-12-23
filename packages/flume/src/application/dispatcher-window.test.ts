@@ -50,16 +50,16 @@ describe(Dispatcher, () => {
 			emits = new WindowedEmits(windowed, topic);
 		});
 
-		it("admits doc-55's 64 publishes or 2 MiB in flight per connection", () => {
+		it("admits 1,024 publishes or 2 MiB in flight per connection", () => {
 			const window = {
 				count: PUBLISH_WINDOW_MAX_COUNT,
 				bytes: PUBLISH_WINDOW_MAX_BYTES,
 			};
 
-			expect(window).toEqual({ count: 64, bytes: 2 * 1024 * 1024 });
+			expect(window).toEqual({ count: 1_024, bytes: 2 * 1024 * 1024 });
 		});
 
-		it("sends the 65th publish once a held publish settles", async () => {
+		it("sends a publish past the count once a held publish settles", async () => {
 			void emits.payloads({
 				count: PUBLISH_WINDOW_MAX_COUNT + 1,
 				payloadBytes: 1024,
@@ -72,7 +72,7 @@ describe(Dispatcher, () => {
 			expect(heldEventIds(broker).at(-1)).toBe(`e-${PUBLISH_WINDOW_MAX_COUNT}`);
 		});
 
-		it("sends 65 1 KiB publishes and two 10-byte ones as held publishes settle, refusing none", async () => {
+		it("sends 1 KiB publishes past the count and two 10-byte ones as held publishes settle, refusing none", async () => {
 			const sent = [
 				...emits.payloads({
 					count: PUBLISH_WINDOW_MAX_COUNT + 1,
@@ -92,7 +92,7 @@ describe(Dispatcher, () => {
 			);
 		});
 
-		it("sends the 65th publish once a held publish fails", async () => {
+		it("sends a publish past the count once a held publish fails", async () => {
 			const sent = emits.payloads({
 				count: PUBLISH_WINDOW_MAX_COUNT + 1,
 				payloadBytes: 1024,
@@ -168,7 +168,7 @@ describe(Dispatcher, () => {
 				expect(await rejectionOf(emitted)).toEqual(
 					anError(PublishUnknownError, {
 						reason: "deadline",
-						eventId: new EventId({ producer: "test", value: "e-00" }),
+						eventId: new EventId({ producer: "test", value: "e-0000" }),
 					}),
 				);
 			});
@@ -253,7 +253,7 @@ describe(Dispatcher, () => {
 		});
 
 		describe("when no publish settles before the publish deadline", () => {
-			it("refuses the 65th publish as window-full without sending it", async () => {
+			it("refuses a publish past the count as window-full without sending it", async () => {
 				const sent = emits.payloads({
 					count: PUBLISH_WINDOW_MAX_COUNT + 1,
 					payloadBytes: 1024,

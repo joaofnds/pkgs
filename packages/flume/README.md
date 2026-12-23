@@ -573,7 +573,7 @@ and a broker uses `JsonCodec`, `SystemClock`, `SystemRandom` and `LoggingProbe`.
   encoded. The receiving codec must understand those bytes.
 - **`publishDeadlineMs`** bounds how long `emit` waits, counted from the call,
   for room in the publish window and for the broker's confirmation. It accepts
-  100 through 10000 ms and defaults to 5000. The window holds up to 64
+  100 through 10000 ms and defaults to 5000. The window holds up to 1,024
   publishes or 2 MiB of encoded frames until the broker settles each one, and
   admits waiting publishes in call order. A publish still waiting for room at
   the deadline rejects with `PublishRefusedError`, reason `window-full`, and is
