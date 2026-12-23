@@ -15,7 +15,11 @@ import {
 	MIN_LEASE_MS,
 	RecordingHandler,
 } from "@joaofnds/flume/testing";
-import { FaultProxy, pollUntil } from "@joaofnds/flume-test-support";
+import {
+	FaultProxy,
+	holdRedisRepliesAfter,
+	pollUntil,
+} from "@joaofnds/flume-test-support";
 import { ACKNOWLEDGED_TRIM_PERIOD_MS } from "../../src/acknowledged-trim";
 import { RedisBroker } from "../../src/redis-broker";
 import {
@@ -112,6 +116,26 @@ describe(RedisBroker, () => {
 				["XACK", topicStreamKey(topic), "shipping:label", ...rest],
 			]);
 			expect(await server.groupOf(sub).pendingCount()).toBe(0);
+		});
+
+		it("delivers the next event to its only slot while the server has yet to answer the last acknowledgement", async () => {
+			using proxy = await FaultProxy.start(brokerUrl());
+			proxy.filterConnections(() =>
+				holdRedisRepliesAfter((args) => args[0] === "XACK"),
+			);
+			const { topic, broker, sub } = await brokers.declare({
+				url: proxy.url,
+				slots: 1,
+			});
+			await publishEach(broker, topic, ["e-1", "e-2"]);
+			const deliveries = new RecordingDeliveries();
+
+			await brokers.consume(broker, sub, async (msg) => {
+				await deliveries.deliver(msg);
+				await msg.ack();
+			});
+
+			await deliveries.untilCount(2);
 		});
 
 		it("asks for claims and redrives once a second while its topic holds a backlog, and otherwise only for new entries", async () => {

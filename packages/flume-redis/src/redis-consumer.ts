@@ -4,6 +4,7 @@ import {
 	ConsumerTerms,
 	DeliveredMessage,
 	DeliveryMode,
+	DeliverySlots,
 	FlumeInstance,
 	PreparedConsumer,
 	reconnectDelayMs,
@@ -40,7 +41,7 @@ export class RedisConsumer implements PreparedConsumer {
 	private readonly topic: RedisRoute;
 	private readonly redrive?: RedisRoute;
 	private readonly routes: readonly RedisRoute[];
-	private readonly inFlight = new Set<Promise<void>>();
+	private readonly slots: DeliverySlots;
 	private readonly stopped = Promise.withResolvers<void>();
 	private reopened = Promise.withResolvers<void>();
 	private reads?: Promise<void>;
@@ -61,6 +62,7 @@ export class RedisConsumer implements PreparedConsumer {
 		const reader = reading.connection;
 
 		this.sub = sub;
+		this.slots = new DeliverySlots(sub.slots);
 		this.deliver = options.deliver;
 		this.reading = reading;
 		this.reader = reader;
@@ -109,7 +111,7 @@ export class RedisConsumer implements PreparedConsumer {
 		await this.reading.end();
 
 		await this.reads;
-		await Promise.all(this.inFlight);
+		await this.slots.settled();
 		await Promise.all(this.routes.map((route) => route.stop()));
 		if (this.sub.delivery === DeliveryMode.Broadcast)
 			await this.topic.deletePosition();
@@ -118,11 +120,11 @@ export class RedisConsumer implements PreparedConsumer {
 
 	private async read(): Promise<void> {
 		while (!this.stopping) {
-			const free = this.sub.slots - this.inFlight.size;
+			const { free } = this.slots;
 
 			if (!this.reading.isOpen)
 				await Promise.race([this.reopened.promise, this.stopped.promise]);
-			else if (free === 0) await Promise.race(this.inFlight);
+			else if (free === 0) await this.slots.freed();
 			else await this.readInto(free);
 		}
 	}
@@ -223,16 +225,8 @@ export class RedisConsumer implements PreparedConsumer {
 	}
 
 	private dispatchAll(batch: readonly RedisDeliveredMessage[]): number {
-		for (const msg of batch) this.dispatch(msg);
+		for (const msg of batch) this.slots.run(msg, this.deliver);
 
 		return batch.length;
-	}
-
-	private dispatch(msg: RedisDeliveredMessage): void {
-		const delivery = this.deliver(msg)
-			.catch(() => {})
-			.finally(() => this.inFlight.delete(delivery));
-
-		this.inFlight.add(delivery);
 	}
 }

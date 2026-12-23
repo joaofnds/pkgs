@@ -44,7 +44,9 @@ export interface DeliveredMessage {
 	/**
 	 * Settles the delivery even when it is fenced. Rejects when the broker did
 	 * not confirm it within a bound of the adapter's own, and flume then calls
-	 * it again, so a call that never settles holds the subscription's slot.
+	 * it again. Flume calls it once the handler has finished, so a consumer may
+	 * read the next delivery into the slot before this settles, as long as the
+	 * deliveries that wait for it stay bounded.
 	 */
 	ack(): Promise<void>;
 	nack(delayMs?: number): Promise<Hold>;

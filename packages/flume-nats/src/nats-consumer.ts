@@ -4,6 +4,7 @@ import {
 	ConsumerTerms,
 	DeliveredMessage,
 	DeliveryMode,
+	DeliverySlots,
 	extensionIntervalMs,
 	FlumeInstance,
 	PreparedConsumer,
@@ -80,7 +81,7 @@ export interface NatsConsumerOptions {
 export class NatsConsumer implements PreparedConsumer {
 	private readonly owner = new ConsumerLifetime("starting");
 	readonly lifetime = this.owner.observation;
-	private readonly inFlight = new Set<Promise<void>>();
+	private readonly slots: DeliverySlots;
 	private wake = () => {};
 	private pull?: Pull;
 	private reading?: Promise<void>;
@@ -102,6 +103,7 @@ export class NatsConsumer implements PreparedConsumer {
 
 	constructor(options: NatsConsumerOptions) {
 		this.sub = options.sub;
+		this.slots = new DeliverySlots(options.sub.slots);
 		this.terms = options.terms;
 		this.deliver = options.deliver;
 		this.routes = options.routes;
@@ -134,7 +136,7 @@ export class NatsConsumer implements PreparedConsumer {
 
 		await this.reading;
 		await this.dropPullOnServer();
-		await Promise.all(this.inFlight);
+		await this.slots.settled();
 		if (this.sub.delivery === DeliveryMode.Broadcast)
 			await this.deletePosition();
 		this.owner.stop();
@@ -164,22 +166,22 @@ export class NatsConsumer implements PreparedConsumer {
 				continue;
 			}
 
-			if (this.freeSlots === 0) {
-				await Promise.race(this.inFlight);
+			if (this.slots.free === 0) {
+				await this.slots.freed();
 				continue;
 			}
 
 			await this.pullRedriven();
-			if (this.freeSlots === 0 || this.stopping || this.connection.reconnecting)
+			if (
+				this.slots.free === 0 ||
+				this.stopping ||
+				this.connection.reconnecting
+			)
 				continue;
 
 			if (await this.pulled(this.routes.topic)) this.topicBackoff.succeeded();
 			else await this.pause(this.topicBackoff.failed());
 		}
-	}
-
-	private get freeSlots(): number {
-		return this.sub.slots - this.inFlight.size;
 	}
 
 	private async pullRedriven(): Promise<void> {
@@ -191,7 +193,7 @@ export class NatsConsumer implements PreparedConsumer {
 	}
 
 	private async pulled(route: Route): Promise<boolean> {
-		const failure = await this.pullOnce(route, this.freeSlots);
+		const failure = await this.pullOnce(route, this.slots.free);
 		if (failure === undefined) return true;
 
 		if (failure.ending === "lost")
@@ -244,7 +246,7 @@ export class NatsConsumer implements PreparedConsumer {
 				expiresMs: pullExpiryMs(this.terms.leaseMs),
 			});
 			for await (const msg of this.pull)
-				this.dispatch(this.delivered(route, msg, pulledAtMs));
+				this.slots.run(this.delivered(route, msg, pulledAtMs), this.deliver);
 
 			return undefined;
 		} catch (cause) {
@@ -319,11 +321,4 @@ export class NatsConsumer implements PreparedConsumer {
 			}
 		},
 	};
-
-	private dispatch(msg: NatsDeliveredMessage): void {
-		const delivery = this.deliver(msg)
-			.catch(() => {})
-			.finally(() => this.inFlight.delete(delivery));
-		this.inFlight.add(delivery);
-	}
 }

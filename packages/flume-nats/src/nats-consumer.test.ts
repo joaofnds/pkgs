@@ -40,6 +40,7 @@ import { redriveOf } from "./test-support/redrive-of";
 import { ScriptedParkingPublisher } from "./test-support/scripted-parking-publisher";
 import { ScriptedPulls } from "./test-support/scripted-pulls";
 import { SettlingDelivery } from "./test-support/settling-delivery";
+import { SpyJetStreamDelivery } from "./test-support/spy-jet-stream-delivery";
 import { StatusFeed } from "./test-support/status-feed";
 import { turnedAwayPull } from "./test-support/turned-away-pull";
 import { unconfirmedDelivery } from "./test-support/unconfirmed-delivery";
@@ -109,6 +110,23 @@ describe(NatsConsumer, () => {
 			1_000,
 			systemClock,
 		);
+	});
+
+	it("pulls for its only slot again while the server has yet to confirm the last acknowledgement", async () => {
+		const confirmed = Promise.withResolvers<void>();
+		const delivery = new SpyJetStreamDelivery();
+		delivery.answer = () => confirmed.promise;
+		const pulls = new ScriptedPulls([arrivedPull(delivery)]);
+		const subject = consumers.open({
+			topic: pulls,
+			sub: labelPrintSubscription({ slots: 1 }),
+			deliver: (msg) => msg.ack(),
+		});
+
+		await subject.activate();
+
+		await pullsSent(pulls, 2);
+		confirmed.resolve();
 	});
 
 	it("stops while it pauses after a failed pull", async () => {
