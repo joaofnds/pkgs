@@ -116,21 +116,9 @@ jobs:
       - run: bun run nx test:command-placement @joaofnds/flume-redis --output-style=static
 
   build:
-    needs: [redis, redis-maxmemory, redis-node-size, redis-command-placement]
-    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
-    permissions:
-      packages: write # to publish to npm
-      contents: write # to publish a GitHub release
-      id-token: write # to use OIDC for npm provenance
-    env:
-      NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      RELEASE: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.gates == '' && needs.redis.result == 'success' && needs.redis-maxmemory.result == 'success' && needs.redis-node-size.result == 'success' && needs.redis-command-placement.result == 'success' }}
     steps:
       - uses: actions/checkout@v7.0.1
-        with:
-          fetch-depth: 0
-          filter: tree:0
 
       - uses: oven-sh/setup-bun@v2.2.0
         with:
@@ -139,13 +127,6 @@ jobs:
       - uses: actions/setup-node@v7.1.0
         with:
           node-version: 26.13.1
-          registry-url: https://npm.pkg.github.com
-          scope: "@joaofnds"
-
-      - name: setup git
-        run: |
-          git config --global user.name "${{ github.actor }}"
-          git config --global user.email "${{ github.actor }}@users.noreply.github.com"
       - run: bun install --frozen-lockfile
       - run: bun run check
       - run: bun run build
@@ -171,21 +152,51 @@ jobs:
             exit 1
           fi
           scripts/with-runner-cpu.sh bun scripts/flume-release.ts local "${gates[@]}"
+
+  release:
+    needs: [build, redis, redis-maxmemory, redis-node-size, redis-command-placement]
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.gates == ''
+    runs-on: ubuntu-latest
+    permissions:
+      packages: write # to publish to npm
+      contents: write # to publish a GitHub release
+      id-token: write # to use OIDC for npm provenance
+    env:
+      NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          filter: tree:0
+
+      - uses: oven-sh/setup-bun@v2.2.0
+        with:
+          bun-version: 1.4.4
+
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 26.13.1
+          registry-url: https://npm.pkg.github.com
+          scope: "@joaofnds"
+
+      - name: setup git
+        run: |
+          git config --global user.name "${{ github.actor }}"
+          git config --global user.email "${{ github.actor }}@users.noreply.github.com"
+      - run: bun install --frozen-lockfile
+      - run: bun run build
+      - run: bun run check:node
       - run: bun run version
-        if: env.RELEASE == 'true'
       - name: qualify Flume release archives
         id: flume
-        if: env.RELEASE == 'true'
         run: |
           FLUME_RELEASE_DIRECTORY="$(mktemp -d "$RUNNER_TEMP/flume-release.XXXXXXXX")"
           export FLUME_RELEASE_DIRECTORY
           echo "FLUME_RELEASE_DIRECTORY=$FLUME_RELEASE_DIRECTORY" >> "$GITHUB_ENV"
           scripts/with-runner-cpu.sh bun scripts/flume-release.ts qualify
       - name: push the release commit and tags
-        if: env.RELEASE == 'true'
         run: git push --atomic --follow-tags
       - run: bun run publish
-        if: env.RELEASE == 'true'
         env:
           FLUME_QUALIFICATION_SHA256: ${{ steps.flume.outputs.digest }}
       - name: remove Flume release archives
