@@ -456,6 +456,8 @@ describe(FakeBroker, () => {
 		});
 
 		it("resolves a wait for held publishes already held", async () => {
+			server.createTopic(new Topic("a"));
+			server.createTopic(new Topic("b"));
 			void broker.publish(new Topic("a"), new Uint8Array([1]), eventId);
 			void broker.publish(new Topic("b"), new Uint8Array([2]), eventId);
 

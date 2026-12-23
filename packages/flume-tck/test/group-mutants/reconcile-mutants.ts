@@ -6,7 +6,7 @@ import { OwnsEveryEntry } from "../mutants/owns-every-entry";
 import { ReadsEveryEntryAsAbsent } from "../mutants/reads-every-entry-as-absent";
 import { ReadsTombstonesAsAbsent } from "../mutants/reads-tombstones-as-absent";
 import { ReplacesEntriesBlindly } from "../mutants/replaces-entries-blindly";
-import { ReportsDeletedTopicsAsPresent } from "../mutants/reports-deleted-topics-as-present";
+import { ReportsRecordedTopicsAsPresent } from "../mutants/reports-recorded-topics-as-present";
 import { ReportsReplacementsWithoutWriting } from "../mutants/reports-replacements-without-writing";
 import { topologyMutant } from "../topology-mutant";
 
@@ -54,7 +54,7 @@ export const reconcileMutants: Record<keyof typeof reconcileCases, Mutant> = {
 	"names a topic whose stream was deleted outside flume as lost on reconcile, with its subscription, and reconciles the other topics":
 		{
 			decorator: () =>
-				topologyMutant((store) => new ReportsDeletedTopicsAsPresent(store)),
+				topologyMutant((store) => new ReportsRecordedTopicsAsPresent(store)),
 			failsOn:
 				"the reconcile names the topic and the subscription lost, leaves both their entries as they were, and brings the other topic in line",
 		},

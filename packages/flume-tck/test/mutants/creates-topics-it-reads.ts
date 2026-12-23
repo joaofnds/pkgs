@@ -7,7 +7,7 @@ import {
 } from "@joaofnds/flume";
 import { TopologyStoreDecorator } from "../../src/topology-store-decorator";
 
-export class ReadsEveryTopicEntryAsPresent extends TopologyStoreDecorator {
+export class CreatesTopicsItReads extends TopologyStoreDecorator {
 	override async readEntry(
 		address: TopologyEntryAddress,
 	): Promise<StoredEntry> {
@@ -20,6 +20,8 @@ export class ReadsEveryTopicEntryAsPresent extends TopologyStoreDecorator {
 			owner: "elsewhere",
 			retention: Retention.DEFAULT,
 		});
+
+		await this.inner.createTopic(declaration);
 
 		return {
 			kind: "present",

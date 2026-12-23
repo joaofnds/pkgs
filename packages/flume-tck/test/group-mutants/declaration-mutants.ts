@@ -1,9 +1,9 @@
 import { declarationCases } from "../../src/cases/declaration-cases";
 import { Mutant } from "../mutant";
 import { CreatesPositionsAtNew } from "../mutants/creates-positions-at-new";
+import { CreatesTopicsItReads } from "../mutants/creates-topics-it-reads";
 import { OwnsSubscriptionEntriesAsTopic } from "../mutants/owns-subscription-entries-as-topic";
 import { ReadsEveryEntryAsAbsent } from "../mutants/reads-every-entry-as-absent";
-import { ReadsEveryTopicEntryAsPresent } from "../mutants/reads-every-topic-entry-as-present";
 import { RecreatesExistingTopics } from "../mutants/recreates-existing-topics";
 import { RefusesExistingPositions } from "../mutants/refuses-existing-positions";
 import { ReportsCreatedTopicsAsDeclared } from "../mutants/reports-created-topics-as-declared";
@@ -49,7 +49,7 @@ export const declarationMutants: Record<keyof typeof declarationCases, Mutant> =
 		"holds a subscription on an undeclared topic in starting until the owner declares it":
 			{
 				decorator: () =>
-					topologyMutant((store) => new ReadsEveryTopicEntryAsPresent(store)),
+					topologyMutant((store) => new CreatesTopicsItReads(store)),
 				failsOn:
 					"the start resolves with the subscription waiting in starting, and once admitted it handles the owner's event",
 			},
@@ -84,7 +84,7 @@ export const declarationMutants: Record<keyof typeof declarationCases, Mutant> =
 		"ends the subscriptions of a missing topic as not declared when verifying, creating nothing for them, and starts the rest":
 			{
 				decorator: () =>
-					topologyMutant((store) => new ReadsEveryTopicEntryAsPresent(store)),
+					topologyMutant((store) => new CreatesTopicsItReads(store)),
 				failsOn:
 					"the missing topic's subscription ends as not declared with no topic, position or entry created, and the declared topic's subscription runs",
 			},
