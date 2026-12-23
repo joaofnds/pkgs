@@ -81,8 +81,7 @@ export interface RetentionSweep {
 	 * Removes each parking's messages from before its cutoff, and counts them
 	 * as the subscription's expired parked messages. Steps the broker refuses
 	 * for permission reject the sweep with one `SweepRefusedError`, after the
-	 * steps it may run. `SweepPermissions` rests each of them, then runs it
-	 * again.
+	 * steps it may run, and are tried again after a rest.
 	 */
 	sweep(sweep: TopicSweep): Promise<void>;
 	gaps(topic: Topic): Promise<readonly SubscriptionGaps[]>;

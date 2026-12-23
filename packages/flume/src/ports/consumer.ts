@@ -28,9 +28,10 @@ export interface DeliveredMessage {
 	readonly storedAtServerMs: number;
 	readonly instanceId?: string;
 	/**
-	 * Stores the dead letter in the subscription's parking and settles the
-	 * delivery, both or neither. Rejects when it did neither, and the delivery
-	 * then stays pending. An adapter that repeats a settlement nobody confirmed
+	 * Stores the dead letter in the subscription's parking, then settles the
+	 * delivery. A rejection leaves the delivery pending, and the dead letter
+	 * may be stored already, so parking the same delivery again stores no
+	 * second one. An adapter that repeats a settlement nobody confirmed
 	 * stops once `signal` aborts, which it does when the subscription ends or
 	 * the stop's cutoff passes.
 	 */
