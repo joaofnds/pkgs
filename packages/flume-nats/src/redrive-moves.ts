@@ -46,7 +46,8 @@ export class RedriveMoves {
 		envelope,
 		source,
 	}: RedriveMove): Promise<boolean> {
-		const { client, manager } = this.session();
+		const { client, manager, state } = this.session();
+		const { clock, random } = this.instance;
 		const stream = redriveStreamName(subscription.topic);
 
 		try {
@@ -57,7 +58,7 @@ export class RedriveMoves {
 						expect: { streamName: stream },
 						timeout,
 					}),
-				this.instance,
+				{ clock, random, connection: state },
 			);
 
 			return !ack.duplicate;

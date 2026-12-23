@@ -14,6 +14,7 @@ import {
 	IN_PROCESS_RETRY_DELAY_MS,
 	PUBLISH_REQUEST_TIMEOUT_MS,
 } from "../src/repeated-while-in-process";
+import { undecided } from "../src/test-support/undecided";
 import { brokerUrl } from "./broker-url";
 import { asUser } from "./support/as-user";
 import { cutOff } from "./support/cut-off";
@@ -106,13 +107,13 @@ describe(NatsBroker, () => {
 				requests: responder.requests,
 				cutShort: waitedMs < 1_000,
 			}).toEqual({
-				failure: expect.any(TimeoutError),
+				failure: undecided(expect.any(TimeoutError)),
 				requests: 2,
 				cutShort: true,
 			});
 		});
 
-		it("refuses a publish still in process as disconnected once its connection drops, so its repeat does not queue", async () => {
+		it("leaves a publish still in process undecided once its connection drops, since its first copy may be stored", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());
 			const { topic } = uniqueTestTopic();
 			const clock = new FakeClock();
@@ -132,13 +133,7 @@ describe(NatsBroker, () => {
 
 			clock.advance(2 * IN_PROCESS_RETRY_DELAY_MS);
 
-			expect(await publishing).toEqual(
-				expect.objectContaining({
-					constructor: PublishRefusedError,
-					reason: "disconnected",
-					eventId,
-				}),
-			);
+			expect(await publishing).toEqual(undecided(expect.any(Error)));
 		});
 
 		it("refuses as disconnected at once while the server is unreachable, so nothing queues", async () => {

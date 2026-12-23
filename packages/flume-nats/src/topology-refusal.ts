@@ -4,7 +4,8 @@ import {
 } from "@joaofnds/flume";
 import { ConsumerListIncompleteError } from "./consumer-list-incomplete-error";
 import { isApiError, wentUnanswered } from "./jetstream-answers";
-import { deniedPermission, duplicateInProcess } from "./publish-failure";
+import { deniedPermission } from "./publish-failure";
+import { PublishUndecidedError } from "./publish-undecided-error";
 
 const INSUFFICIENT_MEMORY = 10028;
 
@@ -77,7 +78,7 @@ function writeRefusalOf(cause: unknown): unknown {
 function clearsByItself(cause: unknown): boolean {
 	return (
 		wentUnanswered(cause) ||
-		duplicateInProcess(cause) ||
+		cause instanceof PublishUndecidedError ||
 		cause instanceof ConsumerListIncompleteError ||
 		AT_A_LIMIT.some((code) => isApiError(cause, code))
 	);

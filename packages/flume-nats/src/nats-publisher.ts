@@ -28,26 +28,28 @@ export class NatsPublisher implements Publisher {
 	constructor(private readonly options: NatsPublisherOptions) {}
 
 	async publish(topic: Topic, body: Bytes, eventId: EventId): Promise<void> {
+		const { deduplication, instance } = this.options;
 		const session = this.options.session();
-		if (session === undefined)
+		if (!session?.state.connected)
 			throw new PublishRefusedError("disconnected", eventId);
 
+		const { client, state } = session;
+		const { clock, random } = instance;
 		const stream = topicStreamName(topic);
 		const expectations = {
 			expect: { streamName: stream },
-			...(this.options.deduplication && { msgID: messageId(eventId) }),
+			...(deduplication && { msgID: messageId(eventId) }),
 		};
 
 		try {
-			await repeatedWhileInProcess(async (timeout) => {
-				if (!session.state.connected)
-					throw new PublishRefusedError("disconnected", eventId);
-
-				await session.client.publish(topicSubject(topic), body, {
-					...expectations,
-					timeout,
-				});
-			}, this.options.instance);
+			await repeatedWhileInProcess(
+				(timeout) =>
+					client.publish(topicSubject(topic), body, {
+						...expectations,
+						timeout,
+					}),
+				{ clock, random, connection: state },
+			);
 		} catch (cause) {
 			throw await publishFailure(session, { stream, eventId }, cause);
 		}
@@ -64,8 +66,6 @@ async function publishFailure(
 	{ stream, eventId }: { readonly stream: string; readonly eventId: EventId },
 	cause: unknown,
 ): Promise<unknown> {
-	if (cause instanceof PublishRefusedError) return cause;
-
 	if (deniedPermission(cause))
 		return new PublishRejectedError("permission", eventId, cause);
 

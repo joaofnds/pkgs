@@ -11,6 +11,7 @@ import {
 	TimeoutError,
 } from "@nats-io/transport-node";
 import { ConsumerListIncompleteError } from "./consumer-list-incomplete-error";
+import { PublishUndecidedError } from "./publish-undecided-error";
 import { apiError } from "./test-support/api-error";
 import { topologyRead, topologyWrite } from "./topology-refusal";
 
@@ -24,7 +25,10 @@ const CLEARS_BY_ITSELF = [
 		cause: "a server that left some of the consumers out",
 		failure: new ConsumerListIncompleteError("flume__orders", ["n1"]),
 	},
-	{ cause: "a move still in process", failure: apiError(10158) },
+	{
+		cause: "a move no repeat could settle",
+		failure: new PublishUndecidedError(apiError(10158)),
+	},
 	{ cause: "an account at its limits", failure: apiError(10002) },
 	{ cause: "a server short of resources", failure: apiError(10023) },
 	{ cause: "a stream at its consumer limit", failure: apiError(10026) },

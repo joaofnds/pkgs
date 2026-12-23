@@ -3,13 +3,16 @@ import { SystemClock } from "@joaofnds/flume";
 import { FakeClock, FakeRandom } from "@joaofnds/flume/testing";
 import { elapsed, rejectionOf } from "@joaofnds/flume-test-support";
 import { JetStreamApiError } from "@nats-io/jetstream";
+import { PublishUndecidedError } from "./publish-undecided-error";
 import {
 	IN_PROCESS_RETRY_DELAY_MS,
 	PUBLISH_REQUEST_TIMEOUT_MS,
 	repeatedWhileInProcess,
 } from "./repeated-while-in-process";
+import { apiError } from "./test-support/api-error";
 import { sendingAgainOn } from "./test-support/sending-again-on";
 import { UnansweredRequests } from "./test-support/unanswered-requests";
+import { undecided } from "./test-support/undecided";
 
 const DUPLICATE_IN_PROCESS = 10158;
 const systemClock = new SystemClock();
@@ -22,6 +25,7 @@ const inProcess = new JetStreamApiError({
 
 describe(repeatedWhileInProcess, () => {
 	const random = new FakeRandom(0.5);
+	const connection = { connected: true };
 	const delayMs = IN_PROCESS_RETRY_DELAY_MS * 1.5;
 
 	it("resolves with the answer of a publish the server takes, sent once with the whole time to spend", async () => {
@@ -32,7 +36,7 @@ describe(repeatedWhileInProcess, () => {
 				timeouts.push(timeoutMs);
 				return "stored";
 			},
-			{ clock: new FakeClock(), random },
+			{ clock: new FakeClock(), random, connection },
 		);
 
 		expect({ answer, timeouts }).toEqual({
@@ -49,7 +53,11 @@ describe(repeatedWhileInProcess, () => {
 			failures: 1,
 		});
 
-		const answer = repeatedWhileInProcess(publishes.send, { clock, random });
+		const answer = repeatedWhileInProcess(publishes.send, {
+			clock,
+			random,
+			connection,
+		});
 		await sendingAgainOn(clock);
 		clock.advance(delayMs - 1);
 		await elapsed(0, systemClock);
@@ -78,7 +86,7 @@ describe(repeatedWhileInProcess, () => {
 				timeouts.push(timeoutMs);
 				return publishes.send();
 			},
-			{ clock, random },
+			{ clock, random, connection },
 		);
 		await sendingAgainOn(clock);
 		clock.advance(delayMs);
@@ -91,7 +99,7 @@ describe(repeatedWhileInProcess, () => {
 	});
 
 	it.each([0, 0.5])(
-		"rejects with the server's answer when %p ms are left for a repeat, which the client would refuse to send",
+		"rejects as undecided when %p ms are left for a repeat, which the client would refuse to send",
 		async (leftMs) => {
 			const clock = new FakeClock();
 			const publishes = new UnansweredRequests({
@@ -101,7 +109,7 @@ describe(repeatedWhileInProcess, () => {
 			});
 
 			const rejection = rejectionOf(
-				repeatedWhileInProcess(publishes.send, { clock, random }),
+				repeatedWhileInProcess(publishes.send, { clock, random, connection }),
 			);
 			await sendingAgainOn(clock);
 			clock.advance(delayMs);
@@ -109,9 +117,49 @@ describe(repeatedWhileInProcess, () => {
 			expect({
 				rejection: await rejection,
 				sentAt: publishes.sentAt,
-			}).toEqual({ rejection: inProcess, sentAt: [0] });
+			}).toEqual({ rejection: undecided(inProcess), sentAt: [0] });
 		},
 	);
+
+	it("rejects as undecided when a repeat fails, since the first copy may be stored by then", async () => {
+		const clock = new FakeClock();
+		const full = apiError(10077);
+		const failures = [inProcess, full];
+
+		const rejection = rejectionOf(
+			repeatedWhileInProcess(() => Promise.reject(failures.shift()), {
+				clock,
+				random,
+				connection,
+			}),
+		);
+		await sendingAgainOn(clock);
+		clock.advance(delayMs);
+
+		expect(await rejection).toEqual(undecided(full));
+	});
+
+	it("rejects as undecided without a repeat once the connection is down, so the repeat does not queue", async () => {
+		const clock = new FakeClock();
+		const dropping = { connected: true };
+		const publishes = new UnansweredRequests({ clock, failure: inProcess });
+
+		const rejection = rejectionOf(
+			repeatedWhileInProcess(publishes.send, {
+				clock,
+				random,
+				connection: dropping,
+			}),
+		);
+		await sendingAgainOn(clock);
+		dropping.connected = false;
+		clock.advance(delayMs);
+
+		expect({
+			rejection: await rejection,
+			sentAt: publishes.sentAt,
+		}).toEqual({ rejection: undecided(inProcess), sentAt: [0] });
+	});
 
 	it("rejects with any other failure without a repeat", async () => {
 		const clock = new FakeClock();
@@ -119,7 +167,7 @@ describe(repeatedWhileInProcess, () => {
 		const publishes = new UnansweredRequests({ clock, failure });
 
 		const rejection = await rejectionOf(
-			repeatedWhileInProcess(publishes.send, { clock, random }),
+			repeatedWhileInProcess(publishes.send, { clock, random, connection }),
 		);
 
 		expect({ rejection, sentAt: publishes.sentAt }).toEqual({
