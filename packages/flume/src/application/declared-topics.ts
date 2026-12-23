@@ -70,22 +70,26 @@ export class DeclaredTopics {
 		topic: Topic,
 		loss: PublishRejectedError,
 	): Promise<PublishRejectedError> {
-		if (!(await this.isRetired(topic, loss.eventId))) return loss;
+		const recorded = await this.recorded(topic, loss.eventId);
+		if (recorded === "active" || recorded === "unknown") return loss;
 
-		this.forget(topic);
+		if (recorded === "retired") this.forget(topic);
 
-		return new PublishRejectedError("retired", loss.eventId);
+		return new PublishRejectedError(recorded, loss.eventId);
 	}
 
-	private async isRetired(topic: Topic, eventId: EventId): Promise<boolean> {
+	private async recorded(
+		topic: Topic,
+		eventId: EventId,
+	): Promise<"active" | "retired" | "not-declared" | "unknown"> {
 		try {
-			return (await this.entry(topic, eventId))?.state === "retired";
+			return (await this.entry(topic, eventId))?.state ?? "not-declared";
 		} catch (cause) {
 			if (
 				cause instanceof PublishRefusedError ||
 				cause instanceof PublishRejectedError
 			)
-				return false;
+				return "unknown";
 
 			throw cause;
 		}

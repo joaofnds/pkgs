@@ -461,6 +461,23 @@ describe(Dispatcher, () => {
 		});
 	});
 
+	describe("when the broker finds no stream for a topic that has no entry yet", () => {
+		it("rejects the event as not declared", async () => {
+			const store = new FakeTopologyStore(new FakeServer(), clock, UNGUARDED);
+			const topics = new DeclaredTopics(store, clock, UNSWEPT_TOPICS);
+			topics.add(topic);
+			broker.rejectPublishes("lost");
+
+			const rejection = await rejectionOf(
+				new Dispatcher({ ...options, topics }).dispatch(topic, "payload"),
+			);
+
+			expect(rejection).toEqual(
+				anError(PublishRejectedError, { reason: "not-declared" }),
+			);
+		});
+	});
+
 	describe("when the topic's entry read after a lost publish outlasts the publish deadline", () => {
 		it("rejects the event as lost", async () => {
 			const store = new GatedTopologyStore(new FakeServer(), clock, UNGUARDED);
