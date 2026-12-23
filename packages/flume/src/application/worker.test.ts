@@ -2596,6 +2596,24 @@ describe(Worker, () => {
 		let sub: Subscription;
 
 		beforeEach(async () => {
+		it("reports ackFailed once a broadcast redelivery has had its own lease, though the broker has given out another", async () => {
+			await unconfirmed({ delivery: DeliveryMode.Broadcast });
+			const redelivered = (count: number) =>
+				broker.redeliver(sub, {
+					id: "1",
+					body: envelopeBytes({ x: 1 }),
+					count,
+				});
+			await redelivered(2);
+			await leasePasses();
+			await redelivered(3);
+
+			await leasePasses();
+			await pending;
+
+			expect(probe.ackFailedCalls).toHaveLength(1);
+		});
+
 			handler.shouldFail = true;
 			sub = subscription({ maxAttempts: 1 });
 			await running(sub);

@@ -16,9 +16,11 @@ export interface AcknowledgementTerms {
 
 /**
  * Sends the acknowledgement of `lastCopy` until the broker confirms it, since
- * one lost with its connection runs the event again. It rejects with the last
- * failure a lease after the first try, when the broker gives the event out
- * again, unless that copy has arrived meanwhile to be acknowledged instead.
+ * one lost with its connection runs the event again. A lease after the first
+ * try the broker gives the event out again, and a copy that has arrived by then
+ * is acknowledged instead, for one lease more. It rejects with the last failure
+ * once that has passed, since a broker that refuses every acknowledgement
+ * otherwise holds the slot for good.
  */
 export async function acknowledge(
 	lastCopy: () => DeliveredMessage,
@@ -28,9 +30,10 @@ export async function acknowledge(
 	try {
 		await acknowledgeWithinLease(copy, terms);
 	} catch (cause) {
-		if (lastCopy() === copy) throw cause;
+		const redelivered = lastCopy();
+		if (redelivered === copy) throw cause;
 
-		await acknowledge(lastCopy, terms);
+		await acknowledgeWithinLease(redelivered, terms);
 	}
 }
 
