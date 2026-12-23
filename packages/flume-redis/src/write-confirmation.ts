@@ -5,6 +5,11 @@ import { RedisConnection } from "./redis-connection";
 /** Below the 10 s socket timeout of the connection that waits. */
 export const CONFIRMATION_TIMEOUT_MS = 5_000;
 
+export interface Confirmation {
+	/** Resolves once every write this connection had answered before the call is confirmed. */
+	confirmed(eventId: EventId): Promise<void>;
+}
+
 /**
  * Waits until a connection's writes have the confirmation emits ask for.
  * `WAIT` and `WAITAOF` confirm every write their connection sent before
@@ -12,13 +17,12 @@ export const CONFIRMATION_TIMEOUT_MS = 5_000;
  * the next. The connection sends one at a time, since each holds up everything
  * sent after it, the check of its liveness included.
  */
-export class WriteConfirmation {
+export class WriteConfirmation implements Confirmation {
 	private asked?: Promise<boolean>;
 	private next?: Promise<boolean>;
 
 	constructor(private readonly ask: () => Promise<boolean>) {}
 
-	/** Resolves once every write this connection had answered before the call is confirmed. */
 	async confirmed(eventId: EventId): Promise<void> {
 		this.next ??= this.round();
 		if (!(await this.next)) throw new PublishUnknownError("deadline", eventId);
@@ -40,11 +44,13 @@ export class WriteConfirmation {
 	}
 }
 
+const PRIMARY_REPLY: Confirmation = { confirmed: () => Promise.resolve() };
+
 export function confirmationOf(
 	connection: RedisConnection,
 	confirm: RedisConfirmation,
-): WriteConfirmation {
-	if (confirm === "primary") return new WriteConfirmation(async () => true);
+): Confirmation {
+	if (confirm === "primary") return PRIMARY_REPLY;
 
 	if (confirm === "disk")
 		return new WriteConfirmation(async () => {
@@ -54,6 +60,7 @@ export function confirmationOf(
 				"0",
 				String(CONFIRMATION_TIMEOUT_MS),
 			]);
+
 			return (
 				Array.isArray(reply) && typeof reply[0] === "number" && reply[0] >= 1
 			);

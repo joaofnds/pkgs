@@ -12,8 +12,7 @@ import {
 	MemoryUse,
 	ParkingStore,
 	PreparedConsumer,
-	PublishRefusedError,
-	PublishRejectedError,
+	Publisher,
 	RetentionSweep,
 	Subscription,
 	SystemClock,
@@ -22,12 +21,11 @@ import {
 	untilAborted,
 } from "@joaofnds/flume";
 import { ErrorReply } from "redis";
-import { asBuffer } from "./as-buffer";
 import { checkConfirmation } from "./confirmation-start-check";
-import { emitDeduplicated } from "./deduplicated-emit";
+import { DeduplicatedPublisher } from "./deduplicated-publisher";
 import { GuardedBrokerProbe } from "./guarded-broker-probe";
 import { LoggingBrokerProbe } from "./logging-broker-probe";
-import { publishFailureOf } from "./publish-failure";
+import { PlainPublisher } from "./plain-publisher";
 import {
 	confirmationSetting,
 	DEFAULT_DEDUPLICATION_CONNECTIONS,
@@ -47,8 +45,6 @@ import {
 } from "./redis-connection-names";
 import { RedisConnectionState } from "./redis-connection-state";
 import { RedisConsumer } from "./redis-consumer";
-import { RedisDeduplicationPool } from "./redis-deduplication-pool";
-import { ENVELOPE_FIELD, topicStreamKey } from "./redis-keys";
 import { RedisLink } from "./redis-link";
 import { RedisMemoryGuard } from "./redis-memory-guard";
 import { RedisParkingStore } from "./redis-parking-store";
@@ -57,26 +53,15 @@ import { requireSupportedServer } from "./redis-server-version";
 import { RedisTopologyStore } from "./redis-topology-store";
 import { RedisTransactions } from "./redis-transactions";
 import { NODE_SIZE_SETTINGS, requireBoundedNodeSize } from "./stream-node-size";
-import { confirmationOf, WriteConfirmation } from "./write-confirmation";
+import { confirmationOf } from "./write-confirmation";
 
 export function redisBroker(options: RedisBrokerOptions): BrokerFactory {
 	return (instance) => new RedisBroker(instance, options, new SystemClock());
 }
 
-type Publishing =
-	| {
-			readonly deduplicated: false;
-			readonly link: RedisLink<RedisConnection>;
-			readonly confirmation: WriteConfirmation;
-	  }
-	| {
-			readonly deduplicated: true;
-			readonly pool: RedisDeduplicationPool<RedisLink<RedisConnection>>;
-	  };
-
 export class RedisBroker implements Broker {
 	private readonly control: RedisConnection;
-	private readonly publishing: Publishing;
+	private readonly publisher: Publisher;
 	private readonly transactions: RedisTransactions;
 	readonly topology: TopologyStore;
 	readonly parking: ParkingStore;
@@ -99,12 +84,12 @@ export class RedisBroker implements Broker {
 		this.confirm = confirmationSetting(options.confirm);
 
 		const control = this.linkNamed(connectionName(instance, "control"));
-		const publishing = this.publishingLinks(options);
+		const publishing = this.publishing(options);
 		const transaction = this.linkNamed(connectionName(instance, "transaction"));
 
 		this.links = [control, ...publishing.links, transaction];
 		this.control = control.connection;
-		this.publishing = publishing.publishing;
+		this.publisher = publishing.publisher;
 		this.transactions = new RedisTransactions(transaction.connection);
 		this.topology = new RedisTopologyStore(
 			this.control,
@@ -205,35 +190,9 @@ export class RedisBroker implements Broker {
 	}
 
 	async publish(topic: Topic, body: Bytes, eventId: EventId): Promise<void> {
-		const fields = { [ENVELOPE_FIELD]: asBuffer(body) };
-
 		this.memoryGuard.refuse(eventId);
-		if (this.publishing.deduplicated)
-			return this.publishing.pool.run((link) =>
-				emitDeduplicated(
-					link,
-					confirmationOf(link.connection, this.confirm),
-					this.instance.clock,
-					{
-						topic,
-						fields,
-						eventId,
-					},
-				),
-			);
 
-		const { link, confirmation } = this.publishing;
-		if (!link.isOpen) throw new PublishRefusedError("disconnected", eventId);
-
-		const id = await link.connection
-			.xAddNoMkStream(topicStreamKey(topic), "*", fields)
-			.catch((cause: unknown) => {
-				throw publishFailureOf(cause, eventId);
-			});
-
-		if (id === null) throw new PublishRejectedError("lost", eventId);
-
-		await confirmation.confirmed(eventId);
+		await this.publisher.publish(topic, body, eventId);
 	}
 
 	async prepare(
@@ -263,30 +222,39 @@ export class RedisBroker implements Broker {
 		});
 	}
 
-	private publishingLinks(options: RedisBrokerOptions): {
+	private publishing(options: RedisBrokerOptions): {
 		readonly links: readonly RedisLink<RedisConnection>[];
-		readonly publishing: Publishing;
+		readonly publisher: Publisher;
 	} {
+		const { confirm, instance } = this;
 		if (!options.deduplication) {
-			const plain = this.linkNamed(connectionName(this.instance, "publish"));
+			const link = this.linkNamed(connectionName(instance, "publish"));
 			return {
-				links: [plain],
-				publishing: {
-					deduplicated: false,
-					link: plain,
-					confirmation: confirmationOf(plain.connection, this.confirm),
-				},
+				links: [link],
+				publisher: new PlainPublisher(
+					link,
+					confirmationOf(link.connection, confirm),
+				),
 			};
 		}
 
-		const size =
-			options.deduplicationConnections ?? DEFAULT_DEDUPLICATION_CONNECTIONS;
-		const pooled = Array.from({ length: size }, (_, index) =>
-			this.linkNamed(deduplicationConnectionName(this.instance, index + 1)),
+		const links = Array.from(
+			{
+				length:
+					options.deduplicationConnections ?? DEFAULT_DEDUPLICATION_CONNECTIONS,
+			},
+			(_, index) =>
+				this.linkNamed(deduplicationConnectionName(instance, index + 1)),
 		);
-		const pool = new RedisDeduplicationPool(pooled);
 
-		return { links: pooled, publishing: { deduplicated: true, pool } };
+		return {
+			links,
+			publisher: new DeduplicatedPublisher({
+				links,
+				confirm,
+				clock: instance.clock,
+			}),
+		};
 	}
 
 	private linkNamed(name: string): RedisLink<RedisConnection> {
