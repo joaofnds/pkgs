@@ -161,7 +161,7 @@ describe(Worker, () => {
 		});
 
 		it("still nacks a failed message", async () => {
-			handler.shouldFail = true;
+			handler.fail();
 			const sub = sendEmail({ handler });
 			await workers.running(sub, { probe: new ThrowingProbe() });
 
@@ -174,7 +174,7 @@ describe(Worker, () => {
 		});
 
 		it("still parks an exhausted message", async () => {
-			handler.shouldFail = true;
+			handler.fail();
 			const sub = sendEmail({ handler, maxAttempts: 1 });
 			await workers.running(sub, { probe: new ThrowingProbe() });
 			const body = jsonEnvelope({ x: 1 });
@@ -193,7 +193,7 @@ describe(Worker, () => {
 			sub = sendEmail({ handler });
 			await workers.running(sub, { probe: new MeddlingProbe() });
 			body = jsonEnvelope("original payload");
-			handler.shouldFail = true;
+			handler.fail();
 		});
 
 		it("leaves the failed delivery nacked and unacknowledged", async () => {
@@ -205,7 +205,7 @@ describe(Worker, () => {
 
 		it("redelivers the original bytes", async () => {
 			await broker.deliverFresh(sub, { id: "1", body });
-			handler.shouldFail = false;
+			handler.succeed();
 
 			await broker.redeliver(sub, { id: "1", body, count: 2 });
 
@@ -241,7 +241,7 @@ describe(Worker, () => {
 		});
 
 		it("nacks before reporting a failure", async () => {
-			handler.shouldFail = true;
+			handler.fail();
 			const sub = sendEmail({ handler });
 			await workers.running(sub, {
 				probe: order,
@@ -279,7 +279,7 @@ describe(Worker, () => {
 		});
 
 		it("settles the park before reporting it", async () => {
-			handler.shouldFail = true;
+			handler.fail();
 			const sub = sendEmail({ handler, maxAttempts: 1 });
 			await workers.running(sub, {
 				probe: order,

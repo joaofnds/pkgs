@@ -132,7 +132,7 @@ describe(Flume, () => {
 
 	it("jitters a failed delivery's retry from the injected random source", async () => {
 		const handler = new RecordingHandler();
-		handler.shouldFail = true;
+		handler.fail();
 		flume.topic("orders");
 		flume.on({ topic: "orders", subscription: "charge" }, handler);
 		await flume.start();
@@ -200,7 +200,7 @@ describe(Flume, () => {
 
 		beforeEach(async () => {
 			handler = new RecordingHandler();
-			handler.shouldFail = true;
+			handler.fail();
 			flume.topic("orders");
 			flume.on({ topic: "orders", subscription: "charge" }, handler);
 			await flume.start();
@@ -221,7 +221,7 @@ describe(Flume, () => {
 			const parked = broker.parkedBy(ordersSubscription("charge"));
 
 			expect(
-				parked.map((record) => DeadLetter.parse(record.body).details.source),
+				parked.map((frame) => DeadLetter.parse(frame).details.source),
 			).toEqual([{ cause: "exhausted" }]);
 		});
 	});
@@ -272,7 +272,7 @@ describe(Flume, () => {
 
 			expect([aged.broker.deliveries[1].nacked, aged.parkedCauses()]).toEqual([
 				true,
-				[{ cause: "retention-deadline" }],
+				[],
 			]);
 		});
 

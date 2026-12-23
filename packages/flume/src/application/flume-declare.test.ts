@@ -136,9 +136,9 @@ describe(Flume, () => {
 
 		it("runs again after a declare that failed", async () => {
 			flume.topic("orders");
-			broker.failDeclaresWith(new Error("declaration refused"));
+			broker.failTopologyCallsWith(new Error("declaration refused"));
 			await rejectionOf(flume.declare());
-			broker.failDeclaresWith(undefined);
+			broker.restoreTopologyCalls();
 
 			await flume.declare();
 
@@ -425,7 +425,7 @@ describe(Flume, () => {
 		describe("when the broker holds its replies", () => {
 			beforeEach(() => {
 				flume.topic("orders");
-				broker.holdTopology();
+				broker.holdTopologyCalls();
 			});
 
 			it("rejects at its default deadline of 30 s", async () => {
@@ -520,7 +520,7 @@ describe(Flume, () => {
 
 			it("rejects naming both errors", async () => {
 				flume.topic("orders");
-				broker.failDeclaresWith(refused);
+				broker.failTopologyCallsWith(refused);
 				broker.failClosesWith(closing);
 
 				expect(await rejectionOf(flume.declare())).toEqual(

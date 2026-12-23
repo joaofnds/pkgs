@@ -121,7 +121,7 @@ describe("flume consumer", () => {
 		await broker.idle();
 
 		assert.ok(broker.published[0] instanceof PublishedMessage);
-		assert.ok(broker.published[0].destination instanceof Topic);
+		assert.ok(broker.published[0].topic instanceof Topic);
 		assert.deepEqual(
 			codec.decode(Envelope.parse(broker.published[0].body).payload),
 			{ orderId: "ord_123", cents: 4200 },

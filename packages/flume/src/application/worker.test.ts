@@ -234,7 +234,7 @@ describe(Worker, () => {
 	it("processes each handler independently when one fails", async () => {
 		const handlerOne = new RecordingHandler();
 		const handlerTwo = new RecordingHandler();
-		handlerTwo.shouldFail = true;
+		handlerTwo.fail();
 		const subOne = sendEmail({ name: "one", handler: handlerOne });
 		const subTwo = sendEmail({ name: "two", handler: handlerTwo });
 		const w = workers.create();

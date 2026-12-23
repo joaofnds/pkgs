@@ -30,11 +30,16 @@ export interface DeliveryRun {
 }
 
 export class FakeDeliveries {
+	private readonly delivered: FakeDeliveredMessage[] = [];
 	private readonly idleWaiters: (() => void)[] = [];
 	private running = 0;
 	private toLose = 0;
 
 	constructor(private readonly options: FakeDeliveriesOptions) {}
+
+	get all(): readonly FakeDeliveredMessage[] {
+		return this.delivered;
+	}
 
 	loseNext(): void {
 		this.toLose += 1;
@@ -73,7 +78,7 @@ export class FakeDeliveries {
 		session: DeliverySession,
 		topic: Topic = sub.topic,
 	): FakeDeliveredMessage {
-		const delivered = new FakeDeliveredMessage({
+		const message = new FakeDeliveredMessage({
 			topic,
 			id: entry.id,
 			body: entry.body,
@@ -87,9 +92,10 @@ export class FakeDeliveries {
 			binding: this.binding(sub, entry, session),
 		});
 
-		this.options.settlements.applyTo(delivered);
+		this.options.settlements.applyTo(message);
+		this.delivered.push(message);
 
-		return delivered;
+		return message;
 	}
 
 	private binding(
@@ -105,9 +111,9 @@ export class FakeDeliveries {
 
 				return session.isCurrent();
 			},
-			settle: (outcome) => {
+			settle: () => {
 				connection.requireConfirming();
-				session.settle(outcome);
+				session.settle();
 			},
 			handBack: (delayMs) => session.handBack(delayMs),
 			extend: () => {

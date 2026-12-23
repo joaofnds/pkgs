@@ -51,28 +51,50 @@ export interface LostPositions {
 }
 
 export class FakeServerState {
-	readonly published: PublishedMessage[] = [];
 	readonly capsTopicBytes: boolean;
 	readonly capsTopicEntries: boolean;
-	private clock?: Clock;
+	private readonly publishes: PublishedMessage[] = [];
 	private readonly topics: FakeTopics;
 	private readonly topologyRecord = new FakeRecord();
-	private readonly parkings = new FakeParkings(this.published);
+	private readonly parkings = new FakeParkings();
 	private readonly gapTotals = new FakeGapTotals();
 	private readonly positions = new FakePositions((topic, entry) =>
 		this.acknowledged(topic, entry),
 	);
 	private readonly lossListeners: ((lost: LostPositions) => void)[] = [];
+	private clock?: Clock;
 	private sequence = 0;
 	private positionCreateError: unknown;
 	private positionDeleteError: unknown;
 	private topicDeleteError: unknown;
 
-	constructor(options: FakeServerOptions = {}) {
+	constructor(private readonly options: FakeServerOptions = {}) {
 		this.clock = options.clock;
 		this.capsTopicBytes = options.capsTopicBytes ?? true;
 		this.capsTopicEntries = options.capsTopicEntries ?? true;
-		this.topics = new FakeTopics({ capsEntries: this.capsTopicEntries });
+		this.topics = new FakeTopics({
+			capsBytes: this.capsTopicBytes,
+			capsEntries: this.capsTopicEntries,
+		});
+	}
+
+	get published(): readonly PublishedMessage[] {
+		return this.publishes;
+	}
+
+	reset(): void {
+		this.publishes.length = 0;
+		this.topics.reset();
+		this.topologyRecord.reset();
+		this.parkings.reset();
+		this.gapTotals.reset();
+		this.positions.reset();
+		this.lossListeners.length = 0;
+		this.clock = this.options.clock;
+		this.sequence = 0;
+		this.positionCreateError = undefined;
+		this.positionDeleteError = undefined;
+		this.topicDeleteError = undefined;
 	}
 
 	clockFrom(instanceClock: Clock): Clock {
@@ -100,7 +122,7 @@ export class FakeServerState {
 	}
 
 	record(topic: Topic, body: Bytes): void {
-		this.published.push(new PublishedMessage(topic, body));
+		this.publishes.push(new PublishedMessage(topic, body));
 	}
 
 	recordParked(subscription: SubscriptionAddress, body: Bytes): void {
@@ -266,7 +288,7 @@ export class FakeServerState {
 			.map((group) => ({
 				subscription: new SubscriptionAddress(group.sub),
 				lag: group.undelivered,
-				parked: this.parkings.count(group.sub),
+				parked: this.parkings.frames(group.sub).length,
 			}));
 	}
 
@@ -404,7 +426,7 @@ export class FakeServerState {
 				continue;
 			}
 
-			this.parkings.remove(parked);
+			this.parkings.remove(subscription, parked);
 			this.positions.routeRedriven(
 				subscription,
 				this.entry({
@@ -428,19 +450,11 @@ export class FakeServerState {
 	publishedTo(topic: Topic | string): readonly PublishedMessage[] {
 		const stored = typeof topic === "string" ? new Topic(topic) : topic;
 
-		return this.published.filter(
-			({ destination }) =>
-				destination instanceof Topic && destination.equals(stored),
-		);
+		return this.publishes.filter((message) => message.topic.equals(stored));
 	}
 
-	parkedBy(subscription: SubscriptionAddress): readonly PublishedMessage[] {
-		const key = subscription.key();
-
-		return this.published.filter(
-			({ destination }) =>
-				!(destination instanceof Topic) && destination.key() === key,
-		);
+	parkedBy(subscription: SubscriptionAddress): readonly Bytes[] {
+		return this.parkings.frames(subscription);
 	}
 
 	private entry(entry: Omit<GroupEntry, "id">): GroupEntry {

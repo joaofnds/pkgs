@@ -2,7 +2,6 @@ import {
 	SubscriptionAddress,
 	subscriptionKey,
 } from "../domain/subscription-address";
-import { Topic } from "../domain/topic";
 import { Bytes } from "../ports/codec";
 import { ParkingLostError } from "../ports/parking-lost-error";
 import {
@@ -10,7 +9,6 @@ import {
 	ParkingPage,
 	unlistedPosition,
 } from "../ports/parking-store";
-import { PublishedMessage } from "./published-message";
 
 type SubscriptionIdentity = Pick<
 	SubscriptionAddress,
@@ -22,15 +20,26 @@ export interface Park {
 	readonly parkedAtMs: number;
 }
 
+interface ParkedFrame {
+	readonly position: number;
+	readonly frame: Bytes;
+	readonly parkedAtMs: number;
+}
+
 export class FakeParkings {
 	private readonly refusals = new Map<string, { readonly error: unknown }>();
 	private readonly lost = new Set<string>();
-	private readonly parkedDeliveries = new Map<string, Set<string>>();
-	private readonly starts = new Map<string, number>();
-	private readonly parkedAt = new Map<number, number>();
-	private readonly removed = new Set<number>();
+	private readonly deliveries = new Map<string, Set<string>>();
+	private readonly parked = new Map<string, readonly ParkedFrame[]>();
+	private nextPosition = 0;
 
-	constructor(private readonly published: PublishedMessage[]) {}
+	reset(): void {
+		this.refusals.clear();
+		this.lost.clear();
+		this.deliveries.clear();
+		this.parked.clear();
+		this.nextPosition = 0;
+	}
 
 	park(
 		subscription: SubscriptionAddress,
@@ -40,26 +49,16 @@ export class FakeParkings {
 		this.admit(subscription);
 
 		const key = subscription.key();
-		const parked = this.parkedDeliveries.get(key) ?? new Set<string>();
-		if (parked.has(delivery)) return;
+		const deliveries = this.deliveries.get(key) ?? new Set<string>();
+		if (deliveries.has(delivery)) return;
 
-		parked.add(delivery);
-		this.parkedDeliveries.set(key, parked);
-		this.parkedAt.set(this.published.length, parkedAtMs);
-		this.published.push(new PublishedMessage(subscription, frame));
+		this.deliveries.set(key, deliveries.add(delivery));
+		this.append(subscription, frame, parkedAtMs);
 	}
 
-	record(subscription: SubscriptionAddress, body: Bytes): void {
+	record(subscription: SubscriptionAddress, frame: Bytes): void {
 		this.admit(subscription);
-		this.published.push(new PublishedMessage(subscription, body));
-	}
-
-	private admit(subscription: SubscriptionAddress): void {
-		const key = subscription.key();
-		if (this.lost.has(key)) throw new ParkingLostError();
-
-		const refusal = this.refusals.get(key);
-		if (refusal) throw refusal.error;
+		this.append(subscription, frame, Infinity);
 	}
 
 	refuseWith(subscription: SubscriptionIdentity, error: unknown): () => void {
@@ -89,59 +88,81 @@ export class FakeParkings {
 	empty(subscription: SubscriptionIdentity): void {
 		const key = subscriptionKey(subscription);
 
-		this.parkedDeliveries.delete(key);
-		this.starts.set(key, this.published.length);
+		this.deliveries.delete(key);
+		this.parked.delete(key);
+	}
+
+	frames(subscription: SubscriptionIdentity): readonly Bytes[] {
+		return this.framesOf(subscription).map(({ frame }) => frame);
 	}
 
 	entries(
 		subscription: SubscriptionIdentity,
-		page: ParkingPage,
+		{ after, limit }: ParkingPage,
 	): readonly ParkedEntry[] {
-		const after = page.after === undefined ? -1 : publishedIndex(page.after);
-		const key = subscriptionKey(subscription);
-		const start = this.starts.get(key) ?? 0;
-		const entries: ParkedEntry[] = [];
+		const last = after === undefined ? -1 : listedPosition(after);
 
-		for (const [index, { destination, body }] of this.published.entries()) {
-			if (index <= after || index < start) continue;
-
-			if (this.removed.has(index)) continue;
-
-			if (destination instanceof Topic || destination.key() !== key) continue;
-
-			entries.push({ kind: "frame", position: String(index), frame: body });
-
-			if (entries.length === page.limit) break;
-		}
-
-		return entries;
+		return this.framesOf(subscription)
+			.filter(({ position }) => position > last)
+			.slice(0, limit)
+			.map(({ position, frame }) => ({
+				kind: "frame",
+				position: String(position),
+				frame,
+			}));
 	}
 
-	count(subscription: SubscriptionIdentity): number {
-		return this.entries(subscription, { limit: Infinity }).length;
-	}
-
-	remove(entry: ParkedEntry): void {
-		this.removed.add(Number(entry.position));
+	remove(subscription: SubscriptionIdentity, { position }: ParkedEntry): void {
+		this.keep(subscription, (parked) => String(parked.position) !== position);
 	}
 
 	expire(subscription: SubscriptionIdentity, cutoffServerMs: number): number {
-		const expired = this.entries(subscription, { limit: Infinity }).filter(
-			({ position }) =>
-				(this.parkedAt.get(Number(position)) ?? cutoffServerMs) <
-				cutoffServerMs,
+		const before = this.framesOf(subscription).length;
+
+		this.keep(subscription, ({ parkedAtMs }) => parkedAtMs >= cutoffServerMs);
+
+		return before - this.framesOf(subscription).length;
+	}
+
+	private admit(subscription: SubscriptionAddress): void {
+		const key = subscription.key();
+		if (this.lost.has(key)) throw new ParkingLostError();
+
+		const refusal = this.refusals.get(key);
+		if (refusal) throw refusal.error;
+	}
+
+	private append(
+		subscription: SubscriptionIdentity,
+		frame: Bytes,
+		parkedAtMs: number,
+	): void {
+		this.parked.set(subscriptionKey(subscription), [
+			...this.framesOf(subscription),
+			{ position: this.nextPosition, frame, parkedAtMs },
+		]);
+		this.nextPosition += 1;
+	}
+
+	private keep(
+		subscription: SubscriptionIdentity,
+		kept: (parked: ParkedFrame) => boolean,
+	): void {
+		this.parked.set(
+			subscriptionKey(subscription),
+			this.framesOf(subscription).filter(kept),
 		);
+	}
 
-		for (const entry of expired) this.remove(entry);
-
-		return expired.length;
+	private framesOf(subscription: SubscriptionIdentity): readonly ParkedFrame[] {
+		return this.parked.get(subscriptionKey(subscription)) ?? [];
 	}
 }
 
-function publishedIndex(position: string): number {
-	const index = Number(position);
-	if (!/^(0|[1-9][0-9]*)$/.test(position) || !Number.isSafeInteger(index))
+function listedPosition(position: string): number {
+	const listed = Number(position);
+	if (!/^(0|[1-9][0-9]*)$/.test(position) || !Number.isSafeInteger(listed))
 		throw unlistedPosition();
 
-	return index;
+	return listed;
 }

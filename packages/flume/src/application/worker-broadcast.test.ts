@@ -128,13 +128,13 @@ describe(Worker, () => {
 				delivery: DeliveryMode.Broadcast,
 			});
 			await workers.running(sub);
-			handler.shouldFail = true;
+			handler.fail();
 			const delivering = broker.deliverFresh(sub, {
 				id: "1",
 				body: jsonEnvelope({}),
 			});
 			await nextTurn();
-			handler.shouldFail = false;
+			handler.succeed();
 
 			await elapse(clock, FIRST_DELAY_MS);
 			const delivery = await delivering;
@@ -155,7 +155,7 @@ describe(Worker, () => {
 				delivery: DeliveryMode.Broadcast,
 			});
 			await workers.running(sub);
-			handler.shouldFail = true;
+			handler.fail();
 			void caught(
 				broker.deliverFresh(sub, { id: "1", body: jsonEnvelope({}) }),
 			);
@@ -175,7 +175,7 @@ describe(Worker, () => {
 			});
 			const capture = new CapturingConsumer(broker);
 			await workers.running(sub, { consumer: capture });
-			handler.shouldFail = true;
+			handler.fail();
 			void caught(
 				broker.redeliver(sub, { id: "1", body: jsonEnvelope({}), count: 3 }),
 			);
@@ -198,7 +198,7 @@ describe(Worker, () => {
 			});
 			const capture = new CapturingConsumer(broker);
 			await workers.running(sub, { consumer: capture });
-			handler.shouldFail = true;
+			handler.fail();
 			void caught(
 				broker.deliverFresh(sub, { id: "1", body: jsonEnvelope({}) }),
 			);
@@ -241,7 +241,7 @@ describe(Worker, () => {
 				delivery: DeliveryMode.Broadcast,
 			});
 			const w = await workers.running(sub);
-			handler.shouldFail = true;
+			handler.fail();
 			const delivering = broker.deliverFresh(sub, {
 				id: "1",
 				body: jsonEnvelope({}),
@@ -262,7 +262,7 @@ describe(Worker, () => {
 				delivery: DeliveryMode.Broadcast,
 			});
 			const w = await workers.running(sub);
-			handler.shouldFail = true;
+			handler.fail();
 			const delivering = broker.deliverFresh(sub, {
 				id: "1",
 				body: jsonEnvelope({}),
@@ -292,7 +292,7 @@ describe(Worker, () => {
 				delivery: DeliveryMode.Broadcast,
 			});
 			const w = await workers.running(sub);
-			handler.shouldFail = true;
+			handler.fail();
 			const delivering = caught(
 				broker.deliverFresh(sub, { id: "1", body: jsonEnvelope({}) }),
 			);
@@ -311,7 +311,7 @@ describe(Worker, () => {
 				delivery: DeliveryMode.Broadcast,
 			});
 			const w = await workers.running(sub);
-			handler.shouldFail = true;
+			handler.fail();
 			const delivering = broker.deliverFresh(sub, {
 				id: "1",
 				body: jsonEnvelope({}),

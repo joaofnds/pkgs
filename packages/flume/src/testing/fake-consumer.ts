@@ -9,7 +9,6 @@ import {
 } from "../ports/consumer";
 import { TopologyLostError } from "../ports/topology-lost-error";
 import { FakeConnection } from "./fake-connection";
-import { FakeDeliveredMessage } from "./fake-delivered-message";
 import { FakeDeliveries } from "./fake-deliveries";
 import { FakeGroup, GroupMember } from "./fake-group";
 import { FakeServerState } from "./fake-server-state";
@@ -25,7 +24,6 @@ export interface FakeConsumerOptions {
 	readonly connection: FakeConnection;
 	readonly deliveries: FakeDeliveries;
 	readonly stops: StopFaults;
-	readonly delivered: (msg: FakeDeliveredMessage) => void;
 }
 
 export class FakeConsumer implements PreparedConsumer {
@@ -53,13 +51,8 @@ export class FakeConsumer implements PreparedConsumer {
 
 		this.member = this.group.join({
 			deliver: (msg, finished) => this.run(msg, finished),
-			message: (delivery, session) => {
-				const msg = deliveries.message(sub, delivery, session);
-
-				this.options.delivered(msg);
-
-				return msg;
-			},
+			message: (delivery, session) =>
+				deliveries.message(sub, delivery, session),
 			clock,
 			terms,
 			slots: sub.slots,

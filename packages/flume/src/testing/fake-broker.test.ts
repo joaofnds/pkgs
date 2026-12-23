@@ -53,6 +53,20 @@ describe(FakeBroker, () => {
 		expect(delivered[0].deliveryCount).toBe(3);
 	});
 
+	it("records the deliveries a test makes itself", async () => {
+		const fresh = await broker.deliverFresh(sub, {
+			id: "1",
+			body: new Uint8Array(),
+		});
+		const repeated = await broker.redeliver(sub, {
+			id: "2",
+			body: new Uint8Array(),
+			count: 3,
+		});
+
+		expect(broker.deliveries).toEqual([fresh, repeated]);
+	});
+
 	it("reports a running consumer as consuming", () => {
 		expect(broker.isConsuming(sub)).toBe(true);
 	});

@@ -98,7 +98,7 @@ describe(Flume, () => {
 	describe("when registering", () => {
 		it("takes its delivery mode and its attempts as plain values", async () => {
 			const handler = new RecordingHandler();
-			handler.shouldFail = true;
+			handler.fail();
 			flume.topic("orders");
 			flume.on({ topic: "orders", subscription: "charge" }, handler, {
 				delivery: "competing",

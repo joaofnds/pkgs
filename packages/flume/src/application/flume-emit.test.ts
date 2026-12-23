@@ -121,7 +121,7 @@ describe(Flume, () => {
 		it("publishes to a topic it declared without reading the topic's entry", async () => {
 			flume.topic("orders");
 			await flume.start();
-			broker.failDeclaresWith(new Error("control connection reset"));
+			broker.failTopologyCallsWith(new Error("control connection reset"));
 
 			await flume.emit("orders", "one");
 
@@ -142,7 +142,7 @@ describe(Flume, () => {
 			it("keeps publishing without reading the topic's entry again", async () => {
 				await flume.start();
 				await flume.emit("orders", "one");
-				broker.failDeclaresWith(new Error("control connection reset"));
+				broker.failTopologyCallsWith(new Error("control connection reset"));
 
 				await flume.emit("orders", "two");
 
@@ -232,7 +232,7 @@ describe(Flume, () => {
 				await flume.start();
 				await flume.emit("orders", "one");
 				server.deleteTopic(new Topic("orders"));
-				broker.failDeclaresWith(new Error("control connection reset"));
+				broker.failTopologyCallsWith(new Error("control connection reset"));
 
 				const emitted = flume.emit("orders", "two");
 
@@ -305,7 +305,7 @@ describe(Flume, () => {
 			it("refuses the event as record-unavailable, keeping the read's error, without publishing it", async () => {
 				const reset = new Error("control connection reset");
 				await flume.start();
-				broker.failDeclaresWith(reset);
+				broker.failTopologyCallsWith(reset);
 
 				const emitted = flume.emit("orders", "one");
 
@@ -325,7 +325,7 @@ describe(Flume, () => {
 					"NOPERM no permissions to run the 'get' command",
 				);
 				await flume.start();
-				broker.failDeclaresWith(
+				broker.failTopologyCallsWith(
 					new TopologyReadRefusedError("permission", denial),
 				);
 

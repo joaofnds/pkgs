@@ -7,12 +7,20 @@ interface FakeTimer {
 }
 
 export class FakeClock implements Clock {
+	private readonly start: Date;
+	private readonly timers = new Set<FakeTimer>();
 	private elapsed = 0;
 	private current: Date;
-	private readonly timers = new Set<FakeTimer>();
 
 	constructor(start: Date = new Date(0)) {
+		this.start = start;
 		this.current = start;
+	}
+
+	reset(): void {
+		this.timers.clear();
+		this.elapsed = 0;
+		this.current = this.start;
 	}
 
 	now(): Date {

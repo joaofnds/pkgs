@@ -213,7 +213,7 @@ describe(Worker, () => {
 	});
 
 	it("parks a delivery whose handler fails at its last attempt, with cause exhausted", async () => {
-		handler.shouldFail = true;
+		handler.fail();
 		const sub = sendEmail({ handler, maxAttempts: 5 });
 		await workers.running(sub);
 
@@ -273,7 +273,7 @@ describe(Worker, () => {
 		let sub: Subscription;
 
 		beforeEach(async () => {
-			handler.shouldFail = true;
+			handler.fail();
 			sub = sendEmail({ handler, leaseMs });
 
 			const w = workers.create();
@@ -329,7 +329,7 @@ describe(Worker, () => {
 		});
 
 		it("acknowledges it when its handler succeeds", async () => {
-			handler.shouldFail = false;
+			handler.succeed();
 
 			const msg = await broker.deliverFresh(sub, {
 				id: "1",
@@ -416,7 +416,7 @@ describe(Worker, () => {
 		let sub: Subscription;
 
 		beforeEach(async () => {
-			handler.shouldFail = true;
+			handler.fail();
 			sub = sendEmail({ handler, maxAttempts: 1 });
 			await workers.running(sub);
 			broker.failParksWith(parkError);

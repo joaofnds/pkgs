@@ -115,7 +115,7 @@ describe(Flume, () => {
 					new RecordingHandler(),
 				);
 				await flume.start();
-				broker.holdTopology();
+				broker.holdTopologyCalls();
 				await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
 				stopping = rejectionOf(flume.stop());
 			});
@@ -152,7 +152,7 @@ describe(Flume, () => {
 				new RecordingHandler(),
 			);
 			await flume.start();
-			broker.holdTopology();
+			broker.holdTopologyCalls();
 			await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
 
 			const stopping = rejectionOf(flume.stop());
@@ -179,7 +179,7 @@ describe(Flume, () => {
 					},
 				);
 				await flume.start();
-				broker.holdTopology();
+				broker.holdTopologyCalls();
 				await elapse(clock, 0);
 				stopping = rejectionOf(flume.stop());
 			});
@@ -210,7 +210,7 @@ describe(Flume, () => {
 		it("reports no failure of a topology re-read its close ended", async () => {
 			flume.topic("orders");
 			await flume.start();
-			broker.holdTopology();
+			broker.holdTopologyCalls();
 			await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
 			const stopping = rejectionOf(flume.stop());
 

@@ -25,6 +25,10 @@ export class TopologyFaults implements TopologyGuards {
 		this.callError = error;
 	}
 
+	restoreCalls(): void {
+		this.callError = undefined;
+	}
+
 	failLengthReadsWith(error: unknown): void {
 		this.lengthReadError = error;
 	}

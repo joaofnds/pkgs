@@ -17,6 +17,11 @@ export class FakeServer extends FakeServerState {
 		return broker;
 	};
 
+	override reset(): void {
+		super.reset();
+		this.brokers.clear();
+	}
+
 	broker(instanceId: string): FakeBroker {
 		const broker = this.brokers.get(instanceId);
 		if (!broker)

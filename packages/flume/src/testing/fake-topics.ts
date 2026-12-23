@@ -5,6 +5,11 @@ import { Bytes } from "../ports/codec";
 import { BrokerResource, BrokerSetting } from "../ports/topology-store";
 import { GroupEntry } from "./fake-group";
 
+export interface TopicCaps {
+	readonly capsBytes: boolean;
+	readonly capsEntries: boolean;
+}
+
 export class FakeTopics {
 	private readonly settings = new Map<string, readonly BrokerSetting[]>();
 	private readonly retentions = new Map<string, Retention>();
@@ -12,7 +17,15 @@ export class FakeTopics {
 	private readonly lost = new Set<string>();
 	private readonly emitMarkers = new Map<string, number>();
 
-	constructor(private readonly options: { readonly capsEntries: boolean }) {}
+	constructor(private readonly options: TopicCaps) {}
+
+	reset(): void {
+		this.settings.clear();
+		this.retentions.clear();
+		this.held.clear();
+		this.lost.clear();
+		this.emitMarkers.clear();
+	}
 
 	inspect(topic: Topic): BrokerResource {
 		const settings = this.settings.get(topic.name);
@@ -60,16 +73,14 @@ export class FakeTopics {
 	}
 
 	isFull(topic: Topic, body: Bytes): boolean {
-		const retention = this.retentions.get(topic.name);
+		const { maxEntries = Infinity, maxBytes = Infinity } =
+			this.retentions.get(topic.name) ?? {};
 		const held = this.messages(topic);
 		const bytes = held.reduce((total, entry) => total + entry.body.length, 0);
-		const maxEntries = this.options.capsEntries
-			? retention?.maxEntries
-			: undefined;
 
 		return (
-			held.length >= (maxEntries ?? Infinity) ||
-			bytes + body.length > (retention?.maxBytes ?? Infinity)
+			(this.options.capsEntries && held.length >= maxEntries) ||
+			(this.options.capsBytes && bytes + body.length > maxBytes)
 		);
 	}
 

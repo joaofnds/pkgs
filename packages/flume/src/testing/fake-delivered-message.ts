@@ -6,7 +6,7 @@ import { pendingUntil } from "./pending-until";
 
 export interface DeliverySession {
 	isCurrent(): boolean;
-	settle(outcome: "acked" | "parked"): void;
+	settle(): void;
 	handBack(delayMs: number): void;
 	extend(): void;
 }
@@ -79,7 +79,7 @@ export class FakeDeliveredMessage implements DeliveredMessage {
 
 		if (this.losesParkAcknowledgements) await acknowledgedUnheardUntil(signal);
 
-		this.binding?.settle("parked");
+		this.binding?.settle();
 		this.parked = frame;
 
 		return "held";
@@ -120,7 +120,7 @@ export class FakeDeliveredMessage implements DeliveredMessage {
 	async ack(): Promise<void> {
 		if (this.ackError !== undefined) throw this.ackError;
 
-		this.binding?.settle("acked");
+		this.binding?.settle();
 		this.acked = true;
 	}
 

@@ -2,17 +2,33 @@ import { Event } from "../domain/event";
 import { EventHandler } from "../domain/event-handler";
 
 export class RecordingHandler implements EventHandler {
-	readonly events: Event[] = [];
-	shouldFail = false;
+	private readonly recorded: Event[] = [];
+	private failing = false;
+
+	get events(): readonly Event[] {
+		return this.recorded;
+	}
+
+	reset(): void {
+		this.recorded.length = 0;
+		this.failing = false;
+	}
+
+	fail(): void {
+		this.failing = true;
+	}
+
+	succeed(): void {
+		this.failing = false;
+	}
 
 	async handle(event: Event): Promise<void> {
-		this.events.push(event);
-		if (this.shouldFail) {
-			throw new Error("intended test failure");
-		}
+		this.recorded.push(event);
+
+		if (this.failing) throw new Error("intended test failure");
 	}
 
 	payloads(): unknown[] {
-		return this.events.map((event) => event.payload);
+		return this.recorded.map((event) => event.payload);
 	}
 }

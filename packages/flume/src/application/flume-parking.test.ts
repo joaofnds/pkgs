@@ -234,7 +234,7 @@ describe(Flume, () => {
 
 		describe("when the broker does not answer before its deadline", () => {
 			it("rejects with DeadlineExceededError naming the listing", async () => {
-				broker.holdParking();
+				broker.holdParkingCalls();
 				const listing = flume.parked(
 					{ topic: "orders", subscription: "charge" },
 					{
@@ -567,7 +567,7 @@ describe(Flume, () => {
 
 		describe("when the broker does not answer before its deadline", () => {
 			it("rejects with DeadlineExceededError naming the redrive", async () => {
-				broker.holdParking();
+				broker.holdParkingCalls();
 				const redrive = flume.redrive(
 					{ topic: "orders", subscription: "charge" },
 					{

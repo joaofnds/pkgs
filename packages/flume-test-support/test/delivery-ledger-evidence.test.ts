@@ -34,7 +34,7 @@ describe(DeliveryLedger, () => {
 
 	it("shows the memory use the broker reports in an instance's status", async () => {
 		const app = harness.instance();
-		app.broker.memory = { usedBytes: 10, maxBytes: 100 };
+		app.broker.reportMemory({ usedBytes: 10, maxBytes: 100 });
 
 		await harness.start(app);
 

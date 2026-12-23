@@ -83,7 +83,7 @@ describe(Worker, () => {
 		let msg: FakeDeliveredMessage;
 
 		beforeEach(async () => {
-			handler.shouldFail = true;
+			handler.fail();
 
 			const sub = sendEmail({ handler });
 
@@ -107,7 +107,7 @@ describe(Worker, () => {
 	});
 
 	it("delays the retry of a failing fresh delivery by the first step of the curve", async () => {
-		handler.shouldFail = true;
+		handler.fail();
 		const sub = sendEmail({ handler });
 		await workers.running(sub);
 
@@ -120,7 +120,7 @@ describe(Worker, () => {
 	});
 
 	it("grows the retry delay of a failing redelivery with its attempt", async () => {
-		handler.shouldFail = true;
+		handler.fail();
 		const sub = sendEmail({ handler });
 		await workers.running(sub);
 
@@ -134,7 +134,7 @@ describe(Worker, () => {
 	});
 
 	it("caps the retry delay at the lease its record governs, not the lease it declared", async () => {
-		handler.shouldFail = true;
+		handler.fail();
 		const sub = sendEmail({ handler, leaseMs: 30_000, maxAttempts: 10 });
 		const w = await workers.running(sub);
 		w.govern({
@@ -183,7 +183,7 @@ describe(Worker, () => {
 			let dead: FakeDeliveredMessage;
 
 			beforeEach(async () => {
-				handler.shouldFail = true;
+				handler.fail();
 				sub = sendEmail({ handler, maxAttempts: 1 });
 				await workers.running(sub);
 				body = jsonEnvelope({ x: 1 });
@@ -218,7 +218,7 @@ describe(Worker, () => {
 			let dead: FakeDeliveredMessage;
 
 			beforeEach(async () => {
-				handler.shouldFail = true;
+				handler.fail();
 				sub = sendEmail({ handler, maxAttempts: 2 });
 				await workers.running(sub);
 				body = jsonEnvelope({ x: 1 });
@@ -249,9 +249,9 @@ describe(Worker, () => {
 				sub = sendEmail({ handler, maxAttempts: 3 });
 				await workers.running(sub);
 				body = jsonEnvelope({ x: 1 });
-				handler.shouldFail = true;
+				handler.fail();
 				await broker.deliverFresh(sub, { id: "1", body });
-				handler.shouldFail = false;
+				handler.succeed();
 
 				second = await broker.redeliver(sub, { id: "1", body, count: 2 });
 			});

@@ -355,7 +355,7 @@ describe(Flume, () => {
 		describe("when the broker holds its replies", () => {
 			beforeEach(async () => {
 				await deployment.declared(ordersWith(["charge"]), { clock });
-				broker.holdTopology();
+				broker.holdTopologyCalls();
 			});
 
 			it("rejects at its default deadline of 30 s", async () => {
@@ -436,7 +436,7 @@ describe(Flume, () => {
 
 			it("rejects naming both errors", async () => {
 				await deployment.declared(ordersWith(["charge"]), { clock });
-				broker.failDeclaresWith(refused);
+				broker.failTopologyCallsWith(refused);
 				broker.failClosesWith(closing);
 
 				expect(await rejectionOf(flume.retire([charge]))).toEqual(

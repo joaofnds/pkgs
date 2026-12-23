@@ -168,4 +168,16 @@ describe(FakeProbe, () => {
 			expect(recorded(probe)).toEqual([expected]);
 		},
 	);
+
+	it.each(Object.entries(records))(
+		"forgets every %s call once reset",
+		(_, { report, recorded }) => {
+			const probe = new FakeProbe();
+			report(probe);
+
+			probe.reset();
+
+			expect(recorded(probe)).toEqual([]);
+		},
+	);
 });

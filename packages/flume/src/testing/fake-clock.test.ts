@@ -129,4 +129,26 @@ describe(FakeClock, () => {
 			}),
 		);
 	});
+
+	describe("reset", () => {
+		const start = new Date("2026-01-01T00:00:00Z");
+
+		it("returns to the moment it started at", () => {
+			const clock = new FakeClock(start);
+			clock.advance(10);
+
+			clock.reset();
+
+			expect([clock.now(), clock.monotonicNow()]).toEqual([start, 0]);
+		});
+
+		it("forgets the timers still waiting to fire", () => {
+			const clock = new FakeClock(start);
+			clock.after(10, () => {});
+
+			clock.reset();
+
+			expect(clock.pendingTimers).toBe(0);
+		});
+	});
 });

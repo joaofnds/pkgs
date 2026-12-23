@@ -27,7 +27,7 @@ export class AgedOrders {
 			random: new FakeRandom(0),
 		});
 		this.broker = server.broker(this.flume.instanceId);
-		this.handler.shouldFail = true;
+		this.handler.fail();
 		this.flume.on({ topic: "orders", subscription: "charge" }, this.handler, {
 			leaseMs: 5_000,
 		});
@@ -46,6 +46,6 @@ export class AgedOrders {
 	parkedCauses(): unknown[] {
 		return this.broker
 			.parkedBy(ordersSubscription("charge"))
-			.map((record) => DeadLetter.parse(record.body).details.source);
+			.map((frame) => DeadLetter.parse(frame).details.source);
 	}
 }

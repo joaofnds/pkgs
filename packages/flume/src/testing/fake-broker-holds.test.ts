@@ -306,7 +306,7 @@ describe(FakeBroker, () => {
 
 		it("rejects a held listing with the signal's reason", async () => {
 			const giving = new AbortController();
-			broker.holdParking();
+			broker.holdParkingCalls();
 			const listing = rejectionOf(
 				broker.parking.list(sub, { limit: 1 }, giving.signal),
 			);
@@ -318,7 +318,7 @@ describe(FakeBroker, () => {
 
 		it("rejects a held redrive with the signal's reason", async () => {
 			const giving = new AbortController();
-			broker.holdParking();
+			broker.holdParkingCalls();
 			const redriving = rejectionOf(
 				broker.parking.redrive(
 					sub,
@@ -373,7 +373,7 @@ describe(FakeBroker, () => {
 
 		beforeEach(async () => {
 			held = await connectedBroker(new FakeServer(), { clock });
-			held.holdTopology();
+			held.holdTopologyCalls();
 		});
 
 		afterEach(() => held.close(new AbortController().signal));

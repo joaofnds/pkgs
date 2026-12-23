@@ -262,7 +262,7 @@ describe(Flume, () => {
 					}),
 				);
 				const handler = new RecordingHandler();
-				handler.shouldFail = true;
+				handler.fail();
 				flume.topic("orders");
 				flume.on({ topic: "orders", subscription: "charge" }, handler, {
 					retry: new RetryPolicy({ maxAttempts: 3 }),
@@ -323,7 +323,7 @@ describe(Flume, () => {
 
 				it("parks a failing delivery after the maximum attempts the reconcile wrote once a period passes", async () => {
 					const handler = new RecordingHandler();
-					handler.shouldFail = true;
+					handler.fail();
 					flume.topic("orders");
 					flume.on({ topic: "orders", subscription: "charge" }, handler, {
 						retry: { maxAttempts: 5 },

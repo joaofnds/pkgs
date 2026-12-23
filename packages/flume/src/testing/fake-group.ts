@@ -200,13 +200,14 @@ export class FakeGroup {
 			isCurrent: () => this.held.has(msg),
 			settle: () => {
 				this.release(msg, held);
+				this.withdraw(held.entry);
 				this.owed.delete(held.entry.id);
 				this.acknowledged(held.entry);
 				this.dispatchReady();
 			},
 			handBack: (delayMs) => {
-				if (this.release(msg, held)) this.retryAfter(held, delayMs);
-
+				this.release(msg, held);
+				this.retryAfter(held, delayMs);
 				this.dispatchReady();
 			},
 			extend: () => {
@@ -229,12 +230,9 @@ export class FakeGroup {
 			.catch(() => {});
 	}
 
-	private acknowledgeElsewhere(entry: GroupEntry): void {
+	private withdraw(entry: GroupEntry): void {
 		for (const [msg, held] of this.held)
-			if (held.entry.id === entry.id) {
-				this.held.delete(msg);
-				held.cancelLease();
-			}
+			if (held.entry.id === entry.id) this.release(msg, held);
 
 		const waiting = this.ready.findIndex(
 			(ready) => ready.entry.id === entry.id,
@@ -243,22 +241,14 @@ export class FakeGroup {
 	}
 
 	private expire(msg: FakeDeliveredMessage, held: HeldDelivery): void {
-		if (this.held.has(msg)) this.held.delete(msg);
-
+		this.held.delete(msg);
 		this.retry(held);
 		this.dispatchReady();
 	}
 
-	private release(msg: FakeDeliveredMessage, held: HeldDelivery): boolean {
-		if (!this.held.has(msg)) {
-			this.acknowledgeElsewhere(held.entry);
-			return false;
-		}
-
+	private release(msg: FakeDeliveredMessage, held: HeldDelivery): void {
 		this.held.delete(msg);
 		held.cancelLease();
-
-		return true;
 	}
 
 	private retryAfter(held: HeldDelivery, delayMs: number): void {

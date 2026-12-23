@@ -132,7 +132,7 @@ describe(Flume, () => {
 		describe("when the broker holds the declaration's replies", () => {
 			it("keeps its deadline pending until 30 s have passed", async () => {
 				flume.topic("orders");
-				broker.holdTopology();
+				broker.holdTopologyCalls();
 				const starting = rejectionOf(flume.start());
 				await nextTurn();
 
@@ -143,7 +143,7 @@ describe(Flume, () => {
 
 			it("rejects at its deadline", async () => {
 				flume.topic("orders");
-				broker.holdTopology();
+				broker.holdTopologyCalls();
 				const starting = rejectionOf(flume.start());
 				await nextTurn();
 
@@ -159,7 +159,7 @@ describe(Flume, () => {
 
 			it("closes the broker at its deadline", async () => {
 				flume.topic("orders");
-				broker.holdTopology();
+				broker.holdTopologyCalls();
 				const starting = rejectionOf(flume.start());
 				await nextTurn();
 

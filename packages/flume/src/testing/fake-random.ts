@@ -9,12 +9,18 @@ export class FakeRandom implements Random {
 			throw new RangeError("a random fraction is at least 0 and below 1");
 	}
 
+	reset(): void {
+		this.issued = 0;
+		this.drawn = 0;
+	}
+
 	fraction(): number {
 		return this.sample;
 	}
 
 	id(): string {
 		this.issued += 1;
+
 		return `fake-id-${this.issued}`;
 	}
 

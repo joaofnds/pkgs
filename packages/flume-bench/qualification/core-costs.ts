@@ -27,7 +27,6 @@ export function coreCosts(): Promise<Record<number, Spread>> {
 			return await awaitedMicros({ warmup: 2000, count: 5000 }, async () => {
 				await flume.emit("costs", payload);
 				await broker.idle();
-				server.published.splice(0);
 			});
 		} finally {
 			await flume.stop();

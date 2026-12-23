@@ -25,6 +25,12 @@ export class FakePositions {
 		private readonly acknowledged: (topic: Topic, entry: GroupEntry) => void,
 	) {}
 
+	reset(): void {
+		this.positions.clear();
+		this.removed.clear();
+		this.redriven.clear();
+	}
+
 	inspect(address: PositionAddress): BrokerResource {
 		const position = this.positions.get(positionKey(address));
 		if (position === undefined) return { kind: "absent" };

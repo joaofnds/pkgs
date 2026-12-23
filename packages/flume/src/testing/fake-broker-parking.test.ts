@@ -280,9 +280,7 @@ describe(FakeBroker, () => {
 			await publishOrders(broker, 1);
 			await broker.idle();
 
-			expect(broker.parkedBy(charge).map((m) => m.body)).toEqual([
-				Uint8Array.of(1),
-			]);
+			expect(broker.parkedBy(charge)).toEqual([Uint8Array.of(1)]);
 		});
 	});
 });

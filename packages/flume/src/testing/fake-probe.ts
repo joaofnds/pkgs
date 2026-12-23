@@ -17,42 +17,42 @@ import {
 import { ProcessingTiming } from "../ports/processing-timing";
 
 export interface HandledCall {
-	sub: SubscriptionObservation;
-	msg: DeliveryObservation;
-	timing: ProcessingTiming;
+	readonly sub: SubscriptionObservation;
+	readonly msg: DeliveryObservation;
+	readonly timing: ProcessingTiming;
 }
 
 export interface FailedCall {
-	sub: SubscriptionObservation;
-	msg: DeliveryObservation;
-	error: FailureObservation;
+	readonly sub: SubscriptionObservation;
+	readonly msg: DeliveryObservation;
+	readonly error: FailureObservation;
 }
 
 export interface PublishFailedCall {
-	topic: TopicObservation;
-	failure: PublishFailureObservation;
+	readonly topic: TopicObservation;
+	readonly failure: PublishFailureObservation;
 }
 
 export interface ParkedCall {
-	sub: SubscriptionObservation;
-	msg: DeliveryObservation;
-	cause: ParkingCause;
+	readonly sub: SubscriptionObservation;
+	readonly msg: DeliveryObservation;
+	readonly cause: ParkingCause;
 }
 
 export interface DroppedCall {
-	sub: SubscriptionObservation;
-	msg: DeliveryObservation;
-	cause: DropCause;
+	readonly sub: SubscriptionObservation;
+	readonly msg: DeliveryObservation;
+	readonly cause: DropCause;
 }
 
 export interface ReadFailedCall {
-	sub: SubscriptionObservation;
-	error: FailureObservation;
+	readonly sub: SubscriptionObservation;
+	readonly error: FailureObservation;
 }
 
 export interface SweepFailedCall {
-	topic: TopicObservation;
-	error: SweepFailureObservation;
+	readonly topic: TopicObservation;
+	readonly error: SweepFailureObservation;
 }
 
 export class FakeProbe implements Probe {
@@ -73,6 +73,30 @@ export class FakeProbe implements Probe {
 	readonly sweepFailedCalls: SweepFailedCall[] = [];
 	readonly gapCalls: GapObservation[] = [];
 	readonly parkedExpiredCalls: ParkedExpiryObservation[] = [];
+
+	reset(): void {
+		const recorded: readonly unknown[][] = [
+			this.publishedTopics,
+			this.publishFailedCalls,
+			this.handledCalls,
+			this.failedCalls,
+			this.ackFailedCalls,
+			this.handBackFailedCalls,
+			this.leaseExtensionFailedCalls,
+			this.parkedCalls,
+			this.droppedCalls,
+			this.parkFailedCalls,
+			this.subscriptionEndings,
+			this.topologyDrifts,
+			this.topologyRereadFailures,
+			this.readFailedCalls,
+			this.sweepFailedCalls,
+			this.gapCalls,
+			this.parkedExpiredCalls,
+		];
+
+		for (const calls of recorded) calls.length = 0;
+	}
 
 	subscriptionEnded(event: SubscriptionEndObservation): void {
 		this.subscriptionEndings.push(event);

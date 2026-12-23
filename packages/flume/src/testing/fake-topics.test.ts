@@ -11,6 +11,7 @@ import { FakeServer } from "./fake-server";
 import { FakeTopics } from "./fake-topics";
 
 const orders = new Topic("orders");
+const oneByte = Retention.window({ maxAgeMs: 60_000, maxBytes: 1 });
 const drifted = { field: "max_msgs", declared: -1, actual: 10 };
 
 describe(FakeTopics, () => {
@@ -58,5 +59,18 @@ describe(FakeTopics, () => {
 		await broker.idle();
 
 		expect(server.topicLength(orders)).toBe(0);
+	});
+
+	it("refuses a body over a byte limit it enforces", () => {
+		server.createTopic(orders, oneByte);
+
+		expect(server.isFull(orders, Uint8Array.of(1, 2))).toBe(true);
+	});
+
+	it("takes a body over a byte limit it cannot enforce", () => {
+		const uncapped = new FakeServer({ capsTopicBytes: false });
+		uncapped.createTopic(orders, oneByte);
+
+		expect(uncapped.isFull(orders, Uint8Array.of(1, 2))).toBe(false);
 	});
 });

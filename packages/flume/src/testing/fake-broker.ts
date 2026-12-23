@@ -60,9 +60,7 @@ interface PrepareFailure {
 }
 
 export class FakeBroker implements Broker {
-	readonly deliveries: FakeDeliveredMessage[] = [];
 	readonly topology: TopologyStore;
-	memory?: MemoryUse;
 	private readonly clock: Clock;
 	private readonly connection: FakeConnection;
 	private readonly topologyFaults: TopologyFaults;
@@ -71,8 +69,9 @@ export class FakeBroker implements Broker {
 	private readonly settlements = new SettlementFaults();
 	private readonly stops: StopFaults;
 	private readonly consumers: FakeConsumers;
-	private readonly line: FakeDeliveries;
+	private readonly outgoing: FakeDeliveries;
 	private readonly held = new HeldPublishes();
+	private memoryUse?: MemoryUse;
 	private holdingPublishes = false;
 	private deduplicating = false;
 	private publishFailure?: (eventId: EventId) => Error;
@@ -102,7 +101,7 @@ export class FakeBroker implements Broker {
 		);
 		this.stops = new StopFaults(this.connection);
 		this.consumers = new FakeConsumers(this.connection);
-		this.line = new FakeDeliveries({
+		this.outgoing = new FakeDeliveries({
 			instance,
 			server,
 			connection: this.connection,
@@ -121,6 +120,14 @@ export class FakeBroker implements Broker {
 
 	get dialling(): boolean {
 		return this.connection.dialling;
+	}
+
+	get memory(): MemoryUse | undefined {
+		return this.memoryUse;
+	}
+
+	get deliveries(): readonly FakeDeliveredMessage[] {
+		return this.outgoing.all;
 	}
 
 	get parking(): ParkingStore {
@@ -147,7 +154,7 @@ export class FakeBroker implements Broker {
 		return this.server.publishedTo(topic);
 	}
 
-	parkedBy(subscription: SubscriptionAddress): readonly PublishedMessage[] {
+	parkedBy(subscription: SubscriptionAddress): readonly Bytes[] {
 		return this.server.parkedBy(subscription);
 	}
 
@@ -193,12 +200,20 @@ export class FakeBroker implements Broker {
 		this.connection.failClosesWith(error);
 	}
 
-	holdTopology(): void {
+	reportMemory(use: MemoryUse): void {
+		this.memoryUse = use;
+	}
+
+	holdTopologyCalls(): void {
 		this.topologyFaults.hold();
 	}
 
-	failDeclaresWith(error: unknown): void {
+	failTopologyCallsWith(error: unknown): void {
 		this.topologyFaults.failCallsWith(error);
+	}
+
+	restoreTopologyCalls(): void {
+		this.topologyFaults.restoreCalls();
 	}
 
 	failEntryReadsWith(
@@ -228,7 +243,7 @@ export class FakeBroker implements Broker {
 		this.topologyFaults.restoreTimeReads();
 	}
 
-	holdParking(): void {
+	holdParkingCalls(): void {
 		this.parkingStore.hold();
 	}
 
@@ -348,9 +363,8 @@ export class FakeBroker implements Broker {
 			clock: this.clock,
 			server: this.server,
 			connection: this.connection,
-			deliveries: this.line,
+			deliveries: this.outgoing,
 			stops: this.stops,
-			delivered: (msg) => this.deliveries.push(msg),
 		});
 
 		this.consumers.add(consumer);
@@ -374,11 +388,11 @@ export class FakeBroker implements Broker {
 	}
 
 	loseNextDelivery(): void {
-		this.line.loseNext();
+		this.outgoing.loseNext();
 	}
 
 	idle(): Promise<void> {
-		return this.line.idle();
+		return this.outgoing.idle();
 	}
 
 	deliverFresh(
@@ -403,7 +417,7 @@ export class FakeBroker implements Broker {
 		{ id, body, count, topic, storedAtServerMs }: RepeatedMessage,
 	): Promise<FakeDeliveredMessage> {
 		const member = this.consumers.receiving(sub);
-		const delivered = this.line.message(
+		const delivered = this.outgoing.message(
 			sub,
 			{
 				entry: {

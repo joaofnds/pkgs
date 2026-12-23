@@ -40,7 +40,7 @@ describe(Flume, () => {
 
 	describe("while running", () => {
 		it("shows the memory use the broker last read in its status", async () => {
-			broker.memory = { usedBytes: 250, maxBytes: 1_000 };
+			broker.reportMemory({ usedBytes: 250, maxBytes: 1_000 });
 
 			await flume.start();
 
@@ -51,7 +51,7 @@ describe(Flume, () => {
 		});
 
 		it("shows the memory use as a value the host cannot change", async () => {
-			broker.memory = { usedBytes: 250, maxBytes: 1_000 };
+			broker.reportMemory({ usedBytes: 250, maxBytes: 1_000 });
 
 			await flume.start();
 

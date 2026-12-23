@@ -314,6 +314,10 @@ assert.deepEqual(handler.payloads(), [{ cents: 4200 }]);
 `FakeClock` moves only when a test calls `advance`, so a retry or a deadline is a call
 away.
 
+Instances that share a `FakeServer` share one `FakeRandom` too, because it hands out
+their ids. `handler.fail()` makes a handler throw until `handler.succeed()`. Each of
+these fakes has a `reset()`, which makes it as new for the next test.
+
 ## License
 
 Apache-2.0. See [LICENSE](LICENSE).

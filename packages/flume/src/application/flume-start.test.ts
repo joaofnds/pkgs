@@ -226,7 +226,7 @@ describe(Flume, () => {
 
 			beforeEach(() => {
 				flume.topic("orders");
-				broker.failDeclaresWith(refused);
+				broker.failTopologyCallsWith(refused);
 			});
 
 			afterEach(() => broker.failClosesWith(undefined));
