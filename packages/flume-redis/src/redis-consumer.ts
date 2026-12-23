@@ -112,7 +112,7 @@ export class RedisConsumer implements PreparedConsumer {
 		await Promise.all(this.routes.map((route) => route.stop()));
 
 		if (this.sub.delivery === DeliveryMode.Broadcast)
-			await this.topic.deletePosition();
+			await this.tidyOnServer(() => this.topic.deletePosition());
 
 		this.owner.stop();
 	}
@@ -186,13 +186,19 @@ export class RedisConsumer implements PreparedConsumer {
 
 	private async unblockReader(): Promise<void> {
 		const { readerId } = this;
-		if (readerId === undefined) return;
+		if (readerId === undefined || !this.reading.isOpen) return;
 
-		if (!this.reading.isOpen || !this.control.isReady) return;
+		await this.tidyOnServer(() => this.control.clientUnblock(readerId));
+	}
 
-		await this.control
-			.clientUnblock(readerId)
-			.catch((cause) => this.owner.readFailed(cause));
+	private async tidyOnServer(step: () => Promise<unknown>): Promise<void> {
+		if (!this.control.isReady) return;
+
+		try {
+			await step();
+		} catch (cause) {
+			this.owner.readFailed(cause);
+		}
 	}
 
 	private async pause(delayMs: number): Promise<void> {

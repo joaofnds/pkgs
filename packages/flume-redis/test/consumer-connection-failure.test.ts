@@ -18,6 +18,7 @@ import { InspectedServer } from "./support/inspected-server";
 import { OpenedBrokers } from "./support/opened-brokers";
 import { ProxiedSubscription } from "./support/proxied-subscription";
 import { publishEach } from "./support/publish-each";
+import { refreshingCache } from "./support/refreshing-cache";
 import { uniqueTopic } from "./support/unique-topic";
 
 const systemClock = new SystemClock();
@@ -60,6 +61,24 @@ describe.concurrent("RedisBroker consuming when its connection fails", () => {
 		await subscription.consumer.stop();
 
 		expect(subscription.status).toBe("stopped");
+	});
+
+	it("stops a broadcast subscription while the server is unreachable, leaving its position to the sweeps", async () => {
+		using proxy = await FaultProxy.start(brokerUrl());
+		const flume = refreshingCache({ topic: uniqueTopic(), url: proxy.url });
+		await flume.start();
+		proxy.refuseNew();
+		proxy.sever();
+		await pollUntil(
+			"flume sees the outage",
+			() => !flume.status().connected,
+			5_000,
+			systemClock,
+		);
+
+		await flume.stop();
+
+		expect(await flume.ended).toEqual({ status: "stopped", cleanupErrors: [] });
 	});
 
 	it("rejects an acknowledgement at once while its connection dials, so nothing queues", async () => {
