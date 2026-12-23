@@ -13,8 +13,8 @@ import { topicStreamName, topicSubject } from "./nats-names";
 import {
 	deniedPermission,
 	foundNoStream,
+	foundStreamGone,
 	reachedStreamLimit,
-	streamIsMissing,
 } from "./publish-failure";
 import { repeatedWhileInProcess } from "./repeated-while-in-process";
 
@@ -71,12 +71,11 @@ async function publishFailure(
 	if (reachedStreamLimit(cause))
 		return new PublishRefusedError("full", eventId, cause);
 
-	if (foundNoStream(cause)) {
-		if (await streamIsMissing(manager.streams, stream))
-			return new PublishRejectedError("lost", eventId, cause);
+	if (await foundStreamGone(cause, manager.streams, stream))
+		return new PublishRejectedError("lost", eventId, cause);
 
+	if (foundNoStream(cause))
 		return new PublishRefusedError("unavailable", eventId, cause);
-	}
 
 	await Promise.allSettled([flushed(connection)]);
 

@@ -12,7 +12,7 @@ import {
 	redriveSubject,
 	StoredPosition,
 } from "./nats-names";
-import { foundNoStream, streamIsMissing } from "./publish-failure";
+import { foundStreamGone } from "./publish-failure";
 import { repeatedWhileInProcess } from "./repeated-while-in-process";
 import { topologyWrite } from "./topology-refusal";
 
@@ -63,10 +63,7 @@ export class RedriveMoves {
 
 			return !ack.duplicate;
 		} catch (cause) {
-			if (
-				foundNoStream(cause) &&
-				(await streamIsMissing(manager.streams, stream))
-			)
+			if (await foundStreamGone(cause, manager.streams, stream))
 				throw new TopologyLostError({ lost: ["messages"], cause });
 
 			throw cause;

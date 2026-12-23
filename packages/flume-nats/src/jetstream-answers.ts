@@ -90,7 +90,7 @@ function foundUndecidedWrite(cause: unknown): boolean {
 	return isApiError(cause, JetStreamApiCodes.StreamWrongLastSequenceUnknown);
 }
 
-export function foundNoLeader(cause: unknown): boolean {
+function foundNoLeader(cause: unknown): boolean {
 	return (
 		isApiError(cause, SYSTEM_TEMPORARILY_UNAVAILABLE) ||
 		foundNoStream(cause) ||

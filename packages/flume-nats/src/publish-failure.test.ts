@@ -9,22 +9,23 @@ import {
 import {
 	deniedPermission,
 	foundNoStream,
+	foundStreamGone,
 	reachedStreamLimit,
-	streamIsMissing,
 } from "./publish-failure";
+import { apiError } from "./test-support/api-error";
 import { lookupAnswering } from "./test-support/lookup-answering";
 
 const STORE_FAILED = 10077;
 
+const unanswered = new Error("jetstream is not enabled", {
+	cause: new RequestError("request failed", {
+		cause: new NoRespondersError("flume.orders"),
+	}),
+});
+
 describe(foundNoStream, () => {
 	it("reads a publish no stream answered as having found no stream", () => {
-		const cause = new Error("jetstream is not enabled", {
-			cause: new RequestError("request failed", {
-				cause: new NoRespondersError("flume.orders"),
-			}),
-		});
-
-		expect(foundNoStream(cause)).toBe(true);
+		expect(foundNoStream(unanswered)).toBe(true);
 	});
 
 	it.each([
@@ -97,19 +98,15 @@ describe(deniedPermission, () => {
 	});
 });
 
-describe(streamIsMissing, () => {
-	it("reads a stream the server reports not found as missing", async () => {
+describe(foundStreamGone, () => {
+	it("reads a stream the server reports not found as gone", async () => {
 		const streams = lookupAnswering(() =>
-			Promise.reject(
-				new JetStreamApiError({
-					err_code: JetStreamApiCodes.StreamNotFound,
-					code: 404,
-					description: "stream not found",
-				}),
-			),
+			Promise.reject(apiError(JetStreamApiCodes.StreamNotFound)),
 		);
 
-		expect(await streamIsMissing(streams, "flume__orders")).toBe(true);
+		expect(await foundStreamGone(unanswered, streams, "flume__orders")).toBe(
+			true,
+		);
 	});
 
 	it.each([
@@ -120,19 +117,12 @@ describe(streamIsMissing, () => {
 		},
 		{
 			outcome: "is refused with another JetStream code",
-			info: () =>
-				Promise.reject(
-					new JetStreamApiError({
-						err_code: JetStreamApiCodes.ConsumerNotFound,
-						code: 404,
-						description: "consumer not found",
-					}),
-				),
+			info: () => Promise.reject(apiError(JetStreamApiCodes.ConsumerNotFound)),
 		},
-	])("reads a stream that $outcome as not missing", async ({ info }) => {
-		expect(await streamIsMissing(lookupAnswering(info), "flume__orders")).toBe(
-			false,
-		);
+	])("reads a stream that $outcome as not gone", async ({ info }) => {
+		expect(
+			await foundStreamGone(unanswered, lookupAnswering(info), "flume__orders"),
+		).toBe(false);
 	});
 
 	it("looks up the stream it is given", async () => {
@@ -143,8 +133,18 @@ describe(streamIsMissing, () => {
 			},
 		};
 
-		await streamIsMissing(streams, "flume__orders");
+		await foundStreamGone(unanswered, streams, "flume__orders");
 
 		expect(asked).toEqual(["flume__orders"]);
+	});
+
+	it("reads the stream of a publish that failed otherwise as not gone", async () => {
+		const streams = lookupAnswering(() =>
+			Promise.reject(apiError(JetStreamApiCodes.StreamNotFound)),
+		);
+
+		expect(
+			await foundStreamGone(new TimeoutError(), streams, "flume__orders"),
+		).toBe(false);
 	});
 });

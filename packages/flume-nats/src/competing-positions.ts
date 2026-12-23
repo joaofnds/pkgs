@@ -34,7 +34,7 @@ import { SharedStreams } from "./shared-streams";
 import { TopicConsumers } from "./topic-consumers";
 
 /** Any shorter, and a park or a redrive repeated after a crash can store its event twice. */
-const MOVE_DUPLICATE_WINDOW = nanos(4 * MAX_LEASE_MS);
+const MOVE_DUPLICATE_WINDOW_NS = nanos(4 * MAX_LEASE_MS);
 
 const DELIVER_POLICY: Readonly<Record<SubscriptionStart, DeliverPolicy>> = {
 	new: DeliverPolicy.New,
@@ -91,6 +91,7 @@ export class CompetingPositions {
 			durable_name: consumerName(subscription),
 			deliver_policy: DELIVER_POLICY[start],
 		});
+
 		await this.createParking(subscription.topic);
 		await this.createRedriveRoute(subscription);
 	}
@@ -121,9 +122,11 @@ export class CompetingPositions {
 				filter: parkingSubject(subscription),
 			}),
 		);
+
 		await this.requests.unlessMissing(() =>
 			consumers.delete(redriveStream, consumerName(subscription)),
 		);
+
 		await this.requests.unlessMissing(() =>
 			streams.purge(redriveStream, { filter: redriveSubject(subscription) }),
 		);
@@ -152,7 +155,7 @@ export class CompetingPositions {
 				...this.shared.created,
 				name: parkingStreamName(topic),
 				subjects: [parkingSubjects(topic)],
-				duplicate_window: MOVE_DUPLICATE_WINDOW,
+				duplicate_window: MOVE_DUPLICATE_WINDOW_NS,
 			}),
 		);
 	}
@@ -167,9 +170,10 @@ export class CompetingPositions {
 				name: stream,
 				subjects: [redriveSubjects(subscription.topic)],
 				retention: RetentionPolicy.Workqueue,
-				duplicate_window: MOVE_DUPLICATE_WINDOW,
+				duplicate_window: MOVE_DUPLICATE_WINDOW_NS,
 			}),
 		);
+
 		await this.requests.ensureExists(() =>
 			consumers.add(stream, {
 				...positionConfig(subscription),

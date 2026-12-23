@@ -21,16 +21,12 @@ import { parkingStreamName, topicStreamName } from "./nats-names";
 import { PurgeBounds, parkingsWithin, purgeBounds } from "./purge-bounds";
 import { purgeGaps } from "./purge-gaps";
 import { serverTimeMs } from "./server-time";
-import {
-	finishedRecently,
-	intentMayStillRun,
-	SweepClock,
-} from "./sweep-timing";
+import { finishedRecently, intentMayStillRun, SweepTime } from "./sweep-timing";
 
 interface SweepState {
 	readonly stored: StoredGapRecord;
 	readonly info: StreamInfo | undefined;
-	readonly now: SweepClock;
+	readonly now: SweepTime;
 }
 
 interface PurgePlan extends PurgeBounds {

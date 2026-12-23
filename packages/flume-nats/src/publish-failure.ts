@@ -35,7 +35,15 @@ export function deniedPermission(cause: unknown): boolean {
 	);
 }
 
-export async function streamIsMissing(
+export async function foundStreamGone(
+	cause: unknown,
+	streams: StreamLookup,
+	stream: string,
+): Promise<boolean> {
+	return foundNoStream(cause) && (await isMissing(streams, stream));
+}
+
+async function isMissing(
 	streams: StreamLookup,
 	stream: string,
 ): Promise<boolean> {

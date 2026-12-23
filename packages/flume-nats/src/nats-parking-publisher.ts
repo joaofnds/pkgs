@@ -7,7 +7,7 @@ import {
 import { JetStreamSession } from "./jetstream-session";
 import { ParkingPublisher } from "./nats-delivered-message";
 import { parkingStreamName, parkingSubject } from "./nats-names";
-import { foundNoStream, streamIsMissing } from "./publish-failure";
+import { foundStreamGone } from "./publish-failure";
 import { repeatedWhileInProcess } from "./repeated-while-in-process";
 
 export class NatsParkingPublisher implements ParkingPublisher {
@@ -37,10 +37,7 @@ export class NatsParkingPublisher implements ParkingPublisher {
 				{ clock, random, connection: state, signals: [signal] },
 			);
 		} catch (cause) {
-			if (
-				foundNoStream(cause) &&
-				(await streamIsMissing(manager.streams, stream))
-			)
+			if (await foundStreamGone(cause, manager.streams, stream))
 				throw new ParkingLostError(cause);
 
 			throw cause;

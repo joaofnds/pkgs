@@ -133,7 +133,7 @@ export class NatsConsumer implements PreparedConsumer {
 	private async read(): Promise<void> {
 		while (!this.stopping) {
 			if (this.connection.reconnecting) {
-				await this.pause();
+				await this.untilWoken();
 				continue;
 			}
 
@@ -196,22 +196,24 @@ export class NatsConsumer implements PreparedConsumer {
 		else void this.explain(route, cause);
 	}
 
-	private async pause(delayMs?: number): Promise<void> {
+	private async pause(delayMs: number): Promise<void> {
+		const cancel = this.clock.after(delayMs, () => this.wake());
+
+		await this.untilWoken();
+
+		cancel();
+	}
+
+	private async untilWoken(): Promise<void> {
 		if (this.stopping) return;
 
 		const woken = Promise.withResolvers<void>();
+		const unwatch = this.connection.onChange(woken.resolve);
 
 		this.wake = woken.resolve;
 
-		const unwatch = this.connection.onChange(woken.resolve);
-		const cancel =
-			delayMs === undefined
-				? () => {}
-				: this.clock.after(delayMs, woken.resolve);
-
 		await woken.promise;
 
-		cancel();
 		unwatch();
 	}
 

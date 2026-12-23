@@ -38,7 +38,7 @@ export class NatsRoute {
 	};
 	private readonly parking: Parking;
 	private readonly unsettled = () => this.context.unsettled(this);
-	private lookup?: Promise<TopologyLostError | undefined>;
+	private lookingUp?: Promise<TopologyLostError | undefined>;
 
 	constructor(
 		private readonly name: DeliveryRoute,
@@ -90,11 +90,11 @@ export class NatsRoute {
 	}
 
 	loss(): Promise<TopologyLostError | undefined> {
-		this.lookup ??= this.lookUp().finally(() => {
-			this.lookup = undefined;
+		this.lookingUp ??= this.lookUp().finally(() => {
+			this.lookingUp = undefined;
 		});
 
-		return this.lookup;
+		return this.lookingUp;
 	}
 
 	private async lookUp(): Promise<TopologyLostError | undefined> {
