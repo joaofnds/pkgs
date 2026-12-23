@@ -139,7 +139,7 @@ describe(PositionRecreatingConsumer, () => {
 
 	describe("when the topic is gone too", () => {
 		it("ends as lost, with no loss recorded for the position", async () => {
-			positions.failNextRecreate(new TopologyLostError());
+			positions.failNextRecreate(new TopologyLostError({ lost: ["messages"] }));
 			const handle = await positions.consumeThrough(consumer, refreshCache);
 
 			endAsLost(broker, refreshCache);

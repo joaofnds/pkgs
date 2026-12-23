@@ -32,5 +32,5 @@ export function resourcesLostBy({ cause }: ConsumerFailure): LostResources {
 function lossOf(lost: LostResources): TopologyLostError {
 	if (lost.length === 1 && lost[0] === "parking") return new ParkingLostError();
 
-	return new TopologyLostError(undefined, lost);
+	return new TopologyLostError({ lost });
 }

@@ -130,7 +130,7 @@ export class RedisTopologyStore implements TopologyStore {
 				if (await this.streams.has(topicStreamKey(subscription.topic)))
 					throw cause;
 
-				throw new TopologyLostError(cause);
+				throw new TopologyLostError({ lost: ["messages"], cause });
 			}
 		});
 	}

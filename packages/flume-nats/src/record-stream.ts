@@ -35,7 +35,7 @@ export class RecordStream {
 
 	async serverTime(): Promise<number> {
 		const info = await this.info();
-		if (info === undefined) throw new TopologyLostError();
+		if (info === undefined) throw new TopologyLostError({ lost: ["messages"] });
 
 		return serverTimeMs(info);
 	}
@@ -58,7 +58,8 @@ export class RecordStream {
 		if (await this.write(address, entry, { over: 0 })) return entry;
 
 		const earlier = await this.read(address);
-		if (earlier.kind === "absent") throw new TopologyLostError();
+		if (earlier.kind === "absent")
+			throw new TopologyLostError({ lost: ["messages"] });
 
 		return earlier.bytes;
 	}

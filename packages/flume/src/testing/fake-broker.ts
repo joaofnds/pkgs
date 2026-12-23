@@ -345,7 +345,7 @@ export class FakeBroker implements Broker {
 
 	lose(
 		affected: (sub: Subscription) => boolean,
-		cause: TopologyLostError = new TopologyLostError(),
+		cause: TopologyLostError = new TopologyLostError({ lost: ["messages"] }),
 	): void {
 		this.consumers.lose(affected, cause);
 	}

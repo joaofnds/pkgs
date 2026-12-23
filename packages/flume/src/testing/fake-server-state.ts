@@ -297,7 +297,7 @@ export class FakeServerState {
 
 		if (this.positionCreateError !== undefined) throw this.positionCreateError;
 
-		if (this.isLost(topic)) throw new TopologyLostError();
+		if (this.isLost(topic)) throw new TopologyLostError({ lost: ["messages"] });
 
 		this.parkings.restore(subscription);
 

@@ -138,7 +138,10 @@ export class RedisConsumer implements PreparedConsumer {
 
 	private async recover(cause: unknown): Promise<void> {
 		if (isErrorCode(cause, "NOGROUP"))
-			return this.end("lost", new TopologyLostError(cause));
+			return this.end(
+				"lost",
+				new TopologyLostError({ lost: ["messages"], cause }),
+			);
 
 		if (isPermanentReply(cause)) return this.end("failed", cause);
 

@@ -3,6 +3,7 @@ import {
 	InvalidDeadLetterError,
 	InvalidFlumeConfigurationError,
 	ParkedExpiry,
+	ParkingLostError,
 	RedrivenEntries,
 	SystemClock,
 	TopologyLostError,
@@ -317,7 +318,7 @@ describe(RedisBroker, () => {
 
 			expect(refusal).toEqual(
 				expect.objectContaining({
-					constructor: TopologyLostError,
+					constructor: ParkingLostError,
 					cause: errorReply("WRONGTYPE"),
 				}),
 			);

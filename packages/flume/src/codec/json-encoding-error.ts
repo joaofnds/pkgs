@@ -1,6 +1,8 @@
-export class JsonEncodingError extends Error {
+import { CausedError } from "../ports/caused-error";
+
+export class JsonEncodingError extends CausedError {
 	constructor(cause?: unknown) {
-		super("Cannot encode the payload as JSON", { cause });
+		super("Cannot encode the payload as JSON", cause);
 		this.name = "JsonEncodingError";
 	}
 }

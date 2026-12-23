@@ -1,13 +1,17 @@
+import { CausedError } from "./caused-error";
 import { LostResources } from "./retention-sweep";
 
-export class TopologyLostError extends Error {
-	constructor(
-		cause?: unknown,
-		readonly lost: LostResources = ["messages"],
-	) {
-		super("topology lost: a stream or position flume declared is gone", {
-			cause,
-		});
+export interface TopologyLoss {
+	readonly lost: LostResources;
+	readonly cause?: unknown;
+}
+
+export class TopologyLostError extends CausedError {
+	readonly lost: LostResources;
+
+	constructor({ lost, cause }: TopologyLoss) {
+		super("topology lost: a stream or position flume declared is gone", cause);
 		this.name = "TopologyLostError";
+		this.lost = lost;
 	}
 }

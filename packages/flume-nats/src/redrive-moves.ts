@@ -76,7 +76,7 @@ export class RedriveMoves {
 				foundNoStream(cause) &&
 				(await streamIsMissing(manager.streams, stream))
 			)
-				throw new TopologyLostError(cause);
+				throw new TopologyLostError({ lost: ["messages"], cause });
 
 			throw cause;
 		}

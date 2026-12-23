@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
 import {
 	InvalidDeadLetterError,
 	InvalidFlumeConfigurationError,
-	TopologyLostError,
+	ParkingLostError,
 	TopologyReadRefusedError,
 } from "@joaofnds/flume";
 import { FaultProxy, rejectionOf } from "@joaofnds/flume-test-support";
@@ -132,7 +132,7 @@ describe(RedisBroker, () => {
 
 			expect(refusal).toEqual(
 				expect.objectContaining({
-					constructor: TopologyLostError,
+					constructor: ParkingLostError,
 					cause: errorReply("WRONGTYPE"),
 				}),
 			);

@@ -2,6 +2,7 @@ import {
 	Bytes,
 	InvalidDeadLetterError,
 	ParkedEntry,
+	ParkingLostError,
 	ParkingPage,
 	ParkingStore,
 	RedriveOutcome,
@@ -119,9 +120,10 @@ async function redriveOnce(
 	// still let the XDEL drop the batch from the parking.
 	const type = await connection.type(redrive);
 	if (type !== "stream")
-		throw new TopologyLostError(
-			new UnexpectedRedisTypeError({ key: redrive, type }),
-		);
+		throw new TopologyLostError({
+			lost: ["messages"],
+			cause: new UnexpectedRedisTypeError({ key: redrive, type }),
+		});
 
 	const transaction = connection.multi();
 
@@ -157,7 +159,7 @@ async function readPage(
 			if (isErrorCode(cause, "NOPERM"))
 				throw new TopologyReadRefusedError("permission", cause);
 
-			if (isErrorCode(cause, "WRONGTYPE")) throw new TopologyLostError(cause);
+			if (isErrorCode(cause, "WRONGTYPE")) throw new ParkingLostError(cause);
 
 			throw cause;
 		});

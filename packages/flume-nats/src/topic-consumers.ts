@@ -33,7 +33,7 @@ export class TopicConsumers {
 			);
 		} catch (cause) {
 			if (isApiError(cause, JetStreamApiCodes.StreamNotFound))
-				throw new TopologyLostError(cause);
+				throw new TopologyLostError({ lost: ["messages"], cause });
 
 			throw cause;
 		}

@@ -120,7 +120,9 @@ describe(JsonCodec, () => {
 			["a symbol", Symbol("event")],
 		])("rejects %s", (_, value) => {
 			expect(() => encodedBy(codec, value)).toThrow(
-				anError(JsonEncodingError, { cause: undefined }),
+				anError(JsonEncodingError, {
+					message: "Cannot encode the payload as JSON",
+				}),
 			);
 		});
 
@@ -141,6 +143,16 @@ describe(JsonCodec, () => {
 		])("rejects %s with the decoder's error", (_, body, cause) => {
 			expect(() => codec.decode(body)).toThrow(
 				anError(JsonDecodingError, { cause: expect.any(cause) }),
+			);
+		});
+
+		it("leaves the text the parser quotes out of its message", () => {
+			const body = utf8.encode("secret");
+
+			expect(() => codec.decode(body)).toThrow(
+				anError(JsonDecodingError, {
+					message: "Cannot decode the payload as JSON",
+				}),
 			);
 		});
 

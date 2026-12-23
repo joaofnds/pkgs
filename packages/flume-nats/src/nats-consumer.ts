@@ -173,7 +173,10 @@ export class NatsConsumer implements PreparedConsumer {
 		if (failure === undefined) return true;
 
 		if (failure.ending === "lost")
-			this.end("lost", new TopologyLostError(failure.cause));
+			this.end(
+				"lost",
+				new TopologyLostError({ lost: ["messages"], cause: failure.cause }),
+			);
 		else if (failure.ending === "failed") this.end("failed", failure.cause);
 		else void this.explain(route, failure.cause);
 
@@ -242,7 +245,11 @@ export class NatsConsumer implements PreparedConsumer {
 		if (this.stopping) return;
 
 		if (loss === undefined) this.owner.readFailed(cause);
-		else this.end("lost", new TopologyLostError(loss));
+		else
+			this.end(
+				"lost",
+				new TopologyLostError({ lost: ["messages"], cause: loss }),
+			);
 	}
 
 	private delivered(
@@ -282,7 +289,11 @@ export class NatsConsumer implements PreparedConsumer {
 		const loss = await this.lossOf(route);
 
 		this.lookingUp = false;
-		if (loss !== undefined) this.end("lost", new TopologyLostError(loss));
+		if (loss !== undefined)
+			this.end(
+				"lost",
+				new TopologyLostError({ lost: ["messages"], cause: loss }),
+			);
 	}
 
 	/** The server's refusal once the route's consumer is deleted. A pull or a settlement sent after that fails with no word of why, so only a lookup tells a lost consumer from a passing fault. */

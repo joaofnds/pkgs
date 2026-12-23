@@ -18,7 +18,13 @@ function relabel<T extends ConsumerState | ConsumerOutcome>(state: T): T {
 	)
 		return state;
 
-	return { ...state, cause: new TopologyLostError(state.cause.cause) };
+	return {
+		...state,
+		cause: new TopologyLostError({
+			lost: ["messages"],
+			cause: state.cause.cause,
+		}),
+	};
 }
 
 export class ReportsParkingLossAsTopologyLoss extends BrokerDecorator {

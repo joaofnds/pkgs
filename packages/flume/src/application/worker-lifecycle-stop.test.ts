@@ -163,7 +163,10 @@ describe(Worker, () => {
 			it("reports no end of a subscription whose late consumer was already lost", async () => {
 				const stop = run.stop(AbortSignal.abort());
 				const lost = preparedHandle();
-				lost.lifetime.fail("lost", new TopologyLostError());
+				lost.lifetime.fail(
+					"lost",
+					new TopologyLostError({ lost: ["messages"] }),
+				);
 
 				preparation.finish(lost);
 				await stop;
