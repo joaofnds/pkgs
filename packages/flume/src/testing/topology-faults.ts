@@ -1,6 +1,5 @@
 import { TopologyEntryAddress } from "../ports/topology-store";
 import { EntryReadFailure } from "./entry-read-failure";
-import { FakeBrokerMisuseError } from "./fake-broker-misuse-error";
 import { FakeConnection } from "./fake-connection";
 import { TopologyGuards } from "./fake-topology-store";
 import { pendingUntil } from "./pending-until";
@@ -12,10 +11,7 @@ export class TopologyFaults implements TopologyGuards {
 	private timeReadError: unknown;
 	private entryReadFailure?: EntryReadFailure;
 
-	constructor(
-		private readonly instanceId: string,
-		private readonly connection: FakeConnection,
-	) {}
+	constructor(private readonly connection: FakeConnection) {}
 
 	hold(): void {
 		this.holding = true;
@@ -83,11 +79,7 @@ export class TopologyFaults implements TopologyGuards {
 	}
 
 	async write(): Promise<void> {
-		if (!this.connection.connected)
-			throw new FakeBrokerMisuseError(
-				"declared-while-disconnected",
-				this.instanceId,
-			);
+		this.connection.requireWritable();
 
 		await this.call();
 	}

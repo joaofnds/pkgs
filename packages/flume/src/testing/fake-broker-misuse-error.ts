@@ -6,7 +6,6 @@ export type FakeBrokerMisuse =
 	| "delivered-while-disconnected"
 	| "instance-connected"
 	| "instance-not-connected"
-	| "declared-while-disconnected"
 	| "closed-with-running-consumers";
 
 export class FakeBrokerMisuseError extends Error {

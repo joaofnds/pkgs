@@ -7,7 +7,9 @@ import {
 	EventId,
 	Retention,
 	Topic,
+	TopicDeclaration,
 	TopologyReadRefusedError,
+	TopologyWriteRefusedError,
 } from "../index";
 import { anError } from "../test-support/an-error";
 import { billingSubscription } from "../test-support/billing-subscription";
@@ -365,6 +367,29 @@ describe(FakeBroker, () => {
 		])("refuses a read of %s as disconnected", async (_, read) => {
 			expect(await rejectionOf(read())).toEqual(
 				new TopologyReadRefusedError("disconnected"),
+			);
+		});
+
+		it.each([
+			[
+				"creates a topic",
+				() =>
+					broker.topology.createTopic(
+						new TopicDeclaration({
+							topic: sub.topic,
+							owner: "billing",
+							retention: Retention.DEFAULT,
+						}),
+					),
+			],
+			["deletes a topic", () => broker.topology.deleteTopic(sub.topic)],
+			[
+				"creates a position",
+				() => broker.topology.createPosition(sub, "retained"),
+			],
+		])("refuses a write that %s as unavailable", async (_, write) => {
+			expect(await rejectionOf(write())).toEqual(
+				new TopologyWriteRefusedError("unavailable"),
 			);
 		});
 	});

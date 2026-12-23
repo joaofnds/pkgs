@@ -3,6 +3,7 @@ import { BrokerClosedError } from "../ports/broker-closed-error";
 import { CloseIncompleteError } from "../ports/close-incomplete-error";
 import { SettlementUnconfirmedError } from "../ports/settlement-unconfirmed-error";
 import { TopologyReadRefusedError } from "../ports/topology-read-refused-error";
+import { TopologyWriteRefusedError } from "../ports/topology-write-refused-error";
 import { pendingUntil } from "./pending-until";
 
 export class FakeConnection {
@@ -102,6 +103,10 @@ export class FakeConnection {
 
 	requireReadable(): void {
 		if (!this.isConnected) throw new TopologyReadRefusedError("disconnected");
+	}
+
+	requireWritable(): void {
+		if (!this.isConnected) throw new TopologyWriteRefusedError("unavailable");
 	}
 
 	requireConfirming(): void {

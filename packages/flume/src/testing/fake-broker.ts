@@ -88,7 +88,7 @@ export class FakeBroker implements Broker {
 
 		this.clock = clock;
 		this.connection = new FakeConnection(id);
-		this.topologyFaults = new TopologyFaults(id, this.connection);
+		this.topologyFaults = new TopologyFaults(this.connection);
 		this.topology = new FakeTopologyStore(
 			server,
 			instance,
