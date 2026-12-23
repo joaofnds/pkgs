@@ -213,7 +213,7 @@ export class NatsBroker implements Broker {
 		sub: Subscription,
 		terms: ConsumerTerms,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
-		signal: AbortSignal = new AbortController().signal,
+		signal: AbortSignal,
 	): Promise<PreparedConsumer> {
 		const session = this.open();
 		const routes = await this.routes(session, sub, signal);

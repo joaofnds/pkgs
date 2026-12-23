@@ -9,7 +9,7 @@ export class NackReachesSibling extends BrokerDecorator {
 		sub: Subscription,
 		terms: ConsumerTerms,
 		deliver: Deliver,
-		signal?: AbortSignal,
+		signal: AbortSignal,
 	): Promise<PreparedConsumer> {
 		this.consumers.push({ sub, deliver });
 

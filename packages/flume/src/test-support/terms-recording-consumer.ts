@@ -15,9 +15,10 @@ export class TermsRecordingConsumer implements Consumer {
 		sub: Subscription,
 		terms: ConsumerTerms,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
+		signal: AbortSignal,
 	): Promise<PreparedConsumer> {
 		this.prepared.push(terms);
 
-		return this.inner.prepare(sub, terms, deliver);
+		return this.inner.prepare(sub, terms, deliver, signal);
 	}
 }

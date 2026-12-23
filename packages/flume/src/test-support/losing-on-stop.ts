@@ -15,7 +15,7 @@ export class LosingOnStop implements Consumer {
 		sub: Subscription,
 		terms: ConsumerTerms,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
-		signal?: AbortSignal,
+		signal: AbortSignal,
 	): Promise<PreparedConsumer> {
 		const prepared = await this.broker.prepare(sub, terms, deliver, signal);
 

@@ -16,11 +16,17 @@ export class CapturingConsumer implements Consumer {
 		sub: Subscription,
 		terms: ConsumerTerms,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
+		signal: AbortSignal,
 	): Promise<PreparedConsumer> {
-		return this.inner.prepare(sub, terms, (msg) => {
-			if (msg instanceof FakeDeliveredMessage) this.delivered.push(msg);
+		return this.inner.prepare(
+			sub,
+			terms,
+			(msg) => {
+				if (msg instanceof FakeDeliveredMessage) this.delivered.push(msg);
 
-			return deliver(msg);
-		});
+				return deliver(msg);
+			},
+			signal,
+		);
 	}
 }

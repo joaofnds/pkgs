@@ -17,7 +17,7 @@ export class OpenedConnections implements AsyncDisposable {
 		});
 
 		this.links.push(link);
-		await link.connect();
+		await link.connect(new AbortController().signal);
 
 		return link.connection;
 	}

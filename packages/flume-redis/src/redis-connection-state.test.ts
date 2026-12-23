@@ -63,7 +63,7 @@ describe(RedisConnectionState, () => {
 
 	describe("when a connection is lost before the start is done", () => {
 		it("reports connected only once it is back, and no outage", async () => {
-			await Promise.all(links.map((link) => link.connect()));
+			await Promise.all(links.map((link) => link.connect(new AbortController().signal)));
 			const dial = control.holdDial();
 			control.drop(reset);
 			state.follow();
@@ -141,7 +141,7 @@ describe(RedisConnectionState, () => {
 			const reading = linkOver(reader, clock);
 			state.reportDials(reading);
 			await startedWith(links, state);
-			await reading.connect();
+			await reading.connect(new AbortController().signal);
 			reader.refuseDials(refused);
 
 			reader.drop(reset);

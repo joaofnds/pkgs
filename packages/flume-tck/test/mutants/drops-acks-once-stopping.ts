@@ -7,7 +7,7 @@ export class DropsAcksOnceStopping extends BrokerDecorator {
 		sub: Subscription,
 		terms: ConsumerTerms,
 		deliver: Deliver,
-		signal?: AbortSignal,
+		signal: AbortSignal,
 	): Promise<PreparedConsumer> {
 		let stopping = false;
 		const prepared = await this.inner.prepare(

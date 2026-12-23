@@ -16,8 +16,9 @@ export class StopOverridingConsumer implements Consumer {
 		sub: Subscription,
 		terms: ConsumerTerms,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
+		signal: AbortSignal,
 	): Promise<PreparedConsumer> {
-		const running = await this.inner.prepare(sub, terms, deliver);
+		const running = await this.inner.prepare(sub, terms, deliver, signal);
 		const stop = this.stops.get(sub.name);
 		if (!stop) return running;
 

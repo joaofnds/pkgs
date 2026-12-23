@@ -82,9 +82,7 @@ export class RedisLink<Connection extends LinkedConnection = LinkedConnection> {
 		this.observers.push(observer);
 	}
 
-	async connect(
-		signal: AbortSignal = new AbortController().signal,
-	): Promise<void> {
+	async connect(signal: AbortSignal): Promise<void> {
 		this.closing = new AbortController();
 		const abort = () => this.halt(signal.reason);
 

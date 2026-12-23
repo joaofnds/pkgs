@@ -18,7 +18,7 @@ export class AllToFirstConsumer extends BrokerDecorator {
 		sub: Subscription,
 		terms: ConsumerTerms,
 		deliver: Deliver,
-		signal?: AbortSignal,
+		signal: AbortSignal,
 	): Promise<PreparedConsumer> {
 		const first = this.first.get(sub.key());
 		if (first === undefined) {

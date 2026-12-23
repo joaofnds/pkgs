@@ -199,7 +199,7 @@ export class RedisBroker implements Broker {
 		sub: Subscription,
 		terms: ConsumerTerms,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
-		signal?: AbortSignal,
+		signal: AbortSignal,
 	): Promise<PreparedConsumer> {
 		const reading = createReadingLink({
 			url: this.url,

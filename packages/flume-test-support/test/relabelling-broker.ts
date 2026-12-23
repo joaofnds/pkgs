@@ -27,9 +27,13 @@ export class RelabellingBroker extends ForwardingBroker {
 		sub: Subscription,
 		terms: ConsumerTerms,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
+		signal: AbortSignal,
 	): Promise<PreparedConsumer> {
-		return this.inner.prepare(sub, terms, (message) =>
-			deliver(new RelabelledMessage(message, this.instanceId)),
+		return this.inner.prepare(
+			sub,
+			terms,
+			(message) => deliver(new RelabelledMessage(message, this.instanceId)),
+			signal,
 		);
 	}
 }

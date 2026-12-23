@@ -8,7 +8,7 @@ export class FirstSubscriptionOnly extends BrokerDecorator {
 		sub: Subscription,
 		terms: ConsumerTerms,
 		deliver: Deliver,
-		signal?: AbortSignal,
+		signal: AbortSignal,
 	): Promise<PreparedConsumer> {
 		if (!this.first.has(sub.topic.key()))
 			this.first.set(sub.topic.key(), sub.key());

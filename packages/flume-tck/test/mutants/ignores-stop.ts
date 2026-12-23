@@ -6,7 +6,7 @@ export class IgnoresStop extends BrokerDecorator {
 		sub: Subscription,
 		terms: ConsumerTerms,
 		deliver: Deliver,
-		signal?: AbortSignal,
+		signal: AbortSignal,
 	): Promise<PreparedConsumer> {
 		const prepared = await this.inner.prepare(sub, terms, deliver, signal);
 

@@ -88,6 +88,7 @@ export class OpenedBrokers implements AsyncDisposable {
 			sub,
 			{ leaseMs: sub.leaseMs, removesAcknowledged },
 			deliver,
+			new AbortController().signal,
 		);
 
 		this.consumers.push(consumer);

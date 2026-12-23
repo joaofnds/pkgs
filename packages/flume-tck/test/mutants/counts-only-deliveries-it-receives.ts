@@ -7,7 +7,7 @@ export class CountsOnlyDeliveriesItReceives extends BrokerDecorator {
 		sub: Subscription,
 		terms: ConsumerTerms,
 		deliver: Deliver,
-		signal?: AbortSignal,
+		signal: AbortSignal,
 	): Promise<PreparedConsumer> {
 		const received = new Map<string, number>();
 		return this.inner.prepare(

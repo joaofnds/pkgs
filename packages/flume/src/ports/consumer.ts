@@ -90,7 +90,7 @@ export interface Consumer {
 		sub: Subscription,
 		terms: ConsumerTerms,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
-		signal?: AbortSignal,
+		signal: AbortSignal,
 	): Promise<PreparedConsumer>;
 }
 

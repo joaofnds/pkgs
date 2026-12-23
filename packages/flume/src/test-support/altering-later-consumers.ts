@@ -18,7 +18,7 @@ export class AlteringLaterConsumers implements Consumer {
 		sub: Subscription,
 		terms: ConsumerTerms,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
-		signal?: AbortSignal,
+		signal: AbortSignal,
 	): Promise<PreparedConsumer> {
 		const prepared = await this.inner.prepare(sub, terms, deliver, signal);
 

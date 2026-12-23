@@ -18,11 +18,12 @@ export class RefusingConsumer implements Consumer {
 		sub: Subscription,
 		terms: ConsumerTerms,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
+		signal: AbortSignal,
 	): Promise<PreparedConsumer> {
 		const refusal = this.refusals[sub.name];
 		if (refusal !== undefined) throw refusal;
 
-		const prepared = await this.inner.prepare(sub, terms, deliver);
+		const prepared = await this.inner.prepare(sub, terms, deliver, signal);
 
 		this.prepared.push(prepared);
 

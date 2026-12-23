@@ -12,6 +12,7 @@ export async function consume(
 			sub,
 			{ leaseMs: sub.leaseMs, removesAcknowledged: false },
 			deliver,
+			new AbortController().signal,
 		),
 	);
 }

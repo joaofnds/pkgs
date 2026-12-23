@@ -328,7 +328,7 @@ export class FakeBroker implements Broker {
 		sub: Subscription,
 		_terms: ConsumerTerms,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
-		signal?: AbortSignal,
+		signal: AbortSignal,
 	): Promise<PreparedConsumer> {
 		if (this.prepareHold?.(sub)) await this.closedOrAborted(signal);
 
@@ -421,11 +421,9 @@ export class FakeBroker implements Broker {
 		return delivered;
 	}
 
-	private closedOrAborted(signal?: AbortSignal): Promise<never> {
-		const { untilClosed } = this.connection;
-
+	private closedOrAborted(signal: AbortSignal): Promise<never> {
 		return pendingUntil(
-			signal ? AbortSignal.any([untilClosed, signal]) : untilClosed,
+			AbortSignal.any([this.connection.untilClosed, signal]),
 		);
 	}
 }

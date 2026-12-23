@@ -28,7 +28,7 @@ export class PositionRecreatingConsumer implements Consumer {
 		sub: Subscription,
 		terms: ConsumerTerms,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
-		signal?: AbortSignal,
+		signal: AbortSignal,
 	): Promise<PreparedConsumer> {
 		const { consumer } = this.options;
 		const prepared = await consumer.prepare(sub, terms, deliver, signal);

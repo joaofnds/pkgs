@@ -158,7 +158,7 @@ describe(FakeBroker, () => {
 		afterEach(() => held.close(new AbortController().signal));
 
 		it("keeps a selected preparation pending", async () => {
-			const preparing = rejectionOf(held.prepare(sub, terms, async () => {}));
+			const preparing = rejectionOf(held.prepare(sub, terms, async () => {}, new AbortController().signal));
 
 			expect(await settlesWithinATurn(preparing)).toBe(false);
 		});
@@ -168,6 +168,7 @@ describe(FakeBroker, () => {
 				ordersSubscription("audit"),
 				terms,
 				async () => {},
+				new AbortController().signal,
 			);
 
 			expect(await settlesWithinATurn(preparing)).toBe(true);
@@ -189,6 +190,7 @@ describe(FakeBroker, () => {
 				broadcast,
 				{ leaseMs: broadcast.leaseMs, removesAcknowledged: false },
 				async () => {},
+				new AbortController().signal,
 			);
 
 			await closing.close(new AbortController().signal);

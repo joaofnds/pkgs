@@ -46,7 +46,8 @@ export abstract class ForwardingBroker implements Broker {
 		sub: Subscription,
 		terms: ConsumerTerms,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
+		signal: AbortSignal,
 	): Promise<PreparedConsumer> {
-		return this.inner.prepare(sub, terms, deliver);
+		return this.inner.prepare(sub, terms, deliver, signal);
 	}
 }

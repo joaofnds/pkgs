@@ -6,7 +6,7 @@ export class RunsPastItsSlots extends BrokerDecorator {
 		sub: Subscription,
 		terms: ConsumerTerms,
 		deliver: Deliver,
-		signal?: AbortSignal,
+		signal: AbortSignal,
 	): Promise<PreparedConsumer> {
 		const unbounded: Subscription = Object.create(sub, {
 			slots: { value: Number.MAX_SAFE_INTEGER },

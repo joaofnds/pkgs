@@ -24,7 +24,7 @@ export class LossCheckingConsumer implements Consumer {
 		sub: Subscription,
 		terms: ConsumerTerms,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
-		signal?: AbortSignal,
+		signal: AbortSignal,
 	): Promise<PreparedConsumer> {
 		const prepared = await this.consumer.prepare(sub, terms, deliver, signal);
 		const lifetime = new LossCheckedObservation(prepared.lifetime, () =>

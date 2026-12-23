@@ -409,6 +409,7 @@ describe(NatsBroker, () => {
 						sub,
 						{ leaseMs: sub.leaseMs, removesAcknowledged: false },
 						async () => {},
+						new AbortController().signal,
 					),
 				);
 				await inspector.manager.consumers.delete(

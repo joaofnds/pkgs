@@ -14,6 +14,7 @@ import { rejectionOf } from "./test-support/rejection-of";
 
 const ANSWER_WITHIN_MS = 10_000;
 const FIRST_DELAY_MS = 125;
+const unaborted = new AbortController().signal;
 
 describe(RedisLink, () => {
 	const refused = new Error("connect ECONNREFUSED");
@@ -42,14 +43,14 @@ describe(RedisLink, () => {
 
 	describe("connect", () => {
 		it("resolves once the server answers", async () => {
-			await link.connect();
+			await link.connect(unaborted);
 
 			expect(client.isReady).toBe(true);
 		});
 
 		it("dials again after each failed dial, and reports the failure", async () => {
 			client.refuseDials(refused);
-			const connected = link.connect();
+			const connected = link.connect(unaborted);
 			await nextTurn();
 
 			await passOn(clock, FIRST_DELAY_MS);
@@ -61,7 +62,7 @@ describe(RedisLink, () => {
 		it("rejects with a permanent failure and leaves nothing running", async () => {
 			client.refuseDials(wrongPassword);
 
-			const rejection = await rejectionOf(link.connect());
+			const rejection = await rejectionOf(link.connect(unaborted));
 
 			expect([rejection, client.dials, clock.pendingTimers]).toEqual([
 				wrongPassword,
@@ -141,7 +142,7 @@ describe(RedisLink, () => {
 	});
 
 	describe("when the connection breaks", () => {
-		beforeEach(() => link.connect());
+		beforeEach(() => link.connect(unaborted));
 
 		it("dials again at once, and reports the cause and the return", async () => {
 			client.drop(reset);
@@ -180,7 +181,7 @@ describe(RedisLink, () => {
 	describe("when each connection breaks soon after it opened", () => {
 		beforeEach(async () => {
 			clock.advance(LASTING_MS);
-			await link.connect();
+			await link.connect(unaborted);
 			client.drop(reset);
 			await nextTurn();
 		});
@@ -210,7 +211,7 @@ describe(RedisLink, () => {
 
 	describe("when the driver reports an error of a connection still ready", () => {
 		it("keeps the connection and reports no loss", async () => {
-			await link.connect();
+			await link.connect(unaborted);
 
 			client.emit("error", new Error("unreadable push"));
 			await nextTurn();
@@ -221,7 +222,7 @@ describe(RedisLink, () => {
 
 	describe("when the server stops answering", () => {
 		beforeEach(async () => {
-			await link.connect();
+			await link.connect(unaborted);
 			client.fallSilent();
 			await passOn(clock, CHECK_INTERVAL_MS);
 		});
@@ -260,7 +261,7 @@ describe(RedisLink, () => {
 	describe("when the server leaves the check of a dial unanswered", () => {
 		it("dials again, and reports what the server left unanswered", async () => {
 			client.fallSilentOnceOpen();
-			void rejectionOf(link.connect());
+			void rejectionOf(link.connect(unaborted));
 			await nextTurn();
 
 			await passOn(clock, ANSWER_WITHIN_MS);
@@ -278,7 +279,7 @@ describe(RedisLink, () => {
 	describe("when the server is a read-only replica", () => {
 		it("dials again until it is a primary, and is open only then", async () => {
 			client.demote();
-			const connected = link.connect();
+			const connected = link.connect(unaborted);
 			await nextTurn();
 			const openToReplica = link.isOpen;
 			client.promote();
@@ -300,7 +301,7 @@ describe(RedisLink, () => {
 		});
 
 		it("gives up a connection whose server became one", async () => {
-			await link.connect();
+			await link.connect(unaborted);
 			client.demote();
 
 			await passOn(clock, CHECK_INTERVAL_MS);
@@ -317,7 +318,7 @@ describe(RedisLink, () => {
 
 		it("dials no more once the link ends", async () => {
 			client.demote();
-			const rejection = rejectionOf(link.connect());
+			const rejection = rejectionOf(link.connect(unaborted));
 			await nextTurn();
 
 			await link.end();
@@ -329,7 +330,7 @@ describe(RedisLink, () => {
 
 	describe("end", () => {
 		it("closes the connection and leaves nothing running", async () => {
-			await link.connect();
+			await link.connect(unaborted);
 
 			await link.end();
 
@@ -338,7 +339,7 @@ describe(RedisLink, () => {
 
 		it("closes a connection whose check is answered as it ends", async () => {
 			client.fallSilentOnceOpen();
-			const rejection = rejectionOf(link.connect());
+			const rejection = rejectionOf(link.connect(unaborted));
 			await nextTurn();
 
 			client.answerAgain();
@@ -349,7 +350,7 @@ describe(RedisLink, () => {
 		});
 
 		it("reports no loss", async () => {
-			await link.connect();
+			await link.connect(unaborted);
 
 			await link.end();
 
@@ -359,7 +360,7 @@ describe(RedisLink, () => {
 		describe("while the link waits to dial again", () => {
 			it("rejects the connect and leaves nothing running", async () => {
 				client.refuseDials(refused);
-				const rejection = rejectionOf(link.connect());
+				const rejection = rejectionOf(link.connect(unaborted));
 				await nextTurn();
 
 				await link.end();
@@ -372,7 +373,7 @@ describe(RedisLink, () => {
 		describe("while a dial is in flight", () => {
 			it("resolves only once that dial has closed", async () => {
 				const dial = client.holdDial();
-				const rejection = rejectionOf(link.connect());
+				const rejection = rejectionOf(link.connect(unaborted));
 				await nextTurn();
 				let ended = false;
 				const ending = link.end().then(() => {
@@ -399,7 +400,7 @@ describe(RedisLink, () => {
 	});
 
 	describe("close", () => {
-		beforeEach(() => link.connect());
+		beforeEach(() => link.connect(unaborted));
 
 		it("waits for the server to answer what was sent before", async () => {
 			client.fallSilent();
@@ -448,7 +449,7 @@ describe(RedisLink, () => {
 		it("rejects a connect it overtakes while the server has yet to answer the check", async () => {
 			await link.end();
 			client.fallSilentOnceOpen();
-			const rejection = rejectionOf(link.connect());
+			const rejection = rejectionOf(link.connect(unaborted));
 			await nextTurn();
 
 			await link.close();
@@ -467,19 +468,19 @@ describe(RedisLink, () => {
 
 	describe("a connect after an end or a close", () => {
 		it("opens the connection again", async () => {
-			await link.connect();
+			await link.connect(unaborted);
 			await link.end();
 
-			await link.connect();
+			await link.connect(unaborted);
 
 			expect([client.isReady, client.dials]).toEqual([true, 2]);
 		});
 
 		it("reports a failed dial as one, never as a loss", async () => {
-			await link.connect();
+			await link.connect(unaborted);
 			await link.end();
 			client.refuseDials(refused);
-			const connected = link.connect();
+			const connected = link.connect(unaborted);
 			await nextTurn();
 
 			await passOn(clock, FIRST_DELAY_MS);
@@ -493,24 +494,24 @@ describe(RedisLink, () => {
 		});
 
 		it("stays open when the end cut a close short", async () => {
-			await link.connect();
+			await link.connect(unaborted);
 			client.fallSilent();
 			const closing = link.close();
 			await nextTurn();
 			void link.end();
 
-			await link.connect();
+			await link.connect(unaborted);
 			await closing;
 
 			expect(client.isReady).toBe(true);
 		});
 
 		it("opens the connection again once a close still waiting for the server is done", async () => {
-			await link.connect();
+			await link.connect(unaborted);
 			client.fallSilent();
 			const closing = link.close();
 			await nextTurn();
-			const connected = link.connect();
+			const connected = link.connect(unaborted);
 
 			client.answerAgain();
 			await Promise.all([closing, connected]);
@@ -528,10 +529,10 @@ describe(RedisLink, () => {
 
 		it("dials only once the dial it was ended in has closed", async () => {
 			const dial = client.holdDial();
-			void rejectionOf(link.connect());
+			void rejectionOf(link.connect(unaborted));
 			await nextTurn();
 			void link.end();
-			const connected = link.connect();
+			const connected = link.connect(unaborted);
 			await nextTurn();
 			const dialsWhileHeld = client.dials;
 
