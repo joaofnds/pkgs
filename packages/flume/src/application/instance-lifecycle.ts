@@ -113,6 +113,7 @@ export class InstanceLifecycle {
 		const { worker, upkeep, sweeper } = this.options;
 
 		await worker.start(outcome, signals);
+
 		upkeep.start(
 			{
 				undeclaredTopic: outcome.waiting,
@@ -122,6 +123,7 @@ export class InstanceLifecycle {
 			},
 			settler,
 		);
+
 		sweeper.start();
 	}
 

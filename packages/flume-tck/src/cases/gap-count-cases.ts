@@ -50,7 +50,7 @@ export const exactGapCountCases = {
 			);
 			gate.open();
 			await fixture.poll("the held subscription settles its delivery", () =>
-				probe.handledCalls.some(({ sub }) => sub.name === "held"),
+				probe.handledCalls.some(({ sub }) => sub.subscription === "held"),
 			);
 
 			const probes = [probe, lateProbe];

@@ -52,10 +52,7 @@ export type {
 	WorkerOutcome,
 } from "./application/worker-outcome";
 export { WorkerStopFailedError } from "./application/worker-stop-failed-error";
-export type {
-	SubscriptionHealth,
-	SubscriptionIdentity,
-} from "./application/worker-subscription";
+export type { SubscriptionHealth } from "./application/worker-subscription";
 export { SystemClock } from "./clock/system-clock";
 export { JsonCodec } from "./codec/json-codec";
 export { JsonDecodingError } from "./codec/json-decoding-error";

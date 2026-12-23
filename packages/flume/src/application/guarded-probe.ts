@@ -13,6 +13,7 @@ import { PublishFailure } from "../ports/publish-failure";
 import { ParkedExpiry, SweptGap } from "../ports/retention-sweep";
 import { SweepRefusedError } from "../ports/sweep-refused-error";
 import { DeliveryProbe, ObservedDelivery } from "./delivery-probe";
+import { subscriptionSource } from "./entry-source";
 import { observeSubscription } from "./observe-subscription";
 
 export class GuardedProbe {
@@ -48,11 +49,8 @@ export class GuardedProbe {
 		observeSafely(() =>
 			this.delegate.subscriptionEnded(
 				Object.freeze({
+					...observeSubscription(sub),
 					reason: failure.reason,
-					topic: sub.topic.name,
-					subscription: sub.name,
-					namespace: sub.namespace,
-					delivery: sub.delivery,
 					...(failure.cause === undefined
 						? {}
 						: { cause: observeFailure(failure.cause) }),
@@ -97,9 +95,7 @@ export class GuardedProbe {
 		observeSafely(() =>
 			this.delegate.gap(
 				Object.freeze({
-					topic: subscription.topic.name,
-					namespace: subscription.namespace,
-					subscription: subscription.name,
+					...subscriptionSource(subscription),
 					cause,
 					count,
 					bound,
@@ -112,9 +108,7 @@ export class GuardedProbe {
 		observeSafely(() =>
 			this.delegate.parkedExpired(
 				Object.freeze({
-					topic: subscription.topic.name,
-					namespace: subscription.namespace,
-					subscription: subscription.name,
+					...subscriptionSource(subscription),
 					count,
 					bound,
 				}),

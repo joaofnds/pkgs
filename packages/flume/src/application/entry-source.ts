@@ -1,11 +1,13 @@
 import { SubscriptionAddress } from "../domain/subscription-address";
-import { TopologyDriftObservation } from "../ports/probe";
 import { TopologyEntryAddress } from "../ports/topology-store";
 
-export type EntrySource = Pick<
-	TopologyDriftObservation,
-	"topic" | "namespace" | "subscription"
->;
+export interface EntrySource {
+	readonly topic: string;
+	readonly namespace?: string;
+	readonly subscription?: string;
+}
+
+export type SubscriptionSource = Required<EntrySource>;
 
 export function sourceOf(address: TopologyEntryAddress): EntrySource {
 	if (address.kind === "topic") return { topic: address.topic.name };
@@ -17,6 +19,6 @@ export function subscriptionSource({
 	topic,
 	namespace,
 	name,
-}: SubscriptionAddress): Required<EntrySource> {
+}: SubscriptionAddress): SubscriptionSource {
 	return { topic: topic.name, namespace, subscription: name };
 }

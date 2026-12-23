@@ -64,7 +64,7 @@ describe(Worker, () => {
 		});
 
 		describe("when a later prepare is refused", () => {
-			const refusal = new Error("binding refused");
+			const refusal = new Error("consumer refused");
 			let second: PromiseWithResolvers<PreparedConsumer>;
 			let pulled: RecordingReader;
 			let run: DeclaredWorker;
@@ -96,11 +96,11 @@ describe(Worker, () => {
 				await started;
 			});
 
-			it("holds every pull until all bindings are prepared", () => {
+			it("holds every pull until all consumers are prepared", () => {
 				expect(pulled.calls).toEqual([]);
 			});
 
-			it("disposes the prepared binding without pulling from it", async () => {
+			it("disposes the prepared consumer without pulling from it", async () => {
 				second.reject(refusal);
 
 				await started;
@@ -200,7 +200,7 @@ describe(Worker, () => {
 				});
 			});
 
-			it("never pulls from any binding", async () => {
+			it("never pulls from any consumer", async () => {
 				early.lifetime.stop();
 				later.resolve(preparedHandle());
 
@@ -264,9 +264,9 @@ describe(Worker, () => {
 
 			expect(run.status()).toMatchObject({
 				subscriptions: [
-					{ name: "running", state: { status: "running" } },
+					{ subscription: "running", state: { status: "running" } },
 					{
-						name: "refused",
+						subscription: "refused",
 						state: {
 							status: "terminal",
 							reason: "refused",
@@ -277,7 +277,7 @@ describe(Worker, () => {
 			});
 		});
 
-		it("cancels a queued activation when another consumer isolates the binding", async () => {
+		it("cancels a queued activation when another consumer fails first", async () => {
 			const second = new RecordingReader();
 			const run = workers.create({
 				consumer: consumerBySubscription({
@@ -298,7 +298,7 @@ describe(Worker, () => {
 			expect(second.calls).toEqual(["stop"]);
 		});
 
-		describe("when a binding fails and the cleanup of another fails", () => {
+		describe("when a consumer fails and the cleanup of another fails", () => {
 			const denied = new Error("subscription inspection refused");
 			const cleanup = new Error("close failed");
 			let run: DeclaredWorker;
@@ -329,7 +329,7 @@ describe(Worker, () => {
 				await start;
 			});
 
-			it("fails the startup naming the binding failure and the cleanup failure apart", async () => {
+			it("fails the startup naming the consumer failure and the cleanup failure apart", async () => {
 				expect(await start).toEqual(
 					anError(RollbackFailedError, {
 						failure: denied,
@@ -347,13 +347,13 @@ describe(Worker, () => {
 
 			it("ends the failed subscription with its failure", async () => {
 				expect(await failed.terminal).toMatchObject({
-					name: "second",
+					subscription: "second",
 					reason: "failed",
 					cause: denied,
 				});
 			});
 
-			it("ends the worker with the binding failure and the cleanup failure", async () => {
+			it("ends the worker with the consumer failure and the cleanup failure", async () => {
 				expect(await run.ended).toMatchObject({
 					reason: "failed",
 					cleanupErrors: [{ subscription: "first", cause: cleanup }],
@@ -361,7 +361,7 @@ describe(Worker, () => {
 			});
 		});
 
-		describe("while a later binding is still being prepared", () => {
+		describe("while a later consumer is still being prepared", () => {
 			const fault = new Error("pull unavailable");
 			let second: PromiseWithResolvers<PreparedConsumer>;
 			let reader: RecordingReader;
@@ -413,7 +413,7 @@ describe(Worker, () => {
 				await start;
 
 				expect(await failed.terminal).toMatchObject({
-					name: "second",
+					subscription: "second",
 					status: "terminal",
 					cause: fault,
 				});
@@ -427,7 +427,7 @@ describe(Worker, () => {
 				expect(first.state.status).toBe("running");
 			});
 
-			it("pulls from the committed binding once every binding is prepared", async () => {
+			it("pulls from the committed consumer once every consumer is prepared", async () => {
 				second.resolve(new ScriptedConsumer({ activation: fault }));
 
 				await start;
@@ -441,8 +441,8 @@ describe(Worker, () => {
 				await start;
 
 				expect(run.status().subscriptions).toMatchObject([
-					{ name: "first" },
-					{ name: "second" },
+					{ subscription: "first" },
+					{ subscription: "second" },
 				]);
 			});
 		});

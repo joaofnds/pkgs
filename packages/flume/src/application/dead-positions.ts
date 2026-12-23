@@ -42,6 +42,7 @@ export class DeadPositions {
 			}
 
 			kept.set(key, first);
+
 			if (atMs - first.atMs >= threshold)
 				dead.push({
 					subscription: position.subscription,

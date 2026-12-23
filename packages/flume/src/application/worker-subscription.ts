@@ -1,6 +1,5 @@
 import { DeliveryMode } from "../domain/delivery-mode";
 import { Subscription } from "../domain/subscription";
-import { Topic } from "../domain/topic";
 import { ConsumerLifetime } from "../mechanism/consumer-lifetime";
 import { InFlightWork } from "../mechanism/in-flight-work";
 import { rejections } from "../mechanism/rejections";
@@ -14,22 +13,17 @@ import {
 	ConsumerOutcome,
 	ConsumerState,
 } from "../ports/consumer-observation";
+import { SubscriptionObservation } from "../ports/probe";
 import { ConsumerStopFailedError } from "./consumer-stop-failed-error";
 import { GoverningTerms } from "./governing-terms";
+import { observeSubscription } from "./observe-subscription";
 import { RecordedSettings } from "./recorded-settings";
 import { failedBy } from "./terminal-failure";
 
-export interface SubscriptionIdentity {
-	readonly topic: Topic;
-	readonly namespace: string;
-	readonly name: string;
-	readonly delivery: Subscription["delivery"];
-}
-
-type SubscriptionOutcome = ConsumerOutcome & SubscriptionIdentity;
+type SubscriptionOutcome = ConsumerOutcome & SubscriptionObservation;
 
 export interface SubscriptionHealth {
-	readonly identity: SubscriptionIdentity;
+	readonly identity: SubscriptionObservation;
 	readonly state: ConsumerState;
 	readonly terminal: Promise<SubscriptionOutcome>;
 	observeTerminal(listener: (outcome: SubscriptionOutcome) => void): () => void;
@@ -63,20 +57,15 @@ export class WorkerSubscription {
 		readonly sub: Subscription,
 		private readonly reports: SubscriptionReports,
 	) {
-		const binding = this;
-		const identity = Object.freeze({
-			topic: sub.topic,
-			namespace: sub.namespace,
-			name: sub.name,
-			delivery: sub.delivery,
-		});
+		const currentState = () => this.state;
+		const identity = observeSubscription(sub);
 		const identify = (outcome: ConsumerOutcome): SubscriptionOutcome =>
 			Object.freeze({ ...identity, ...outcome });
 
 		this.observation = Object.freeze({
 			identity,
 			get state() {
-				return binding.state;
+				return currentState();
 			},
 			terminal: this.lifetime.terminal.then(identify),
 			observeTerminal: (listener: (outcome: SubscriptionOutcome) => void) =>

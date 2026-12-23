@@ -40,7 +40,7 @@ export class PromptReader {
 			() =>
 				this.probe.handledCalls.some(
 					({ sub }) =>
-						sub.topic === this.fixture.topic && sub.name === "prompt",
+						sub.topic === this.fixture.topic && sub.subscription === "prompt",
 				),
 		);
 	}

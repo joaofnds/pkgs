@@ -15,7 +15,7 @@ import { FakeProbe } from "./fake-probe";
 const sub: SubscriptionObservation = {
 	topic: "orders",
 	namespace: "billing",
-	name: "charge",
+	subscription: "charge",
 	delivery: DeliveryMode.Competing,
 };
 const msg: DeliveryObservation = {

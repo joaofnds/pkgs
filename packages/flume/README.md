@@ -195,9 +195,9 @@ Pass your own `id`, 1 to 128 printable ASCII characters, when you may emit the s
 event again. If an event must never be lost, write it to a table in the transaction
 that caused it, and emit it from there with the row's id.
 
-Up to 1,024 emits or 2 MiB can be waiting for the server at once. Later ones wait for
-room until their deadline. A payload type is never checked, so validate it in the
-handler.
+Up to 1,024 emits or 2 MiB can be sent and unanswered at once. Later ones wait for room
+until their deadline. Nothing limits how many wait, so await your emits when a producer
+can outpace the server. A payload type is never checked, so validate it in the handler.
 
 ## Changing what is already declared
 

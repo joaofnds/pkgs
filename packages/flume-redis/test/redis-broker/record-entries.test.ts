@@ -143,8 +143,8 @@ describe(RedisBroker, () => {
 					flume
 						.status()
 						.subscriptions.some(
-							({ name, state }) =>
-								name === "refund" && state.status === "running",
+							({ subscription, state }) =>
+								subscription === "refund" && state.status === "running",
 						),
 				5_000,
 				systemClock,
@@ -156,14 +156,14 @@ describe(RedisBroker, () => {
 			}).toEqual({
 				subscriptions: [
 					expect.objectContaining({
-						name: "charge",
+						subscription: "charge",
 						state: expect.objectContaining({
 							status: "terminal",
 							reason: "invalid-record",
 						}),
 					}),
 					expect.objectContaining({
-						name: "refund",
+						subscription: "refund",
 						state: { status: "running" },
 					}),
 				],

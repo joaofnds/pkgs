@@ -57,6 +57,7 @@ export class LeaseExtender {
 		this.cancelExtension = clock.after(remainingMs, () => {
 			this.dueAtMs = this.aThirdFromNow();
 			this.schedule();
+
 			if (!this.extending) void this.extend();
 		});
 	}

@@ -102,7 +102,7 @@ class DeletedTopologyRun {
 	private stateOf(app: LedgerInstance): ConsumerState {
 		const found = app.flume
 			.status()
-			.subscriptions.find(({ name }) => name === SUBSCRIPTION);
+			.subscriptions.find(({ subscription }) => subscription === SUBSCRIPTION);
 		if (!found) throw new Error(`no subscription named ${SUBSCRIPTION}`);
 
 		return found.state;

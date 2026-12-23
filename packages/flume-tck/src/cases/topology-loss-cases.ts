@@ -41,8 +41,8 @@ export const topologyLossCases = {
 				claim:
 					"status() shows the ended subscription terminal with its cause and its sibling running, the probe reports the end once, and the sibling handles the next event",
 				actual: {
-					status: app.status().subscriptions.map(({ name, state }) => ({
-						name,
+					status: app.status().subscriptions.map(({ subscription, state }) => ({
+						subscription,
 						state: ending(state),
 					})),
 					reported: probe.subscriptionEndings.map(
@@ -56,8 +56,8 @@ export const topologyLossCases = {
 				},
 				expected: {
 					status: [
-						{ name: "charge", state: LOST },
-						{ name: "audit", state: "running" },
+						{ subscription: "charge", state: LOST },
+						{ subscription: "audit", state: "running" },
 					],
 					reported: [
 						{

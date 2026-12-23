@@ -127,9 +127,8 @@ class RevokedSubscriptionRun {
 		const found = app.flume
 			.status()
 			.subscriptions.find(
-				(subscription) =>
-					subscription.topic.name === topic &&
-					subscription.name === SUBSCRIPTION,
+				(status) =>
+					status.topic === topic && status.subscription === SUBSCRIPTION,
 			);
 		if (!found) throw new Error(`no subscription on ${topic}`);
 

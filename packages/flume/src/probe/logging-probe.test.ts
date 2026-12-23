@@ -14,7 +14,7 @@ const topic = new Topic("user.created");
 const sub: SubscriptionObservation = {
 	topic: topic.name,
 	namespace: "svc",
-	name: "send-email",
+	subscription: "send-email",
 	delivery: DeliveryMode.Competing,
 };
 
@@ -281,7 +281,7 @@ describe(LoggingProbe, () => {
 			{
 				topic: "orders",
 				namespace: "billing",
-				name: "charge",
+				subscription: "charge",
 				delivery: DeliveryMode.Broadcast,
 			},
 			{ name: "Error", message: "LOADING the dataset is loading" },

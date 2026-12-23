@@ -77,7 +77,7 @@ describe(Flume, () => {
 						sub: {
 							topic: "orders",
 							namespace: "billing",
-							name: "charge",
+							subscription: "charge",
 							delivery: DeliveryMode.Competing,
 						},
 						error: {

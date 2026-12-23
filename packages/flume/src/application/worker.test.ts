@@ -69,7 +69,7 @@ describe(Worker, () => {
 
 			const health = w.register(sendEmail({ handler, name: "two" }));
 
-			expect(health.identity).toMatchObject({ name: "two" });
+			expect(health.identity).toMatchObject({ subscription: "two" });
 		});
 	});
 

@@ -13,8 +13,10 @@ import { RollbackFailedError } from "../ports/rollback-failed-error";
 import { TopologyReadRefusedError } from "../ports/topology-read-refused-error";
 import { AttemptServices } from "./attempt-services";
 import { DuplicateSubscriptionError } from "./duplicate-subscription-error";
+import { subscriptionSource } from "./entry-source";
 import { GoverningTerms } from "./governing-terms";
 import { GuardedProbe } from "./guarded-probe";
+import { observeSubscription } from "./observe-subscription";
 import { GoverningSettings, RecordedSettings } from "./recorded-settings";
 import { ServerClock } from "./server-clock";
 import { StartPlan, StartSignals } from "./start-plan";
@@ -66,10 +68,10 @@ export class Worker {
 
 	status() {
 		return {
-			subscriptions: Array.from(this.subscriptions.values(), (binding) => ({
-				...binding.observation.identity,
-				state: binding.state,
-				dropped: binding.dropped,
+			subscriptions: Array.from(this.subscriptions.values(), (workerSub) => ({
+				...workerSub.observation.identity,
+				state: workerSub.state,
+				dropped: workerSub.dropped,
 			})),
 		};
 	}
@@ -78,21 +80,17 @@ export class Worker {
 		this.requireUnused();
 
 		if (this.subscriptions.has(sub.key()))
-			throw new DuplicateSubscriptionError({
-				topic: sub.topic.name,
-				namespace: sub.namespace,
-				subscription: sub.name,
-			});
+			throw new DuplicateSubscriptionError(subscriptionSource(sub));
 
-		const binding = new WorkerSubscription(sub, {
-			failed: (failure) => this.failed(binding, failure),
+		const workerSub = new WorkerSubscription(sub, {
+			failed: (failure) => this.failed(workerSub, failure),
 			readFailed: (cause) => this.probe.readFailed(sub, cause),
 			sweepFailed: (cause) => this.probe.sweepFailed(sub.topic, cause),
 		});
 
-		this.subscriptions.set(sub.key(), binding);
+		this.subscriptions.set(sub.key(), workerSub);
 
-		return binding.observation;
+		return workerSub.observation;
 	}
 
 	async start(
@@ -115,37 +113,38 @@ export class Worker {
 	}
 
 	async admit(sub: Subscription, settings: GoverningSettings): Promise<void> {
-		const binding = this.liveBinding(sub);
-		if (!binding) return;
+		const workerSub = this.live(sub);
+		if (!workerSub) return;
 
 		const { signal } = this.shutdown;
 
 		try {
-			const startPulling = await this.prepare(binding, settings, signal);
+			const startPulling = await this.prepare(workerSub, settings, signal);
 
 			startPulling(signal);
 		} catch (cause) {
-			if (!signal.aborted) binding.reportFailure(failedBy(cause));
+			if (!signal.aborted) workerSub.reportFailure(failedBy(cause));
 		}
 	}
 
 	govern(recorded: RecordedSettings): void {
-		for (const binding of this.subscriptions.values()) binding.govern(recorded);
+		for (const workerSub of this.subscriptions.values())
+			workerSub.govern(recorded);
 	}
 
 	waits(sub: Subscription): boolean {
-		return this.liveBinding(sub)?.state.status === "starting";
+		return this.live(sub)?.state.status === "starting";
 	}
 
 	end(end: TopologyEnd): void {
-		this.liveBinding(end.subscription)?.reportFailure(endedBy(end));
+		this.live(end.subscription)?.reportFailure(endedBy(end));
 	}
 
 	refuse(
 		sub: Subscription,
 		cause: InvalidDeclarationError | TopologyReadRefusedError,
 	): void {
-		this.liveBinding(sub)?.reportFailure({
+		this.live(sub)?.reportFailure({
 			status: "terminal",
 			reason: "refused",
 			cause,
@@ -172,27 +171,27 @@ export class Worker {
 			throw new WorkerAlreadyStartedError();
 	}
 
-	private liveBinding(sub: Subscription): WorkerSubscription | undefined {
+	private live(sub: Subscription): WorkerSubscription | undefined {
 		if (!this.open) return undefined;
 
-		const binding = this.subscriptions.get(sub.key());
-		if (binding?.state.status === "terminal") return undefined;
+		const workerSub = this.subscriptions.get(sub.key());
+		if (workerSub?.state.status === "terminal") return undefined;
 
-		return binding;
+		return workerSub;
 	}
 
 	private async install(plan: StartPlan, cutoff: AbortSignal): Promise<void> {
 		const signal = AbortSignal.any([this.shutdown.signal, cutoff]);
 		const starts: StartPulling[] = [];
 
-		for (const binding of this.subscriptions.values()) {
-			const settings = plan.ready.get(binding.sub.key());
+		for (const workerSub of this.subscriptions.values()) {
+			const settings = plan.ready.get(workerSub.sub.key());
 			if (settings === undefined) continue;
 
 			try {
-				starts.push(await this.prepare(binding, settings, signal));
+				starts.push(await this.prepare(workerSub, settings, signal));
 			} catch (cause) {
-				if (!signal.aborted) binding.reportFailure(failedBy(cause));
+				if (!signal.aborted) workerSub.reportFailure(failedBy(cause));
 
 				throw cause;
 			}
@@ -209,39 +208,40 @@ export class Worker {
 	}
 
 	private prepare(
-		binding: WorkerSubscription,
+		workerSub: WorkerSubscription,
 		settings: GoverningSettings,
 		signal: AbortSignal,
 	): Promise<StartPulling> {
-		const terms = new GoverningTerms(binding.sub, settings);
+		const terms = new GoverningTerms(workerSub.sub, settings);
 
-		return binding.prepare(
+		return workerSub.prepare(
 			this.consumer,
 			terms,
-			(msg) => this.deliver(binding, terms, msg),
+			(msg) => this.deliver(workerSub, terms, msg),
 			signal,
 		);
 	}
 
 	private async deliver(
-		binding: WorkerSubscription,
+		workerSub: WorkerSubscription,
 		terms: GoverningTerms,
 		msg: DeliveredMessage,
 	): Promise<void> {
 		if (!this.open) await this.activation.promise;
 
-		if (!binding.acceptsDelivery) return this.handBackUnrun(binding.sub, msg);
+		if (!workerSub.acceptsDelivery)
+			return this.handBackUnrun(workerSub.sub, msg);
 
-		return binding.runUnlessRunning(msg, (lastCopy) =>
+		return workerSub.runUnlessRunning(msg, (lastCopy) =>
 			new WorkerAttempt(
 				{
-					sub: binding.sub,
+					sub: workerSub.sub,
 					terms,
 					msg,
 					lastCopy,
-					signal: binding.signal,
+					signal: workerSub.signal,
 					cutoff: this.cut.signal,
-					dropped: () => binding.countDropped(),
+					dropped: () => workerSub.countDropped(),
 				},
 				this.services,
 			).process(),
@@ -261,10 +261,13 @@ export class Worker {
 		}
 	}
 
-	private failed(binding: WorkerSubscription, failure: ConsumerFailure): void {
+	private failed(
+		workerSub: WorkerSubscription,
+		failure: ConsumerFailure,
+	): void {
 		if (this.stopping) return;
 
-		const { sub } = binding;
+		const { sub } = workerSub;
 
 		this.probe.subscriptionEnded(sub, failure);
 
@@ -272,16 +275,11 @@ export class Worker {
 			for (const resource of resourcesLostBy(failure)) this.lost(sub, resource);
 
 		if (this.open) {
-			void Promise.allSettled([binding.close()]);
+			void Promise.allSettled([workerSub.close()]);
 			return;
 		}
 
-		this.failure = Object.freeze({
-			...failure,
-			topic: sub.topic,
-			subscription: sub.name,
-			namespace: sub.namespace,
-		});
+		this.failure = Object.freeze({ ...failure, ...observeSubscription(sub) });
 
 		void Promise.allSettled([this.stop(AbortSignal.abort())]);
 	}
@@ -306,7 +304,7 @@ export class Worker {
 
 	private async close(): Promise<void> {
 		const closed = await Promise.allSettled(
-			Array.from(this.subscriptions.values(), (binding) => binding.close()),
+			Array.from(this.subscriptions.values(), (workerSub) => workerSub.close()),
 		);
 
 		await Promise.allSettled([this.installation]);

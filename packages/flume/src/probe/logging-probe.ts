@@ -48,7 +48,7 @@ export class LoggingProbe implements Probe {
 		error: FailureObservation,
 	): void | PromiseLike<void> {
 		return this.logger.error("flume.read_failed", {
-			subscription: sub.name,
+			subscription: sub.subscription,
 			namespace: sub.namespace,
 			topic: sub.topic,
 			error: error.message,
@@ -163,7 +163,7 @@ export class LoggingProbe implements Probe {
 		msg: DeliveryObservation,
 	): Record<string, unknown> {
 		return {
-			subscription: sub.name,
+			subscription: sub.subscription,
 			namespace: sub.namespace,
 			topic: msg.topic,
 			id: msg.id,

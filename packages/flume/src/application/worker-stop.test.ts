@@ -512,7 +512,7 @@ describe(Worker, () => {
 				]);
 			});
 
-			it("ends terminal with the binding failure", async () => {
+			it("ends terminal with the consumer failure", async () => {
 				expect(await w.ended).toMatchObject({
 					status: "terminal",
 					reason: "failed",

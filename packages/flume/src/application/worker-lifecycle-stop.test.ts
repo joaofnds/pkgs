@@ -44,7 +44,7 @@ describe(Worker, () => {
 
 		afterEach(() => workers.stop());
 
-		describe("when stopped while a binding is being prepared", () => {
+		describe("when stopped while a consumer is being prepared", () => {
 			let preparation: HeldPreparation;
 			let late: LateCleanup;
 			let probe: FakeProbe;
@@ -77,13 +77,13 @@ describe(Worker, () => {
 				expect(again).toBe(stop);
 			});
 
-			it("shows the subscription whose binding is being prepared as stopping", () => {
+			it("shows the subscription whose consumer is being prepared as stopping", () => {
 				void run.stop(AbortSignal.abort());
 
 				expect(first.state.status).toBe("stopping");
 			});
 
-			it("keeps the subscription stopping until the late binding's cleanup finishes", async () => {
+			it("keeps the subscription stopping until the late consumer's cleanup finishes", async () => {
 				void run.stop(AbortSignal.abort());
 
 				preparation.finish(late.handle());
@@ -92,7 +92,7 @@ describe(Worker, () => {
 				expect(first.state.status).toBe("stopping");
 			});
 
-			it("keeps the stop pending until the late binding's cleanup finishes", async () => {
+			it("keeps the stop pending until the late consumer's cleanup finishes", async () => {
 				const stop = run.stop(AbortSignal.abort());
 
 				preparation.finish(late.handle());
@@ -100,7 +100,7 @@ describe(Worker, () => {
 				expect(await settlesWithinATurn(stop)).toBe(false);
 			});
 
-			it("disposes a binding acquired after shutdown", async () => {
+			it("disposes a consumer acquired after shutdown", async () => {
 				void run.stop(AbortSignal.abort());
 
 				preparation.finish(late.handle());
@@ -160,7 +160,7 @@ describe(Worker, () => {
 				});
 			});
 
-			it("reports no end of a subscription whose late binding was already lost", async () => {
+			it("reports no end of a subscription whose late consumer was already lost", async () => {
 				const stop = run.stop(AbortSignal.abort());
 				const lost = preparedHandle();
 				lost.lifetime.fail("lost", new TopologyLostError());
@@ -330,7 +330,11 @@ describe(Worker, () => {
 					subscription: await sub.terminal,
 					worker: await run.ended,
 				}).toMatchObject({
-					subscription: { status: "terminal", cause: fault, name: "billing" },
+					subscription: {
+						status: "terminal",
+						cause: fault,
+						subscription: "billing",
+					},
 					worker: { status: "stopped" },
 				});
 			});

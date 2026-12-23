@@ -1,25 +1,22 @@
 import { MemoryUse } from "../ports/consumer";
 import { ConsumerState } from "../ports/consumer-observation";
-import { TopologyDriftObservation } from "../ports/probe";
+import {
+	SubscriptionObservation,
+	TopologyDriftObservation,
+} from "../ports/probe";
 import {
 	GapCount,
 	SubscriptionBacklog,
 	SubscriptionGaps,
 } from "../ports/retention-sweep";
-import { SubscriptionIdentity } from "./worker-subscription";
-
-interface SubscriptionName {
-	readonly topic: string;
-	readonly namespace: string;
-	readonly subscription: string;
-}
+import { SubscriptionSource, subscriptionSource } from "./entry-source";
 
 export interface UnknownCount {
 	readonly count: number;
 	readonly bound: "unknown";
 }
 
-export interface SubscriptionGapStatus extends SubscriptionName {
+export interface SubscriptionGapStatus extends SubscriptionSource {
 	readonly neverDelivered: GapCount;
 	readonly removedWhilePending: GapCount;
 	readonly unknown: UnknownCount;
@@ -27,12 +24,12 @@ export interface SubscriptionGapStatus extends SubscriptionName {
 	readonly parkedUnknown: UnknownCount;
 }
 
-export interface SubscriptionBacklogStatus extends SubscriptionName {
+export interface SubscriptionBacklogStatus extends SubscriptionSource {
 	readonly lag?: number;
 	readonly parked: number;
 }
 
-export interface SubscriptionStatus extends SubscriptionIdentity {
+export interface SubscriptionStatus extends SubscriptionObservation {
 	readonly state: ConsumerState;
 	readonly dropped: number;
 }
@@ -52,9 +49,7 @@ export function gapStatus({
 	parked,
 }: SubscriptionGaps): SubscriptionGapStatus {
 	return Object.freeze({
-		topic: subscription.topic.name,
-		namespace: subscription.namespace,
-		subscription: subscription.name,
+		...subscriptionSource(subscription),
 		neverDelivered: Object.freeze({ ...totals.neverDelivered }),
 		removedWhilePending: Object.freeze({ ...totals.removedWhilePending }),
 		unknown: Object.freeze({ count: totals.unknown, bound: "unknown" }),
@@ -69,9 +64,7 @@ export function backlogStatus({
 	parked,
 }: SubscriptionBacklog): SubscriptionBacklogStatus {
 	return Object.freeze({
-		topic: subscription.topic.name,
-		namespace: subscription.namespace,
-		subscription: subscription.name,
+		...subscriptionSource(subscription),
 		lag,
 		parked,
 	});

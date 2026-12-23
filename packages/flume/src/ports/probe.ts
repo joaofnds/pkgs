@@ -18,7 +18,7 @@ export interface TopicObservation {
 export interface SubscriptionObservation {
 	readonly topic: string;
 	readonly namespace: string;
-	readonly name: string;
+	readonly subscription: string;
 	readonly delivery: DeliveryMode;
 }
 
@@ -53,12 +53,8 @@ export interface SweepFailureObservation extends FailureObservation {
 	readonly reason?: SweepRefusedReason;
 }
 
-export interface SubscriptionEndObservation {
+export interface SubscriptionEndObservation extends SubscriptionObservation {
 	readonly reason: ConsumerFailure["reason"];
-	readonly topic: string;
-	readonly subscription: string;
-	readonly namespace: string;
-	readonly delivery: DeliveryMode;
 	readonly cause?: FailureObservation;
 }
 
