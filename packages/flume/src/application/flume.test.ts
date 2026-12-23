@@ -50,6 +50,7 @@ describe(Flume, () => {
 	it("emits a durable framed event", async () => {
 		flume.topic("user.created");
 		await flume.start();
+
 		await flume.emit("user.created", { userId: "1" });
 
 		expect(broker.published).toHaveLength(1);
@@ -62,6 +63,7 @@ describe(Flume, () => {
 	it("stamps an emitted event from the injected clock", async () => {
 		flume.topic("user.created");
 		await flume.start();
+
 		await flume.emit("user.created", "payload");
 
 		expect(publishedEnvelope(broker).dispatchedAt).toEqual(startedAt);
@@ -70,6 +72,7 @@ describe(Flume, () => {
 	it("names an emitted event from the injected random source", async () => {
 		flume.topic("user.created");
 		await flume.start();
+
 		await flume.emit("user.created", "payload");
 
 		expect(publishedEnvelope(broker).id).toMatchObject({

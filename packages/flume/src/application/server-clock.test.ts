@@ -27,6 +27,7 @@ describe(ServerClock, () => {
 	it("takes the offset of a later sample in place of the earlier one", async () => {
 		await serverClock.sample();
 		serverMs = 3_000;
+
 		await serverClock.sample();
 
 		expect(serverClock.nowMs()).toBe(3_000);

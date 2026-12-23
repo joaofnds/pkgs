@@ -83,6 +83,7 @@ describe(SweepPermissions, () => {
 	it("tells whether the instance lacks the rights for any step of the topic", async () => {
 		const sweeps = sweepPermissions();
 		const first = sweeps.steps(orders);
+
 		const before = first.lacksRights;
 		await first.run("topic", deniedStep);
 		const during = first.lacksRights;
@@ -99,6 +100,7 @@ describe(SweepPermissions, () => {
 	it("tells whether a step is permitted, so a step that returns nothing can be told from a skipped one", async () => {
 		const sweeps = sweepPermissions();
 		const first = sweeps.steps(orders);
+
 		await first.run("topic", async () => {});
 		await first.run("parking", deniedStep);
 		const during = {

@@ -81,6 +81,7 @@ describe(Flume, () => {
 		])("publishes an id of %s as given", async (_, id) => {
 			flume.topic("orders");
 			await flume.start();
+
 			await flume.emit("orders", "one", { id });
 
 			expect(publishedEnvelope(broker).id.value).toBe(id);

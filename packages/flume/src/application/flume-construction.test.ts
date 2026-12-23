@@ -188,6 +188,7 @@ describe(Flume, () => {
 		it("names an event with a random UUID from the system random source", async () => {
 			defaulted.topic("user.created");
 			await defaulted.start();
+
 			await defaulted.emit("user.created", "payload");
 
 			expect(publishedEnvelope(own).id.value).toMatch(
@@ -248,6 +249,7 @@ describe(Flume, () => {
 		it("writes the payload exactly as JSON.stringify writes it", async () => {
 			minimal.topic("orders");
 			await minimal.start();
+
 			await minimal.emit("orders", order);
 
 			expect(publishedEnvelope(own).payload).toEqual(jsonBytes(order));

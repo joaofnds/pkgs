@@ -69,6 +69,7 @@ describe(dialUntilConnected, () => {
 	it("reports each failure it dials again after", async () => {
 		server.fails(refused, reset);
 		server.answers("session");
+
 		const connected = dialUntilConnected(dialling);
 		await nextTurn();
 		await elapse(clock, 125);

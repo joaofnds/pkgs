@@ -6,7 +6,7 @@ import {
 } from "./frame-limits";
 
 describe("frame limits", () => {
-	it("sizes a payload, a live frame and a parking frame at doc-55's 60 KiB, 64 KiB and 80 KiB", () => {
+	it("sizes a payload, a live frame and a parking frame at 60 KiB, 64 KiB and 80 KiB", () => {
 		const limits = {
 			payload: MAX_PAYLOAD_BYTES,
 			liveFrame: MAX_LIVE_FRAME_BYTES,

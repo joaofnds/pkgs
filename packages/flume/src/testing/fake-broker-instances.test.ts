@@ -270,6 +270,7 @@ describe(FakeBroker, () => {
 
 			it("counts what a subscription was delivered and not what waits for a slot", async () => {
 				await RecordingMember.join(broker, competing, neverReturns);
+
 				await publishOrders(broker, 1);
 				await publishOrders(broker, 2);
 
@@ -305,6 +306,7 @@ describe(FakeBroker, () => {
 			it("counts each instance's broadcast deliveries apart", async () => {
 				await RecordingMember.join(broker, broadcast, neverReturns);
 				await RecordingMember.join(second, broadcast);
+
 				await publishOrders(broker, 1);
 				await second.idle();
 

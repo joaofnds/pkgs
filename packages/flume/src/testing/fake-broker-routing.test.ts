@@ -285,6 +285,7 @@ describe(FakeBroker, () => {
 					ordersSubscription("charge"),
 				);
 				broker.loseNextDelivery();
+
 				await publishOrders(broker, 1);
 				await broker.idle();
 
@@ -298,6 +299,7 @@ describe(FakeBroker, () => {
 					holds,
 				);
 				broker.loseNextDelivery();
+
 				await publishOrders(broker, 1, 2);
 				await broker.idle();
 
