@@ -1,4 +1,4 @@
-import { assertTimerDelay } from "../clock/timer-delay";
+import { wholeTimerDelay } from "../clock/timer-delay";
 import { CancelTimer, Clock } from "../ports/clock";
 
 interface FakeTimer {
@@ -24,8 +24,7 @@ export class FakeClock implements Clock {
 	}
 
 	after(delayMs: number, wake: () => void): CancelTimer {
-		assertTimerDelay(delayMs);
-		const timer = { due: this.elapsed + delayMs, wake };
+		const timer = { due: this.elapsed + wholeTimerDelay(delayMs), wake };
 		this.timers.add(timer);
 
 		return () => this.timers.delete(timer);

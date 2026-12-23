@@ -4,7 +4,7 @@ export class InvalidTimerDelayError extends RangeError {
 
 	constructor(props: { delayMs: number; maximumMs: number }) {
 		super(
-			`timer delay ${props.delayMs} is not an integer from 0 to ${props.maximumMs} ms`,
+			`timer delay ${props.delayMs} is not from 0 to ${props.maximumMs} ms`,
 		);
 		this.name = "InvalidTimerDelayError";
 		this.delayMs = props.delayMs;

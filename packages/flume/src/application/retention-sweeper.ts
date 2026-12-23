@@ -194,7 +194,7 @@ export class RetentionSweeper {
 		const share =
 			SHORTEST_SWEEP_SHARE +
 			(1 - SHORTEST_SWEEP_SHARE) * this.options.random.fraction();
-		const delayMs = Math.ceil(sweepPeriodMs(retention.maxAgeMs) * share);
+		const delayMs = sweepPeriodMs(retention.maxAgeMs) * share;
 		this.turns.set(
 			key,
 			this.options.clock.after(delayMs, () => {

@@ -4,7 +4,7 @@ export {
 	PUBLISH_WINDOW_MAX_BYTES,
 	PUBLISH_WINDOW_MAX_COUNT,
 } from "./application/publish-window";
-export { assertTimerDelay } from "./clock/timer-delay";
+export { wholeTimerDelay } from "./clock/timer-delay";
 export { DeadLetter } from "./domain/dead-letter";
 export { DEFAULT_DEDUPLICATION_WINDOW_MS } from "./domain/deduplication-window";
 export { Envelope } from "./domain/envelope";

@@ -48,9 +48,7 @@ export class LeaseExtender {
 
 	private schedule(): void {
 		const { clock } = this.props;
-		const remainingMs = Math.ceil(
-			Math.max(0, this.dueAtMs - clock.monotonicNow()),
-		);
+		const remainingMs = Math.max(0, this.dueAtMs - clock.monotonicNow());
 		this.cancelExtension = clock.after(remainingMs, () => {
 			this.dueAtMs = this.aThirdFromNow();
 			this.schedule();

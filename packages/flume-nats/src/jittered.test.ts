@@ -6,7 +6,7 @@ describe(jittered, () => {
 	it.each([
 		{ fraction: 0, delayMs: 250 },
 		{ fraction: 0.5, delayMs: 375 },
-		{ fraction: 0.999, delayMs: 500 },
+		{ fraction: 0.75, delayMs: 437.5 },
 	])(
 		"waits $delayMs ms for a delay of 250 when $fraction is drawn",
 		({ fraction, delayMs }) => {

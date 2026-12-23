@@ -11,8 +11,8 @@ export class Deadline {
 	}
 
 	onExpiry(wake: () => void): CancelTimer {
-		const remainingMs = Math.ceil(this.at - this.clock.monotonicNow());
+		const remainingMs = Math.max(0, this.at - this.clock.monotonicNow());
 
-		return this.clock.after(Math.max(0, remainingMs), wake);
+		return this.clock.after(remainingMs, wake);
 	}
 }

@@ -14,7 +14,7 @@ import {
 	SubscribeOptions,
 	Subscription,
 } from "@joaofnds/flume";
-import { assertTimerDelay, Envelope } from "@joaofnds/flume/testing";
+import { Envelope, wholeTimerDelay } from "@joaofnds/flume/testing";
 import { LedgerDeliveries } from "./ledger-deliveries";
 import {
 	destinationId,
@@ -220,17 +220,16 @@ export class DeliveryLedger {
 		readonly within: number;
 		readonly quietFor?: number;
 	}): Promise<void> {
-		const quietFor = options.quietFor ?? 0;
+		const within = wholeTimerDelay(options.within);
+		const quietFor = wholeTimerDelay(options.quietFor ?? 0);
 
-		assertTimerDelay(options.within);
-		assertTimerDelay(quietFor);
-		if (quietFor > 0 && quietFor >= options.within) {
+		if (quietFor > 0 && quietFor >= within) {
 			throw new RangeError(
 				"a positive quiet window must fit inside the verification deadline",
 			);
 		}
 
-		if (options.within === 0) {
+		if (within === 0) {
 			const missing = this.missing();
 			if (missing.size > 0) throw new LostEventsError(missing);
 			return;
@@ -240,7 +239,7 @@ export class DeliveryLedger {
 		const verification = new LedgerVerification(
 			this.clock,
 			() => this.missing(),
-			{ within: options.within, quietFor },
+			{ within, quietFor },
 		);
 		this.verifications.add(verification);
 		try {

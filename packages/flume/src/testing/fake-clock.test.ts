@@ -73,6 +73,20 @@ describe(FakeClock, () => {
 		expect(fired).toEqual(["first", "second"]);
 	});
 
+	it("fires a timer set for part of a millisecond once that whole millisecond has passed", () => {
+		const clock = new FakeClock();
+		let fired = false;
+		clock.after(1.5, () => {
+			fired = true;
+		});
+
+		clock.advance(1.5);
+		const firedEarly = fired;
+		clock.advance(0.5);
+
+		expect({ firedEarly, fired }).toEqual({ firedEarly: false, fired: true });
+	});
+
 	it("moves time forward when no timer is due", () => {
 		const clock = new FakeClock(new Date(1_000));
 
@@ -102,9 +116,9 @@ describe(FakeClock, () => {
 
 	it.each([
 		["a negative delay", -1],
-		["a fractional delay", 1.5],
+		["a delay that is no number", Number.NaN],
 		["an infinite delay", Number.POSITIVE_INFINITY],
-		["a delay past the timer limit", 2 ** 31],
+		["a delay past the timer limit", MAX_TIMER_DELAY_MS + 0.5],
 	])("refuses %s", (_, ms) => {
 		const clock = new FakeClock();
 

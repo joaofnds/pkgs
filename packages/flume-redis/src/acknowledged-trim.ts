@@ -62,7 +62,7 @@ export class AcknowledgedTrim {
 		}
 
 		this.trailing = this.instance.clock.after(
-			Math.ceil(ACKNOWLEDGED_TRIM_PERIOD_MS - sinceMs),
+			ACKNOWLEDGED_TRIM_PERIOD_MS - sinceMs,
 			() => {
 				this.trailing = undefined;
 				this.run();

@@ -1646,7 +1646,6 @@ describe(DeliveryLedger, () => {
 	describe("verify", () => {
 		it.each([
 			["a negative deadline", { within: -1 }],
-			["a fractional deadline", { within: 0.5 }],
 			["a negative quiet window", { within: 20, quietFor: -1 }],
 		])("refuses %s", async (_, bounds) => {
 			const verifying = ledger.verify(bounds);
