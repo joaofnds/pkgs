@@ -3,10 +3,10 @@ import { Mutant } from "../mutant";
 import { CreatesPositionsOnDeletedTopics } from "../mutants/creates-positions-on-deleted-topics";
 import { CreatesTopicsOnce } from "../mutants/creates-topics-once";
 import { DropsPublishes } from "../mutants/drops-publishes";
+import { KeepsLengthsOfDeletedTopics } from "../mutants/keeps-lengths-of-deleted-topics";
 import { PublishesToDeletedTopics } from "../mutants/publishes-to-deleted-topics";
 import { ReadsEveryEntryAsAbsent } from "../mutants/reads-every-entry-as-absent";
 import { RecordsNoLosses } from "../mutants/records-no-losses";
-import { RefusesLengthsOfDeletedTopics } from "../mutants/refuses-lengths-of-deleted-topics";
 import { ReportsLossAsFailure } from "../mutants/reports-loss-as-failure";
 import { retentionMutant } from "../retention-mutant";
 import { topologyMutant } from "../topology-mutant";
@@ -44,7 +44,7 @@ export const topologyLossMutants: Record<
 	"reads the length of a topic whose stream was deleted as zero": {
 		decorator: () =>
 			topologyMutant(
-				(store, healthy) => new RefusesLengthsOfDeletedTopics(store, healthy),
+				(store, healthy) => new KeepsLengthsOfDeletedTopics(store, healthy),
 			),
 		failsOn:
 			"the topic holds one message before its stream is deleted and none after",

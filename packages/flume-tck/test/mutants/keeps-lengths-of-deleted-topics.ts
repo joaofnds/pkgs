@@ -2,7 +2,9 @@ import { Topic, TopologyStore } from "@joaofnds/flume";
 import { FakeBroker } from "@joaofnds/flume/testing";
 import { TopologyStoreDecorator } from "../../src/topology-store-decorator";
 
-export class RefusesLengthsOfDeletedTopics extends TopologyStoreDecorator {
+export class KeepsLengthsOfDeletedTopics extends TopologyStoreDecorator {
+	private lastLength = 0;
+
 	constructor(
 		inner: TopologyStore,
 		private readonly healthy: FakeBroker,
@@ -12,8 +14,10 @@ export class RefusesLengthsOfDeletedTopics extends TopologyStoreDecorator {
 
 	override async topicLength(topic: Topic): Promise<number> {
 		if (this.healthy.server.inspectTopic(topic).kind === "absent")
-			throw new Error(`no stream for ${topic.name}`);
+			return this.lastLength;
 
-		return this.inner.topicLength(topic);
+		this.lastLength = await this.inner.topicLength(topic);
+
+		return this.lastLength;
 	}
 }
