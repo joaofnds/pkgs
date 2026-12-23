@@ -2,7 +2,7 @@ import { ApiError, ConsumerInfo, JetStreamApiError } from "@nats-io/jetstream";
 import { NatsConnection } from "@nats-io/transport-node";
 import { ConsumerListIncompleteError } from "./consumer-list-incomplete-error";
 
-/** The server waits 4 s for each consumer's own server before it answers with the ones that replied. */
+/** At 4 s or less, a list that lacks a slow server's consumers goes unanswered, since the server waits that long for them. */
 const LIST_TIMEOUT_MS = 10_000;
 
 interface ConsumerPage {
@@ -12,7 +12,6 @@ interface ConsumerPage {
 	readonly error?: ApiError;
 }
 
-/** `@nats-io/jetstream`'s own listing leaves out the consumers whose server does not answer without saying so. Each page starts at the last consumer of the page before, so a consumer deleted between the two, which moves every later one up, shows. */
 export async function listedConsumers(
 	connection: Pick<NatsConnection, "request">,
 	stream: string,

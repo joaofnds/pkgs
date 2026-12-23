@@ -60,7 +60,6 @@ function messageId({ producer, value }: EventId): string {
 	return `${producer}:${value}`;
 }
 
-/** An unexplained failure rejects only once what it sent has left the client or was discarded with its connection. */
 async function publishFailure(
 	{ connection, manager }: NatsSession,
 	{ stream, eventId }: { readonly stream: string; readonly eventId: EventId },

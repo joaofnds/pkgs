@@ -12,8 +12,7 @@ export interface GapRecord {
 	readonly totals: Readonly<Record<string, Totals>>;
 	readonly parked: Readonly<Record<string, ParkedExpiryTotals>> | undefined;
 	readonly intent: Intent | undefined;
-	/** Server time of the last sweep that purged the topic, written by a sweep that purged only parkings, since the record's own time then tells when that sweep ran. */
-	readonly sweptAtMs: number | undefined;
+	readonly topicSweptAtMs: number | undefined;
 }
 
 export interface Intent {
@@ -31,26 +30,20 @@ export type RecordMessage = Pick<StoredMsg, "subject" | "json">;
 
 export type LossRecord = Readonly<Record<string, Losses>>;
 
-/**
- * Any credential that may run flume may write the record, so the sweep reads
- * it as untrusted and acts on no value outside its shape. The fields it does
- * not know stay on the value returned, since a sweep that rewrote the record
- * without them would erase what a newer version keeps there.
- */
 export function gapRecordOf(message: RecordMessage): GapRecord {
 	const value = jsonOf(message);
 	if (!isObject(value)) throw new GapRecordInvalidError(message.subject);
 
-	const { totals, parked, intent, sweptAtMs } = value;
+	const { totals, parked, intent, topicSweptAtMs } = value;
 	if (
 		!recordOf(totals, isTotals) ||
 		(parked !== undefined && !recordOf(parked, isParked)) ||
 		(intent !== undefined && !isIntent(intent)) ||
-		(sweptAtMs !== undefined && !isCount(sweptAtMs))
+		(topicSweptAtMs !== undefined && !isCount(topicSweptAtMs))
 	)
 		throw new GapRecordInvalidError(message.subject);
 
-	return { ...value, totals, parked, intent, sweptAtMs };
+	return { ...value, totals, parked, intent, topicSweptAtMs };
 }
 
 export function lossRecordOf(message: RecordMessage): LossRecord {

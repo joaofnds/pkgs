@@ -1,4 +1,6 @@
 const PREFIX = "$JS.ACK.";
+const TOKENS_WITHOUT_DOMAIN = 9;
+const TOKENS_WITH_DOMAIN = 11;
 
 export interface AckSubject {
 	readonly stream: string;
@@ -30,14 +32,13 @@ export function parseAckSubject(subject: string): AckSubject | undefined {
 	};
 }
 
-/** The tokens after the prefix, or after the domain and account hash some servers write behind it. */
 function fieldsOf(subject: string): readonly string[] | undefined {
 	if (!subject.startsWith(PREFIX)) return undefined;
 
 	const tokens = subject.split(".");
-	if (tokens.length === 9) return tokens.slice(2);
+	if (tokens.length === TOKENS_WITHOUT_DOMAIN) return tokens.slice(2);
 
-	if (tokens.length >= 11) return tokens.slice(4);
+	if (tokens.length >= TOKENS_WITH_DOMAIN) return tokens.slice(4);
 
 	return undefined;
 }

@@ -3,11 +3,10 @@ import { createInbox, NatsConnection, nanos } from "@nats-io/transport-node";
 import { ConsumerPull } from "./consumer-pull";
 import { Pull, PullRequest, PullSource } from "./pull-source";
 
-const ANSWER_LATENESS_MS = 2_000;
+const ALLOWED_SILENCE_MS = 2_000;
 
 export type PullKind = "waiting" | "ready";
 
-/** `@nats-io/jetstream`'s fetch asks again for its whole batch when the connection comes back, so a caller with some of the batch in hand gets more than it asked for. */
 export class ConsumerPulls implements PullSource {
 	constructor(
 		private readonly props: {
@@ -15,7 +14,6 @@ export class ConsumerPulls implements PullSource {
 			readonly subject: string;
 			readonly kind: PullKind;
 			readonly clock: Clock;
-			/** Rejects with the server's refusal when the consumer is gone. */
 			readonly lookup: () => Promise<unknown>;
 		},
 	) {}
@@ -27,7 +25,7 @@ export class ConsumerPulls implements PullSource {
 		const pull = new ConsumerPull(connection.subscribe(inbox), {
 			batch,
 			expiresMs: waits ? expiresMs : 0,
-			latenessMs: ANSWER_LATENESS_MS,
+			allowedSilenceMs: ALLOWED_SILENCE_MS,
 			clock,
 			connection,
 		});

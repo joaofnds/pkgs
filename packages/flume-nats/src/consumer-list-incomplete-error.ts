@@ -1,4 +1,3 @@
-/** `missing` is empty when the list changed between two of its pages. */
 export class ConsumerListIncompleteError extends Error {
 	readonly stream: string;
 	readonly missing: readonly string[];

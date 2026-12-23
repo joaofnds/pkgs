@@ -24,7 +24,6 @@ export function positionOf(consumer: ConsumerInfo): ConsumerPosition {
 	};
 }
 
-/** Both counts are upper bounds: a delivery after the read leaves a counted message lost, and the pending count assumes every pending message lies below the purge. */
 export function positionGaps(
 	{ delivered, ackFloor, pending }: ConsumerPosition,
 	{ first, purgeBelow }: StreamPurge,
@@ -44,7 +43,6 @@ export function positionGaps(
 	};
 }
 
-/** A purge moves each consumer's delivered sequence past what it removes, and a server limit does not, so a first sequence above the next one to deliver means a limit set outside flume removed messages the consumer had yet to receive. */
 export function removedOutside(
 	{ delivered }: Pick<ConsumerPosition, "delivered">,
 	{ first }: Pick<StreamPurge, "first">,

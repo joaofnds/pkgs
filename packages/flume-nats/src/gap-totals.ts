@@ -65,7 +65,6 @@ export function parkedWith(
 	return sum;
 }
 
-/** A dead sweep's purge replies are gone, so each parking it recorded lost an unknown number of expired messages. */
 export function unknownExpiries(
 	topic: Topic,
 	consumers: readonly string[],
@@ -138,7 +137,6 @@ export function subscriptionGaps(
 	});
 }
 
-/** The counts read each consumer's position apart from the purge, so each one is an upper bound. */
 function upperBounds(totals: Totals, lost: Losses): GapTotals {
 	return {
 		neverDelivered: atMost(totals.neverDelivered),

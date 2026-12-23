@@ -43,7 +43,6 @@ export class NatsRetentionSweep implements RetentionSweep {
 		this.purge = new RecordedPurge(session, this.records);
 	}
 
-	/** The server judges positions itself: each broadcast consumer's `inactive_threshold` is the broadcast threshold. */
 	async observePositions(): Promise<PositionObservation> {
 		return { connection: SERVER_JUDGED, positions: [] };
 	}

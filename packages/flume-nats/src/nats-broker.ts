@@ -125,9 +125,6 @@ export class NatsBroker implements Broker {
 		}
 	}
 
-	// The driver's close skips the outbound flush and destroys the socket at
-	// once, so the signal bounds only the wait on a dial still in flight, which
-	// the driver gives no way to end and which closes on arrival.
 	async close(signal: AbortSignal): Promise<void> {
 		const connecting = this.connecting;
 

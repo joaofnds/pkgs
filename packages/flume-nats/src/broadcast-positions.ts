@@ -36,7 +36,7 @@ export class BroadcastPositions {
 	}
 
 	create(subscription: Subscription): Promise<void> {
-		return this.consumers.ensure(subscription.topic, {
+		return this.consumers.ensureExists(subscription.topic, {
 			...positionConfig(subscription),
 			durable_name: positionName(subscription, this.instanceId),
 			deliver_policy: DeliverPolicy.New,
@@ -44,7 +44,6 @@ export class BroadcastPositions {
 		});
 	}
 
-	/** Asks once, since a stop waits for it and the server deletes the consumer itself once no instance pulls from it. */
 	async delete(subscription: Subscription): Promise<void> {
 		await unlessMissing(() =>
 			this.session().manager.consumers.delete(

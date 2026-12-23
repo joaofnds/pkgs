@@ -17,7 +17,6 @@ export type ConnectionSettings = Pick<
 	"servers" | "authenticator"
 >;
 
-/** The driver's own limit is 20 s, spent again on each address of a cluster that no longer answers. */
 const DIAL_TIMEOUT_MS = 5_000;
 const PING_INTERVAL_MS = 10_000;
 const MAX_UNANSWERED_PINGS = 2;
@@ -47,9 +46,6 @@ export function connectionOptions(
 	};
 }
 
-// The driver drops the protocol of a server URL and encrypts whenever the
-// server offers TLS, so only the tls option makes it refuse a server that
-// does not.
 function requiresTls(options: ConnectionSettings): boolean {
 	return options.servers.every(
 		(server) => new URL(server).protocol === TLS_PROTOCOL,

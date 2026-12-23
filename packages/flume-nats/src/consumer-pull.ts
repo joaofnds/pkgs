@@ -23,8 +23,7 @@ export class ConsumerPull implements Pull {
 		private readonly props: {
 			readonly batch: number;
 			readonly expiresMs: number;
-			/** How long the server may stay silent past that moment, or past a later reply. */
-			readonly latenessMs: number;
+			readonly allowedSilenceMs: number;
 			readonly clock: Clock;
 			readonly connection: NatsConnection;
 		},
@@ -66,10 +65,10 @@ export class ConsumerPull implements Pull {
 	}
 
 	private limitSilence(): CancelTimer {
-		const { clock, latenessMs } = this.props;
+		const { clock, allowedSilenceMs } = this.props;
 		const untilDueMs = Math.max(0, this.dueAt - clock.monotonicNow());
 
-		return clock.after(untilDueMs + latenessMs, () => {
+		return clock.after(untilDueMs + allowedSilenceMs, () => {
 			this.unanswered = new TimeoutError();
 			this.stop();
 		});

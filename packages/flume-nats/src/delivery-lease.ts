@@ -17,14 +17,12 @@ interface RepeatTerms {
 	readonly signals: readonly AbortSignal[];
 }
 
-/** JetStream has no fencing token, so the lease is held by time. */
 export class DeliveryLease implements Lease {
 	private anchoredAtMs: number;
 	private handedBack = false;
 
 	constructor(
 		private readonly props: {
-			/** When the pull that brought the delivery was sent, no later than the server started the lease. */
 			readonly pulledAtMs: number;
 			readonly terms: Pick<ConsumerTerms, "leaseMs">;
 			readonly clock: Clock;
@@ -42,7 +40,6 @@ export class DeliveryLease implements Lease {
 		return unrenewedMs > terms.leaseMs - extensionIntervalMs(terms.leaseMs);
 	}
 
-	/** A hand-back ends it, since an extension that lands after one takes the delivery again for a whole lease. */
 	async renew(extend: () => Promise<void>): Promise<void> {
 		const { clock } = this.props;
 
@@ -73,7 +70,6 @@ export class DeliveryLease implements Lease {
 		});
 	}
 
-	/** Sends the hand-back once, since a repeat of one that landed takes the delivery from its next holder. */
 	async handBack(send: () => Promise<void>): Promise<void> {
 		this.handedBack = true;
 
@@ -83,7 +79,6 @@ export class DeliveryLease implements Lease {
 		await send();
 	}
 
-	/** Sends nothing while the connection is down, since the driver drops what it buffers until its last dial and sends the rest however late. */
 	private async untilConfirmed(
 		send: () => Promise<void>,
 		{ worthwhile, signals }: RepeatTerms,

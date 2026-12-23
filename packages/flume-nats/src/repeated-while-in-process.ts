@@ -3,12 +3,9 @@ import { jittered } from "./jittered";
 import { duplicateInProcess } from "./publish-failure";
 import { PublishUndecidedError } from "./publish-undecided-error";
 
-/** How long a publish and its repeats may take in all. No shorter than the longest publish deadline, so the dispatcher's deadline, not the client's, decides when an emit is unknown. */
-export const PUBLISH_REQUEST_TIMEOUT_MS = MAX_PUBLISH_DEADLINE_MS;
-
-/** The client refuses to send a request with less time than this. */
 const SHORTEST_REQUEST_TIMEOUT_MS = 1;
 
+export const PUBLISH_REQUEST_TIMEOUT_MS = MAX_PUBLISH_DEADLINE_MS;
 export const IN_PROCESS_RETRY_DELAY_MS = 100;
 
 export async function repeatedWhileInProcess<T>(

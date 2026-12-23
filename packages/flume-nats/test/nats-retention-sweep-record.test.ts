@@ -218,7 +218,7 @@ describe(NatsRetentionSweep, () => {
 				"intent",
 				{ totals: {}, intent: { purgeBelow: "everything", counts: {} } },
 			],
-			["last sweep time", { totals: {}, sweptAtMs: "yesterday" }],
+			["last sweep time", { totals: {}, topicSweptAtMs: "yesterday" }],
 		])(
 			"rejects a record whose %s it cannot read, and removes nothing",
 			async (_, record) => {

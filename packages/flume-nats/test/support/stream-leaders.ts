@@ -6,7 +6,7 @@ import {
 } from "@joaofnds/flume-test-support";
 import { TimeoutError } from "@nats-io/transport-node";
 import { ConsumerListIncompleteError } from "../../src/consumer-list-incomplete-error";
-import { isApiError } from "../../src/jetstream-answers";
+import { isApiError } from "../../src/is-api-error";
 import { listedConsumers } from "../../src/listed-consumers";
 import { JetStreamInspector } from "./jetstream-inspector";
 

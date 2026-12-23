@@ -22,7 +22,6 @@ import {
 } from "./nats-names";
 import { lastOnSubject } from "./stream-lookups";
 
-/** Past this many, the sweeper records the loss again at the topic's next turn. */
 const LOSS_RECORD_WRITES = 10;
 
 export const LOSS_RETRY_DELAY_MS = 20;
@@ -31,7 +30,7 @@ const NO_RECORD: GapRecord = {
 	totals: {},
 	parked: undefined,
 	intent: undefined,
-	sweptAtMs: undefined,
+	topicSweptAtMs: undefined,
 };
 
 export interface StoredGapRecord {
@@ -40,7 +39,6 @@ export interface StoredGapRecord {
 	readonly writtenAtMs: number;
 }
 
-/** Every write is a compare-and-set on the record's last sequence. */
 export class GapRecordStore {
 	constructor(
 		private readonly session: () => JetStreamSession,

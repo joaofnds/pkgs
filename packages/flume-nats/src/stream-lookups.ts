@@ -10,7 +10,7 @@ export function lastOnSubject(
 	manager: JetStreamManager,
 	{ stream, subject }: { readonly stream: string; readonly subject: string },
 ): Promise<StoredMsg | undefined> {
-	return lookup(manager, stream, { last_by_subj: subject });
+	return askLeader(manager, stream, { last_by_subj: subject });
 }
 
 export function firstOnSubject(
@@ -25,7 +25,7 @@ export function firstOnSubject(
 		readonly from: number;
 	},
 ): Promise<StoredMsg | undefined> {
-	return lookup(manager, stream, { seq: from, next_by_subj: subject });
+	return askLeader(manager, stream, { seq: from, next_by_subj: subject });
 }
 
 export function firstStoredSince(
@@ -33,11 +33,12 @@ export function firstStoredSince(
 	stream: string,
 	timeMs: number,
 ): Promise<StoredMsg | undefined> {
-	return lookup(manager, stream, { start_time: new Date(Math.floor(timeMs)) });
+	return askLeader(manager, stream, {
+		start_time: new Date(Math.floor(timeMs)),
+	});
 }
 
-/** Asks the stream's leader, which has every message the stream acknowledged. */
-async function lookup(
+async function askLeader(
 	manager: JetStreamManager,
 	stream: string,
 	query: MsgRequest | NextMsgRequest | StartTimeMsgRequest,

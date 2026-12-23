@@ -38,21 +38,20 @@ interface PurgePlan extends PurgeBounds {
 	readonly counts: TotalsByConsumer;
 }
 
-/** Each write to the record fails once another sweep has written it, which leaves the topic to that sweep. */
 export class RecordedPurge {
 	constructor(
 		private readonly session: () => JetStreamSession,
 		private readonly records: GapRecordStore,
 	) {}
 
-	/** A sweep that completes a dead one still purges to its own cutoff, however recently the dead one wrote. */
 	async run(sweep: TopicSweep, steps: PermittedSteps): Promise<void> {
 		const found = await this.sweepState(sweep);
 		if (found === undefined) return;
 
 		const { record, writtenAtMs } = found.stored;
 		if (record.intent === undefined) {
-			if (finishedRecently(record.sweptAtMs ?? writtenAtMs, found.now)) return;
+			if (finishedRecently(record.topicSweptAtMs ?? writtenAtMs, found.now))
+				return;
 
 			return this.purgeBelowCutoff(sweep, steps, found);
 		}
@@ -75,7 +74,6 @@ export class RecordedPurge {
 		await this.purgeBelowCutoff(sweep, steps, completed);
 	}
 
-	/** The server's time comes from the topic stream or else its parking stream, so a topic with neither, like a sweep already aborted, has no state. */
 	private async sweepState({
 		topic,
 		periodMs,
@@ -91,7 +89,6 @@ export class RecordedPurge {
 		return { stored, info, now: { nowMs: serverTimeMs(timed), periodMs } };
 	}
 
-	/** Its counts hold only once every purge has run, so an instance that may not run one of them leaves the intent held for an instance that may. */
 	private async completeDeadSweep(
 		sweep: TopicSweep,
 		steps: PermittedSteps,
@@ -131,7 +128,7 @@ export class RecordedPurge {
 			totals: totalsWith(totals, intent),
 			parked: parkedWith(parked, expiries),
 			intent: undefined,
-			sweptAtMs: undefined,
+			topicSweptAtMs: undefined,
 		});
 
 		report(sweep, intent.counts, expiries);
@@ -139,7 +136,6 @@ export class RecordedPurge {
 		return "completed";
 	}
 
-	/** Records an intent before it purges, so a later sweep finishes and counts the purge of one cut short. */
 	private async purgeBelowCutoff(
 		sweep: TopicSweep,
 		steps: PermittedSteps,
@@ -220,7 +216,6 @@ export class RecordedPurge {
 		};
 	}
 
-	/** Leaves the intent of a topic purge that stopped, and keeps the time of the last topic purge when this sweep finished none. */
 	private async recordPurged(
 		sweep: TopicSweep,
 		stored: StoredGapRecord,
@@ -233,7 +228,7 @@ export class RecordedPurge {
 			readonly expiries: readonly ParkedExpiry[];
 		},
 	): Promise<void> {
-		const { totals, parked = {}, sweptAtMs } = stored.record;
+		const { totals, parked = {}, topicSweptAtMs } = stored.record;
 		const taken = topicPurge === "finished" ? counts : {};
 
 		await this.records.write(sweep.topic, stored, {
@@ -243,16 +238,15 @@ export class RecordedPurge {
 				topicPurge === "stopped"
 					? { purgeBelow, counts, parkings: {} }
 					: undefined,
-			sweptAtMs:
+			topicSweptAtMs:
 				topicPurge === "finished"
 					? undefined
-					: (sweptAtMs ?? stored.writtenAtMs),
+					: (topicSweptAtMs ?? stored.writtenAtMs),
 		});
 
 		report(sweep, taken, expiries);
 	}
 
-	/** The record's own time tells other instances when the topic was last swept, so a sweep with nothing to purge writes it again. */
 	private async recordSwept(
 		topic: Topic,
 		stored: StoredGapRecord,
@@ -263,7 +257,7 @@ export class RecordedPurge {
 			totals,
 			parked,
 			intent: undefined,
-			sweptAtMs: undefined,
+			topicSweptAtMs: undefined,
 		});
 	}
 
@@ -276,7 +270,6 @@ function purgeOf(stream: string): string {
 	return `purge ${stream}`;
 }
 
-/** A removal outside flume leaves nothing below the cutoff and is still counted, by the purge that moves its consumers past it. */
 function removesNothing({
 	first,
 	purgeBelow,

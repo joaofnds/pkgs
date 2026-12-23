@@ -1,6 +1,5 @@
 import { SHORTEST_PERIOD_SHARE } from "@joaofnds/flume";
 
-/** An intent no older than this many periods may belong to a sweep that is still running. */
 const LIVE_INTENT_PERIODS = 2;
 
 export interface SweepClock {

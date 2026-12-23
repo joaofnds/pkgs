@@ -84,7 +84,7 @@ export class TopicStreams {
 	}
 
 	async create(declaration: TopicDeclaration): Promise<void> {
-		await this.requests.ensure(() =>
+		await this.requests.ensureExists(() =>
 			this.session().manager.streams.add({
 				name: topicStreamName(declaration.topic),
 				subjects: [topicSubject(declaration.topic)],

@@ -5,7 +5,7 @@ import {
 	JetStreamApiCodes,
 } from "@nats-io/jetstream";
 import { AnsweredRequests } from "./answered-requests";
-import { isApiError } from "./jetstream-answers";
+import { isApiError } from "./is-api-error";
 import { JetStreamSession } from "./jetstream-session";
 import { listedConsumers } from "./listed-consumers";
 import {
@@ -26,9 +26,12 @@ export class TopicConsumers {
 		);
 	}
 
-	async ensure(topic: Topic, config: Partial<ConsumerConfig>): Promise<void> {
+	async ensureExists(
+		topic: Topic,
+		config: Partial<ConsumerConfig>,
+	): Promise<void> {
 		try {
-			await this.requests.ensure(() =>
+			await this.requests.ensureExists(() =>
 				this.session().manager.consumers.add(topicStreamName(topic), config),
 			);
 		} catch (cause) {

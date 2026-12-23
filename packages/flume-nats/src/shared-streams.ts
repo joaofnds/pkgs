@@ -7,7 +7,6 @@ const SHARED_FIELDS = ["storage", "num_replicas"] as const;
 
 type SharedSettings = Pick<StreamConfig, (typeof SHARED_FIELDS)[number]>;
 
-/** Several services share these streams, and each may declare another replica count. */
 export class SharedStreams {
 	readonly created: SharedSettings;
 
@@ -53,7 +52,6 @@ export class SharedStreams {
 		return SHARED_FIELDS.filter((field) => wanted[field] !== config[field]);
 	}
 
-	/** Never fewer replicas than a stream has, since a service that declares more shares the stream. */
 	private wanted({ num_replicas }: StreamConfig): SharedSettings {
 		return {
 			...this.created,

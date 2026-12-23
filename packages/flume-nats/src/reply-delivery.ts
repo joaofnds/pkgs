@@ -5,7 +5,7 @@ import { wentUnanswered } from "./jetstream-answers";
 import { JetStreamDelivery } from "./nats-delivered-message";
 import { NotAJetStreamDeliveryError } from "./not-a-jetstream-delivery-error";
 
-/** How long a settlement may wait for the server to confirm it, short enough that one lost with its connection is sent again within the lease. */
+/** Any longer, and a settlement lost with its connection may not be sent again before the lease ends. */
 const CONFIRMATION_TIMEOUT_MS = 1_000;
 
 export class ReplyDelivery implements JetStreamDelivery {

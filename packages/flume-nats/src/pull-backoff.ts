@@ -21,7 +21,6 @@ export class PullBackoff {
 		return this.props.clock.monotonicNow() < this.untilMs;
 	}
 
-	/** At most a lease, since the server removes a broadcast position nobody pulls for three. */
 	failed(): number {
 		const { clock, random, terms } = this.props;
 		const delayMs = Math.min(

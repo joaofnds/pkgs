@@ -1,5 +1,6 @@
 import { FlumeInstance } from "@joaofnds/flume";
-import { isApiError, unlessMissing, untilAnswered } from "./jetstream-answers";
+import { isApiError } from "./is-api-error";
+import { unlessMissing, untilAnswered } from "./jetstream-answers";
 
 const STREAM_EXISTS_WITH_OTHER_SETTINGS = 10058;
 const CONSUMER_EXISTS_WITH_OTHER_SETTINGS = 10148;
@@ -21,8 +22,7 @@ export class AnsweredRequests {
 		return unlessMissing(() => this.send(request));
 	}
 
-	/** Leaves a stream or consumer that exists with other settings as it is. */
-	async ensure(create: () => Promise<unknown>): Promise<void> {
+	async ensureExists(create: () => Promise<unknown>): Promise<void> {
 		try {
 			await this.send(create);
 		} catch (cause) {

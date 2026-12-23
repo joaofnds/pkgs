@@ -21,7 +21,6 @@ export function positionConfig({ leaseMs }: Subscription): PositionConfig {
 		ack_policy: AckPolicy.Explicit,
 		max_deliver: UNLIMITED,
 		ack_wait: nanos(leaseMs),
-		/** The server caps a consumer created without this at 1000 unacknowledged deliveries across every instance. */
 		max_ack_pending: UNLIMITED,
 	};
 }

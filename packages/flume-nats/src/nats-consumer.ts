@@ -1,4 +1,5 @@
 import {
+	Clock,
 	ConsumerFailureReason,
 	ConsumerLifetime,
 	ConsumerTerms,
@@ -10,20 +11,12 @@ import {
 	Subscription,
 	TopologyLostError,
 } from "@joaofnds/flume";
-import { DeliveryLease } from "./delivery-lease";
+import { LossReportingPublisher } from "./loss-reporting-publisher";
 import { NatsConnectionState } from "./nats-connection-state";
-import {
-	JetStreamDelivery,
-	NatsDeliveredMessage,
-	ParkingPublisher,
-} from "./nats-delivered-message";
-import { positionName, pullSubject } from "./nats-names";
-import { PullBackoff } from "./pull-backoff";
-import { pullExpiryMs } from "./pull-expiry";
+import { ParkingPublisher } from "./nats-delivered-message";
+import { NatsRoute, RouteContext } from "./nats-route";
 import { classifyPullError, PullEnding } from "./pull-failure";
-import { Pull, Route, Routes } from "./pull-source";
-import { settlesDeliveryOf } from "./reply-delivery";
-import { UnfencedLease } from "./unfenced-lease";
+import { Pull, Routes } from "./pull-source";
 
 interface PullFailure {
 	readonly cause: unknown;
@@ -45,52 +38,45 @@ export interface NatsConsumerOptions {
 export class NatsConsumer implements PreparedConsumer {
 	private readonly owner = new ConsumerLifetime("starting");
 	readonly lifetime = this.owner.observation;
+	private readonly topic: NatsRoute;
+	private readonly redrive?: NatsRoute;
 	private readonly slots: DeliverySlots;
 	private wake = () => {};
 	private pull?: Pull;
 	private reading?: Promise<void>;
 	private stopping = false;
-	private lookingUp = false;
 	private unwatch: (() => void)[] = [];
 
 	private readonly sub: Subscription;
-	private readonly terms: ConsumerTerms;
 	private readonly deliver: (msg: DeliveredMessage) => Promise<void>;
-	private readonly routes: Routes;
 	private readonly connection: NatsConnectionState;
-	private readonly instance: FlumeInstance;
+	private readonly clock: Clock;
 	private readonly flush: () => Promise<void>;
-	private readonly parking: ParkingPublisher;
 	private readonly deletePosition: () => Promise<void>;
-	private readonly topicBackoff: PullBackoff;
-	private readonly redriveBackoff: PullBackoff;
-	private readonly endingOnLoss: ParkingPublisher = {
-		publish: async (subscription, frame, messageId, signal) => {
-			try {
-				await this.parking.publish(subscription, frame, messageId, signal);
-			} catch (cause) {
-				if (cause instanceof TopologyLostError) this.end("lost", cause);
-
-				throw cause;
-			}
-		},
-	};
 
 	constructor(options: NatsConsumerOptions) {
-		const { clock, random } = options.instance;
+		const { sub, terms, routes, connection, instance } = options;
+		const context: RouteContext = {
+			sub,
+			terms,
+			connection,
+			instance,
+			parking: new LossReportingPublisher(options.parking, (loss) =>
+				this.end("lost", loss),
+			),
+			unsettled: (route) => void this.endIfGone(route),
+		};
 
-		this.sub = options.sub;
-		this.slots = new DeliverySlots(options.sub.slots);
-		this.terms = options.terms;
+		this.sub = sub;
+		this.slots = new DeliverySlots(sub.slots);
 		this.deliver = options.deliver;
-		this.routes = options.routes;
-		this.connection = options.connection;
-		this.instance = options.instance;
+		this.connection = connection;
+		this.clock = instance.clock;
 		this.flush = options.flush;
-		this.parking = options.parking;
 		this.deletePosition = options.deletePosition;
-		this.topicBackoff = new PullBackoff({ clock, random, terms: this.terms });
-		this.redriveBackoff = new PullBackoff({ clock, random, terms: this.terms });
+		this.topic = new NatsRoute("topic", routes.topic, context);
+		if (routes.redrive)
+			this.redrive = new NatsRoute("redrive", routes.redrive, context);
 	}
 
 	async activate(): Promise<void> {
@@ -121,14 +107,7 @@ export class NatsConsumer implements PreparedConsumer {
 	}
 
 	private needs(subject: string): boolean {
-		const consumer = positionName(this.sub, this.instance.id);
-		const { topic, redrive } = this.routes;
-
-		return [topic, ...(redrive ? [redrive] : [])].some(
-			({ stream }) =>
-				subject === pullSubject({ stream, consumer }) ||
-				settlesDeliveryOf({ stream, consumer }, subject),
-		);
+		return [this.topic, this.redrive].some((route) => route?.needs(subject));
 	}
 
 	private async tidyOnServer(step: () => Promise<void>): Promise<void> {
@@ -162,30 +141,28 @@ export class NatsConsumer implements PreparedConsumer {
 			)
 				continue;
 
-			if (await this.pulled(this.routes.topic)) this.topicBackoff.succeeded();
-			else await this.pause(this.topicBackoff.failed());
+			if (await this.pulled(this.topic)) this.topic.backoff.succeeded();
+			else await this.pause(this.topic.backoff.failed());
 		}
 	}
 
 	private async pullRedriven(): Promise<void> {
-		const { redrive } = this.routes;
-		if (redrive === undefined || this.redriveBackoff.waiting) return;
+		const { redrive } = this;
+		if (redrive === undefined || redrive.backoff.waiting) return;
 
-		if (await this.pulled(redrive)) this.redriveBackoff.succeeded();
-		else this.redriveBackoff.failed();
+		if (await this.pulled(redrive)) redrive.backoff.succeeded();
+		else redrive.backoff.failed();
 	}
 
-	private async pulled(route: Route): Promise<boolean> {
+	private async pulled(route: NatsRoute): Promise<boolean> {
 		const failure = await this.pullOnce(route, this.slots.free);
 		if (failure === undefined) return true;
 
-		if (failure.ending === "lost")
-			this.end(
-				"lost",
-				new TopologyLostError({ lost: ["messages"], cause: failure.cause }),
-			);
-		else if (failure.ending === "failed") this.end("failed", failure.cause);
-		else void this.explain(route, failure.cause);
+		const { ending, cause } = failure;
+		if (ending === "lost")
+			this.end("lost", new TopologyLostError({ lost: ["messages"], cause }));
+		else if (ending === "failed") this.end("failed", cause);
+		else void this.explain(route, cause);
 
 		return false;
 	}
@@ -201,7 +178,7 @@ export class NatsConsumer implements PreparedConsumer {
 		const cancel =
 			delayMs === undefined
 				? () => {}
-				: this.instance.clock.after(delayMs, woken.resolve);
+				: this.clock.after(delayMs, woken.resolve);
 
 		await woken.promise;
 
@@ -226,19 +203,16 @@ export class NatsConsumer implements PreparedConsumer {
 	}
 
 	private async pullOnce(
-		route: Route,
+		route: NatsRoute,
 		batch: number,
 	): Promise<PullFailure | undefined> {
-		const pulledAtMs = this.instance.clock.monotonicNow();
+		const pulledAtMs = this.clock.monotonicNow();
 
 		try {
-			this.pull = route.source.pull({
-				batch,
-				expiresMs: pullExpiryMs(this.terms.leaseMs),
-			});
+			this.pull = route.pull(batch);
 
 			for await (const msg of this.pull)
-				this.slots.run(this.delivered(route, msg, pulledAtMs), this.deliver);
+				this.slots.run(route.delivered(msg, pulledAtMs), this.deliver);
 
 			return undefined;
 		} catch (cause) {
@@ -248,72 +222,19 @@ export class NatsConsumer implements PreparedConsumer {
 		}
 	}
 
-	private async explain(route: Route, cause: unknown): Promise<void> {
-		const loss = await this.lossOf(route);
-
+	private async explain(route: NatsRoute, cause: unknown): Promise<void> {
+		const loss = await route.loss();
 		if (this.stopping) return;
 
 		if (loss === undefined) this.owner.readFailed(cause);
-		else
-			this.end(
-				"lost",
-				new TopologyLostError({ lost: ["messages"], cause: loss }),
-			);
+		else this.end("lost", loss);
 	}
 
-	private delivered(
-		route: Route,
-		msg: JetStreamDelivery,
-		pulledAtMs: number,
-	): NatsDeliveredMessage {
-		const broadcast = this.sub.delivery === DeliveryMode.Broadcast;
-		const lease = new DeliveryLease({
-			pulledAtMs,
-			terms: this.terms,
-			clock: this.instance.clock,
-			random: this.instance.random,
-			connection: this.connection,
-		});
+	private async endIfGone(route: NatsRoute): Promise<void> {
+		if (this.stopping || !this.connection.connected) return;
 
-		return new NatsDeliveredMessage({
-			topic: this.sub.topic,
-			route: route === this.routes.redrive ? "redrive" : "topic",
-			msg,
-			lease: broadcast ? new UnfencedLease(lease) : lease,
-			parking: {
-				subscription: this.sub,
-				source: route.stream,
-				publisher: this.endingOnLoss,
-			},
-			instanceId: broadcast ? this.instance.id : undefined,
-			unsettled: () => void this.endIfGone(route),
-		});
-	}
+		const loss = await route.loss();
 
-	private async endIfGone(route: Route): Promise<void> {
-		if (this.stopping || this.lookingUp || !this.connection.connected) return;
-
-		this.lookingUp = true;
-
-		const loss = await this.lossOf(route);
-
-		this.lookingUp = false;
-
-		if (loss !== undefined)
-			this.end(
-				"lost",
-				new TopologyLostError({ lost: ["messages"], cause: loss }),
-			);
-	}
-
-	/** The server's refusal once the route's consumer is deleted. A pull or a settlement sent after that fails with no word of why, so only a lookup tells a lost consumer from a passing fault. */
-	private async lossOf(route: Route): Promise<unknown> {
-		try {
-			await route.source.lookup();
-		} catch (cause) {
-			if (classifyPullError(cause) === "lost") return cause;
-		}
-
-		return undefined;
+		if (loss !== undefined) this.end("lost", loss);
 	}
 }

@@ -83,7 +83,7 @@ export class RecordStream {
 	private async created(): Promise<StreamInfo> {
 		const { streams } = this.session().manager;
 
-		await this.requests.ensure(() =>
+		await this.requests.ensureExists(() =>
 			streams.add({
 				...this.shared.created,
 				name: TOPOLOGY_STREAM,

@@ -22,6 +22,5 @@ export interface Route {
 
 export interface Routes {
 	readonly topic: Route;
-	/** A competing subscription's, pulled first on every cycle, so its source answers with what it holds ready instead of waiting for more. */
 	readonly redrive?: Route;
 }

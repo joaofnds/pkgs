@@ -18,7 +18,6 @@ export interface ParkingPurge {
 	readonly expiries: readonly ParkedExpiry[];
 }
 
-/** It purges at least once, since a purge that removes nothing still moves each consumer's delivered sequence up to the first message, so a removal outside flume is counted once. */
 export async function purgeTopic(
 	manager: JetStreamManager,
 	topic: Topic,

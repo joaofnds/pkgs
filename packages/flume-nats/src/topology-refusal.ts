@@ -3,7 +3,8 @@ import {
 	TopologyWriteRefusedError,
 } from "@joaofnds/flume";
 import { ConsumerListIncompleteError } from "./consumer-list-incomplete-error";
-import { isApiError, wentUnanswered } from "./jetstream-answers";
+import { isApiError } from "./is-api-error";
+import { wentUnanswered } from "./jetstream-answers";
 import { deniedPermission } from "./publish-failure";
 import { PublishUndecidedError } from "./publish-undecided-error";
 

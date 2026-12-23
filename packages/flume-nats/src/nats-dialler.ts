@@ -10,7 +10,6 @@ import {
 } from "./nats-connection";
 import { NatsConnectionState } from "./nats-connection-state";
 
-/** The driver gives no way to end a dial, so one abandoned while it is in flight closes on arrival. */
 export class NatsDialler {
 	private readonly abandoned = new Set<Promise<void>>();
 

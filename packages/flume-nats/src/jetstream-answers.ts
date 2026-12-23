@@ -1,19 +1,19 @@
 import { Clock, pause, Random, untilAborted } from "@joaofnds/flume";
-import { JetStreamApiCodes, JetStreamApiError } from "@nats-io/jetstream";
+import { JetStreamApiCodes } from "@nats-io/jetstream";
 import { RequestError, TimeoutError } from "@nats-io/transport-node";
+import { isApiError } from "./is-api-error";
 import { jittered } from "./jittered";
 import { foundNoStream } from "./publish-failure";
 
 export const UNANSWERED_FOR_MS = 30_000;
 
-/** How long to wait at least before a request is sent again the first time. Short, since most often the cluster was deciding on another write and has by then. */
 export const FIRST_RESEND_DELAY_MS = 10;
 
 const LONGEST_RESEND_DELAY_MS = 250;
 
 const SYSTEM_TEMPORARILY_UNAVAILABLE = 10008;
 
-/** A cluster answers no request about a stream it is still creating, and refuses at once while it elects a leader, so each is sent again. Each request given here must be one that may run twice. */
+/** A request that went unanswered may still have run, so each one given here must be safe to run twice. */
 export async function untilAnswered<T>(
 	request: () => Promise<T>,
 	{
@@ -98,8 +98,4 @@ export function foundNoLeader(cause: unknown): boolean {
 		foundNoStream(cause) ||
 		(cause instanceof RequestError && cause.isNoResponders())
 	);
-}
-
-export function isApiError(cause: unknown, code: number): boolean {
-	return cause instanceof JetStreamApiError && cause.code === code;
 }

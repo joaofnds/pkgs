@@ -1,24 +1,19 @@
-import { JetStreamApiCodes, JetStreamApiError } from "@nats-io/jetstream";
+import { JetStreamApiCodes } from "@nats-io/jetstream";
 import {
 	PermissionViolationError,
 	RequestError,
 } from "@nats-io/transport-node";
+import { isApiError } from "./is-api-error";
 
-/** JetStream's "stream store failed", which a stream with discard new answers at its max_msgs and max_bytes. */
 const STREAM_STORE_FAILED = 10077;
+const DUPLICATE_MESSAGE_IN_PROCESS = 10158;
 
 export interface StreamLookup {
 	info(stream: string): Promise<unknown>;
 }
 
-/** JetStream's answer to a message id whose first message has not yet reached its stream's quorum. */
-const DUPLICATE_MESSAGE_IN_PROCESS = 10158;
-
 export function duplicateInProcess(cause: unknown): boolean {
-	return (
-		cause instanceof JetStreamApiError &&
-		cause.code === DUPLICATE_MESSAGE_IN_PROCESS
-	);
+	return isApiError(cause, DUPLICATE_MESSAGE_IN_PROCESS);
 }
 
 export function foundNoStream(cause: unknown): boolean {
@@ -30,9 +25,7 @@ export function foundNoStream(cause: unknown): boolean {
 }
 
 export function reachedStreamLimit(cause: unknown): boolean {
-	return (
-		cause instanceof JetStreamApiError && cause.code === STREAM_STORE_FAILED
-	);
+	return isApiError(cause, STREAM_STORE_FAILED);
 }
 
 export function deniedPermission(cause: unknown): boolean {
@@ -50,9 +43,6 @@ export async function streamIsMissing(
 		await streams.info(stream);
 		return false;
 	} catch (cause) {
-		return (
-			cause instanceof JetStreamApiError &&
-			cause.code === JetStreamApiCodes.StreamNotFound
-		);
+		return isApiError(cause, JetStreamApiCodes.StreamNotFound);
 	}
 }

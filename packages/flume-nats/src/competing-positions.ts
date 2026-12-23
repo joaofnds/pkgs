@@ -33,7 +33,7 @@ import {
 import { SharedStreams } from "./shared-streams";
 import { TopicConsumers } from "./topic-consumers";
 
-/** Four of the longest lease, so a park or a redrive repeated after a crash within four leases of any subscription is dropped. */
+/** Any shorter, and a park or a redrive repeated after a crash can store its event twice. */
 const MOVE_DUPLICATE_WINDOW = nanos(4 * MAX_LEASE_MS);
 
 const DELIVER_POLICY: Readonly<Record<SubscriptionStart, DeliverPolicy>> = {
@@ -86,7 +86,7 @@ export class CompetingPositions {
 		subscription: Subscription,
 		start: SubscriptionStart,
 	): Promise<void> {
-		await this.consumers.ensure(subscription.topic, {
+		await this.consumers.ensureExists(subscription.topic, {
 			...positionConfig(subscription),
 			durable_name: consumerName(subscription),
 			deliver_policy: DELIVER_POLICY[start],
@@ -112,7 +112,6 @@ export class CompetingPositions {
 		await this.shared.reconcile(redriveStreamName(topic));
 	}
 
-	/** The subscription's siblings share the parking and redrive streams, so neither stream is deleted. */
 	async deleteMoved(subscription: SubscriptionAddress): Promise<void> {
 		const { consumers, streams } = this.session().manager;
 		const redriveStream = redriveStreamName(subscription.topic);
@@ -148,7 +147,7 @@ export class CompetingPositions {
 	}
 
 	private createParking(topic: Topic): Promise<void> {
-		return this.requests.ensure(() =>
+		return this.requests.ensureExists(() =>
 			this.session().manager.streams.add({
 				...this.shared.created,
 				name: parkingStreamName(topic),
@@ -162,7 +161,7 @@ export class CompetingPositions {
 		const { consumers, streams } = this.session().manager;
 		const stream = redriveStreamName(subscription.topic);
 
-		await this.requests.ensure(() =>
+		await this.requests.ensureExists(() =>
 			streams.add({
 				...this.shared.created,
 				name: stream,
@@ -171,7 +170,7 @@ export class CompetingPositions {
 				duplicate_window: MOVE_DUPLICATE_WINDOW,
 			}),
 		);
-		await this.requests.ensure(() =>
+		await this.requests.ensureExists(() =>
 			consumers.add(stream, {
 				...positionConfig(subscription),
 				durable_name: consumerName(subscription),
