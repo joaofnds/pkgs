@@ -38,6 +38,7 @@ import {
 	TopicDeclaration,
 	TopologyLostError,
 	TopologyReadRefusedError,
+	TopologyWriteRefusedError,
 } from "@joaofnds/flume";
 import {
 	consume,
@@ -56,6 +57,7 @@ import {
 } from "@joaofnds/flume/testing";
 import {
 	dropNatsPublishes,
+	elapsed,
 	FaultProxy,
 	HeldHandler,
 	outcomeOf,
@@ -86,11 +88,7 @@ import {
 	usernamePasswordAuthenticator,
 } from "@nats-io/transport-node";
 import { natsBroker } from "../src/index";
-import {
-	IN_PROCESS_RETRY_DELAY_MS,
-	NatsBroker,
-	PUBLISH_REQUEST_TIMEOUT_MS,
-} from "../src/nats-broker";
+import { NatsBroker } from "../src/nats-broker";
 import { NatsBrokerAlreadyConnectedError } from "../src/nats-broker-already-connected-error";
 import {
 	consumerName,
@@ -104,10 +102,15 @@ import {
 	JetStreamSession,
 	NatsTopologyStore,
 } from "../src/nats-topology-store";
+import {
+	IN_PROCESS_RETRY_DELAY_MS,
+	PUBLISH_REQUEST_TIMEOUT_MS,
+} from "../src/repeated-while-in-process";
 import { RecordingBrokerProbe } from "../src/test-support/recording-broker-probe";
 import { ThrowingBrokerProbe } from "../src/test-support/throwing-broker-probe";
 import { brokerUrl } from "./broker-url";
 import { rejectionOf } from "./rejection-of";
+import { inProcessAnswers } from "./support/in-process-answers";
 import { storedAtMs } from "./support/stored-at-ms";
 
 const HOUR_MS = 60 * 60 * 1000;
@@ -1247,38 +1250,6 @@ describe("NatsBroker", () => {
 	});
 
 	describe("publish", () => {
-		/** Answers each publish to the topic as JetStream answers a message id whose first message has not reached its quorum, until silenced. */
-		async function inProcessAnswers(topic: Topic) {
-			const connection = await connect({ servers: brokerUrl() });
-			let answering = true;
-			let requests = 0;
-			connection.subscribe(topicSubject(topic), {
-				callback: (_, request) => {
-					requests++;
-					if (!answering) return;
-					request.respond(
-						JSON.stringify({
-							error: {
-								code: 503,
-								err_code: 10158,
-								description: "duplicate message id is in process",
-							},
-						}),
-					);
-				},
-			});
-			await connection.flush();
-			return {
-				get requests() {
-					return requests;
-				},
-				silence() {
-					answering = false;
-				},
-				[Symbol.asyncDispose]: () => connection.close(),
-			};
-		}
-
 		it("stores an event published twice once, under the message ID of its namespace and event id, with deduplication on", async () => {
 			const { topic, token } = uniqueTopic();
 			const broker = await connectedDeduplicating();
@@ -1307,7 +1278,7 @@ describe("NatsBroker", () => {
 			const { topic } = uniqueTopic();
 			const clock = new FakeClock();
 			const broker = await connectedDeduplicating(clock);
-			await using responder = await inProcessAnswers(topic);
+			await using responder = await inProcessAnswers(topicSubject(topic));
 			const idle = clock.pendingTimers;
 			const eventId = new EventId({ producer: "billing", value: "e-1" });
 			const publishing = broker
@@ -1341,7 +1312,7 @@ describe("NatsBroker", () => {
 			const { topic } = uniqueTopic();
 			const clock = new FakeClock();
 			const broker = await connectedDeduplicating(clock, proxy.url);
-			await using _ = await inProcessAnswers(topic);
+			await using _ = await inProcessAnswers(topicSubject(topic));
 			const idle = clock.pendingTimers;
 			const eventId = new EventId({ producer: "billing", value: "e-1" });
 			const publishing = broker
@@ -1365,7 +1336,7 @@ describe("NatsBroker", () => {
 				systemClock,
 			);
 
-			clock.advance(IN_PROCESS_RETRY_DELAY_MS);
+			clock.advance(2 * IN_PROCESS_RETRY_DELAY_MS);
 
 			expect(await publishing).toEqual(
 				expect.objectContaining({
@@ -1376,7 +1347,7 @@ describe("NatsBroker", () => {
 			);
 		});
 
-		it("refuses as disconnected while the server is unreachable, so nothing queues", async () => {
+		it("refuses as disconnected at once while the server is unreachable, so nothing queues", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());
 			const { topic } = uniqueTopic();
 			const broker = await connectedBroker(new SystemClock(), proxy.url);
@@ -1391,12 +1362,10 @@ describe("NatsBroker", () => {
 			);
 			const eventId = new EventId({ producer: "billing", value: "e-1" });
 
-			const refusal = await broker
-				.publish(topic, new Uint8Array([1]), eventId)
-				.then(
-					() => "published",
-					(error: unknown) => error,
-				);
+			const refusal = await Promise.race([
+				rejectionOf(broker.publish(topic, new Uint8Array([1]), eventId)),
+				elapsed(0, systemClock).then(() => "still waiting"),
+			]);
 
 			expect(refusal).toEqual(
 				expect.objectContaining({
@@ -2778,9 +2747,11 @@ describe("NatsBroker", () => {
 			});
 		}
 
-		async function declared(): Promise<TestTopic & { broker: Broker }> {
+		async function declared(
+			clock: Clock = systemClock,
+		): Promise<TestTopic & { broker: Broker }> {
 			const test = uniqueTopic();
-			const broker = await connectedBroker();
+			const broker = await connectedBroker(clock);
 			await new Declarer(broker.topology).declare(declaration(test.topic));
 			return { ...test, broker };
 		}
@@ -3046,6 +3017,90 @@ describe("NatsBroker", () => {
 			});
 		});
 
+		it("moves an entry another redrive is still sending once the server has decided on it", async () => {
+			const clock = new FakeClock();
+			const { topic, token, broker } = await declared(clock);
+			await parked(token, "first");
+			const { config } = await manager.streams.info(`flume__${token}__redrive`);
+			await manager.streams.delete(config.name);
+			const answers = await inProcessAnswers(
+				`flume.r.${token}.shipping.label_print`,
+			);
+			const idle = clock.pendingTimers;
+
+			const moving = redriving(broker, topic, { limit: 10 });
+			await pollUntil(
+				"the broker waits to repeat the send",
+				() => clock.pendingTimers > idle,
+				5_000,
+				systemClock,
+			);
+			await answers[Symbol.asyncDispose]();
+			await manager.streams.add(config);
+			clock.advance(2 * IN_PROCESS_RETRY_DELAY_MS);
+
+			expect({
+				outcome: await moving,
+				redriven: await redriven(token),
+				parked: await stillParked(token),
+			}).toEqual({
+				outcome: { moved: 1, skipped: [], last: "1" },
+				redriven: ["first"],
+				parked: [],
+			});
+		});
+
+		it("refuses an entry another redrive is still sending after 10 s, leaving it parked", async () => {
+			const clock = new FakeClock();
+			const { topic, token, broker } = await declared(clock);
+			await parked(token, "first");
+			await manager.streams.delete(`flume__${token}__redrive`);
+			await using _ = await inProcessAnswers(
+				`flume.r.${token}.shipping.label_print`,
+			);
+			const idle = clock.pendingTimers;
+
+			const refusal = redriving(broker, topic, { limit: 10 });
+			await pollUntil(
+				"the broker waits to repeat the send",
+				() => clock.pendingTimers > idle,
+				5_000,
+				systemClock,
+			);
+			clock.advance(PUBLISH_REQUEST_TIMEOUT_MS);
+
+			expect({
+				refusal: await refusal,
+				parked: await stillParked(token),
+			}).toEqual({
+				refusal: expect.objectContaining({
+					constructor: TopologyWriteRefusedError,
+					reason: "unavailable",
+				}),
+				parked: ["first"],
+			});
+		});
+
+		it("refuses an entry while no server answers for the redrive stream, leaving it parked", async () => {
+			const { topic, token, broker } = await declared();
+			await parked(token, "first");
+			await manager.streams.delete(`flume__${token}__redrive`);
+			await manager.streams.add({
+				name: `flume__${token}__redrive`,
+				subjects: [`unanswered.${token}`],
+			});
+
+			const refusal = await redriving(broker, topic, { limit: 10 });
+
+			expect({ refusal, parked: await stillParked(token) }).toEqual({
+				refusal: expect.objectContaining({
+					constructor: TopologyWriteRefusedError,
+					reason: "unavailable",
+				}),
+				parked: ["first"],
+			});
+		});
+
 		it("rejects as lost when the redrive stream was deleted outside flume, leaving the page parked", async () => {
 			const { topic, token, broker } = await declared();
 			await parked(token, "first");
@@ -3057,6 +3112,34 @@ describe("NatsBroker", () => {
 				refusal: expect.objectContaining({ constructor: TopologyLostError }),
 				parked: ["first"],
 			});
+		});
+
+		it("asks for the record entries no more once its signal aborts, when the server left the last read unanswered", async () => {
+			using proxy = await FaultProxy.start(brokerUrl());
+			const { topic } = await declared();
+			const clock = new FakeClock();
+			const broker = await connectedBroker(clock, proxy.url);
+			const idle = clock.pendingTimers;
+			const caller = new AbortController();
+			const reason = new Error("the operator cancelled the redrive");
+			const reading = proxy.stallOn(TOPOLOGY_STREAM);
+			const refusal = broker.parking
+				.redrive(labelPrintOf(topic), { limit: 10 }, frameMover, caller.signal)
+				.catch((error: unknown) => error);
+			await reading;
+			await pollUntil(
+				"the broker waits to repeat the read",
+				() => clock.pendingTimers > idle,
+				10_000,
+				systemClock,
+			);
+
+			caller.abort(reason);
+
+			expect({
+				refusal: await refusal,
+				waiting: clock.pendingTimers - idle,
+			}).toEqual({ refusal: reason, waiting: 0 });
 		});
 
 		it("rejects with its signal's reason once the signal aborts, moving nothing", async () => {
@@ -3114,34 +3197,6 @@ describe("NatsBroker", () => {
 			using proxy = await FaultProxy.start(brokerUrl());
 			const broker = await connectedBroker(new SystemClock(), proxy.url);
 			proxy.refuseNew();
-		it("asks for the record entries no more once its signal aborts, when the server left the last read unanswered", async () => {
-			using proxy = await FaultProxy.start(brokerUrl());
-			const { topic } = await declared();
-			const clock = new FakeClock();
-			const broker = await connectedBroker(clock, proxy.url);
-			const idle = clock.pendingTimers;
-			const caller = new AbortController();
-			const reason = new Error("the operator cancelled the redrive");
-			const reading = proxy.stallOn(TOPOLOGY_STREAM);
-			const refusal = broker.parking
-				.redrive(labelPrintOf(topic), { limit: 10 }, frameMover, caller.signal)
-				.catch((error: unknown) => error);
-			await reading;
-			await pollUntil(
-				"the broker waits to repeat the read",
-				() => clock.pendingTimers > idle,
-				10_000,
-				systemClock,
-			);
-
-			caller.abort(reason);
-
-			expect({
-				refusal: await refusal,
-				waiting: clock.pendingTimers - idle,
-			}).toEqual({ refusal: reason, waiting: 0 });
-		});
-
 			proxy.sever();
 			await pollUntil(
 				"the broker reads disconnected",

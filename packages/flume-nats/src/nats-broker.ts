@@ -10,7 +10,6 @@ import {
 	dialUntilConnected,
 	EventId,
 	FlumeInstance,
-	MAX_PUBLISH_DEADLINE_MS,
 	ParkingStore,
 	PreparedConsumer,
 	PublishRefusedError,
@@ -28,7 +27,6 @@ import {
 } from "@nats-io/jetstream";
 import { connect, NatsConnection } from "@nats-io/transport-node";
 import { ConsumerPulls, PullKind } from "./consumer-pulls";
-import { elapsed } from "./elapsed";
 import { GuardedBrokerProbe } from "./guarded-broker-probe";
 import { untilAnswered } from "./jetstream-answers";
 import { LoggingBrokerProbe } from "./logging-broker-probe";
@@ -59,17 +57,11 @@ import { NatsRetentionSweep } from "./nats-retention-sweep";
 import { NatsTopologyStore } from "./nats-topology-store";
 import {
 	deniedPermission,
-	duplicateInProcess,
 	foundNoStream,
 	reachedStreamLimit,
 	streamIsMissing,
 } from "./publish-failure";
-
-/** How long a publish and its repeats may take in all. No shorter than the longest publish deadline, so the dispatcher's deadline, not the client's, decides when an emit is unknown. */
-export const PUBLISH_REQUEST_TIMEOUT_MS = MAX_PUBLISH_DEADLINE_MS;
-
-/** How long a deduplicated publish waits before it repeats a publish the server answered as a duplicate still in process. */
-export const IN_PROCESS_RETRY_DELAY_MS = 100;
+import { repeatedWhileInProcess } from "./repeated-while-in-process";
 
 export function natsBroker(options: NatsBrokerOptions): BrokerFactory {
 	return (instance) => new NatsBroker(instance, options);
@@ -165,36 +157,25 @@ export class NatsBroker implements Broker {
 
 	async publish(topic: Topic, body: Bytes, eventId: EventId): Promise<void> {
 		const session = this.session;
-		if (!session?.state.connected)
-			throw new PublishRefusedError("disconnected", eventId);
+		if (!session) throw new PublishRefusedError("disconnected", eventId);
 
 		const stream = topicStreamName(topic);
 		const deduplicated = this.deduplication
 			? { msgID: `${eventId.producer}:${eventId.value}` }
 			: {};
-		const startedAt = this.instance.clock.monotonicNow();
-		let timeoutMs = PUBLISH_REQUEST_TIMEOUT_MS;
-		for (;;) {
-			try {
-				await session.client.publish(topicSubject(topic), body, {
-					expect: { streamName: stream },
-					timeout: timeoutMs,
-					...deduplicated,
-				});
-				return;
-			} catch (cause) {
-				if (!duplicateInProcess(cause))
-					throw await this.publishFailure(session, stream, eventId, cause);
-
-				await elapsed(IN_PROCESS_RETRY_DELAY_MS, this.instance.clock);
-				timeoutMs =
-					PUBLISH_REQUEST_TIMEOUT_MS -
-					(this.instance.clock.monotonicNow() - startedAt);
-				if (timeoutMs <= 0)
-					throw await this.publishFailure(session, stream, eventId, cause);
+		try {
+			await repeatedWhileInProcess(async (timeout) => {
 				if (!session.state.connected)
 					throw new PublishRefusedError("disconnected", eventId);
-			}
+
+				await session.client.publish(topicSubject(topic), body, {
+					expect: { streamName: stream },
+					timeout,
+					...deduplicated,
+				});
+			}, this.instance);
+		} catch (cause) {
+			throw await this.publishFailure(session, stream, eventId, cause);
 		}
 	}
 
@@ -205,6 +186,7 @@ export class NatsBroker implements Broker {
 		eventId: EventId,
 		cause: unknown,
 	): Promise<unknown> {
+		if (cause instanceof PublishRefusedError) return cause;
 		if (deniedPermission(cause))
 			return new PublishRejectedError("permission", eventId, cause);
 		if (reachedStreamLimit(cause))

@@ -9,6 +9,7 @@ import {
 	SubscriptionAddress,
 	TopologyLostError,
 	TopologyReadRefusedError,
+	TopologyWriteRefusedError,
 	unlistedPosition,
 } from "@joaofnds/flume";
 import {
@@ -18,7 +19,7 @@ import {
 	StoredMsg,
 } from "@nats-io/jetstream";
 import { deleteParked } from "./delete-parked";
-import { isMissing, untilAnswered } from "./jetstream-answers";
+import { foundNoLeader, isMissing, untilAnswered } from "./jetstream-answers";
 import {
 	parkingStreamName,
 	parkingSubject,
@@ -32,10 +33,12 @@ import {
 import { JetStreamSession } from "./nats-topology-store";
 import {
 	deniedPermission,
+	duplicateInProcess,
 	foundNoStream,
 	streamIsMissing,
 } from "./publish-failure";
 import { readStoredEntry } from "./read-stored-entry";
+import { repeatedWhileInProcess } from "./repeated-while-in-process";
 
 const SEQUENCE = /^[1-9][0-9]*$/;
 
@@ -131,10 +134,15 @@ export class NatsParkingStore implements ParkingStore {
 		const { client, manager } = this.session();
 		const stream = redriveStreamName(subscription.topic);
 		try {
-			const ack = await client.publish(redriveSubject(subscription), envelope, {
-				msgID: redriveMessageId(source),
-				expect: { streamName: stream },
-			});
+			const ack = await repeatedWhileInProcess(
+				(timeout) =>
+					client.publish(redriveSubject(subscription), envelope, {
+						msgID: redriveMessageId(source),
+						expect: { streamName: stream },
+						timeout,
+					}),
+				this.instance,
+			);
 			return !ack.duplicate;
 		} catch (cause) {
 			if (
@@ -142,6 +150,8 @@ export class NatsParkingStore implements ParkingStore {
 				(await streamIsMissing(manager.streams, stream))
 			)
 				throw new TopologyLostError(cause);
+			if (foundNoLeader(cause) || duplicateInProcess(cause))
+				throw new TopologyWriteRefusedError("unavailable", cause);
 
 			throw cause;
 		}

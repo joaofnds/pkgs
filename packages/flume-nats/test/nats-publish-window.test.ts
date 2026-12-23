@@ -13,8 +13,8 @@ import { FaultProxy, pollUntil } from "@joaofnds/flume-test-support";
 import { jetstream } from "@nats-io/jetstream";
 import { connect, NatsConnection, TimeoutError } from "@nats-io/transport-node";
 import { natsBroker } from "../src/index";
-import { PUBLISH_REQUEST_TIMEOUT_MS } from "../src/nats-broker";
 import { topicSubject } from "../src/nats-names";
+import { PUBLISH_REQUEST_TIMEOUT_MS } from "../src/repeated-while-in-process";
 import { brokerUrl } from "./broker-url";
 
 const systemClock = new SystemClock();
