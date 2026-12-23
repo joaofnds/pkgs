@@ -26,6 +26,7 @@ describe(NatsDeliveredMessage, () => {
 	let clock: FakeClock;
 	let delivery: SpyJetStreamDelivery;
 	let parking: ScriptedParkingPublisher;
+	let unsettled: number;
 
 	function pulled(): NatsDeliveredMessage {
 		return new NatsDeliveredMessage({
@@ -39,6 +40,9 @@ describe(NatsDeliveredMessage, () => {
 				clock,
 			}),
 			parking: { source: "flume__orders", publisher: parking },
+			unsettled: () => {
+				unsettled++;
+			},
 		});
 	}
 
@@ -46,6 +50,7 @@ describe(NatsDeliveredMessage, () => {
 		clock = new FakeClock();
 		delivery = new SpyJetStreamDelivery();
 		parking = new ScriptedParkingPublisher();
+		unsettled = 0;
 	});
 
 	it("extends a delivery until two thirds of its lease have passed since its pull", async () => {
@@ -127,6 +132,27 @@ describe(NatsDeliveredMessage, () => {
 		await park;
 
 		expect([acksBeforeConfirmation, delivery.acknowledgements]).toEqual([0, 1]);
+	});
+
+	it.each([
+		{
+			settlement: "an acknowledgement",
+			settle: (msg: NatsDeliveredMessage) => msg.ack(),
+		},
+		{
+			settlement: "an extension",
+			settle: (msg: NatsDeliveredMessage) => msg.extend(),
+		},
+		{
+			settlement: "a hand-back",
+			settle: (msg: NatsDeliveredMessage) => msg.nack(),
+		},
+	])("tells its consumer of $settlement that failed", async ({ settle }) => {
+		delivery.answer = () => Promise.reject(new Error("refused"));
+
+		await rejectionOf(settle(pulled()));
+
+		expect(unsettled).toBe(1);
 	});
 
 	describe("when the server does not confirm its acknowledgement", () => {

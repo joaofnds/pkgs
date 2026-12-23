@@ -7,6 +7,7 @@ import {
 	MAX_LEASE_MS,
 	ParkingLostError,
 	RetryPolicy,
+	SettlementUnconfirmedError,
 	Subscription,
 	SystemClock,
 	Topic,
@@ -28,6 +29,7 @@ import {
 	Status,
 	TimeoutError,
 } from "@nats-io/transport-node";
+import { rejectionOf } from "../test/rejection-of";
 import { GuardedBrokerProbe } from "./guarded-broker-probe";
 import { NatsConnectionState } from "./nats-connection-state";
 import {
@@ -52,6 +54,12 @@ const DISCONNECT: Status = { type: "disconnect", server: "127.0.0.1:4222" };
 const RECONNECT: Status = { type: "reconnect", server: "127.0.0.1:4222" };
 /** The longest pause after a failed pull. */
 const MAX_RECONNECT_DELAY_MS = 10_000;
+
+const consumerNotFound = new JetStreamApiError({
+	err_code: JetStreamApiCodes.ConsumerNotFound,
+	code: 404,
+	description: "consumer not found",
+});
 
 class EndedPull implements Pull {
 	constructor(private readonly failure?: unknown) {}
@@ -101,9 +109,10 @@ class ArrivingPull implements Pull {
 class ScriptedPulls implements PullSource {
 	sent = 0;
 	lookupFailure: unknown;
+	lookups = 0;
 
 	constructor(
-		private readonly script: Pull[],
+		readonly script: Pull[] = [],
 		private readonly log: string[] = [],
 		private readonly route = "topic",
 		private readonly exhausted: () => Pull = () => new WaitingPull(),
@@ -116,6 +125,7 @@ class ScriptedPulls implements PullSource {
 	}
 
 	async lookup(): Promise<unknown> {
+		this.lookups++;
 		if (this.lookupFailure !== undefined) throw this.lookupFailure;
 		return {};
 	}
@@ -698,11 +708,7 @@ describe(NatsConsumer, () => {
 			const topic = new ScriptedPulls([
 				new EndedPull(new PullStatusError(503, "")),
 			]);
-			topic.lookupFailure = new JetStreamApiError({
-				err_code: JetStreamApiCodes.ConsumerNotFound,
-				code: 404,
-				description: "consumer not found",
-			});
+			topic.lookupFailure = consumerNotFound;
 			const subject = consumerOf(topic);
 
 			await subject.activate();
@@ -743,18 +749,91 @@ describe(NatsConsumer, () => {
 		});
 	});
 
+	describe("when nobody confirms the settlement of its deliveries", () => {
+		async function unconfirmed(
+			topic: ScriptedPulls,
+			settle: (msg: DeliveredMessage) => Promise<unknown>,
+			statuses = new StatusFeed(),
+		): Promise<NatsConsumer> {
+			const delivery = new SpyJetStreamDelivery();
+			delivery.answer = async () => {
+				throw new SettlementUnconfirmedError();
+			};
+			topic.script.push(new ArrivingPull(Promise.resolve(delivery)));
+			const settled = Promise.withResolvers<void>();
+			const subject = consumerOf(topic, {
+				statuses,
+				deliver: async (msg) => {
+					await settle(msg);
+					settled.resolve();
+				},
+			});
+			await subject.activate();
+			await settled.promise;
+			return subject;
+		}
+
+		it("ends the subscription as lost once a lookup finds its consumer gone", async () => {
+			const topic = new ScriptedPulls();
+			topic.lookupFailure = consumerNotFound;
+
+			const subject = await unconfirmed(topic, (msg) => rejectionOf(msg.ack()));
+
+			expect(await subject.lifetime.terminal).toEqual({
+				status: "terminal",
+				reason: "lost",
+				cause: expect.any(TopologyLostError),
+			});
+		});
+
+		it("looks its consumer up once for those that fail together, and stays running while it is there", async () => {
+			const topic = new ScriptedPulls();
+
+			const subject = await unconfirmed(topic, (msg) =>
+				Promise.all([rejectionOf(msg.ack()), rejectionOf(msg.ack())]),
+			);
+
+			expect([topic.lookups, subject.lifetime.state.status]).toEqual([
+				1,
+				"running",
+			]);
+		});
+
+		it("ends the subscription as lost when its consumer went after an earlier one failed", async () => {
+			const topic = new ScriptedPulls();
+
+			const subject = await unconfirmed(topic, async (msg) => {
+				await rejectionOf(msg.ack());
+				topic.lookupFailure = consumerNotFound;
+				await rejectionOf(msg.ack());
+			});
+
+			expect(await subject.lifetime.terminal).toEqual(
+				expect.objectContaining({ reason: "lost" }),
+			);
+		});
+
+		it("looks nothing up while the connection is down", async () => {
+			const topic = new ScriptedPulls();
+			const statuses = new StatusFeed();
+
+			await unconfirmed(
+				topic,
+				async (msg) => {
+					await statuses.push(DISCONNECT);
+					await rejectionOf(msg.ack());
+				},
+				statuses,
+			);
+
+			expect(topic.lookups).toBe(0);
+		});
+	});
+
 	describe("when its redrive route is gone", () => {
 		it("ends the subscription as lost", async () => {
 			const subject = consumerOf([], {
-				redrive: redriveOf([
-					new EndedPull(
-						new JetStreamApiError({
-							err_code: JetStreamApiCodes.ConsumerNotFound,
-							code: 404,
-							description: "consumer not found",
-						}),
-					),
-				]),
+				redrive: redriveOf([new EndedPull(consumerNotFound)]),
 			});
 
 			await subject.activate();

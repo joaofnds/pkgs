@@ -89,6 +89,7 @@ export class NatsConsumer implements PreparedConsumer {
 	private pull?: Pull;
 	private reading?: Promise<void>;
 	private stopping = false;
+	private lookingUp = false;
 	private unwatch: (() => void)[] = [];
 
 	private readonly sub: Subscription;
@@ -241,7 +242,10 @@ export class NatsConsumer implements PreparedConsumer {
 			const ending = classifyPullError(cause);
 			if (ending !== "transient") return { cause, ending };
 
-			return this.transientUnlessGone(route, cause);
+			const loss = await this.lossOf(route);
+			return loss === undefined
+				? { cause, ending }
+				: { cause: loss, ending: "lost" };
 		}
 	}
 
@@ -265,22 +269,28 @@ export class NatsConsumer implements PreparedConsumer {
 			lease: broadcast ? new UnfencedLease(lease) : lease,
 			parking: { source: route.stream, publisher: this.endingOnLoss },
 			instanceId: broadcast ? this.instance.id : undefined,
+			unsettled: () => void this.endIfGone(route),
 		});
 	}
 
-	/** A pull sent after its consumer was deleted fails with no word of why, so the lookup tells a lost consumer from a passing fault. */
-	private async transientUnlessGone(
-		route: Route,
-		cause: unknown,
-	): Promise<PullOutcome> {
+	private async endIfGone(route: Route): Promise<void> {
+		if (this.lookingUp || !this.connection.connected) return;
+
+		this.lookingUp = true;
+		const loss = await this.lossOf(route);
+		this.lookingUp = false;
+		if (loss !== undefined) this.end("lost", new TopologyLostError(loss));
+	}
+
+	/** The server's refusal once the route's consumer is deleted. A pull or a settlement sent after that fails with no word of why, so only a lookup tells a lost consumer from a passing fault. */
+	private async lossOf(route: Route): Promise<unknown> {
 		try {
 			await route.source.lookup();
-		} catch (lookup) {
-			if (classifyPullError(lookup) === "lost")
-				return { cause: lookup, ending: "lost" };
+		} catch (cause) {
+			if (classifyPullError(cause) === "lost") return cause;
 		}
 
-		return { cause, ending: "transient" };
+		return undefined;
 	}
 
 	private readonly endingOnLoss: ParkingPublisher = {

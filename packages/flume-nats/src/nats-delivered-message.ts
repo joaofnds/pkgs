@@ -49,6 +49,8 @@ export interface NatsDelivery {
 	readonly lease: Lease;
 	readonly parking: Parking;
 	readonly instanceId?: string;
+	/** Told of each settlement that failed. */
+	readonly unsettled: () => void;
 }
 
 export class NatsDeliveredMessage implements DeliveredMessage {
@@ -63,6 +65,7 @@ export class NatsDeliveredMessage implements DeliveredMessage {
 	private readonly msg: JetStreamDelivery;
 	private readonly lease: Lease;
 	private readonly parking: Parking;
+	private readonly unsettled: () => void;
 
 	constructor(delivery: NatsDelivery) {
 		const { msg } = delivery;
@@ -72,6 +75,7 @@ export class NatsDeliveredMessage implements DeliveredMessage {
 		this.msg = msg;
 		this.lease = delivery.lease;
 		this.parking = delivery.parking;
+		this.unsettled = delivery.unsettled;
 		this.id = String(msg.seq);
 		this.body = msg.data;
 		this.deliveryCount = msg.info.deliveryCount;
@@ -79,20 +83,20 @@ export class NatsDeliveredMessage implements DeliveredMessage {
 	}
 
 	async ack(): Promise<void> {
-		await this.msg.acknowledge();
+		await this.settle(() => this.msg.acknowledge());
 	}
 
 	async extend(): Promise<Hold> {
 		if (this.lease.fenced()) return "fenced";
 
-		await this.lease.renew(() => this.msg.extend());
+		await this.lease.renew(() => this.settle(() => this.msg.extend()));
 		return "held";
 	}
 
 	async nack(delayMs?: number): Promise<Hold> {
 		if (this.lease.fenced()) return "fenced";
 
-		await this.msg.handBack(delayMs);
+		await this.settle(() => this.msg.handBack(delayMs));
 		return "held";
 	}
 
@@ -111,5 +115,14 @@ export class NatsDeliveredMessage implements DeliveredMessage {
 		);
 		await this.ack();
 		return "held";
+	}
+
+	private async settle(send: () => Promise<void>): Promise<void> {
+		try {
+			await send();
+		} catch (cause) {
+			this.unsettled();
+			throw cause;
+		}
 	}
 }
