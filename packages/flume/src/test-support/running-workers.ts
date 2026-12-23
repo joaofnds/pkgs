@@ -1,12 +1,13 @@
 import { ServerClock } from "../application/server-clock";
-import { Worker, WorkerOptions } from "../application/worker";
+import { WorkerOptions } from "../application/worker";
 import { JsonCodec, type Probe, Subscription } from "../index";
 import { FakeBroker } from "../testing/fake-broker";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeRandom } from "../testing/fake-random";
+import { DeclaredWorker } from "./declared-worker";
 
 export class RunningWorkers {
-	private readonly workers: Worker[] = [];
+	private readonly workers: DeclaredWorker[] = [];
 
 	constructor(private readonly defaults: WorkerOptions) {}
 
@@ -25,8 +26,8 @@ export class RunningWorkers {
 		});
 	}
 
-	create(options: Partial<WorkerOptions> = {}): Worker {
-		const worker = new Worker({ ...this.defaults, ...options });
+	create(options: Partial<WorkerOptions> = {}): DeclaredWorker {
+		const worker = new DeclaredWorker({ ...this.defaults, ...options });
 
 		this.workers.push(worker);
 
@@ -36,11 +37,11 @@ export class RunningWorkers {
 	async running(
 		sub: Subscription,
 		options: Partial<WorkerOptions> = {},
-	): Promise<Worker> {
+	): Promise<DeclaredWorker> {
 		const worker = this.create(options);
 
 		worker.register(sub);
-		await worker.start();
+		await worker.startDeclared();
 
 		return worker;
 	}

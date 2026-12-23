@@ -1,7 +1,7 @@
 import { InvalidRecordEntryError } from "../domain/invalid-record-entry-error";
 import { TopologyEntry } from "../domain/topology-entry";
 import { BrokerResource, PositionResource } from "../ports/topology-store";
-import { SubscriptionTerms } from "./governing-terms";
+import { SubscriptionTerms } from "./recorded-settings";
 
 type InspectedResource = BrokerResource | PositionResource;
 

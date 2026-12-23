@@ -14,6 +14,7 @@ import { CapturingConsumer } from "../test-support/capturing-consumer";
 import { caught } from "../test-support/caught";
 import { connectedBroker } from "../test-support/connected-broker";
 import { consumerStopFailure } from "../test-support/consumer-stop-failure";
+import { DeclaredWorker } from "../test-support/declared-worker";
 import { nextTurn, settlesWithinATurn } from "../test-support/event-loop-turn";
 import { HeldHandler } from "../test-support/held-handler";
 import { jsonEnvelope } from "../test-support/json-envelope";
@@ -57,7 +58,7 @@ describe(Worker, () => {
 	describe("when decoding synchronously stops the worker", () => {
 		let sub: Subscription;
 		let consumer: CapturingConsumer;
-		let w: Worker;
+		let w: DeclaredWorker;
 
 		beforeEach(async () => {
 			sub = sendEmail({ handler });
@@ -72,7 +73,7 @@ describe(Worker, () => {
 				},
 			});
 			w.register(sub);
-			await w.start();
+			await w.startDeclared();
 		});
 
 		it("rejects the delivery with an abort", async () => {
@@ -375,7 +376,7 @@ describe(Worker, () => {
 
 	describe("when the cutoff passes while a broadcast handler runs", () => {
 		let held: HeldHandler;
-		let w: Worker;
+		let w: DeclaredWorker;
 		let delivery: FakeDeliveredMessage;
 
 		beforeEach(async () => {
@@ -425,7 +426,7 @@ describe(Worker, () => {
 		it("rejects a second start", async () => {
 			const w = await workers.running(sendEmail({ handler }));
 
-			const again = w.start();
+			const again = w.startDeclared();
 
 			expect(await rejectionOf(again)).toEqual(
 				anError(WorkerAlreadyStartedError),
@@ -436,7 +437,7 @@ describe(Worker, () => {
 			const w = await workers.running(sendEmail({ handler }));
 			await w.stop(AbortSignal.abort());
 
-			const restart = w.start();
+			const restart = w.startDeclared();
 
 			expect(await rejectionOf(restart)).toEqual(
 				anError(WorkerAlreadyStartedError),
@@ -448,7 +449,7 @@ describe(Worker, () => {
 			const w = await workers.running(sub);
 			await w.stop(AbortSignal.abort());
 
-			await caught(w.start());
+			await caught(w.startDeclared());
 
 			expect(broker.isConsuming(sub)).toBe(false);
 		});
@@ -458,7 +459,7 @@ describe(Worker, () => {
 			w.register(sendEmail({ handler }));
 			await w.stop(AbortSignal.abort());
 
-			const start = w.start();
+			const start = w.startDeclared();
 
 			expect(await rejectionOf(start)).toEqual(
 				anError(WorkerAlreadyStartedError),
@@ -485,18 +486,18 @@ describe(Worker, () => {
 		describe("after a failed start", () => {
 			const failure = new Error("denied");
 			let consumer: RefusingConsumer;
-			let w: Worker;
+			let w: DeclaredWorker;
 
 			beforeEach(async () => {
 				consumer = new RefusingConsumer(broker, { failing: failure });
 				w = workers.create({ consumer });
 				w.register(sendEmail({ handler, name: "sibling" }));
 				w.register(sendEmail({ handler, name: "failing" }));
-				await caught(w.start());
+				await caught(w.startDeclared());
 			});
 
 			it("rejects a retry", async () => {
-				const retry = w.start();
+				const retry = w.startDeclared();
 
 				expect(await rejectionOf(retry)).toEqual(
 					anError(WorkerAlreadyStartedError),
@@ -552,7 +553,7 @@ describe(Worker, () => {
 		const third = new Error("third stop failed");
 		describe("with three consumers where the first and third fail", () => {
 			let second: Subscription;
-			let w: Worker;
+			let w: DeclaredWorker;
 
 			beforeEach(async () => {
 				const consumer = new StopOverridingConsumer(
@@ -568,7 +569,7 @@ describe(Worker, () => {
 				w.register(sendEmail({ handler, name: "first" }));
 				w.register(second);
 				w.register(sendEmail({ handler, name: "third" }));
-				await w.start();
+				await w.startDeclared();
 			});
 
 			it("rejects with every cause", async () => {
@@ -617,7 +618,7 @@ describe(Worker, () => {
 			const w = workers.create({ consumer });
 			w.register(sendEmail({ handler, name: "first" }));
 			w.register(second);
-			await w.start();
+			await w.startDeclared();
 
 			const stopping = w.stop(AbortSignal.abort());
 			const secondConsumes = broker.isConsuming(second);

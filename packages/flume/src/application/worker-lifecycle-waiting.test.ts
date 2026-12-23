@@ -1,35 +1,20 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { InvalidDeclarationError } from "../domain/invalid-declaration-error";
-import { TopicSettings } from "../domain/topology-entry";
 import {
 	JsonCodec,
 	type PreparedConsumer,
 	type SubscriptionHealth,
-	Topic,
 	TopologyLostError,
 } from "../index";
 import { caught } from "../test-support/caught";
 import { consumerBySubscription } from "../test-support/consumer-by-subscription";
+import { declaredSettings } from "../test-support/declared-settings";
 import { jobsSubscription } from "../test-support/jobs-subscription";
 import { preparedHandle } from "../test-support/prepared-handle";
 import { RunningWorkers } from "../test-support/running-workers";
-import { termsOf } from "../test-support/terms-of";
 import { FakeClock, FakeProbe, FakeRandom } from "../testing";
 import { ServerClock } from "./server-clock";
 import { Worker } from "./worker";
-
-const topic = new Topic("jobs");
-
-const RETENTIONS: ReadonlyMap<string, TopicSettings> = new Map([
-	[
-		topic.key(),
-		{
-			strategy: "untilAcknowledged",
-			maxAgeMs: 60_000,
-			deduplicationWindowMs: 60_000,
-		},
-	],
-]);
 
 describe(Worker, () => {
 	describe("lifetime", () => {
@@ -73,16 +58,9 @@ describe(Worker, () => {
 
 				sibling = run.register(jobsSubscription("sibling"));
 				failed = run.register(waiting);
-				await run.start({
-					waiting: [waiting],
-					ended: [],
-					terms: termsOf(jobsSubscription("sibling")),
-					retentions: RETENTIONS,
-				});
+				await run.startDeclared(waiting);
 
-				admission = await caught(
-					run.admit(waiting, termsOf(jobsSubscription("waiting")), RETENTIONS),
-				);
+				admission = await caught(run.admit(waiting, declaredSettings(waiting)));
 			});
 
 			it("settles the admission", () => {
@@ -123,12 +101,7 @@ describe(Worker, () => {
 
 				sibling = run.register(jobsSubscription("sibling"));
 				lost = run.register(waiting);
-				await run.start({
-					waiting: [waiting],
-					ended: [],
-					terms: termsOf(jobsSubscription("sibling")),
-					retentions: RETENTIONS,
-				});
+				await run.startDeclared(waiting);
 
 				run.end({ subscription: waiting, reason: "lost", lost: ["messages"] });
 			});
@@ -158,12 +131,7 @@ describe(Worker, () => {
 				const waiting = jobsSubscription("waiting");
 				const run = workers.create({ probe });
 				const health = run.register(waiting);
-				await run.start({
-					waiting: [waiting],
-					ended: [],
-					terms: termsOf(jobsSubscription("sibling")),
-					retentions: RETENTIONS,
-				});
+				await run.startDeclared(waiting);
 				const stopped = run.stop(AbortSignal.abort());
 
 				run.end({ subscription: waiting, reason: "lost", lost: ["messages"] });
@@ -182,12 +150,7 @@ describe(Worker, () => {
 				const waiting = jobsSubscription("waiting");
 				const run = workers.create({ probe });
 				const health = run.register(waiting);
-				await run.start({
-					waiting: [waiting],
-					ended: [],
-					terms: termsOf(jobsSubscription("sibling")),
-					retentions: RETENTIONS,
-				});
+				await run.startDeclared(waiting);
 				const stopped = run.stop(AbortSignal.abort());
 
 				run.refuse(
@@ -219,17 +182,8 @@ describe(Worker, () => {
 					probe,
 				});
 				const health = run.register(waiting);
-				await run.start({
-					waiting: [waiting],
-					ended: [],
-					terms: termsOf(jobsSubscription("sibling")),
-					retentions: RETENTIONS,
-				});
-				const admission = run.admit(
-					waiting,
-					termsOf(jobsSubscription("waiting")),
-					RETENTIONS,
-				);
+				await run.startDeclared(waiting);
+				const admission = run.admit(waiting, declaredSettings(waiting));
 				await entered.promise;
 
 				const stopped = run.stop(AbortSignal.abort());

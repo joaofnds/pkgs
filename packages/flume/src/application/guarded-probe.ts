@@ -49,15 +49,15 @@ export class GuardedProbe {
 		);
 	}
 
-	subscriptionEnded(failure: ConsumerFailure, sub?: Subscription): void {
+	subscriptionEnded(sub: Subscription, failure: ConsumerFailure): void {
 		observeSafely(() =>
 			this.delegate.subscriptionEnded?.(
 				Object.freeze({
 					reason: failure.reason,
-					topic: sub?.topic.name,
-					subscription: sub?.name,
-					namespace: sub?.namespace,
-					delivery: sub?.delivery,
+					topic: sub.topic.name,
+					subscription: sub.name,
+					namespace: sub.namespace,
+					delivery: sub.delivery,
 					...(failure.cause === undefined
 						? {}
 						: { cause: observeFailure(failure.cause) }),

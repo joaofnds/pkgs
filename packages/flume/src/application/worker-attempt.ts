@@ -110,7 +110,7 @@ export class WorkerAttempt {
 		envelope: Envelope,
 		attempt: number,
 	): Promise<void> {
-		const { sub, msg, terms } = this.delivery;
+		const { sub, terms } = this.delivery;
 
 		if (terms.retry.exhaustedBy(attempt))
 			return this.giveUp(cause, "handler", { cause: "exhausted" });
@@ -121,7 +121,7 @@ export class WorkerAttempt {
 			jitter: this.services.random.fraction(),
 		});
 		const expiresFirst = meetsRetentionDeadline({
-			remainingMs: this.services.retention.remainingMs(msg),
+			remainingMs: this.remainingMs(),
 			retryDelayMs: delayMs,
 			leaseMs: terms.leaseMs,
 		});
@@ -135,6 +135,15 @@ export class WorkerAttempt {
 		this.probe.failed(cause, "handler");
 
 		return this.runAgainAfter(delayMs, envelope, attempt + 1);
+	}
+
+	/** The time the message has left before its topic's age removes it, which a redriven message no longer has. */
+	private remainingMs(): number {
+		const { msg, terms } = this.delivery;
+
+		if (msg.route === "redrive") return Number.POSITIVE_INFINITY;
+
+		return msg.storedAtMs + terms.maxAgeMs - this.services.serverClock.nowMs();
 	}
 
 	/** Runs a broadcast event again in place, since no other instance reads its delivery. */

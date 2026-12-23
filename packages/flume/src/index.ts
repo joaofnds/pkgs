@@ -52,8 +52,11 @@ export type { PortContract, PortMembers } from "./application/validate-port";
 export { validatePort } from "./application/validate-port";
 export { WorkerAlreadyStartedError } from "./application/worker-already-started-error";
 export { WorkerEndedError } from "./application/worker-ended-error";
+export type {
+	WorkerFailure,
+	WorkerOutcome,
+} from "./application/worker-outcome";
 export { WorkerRollbackFailedError } from "./application/worker-rollback-failed-error";
-export type { WorkerFailure, WorkerOutcome } from "./application/worker-run";
 export { WorkerStopFailedError } from "./application/worker-stop-failed-error";
 export type {
 	SubscriptionHealth,

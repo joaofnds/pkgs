@@ -6,6 +6,7 @@ import {
 	type GapObservation,
 	type ParkedExpiryObservation,
 	type Probe,
+	type SubscriptionEndObservation,
 	type SubscriptionObservation,
 	type TopologyDriftObservation,
 } from "../index";
@@ -38,6 +39,14 @@ const drift: TopologyDriftObservation = {
 	declared: -1,
 	actual: 1_000,
 };
+const end: SubscriptionEndObservation = {
+	reason: "failed",
+	topic: "orders",
+	namespace: "billing",
+	subscription: "charge",
+	delivery: DeliveryMode.Competing,
+	cause: error,
+};
 const gap: GapObservation = {
 	topic: "orders",
 	namespace: "billing",
@@ -57,10 +66,9 @@ const timing = { handlerDurationMs: 1, endToEndLatencyMs: 2 };
 
 const records: Record<keyof Probe, Recording> = {
 	subscriptionEnded: {
-		report: (probe) =>
-			probe.subscriptionEnded({ reason: "failed", cause: error }),
+		report: (probe) => probe.subscriptionEnded(end),
 		recorded: (probe) => probe.subscriptionEndings,
-		expected: { reason: "failed", cause: error },
+		expected: end,
 	},
 	topologyDrift: {
 		report: (probe) => probe.topologyDrift(drift),

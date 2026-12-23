@@ -14,6 +14,7 @@ import {
 import { anError } from "../test-support/an-error";
 import { caught } from "../test-support/caught";
 import { consumerBySubscription } from "../test-support/consumer-by-subscription";
+import { DeclaredWorker } from "../test-support/declared-worker";
 import { DeliveringOnActivation } from "../test-support/delivering-on-activation";
 import { jobsSubscription } from "../test-support/jobs-subscription";
 import { jsonBytes } from "../test-support/json-bytes";
@@ -66,7 +67,7 @@ describe(Worker, () => {
 			const refusal = new Error("binding refused");
 			let second: PromiseWithResolvers<PreparedConsumer>;
 			let pulled: RecordingReader;
-			let run: Worker;
+			let run: DeclaredWorker;
 			let refused: SubscriptionHealth;
 			let started: Promise<unknown>;
 
@@ -86,7 +87,7 @@ describe(Worker, () => {
 				});
 				run.register(jobsSubscription("first"));
 				refused = run.register(jobsSubscription("second"));
-				started = caught(run.start());
+				started = caught(run.startDeclared());
 				await preparingSecond.promise;
 			});
 
@@ -142,7 +143,7 @@ describe(Worker, () => {
 		describe("when a prepared handle stops before commit", () => {
 			let early: RecordingReader;
 			let later: PromiseWithResolvers<PreparedConsumer>;
-			let run: Worker;
+			let run: DeclaredWorker;
 			let started: Promise<unknown>;
 
 			beforeEach(async () => {
@@ -161,7 +162,7 @@ describe(Worker, () => {
 				});
 				run.register(jobsSubscription("first"));
 				run.register(jobsSubscription("second"));
-				started = caught(run.start());
+				started = caught(run.startDeclared());
 				await installing.promise;
 			});
 
@@ -214,7 +215,7 @@ describe(Worker, () => {
 			let b: ReturnType<typeof preparedHandle>;
 			let first: SubscriptionHealth;
 			let sibling: SubscriptionHealth;
-			let run: Worker;
+			let run: DeclaredWorker;
 
 			beforeEach(async () => {
 				a = preparedHandle();
@@ -224,7 +225,7 @@ describe(Worker, () => {
 				});
 				first = run.register(jobsSubscription("a"));
 				sibling = run.register(jobsSubscription("b"));
-				await run.start();
+				await run.startDeclared();
 			});
 
 			it("ends a refused subscription terminal", async () => {
@@ -256,7 +257,7 @@ describe(Worker, () => {
 			});
 			run.register(jobsSubscription("running"));
 			const refused = run.register(jobsSubscription("refused"));
-			await run.start();
+			await run.startDeclared();
 
 			refusedReader.lifetime.fail("refused", refusal);
 			await refused.terminal;
@@ -290,7 +291,7 @@ describe(Worker, () => {
 			run.register(jobsSubscription("first"));
 			const isolated = run.register(jobsSubscription("second"));
 
-			await run.start();
+			await run.startDeclared();
 			await isolated.terminal;
 			await run.stop(AbortSignal.abort());
 
@@ -300,7 +301,7 @@ describe(Worker, () => {
 		describe("when a binding fails and the cleanup of another fails", () => {
 			const denied = new Error("subscription inspection refused");
 			const cleanup = new Error("close failed");
-			let run: Worker;
+			let run: DeclaredWorker;
 			let failed: SubscriptionHealth;
 			let start: Promise<unknown>;
 
@@ -321,7 +322,7 @@ describe(Worker, () => {
 				run.register(jobsSubscription("first"));
 				failed = run.register(jobsSubscription("second"));
 
-				start = rejectionOf(run.start());
+				start = rejectionOf(run.startDeclared());
 			});
 
 			afterEach(async () => {
@@ -366,7 +367,7 @@ describe(Worker, () => {
 			let reader: RecordingReader;
 			let first: SubscriptionHealth;
 			let failed: SubscriptionHealth;
-			let run: Worker;
+			let run: DeclaredWorker;
 			let start: Promise<void>;
 
 			beforeEach(async () => {
@@ -385,7 +386,7 @@ describe(Worker, () => {
 				});
 				first = run.register(jobsSubscription("first"));
 				failed = run.register(jobsSubscription("second"));
-				start = run.start();
+				start = run.startDeclared();
 				await prepared.promise;
 			});
 
@@ -399,7 +400,7 @@ describe(Worker, () => {
 			});
 
 			it("refuses a second start", async () => {
-				const restart = run.start();
+				const restart = run.startDeclared();
 
 				expect(await rejectionOf(restart)).toEqual(
 					anError(WorkerAlreadyStartedError),
@@ -464,7 +465,7 @@ describe(Worker, () => {
 			const run = workers.create({ consumer });
 			run.register(jobsSubscription("billing"));
 
-			await run.start();
+			await run.startDeclared();
 			await consumer.delivered;
 
 			expect(message.acked).toBe(true);

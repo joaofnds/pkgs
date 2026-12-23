@@ -6,7 +6,7 @@ import { Declaration } from "../ports/declaration";
 import { TopologyDriftObservation } from "../ports/probe";
 import { TopologyEntryAddress, TopologyStore } from "../ports/topology-store";
 import { sourceOf } from "./entry-source";
-import { SubscriptionTerms } from "./governing-terms";
+import { SubscriptionTerms } from "./recorded-settings";
 import { recordedTerms } from "./recorded-terms";
 import { driftFrom } from "./topology-drift";
 import { TopologyObservation, UnreadEntry } from "./topology-observation";

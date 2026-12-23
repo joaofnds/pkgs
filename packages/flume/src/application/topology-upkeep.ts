@@ -96,8 +96,7 @@ export class TopologyUpkeep {
 			clock,
 			declarer,
 			waits: (subscription) => worker.waits(subscription),
-			admit: (subscription, { terms, retentions }) =>
-				worker.admit(subscription, terms, retentions),
+			admit: (subscription, recorded) => worker.admit(subscription, recorded),
 			end: (end) => worker.end(end),
 			refuse: (subscription, cause) => worker.refuse(subscription, cause),
 			failed: (subscription, cause) =>
@@ -113,17 +112,11 @@ export class TopologyUpkeep {
 		});
 	}
 
-	private apply({
-		drift,
-		unread,
-		retired,
-		terms,
-		retentions,
-	}: TopologyObservation): void {
+	private apply(observation: TopologyObservation): void {
 		const { worker, topics, registrations } = this.options;
+		const { drift, unread, retired, retentions } = observation;
 
-		worker.governTerms(terms);
-		worker.governRetentions(retentions);
+		worker.govern(observation);
 		topics.govern(retentions);
 		this.options.drift.replace(
 			drift,

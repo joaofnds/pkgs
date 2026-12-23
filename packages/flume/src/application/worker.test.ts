@@ -16,6 +16,7 @@ import { RawBytesCodec } from "../test-support/raw-bytes-codec";
 import { RunningWorkers } from "../test-support/running-workers";
 import { sendEmail } from "../test-support/send-email";
 import { TermsRecordingConsumer } from "../test-support/terms-recording-consumer";
+import { unboundedStart } from "../test-support/unbounded-start";
 import { UNSWEPT_TOPICS } from "../test-support/unswept-topics";
 import { userCreatedDelivery } from "../test-support/user-created-delivery";
 import { FakeBroker } from "../testing/fake-broker";
@@ -212,37 +213,28 @@ describe(Worker, () => {
 				const w = workers.create({ consumer });
 				w.register(sub);
 
-				await w.start({
-					waiting: [],
-					ended: [],
-					terms: new Map([
-						[sub.key(), { leaseMs: sub.leaseMs, maxAttempts: 3 }],
-					]),
-					retentions: new Map([
-						[
-							topic.key(),
-							{ strategy, maxAgeMs: 60_000, deduplicationWindowMs: 60_000 },
-						],
-					]),
-				});
+				await w.start(
+					{
+						waiting: [],
+						ended: [],
+						terms: new Map([
+							[sub.key(), { leaseMs: sub.leaseMs, maxAttempts: 3 }],
+						]),
+						retentions: new Map([
+							[
+								topic.key(),
+								{ strategy, maxAgeMs: 60_000, deduplicationWindowMs: 60_000 },
+							],
+						]),
+					},
+					unboundedStart(),
+				);
 
 				expect(
 					consumer.prepared.map((terms) => terms.removesAcknowledged),
 				).toEqual([removesAcknowledged]);
 			},
 		);
-
-		it("tells the consumer its topic keeps acknowledged messages when started with no plan, since no record says otherwise", async () => {
-			const consumer = new TermsRecordingConsumer(broker);
-			const w = workers.create({ consumer });
-			w.register(sendEmail({ handler }));
-
-			await w.start();
-
-			expect(
-				consumer.prepared.map((terms) => terms.removesAcknowledged),
-			).toEqual([false]);
-		});
 	});
 
 	it("processes each handler independently when one fails", async () => {
@@ -254,7 +246,7 @@ describe(Worker, () => {
 		const w = workers.create();
 		w.register(subOne);
 		w.register(subTwo);
-		await w.start();
+		await w.startDeclared();
 		const body = jsonEnvelope({ foo: "bar" });
 
 		const msgOne = await broker.deliverFresh(subOne, { id: "1", body });

@@ -78,24 +78,6 @@ describe(Worker, () => {
 		});
 	});
 
-	it("retries a failing delivery of a topic whose age it does not know", async () => {
-		handler.shouldFail = true;
-		const sub = sendEmail({ handler });
-		await workers.running(sub);
-
-		const msg = await broker.deliverFresh(sub, {
-			id: "1",
-			body: jsonEnvelope({}),
-			storedAtMs: clock.now().getTime() - 365 * 24 * 60 * 60 * 1000,
-		});
-
-		expect(settlementOf(msg)).toEqual({
-			acked: false,
-			nacked: true,
-			parked: false,
-		});
-	});
-
 	describe("when the handler throws", () => {
 		let msg: FakeDeliveredMessage;
 
@@ -153,7 +135,10 @@ describe(Worker, () => {
 		handler.shouldFail = true;
 		const sub = sendEmail({ handler, leaseMs: 30_000, maxAttempts: 10 });
 		const w = await workers.running(sub);
-		w.governTerms(new Map([[sub.key(), { leaseMs: 5_000, maxAttempts: 10 }]]));
+		w.govern({
+			terms: new Map([[sub.key(), { leaseMs: 5_000, maxAttempts: 10 }]]),
+			retentions: new Map(),
+		});
 
 		const msg = await broker.redeliver(sub, {
 			id: "1",

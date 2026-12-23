@@ -59,6 +59,7 @@ import { Retirer } from "./retirer";
 import { RollbackFailedError } from "./rollback-failed-error";
 import { ServerClock } from "./server-clock";
 import { parseStartOptions, StartOptions } from "./start-options";
+import { StartSignals } from "./start-plan";
 import { StopFailedError } from "./stop-failed-error";
 import { parseSubscribeOptions, SubscribeOptions } from "./subscribe-options";
 import { SubscriptionParking } from "./subscription-parking";
@@ -68,7 +69,6 @@ import { TopologyRecord } from "./topology-record";
 import { TopologyUpkeep } from "./topology-upkeep";
 import { undeclaredTargets } from "./undeclared-targets";
 import { Worker, WorkerOptions } from "./worker";
-import { StartSignals } from "./worker-run";
 import { SubscriptionHealth } from "./worker-subscription";
 
 const DEFAULT_STOP_DEADLINE_MS = 30_000;

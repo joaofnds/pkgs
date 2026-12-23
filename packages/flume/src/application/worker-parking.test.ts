@@ -21,6 +21,7 @@ import { RunningWorkers } from "../test-support/running-workers";
 import { sendEmail } from "../test-support/send-email";
 import { settlementOf } from "../test-support/settlement-of";
 import { ThrowingHandler } from "../test-support/throwing-handler";
+import { unboundedStart } from "../test-support/unbounded-start";
 import { FakeBroker } from "../testing/fake-broker";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeDeliveredMessage } from "../testing/fake-delivered-message";
@@ -273,23 +274,26 @@ describe(Worker, () => {
 			const w = workers.create();
 
 			w.register(sub);
-			await w.start({
-				waiting: [],
-				ended: [],
-				terms: new Map([
-					[sub.key(), { leaseMs, maxAttempts: sub.retry.maxAttempts }],
-				]),
-				retentions: new Map([
-					[
-						topic.key(),
-						{
-							strategy: "untilAcknowledged",
-							maxAgeMs,
-							deduplicationWindowMs: maxAgeMs,
-						},
-					],
-				]),
-			});
+			await w.start(
+				{
+					waiting: [],
+					ended: [],
+					terms: new Map([
+						[sub.key(), { leaseMs, maxAttempts: sub.retry.maxAttempts }],
+					]),
+					retentions: new Map([
+						[
+							topic.key(),
+							{
+								strategy: "untilAcknowledged",
+								maxAgeMs,
+								deduplicationWindowMs: maxAgeMs,
+							},
+						],
+					]),
+				},
+				unboundedStart(),
+			);
 		});
 
 		it("parks it with cause retention-deadline once its handler ran", async () => {

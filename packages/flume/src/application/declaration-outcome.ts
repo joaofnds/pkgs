@@ -4,7 +4,7 @@ import { TopicSettings } from "../domain/topology-entry";
 import { TopologyDriftObservation } from "../ports/probe";
 import { TopologyWriteRefusedError } from "../ports/topology-write-refused-error";
 import { DeclarationSettlement } from "./declaration-settlement";
-import { SubscriptionTerms } from "./governing-terms";
+import { RecordedSettings, SubscriptionTerms } from "./recorded-settings";
 import {
 	SubscriptionEnding,
 	TopicEnd,
@@ -12,15 +12,13 @@ import {
 	TopologyEndReason,
 } from "./topology-end";
 
-export interface DeclarationOutcome {
+export interface DeclarationOutcome extends RecordedSettings {
 	readonly drift: readonly TopologyDriftObservation[];
 	readonly waiting: readonly Subscription[];
 	/** Broadcast subscriptions whose instance position the server refused to create. */
 	readonly refusedPositions: readonly PositionRefusal[];
 	readonly ended: readonly TopologyEnd[];
 	readonly endedTopics: readonly TopicEnd[];
-	readonly terms: ReadonlyMap<string, SubscriptionTerms>;
-	readonly retentions: ReadonlyMap<string, TopicSettings>;
 }
 
 export interface PositionRefusal {

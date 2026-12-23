@@ -55,10 +55,10 @@ export interface SweepFailureObservation extends FailureObservation {
 
 export interface SubscriptionEndObservation {
 	readonly reason: ConsumerFailure["reason"];
-	readonly topic?: string;
-	readonly subscription?: string;
-	readonly namespace?: string;
-	readonly delivery?: DeliveryMode;
+	readonly topic: string;
+	readonly subscription: string;
+	readonly namespace: string;
+	readonly delivery: DeliveryMode;
 	readonly cause?: FailureObservation;
 }
 

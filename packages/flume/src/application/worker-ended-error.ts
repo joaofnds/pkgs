@@ -1,4 +1,4 @@
-import type { WorkerFailure } from "./worker-run";
+import type { WorkerFailure } from "./worker-outcome";
 
 export class WorkerEndedError extends Error {
 	constructor(readonly outcome: WorkerFailure) {

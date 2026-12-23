@@ -1,4 +1,4 @@
-import { SubscriptionTerms } from "../application/governing-terms";
+import { SubscriptionTerms } from "../application/recorded-settings";
 import { Subscription } from "../index";
 
 export function termsOf(

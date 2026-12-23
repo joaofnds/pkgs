@@ -3,9 +3,9 @@ import { Subscription } from "../domain/subscription";
 import { Topic } from "../domain/topic";
 import { ConsumerLifetime } from "../mechanism/consumer-lifetime";
 import { InFlightWork } from "../mechanism/in-flight-work";
+import { rejections } from "../mechanism/rejections";
 import {
 	Consumer,
-	ConsumerTerms,
 	DeliveredMessage,
 	PreparedConsumer,
 } from "../ports/consumer";
@@ -15,6 +15,9 @@ import {
 	ConsumerState,
 } from "../ports/consumer-observation";
 import { ConsumerStopFailedError } from "./consumer-stop-failed-error";
+import { GoverningTerms } from "./governing-terms";
+import { RecordedSettings } from "./recorded-settings";
+import { failedBy } from "./terminal-failure";
 
 export interface SubscriptionIdentity {
 	readonly topic: Topic;
@@ -33,10 +36,7 @@ export interface SubscriptionHealth {
 }
 
 export interface SubscriptionReports {
-	readonly failed: (
-		failure: ConsumerFailure,
-		source: WorkerSubscription,
-	) => void;
+	readonly failed: (failure: ConsumerFailure) => void;
 	readonly readFailed: (cause: unknown) => void;
 	readonly sweepFailed: (cause: unknown) => void;
 }
@@ -52,6 +52,7 @@ export class WorkerSubscription {
 	private closing?: Promise<void>;
 	private pulling?: Promise<void>;
 	private droppedCount = 0;
+	private terms?: GoverningTerms;
 	private readonly running = new Map<string, DeliveredMessage>();
 	private readonly deliveries = new InFlightWork();
 	readonly observation: SubscriptionHealth;
@@ -120,12 +121,17 @@ export class WorkerSubscription {
 		return this.active && (status === "starting" || status === "running");
 	}
 
+	govern(recorded: RecordedSettings): void {
+		this.terms?.govern(recorded);
+	}
+
 	async prepare(
 		consumer: Consumer,
-		terms: ConsumerTerms,
+		terms: GoverningTerms,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
 		signal: AbortSignal,
 	): Promise<void> {
+		this.terms = terms;
 		this.preparing = Promise.resolve().then(() => {
 			signal.throwIfAborted();
 
@@ -139,20 +145,9 @@ export class WorkerSubscription {
 		this.handle = await this.preparing;
 		this.handle.lifetime.observeReadFailures(this.reports.readFailed);
 		this.handle.lifetime.observeSweepFailures(this.reports.sweepFailed);
-		this.detach = this.handle.lifetime.observeTerminal((outcome) => {
-			this.shutdown.abort();
-			if (outcome.status === "terminal") {
-				this.reportFailure(outcome);
-			} else if (!this.active && !signal.aborted) {
-				this.reportFailure({
-					status: "terminal",
-					reason: "failed",
-					cause: new Error("prepared subscription stopped before activation"),
-				});
-			} else {
-				this.lifetime.stop();
-			}
-		});
+		this.detach = this.handle.lifetime.observeTerminal((outcome) =>
+			this.consumerEnded(outcome, signal),
+		);
 	}
 
 	startPulling(signal: AbortSignal): void {
@@ -167,16 +162,12 @@ export class WorkerSubscription {
 			.catch((cause: unknown) => {
 				if (signal.aborted || this.lifetime.state.status === "terminal") return;
 
-				this.reportFailure({
-					status: "terminal",
-					reason: "failed",
-					cause,
-				});
+				this.reportFailure(failedBy(cause));
 			});
 	}
 
 	reportFailure(failure: ConsumerFailure): void {
-		this.reports.failed(failure, this);
+		this.reports.failed(failure);
 		this.end(failure);
 	}
 
@@ -197,33 +188,51 @@ export class WorkerSubscription {
 		return this.closing;
 	}
 
-	private async dispose(): Promise<void> {
-		try {
-			const handle =
-				this.handle ?? (await this.preparing?.catch(() => undefined));
-			const results = await Promise.allSettled([
-				Promise.try(() => this.detach?.()),
-				Promise.try(() => handle?.stop()),
-				this.pulling,
-			]);
+	private consumerEnded(outcome: ConsumerOutcome, start: AbortSignal): void {
+		this.shutdown.abort();
 
-			await this.deliveries.settled();
-			const errors = results.flatMap((r) =>
-				r.status === "rejected" ? [r.reason] : [],
-			);
-			if (errors.length === 1) throw errors[0];
-
-			if (errors.length)
-				throw new AggregateError(errors, "subscription shutdown failed");
-
-			this.lifetime.stop();
-		} catch (cause) {
-			this.lifetime.fail("failed", cause);
-			throw new ConsumerStopFailedError({
-				topic: this.sub.topic.name,
-				subscription: this.sub.name,
-				cause,
-			});
+		if (outcome.status === "terminal") {
+			this.reportFailure(outcome);
+			return;
 		}
+
+		if (this.active || start.aborted) {
+			this.lifetime.stop();
+			return;
+		}
+
+		this.reportFailure(
+			failedBy(new Error("prepared subscription stopped before activation")),
+		);
+	}
+
+	private async dispose(): Promise<void> {
+		if (this.handle === undefined) await Promise.allSettled([this.preparing]);
+
+		const disposed = await Promise.allSettled([
+			Promise.try(() => this.detach?.()),
+			Promise.try(() => this.handle?.stop()),
+			this.pulling,
+		]);
+		await this.deliveries.settled();
+
+		const failures = rejections(disposed);
+		if (failures.length === 0) {
+			this.lifetime.stop();
+			return;
+		}
+
+		const cause =
+			failures.length === 1
+				? failures[0]
+				: new AggregateError(failures, "subscription shutdown failed");
+
+		this.lifetime.fail("failed", cause);
+
+		throw new ConsumerStopFailedError({
+			topic: this.sub.topic.name,
+			subscription: this.sub.name,
+			cause,
+		});
 	}
 }

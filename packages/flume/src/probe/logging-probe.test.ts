@@ -208,7 +208,9 @@ describe(LoggingProbe, () => {
 		probe.subscriptionEnded({
 			reason: "failed",
 			topic: "orders",
+			namespace: "billing",
 			subscription: "charge",
+			delivery: DeliveryMode.Competing,
 			cause: { name: "Error", message: "connection reset" },
 		});
 
@@ -219,7 +221,9 @@ describe(LoggingProbe, () => {
 				fields: {
 					reason: "failed",
 					topic: "orders",
+					namespace: "billing",
 					subscription: "charge",
+					delivery: DeliveryMode.Competing,
 					cause: "connection reset",
 				},
 			},
@@ -230,14 +234,22 @@ describe(LoggingProbe, () => {
 		probe.subscriptionEnded({
 			reason: "retired",
 			topic: "orders",
+			namespace: "billing",
 			subscription: "charge",
+			delivery: DeliveryMode.Competing,
 		});
 
 		expect(logger.lines).toEqual([
 			{
 				level: "error",
 				event: "flume.subscription_ended",
-				fields: { reason: "retired", topic: "orders", subscription: "charge" },
+				fields: {
+					reason: "retired",
+					topic: "orders",
+					namespace: "billing",
+					subscription: "charge",
+					delivery: DeliveryMode.Competing,
+				},
 			},
 		]);
 	});

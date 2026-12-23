@@ -3,7 +3,7 @@ import { UnreadableRecordEntryError } from "../domain/unreadable-record-entry-er
 import { TopologyDriftObservation } from "../ports/probe";
 import { LostResources } from "../ports/retention-sweep";
 import { TopologyWriteRefusedError } from "../ports/topology-write-refused-error";
-import { SubscriptionTerms } from "./governing-terms";
+import { SubscriptionTerms } from "./recorded-settings";
 import { SubscriptionEnding, TopologyEndReason } from "./topology-end";
 
 export interface DeclaredEntry {

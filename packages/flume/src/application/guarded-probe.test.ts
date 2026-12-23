@@ -34,7 +34,7 @@ describe(GuardedProbe, () => {
 	};
 	const members: Record<keyof Probe, Member> = {
 		subscriptionEnded: {
-			call: (target) => target.subscriptionEnded(failure, sub),
+			call: (target) => target.subscriptionEnded(sub, failure),
 			recorded: (delegate) => delegate.subscriptionEndings,
 		},
 		topologyDrift: {
@@ -172,8 +172,8 @@ describe(GuardedProbe, () => {
 			reason: "refused",
 		};
 
-		probe.subscriptionEnded(failure, sub);
-		probe.subscriptionEnded(failure, broadcast);
+		probe.subscriptionEnded(sub, failure);
+		probe.subscriptionEnded(broadcast, failure);
 
 		expect(delegate.subscriptionEndings.map((event) => event.delivery)).toEqual(
 			[DeliveryMode.Competing, DeliveryMode.Broadcast],
@@ -181,10 +181,11 @@ describe(GuardedProbe, () => {
 	});
 
 	it("reports an ended subscription's cause", () => {
-		probe.subscriptionEnded(
-			{ status: "terminal", reason: "failed", cause: new Error("reset") },
-			sub,
-		);
+		probe.subscriptionEnded(sub, {
+			status: "terminal",
+			reason: "failed",
+			cause: new Error("reset"),
+		});
 
 		expect(delegate.subscriptionEndings[0].cause).toEqual({
 			name: "Error",
@@ -194,7 +195,7 @@ describe(GuardedProbe, () => {
 	});
 
 	it("reports no cause for a subscription that ended without one", () => {
-		probe.subscriptionEnded({ status: "terminal", reason: "retired" }, sub);
+		probe.subscriptionEnded(sub, { status: "terminal", reason: "retired" });
 
 		expect(delegate.subscriptionEndings[0]).not.toHaveProperty("cause");
 	});

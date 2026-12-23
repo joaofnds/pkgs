@@ -9,6 +9,7 @@ import {
 import { anError } from "../test-support/an-error";
 import { caught } from "../test-support/caught";
 import { consumerBySubscription } from "../test-support/consumer-by-subscription";
+import { DeclaredWorker } from "../test-support/declared-worker";
 import { nextTurn, settlesWithinATurn } from "../test-support/event-loop-turn";
 import { FailingUnsubscribes } from "../test-support/failing-unsubscribes";
 import { HeldPreparation } from "../test-support/held-preparation";
@@ -47,7 +48,7 @@ describe(Worker, () => {
 			let preparation: HeldPreparation;
 			let late: LateCleanup;
 			let probe: FakeProbe;
-			let run: Worker;
+			let run: DeclaredWorker;
 			let first: SubscriptionHealth;
 			let second: SubscriptionHealth;
 			let started: Promise<unknown>;
@@ -59,7 +60,7 @@ describe(Worker, () => {
 				run = workers.create({ consumer: preparation, probe });
 				first = run.register(jobsSubscription("first"));
 				second = run.register(jobsSubscription("second"));
-				started = caught(run.start());
+				started = caught(run.startDeclared());
 				await preparation.entered;
 			});
 
@@ -110,7 +111,7 @@ describe(Worker, () => {
 			it("refuses a start while stopping", async () => {
 				void run.stop(AbortSignal.abort());
 
-				const restart = run.start();
+				const restart = run.startDeclared();
 
 				expect(await rejectionOf(restart)).toEqual(
 					anError(WorkerAlreadyStartedError),
@@ -178,7 +179,7 @@ describe(Worker, () => {
 		describe("when one consumer's stop throws synchronously", () => {
 			const thrown = new Error("sync stop");
 			let held: LateCleanup;
-			let run: Worker;
+			let run: DeclaredWorker;
 
 			beforeEach(async () => {
 				held = new LateCleanup();
@@ -195,7 +196,7 @@ describe(Worker, () => {
 				});
 				run.register(jobsSubscription("first"));
 				run.register(jobsSubscription("second"));
-				await run.start();
+				await run.startDeclared();
 			});
 
 			afterEach(() => {
@@ -256,7 +257,7 @@ describe(Worker, () => {
 		describe("when a consumer with an outstanding activation throws on stop", () => {
 			const fault = new Error("close failed");
 			let release: PromiseWithResolvers<void>;
-			let run: Worker;
+			let run: DeclaredWorker;
 
 			beforeEach(async () => {
 				const entered = Promise.withResolvers<void>();
@@ -277,7 +278,7 @@ describe(Worker, () => {
 					}),
 				});
 				run.register(jobsSubscription("billing"));
-				await run.start();
+				await run.startDeclared();
 				await entered.promise;
 			});
 
@@ -306,7 +307,7 @@ describe(Worker, () => {
 			const fault = new Error("cannot pull");
 			let notifications: unknown[];
 			let sub: SubscriptionHealth;
-			let run: Worker;
+			let run: DeclaredWorker;
 
 			beforeEach(() => {
 				notifications = [];
@@ -323,7 +324,7 @@ describe(Worker, () => {
 			});
 
 			it("ends the subscription with the activation failure and the worker stopped, since the observer asked for the stop", async () => {
-				await run.start();
+				await run.startDeclared();
 
 				expect({
 					subscription: await sub.terminal,
@@ -335,7 +336,7 @@ describe(Worker, () => {
 			});
 
 			it("notifies the observer of the terminal outcome once", async () => {
-				await run.start();
+				await run.startDeclared();
 
 				expect(notifications).toEqual([await sub.terminal]);
 			});
@@ -343,7 +344,7 @@ describe(Worker, () => {
 
 		describe("when a reentrant subscription observer stops the worker after a local failure", () => {
 			let local: ReturnType<typeof preparedHandle>;
-			let run: Worker;
+			let run: DeclaredWorker;
 
 			beforeEach(async () => {
 				local = preparedHandle();
@@ -353,7 +354,7 @@ describe(Worker, () => {
 				const sub = run.register(jobsSubscription("billing"));
 
 				sub.observeTerminal(() => run.stop(AbortSignal.abort()));
-				await run.start();
+				await run.startDeclared();
 			});
 
 			it("ends stopped, since the observer asked for the stop", async () => {
@@ -369,14 +370,14 @@ describe(Worker, () => {
 		describe("when every subscription's unsubscribe callback throws", () => {
 			const fault = new Error("observer teardown failed");
 			let consumer: FailingUnsubscribes;
-			let run: Worker;
+			let run: DeclaredWorker;
 
 			beforeEach(async () => {
 				consumer = new FailingUnsubscribes(fault);
 				run = workers.create({ consumer });
 				run.register(jobsSubscription("a"));
 				run.register(jobsSubscription("b"));
-				await run.start();
+				await run.startDeclared();
 			});
 
 			it("rejects the stop with every unsubscribe fault", async () => {
