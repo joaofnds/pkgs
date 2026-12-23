@@ -5572,6 +5572,41 @@ describe("RedisBroker", () => {
 		});
 	});
 
+	describe("when the signal of a preparation aborts before the server answers its reading connection", () => {
+		it("rejects with the signal's reason and leaves no connection open", async () => {
+			using proxy = await FaultProxy.start(brokerUrl());
+			const broker = await connectedBroker(flumeInstance(), proxy.url);
+			const declared = declaration(uniqueTopic());
+			await new Declarer(broker.topology).declare(declared);
+			const stopping = new AbortController();
+			proxy.holdNew();
+			const prepared = rejectionOf(
+				broker.prepare(
+					declared.subscriptions[0],
+					{ leaseMs: DEFAULT_LEASE_MS, removesAcknowledged: false },
+					async () => {},
+					stopping.signal,
+				),
+			);
+			await pollUntil(
+				"the reading connection waits for the server",
+				() => proxy.connectionsHeld === 1,
+				5_000,
+				systemClock,
+			);
+
+			stopping.abort(new Error("the consumer stopped"));
+
+			expect(await prepared).toEqual(new Error("the consumer stopped"));
+			await pollUntil(
+				"the reading connection is closed",
+				() => proxy.connectionsHeld === 0,
+				5_000,
+				systemClock,
+			);
+		});
+	});
+
 	describe("connections", () => {
 		it("names a control, a publishing and a transaction connection, and one reading connection per subscription", async () => {
 			const topic = uniqueTopic();

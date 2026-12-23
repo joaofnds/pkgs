@@ -144,7 +144,7 @@ export class RedisBroker implements Broker {
 	}
 
 	private async establish(signal: AbortSignal): Promise<void> {
-		await Promise.all(this.links.map((link) => link.connect()));
+		await Promise.all(this.links.map((link) => link.connect(signal)));
 
 		requireSupportedServer(await this.control.info("server"));
 		await this.requireTransactions();
@@ -237,6 +237,7 @@ export class RedisBroker implements Broker {
 		sub: Subscription,
 		terms: ConsumerTerms,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
+		signal?: AbortSignal,
 	): Promise<PreparedConsumer> {
 		const reading = createReadingLink({
 			url: this.url,
@@ -244,6 +245,7 @@ export class RedisBroker implements Broker {
 			random: this.instance.random,
 		});
 		this.state.reportDials(reading);
+		await reading.connect(signal);
 
 		return new RedisConsumer({
 			sub,

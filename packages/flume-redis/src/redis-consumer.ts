@@ -28,6 +28,7 @@ export interface RedisConsumerOptions {
 	readonly sub: Subscription;
 	readonly terms: ConsumerTerms;
 	readonly deliver: (msg: DeliveredMessage) => Promise<void>;
+	/** Connected already, and ended by the consumer. */
 	readonly reading: RedisLink<RedisReadingConnection>;
 	readonly control: RedisConnection;
 	readonly transactions: RedisTransactions;
@@ -80,16 +81,15 @@ export class RedisConsumer implements PreparedConsumer {
 		if (sub.delivery === DeliveryMode.Competing)
 			this.redrive = new RedisRoute("redrive", context);
 		this.routes = this.redrive ? [this.redrive, this.topic] : [this.topic];
-	}
 
-	async activate(): Promise<void> {
-		this.reading.observe({
+		reading.observe({
 			lost: () => {
 				this.readerId = undefined;
 			},
 		});
-		await this.reading.connect();
+	}
 
+	async activate(): Promise<void> {
 		this.owner.run();
 		this.reads = this.read();
 	}

@@ -22,6 +22,7 @@ export class FakeRedisClient extends EventEmitter implements LinkedConnection {
 	private readonly refusals: Error[] = [];
 	private held?: PromiseWithResolvers<void>;
 	private answer: "reply" | "silence" | "refusal" = "reply";
+	private answerOnceOpen: "reply" | "silence" = "reply";
 	private replication = PRIMARY;
 	private readonly unanswered: PromiseWithResolvers<void>[] = [];
 
@@ -69,6 +70,11 @@ export class FakeRedisClient extends EventEmitter implements LinkedConnection {
 	/** Leaves what this connection sends unanswered, until a new dial opens another. */
 	fallSilent(): void {
 		this.answer = "silence";
+	}
+
+	/** Leaves what every later connection sends unanswered. */
+	fallSilentOnceOpen(): void {
+		this.answerOnceOpen = "silence";
 	}
 
 	/** Answers every later ping and check of this connection with an error. */
@@ -125,7 +131,7 @@ export class FakeRedisClient extends EventEmitter implements LinkedConnection {
 		if (refusal) throw refusal;
 
 		this.socketOpen = true;
-		this.answer = "reply";
+		this.answer = this.answerOnceOpen;
 		this.emit("connect");
 		if (!this.socketOpen) throw new Error("Socket closed unexpectedly");
 	}

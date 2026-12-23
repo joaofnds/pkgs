@@ -81,6 +81,75 @@ describe(RedisLink, () => {
 		});
 	});
 
+	describe("connect given a signal", () => {
+		const reason = new Error("start deadline");
+		let starting: AbortController;
+
+		beforeEach(() => {
+			starting = new AbortController();
+		});
+
+		describe("that aborts while the link waits to dial again", () => {
+			it("rejects with its reason and leaves nothing running", async () => {
+				client.refuseDials(refused);
+				const rejection = rejectionOf(link.connect(starting.signal));
+				await turn();
+
+				starting.abort(reason);
+
+				expect(await rejection).toBe(reason);
+				expect([client.dials, clock.pendingTimers]).toEqual([1, 0]);
+			});
+		});
+
+		describe("that aborts while the server leaves the dial unanswered", () => {
+			it("rejects with its reason and closes the connection", async () => {
+				client.fallSilentOnceOpen();
+				const rejection = rejectionOf(link.connect(starting.signal));
+				await turn();
+
+				starting.abort(reason);
+
+				expect(await rejection).toBe(reason);
+				expect([client.socketOpen, clock.pendingTimers]).toEqual([false, 0]);
+			});
+		});
+
+		describe("that aborts as the connection opens", () => {
+			it("rejects with its reason and closes the connection", async () => {
+				link.observe({ ready: () => starting.abort(reason) });
+
+				const rejection = await rejectionOf(link.connect(starting.signal));
+
+				expect([rejection, client.socketOpen, clock.pendingTimers]).toEqual([
+					reason,
+					false,
+					0,
+				]);
+			});
+		});
+
+		describe("that had aborted before", () => {
+			it("rejects with its reason and never dials", async () => {
+				starting.abort(reason);
+
+				const rejection = await rejectionOf(link.connect(starting.signal));
+
+				expect([rejection, client.dials]).toEqual([reason, 0]);
+			});
+		});
+
+		describe("that aborts once the link is connected", () => {
+			it("keeps the connection", async () => {
+				await link.connect(starting.signal);
+
+				starting.abort(reason);
+
+				expect(link.isOpen).toBe(true);
+			});
+		});
+	});
+
 	describe("when the connection breaks", () => {
 		beforeEach(() => link.connect());
 

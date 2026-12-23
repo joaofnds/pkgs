@@ -84,10 +84,24 @@ export class RedisLink<Connection extends LinkedConnection = LinkedConnection> {
 		this.observers.push(observer);
 	}
 
-	/** Rejects with a permanent failure, and with `BrokerClosedError` once the link ends. */
-	connect(): Promise<void> {
+	/**
+	 * Rejects with a permanent failure, and with `BrokerClosedError` once the
+	 * link ends. A signal that aborts meanwhile ends the link, and the connect
+	 * rejects with the signal's reason once a dial in flight has closed.
+	 */
+	async connect(
+		signal: AbortSignal = new AbortController().signal,
+	): Promise<void> {
 		this.closing = new AbortController();
-		return this.dialUntilReady({ isPermanent: this.isPermanent, afterMs: 0 });
+		const abort = () => this.halt(signal.reason);
+		signal.addEventListener("abort", abort, { once: true });
+		if (signal.aborted) abort();
+		try {
+			await this.dialUntilReady({ isPermanent: this.isPermanent, afterMs: 0 });
+			signal.throwIfAborted();
+		} finally {
+			signal.removeEventListener("abort", abort);
+		}
 	}
 
 	/** Ends the link once the server has answered everything sent before. */
@@ -104,9 +118,13 @@ export class RedisLink<Connection extends LinkedConnection = LinkedConnection> {
 
 	/** Closes the connection at once, and resolves when a dial in flight has closed too. */
 	async end(): Promise<void> {
-		this.closing.abort(new BrokerClosedError());
-		this.release();
+		this.halt(new BrokerClosedError());
 		await this.settling;
+	}
+
+	private halt(reason: unknown): void {
+		this.closing.abort(reason);
+		this.release();
 	}
 
 	private release(): void {

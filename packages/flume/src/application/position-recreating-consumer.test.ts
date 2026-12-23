@@ -251,6 +251,19 @@ describe(PositionRecreatingConsumer, () => {
 		});
 	});
 
+	describe("when stopped while the consumer of the new position is prepared", () => {
+		it("ends as stopped and leaves the preparation unfinished", async () => {
+			const handle = await running(refreshCache);
+			broker.holdPrepares(() => true);
+			lose(refreshCache);
+			await nextTurn();
+
+			await handle.stop();
+
+			expect(await handle.lifetime.terminal).toEqual({ status: "stopped" });
+		});
+	});
+
 	describe("when stopped while the consumer of the new position activates", () => {
 		const unclosed = new Error("close failed");
 		let activated: PromiseWithResolvers<void>;
