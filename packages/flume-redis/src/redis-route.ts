@@ -13,6 +13,7 @@ import { redriveStreamKey, topicStreamKey } from "./redis-keys";
 import { RedisPosition } from "./redis-position";
 import { RedisSettlement } from "./redis-settlement";
 import { RedisTransactions } from "./redis-transactions";
+import { destroyGroup } from "./stream-groups";
 
 export interface RouteContext {
 	readonly sub: Subscription;
@@ -71,13 +72,11 @@ export class RedisRoute {
 		return this.trim?.stop() ?? Promise.resolve();
 	}
 
-	async deletePosition(): Promise<void> {
-		const { control } = this.context;
-		try {
-			await control.xGroupDestroy(this.stream, this.group);
-		} catch (cause) {
-			if ((await control.exists(this.stream)) === 1) throw cause;
-		}
+	deletePosition(): Promise<void> {
+		return destroyGroup(this.context.control, {
+			stream: this.stream,
+			group: this.group,
+		});
 	}
 
 	async claim(free: number): Promise<RedisDeliveredMessage[]> {

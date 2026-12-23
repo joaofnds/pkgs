@@ -1,12 +1,7 @@
 import { InfoReply } from "./info-reply";
+import { MINIMUM_RELEASE, RedisRelease } from "./redis-release";
 import { UnsupportedRedisServerError } from "./unsupported-redis-server-error";
 
-interface Release {
-	readonly major: number;
-	readonly minor: number;
-}
-
-const MINIMUM: Release = { major: 7, minor: 2 };
 const RELEASE = /^(\d+)\.(\d+)\.\d+$/;
 
 export function requireSupportedServer(info: string): void {
@@ -31,8 +26,8 @@ export function requireSupportedServer(info: string): void {
 		});
 }
 
-function isSupported({ major, minor }: Release): boolean {
-	return (
-		major > MINIMUM.major || (major === MINIMUM.major && minor >= MINIMUM.minor)
-	);
+function isSupported({ major, minor }: RedisRelease): boolean {
+	if (major !== MINIMUM_RELEASE.major) return major > MINIMUM_RELEASE.major;
+
+	return minor >= MINIMUM_RELEASE.minor;
 }

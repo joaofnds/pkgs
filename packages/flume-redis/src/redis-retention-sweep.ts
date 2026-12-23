@@ -33,7 +33,7 @@ import { SweepLock } from "./sweep-lock";
 import { sweepPermissions } from "./sweep-permissions";
 import { SweepTransactions } from "./sweep-transactions";
 import { TopicTrim } from "./topic-trim";
-import { trimAcknowledged } from "./trim-acknowledged";
+import { RemovedWithoutGroups, trimAcknowledged } from "./trim-acknowledged";
 
 export class RedisRetentionSweep implements RetentionSweep {
 	private readonly permissions: SweepPermissions;
@@ -181,7 +181,7 @@ export class RedisRetentionSweep implements RetentionSweep {
 
 	private async trimPresent(
 		stream: string,
-		withoutGroups: "everything" | "nothing",
+		withoutGroups: RemovedWithoutGroups,
 		signal: AbortSignal,
 	): Promise<void> {
 		if (signal.aborted || (await streamDeleted(this.control, stream))) return;

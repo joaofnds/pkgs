@@ -3,13 +3,8 @@ import { MultiErrorReply } from "redis";
 import { RedisConnection } from "./redis-connection";
 import { groupName, retainedStartsKey, topicStreamKey } from "./redis-keys";
 import { isErrorCode } from "./reply-codes";
-import { groupsOf } from "./stream-groups";
+import { groupsOf, StreamGroup } from "./stream-groups";
 import { UnexpectedRedisTypeError } from "./unexpected-redis-type-error";
-
-export interface StreamGroup {
-	readonly stream: string;
-	readonly group: string;
-}
 
 export class DeclaredStreams {
 	constructor(private readonly control: RedisConnection) {}

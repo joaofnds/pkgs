@@ -32,7 +32,7 @@ import {
 import { instancePositionOfGroup, positionOf } from "./redis-position";
 import { RedisTransactions } from "./redis-transactions";
 import { serverTimeMs } from "./server-time";
-import { groupsOf } from "./stream-groups";
+import { destroyGroup, groupsOf } from "./stream-groups";
 import { topologyRead, topologyWrite } from "./topology-refusal";
 
 export class RedisTopologyStore implements TopologyStore {
@@ -124,8 +124,9 @@ export class RedisTopologyStore implements TopologyStore {
 
 	deletePosition(subscription: SubscriptionAddress): Promise<void> {
 		return topologyWrite(this.control, async () => {
+			const stream = topicStreamKey(subscription.topic);
 			for (const group of await this.positionGroups(subscription))
-				await this.destroyGroup(topicStreamKey(subscription.topic), group);
+				await destroyGroup(this.control, { stream, group });
 
 			await this.control.unlink([
 				parkingStreamKey(subscription),
@@ -160,14 +161,6 @@ export class RedisTopologyStore implements TopologyStore {
 		if (parks) return { kind: "absent", lost: ["messages"] };
 
 		return { kind: "absent", lost: ["messages", "parking"] };
-	}
-
-	private async destroyGroup(stream: string, group: string): Promise<void> {
-		try {
-			await this.control.xGroupDestroy(stream, group);
-		} catch (cause) {
-			if (await this.streams.has(stream)) throw cause;
-		}
 	}
 
 	private async inspectBroadcastPosition(

@@ -7,10 +7,10 @@ import {
 	Topic,
 	TopologyEntryAddress,
 } from "@joaofnds/flume";
-import { RESP_TYPES, WatchError } from "redis";
+import { WatchError } from "redis";
 import { asBuffer } from "./as-buffer";
 import { readStoredEntry } from "./read-stored-entry";
-import { RedisConnection } from "./redis-connection";
+import { BINARY_REPLIES, RedisConnection } from "./redis-connection";
 import {
 	groupName,
 	subscriptionEntryKey,
@@ -21,8 +21,6 @@ import {
 import { RedisTransactions } from "./redis-transactions";
 import { serverTimeMs } from "./server-time";
 import { topologyRead, topologyWrite } from "./topology-refusal";
-
-const BINARY_REPLIES = { [RESP_TYPES.BLOB_STRING]: Buffer };
 
 export class RecordEntries {
 	constructor(

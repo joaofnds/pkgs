@@ -14,7 +14,7 @@ import {
 	instancePositionOfGroup,
 } from "./redis-position";
 import { isErrorCode } from "./reply-codes";
-import { groupsOf, streamDeleted } from "./stream-groups";
+import { destroyGroup, groupsOf, streamDeleted } from "./stream-groups";
 import { sweepPermissions } from "./sweep-permissions";
 
 const NO_READER = "no-reader";
@@ -50,10 +50,14 @@ export class InstancePositions {
 
 	async delete(position: InstancePosition): Promise<void> {
 		const { topic } = position.subscription;
+		const stream = topicStreamKey(topic);
 
 		await this.permissions.attempt(topic, (steps) =>
-			steps.run(`delete broadcast positions of ${topicStreamKey(topic)}`, () =>
-				this.destroyGroup(position),
+			steps.run(`delete broadcast positions of ${stream}`, () =>
+				destroyGroup(this.control, {
+					stream,
+					group: instancePositionGroup(position),
+				}),
 			),
 		);
 	}
@@ -92,15 +96,6 @@ export class InstancePositions {
 			if (await streamDeleted(this.control, stream)) return undefined;
 
 			throw cause;
-		}
-	}
-
-	private async destroyGroup(position: InstancePosition): Promise<void> {
-		const stream = topicStreamKey(position.subscription.topic);
-		try {
-			await this.control.xGroupDestroy(stream, instancePositionGroup(position));
-		} catch (cause) {
-			if (!(await streamDeleted(this.control, stream))) throw cause;
 		}
 	}
 }

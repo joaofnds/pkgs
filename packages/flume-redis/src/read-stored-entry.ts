@@ -1,9 +1,7 @@
 import { StoredEntry } from "@joaofnds/flume";
-import { RESP_TYPES } from "redis";
-import { RedisConnection } from "./redis-connection";
+import { BINARY_REPLIES, RedisConnection } from "./redis-connection";
 import { isErrorCode } from "./reply-codes";
 
-const BINARY_REPLIES = { [RESP_TYPES.BLOB_STRING]: Buffer };
 const KEY_OF_ANOTHER_TYPE = Buffer.alloc(0);
 
 export async function readStoredEntry(

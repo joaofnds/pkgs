@@ -1,10 +1,8 @@
 import { SHORTEST_PERIOD_SHARE, Topic } from "@joaofnds/flume";
+import { claimKey, KeyClaim } from "./key-claim";
 import { RedisConnection } from "./redis-connection";
 import { sweepLockKey } from "./redis-keys";
-import { isErrorCode } from "./reply-codes";
 import { SweepTransactions } from "./sweep-transactions";
-
-export type SweepClaim = "claimed" | "held" | "refused";
 
 /** It saves duplicate work alone, since every step of a sweep is correct without it. */
 export class SweepLock {
@@ -15,26 +13,12 @@ export class SweepLock {
 	) {}
 
 	/** The lock ends before its holder's next sweep is due, which would otherwise find it held and skip the period. */
-	async claim(topic: Topic, periodMs: number): Promise<SweepClaim> {
-		try {
-			const reply = await this.control.set(
-				sweepLockKey(topic),
-				this.instanceId,
-				{
-					condition: "NX",
-					expiration: {
-						type: "PX",
-						value: Math.floor(SHORTEST_PERIOD_SHARE * periodMs),
-					},
-				},
-			);
-
-			return reply === null ? "held" : "claimed";
-		} catch (cause) {
-			if (isErrorCode(cause, "OOM")) return "refused";
-
-			throw cause;
-		}
+	claim(topic: Topic, periodMs: number): Promise<KeyClaim> {
+		return claimKey(this.control, {
+			key: sweepLockKey(topic),
+			holder: this.instanceId,
+			ttlMs: Math.floor(SHORTEST_PERIOD_SHARE * periodMs),
+		});
 	}
 
 	async release(topic: Topic): Promise<void> {

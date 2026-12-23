@@ -7,7 +7,7 @@ export const READ_BLOCK_MS = 5_000;
 const SOCKET_TIMEOUT_MS = 10_000;
 export const READ_SOCKET_TIMEOUT_MS = READ_BLOCK_MS + SOCKET_TIMEOUT_MS;
 
-const READING_TYPE_MAPPING = { [RESP_TYPES.BLOB_STRING]: Buffer };
+export const BINARY_REPLIES = { [RESP_TYPES.BLOB_STRING]: Buffer };
 
 export type RedisConnection = RedisClientType<
 	Record<never, never>,
@@ -21,7 +21,7 @@ export type RedisReadingConnection = RedisClientType<
 	Record<never, never>,
 	Record<never, never>,
 	2,
-	typeof READING_TYPE_MAPPING
+	typeof BINARY_REPLIES
 >;
 
 export interface ConnectionSettings {
@@ -46,7 +46,7 @@ export function createReadingLink(
 ): RedisLink<RedisReadingConnection> {
 	return linkOf(
 		configuredClient(settings, READ_SOCKET_TIMEOUT_MS).withTypeMapping(
-			READING_TYPE_MAPPING,
+			BINARY_REPLIES,
 		),
 		settings,
 		READ_SOCKET_TIMEOUT_MS,

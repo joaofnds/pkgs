@@ -4,11 +4,11 @@ import {
 	SweepPermissions,
 	Topic,
 } from "@joaofnds/flume";
+import { claimKey } from "./key-claim";
 import { RedisConnection } from "./redis-connection";
 import { acknowledgedTrimKey } from "./redis-keys";
-import { isErrorCode } from "./reply-codes";
 import { sweepPermissions } from "./sweep-permissions";
-import { trimAcknowledged } from "./trim-acknowledged";
+import { RemovedWithoutGroups, trimAcknowledged } from "./trim-acknowledged";
 
 export const ACKNOWLEDGED_TRIM_PERIOD_MS = 1_000;
 
@@ -16,7 +16,7 @@ export interface AcknowledgedTrimOptions {
 	readonly control: RedisConnection;
 	readonly topic: Topic;
 	readonly stream: string;
-	readonly withoutGroups: "everything" | "nothing";
+	readonly withoutGroups: RemovedWithoutGroups;
 	readonly instance: FlumeInstance;
 	readonly failed: (cause: unknown) => void;
 }
@@ -31,7 +31,7 @@ export class AcknowledgedTrim {
 	private readonly control: RedisConnection;
 	private readonly topic: Topic;
 	private readonly stream: string;
-	private readonly withoutGroups: "everything" | "nothing";
+	private readonly withoutGroups: RemovedWithoutGroups;
 	private readonly instance: FlumeInstance;
 	private readonly failed: (cause: unknown) => void;
 
@@ -96,7 +96,11 @@ export class AcknowledgedTrim {
 	 * since freeing memory is what the server then needs.
 	 */
 	private async trim(): Promise<void> {
-		const claim = await this.claim();
+		const claim = await claimKey(this.control, {
+			key: acknowledgedTrimKey(this.topic, this.stream),
+			holder: this.instance.id,
+			ttlMs: ACKNOWLEDGED_TRIM_PERIOD_MS,
+		});
 		if (claim === "held") {
 			this.acknowledged();
 
@@ -109,24 +113,5 @@ export class AcknowledgedTrim {
 			this.withoutGroups,
 			this.stopping.signal,
 		);
-	}
-
-	private async claim(): Promise<"claimed" | "held" | "unclaimed"> {
-		try {
-			const reply = await this.control.set(
-				acknowledgedTrimKey(this.topic, this.stream),
-				this.instance.id,
-				{
-					condition: "NX",
-					expiration: { type: "PX", value: ACKNOWLEDGED_TRIM_PERIOD_MS },
-				},
-			);
-
-			return reply === null ? "held" : "claimed";
-		} catch (cause) {
-			if (isErrorCode(cause, "OOM")) return "unclaimed";
-
-			throw cause;
-		}
 	}
 }

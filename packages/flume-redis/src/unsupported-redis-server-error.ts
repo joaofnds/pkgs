@@ -1,3 +1,5 @@
+import { MINIMUM_RELEASE } from "./redis-release";
+
 export type RedisServer = "redis" | "valkey";
 
 export type UnsupportedServerProblem = "older" | "unreadable";
@@ -8,16 +10,18 @@ export interface UnsupportedRedisServer {
 	readonly problem: UnsupportedServerProblem;
 }
 
+const NEEDED = `Redis or Valkey ${MINIMUM_RELEASE.major}.${MINIMUM_RELEASE.minor}`;
+
 function describe({ server, version, problem }: UnsupportedRedisServer) {
 	if (problem === "older")
-		return `${server} ${version} is older than the Redis or Valkey 7.2 flume needs`;
+		return `${server} ${version} is older than the ${NEEDED} flume needs`;
 
 	const release =
 		version === undefined
 			? "no release number"
 			: `release "${version}", which is not a release number`;
 
-	return `the ${server} server reports ${release}, so flume cannot tell whether it is Redis or Valkey 7.2 or later`;
+	return `the ${server} server reports ${release}, so flume cannot tell whether it is ${NEEDED} or later`;
 }
 
 export class UnsupportedRedisServerError extends Error {

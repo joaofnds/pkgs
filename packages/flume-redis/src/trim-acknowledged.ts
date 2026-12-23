@@ -2,14 +2,15 @@ import { RedisConnection } from "./redis-connection";
 import { isErrorCode } from "./reply-codes";
 import { groupsOf, StreamGroups, streamDeleted } from "./stream-groups";
 import { StreamId } from "./stream-id";
+import { CHUNK_ENTRIES } from "./sweep-chunk";
 
-const TRIM_STEP = 10_000;
+export type RemovedWithoutGroups = "everything" | "nothing";
 
 /** The last id is read before the groups, so a group created between the two reads starts at or after that id and loses nothing to the trim. */
 export async function trimAcknowledged(
 	control: RedisConnection,
 	stream: string,
-	withoutGroups: "everything" | "nothing",
+	withoutGroups: RemovedWithoutGroups,
 	signal: AbortSignal,
 ): Promise<void> {
 	const bound = await acknowledgedBound(control, stream, withoutGroups);
@@ -20,7 +21,7 @@ export async function trimAcknowledged(
 	do {
 		const removed = await control.xTrim(stream, "MINID", id, {
 			strategyModifier: "~",
-			LIMIT: TRIM_STEP,
+			LIMIT: CHUNK_ENTRIES,
 		});
 		if (removed > 0) continue;
 
@@ -33,7 +34,7 @@ export async function trimAcknowledged(
 async function acknowledgedBound(
 	control: RedisConnection,
 	stream: string,
-	withoutGroups: "everything" | "nothing",
+	withoutGroups: RemovedWithoutGroups,
 ): Promise<StreamId | undefined> {
 	const last = await lastGeneratedId(control, stream);
 	const groups = await groupsOf(control, stream);

@@ -12,10 +12,10 @@ import {
 	unlistedPosition,
 	untilAborted,
 } from "@joaofnds/flume";
-import { RESP_TYPES, WatchError } from "redis";
+import { WatchError } from "redis";
 import { asBuffer } from "./as-buffer";
 import { readStoredEntry } from "./read-stored-entry";
-import { RedisConnection } from "./redis-connection";
+import { BINARY_REPLIES, RedisConnection } from "./redis-connection";
 import {
 	DEAD_LETTER_FIELD,
 	ENVELOPE_FIELD,
@@ -31,8 +31,6 @@ import { isErrorCode } from "./reply-codes";
 import { StreamId } from "./stream-id";
 import { topologyRead, topologyWrite } from "./topology-refusal";
 import { UnexpectedRedisTypeError } from "./unexpected-redis-type-error";
-
-const BINARY_REPLIES = { [RESP_TYPES.BLOB_STRING]: Buffer };
 
 interface Move {
 	readonly position: string;

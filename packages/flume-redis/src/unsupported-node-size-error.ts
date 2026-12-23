@@ -1,3 +1,5 @@
+import { CHUNK_ENTRIES } from "./sweep-chunk";
+
 export type NodeSizeSetting =
 	"stream-node-max-entries" | "stream-node-max-bytes";
 
@@ -7,7 +9,7 @@ export interface UnsupportedNodeSize {
 }
 
 const BOUNDS: Record<NodeSizeSetting, string> = {
-	"stream-node-max-entries": "from 1 to 10000",
+	"stream-node-max-entries": `from 1 to ${CHUNK_ENTRIES}`,
 	"stream-node-max-bytes": "above 0",
 };
 

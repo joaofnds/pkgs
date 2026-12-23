@@ -1,3 +1,4 @@
+import { CHUNK_ENTRIES } from "./sweep-chunk";
 import {
 	NodeSizeSetting,
 	UnsupportedNodeSizeError,
@@ -8,8 +9,6 @@ export const NODE_SIZE_SETTINGS: readonly NodeSizeSetting[] = [
 	"stream-node-max-bytes",
 ];
 
-const MAX_ENTRIES = 10_000;
-
 /** One exact trim removes the rest of a node, so an unbounded node size leaves it unbounded. */
 export function requireBoundedNodeSize(
 	settings: Readonly<Record<string, string>>,
@@ -17,7 +16,7 @@ export function requireBoundedNodeSize(
 	const entries = settings["stream-node-max-entries"];
 	const bytes = settings["stream-node-max-bytes"];
 
-	if (!isWithin(entries, MAX_ENTRIES))
+	if (!isWithin(entries, CHUNK_ENTRIES))
 		throw new UnsupportedNodeSizeError({
 			setting: "stream-node-max-entries",
 			value: entries,
