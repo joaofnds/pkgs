@@ -154,7 +154,8 @@ jobs:
           scripts/with-runner-cpu.sh bun scripts/flume-release.ts local "${gates[@]}"
 
   release:
-    needs: [build, redis, redis-maxmemory, redis-node-size, redis-command-placement]
+    needs:
+      [build, redis, redis-maxmemory, redis-node-size, redis-command-placement]
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.gates == ''
     runs-on: ubuntu-latest
     permissions:
