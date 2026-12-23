@@ -1,5 +1,6 @@
 import {
 	CancelTimer,
+	Deadline,
 	FlumeInstance,
 	SweepPermissions,
 	Topic,
@@ -22,7 +23,7 @@ export interface AcknowledgedTrimOptions {
 }
 
 export class AcknowledgedTrim {
-	private lastRunAtMs?: number;
+	private rest: Deadline;
 	private trailing?: CancelTimer;
 	private runs: Promise<void> = Promise.resolve();
 	private readonly stopping = new AbortController();
@@ -43,28 +44,22 @@ export class AcknowledgedTrim {
 		this.instance = options.instance;
 		this.failed = options.failed;
 		this.permissions = sweepPermissions(options.instance.clock);
+		this.rest = new Deadline(options.instance.clock, 0);
 	}
 
 	acknowledged(): void {
 		if (this.stopping.signal.aborted || this.trailing !== undefined) return;
 
-		const sinceMs =
-			this.lastRunAtMs === undefined
-				? ACKNOWLEDGED_TRIM_PERIOD_MS
-				: this.instance.clock.monotonicNow() - this.lastRunAtMs;
-		if (sinceMs >= ACKNOWLEDGED_TRIM_PERIOD_MS) {
+		if (this.rest.passed) {
 			this.run();
 
 			return;
 		}
 
-		this.trailing = this.instance.clock.after(
-			ACKNOWLEDGED_TRIM_PERIOD_MS - sinceMs,
-			() => {
-				this.trailing = undefined;
-				this.run();
-			},
-		);
+		this.trailing = this.rest.onExpiry(() => {
+			this.trailing = undefined;
+			this.run();
+		});
 	}
 
 	async stop(): Promise<void> {
@@ -75,7 +70,7 @@ export class AcknowledgedTrim {
 	}
 
 	private run(): void {
-		this.lastRunAtMs = this.instance.clock.monotonicNow();
+		this.rest = new Deadline(this.instance.clock, ACKNOWLEDGED_TRIM_PERIOD_MS);
 		this.runs = this.runs
 			.then(() => this.trimPermitted())
 			.catch((cause) => this.failed(cause));

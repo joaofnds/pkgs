@@ -1,4 +1,4 @@
-import { Clock } from "@joaofnds/flume";
+import { Clock, Deadline } from "@joaofnds/flume";
 import { ConditionUnmetError } from "./condition-unmet-error";
 import { elapsed } from "./elapsed";
 import { withinDeadline } from "./within-deadline";
@@ -11,7 +11,7 @@ export async function pollUntil(
 	withinMs: number,
 	clock: Clock,
 ): Promise<void> {
-	const deadline = clock.monotonicNow() + withinMs;
+	const deadline = new Deadline(clock, withinMs);
 	const check = () =>
 		withinDeadline(
 			condition,
@@ -21,8 +21,7 @@ export async function pollUntil(
 		);
 
 	while (!(await check())) {
-		if (clock.monotonicNow() >= deadline)
-			throw new ConditionUnmetError({ condition, withinMs });
+		if (deadline.passed) throw new ConditionUnmetError({ condition, withinMs });
 
 		await elapsed(POLL_INTERVAL_MS, clock);
 	}

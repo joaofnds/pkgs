@@ -1,4 +1,4 @@
-import { Clock, pause, Random, untilAborted } from "@joaofnds/flume";
+import { Clock, Deadline, pause, Random, untilAborted } from "@joaofnds/flume";
 import { JetStreamApiCodes } from "@nats-io/jetstream";
 import { RequestError, TimeoutError } from "@nats-io/transport-node";
 import { isApiError } from "./is-api-error";
@@ -26,7 +26,7 @@ export async function untilAnswered<T>(
 		readonly signal: AbortSignal;
 	},
 ): Promise<T> {
-	const firstSentAt = clock.monotonicNow();
+	const deadline = new Deadline(clock, UNANSWERED_FOR_MS);
 
 	for (let resends = 0; ; resends += 1) {
 		signal.throwIfAborted();
@@ -34,9 +34,7 @@ export async function untilAnswered<T>(
 		try {
 			return await untilAborted(request(), signal);
 		} catch (cause) {
-			if (!wentUnanswered(cause)) throw cause;
-
-			if (clock.monotonicNow() - firstSentAt >= UNANSWERED_FOR_MS) throw cause;
+			if (!wentUnanswered(cause) || deadline.passed) throw cause;
 		}
 
 		await pause(jittered(resendDelayMs(resends), random), {

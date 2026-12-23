@@ -1,18 +1,19 @@
-import { Clock } from "@joaofnds/flume";
+import { Clock, Deadline } from "@joaofnds/flume";
 
 export const REDELIVERY_CHECK_PERIOD_MS = 1_000;
 
 export class RedeliveryCheck {
-	private lastAtMs = Number.NEGATIVE_INFINITY;
+	private rest: Deadline;
 
-	constructor(private readonly clock: Clock) {}
+	constructor(private readonly clock: Clock) {
+		this.rest = new Deadline(clock, 0);
+	}
 
 	get dueInMs(): number {
-		const elapsedMs = this.clock.monotonicNow() - this.lastAtMs;
-		return Math.max(0, Math.ceil(REDELIVERY_CHECK_PERIOD_MS - elapsedMs));
+		return Math.ceil(this.rest.remainingMs);
 	}
 
 	checked(): void {
-		this.lastAtMs = this.clock.monotonicNow();
+		this.rest = new Deadline(this.clock, REDELIVERY_CHECK_PERIOD_MS);
 	}
 }

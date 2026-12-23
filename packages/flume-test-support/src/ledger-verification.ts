@@ -1,4 +1,4 @@
-import { CancelTimer, Clock } from "@joaofnds/flume";
+import { CancelTimer, Clock, Deadline } from "@joaofnds/flume";
 import { LostEventsError } from "./lost-events-error";
 import { UnquietLedgerError } from "./unquiet-ledger-error";
 
@@ -8,7 +8,7 @@ export class LedgerVerification {
 	private readonly outcome = Promise.withResolvers<void>();
 	private readonly cancelDeadline: CancelTimer;
 	private readonly quietFor: number;
-	private quiet?: { readonly since: number; readonly cancel: CancelTimer };
+	private quiet?: { readonly end: Deadline; readonly cancel: CancelTimer };
 	private settled = false;
 
 	constructor(
@@ -42,12 +42,16 @@ export class LedgerVerification {
 			return;
 		}
 
-		this.quiet ??= {
-			since: this.clock.monotonicNow(),
-			cancel: this.clock.after(this.quietFor, () =>
-				this.settle(() => this.outcome.resolve()),
-			),
-		};
+		this.quiet ??= this.beginQuiet();
+	}
+
+	private beginQuiet(): { end: Deadline; cancel: CancelTimer } {
+		const end = new Deadline(this.clock, this.quietFor);
+		const cancel = end.onExpiry(() =>
+			this.settle(() => this.outcome.resolve()),
+		);
+
+		return { end, cancel };
 	}
 
 	private expire(): void {
@@ -60,20 +64,13 @@ export class LedgerVerification {
 			return;
 		}
 
-		if (this.quietElapsed()) {
+		if (this.quiet?.end.passed) {
 			this.settle(() => this.outcome.resolve());
 			return;
 		}
 
 		this.settle(() =>
 			this.outcome.reject(new UnquietLedgerError(this.quietFor)),
-		);
-	}
-
-	private quietElapsed(): boolean {
-		return (
-			this.quiet !== undefined &&
-			this.clock.monotonicNow() - this.quiet.since >= this.quietFor
 		);
 	}
 

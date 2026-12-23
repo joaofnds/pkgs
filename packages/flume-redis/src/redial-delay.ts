@@ -1,24 +1,24 @@
-import { Clock, Random, reconnectDelayMs } from "@joaofnds/flume";
+import { Clock, Deadline, Random, reconnectDelayMs } from "@joaofnds/flume";
 
 export const LASTING_MS = 10_000;
 
-/** A server that accepts a connection and then closes it fails no dial, so the delay between failed dials alone would leave the link dialling without pause. */
 export class RedialDelay {
-	private openedAtMs = 0;
+	private earlyPeriod: Deadline;
 	private lostEarly = 0;
 
 	constructor(
 		private readonly clock: Clock,
 		private readonly random: Random,
-	) {}
+	) {
+		this.earlyPeriod = new Deadline(clock, LASTING_MS);
+	}
 
 	opened(): void {
-		this.openedAtMs = this.clock.monotonicNow();
+		this.earlyPeriod = new Deadline(this.clock, LASTING_MS);
 	}
 
 	afterLoss(): number {
-		if (this.clock.monotonicNow() - this.openedAtMs >= LASTING_MS)
-			this.lostEarly = 0;
+		if (this.earlyPeriod.passed) this.lostEarly = 0;
 
 		const earlier = this.lostEarly;
 

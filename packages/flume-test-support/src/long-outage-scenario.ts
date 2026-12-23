@@ -1,6 +1,7 @@
 import {
 	BrokerFactory,
 	Clock,
+	Deadline,
 	DeliveryMode,
 	JsonCodec,
 	Random,
@@ -175,21 +176,16 @@ class LongOutageRun {
 	}
 
 	private async emitWhileCut(): Promise<Omit<LongOutageEvidence, "heldSlots">> {
-		const { outageMs, sampleEveryMs } = this.controls;
+		const { clock, outageMs, sampleEveryMs } = this.controls;
 		const heapSamples: number[] = [];
 		let outageOutcomes: Record<string, number> = {};
-		const startMs = this.controls.clock.monotonicNow();
 
 		for (let second = 1; second * SECOND_MS <= outageMs; second++) {
+			const secondEnd = new Deadline(clock, SECOND_MS);
+
 			outageOutcomes = tally(await this.emitWindow(second), outageOutcomes);
+			await elapsed(Math.ceil(secondEnd.remainingMs), clock);
 
-			const untilSecondEndsMs =
-				startMs + second * SECOND_MS - this.controls.clock.monotonicNow();
-
-			await elapsed(
-				Math.max(0, Math.ceil(untilSecondEndsMs)),
-				this.controls.clock,
-			);
 			if ((second * SECOND_MS) % sampleEveryMs === 0)
 				heapSamples.push(this.controls.heapAfterCollection());
 		}

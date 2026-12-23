@@ -1,6 +1,7 @@
 import {
 	Bytes,
 	Clock,
+	Deadline,
 	EventId,
 	MAX_PUBLISH_DEADLINE_MS,
 	Publisher,
@@ -34,7 +35,7 @@ interface Emit {
 	readonly marker: string;
 	readonly fields: Record<string, Buffer>;
 	readonly eventId: EventId;
-	readonly startedAt: number;
+	readonly deadline: Deadline;
 }
 
 export interface DeduplicatedPublisherOptions {
@@ -65,7 +66,7 @@ export class DeduplicatedPublisher implements Publisher {
 			marker: publishMarkerKey(topic, eventId),
 			fields: { [ENVELOPE_FIELD]: asBuffer(body) },
 			eventId,
-			startedAt: this.clock.monotonicNow(),
+			deadline: new Deadline(this.clock, MAX_PUBLISH_DEADLINE_MS),
 		};
 
 		return this.pool
@@ -86,7 +87,7 @@ export class DeduplicatedPublisher implements Publisher {
 		emit: Emit,
 	): Promise<void> {
 		while (!(await attempt(link, emit)))
-			if (this.clock.monotonicNow() - emit.startedAt >= MAX_PUBLISH_DEADLINE_MS)
+			if (emit.deadline.passed)
 				throw new PublishUnknownError("deadline", emit.eventId);
 	}
 }

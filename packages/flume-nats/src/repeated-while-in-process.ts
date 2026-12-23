@@ -1,4 +1,10 @@
-import { Clock, MAX_PUBLISH_DEADLINE_MS, pause, Random } from "@joaofnds/flume";
+import {
+	Clock,
+	Deadline,
+	MAX_PUBLISH_DEADLINE_MS,
+	pause,
+	Random,
+} from "@joaofnds/flume";
 import { jittered } from "./jittered";
 import { duplicateInProcess } from "./publish-failure";
 import { PublishUndecidedError } from "./publish-undecided-error";
@@ -22,12 +28,11 @@ export async function repeatedWhileInProcess<T>(
 		readonly signals: readonly AbortSignal[];
 	},
 ): Promise<T> {
-	const startedAt = clock.monotonicNow();
-	let timeoutMs = PUBLISH_REQUEST_TIMEOUT_MS;
+	const deadline = new Deadline(clock, PUBLISH_REQUEST_TIMEOUT_MS);
 
 	for (let repeats = 0; ; repeats += 1) {
 		try {
-			return await publish(timeoutMs);
+			return await publish(deadline.remainingMs);
 		} catch (cause) {
 			if (!duplicateInProcess(cause))
 				throw repeats === 0 ? cause : new PublishUndecidedError(cause);
@@ -37,11 +42,8 @@ export async function repeatedWhileInProcess<T>(
 				signals,
 			});
 
-			timeoutMs =
-				PUBLISH_REQUEST_TIMEOUT_MS - (clock.monotonicNow() - startedAt);
-
 			if (
-				timeoutMs < SHORTEST_REQUEST_TIMEOUT_MS ||
+				deadline.remainingMs < SHORTEST_REQUEST_TIMEOUT_MS ||
 				!connection.connected ||
 				signals.some(({ aborted }) => aborted)
 			)

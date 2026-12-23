@@ -1,4 +1,4 @@
-import { CancelTimer, Clock } from "@joaofnds/flume";
+import { CancelTimer, Clock, Deadline } from "@joaofnds/flume";
 import {
 	Msg,
 	NatsConnection,
@@ -14,7 +14,7 @@ const NO_MESSAGES = 404;
 const PULL_EXPIRED = 408;
 
 export class ConsumerPull implements Pull {
-	private readonly dueAt: number;
+	private readonly expiry: Deadline;
 	private unanswered?: TimeoutError;
 	private cancelSilenceLimit: CancelTimer;
 
@@ -28,7 +28,7 @@ export class ConsumerPull implements Pull {
 			readonly settlements: Pick<NatsConnection, "request">;
 		},
 	) {
-		this.dueAt = props.clock.monotonicNow() + props.expiresMs;
+		this.expiry = new Deadline(props.clock, props.expiresMs);
 		this.cancelSilenceLimit = this.limitSilence();
 	}
 
@@ -66,9 +66,8 @@ export class ConsumerPull implements Pull {
 
 	private limitSilence(): CancelTimer {
 		const { clock, allowedSilenceMs } = this.props;
-		const untilDueMs = Math.max(0, this.dueAt - clock.monotonicNow());
 
-		return clock.after(untilDueMs + allowedSilenceMs, () => {
+		return clock.after(this.expiry.remainingMs + allowedSilenceMs, () => {
 			this.unanswered = new TimeoutError();
 			this.stop();
 		});

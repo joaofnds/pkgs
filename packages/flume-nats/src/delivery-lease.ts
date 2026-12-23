@@ -1,6 +1,7 @@
 import {
 	Clock,
 	ConsumerTerms,
+	Deadline,
 	extensionIntervalMs,
 	pause,
 	Random,
@@ -61,11 +62,10 @@ export class DeliveryLease implements Lease {
 		signal: AbortSignal,
 	): Promise<void> {
 		const { terms, clock } = this.props;
-		const lastTryBeforeMs = clock.monotonicNow() + terms.leaseMs;
+		const leaseEnd = new Deadline(clock, terms.leaseMs);
 
 		await this.untilConfirmed(send, {
-			worthwhile: () =>
-				!signal.aborted && clock.monotonicNow() < lastTryBeforeMs,
+			worthwhile: () => !signal.aborted && !leaseEnd.passed,
 			signals: [signal],
 		});
 	}
