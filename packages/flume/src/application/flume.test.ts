@@ -1633,12 +1633,7 @@ describe(Flume, () => {
 				expect(broker.deliveries.map((msg) => msg.extensions)).toEqual([3]);
 			});
 
-			it("extends a delivery it holds every third of the lease a reconcile records, from the next re-read", async () => {
-				flume.topic("orders");
-				flume.on("orders", "charge", untilReleased, { leaseMs: 6_000 });
-				await flume.start();
-				await flume.emit("orders", 1);
-				await nextTurn();
+			async function reconcileLease(leaseMs: number): Promise<void> {
 				const reconciler = new Flume({
 					namespace: "billing",
 					broker: server.connect,
@@ -1646,10 +1641,17 @@ describe(Flume, () => {
 				});
 				owners.push(reconciler);
 				reconciler.topic("orders");
-				reconciler.on("orders", "charge", new RecordingHandler(), {
-					leaseMs: 60_000,
-				});
+				reconciler.on("orders", "charge", new RecordingHandler(), { leaseMs });
 				await reconciler.declare({ reconcile: true });
+			}
+
+			it("extends a delivery it holds every third of the lease a reconcile records, from the next re-read", async () => {
+				flume.topic("orders");
+				flume.on("orders", "charge", untilReleased, { leaseMs: 6_000 });
+				await flume.start();
+				await flume.emit("orders", 1);
+				await nextTurn();
+				await reconcileLease(60_000);
 				await advanceInSteps(clock, { steps: 31, stepMs: 2_000 });
 				const [held] = broker.deliveries;
 				const extendedUnderOldLease = held.extensions;
@@ -1657,6 +1659,20 @@ describe(Flume, () => {
 				await advanceInSteps(clock, { steps: 6, stepMs: 10_000 });
 
 				expect([extendedUnderOldLease, held.extensions]).toEqual([31, 34]);
+			});
+
+			it("extends a delivery it holds at once when a re-read finds a shorter lease, so the broker gives it to no one else", async () => {
+				flume.topic("orders");
+				flume.on("orders", "charge", untilReleased, { leaseMs: 60_000 });
+				await flume.start();
+				await reconcileLease(6_000);
+				await advanceInSteps(clock, { steps: 59, stepMs: 1_000 });
+				await flume.emit("orders", 1);
+				await nextTurn();
+
+				await advanceInSteps(clock, { steps: 7, stepMs: 1_000 });
+
+				expect(broker.deliveries.map((msg) => msg.extensions)).toEqual([4]);
 			});
 
 			it("sends no extension for a delivery it settled before a reconciled lease reaches it", async () => {
@@ -1667,17 +1683,7 @@ describe(Flume, () => {
 				await flume.start();
 				await flume.emit("orders", 1);
 				await nextTurn();
-				const reconciler = new Flume({
-					namespace: "billing",
-					broker: server.connect,
-					probe: new FakeProbe(),
-				});
-				owners.push(reconciler);
-				reconciler.topic("orders");
-				reconciler.on("orders", "charge", new RecordingHandler(), {
-					leaseMs: 6_000,
-				});
-				await reconciler.declare({ reconcile: true });
+				await reconcileLease(6_000);
 
 				await advanceInSteps(clock, { steps: 7, stepMs: 10_000 });
 
