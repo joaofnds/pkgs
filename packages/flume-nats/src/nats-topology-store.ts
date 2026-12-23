@@ -1,14 +1,10 @@
 import {
 	BrokerResource,
-	BrokerSetting,
 	Bytes,
-	broadcastThresholdMs,
 	DeliveryMode,
 	EntryReplacement,
 	FlumeInstance,
-	MAX_LEASE_MS,
 	PositionResource,
-	RetentionStrategy,
 	StoredEntry,
 	Subscription,
 	SubscriptionAddress,
@@ -16,601 +12,127 @@ import {
 	Topic,
 	TopicDeclaration,
 	TopologyEntryAddress,
-	TopologyLostError,
-	TopologyReadRefusedError,
 	TopologyStore,
 } from "@joaofnds/flume";
-import {
-	AckPolicy,
-	ConsumerConfig,
-	DeliverPolicy,
-	DiscardPolicy,
-	JetStreamApiCodes,
-	RetentionPolicy,
-	StreamConfig,
-	StreamInfo,
-} from "@nats-io/jetstream";
-import { millis, nanos } from "@nats-io/transport-node";
-import { declaredSubscriptions } from "./declared-subscriptions";
-import {
-	isApiError,
-	isLostWrite,
-	unlessMissing,
-	untilAnswered,
-} from "./jetstream-answers";
+import { AnsweredRequests } from "./answered-requests";
+import { BroadcastPositions } from "./broadcast-positions";
+import { CompetingPositions } from "./competing-positions";
 import { JetStreamSession } from "./jetstream-session";
-import { listedConsumers } from "./listed-consumers";
-import {
-	consumerName,
-	gapRecordSubject,
-	lossRecordSubject,
-	parkingStreamName,
-	parkingSubject,
-	parkingSubjects,
-	positionName,
-	redriveStreamName,
-	redriveSubject,
-	redriveSubjects,
-	subscriptionEntrySubject,
-	subscriptionOfPosition,
-	TOPOLOGY_STREAM,
-	topicEntrySubject,
-	topicStreamName,
-	topicSubject,
-} from "./nats-names";
-import { readStoredEntry } from "./read-stored-entry";
+import { RecordStream } from "./record-stream";
 import { serverTimeMs } from "./server-time";
-
-const ABSENT: BrokerResource = { kind: "absent" };
-const UNSET = "unset";
-const UNLIMITED = -1;
-/** The server caps a consumer created without this at 1000 unacknowledged deliveries across every instance. */
-const UNLIMITED_ACK_PENDING = -1;
-const STREAM_EXISTS_WITH_OTHER_SETTINGS = 10058;
-const CONSUMER_EXISTS_WITH_OTHER_SETTINGS = 10148;
-/** Four of the longest lease, so a park or a redrive repeated after a crash within four leases of any subscription is dropped. */
-const MOVE_DUPLICATE_WINDOW = nanos(4 * MAX_LEASE_MS);
-
-const TOPIC_STREAM_FIELDS = [
-	"retention",
-	"discard",
-	"max_msgs",
-	"max_bytes",
-	"max_age",
-	"num_replicas",
-	"duplicate_window",
-] as const;
-
-type TopicStreamSettings = Pick<
-	StreamConfig,
-	(typeof TOPIC_STREAM_FIELDS)[number]
->;
-
-const DELIVER_POLICY: Readonly<Record<SubscriptionStart, DeliverPolicy>> = {
-	new: DeliverPolicy.New,
-	retained: DeliverPolicy.All,
-};
-
-const RETENTION_POLICY: Readonly<Record<RetentionStrategy, RetentionPolicy>> = {
-	untilAcknowledged: RetentionPolicy.Interest,
-	window: RetentionPolicy.Limits,
-};
+import { StreamReplicas } from "./stream-replicas";
+import { TopicConsumers } from "./topic-consumers";
+import { TopicStreams } from "./topic-streams";
 
 export class NatsTopologyStore implements TopologyStore {
 	readonly capsTopicBytes = true;
 	readonly capsTopicEntries = true;
 
-	private readonly session: () => JetStreamSession;
-	private readonly replicas: number;
-	private readonly instance: Pick<FlumeInstance, "id" | "clock" | "random">;
+	private readonly record: RecordStream;
+	private readonly topics: TopicStreams;
+	private readonly consumers: TopicConsumers;
+	private readonly competing: CompetingPositions;
+	private readonly broadcast: BroadcastPositions;
 
-	constructor(props: {
+	constructor({
+		session,
+		replicas,
+		instance,
+	}: {
 		readonly session: () => JetStreamSession;
 		readonly replicas: number;
 		readonly instance: Pick<FlumeInstance, "id" | "clock" | "random">;
 	}) {
-		this.session = props.session;
-		this.replicas = props.replicas;
-		this.instance = props.instance;
+		const requests = new AnsweredRequests(instance);
+		const shared = new StreamReplicas(session, requests, replicas);
+
+		this.record = new RecordStream(session, requests, replicas);
+		this.topics = new TopicStreams(session, requests, shared, this.record);
+		this.consumers = new TopicConsumers(session, requests);
+		this.competing = new CompetingPositions(
+			session,
+			requests,
+			this.consumers,
+			shared,
+		);
+		this.broadcast = new BroadcastPositions(
+			session,
+			this.consumers,
+			instance.id,
+		);
 	}
 
 	async serverTime(): Promise<number> {
-		return serverTimeMs(await this.recordStream());
+		return serverTimeMs(await this.record.info());
 	}
 
-	async readEntry(address: TopologyEntryAddress): Promise<StoredEntry> {
-		const session = this.session();
-		if (!session.state.connected)
-			throw new TopologyReadRefusedError("disconnected");
-
-		return this.answered(() =>
-			readStoredEntry(session.manager, entrySubject(address)),
-		);
+	readEntry(address: TopologyEntryAddress): Promise<StoredEntry> {
+		return this.record.read(address);
 	}
 
-	async topicLength(topic: Topic): Promise<number> {
-		const session = this.session();
-		if (!session.state.connected)
-			throw new TopologyReadRefusedError("disconnected");
-
-		const info = await this.unlessMissing(() =>
-			session.manager.streams.info(topicStreamName(topic)),
-		);
-
-		return info?.state.messages ?? 0;
+	createEntry(address: TopologyEntryAddress, entry: Bytes): Promise<void> {
+		return this.record.create(address, entry);
 	}
 
-	async createEntry(
+	replaceEntry(
 		address: TopologyEntryAddress,
-		entry: Bytes,
-	): Promise<void> {
-		try {
-			await this.answered(() =>
-				this.session().client.publish(entrySubject(address), entry, {
-					expect: { lastSubjectSequence: 0 },
-				}),
-			);
-		} catch (cause) {
-			if (!isLostWrite(cause)) throw cause;
-		}
-	}
-
-	async replaceEntry(
-		address: TopologyEntryAddress,
-		{ current, next }: EntryReplacement,
+		replacement: EntryReplacement,
 	): Promise<boolean> {
-		const subject = entrySubject(address);
-		const { manager, client } = this.session();
-		const stored = await this.answered(() =>
-			manager.streams.getMessage(TOPOLOGY_STREAM, { last_by_subj: subject }),
-		);
-		if (stored === null || Buffer.compare(stored.data, current) !== 0)
-			return false;
-
-		try {
-			await this.answered(() =>
-				client.publish(subject, next, {
-					expect: { lastSubjectSequence: stored.seq },
-				}),
-			);
-			return true;
-		} catch (cause) {
-			if (isLostWrite(cause)) return false;
-
-			throw cause;
-		}
+		return this.record.replace(address, replacement);
 	}
 
-	async inspectTopic(declaration: TopicDeclaration): Promise<BrokerResource> {
-		const { manager } = this.session();
-		const info = await this.unlessMissing(() =>
-			manager.streams.info(topicStreamName(declaration.topic)),
-		);
-		if (info === undefined) return ABSENT;
-
-		return {
-			kind: "present",
-			settings: [
-				...topicStreamSettings(declaration, this.replicas, info.config),
-				...this.missingReplicas("record.", await this.recordStream()),
-			],
-		};
+	topicLength(topic: Topic): Promise<number> {
+		return this.topics.length(topic);
 	}
 
-	async createTopic(declaration: TopicDeclaration): Promise<void> {
-		await this.ensure(() =>
-			this.session().manager.streams.add({
-				name: topicStreamName(declaration.topic),
-				subjects: [topicSubject(declaration.topic)],
-				...topicStreamConfig(declaration, this.replicas),
-			}),
-		);
+	inspectTopic(declaration: TopicDeclaration): Promise<BrokerResource> {
+		return this.topics.inspect(declaration);
 	}
 
-	async reconcileTopic(declaration: TopicDeclaration): Promise<void> {
-		const { manager } = this.session();
-		const name = topicStreamName(declaration.topic);
-		const info = await this.unlessMissing(() => manager.streams.info(name));
-		if (info === undefined) return;
+	createTopic(declaration: TopicDeclaration): Promise<void> {
+		return this.topics.create(declaration);
+	}
 
-		await this.answered(() =>
-			manager.streams.update(name, {
-				...info.config,
-				...topicStreamConfig(declaration, this.replicas),
-			}),
-		);
-		await this.raiseReplicas(TOPOLOGY_STREAM);
+	reconcileTopic(declaration: TopicDeclaration): Promise<void> {
+		return this.topics.reconcile(declaration);
+	}
+
+	listSubscriptions(topic: Topic): Promise<readonly SubscriptionAddress[]> {
+		return this.topics.subscriptions(topic);
+	}
+
+	deleteTopic(topic: Topic): Promise<void> {
+		return this.topics.delete(topic);
+	}
+
+	inspectPosition(subscription: Subscription): Promise<PositionResource> {
+		return subscription.delivery === DeliveryMode.Broadcast
+			? this.broadcast.inspect(subscription)
+			: this.competing.inspect(subscription);
+	}
+
+	createPosition(
+		subscription: Subscription,
+		start: SubscriptionStart,
+	): Promise<void> {
+		return subscription.delivery === DeliveryMode.Broadcast
+			? this.broadcast.create(subscription)
+			: this.competing.create(subscription, start);
 	}
 
 	async reconcilePosition(subscription: Subscription): Promise<void> {
 		if (subscription.delivery === DeliveryMode.Broadcast) return;
 
-		const { topic } = subscription;
-
-		for (const stream of [topicStreamName(topic), redriveStreamName(topic)])
-			await this.unlessMissing(() =>
-				this.session().manager.consumers.update(
-					stream,
-					consumerName(subscription),
-					{
-						ack_wait: ackWait(subscription),
-						max_ack_pending: UNLIMITED_ACK_PENDING,
-					},
-				),
-			);
-		await this.raiseReplicas(parkingStreamName(topic));
-		await this.raiseReplicas(redriveStreamName(topic));
-	}
-
-	/** Services with other replica counts share the stream, so a reconcile raises its count and never lowers it. */
-	private async raiseReplicas(stream: string): Promise<void> {
-		const { manager } = this.session();
-		const info = await this.unlessMissing(() => manager.streams.info(stream));
-		if (info === undefined || info.config.num_replicas >= this.replicas) return;
-
-		await this.answered(() =>
-			manager.streams.update(stream, {
-				...info.config,
-				num_replicas: this.replicas,
-			}),
-		);
-	}
-
-	/** The replicas a stream several services share is short of, as a setting that drifted. A stream with more is no drift. */
-	private missingReplicas(
-		stream: "record." | "parking." | "redrive.",
-		{ config }: StreamInfo,
-	): readonly BrokerSetting[] {
-		if (config.num_replicas >= this.replicas) return [];
-
-		return [
-			{
-				field: `${stream}num_replicas`,
-				declared: this.replicas,
-				actual: config.num_replicas,
-			},
-		];
-	}
-
-	async inspectPosition(subscription: Subscription): Promise<PositionResource> {
-		if (subscription.delivery === DeliveryMode.Broadcast)
-			return this.inspectBroadcastPosition(subscription);
-
-		const { manager } = this.session();
-		const position = await this.unlessMissing(() =>
-			manager.consumers.info(
-				topicStreamName(subscription.topic),
-				consumerName(subscription),
-			),
-		);
-		const parking = await this.unlessMissing(() =>
-			manager.streams.info(parkingStreamName(subscription.topic)),
-		);
-		const redrive = await this.unlessMissing(() =>
-			manager.consumers.info(
-				redriveStreamName(subscription.topic),
-				consumerName(subscription),
-			),
-		);
-		const redriveStream = await this.unlessMissing(() =>
-			manager.streams.info(redriveStreamName(subscription.topic)),
-		);
-		if (
-			position === undefined ||
-			redrive === undefined ||
-			redriveStream === undefined
-		)
-			return {
-				kind: "absent",
-				lost: parking === undefined ? ["messages", "parking"] : ["messages"],
-			};
-
-		if (parking === undefined) return { kind: "absent", lost: ["parking"] };
-
-		const settings = [
-			...positionSettings("", subscription, position.config),
-			...positionSettings("redrive.", subscription, redrive.config),
-			...this.missingReplicas("parking.", parking),
-			...this.missingReplicas("redrive.", redriveStream),
-		];
-		const ackWaits = [position.config.ack_wait, redrive.config.ack_wait].filter(
-			(ackWait) => ackWait !== undefined,
-		);
-		if (ackWaits.length === 0) return { kind: "present", settings };
-
-		return {
-			kind: "present",
-			settings,
-			leaseMs: millis(Math.min(...ackWaits)),
-		};
-	}
-
-	private async inspectBroadcastPosition(
-		subscription: Subscription,
-	): Promise<PositionResource> {
-		const position = await this.unlessMissing(() =>
-			this.session().manager.consumers.info(
-				topicStreamName(subscription.topic),
-				positionName(subscription, this.instance.id),
-			),
-		);
-		if (position === undefined) return { kind: "absent", lost: ["messages"] };
-
-		const settings = positionSettings("", subscription, position.config);
-		const { ack_wait } = position.config;
-		if (ack_wait === undefined) return { kind: "present", settings };
-
-		return { kind: "present", settings, leaseMs: millis(ack_wait) };
-	}
-
-	async createPosition(
-		subscription: Subscription,
-		start: SubscriptionStart,
-	): Promise<void> {
-		if (subscription.delivery === DeliveryMode.Broadcast)
-			return this.createBroadcastPosition(subscription);
-
-		await this.ensureTopicConsumer(subscription.topic, {
-			durable_name: consumerName(subscription),
-			ack_policy: AckPolicy.Explicit,
-			ack_wait: ackWait(subscription),
-			deliver_policy: DELIVER_POLICY[start],
-			max_deliver: -1,
-			max_ack_pending: UNLIMITED_ACK_PENDING,
-		});
-
-		await this.createParking(subscription.topic);
-		await this.createRedriveRoute(subscription);
-	}
-
-	private createBroadcastPosition(subscription: Subscription): Promise<void> {
-		return this.ensureTopicConsumer(subscription.topic, {
-			durable_name: positionName(subscription, this.instance.id),
-			ack_policy: AckPolicy.Explicit,
-			ack_wait: ackWait(subscription),
-			deliver_policy: DeliverPolicy.New,
-			max_deliver: -1,
-			max_ack_pending: UNLIMITED_ACK_PENDING,
-			inactive_threshold: nanos(broadcastThresholdMs(subscription.leaseMs)),
-		});
-	}
-
-	private async ensureTopicConsumer(
-		topic: Topic,
-		config: Partial<ConsumerConfig>,
-	): Promise<void> {
-		try {
-			await this.ensure(() =>
-				this.session().manager.consumers.add(topicStreamName(topic), config),
-			);
-		} catch (cause) {
-			if (isApiError(cause, JetStreamApiCodes.StreamNotFound))
-				throw new TopologyLostError(cause);
-
-			throw cause;
-		}
-	}
-
-	private async createRedriveRoute(subscription: Subscription): Promise<void> {
-		const { manager } = this.session();
-		const stream = redriveStreamName(subscription.topic);
-
-		await this.ensure(() =>
-			manager.streams.add({
-				name: stream,
-				subjects: [redriveSubjects(subscription.topic)],
-				retention: RetentionPolicy.Workqueue,
-				duplicate_window: MOVE_DUPLICATE_WINDOW,
-				num_replicas: this.replicas,
-			}),
-		);
-		await this.ensure(() =>
-			manager.consumers.add(stream, {
-				durable_name: consumerName(subscription),
-				filter_subject: redriveSubject(subscription),
-				ack_policy: AckPolicy.Explicit,
-				ack_wait: ackWait(subscription),
-				deliver_policy: DeliverPolicy.All,
-				max_deliver: -1,
-				max_ack_pending: UNLIMITED_ACK_PENDING,
-			}),
-		);
-	}
-
-	private async createParking(topic: Topic): Promise<void> {
-		await this.ensure(() =>
-			this.session().manager.streams.add({
-				name: parkingStreamName(topic),
-				subjects: [parkingSubjects(topic)],
-				duplicate_window: MOVE_DUPLICATE_WINDOW,
-				num_replicas: this.replicas,
-			}),
-		);
-	}
-
-	async listSubscriptions(
-		topic: Topic,
-	): Promise<readonly SubscriptionAddress[]> {
-		const { manager } = this.session();
-		return this.answered(() => declaredSubscriptions(manager, topic));
-	}
-
-	async deleteTopic(topic: Topic): Promise<void> {
-		const { manager } = this.session();
-
-		await this.unlessMissing(() =>
-			manager.streams.delete(topicStreamName(topic)),
-		);
-		await this.unlessMissing(() =>
-			manager.streams.delete(parkingStreamName(topic)),
-		);
-		await this.unlessMissing(() =>
-			manager.streams.delete(redriveStreamName(topic)),
-		);
-		await this.unlessMissing(() =>
-			manager.streams.purge(TOPOLOGY_STREAM, {
-				filter: gapRecordSubject(topic),
-			}),
-		);
-		await this.unlessMissing(() =>
-			manager.streams.purge(TOPOLOGY_STREAM, {
-				filter: lossRecordSubject(topic),
-			}),
-		);
+		await this.competing.reconcile(subscription);
 	}
 
 	async deletePosition(subscription: SubscriptionAddress): Promise<void> {
-		const { manager } = this.session();
-		const stream = topicStreamName(subscription.topic);
-
-		for (const consumer of await this.positionConsumers(subscription))
-			await this.unlessMissing(() =>
-				manager.consumers.delete(stream, consumer),
-			);
-		await this.unlessMissing(() =>
-			manager.streams.purge(parkingStreamName(subscription.topic), {
-				filter: parkingSubject(subscription),
-			}),
-		);
-		await this.unlessMissing(() =>
-			manager.consumers.delete(
-				redriveStreamName(subscription.topic),
-				consumerName(subscription),
-			),
-		);
-		await this.unlessMissing(() =>
-			manager.streams.purge(redriveStreamName(subscription.topic), {
-				filter: redriveSubject(subscription),
-			}),
-		);
-	}
-
-	/** The subscription's competing consumer and the broadcast consumer of each instance that reads it, whether or not that instance still runs. */
-	private async positionConsumers(
-		subscription: SubscriptionAddress,
-	): Promise<ReadonlySet<string>> {
-		const { connection } = this.session();
-		const listed = await this.unlessMissing(() =>
-			listedConsumers(connection, topicStreamName(subscription.topic)),
-		);
-
-		const consumers = new Set([consumerName(subscription)]);
-
-		for (const { name } of listed ?? [])
-			if (
-				subscriptionOfPosition(subscription.topic, name)?.key() ===
-				subscription.key()
-			)
-				consumers.add(name);
-
-		return consumers;
+		await this.consumers.deleteAll(subscription);
+		await this.competing.deleteMoved(subscription);
 	}
 
 	/** Deletes this instance's own position of a broadcast subscription, which no other instance reads. */
-	async deleteOwnPosition(subscription: Subscription): Promise<void> {
-		await unlessMissing(() =>
-			this.session().manager.consumers.delete(
-				topicStreamName(subscription.topic),
-				positionName(subscription, this.instance.id),
-			),
-		);
+	deleteOwnPosition(subscription: Subscription): Promise<void> {
+		return this.broadcast.delete(subscription);
 	}
-
-	private async ensure(create: () => Promise<unknown>): Promise<void> {
-		try {
-			await this.answered(create);
-		} catch (cause) {
-			if (
-				!isApiError(cause, STREAM_EXISTS_WITH_OTHER_SETTINGS) &&
-				!isApiError(cause, CONSUMER_EXISTS_WITH_OTHER_SETTINGS)
-			)
-				throw cause;
-		}
-	}
-
-	private unlessMissing<T>(request: () => Promise<T>): Promise<T | undefined> {
-		return unlessMissing(() => this.answered(request));
-	}
-
-	private answered<T>(request: () => Promise<T>): Promise<T> {
-		return untilAnswered(request, this.instance);
-	}
-
-	private async recordStream(): Promise<StreamInfo> {
-		const { manager } = this.session();
-		const existing = await this.unlessMissing(() =>
-			manager.streams.info(TOPOLOGY_STREAM),
-		);
-		if (existing !== undefined) return existing;
-
-		await this.ensure(() =>
-			manager.streams.add({
-				name: TOPOLOGY_STREAM,
-				subjects: [`${TOPOLOGY_STREAM}.>`],
-				max_msgs_per_subject: 1,
-				discard: DiscardPolicy.New,
-				num_replicas: this.replicas,
-			}),
-		);
-
-		return this.answered(() => manager.streams.info(TOPOLOGY_STREAM));
-	}
-}
-
-function topicStreamConfig(
-	declaration: TopicDeclaration,
-	replicas: number,
-): TopicStreamSettings {
-	return {
-		retention: RETENTION_POLICY[declaration.retention.strategy],
-		discard: DiscardPolicy.New,
-		max_msgs: declaration.retention.maxEntries ?? UNLIMITED,
-		max_bytes: declaration.retention.maxBytes ?? UNLIMITED,
-		max_age: 0,
-		num_replicas: replicas,
-		duplicate_window: nanos(declaration.deduplicationWindowMs),
-	};
-}
-
-function topicStreamSettings(
-	declaration: TopicDeclaration,
-	replicas: number,
-	actual: StreamConfig,
-): readonly BrokerSetting[] {
-	const declared = topicStreamConfig(declaration, replicas);
-
-	return TOPIC_STREAM_FIELDS.map((field) => ({
-		field,
-		declared: declared[field],
-		actual: actual[field],
-	}));
-}
-
-function positionSettings(
-	consumer: "" | "redrive.",
-	subscription: Subscription,
-	actual: ConsumerConfig,
-): readonly BrokerSetting[] {
-	return [
-		{
-			field: `${consumer}ack_wait`,
-			declared: ackWait(subscription),
-			actual: actual.ack_wait ?? UNSET,
-		},
-		{
-			field: `${consumer}max_ack_pending`,
-			declared: UNLIMITED_ACK_PENDING,
-			actual: actual.max_ack_pending ?? UNSET,
-		},
-	];
-}
-
-function ackWait(subscription: Subscription): number {
-	return nanos(subscription.leaseMs);
-}
-
-function entrySubject(address: TopologyEntryAddress): string {
-	if (address.kind === "topic") return topicEntrySubject(address.topic);
-
-	return subscriptionEntrySubject(address.subscription);
 }
