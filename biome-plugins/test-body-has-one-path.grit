@@ -6,7 +6,7 @@ or {
 } as $branch where {
 	or {
 		$filename <: r".*/src/cases/.*",
-		$branch <: within JsCallExpression(callee=$test) where { $test <: r"(?:test|it)(?:\.(?:each|serial|skip|only)[\s\S]*)?" }
+		$branch <: within JsCallExpression(callee=$test) where { $test <: r"(?:test|it)(?:\.(?:each|concurrent|serial|skip|only)[\s\S]*)?" }
 	},
 	register_diagnostic(span=$branch, message="Give each path a test or a table row of its own, and put a repeated step behind a named helper.")
 }

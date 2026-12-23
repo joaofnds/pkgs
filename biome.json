@@ -163,14 +163,19 @@
 		},
 		{
 			"path": "./biome-plugins/settled-assertions.grit",
-			"includes": ["packages/**/*.test.ts", "packages/**/*.test.js"]
+			"includes": [
+				"packages/**/*.test.ts",
+				"packages/**/*.test.js",
+				"packages/flume-tck/src/cases/**"
+			]
 		},
 		{
 			"path": "./biome-plugins/test-file-holds-only-tests.grit",
 			"includes": [
 				"packages/flume*/**/*.test.ts",
 				"packages/flume*/**/*.test.js",
-				"packages/flume-tck/src/cases/**"
+				"packages/flume-tck/src/cases/**",
+				"scripts/**/*.test.cjs"
 			]
 		},
 		{
@@ -178,7 +183,8 @@
 			"includes": [
 				"packages/flume*/**/*.test.ts",
 				"packages/flume*/**/*.test.js",
-				"packages/flume-tck/src/cases/**"
+				"packages/flume-tck/src/cases/**",
+				"scripts/**/*.test.cjs"
 			]
 		},
 		{

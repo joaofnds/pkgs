@@ -29,11 +29,12 @@ describe("published packages under Node", () => {
 		const entrypoints = manifest.exports ?? { ".": { default: manifest.main } };
 
 		for (const [subpath, entry] of Object.entries(entrypoints)) {
+			const specifier = manifest.exports
+				? manifest.name + subpath.slice(1)
+				: root;
+
 			test(`loads ${manifest.name}${subpath.slice(1)} through CommonJS and ESM`, async () => {
 				const consumerRequire = createRequire(join(root, "package.json"));
-				const specifier = manifest.exports
-					? manifest.name + subpath.slice(1)
-					: root;
 
 				const commonjs = consumerRequire(specifier);
 				const esm = await import(
