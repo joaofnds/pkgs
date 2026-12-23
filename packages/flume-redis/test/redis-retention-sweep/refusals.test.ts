@@ -79,6 +79,32 @@ describe(RedisRetentionSweep, () => {
 			expect(await harness.server.client.exists(sweepLockKey(topic))).toBe(0);
 		});
 
+		it("names the lock it may not release either among the refused steps", async () => {
+			const topic = uniqueTopic();
+			await harness.topics.store(topic);
+			await using user = await sweepingUser(harness.server, [
+				"~*",
+				"&*",
+				"+@all",
+				"-xtrim",
+				"-del",
+			]);
+
+			const refusal = await rejectionOf(
+				harness.sweeps.run(topic, { by: user.sweep }),
+			);
+
+			expect(refusal).toEqual(
+				expect.objectContaining({
+					constructor: SweepRefusedError,
+					steps: [
+						`remove aged messages from ${topicStreamKey(topic)}`,
+						`release ${sweepLockKey(topic)}`,
+					],
+				}),
+			);
+		});
+
 		it("expires the parked messages of a parking it may trim all the same", async () => {
 			const topic = uniqueTopic();
 			const ids = await harness.topics.store(topic);

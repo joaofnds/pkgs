@@ -118,7 +118,8 @@ export class RedisRetentionSweep implements RetentionSweep {
 		if (steps.lacksRights) return this.runSteps(steps, sweep);
 
 		const { topic, periodMs } = sweep;
-		const claim = await steps.run(`lock ${sweepLockKey(topic)}`, () =>
+		const lock = sweepLockKey(topic);
+		const claim = await steps.run(`lock ${lock}`, () =>
 			this.lock.claim(topic, periodMs),
 		);
 		if (claim.status === "ran" && claim.value === "held") return;
@@ -126,12 +127,15 @@ export class RedisRetentionSweep implements RetentionSweep {
 		try {
 			await this.runSteps(steps, sweep);
 		} catch (cause) {
-			await this.lock.release(topic);
+			await this.lock.release(topic).catch(() => {
+				throw cause;
+			});
 
 			throw cause;
 		}
 
-		if (steps.lacksRights) await this.lock.release(topic);
+		if (steps.lacksRights)
+			await steps.run(`release ${lock}`, () => this.lock.release(topic));
 	}
 
 	private async runSteps(

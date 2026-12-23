@@ -21,16 +21,13 @@ export class SweepLock {
 
 	async release(topic: Topic): Promise<void> {
 		const lock = sweepLockKey(topic);
-		try {
-			await this.transactions.runSweepWork(async (connection) => {
-				await connection.watch(lock);
 
-				if ((await connection.get(lock)) !== this.instanceId) return;
+		await this.transactions.runSweepWork(async (connection) => {
+			await connection.watch(lock);
 
-				await connection.multi().del(lock).exec();
-			});
-		} catch {
-			// Thrown, it would hide the sweep's own failure, and the lock expires within the period.
-		}
+			if ((await connection.get(lock)) !== this.instanceId) return;
+
+			await connection.multi().del(lock).exec();
+		});
 	}
 }
