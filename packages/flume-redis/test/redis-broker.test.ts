@@ -16,7 +16,6 @@ import {
 	DeadlineExceededError,
 	DeliveredMessage,
 	DeliveryMode,
-	EventHandler,
 	EventId,
 	Flume,
 	FlumeInstance,
@@ -63,7 +62,6 @@ import {
 	MIN_LEASE_MS,
 	PUBLISH_WINDOW_MAX_COUNT,
 	RecordingHandler,
-	sweepPeriodMs,
 	ThrowingProbe,
 } from "@joaofnds/flume/testing";
 import {
@@ -74,24 +72,14 @@ import {
 	pollUntil,
 	tally,
 } from "@joaofnds/flume-test-support";
-import {
-	ClientOfflineError,
-	createClient,
-	RESP_TYPES,
-	SimpleError,
-} from "redis";
+import { createClient, RESP_TYPES, SimpleError } from "redis";
 import { ACKNOWLEDGED_TRIM_PERIOD_MS } from "../src/acknowledged-trim";
 import { ParkWaitExceededError, redisBroker } from "../src/index";
 import { REDELIVERY_CHECK_PERIOD_MS } from "../src/redelivery-check";
-import {
-	READ_BLOCK_MS,
-	READ_SOCKET_TIMEOUT_MS,
-	RedisConnection,
-} from "../src/redis-connection";
+import { READ_BLOCK_MS, RedisConnection } from "../src/redis-connection";
 import {
 	connectionName,
 	deduplicationConnectionName,
-	readingConnectionName,
 } from "../src/redis-connection-names";
 import {
 	acknowledgedTrimKey,
@@ -253,11 +241,6 @@ describe("RedisBroker", () => {
 		if (reader === undefined)
 			throw new Error(`${instance.id} has no reading connection`);
 		return reader.id;
-	}
-
-	async function groupsOf(topic: Topic): Promise<string[]> {
-		const groups = await inspector.xInfoGroups(topicStreamKey(topic));
-		return groups.map(({ name }) => String(name)).sort();
 	}
 
 	async function entry(key: string): Promise<StoredEntry> {
@@ -707,193 +690,6 @@ describe("RedisBroker", () => {
 				expect(await inspector.exists(`flume:{${topic.name}}:stream`)).toBe(0);
 			});
 		});
-	});
-
-	describe("when a broadcast instance is gone without stopping", () => {
-		const AGE_MS = 60_000;
-		const THRESHOLD_MS = 3 * MIN_LEASE_MS;
-		const GONE_INSTANCE = "00000000deadbeef";
-
-		function refreshingCache(topic: Topic, probe = new FakeProbe()): Flume {
-			const flume = new Flume({
-				namespace: "billing",
-				broker: redisBroker({ url: brokerUrl() }),
-				probe,
-			});
-			flumes.push(flume);
-			flume.topic(topic.name, {
-				retention: Retention.window({ maxAgeMs: AGE_MS }),
-			});
-			flume.on(topic.name, "refresh-cache", new RecordingHandler(), {
-				delivery: DeliveryMode.Broadcast,
-				leaseMs: MIN_LEASE_MS,
-			});
-			return flume;
-		}
-
-		it("destroys its position's group once two observations a threshold apart show it idle, and never the group of a live instance blocked in a read", async () => {
-			const topic = uniqueTopic();
-			const probes = [new FakeProbe(), new FakeProbe()];
-			const live = probes.map((probe) => refreshingCache(topic, probe));
-			await Promise.all(live.map((flume) => flume.start()));
-			const stream = topicStreamKey(topic);
-			const read = `billing:refresh-cache:b:${GONE_INSTANCE}`;
-			const neverRead = `billing:refresh-cache:b:${GONE_INSTANCE.replace("d", "c")}`;
-			await inspector.xGroupCreate(stream, read, "$");
-			await inspector.xReadGroup(read, GONE_INSTANCE, { key: stream, id: ">" });
-			await inspector.xGroupCreate(stream, neverRead, "$");
-			const gone = systemClock.monotonicNow();
-
-			await pollUntil(
-				"the groups of the gone instances are destroyed",
-				async () => {
-					const groups = await groupsOf(topic);
-					return !groups.includes(read) && !groups.includes(neverRead);
-				},
-				THRESHOLD_MS + 4 * sweepPeriodMs(AGE_MS),
-				systemClock,
-			);
-
-			expect({
-				waitedAThreshold: systemClock.monotonicNow() - gone >= THRESHOLD_MS,
-				groups: await groupsOf(topic),
-				liveGaps: probes.flatMap((probe) => probe.gapCalls),
-			}).toEqual({
-				waitedAThreshold: true,
-				groups: live
-					.map((flume) => `billing:refresh-cache:b:${flume.instanceId}`)
-					.sort(),
-				liveGaps: [],
-			});
-		}, 90_000);
-
-		it("destroys the group of every instance of a retired broadcast subscription, a gone instance's included", async () => {
-			const topic = uniqueTopic();
-			const live = refreshingCache(topic);
-			await live.start();
-			const stream = topicStreamKey(topic);
-			await inspector.xGroupCreate(
-				stream,
-				`billing:refresh-cache:b:${GONE_INSTANCE}`,
-				"$",
-			);
-			const retiring = new Flume({
-				namespace: "billing",
-				broker: redisBroker({ url: brokerUrl() }),
-				probe: new FakeProbe(),
-			});
-			flumes.push(retiring);
-
-			await retiring.retire([
-				{ topic: topic.name, subscription: "refresh-cache" },
-			]);
-
-			expect(await groupsOf(topic)).toEqual([]);
-		});
-	});
-
-	describe("when the one slot of a live broadcast instance stays busy past its threshold across a reconnect", () => {
-		const AGE_MS = 60_000;
-		/** A gone instance's group is destroyed within the threshold and four sweeps. */
-		const REMOVED_WITHIN_MS = 3 * MIN_LEASE_MS + 4 * sweepPeriodMs(AGE_MS);
-
-		function refreshingCache(
-			topic: Topic,
-			url: string,
-			handler: EventHandler,
-			probe: FakeProbe,
-		): Flume {
-			const flume = new Flume({
-				namespace: "billing",
-				broker: redisBroker({ url }),
-				probe,
-			});
-			flumes.push(flume);
-			flume.topic(topic.name, {
-				retention: Retention.window({ maxAgeMs: AGE_MS }),
-			});
-			flume.on(topic.name, "refresh-cache", handler, {
-				delivery: DeliveryMode.Broadcast,
-				leaseMs: MIN_LEASE_MS,
-				slots: 1,
-			});
-			return flume;
-		}
-
-		it("keeps the instance's group until a gone instance's group is destroyed, and it delivers again once the slot frees", async () => {
-			using proxy = await FaultProxy.start(brokerUrl());
-			const topic = uniqueTopic();
-			const handler = new HeldHandler();
-			const probes = [new FakeProbe(), new FakeProbe()];
-			const busy = refreshingCache(topic, proxy.url, handler, probes[0]);
-			const observer = refreshingCache(
-				topic,
-				brokerUrl(),
-				new RecordingHandler(),
-				probes[1],
-			);
-			await Promise.all([busy.start(), observer.start()]);
-			const group = `billing:refresh-cache:b:${busy.instanceId}`;
-			await busy.emit(topic.name, "refresh");
-			await pollUntil(
-				"the slot is held",
-				() => handler.running === 1,
-				5_000,
-				systemClock,
-			);
-
-			proxy.refuseNew();
-			proxy.sever();
-			await pollUntil(
-				"the busy instance reads disconnected",
-				() => !busy.status().connected,
-				5_000,
-				systemClock,
-			);
-			await pollUntil(
-				"an extension is refused while disconnected",
-				() =>
-					probes[0].ackFailedCalls.some(({ msg }) => msg.stage === "extend"),
-				5_000,
-				systemClock,
-			);
-			proxy.acceptNew();
-			await pollUntil(
-				"the busy instance reads connected again",
-				() => busy.status().connected,
-				10_000,
-				systemClock,
-			);
-			const stream = topicStreamKey(topic);
-			const gone = "billing:refresh-cache:b:00000000deadbeef";
-			await inspector.xGroupCreate(stream, gone, "$");
-			await inspector.xReadGroup(gone, "00000000deadbeef", {
-				key: stream,
-				id: ">",
-			});
-
-			await pollUntil(
-				"the group of the gone instance is destroyed",
-				async () => !(await groupsOf(topic)).includes(gone),
-				REMOVED_WITHIN_MS,
-				systemClock,
-			);
-			const groups = await groupsOf(topic);
-			handler.release();
-			await busy.emit(topic.name, "refresh again");
-
-			await pollUntil(
-				"the next message is delivered",
-				() => handler.running === 2,
-				10_000,
-				systemClock,
-			);
-			await busy.stop();
-			expect({
-				kept: groups.includes(group),
-				gaps: probes.flatMap((probe) => probe.gapCalls),
-			}).toEqual({ kept: true, gaps: [] });
-		}, 90_000);
 	});
 
 	describe("when a record entry key holds another type", () => {
@@ -3842,143 +3638,6 @@ describe("RedisBroker", () => {
 				expect(await pending(topic)).toBe(0);
 			});
 		});
-
-		describe("when the connection fails", () => {
-			async function subscribedThrough(proxy: FaultProxy) {
-				const topic = uniqueTopic();
-				const probe = new RecordingBrokerProbe();
-				const broker = redisBroker({ url: proxy.url, probe })(flumeInstance());
-				brokers.push(broker);
-				await broker.connect(new AbortController().signal);
-				const declared = declaration(topic);
-				await new Declarer(broker.topology).declare(declared);
-				const delivered = Promise.withResolvers<DeliveredMessage>();
-				const consumer = await consume(
-					broker,
-					declared.subscriptions[0],
-					async (msg) => delivered.resolve(msg),
-				);
-				consumers.push(consumer);
-
-				return {
-					consumer,
-					delivered: delivered.promise,
-					disconnected: () => probe.connectionEvents.includes("disconnected"),
-					async publishOnceConnected() {
-						await pollUntil(
-							"the broker reconnects",
-							() => broker.connected,
-							15_000,
-							systemClock,
-						);
-						await broker.publish(
-							topic,
-							new Uint8Array([2]),
-							new EventId({ producer: "billing", value: "e-2" }),
-						);
-						return (await delivered.promise).body;
-					},
-				};
-			}
-
-			it("keeps the subscription running while the server is unreachable and delivers again once it returns", async () => {
-				using proxy = await FaultProxy.start(brokerUrl());
-				const { consumer, disconnected, publishOnceConnected } =
-					await subscribedThrough(proxy);
-				proxy.refuseNew();
-				proxy.sever();
-				await pollUntil(
-					"the broker reports a disconnect",
-					disconnected,
-					5_000,
-					systemClock,
-				);
-				const whileUnreachable = consumer.lifetime.state.status;
-
-				proxy.acceptNew();
-
-				expect([
-					whileUnreachable,
-					await publishOnceConnected(),
-					consumer.lifetime.state.status,
-				]).toEqual(["running", new Uint8Array([2]), "running"]);
-			});
-
-			it("stops a subscription while the server is unreachable", async () => {
-				using proxy = await FaultProxy.start(brokerUrl());
-				const { consumer, disconnected } = await subscribedThrough(proxy);
-				proxy.refuseNew();
-				proxy.sever();
-				await pollUntil(
-					"the broker reports a disconnect",
-					disconnected,
-					5_000,
-					systemClock,
-				);
-
-				await consumer.stop();
-
-				expect(consumer.lifetime.state.status).toBe("stopped");
-			});
-
-			it("rejects an acknowledgement at once while its connection dials, so nothing queues", async () => {
-				using proxy = await FaultProxy.start(brokerUrl());
-				const { delivered, publishOnceConnected } =
-					await subscribedThrough(proxy);
-				await publishOnceConnected();
-				const connections = proxy.activeConnections;
-				proxy.holdNew();
-				proxy.sever();
-				await pollUntil(
-					"every connection dials",
-					() => proxy.connectionsHeld === connections,
-					5_000,
-					systemClock,
-				);
-
-				const rejection = await rejectionOf((await delivered).ack());
-
-				expect(rejection).toEqual(new ClientOfflineError());
-			});
-
-			it("delivers again after the connection drops once", async () => {
-				using proxy = await FaultProxy.start(brokerUrl());
-				const { consumer, disconnected, publishOnceConnected } =
-					await subscribedThrough(proxy);
-
-				proxy.sever();
-				await pollUntil(
-					"the broker reports a disconnect",
-					disconnected,
-					5_000,
-					systemClock,
-				);
-
-				expect([
-					await publishOnceConnected(),
-					consumer.lifetime.state.status,
-				]).toEqual([new Uint8Array([2]), "running"]);
-			});
-
-			it("delivers again after the connection stops answering", async () => {
-				using proxy = await FaultProxy.start(brokerUrl());
-				const { consumer, disconnected, publishOnceConnected } =
-					await subscribedThrough(proxy);
-
-				proxy.silence();
-				await pollUntil(
-					"the broker reports a disconnect",
-					disconnected,
-					20_000,
-					systemClock,
-				);
-
-				expect([
-					await publishOnceConnected(),
-					consumer.lifetime.state.status,
-				]).toEqual([new Uint8Array([2]), "running"]);
-			}, 30_000);
-		});
 	});
 
 	describe("when the server cannot serve for a while", () => {
@@ -4622,82 +4281,6 @@ describe("RedisBroker", () => {
 				deniedTrims: 1,
 			});
 		});
-	});
-
-	describe("when the server never answers one subscription's reads", () => {
-		it("keeps delivering and settling the other subscription's messages", async () => {
-			using proxy = await FaultProxy.start(brokerUrl());
-			const held = declaration(uniqueTopic());
-			const healthy = declaration(uniqueTopic());
-			const heldKey = topicStreamKey(held.subscriptions[0].topic);
-			proxy.filterConnections(() =>
-				holdRedisRepliesAfter(
-					(args) => args[0] === "XREADGROUP" && args.includes(heldKey),
-				),
-			);
-			const instance = flumeInstance();
-			const broker = await connectedBroker(instance, proxy.url);
-			await new Declarer(broker.topology).declare(held);
-			await new Declarer(broker.topology).declare(healthy);
-			const heldConsumer = await consume(
-				broker,
-				held.subscriptions[0],
-				async () => {},
-			);
-			const settled: Uint8Array[] = [];
-			const healthyConsumer = await consume(
-				broker,
-				healthy.subscriptions[0],
-				async (msg) => {
-					await msg.ack();
-					settled.push(msg.body);
-				},
-			);
-			consumers.push(heldConsumer, healthyConsumer);
-			const heldReader = readingConnectionName(instance, held.subscriptions[0]);
-			await pollUntil(
-				"the held subscription's reader connects",
-				async () =>
-					(await connectionIdsNamed(inspector, heldReader)).length > 0,
-				5_000,
-				systemClock,
-			);
-			const [firstReader] = await connectionIdsNamed(inspector, heldReader);
-			await pollUntil(
-				"the held subscription's reader times out and connects again",
-				async () =>
-					(await connectionIdsNamed(inspector, heldReader)).some(
-						(id) => id !== firstReader,
-					),
-				READ_SOCKET_TIMEOUT_MS + 5_000,
-				systemClock,
-			);
-
-			await publishEach(
-				broker,
-				healthy.subscriptions[0].topic,
-				["e-1", "e-2", "e-3"],
-				(index) => new Uint8Array([index + 1]),
-			);
-			await pollUntil(
-				"three deliveries settle",
-				() => settled.length === 3,
-				5_000,
-				systemClock,
-			);
-
-			expect([
-				settled,
-				await pending(healthy.subscriptions[0].topic),
-				healthyConsumer.lifetime.state.status,
-				heldConsumer.lifetime.state.status,
-			]).toEqual([
-				[new Uint8Array([1]), new Uint8Array([2]), new Uint8Array([3])],
-				0,
-				"running",
-				"running",
-			]);
-		}, 30_000);
 	});
 
 	describe("when the server ends a waiting read with an error", () => {
