@@ -87,7 +87,6 @@ export class FaultProxy implements Disposable {
 		return held.promise;
 	}
 
-	/** Holds traffic both ways on every current and later connection until `resume()`, the way the connections of a paused process look to the server. */
 	stall(): void {
 		this.stalled = true;
 	}
@@ -120,7 +119,6 @@ export class FaultProxy implements Disposable {
 		this.upstream = upstreamOf(upstreamUrl);
 	}
 
-	/** Keeps every live connection open but passes nothing either way, the way a dead network path looks to both ends. Later connections forward as usual. */
 	silence(): void {
 		for (const pair of this.pairs) pair.silenced = true;
 	}
@@ -130,7 +128,6 @@ export class FaultProxy implements Disposable {
 		this.arrival = "refuse";
 	}
 
-	/** Accepts each new connection and never answers it, the way a peer that stopped responding looks to the client. */
 	holdNew(): void {
 		this.arrival = "hold";
 	}

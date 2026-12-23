@@ -6,7 +6,6 @@ interface RequestStream {
 	overlap: Buffer;
 }
 
-/** Finds a text in what one connection sends, whatever its case and wherever the reads split it. */
 export class RequestMarker {
 	private readonly streams = new WeakMap<ConnectionPair, RequestStream>();
 	private readonly needle: Buffer;

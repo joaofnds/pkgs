@@ -14,7 +14,6 @@ export interface NatsFrame extends Framed {
 	readonly args: readonly string[];
 }
 
-/** Reads one NATS protocol frame: its control line, and for a frame that carries a payload, the payload its last argument sizes. */
 export function natsFrameAt(bytes: Buffer): NatsFrame | undefined {
 	const lineEnd = bytes.indexOf(LINE_END);
 	if (lineEnd < 0) return undefined;

@@ -3,7 +3,6 @@ import { ComposeProject } from "./compose-project";
 
 export type NatsClusterServer = "n1" | "n2" | "n3";
 
-/** Three JetStream servers of one Docker Compose project, each published on its own loopback port. */
 export class NatsCluster implements AsyncDisposable {
 	static readonly servers: readonly NatsClusterServer[] = ["n1", "n2", "n3"];
 
@@ -45,7 +44,6 @@ export class NatsCluster implements AsyncDisposable {
 		await this.project.stop(server);
 	}
 
-	/** Starts a stopped server with the store it stopped with, and waits until it reports healthy. */
 	async start(server: NatsClusterServer): Promise<void> {
 		await this.project.start(server);
 	}

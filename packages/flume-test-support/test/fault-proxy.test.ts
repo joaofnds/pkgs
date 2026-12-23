@@ -11,23 +11,18 @@ import { SystemClock } from "@joaofnds/flume";
 import { FaultProxy } from "../src/fault-proxy";
 import { pollUntil } from "../src/poll-until";
 import { EchoClient } from "./echo-client";
+import { EchoClients } from "./echo-clients";
 import { EchoServer } from "./echo-server";
+import { ROUND_TRIP_BYTES, roundTrip } from "./round-trip";
+import { withoutDrop } from "./without-drop";
 
 const clock = new SystemClock();
 
 describe(FaultProxy, () => {
 	let upstream: EchoServer;
 	let proxy: FaultProxy;
-	const clients: EchoClient[] = [];
+	const clients = new EchoClients();
 	const movedUpstreams: EchoServer[] = [];
-
-	async function connect(): Promise<EchoClient> {
-		const client = await EchoClient.connect(proxy.url);
-
-		clients.push(client);
-
-		return client;
-	}
 
 	beforeAll(async () => {
 		upstream = await EchoServer.start();
@@ -42,13 +37,13 @@ describe(FaultProxy, () => {
 	});
 
 	afterEach(async () => {
-		for (const client of clients.splice(0)) client.destroy();
+		clients.destroy();
 		proxy.close();
 		await Promise.all(movedUpstreams.splice(0).map((moved) => moved.close()));
 	});
 
 	it("forwards traffic both ways", async () => {
-		const client = await connect();
+		const client = await clients.connect(proxy.url);
 
 		expect(await client.echo("ping")).toBe("ping");
 	});
@@ -58,7 +53,7 @@ describe(FaultProxy, () => {
 	});
 
 	it("closes live connections when its scope ends", async () => {
-		const client = await connect();
+		const client = await clients.connect(proxy.url);
 		await client.echo("ping");
 
 		{
@@ -85,9 +80,9 @@ describe(FaultProxy, () => {
 		])(
 			"holds a marker across reads ($name) until the upstream receives it on resume",
 			async ({ marker, prefix, suffix }) => {
-				const client = await connect();
-				const control = await EchoClient.connect(upstream.url);
-				clients.push(control);
+				const client = await clients.connect(proxy.url);
+				const control = await clients.connect(upstream.url);
+
 				const stalled = proxy.stallOn(marker);
 
 				expect(await client.echoBytes(prefix)).toEqual(prefix);
@@ -99,17 +94,14 @@ describe(FaultProxy, () => {
 					stalled.then(() => "held"),
 					reply.then(() => "escaped"),
 				]);
-				// An independent client talks directly to the same upstream. Its
-				// round trip gives any mistakenly forwarded bytes time to arrive.
-				const barrier = await control.echo("barrier");
+				await roundTrip(control);
 				const forwarded = upstream.received() - before;
 				proxy.resume();
 				const resumed = await reply;
 
-				expect([observed, barrier, forwarded, resumed]).toEqual([
+				expect([observed, forwarded, resumed]).toEqual([
 					"held",
-					"barrier",
-					Buffer.byteLength("barrier"),
+					ROUND_TRIP_BYTES,
 					suffix,
 				]);
 			},
@@ -118,15 +110,14 @@ describe(FaultProxy, () => {
 
 	describe("stall", () => {
 		it("holds what every connection sends until resume, then forwards it, a connection opened while stalled included", async () => {
-			const first = await connect();
-			const second = await connect();
-			const control = await EchoClient.connect(upstream.url);
-			clients.push(control);
+			const first = await clients.connect(proxy.url);
+			const second = await clients.connect(proxy.url);
+			const control = await clients.connect(upstream.url);
 			const before = upstream.received();
 
 			proxy.stall();
 			const accepted = upstream.accepted();
-			const later = await connect();
+			const later = await clients.connect(proxy.url);
 			await pollUntil(
 				"the proxy dials upstream for the connection opened while stalled",
 				() => upstream.accepted() > accepted,
@@ -138,24 +129,23 @@ describe(FaultProxy, () => {
 				second.echo("two"),
 				later.echo("three"),
 			]);
-			// An independent client talks directly to the same upstream. Its
-			// round trip gives any mistakenly forwarded bytes time to arrive.
-			await control.echo("barrier");
+			await roundTrip(control);
 			const forwarded = upstream.received() - before;
 			proxy.resume();
 
 			expect([forwarded, await replies]).toEqual([
-				Buffer.byteLength("barrier"),
+				ROUND_TRIP_BYTES,
 				["one", "two", "three"],
 			]);
 		});
 	});
 
 	it("keeps partial marker bytes separately for every connection", async () => {
-		const first = await connect();
-		const second = await connect();
+		const first = await clients.connect(proxy.url);
+		const second = await clients.connect(proxy.url);
 		const stalled = proxy.stallOn("é");
 		const lead = Buffer.from([0xc3]);
+
 		const tail = Buffer.from([0xa9]);
 
 		expect(await first.echoBytes(lead)).toEqual(lead);
@@ -174,8 +164,8 @@ describe(FaultProxy, () => {
 
 	describe("dropRepliesAfter", () => {
 		it("drops the reply to a forwarded command while an independent connection keeps working", async () => {
-			const publishing = await connect();
-			const control = await connect();
+			const publishing = await clients.connect(proxy.url);
+			const control = await clients.connect(proxy.url);
 			const dropped = proxy.dropRepliesAfter("write");
 			const outcome = publishing.echo("WRITE").catch(() => "closed");
 
@@ -191,8 +181,8 @@ describe(FaultProxy, () => {
 
 	describe("sever", () => {
 		it("closes every live connection", async () => {
-			const first = await connect();
-			const second = await connect();
+			const first = await clients.connect(proxy.url);
+			const second = await clients.connect(proxy.url);
 			await first.echo("ping");
 			await second.echo("ping");
 
@@ -202,10 +192,10 @@ describe(FaultProxy, () => {
 		});
 
 		it("forwards a connection dialled afterwards", async () => {
-			await connect();
+			await clients.connect(proxy.url);
 			proxy.sever();
 
-			const client = await connect();
+			const client = await clients.connect(proxy.url);
 
 			expect(await client.echo("ping")).toBe("ping");
 		});
@@ -217,7 +207,7 @@ describe(FaultProxy, () => {
 			movedUpstreams.push(moved);
 			proxy.retarget(moved.url);
 
-			const client = await connect();
+			const client = await clients.connect(proxy.url);
 			await client.echo("ping");
 
 			expect(moved.received()).toBe(4);
@@ -226,13 +216,13 @@ describe(FaultProxy, () => {
 
 	describe("silence", () => {
 		it("drops what a live connection sends and keeps it open", async () => {
-			const silenced = await connect();
+			const silenced = await clients.connect(proxy.url);
 			await silenced.echo("ping");
 			const before = upstream.received();
 
 			proxy.silence();
 			silenced.send("lost");
-			const fresh = await connect();
+			const fresh = await clients.connect(proxy.url);
 			await fresh.echo("ping");
 
 			expect([upstream.received() - before, proxy.activeConnections]).toEqual([
@@ -241,10 +231,10 @@ describe(FaultProxy, () => {
 		});
 
 		it("forwards a connection dialled afterwards", async () => {
-			await connect();
+			await clients.connect(proxy.url);
 			proxy.silence();
 
-			const client = await connect();
+			const client = await clients.connect(proxy.url);
 
 			expect(await client.echo("ping")).toBe("ping");
 		});
@@ -269,14 +259,14 @@ describe(FaultProxy, () => {
 		it("closes a new connection while the port stays bound", async () => {
 			proxy.refuseNew();
 
-			const client = await connect();
+			const client = await clients.connect(proxy.url);
 			await client.closed;
 
 			expect(client.connected).toBe(true);
 		});
 
 		it("leaves a live connection forwarding", async () => {
-			const client = await connect();
+			const client = await clients.connect(proxy.url);
 			await client.echo("ping");
 
 			proxy.refuseNew();
@@ -288,22 +278,19 @@ describe(FaultProxy, () => {
 			proxy.refuseNew();
 			proxy.acceptNew();
 
-			const client = await connect();
+			const client = await clients.connect(proxy.url);
 
 			expect(await client.echo("ping")).toBe("ping");
 		});
 	});
 
 	describe("filterConnections", () => {
-		const withoutDrop = (chunk: Buffer) =>
-			Buffer.from(chunk.toString().replaceAll("drop", ""));
-
 		it("forwards what its filter keeps of a request", async () => {
 			proxy.filterConnections(() => ({
 				request: withoutDrop,
 				reply: (chunk) => chunk,
 			}));
-			const client = await connect();
+			const client = await clients.connect(proxy.url);
 
 			expect(await client.echo("keep drop")).toBe("keep ");
 		});
@@ -313,13 +300,13 @@ describe(FaultProxy, () => {
 				request: (chunk) => chunk,
 				reply: withoutDrop,
 			}));
-			const client = await connect();
+			const client = await clients.connect(proxy.url);
 
 			expect(await client.echo("keep drop")).toBe("keep ");
 		});
 
 		it("leaves a connection dialled before it unfiltered", async () => {
-			const client = await connect();
+			const client = await clients.connect(proxy.url);
 			await client.echo("ping");
 
 			proxy.filterConnections(() => ({
@@ -334,7 +321,7 @@ describe(FaultProxy, () => {
 	describe("holdNew", () => {
 		it("counts a held connection until the client closes it", async () => {
 			proxy.holdNew();
-			const client = await connect();
+			const client = await clients.connect(proxy.url);
 			await pollUntil(
 				"the dial is held",
 				() => proxy.connectionsHeld === 1,
@@ -354,9 +341,8 @@ describe(FaultProxy, () => {
 
 		it("forwards nothing a held connection sends", async () => {
 			proxy.holdNew();
-			const client = await connect();
-			const control = await EchoClient.connect(upstream.url);
-			clients.push(control);
+			const client = await clients.connect(proxy.url);
+			const control = await clients.connect(upstream.url);
 			await pollUntil(
 				"the dial is held",
 				() => proxy.connectionsHeld === 1,
@@ -373,16 +359,17 @@ describe(FaultProxy, () => {
 				clock,
 			);
 
-			expect([
-				await control.echo("barrier"),
-				upstream.received() - before,
-				proxy.activeConnections,
-			]).toEqual(["barrier", Buffer.byteLength("barrier"), 0]);
+			await roundTrip(control);
+
+			expect([upstream.received() - before, proxy.activeConnections]).toEqual([
+				ROUND_TRIP_BYTES,
+				0,
+			]);
 		});
 
 		it("forwards the next dial after acceptNew while the held one stays held", async () => {
 			proxy.holdNew();
-			await connect();
+			await clients.connect(proxy.url);
 			await pollUntil(
 				"the dial is held",
 				() => proxy.connectionsHeld === 1,
@@ -391,7 +378,7 @@ describe(FaultProxy, () => {
 			);
 
 			proxy.acceptNew();
-			const client = await connect();
+			const client = await clients.connect(proxy.url);
 
 			expect([await client.echo("ping"), proxy.connectionsHeld]).toEqual([
 				"ping",

@@ -389,7 +389,6 @@ export class DeliveryLedger {
 		return deliveries.add(message);
 	}
 
-	/** The watch of `destination` and the emission it is owed under `key`. Evidence of anything else is a violation. */
 	private entitled(
 		destination: LedgerDestination,
 		key: string,

@@ -4,6 +4,7 @@ import {
 	Subscription,
 	Topic,
 } from "@joaofnds/flume";
+import { IdleHandler } from "../src/idle-handler";
 
 export function route(
 	topic = "orders",
@@ -14,7 +15,7 @@ export function route(
 		topic: new Topic(topic),
 		namespace: "ns",
 		name,
-		handler: { async handle() {} },
+		handler: new IdleHandler(),
 		retry: new RetryPolicy({ maxAttempts: 1 }),
 		delivery,
 	});

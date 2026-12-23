@@ -3,7 +3,6 @@ import {
 	broadcastThresholdMs,
 	PublishRefusedError,
 	PublishUnknownError,
-	SettlementUnconfirmedError,
 	TopologyReadRefusedError,
 } from "@joaofnds/flume";
 import { FakeClock, FakeRandom, FakeServer } from "@joaofnds/flume/testing";
@@ -14,35 +13,37 @@ import { LedgerEvidenceError } from "../src/ledger-evidence-error";
 import { LostBroadcastPositionError } from "../src/lost-broadcast-position-error";
 import { LostConfirmedEmitsError } from "../src/lost-confirmed-emits-error";
 import { LostEventsError } from "../src/lost-events-error";
-import { overridingSettlements } from "../src/overriding-settlements";
-import { tappedBroker } from "../src/tapped-broker";
 import { UnreplicatedDeliveryError } from "../src/unreplicated-delivery-error";
 import { anError } from "./an-error";
 import { answeringStalledExtensionsFenced } from "./answering-stalled-extensions-fenced";
 import { droppingAcknowledgements } from "./dropping-acknowledgements";
+import { FailingOnMiss } from "./failing-on-miss";
+import { FailoverDrill } from "./failover-drill";
 import { keepingHolderDeliveries } from "./keeping-holder-deliveries";
+import { losingAcknowledgements } from "./losing-acknowledgements";
 import { losingOnePublish } from "./losing-one-publish";
+import { PhasedReads } from "./phased-reads";
 import { publishingAfterFailover } from "./publishing-after-failover";
-import { rejectionOf } from "./rejection-of";
+import { publishingUnknownWhile } from "./publishing-unknown-while";
+import { RedeliveryCount } from "./redelivery-count";
 import { repeatingDeliveries } from "./repeating-deliveries";
-import { runOnClock } from "./run-on-clock";
-import { serverFailoverControls } from "./server-failover-controls";
+import { settledAt } from "./settled-at";
 import { SettledRepeat } from "./settled-repeat";
+import { tappingHolderObservations } from "./tapping-holder-observations";
 
 describe(failoverScenario, () => {
 	let clock: FakeClock;
 	let server: FakeServer;
+	let drill: FailoverDrill;
 
 	beforeEach(() => {
 		clock = new FakeClock();
 		server = new FakeServer({ clock });
+		drill = new FailoverDrill(server, clock);
 	});
 
 	it("reports the held delivery run by both holders, what the holder's extensions found after the failover, its acknowledgement and its hand-backs", async () => {
-		const evidence = await runOnClock(
-			clock,
-			failoverScenario(serverFailoverControls(server, clock)),
-		);
+		const evidence = await drill.run();
 
 		expect(evidence).toEqual({
 			held: { deliveries: 3, effects: 1, parking: 0 },
@@ -54,174 +55,109 @@ describe(failoverScenario, () => {
 	});
 
 	it("resumes the holder only once the broker delivers the held event again after the failover", async () => {
-		const controls = serverFailoverControls(server, clock);
-		let failedOver = false;
-		let deliveredAgain = 0;
-		let deliveredAgainBeforeResume = 0;
+		const redeliveries = new RedeliveryCount();
+		let redeliveriesBeforeResume = 0;
 
-		await runOnClock(
-			clock,
-			failoverScenario({
-				...controls,
-				broker: (role) => (instance) =>
-					tappedBroker(controls.broker(role)(instance), {
-						delivered: (_sub, message) => {
-							if (failedOver && message.deliveryCount > 1) deliveredAgain += 1;
-							return message;
-						},
-					}),
-				failover: async () => {
-					await controls.failover();
-					failedOver = true;
-				},
-				resumeHolder: async () => {
-					deliveredAgainBeforeResume = deliveredAgain;
-					await controls.resumeHolder();
-				},
-			}),
-		);
+		await drill.run({
+			broker: (role) =>
+				redeliveries.through(
+					drill.controls.broker(role),
+					() => drill.failedOver,
+				),
+			resumeHolder: async () => {
+				redeliveriesBeforeResume = redeliveries.count;
+				await drill.controls.resumeHolder();
+			},
+		});
 
-		expect(deliveredAgainBeforeResume).toBe(1);
+		expect(redeliveriesBeforeResume).toBe(1);
 	});
 
 	it("reports an extension the holder asked for while stalled once it is answered after the resume", async () => {
-		const controls = serverFailoverControls(server, clock);
-
-		const evidence = await runOnClock(
-			clock,
-			failoverScenario(answeringStalledExtensionsFenced(controls)),
+		const evidence = await drill.run(
+			answeringStalledExtensionsFenced(drill.controls),
 		);
 
 		expect(evidence.extensionsAfterFailover).toEqual(["fenced"]);
 	});
 
 	it("accepts the held event delivered again when the replica held it settled at another destination only", async () => {
-		const controls = serverFailoverControls(server, clock);
 		const delivered: string[] = [];
 
-		const evidence = await runOnClock(
-			clock,
-			failoverScenario({
-				...keepingHolderDeliveries(controls, delivered),
-				settledOnReplica: async ({ subscription }) =>
-					subscription === "cache" ? [...delivered] : [],
-			}),
-		);
+		const evidence = await drill.run({
+			...keepingHolderDeliveries(drill.controls, delivered),
+			settledOnReplica: settledAt("cache", () => delivered),
+		});
 
 		expect(evidence.held.deliveries).toBe(3);
 	});
 
 	it("reads stored events only once the failover is over", async () => {
-		const controls = serverFailoverControls(server, clock);
-		const reads: string[] = [];
-		let cut = false;
-
-		await runOnClock(
-			clock,
-			failoverScenario({
-				...controls,
-				broker: (role) => (instance) => {
-					const broker = controls.broker(role)(instance);
-					const publish = broker.publish.bind(broker);
-
-					broker.publish = async (topic, body, eventId) => {
-						if (!cut) return publish(topic, body, eventId);
-
-						throw new PublishUnknownError("deadline", eventId);
-					};
-
-					return broker;
-				},
-				storedEvents: {
-					has: async (event) => {
-						reads.push(cut ? "before the failover" : "after it");
-						return controls.storedEvents.has(event);
-					},
-				},
-				stallHolder: async () => {
-					cut = true;
-					await controls.stallHolder();
-				},
-				failover: async () => {
-					await controls.failover();
-					cut = false;
-				},
-			}),
+		const reads = new PhasedReads(
+			drill.controls.storedEvents,
+			() => drill.failedOver,
 		);
+		let stalled = false;
 
-		expect(new Set(reads)).toEqual(new Set(["after it"]));
+		await drill.run({
+			broker: (role) =>
+				publishingUnknownWhile(
+					drill.controls.broker(role),
+					() => stalled && !drill.failedOver,
+				),
+			storedEvents: reads,
+			stallHolder: async () => {
+				stalled = true;
+				await drill.controls.stallHolder();
+			},
+		});
+
+		expect(reads.phases).toEqual(new Set(["after it"]));
 	});
 
 	it("checks the claimant's broadcast position only once the holder has observed it twice after the failover, the dead-position threshold apart", async () => {
-		const controls = serverFailoverControls(server, clock);
-		const longestPeriods = new FakeRandom(0.999);
 		const observedAt: number[] = [];
-		let failedOver = false;
 		let observedForMs = 0;
 
-		await runOnClock(
-			clock,
-			failoverScenario({
-				...controls,
-				random: longestPeriods,
-				broker: (role) => (instance) =>
-					tappedBroker(controls.broker(role)(instance), {
-						delivered: (_sub, message) => message,
-						observe: async (read) => {
-							if (failedOver && role === "holder")
-								observedAt.push(clock.monotonicNow());
-							return read();
-						},
-					}),
-				positions: {
-					has: async (position) => {
-						observedForMs = Math.max(...observedAt) - Math.min(...observedAt);
-						return controls.positions.has(position);
-					},
-				},
-				failover: async () => {
-					await controls.failover();
-					failedOver = true;
-				},
+		await drill.run({
+			random: new FakeRandom(0.999),
+			broker: tappingHolderObservations(drill, async (read) => {
+				observedAt.push(clock.monotonicNow());
+				return read();
 			}),
-		);
+			positions: {
+				has: async (position) => {
+					observedForMs = Math.max(...observedAt) - Math.min(...observedAt);
+					return drill.controls.positions.has(position);
+				},
+			},
+		});
 
 		expect(observedForMs).toBeGreaterThanOrEqual(
-			broadcastThresholdMs(controls.leaseMs),
+			broadcastThresholdMs(drill.controls.leaseMs),
 		);
 	});
 
 	it("counts an emit a read found stored after the failover", async () => {
-		const controls = serverFailoverControls(server, clock);
-
-		const evidence = await runOnClock(
-			clock,
-			failoverScenario({
-				...publishingAfterFailover(controls, async (stored, eventId) => {
-					await stored();
-					throw new PublishUnknownError("deadline", eventId);
-				}),
-				storedEvents: { has: async () => true },
+		const evidence = await drill.run({
+			...publishingAfterFailover(drill.controls, async (stored, eventId) => {
+				await stored();
+				throw new PublishUnknownError("deadline", eventId);
 			}),
-		);
+			storedEvents: { has: async () => true },
+		});
 
 		expect(evidence.storedAfterFailover).toBeGreaterThan(0);
 	});
 
 	describe("when the replica held the held event settled and the new primary delivers it again", () => {
 		it("fails the run with that repeat", async () => {
-			const controls = serverFailoverControls(server, clock);
 			const delivered: string[] = [];
 
-			const failure = await rejectionOf(
-				runOnClock(
-					clock,
-					failoverScenario({
-						...keepingHolderDeliveries(controls, delivered),
-						settledOnReplica: async () => [...delivered],
-					}),
-				),
-			);
+			const failure = await drill.failureOf({
+				...keepingHolderDeliveries(drill.controls, delivered),
+				settledOnReplica: async () => [...delivered],
+			});
 
 			expect(failure).toEqual(
 				anError(LedgerEvidenceError, {
@@ -234,24 +170,17 @@ describe(failoverScenario, () => {
 
 	describe("when the new primary repeats an event the replica held settled before the failover returns", () => {
 		it("fails the run with that repeat", async () => {
-			const controls = serverFailoverControls(server, clock, {
-				handBackAfterMs: 0,
-			});
+			const prompt = new FailoverDrill(server, clock, { handBackAfterMs: 0 });
 			const delivered: string[] = [];
 
-			const failure = await rejectionOf(
-				runOnClock(
-					clock,
-					failoverScenario({
-						...keepingHolderDeliveries(controls, delivered),
-						settledOnReplica: async () => [...delivered],
-						failover: async () => {
-							await controls.failover();
-							await elapsed(1, clock);
-						},
-					}),
-				),
-			);
+			const failure = await prompt.failureOf({
+				...keepingHolderDeliveries(prompt.controls, delivered),
+				settledOnReplica: async () => [...delivered],
+				failover: async () => {
+					await prompt.controls.failover();
+					await elapsed(1, clock);
+				},
+			});
 
 			expect(failure).toEqual(
 				anError(LedgerEvidenceError, {
@@ -266,25 +195,17 @@ describe(failoverScenario, () => {
 		it.each(["receipt", "cache"])(
 			"fails the run with that repeat at the %s subscription",
 			async (subscription) => {
-				const controls = serverFailoverControls(server, clock);
 				const settled = new SettledRepeat(server);
 
-				const failure = await rejectionOf(
-					runOnClock(
-						clock,
-						failoverScenario({
-							...controls,
-							broker: (role) =>
-								settled.watching(controls.broker(role), subscription),
-							settledOnReplica: async (destination) =>
-								destination.subscription === subscription ? [settled.id] : [],
-							failover: async () => {
-								await controls.failover();
-								await settled.repeat();
-							},
-						}),
-					),
-				);
+				const failure = await drill.failureOf({
+					broker: (role) =>
+						settled.watching(drill.controls.broker(role), subscription),
+					settledOnReplica: settledAt(subscription, () => [settled.id]),
+					failover: async () => {
+						await drill.controls.failover();
+						await settled.repeat();
+					},
+				});
 
 				expect(failure).toEqual(
 					anError(LedgerEvidenceError, {
@@ -298,23 +219,13 @@ describe(failoverScenario, () => {
 
 	describe("when events settled on the new primary come again", () => {
 		it("fails the run with that repeat", async () => {
-			const controls = serverFailoverControls(server, clock);
-			let failedOver = false;
-
-			const failure = await rejectionOf(
-				runOnClock(
-					clock,
-					failoverScenario({
-						...controls,
-						broker: (role) =>
-							repeatingDeliveries(controls.broker(role), () => failedOver),
-						failover: async () => {
-							await controls.failover();
-							failedOver = true;
-						},
-					}),
-				),
-			);
+			const failure = await drill.failureOf({
+				broker: (role) =>
+					repeatingDeliveries(
+						drill.controls.broker(role),
+						() => drill.failedOver,
+					),
+			});
 
 			expect(failure).toEqual(
 				anError(LedgerEvidenceError, { problem: "repeated-delivery" }),
@@ -325,18 +236,11 @@ describe(failoverScenario, () => {
 	describe("when the new primary delivers the held event again only after a lease", () => {
 		it("fails the run", async () => {
 			const leaseMs = 6_000;
+			const late = new FailoverDrill(server, clock, {
+				handBackAfterMs: leaseMs + 500,
+			});
 
-			const failure = await rejectionOf(
-				runOnClock(
-					clock,
-					failoverScenario({
-						...serverFailoverControls(server, clock, {
-							handBackAfterMs: leaseMs + 500,
-						}),
-						leaseMs,
-					}),
-				),
-			);
+			const failure = await late.failureOf({ leaseMs });
 
 			expect(failure).toEqual(
 				anError(ConditionUnmetError, { withinMs: leaseMs }),
@@ -346,20 +250,14 @@ describe(failoverScenario, () => {
 
 	describe("when an emit that was never confirmed reaches one subscription and dies with the old primary", () => {
 		it("owes it to no subscription", async () => {
-			const controls = serverFailoverControls(server, clock);
-			let replicating = true;
-
-			const evidence = await runOnClock(
-				clock,
-				failoverScenario({
-					...controls,
-					broker: (role) =>
-						losingOnePublish(controls.broker(role), server, () => !replicating),
-					stopReplication: async () => {
-						replicating = false;
-					},
-				}),
-			);
+			const evidence = await drill.run({
+				broker: (role) =>
+					losingOnePublish(
+						drill.controls.broker(role),
+						server,
+						() => drill.stopsReplicating,
+					),
+			});
 
 			expect(evidence.held.effects).toBe(1);
 		});
@@ -367,18 +265,10 @@ describe(failoverScenario, () => {
 
 	describe("when the broker confirms acknowledgements it does not take", () => {
 		it("fails the run with the repeats that follow", async () => {
-			const controls = serverFailoverControls(server, clock);
-
-			const failure = await rejectionOf(
-				runOnClock(
-					clock,
-					failoverScenario({
-						...controls,
-						broker: (role) =>
-							droppingAcknowledgements(controls.broker(role), () => true),
-					}),
-				),
-			);
+			const failure = await drill.failureOf({
+				broker: (role) =>
+					droppingAcknowledgements(drill.controls.broker(role), () => true),
+			});
 
 			expect(failure).toEqual(
 				anError(LedgerEvidenceError, { problem: "repeated-delivery" }),
@@ -390,18 +280,12 @@ describe(failoverScenario, () => {
 		it.each(["receipt", "cache"])(
 			"fails the run, since the %s subscription is not settled",
 			async (unsettled) => {
-				const failure = await rejectionOf(
-					runOnClock(
-						clock,
-						failoverScenario({
-							...serverFailoverControls(server, clock),
-							pending: {
-								count: async ({ subscription }) =>
-									Number(subscription === unsettled),
-							},
-						}),
-					),
-				);
+				const failure = await drill.failureOf({
+					pending: {
+						count: async ({ subscription }) =>
+							Number(subscription === unsettled),
+					},
+				});
 
 				expect(failure).toEqual(
 					anError(ConditionUnmetError, {
@@ -414,13 +298,8 @@ describe(failoverScenario, () => {
 
 	describe("when an emit after the failover is confirmed but never stored", () => {
 		it("fails the run with the events never handled", async () => {
-			const controls = serverFailoverControls(server, clock);
-
-			const failure = await rejectionOf(
-				runOnClock(
-					clock,
-					failoverScenario(publishingAfterFailover(controls, async () => {})),
-				),
+			const failure = await drill.failureOf(
+				publishingAfterFailover(drill.controls, async () => {}),
 			);
 
 			expect(failure).toEqual(anError(LostEventsError));
@@ -429,15 +308,10 @@ describe(failoverScenario, () => {
 
 	describe("when the broker refuses every emit after the failover", () => {
 		it("reports none stored after it", async () => {
-			const controls = serverFailoverControls(server, clock);
-
-			const evidence = await runOnClock(
-				clock,
-				failoverScenario(
-					publishingAfterFailover(controls, async (_stored, eventId) => {
-						throw new PublishRefusedError("unavailable", eventId);
-					}),
-				),
+			const evidence = await drill.run(
+				publishingAfterFailover(drill.controls, async (_stored, eventId) => {
+					throw new PublishRefusedError("unavailable", eventId);
+				}),
 			);
 
 			expect(evidence.storedAfterFailover).toBe(0);
@@ -449,25 +323,13 @@ describe(failoverScenario, () => {
 			const unread = new Error(
 				"the new primary did not answer the read of an event it lacks",
 			);
-			const controls = serverFailoverControls(server, clock);
 
-			const failure = await rejectionOf(
-				runOnClock(
-					clock,
-					failoverScenario({
-						...publishingAfterFailover(controls, async (_stored, eventId) => {
-							throw new PublishUnknownError("deadline", eventId);
-						}),
-						storedEvents: {
-							has: async (event) => {
-								if (await controls.storedEvents.has(event)) return true;
-
-								throw unread;
-							},
-						},
-					}),
-				),
-			);
+			const failure = await drill.failureOf({
+				...publishingAfterFailover(drill.controls, async (_stored, eventId) => {
+					throw new PublishUnknownError("deadline", eventId);
+				}),
+				storedEvents: new FailingOnMiss(drill.controls.storedEvents, unread),
+			});
 
 			expect(failure).toEqual(
 				anError(AggregateError, {
@@ -491,75 +353,42 @@ describe(failoverScenario, () => {
 
 	describe("when the holder's acknowledgement fails", () => {
 		it("fails the run without counting it", async () => {
-			const controls = serverFailoverControls(server, clock);
+			const failure = await drill.failureOf({
+				broker: (role) =>
+					losingAcknowledgements(
+						drill.controls.broker(role),
+						() => role === "holder",
+					),
+			});
 
-			const failure = await rejectionOf(
-				runOnClock(
-					clock,
-					failoverScenario({
-						...controls,
-						broker: (role) => (instance) => {
-							const broker = controls.broker(role)(instance);
-
-							if (role === "claimant") return broker;
-
-							return tappedBroker(broker, {
-								delivered: (_sub, message) =>
-									overridingSettlements(message, {
-										ack: async () => {
-											throw new SettlementUnconfirmedError();
-										},
-									}),
-							});
-						},
-					}),
-				),
+			expect(failure).toEqual(
+				anError(ConditionUnmetError, {
+					condition: "the holder acknowledges the held event",
+				}),
 			);
-
-			expect(failure).toEqual(anError(ConditionUnmetError));
 		});
 	});
 
 	describe("when its settle bound does not exceed the lease", () => {
 		it("refuses to run", async () => {
-			const controls = serverFailoverControls(server, clock);
-			let stops = 0;
+			const refusal = await drill.failureOf({
+				settleWithinMs: drill.controls.leaseMs,
+			});
 
-			const refusal = await rejectionOf(
-				runOnClock(
-					clock,
-					failoverScenario({
-						...controls,
-						settleWithinMs: controls.leaseMs,
-						stopReplication: async () => {
-							stops += 1;
-						},
-					}),
-				),
-			);
-
-			expect([refusal, stops]).toEqual([expect.any(RangeError), 0]);
+			expect([refusal, drill.replicationStops]).toEqual([
+				expect.any(RangeError),
+				0,
+			]);
 		});
 	});
 
 	describe("when the replica does not hold the held event at the holder's count", () => {
 		it("fails the run before the failover", async () => {
-			let failovers = 0;
+			const failure = await drill.failureOf({
+				deliveryCountOnReplica: async () => 0,
+			});
 
-			const failure = await rejectionOf(
-				runOnClock(
-					clock,
-					failoverScenario({
-						...serverFailoverControls(server, clock),
-						deliveryCountOnReplica: async () => 0,
-						failover: async () => {
-							failovers += 1;
-						},
-					}),
-				),
-			);
-
-			expect([failure, failovers]).toEqual([
+			expect([failure, drill.failovers]).toEqual([
 				anError(UnreplicatedDeliveryError, { deliveryCount: 1, onReplica: 0 }),
 				0,
 			]);
@@ -568,33 +397,18 @@ describe(failoverScenario, () => {
 
 	describe("when the replica takes the claimant's claim of the held event", () => {
 		it("fails the run before the failover", async () => {
-			const controls = serverFailoverControls(server, clock);
-			let claimed = false;
-			let failovers = 0;
+			const claims = new RedeliveryCount();
 
-			const failure = await rejectionOf(
-				runOnClock(
-					clock,
-					failoverScenario({
-						...controls,
-						broker: (role) => (instance) =>
-							tappedBroker(controls.broker(role)(instance), {
-								delivered: (_sub, message) => {
-									if (role === "claimant" && message.deliveryCount > 1)
-										claimed = true;
-									return message;
-								},
-							}),
-						deliveryCountOnReplica: async (delivery) =>
-							claimed ? 2 : controls.deliveryCountOnReplica(delivery),
-						failover: async () => {
-							failovers += 1;
-						},
-					}),
-				),
-			);
+			const failure = await drill.failureOf({
+				broker: (role) =>
+					claims.through(
+						drill.controls.broker(role),
+						() => role === "claimant",
+					),
+				deliveryCountOnReplica: async () => 1 + claims.count,
+			});
 
-			expect([failure, failovers]).toEqual([
+			expect([failure, drill.failovers]).toEqual([
 				anError(UnreplicatedDeliveryError, { deliveryCount: 1, onReplica: 2 }),
 				0,
 			]);
@@ -603,41 +417,21 @@ describe(failoverScenario, () => {
 
 	describe("when the failover fails while the holder is stalled", () => {
 		it("resumes the holder before stopping it", async () => {
-			const controls = serverFailoverControls(server, clock);
 			const refused = new Error("the replica refused the promotion");
-			let resumes = 0;
 
-			const failure = await rejectionOf(
-				runOnClock(
-					clock,
-					failoverScenario({
-						...controls,
-						failover: async () => {
-							throw refused;
-						},
-						resumeHolder: async () => {
-							resumes += 1;
-							await controls.resumeHolder();
-						},
-					}),
-				),
-			);
+			const failure = await drill.failureOf({
+				failover: () => Promise.reject(refused),
+			});
 
-			expect([failure, resumes]).toEqual([refused, 1]);
+			expect([failure, drill.resumes]).toEqual([refused, 1]);
 		});
 	});
 
 	describe("when the new primary lacks an emit confirmed before the failover", () => {
 		it("fails the run with that emit", async () => {
-			const failure = await rejectionOf(
-				runOnClock(
-					clock,
-					failoverScenario({
-						...serverFailoverControls(server, clock),
-						storedEvents: { has: async () => false },
-					}),
-				),
-			);
+			const failure = await drill.failureOf({
+				storedEvents: { has: async () => false },
+			});
 
 			expect(failure).toEqual(
 				anError(LostConfirmedEmitsError, {
@@ -649,47 +443,26 @@ describe(failoverScenario, () => {
 
 	describe("when the holder cannot observe the claimant's broadcast position after the failover", () => {
 		it("fails the run, since nothing there could have deleted it", async () => {
-			const controls = serverFailoverControls(server, clock);
-			let failedOver = false;
-
-			const failure = await rejectionOf(
-				runOnClock(
-					clock,
-					failoverScenario({
-						...controls,
-						broker: (role) => (instance) =>
-							tappedBroker(controls.broker(role)(instance), {
-								delivered: (_sub, message) => message,
-								observe: async (read) => {
-									if (failedOver && role === "holder")
-										throw new TopologyReadRefusedError("disconnected");
-
-									return read();
-								},
-							}),
-						failover: async () => {
-							await controls.failover();
-							failedOver = true;
-						},
-					}),
+			const failure = await drill.failureOf({
+				broker: tappingHolderObservations(drill, () =>
+					Promise.reject(new TopologyReadRefusedError("disconnected")),
 				),
-			);
+			});
 
-			expect(failure).toEqual(anError(ConditionUnmetError));
+			expect(failure).toEqual(
+				anError(ConditionUnmetError, {
+					condition:
+						"the holder has had what it takes to delete the claimant's broadcast position",
+				}),
+			);
 		});
 	});
 
 	describe("when the broker no longer holds the claimant's broadcast position", () => {
 		it("fails the run with that position", async () => {
-			const failure = await rejectionOf(
-				runOnClock(
-					clock,
-					failoverScenario({
-						...serverFailoverControls(server, clock),
-						positions: { has: async () => false },
-					}),
-				),
-			);
+			const failure = await drill.failureOf({
+				positions: { has: async () => false },
+			});
 
 			expect(failure).toEqual(
 				anError(LostBroadcastPositionError, {

@@ -1,7 +1,10 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 import { FakeClock } from "@joaofnds/flume/testing";
-import { ConditionUnmetError, pollUntil } from "../src/index";
+import { ConditionUnmetError } from "../src/condition-unmet-error";
+import { elapsed } from "../src/elapsed";
+import { pollUntil } from "../src/poll-until";
 import { anError } from "./an-error";
+import { RecordedChecks } from "./recorded-checks";
 import { rejectionOf } from "./rejection-of";
 import { runOnClock } from "./run-on-clock";
 
@@ -35,30 +38,28 @@ describe(pollUntil, () => {
 	});
 
 	it("checks until its time is up, then rejects naming the condition", async () => {
-		const checkedAt: number[] = [];
-		const never = () => {
-			checkedAt.push(clock.monotonicNow());
-			return false;
-		};
+		const checks = new RecordedChecks(clock, () => false);
 
 		const rejection = await rejectionOf(
-			runOnClock(clock, pollUntil("never", never, 30, clock)),
+			runOnClock(clock, pollUntil("never", checks.met, 30, clock)),
 		);
 
-		expect([checkedAt, rejection]).toEqual([
+		expect([checks.checkedAt, rejection]).toEqual([
 			[0, 10, 20, 30],
 			anError(ConditionUnmetError, { condition: "never", withinMs: 30 }),
 		]);
 	});
 
 	it("rejects naming the condition when a check goes unanswered for as long as the condition may take", async () => {
-		const unanswered = () => new Promise<boolean>(() => {});
 		let endedAt = 0;
-		const polling = pollUntil("the read holds", unanswered, 30, clock).finally(
-			() => {
-				endedAt = clock.monotonicNow();
-			},
-		);
+		const polling = pollUntil(
+			"the read holds",
+			() => new Promise(() => {}),
+			30,
+			clock,
+		).finally(() => {
+			endedAt = clock.monotonicNow();
+		});
 
 		const rejection = await rejectionOf(runOnClock(clock, polling));
 
@@ -72,20 +73,14 @@ describe(pollUntil, () => {
 	});
 
 	it("takes the answer of the check it makes as its time runs out", async () => {
-		const checkedAt: number[] = [];
-		const heldAtTheEnd = async () => {
-			checkedAt.push(clock.monotonicNow());
-			await new Promise<void>((resolve) => clock.after(20, resolve));
-
+		const checks = new RecordedChecks(clock, async () => {
+			await elapsed(20, clock);
 			return clock.monotonicNow() >= 50;
-		};
+		});
 
-		await runOnClock(
-			clock,
-			pollUntil("the read holds", heldAtTheEnd, 30, clock),
-		);
+		await runOnClock(clock, pollUntil("the read holds", checks.met, 30, clock));
 
-		expect(checkedAt).toEqual([0, 30]);
+		expect(checks.checkedAt).toEqual([0, 30]);
 	});
 
 	it("leaves no timer on the clock once the condition holds", async () => {

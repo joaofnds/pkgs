@@ -29,7 +29,6 @@ export class SteadyProducer {
 		return this.stopping;
 	}
 
-	/** Stops, and fails on any emit that failed for a reason other than its publish. */
 	async finish(): Promise<void> {
 		const failures = await this.stop();
 		if (failures.length > 0)

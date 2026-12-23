@@ -7,7 +7,6 @@ export interface ReadFrame<F extends Framed> {
 	readonly bytes: Buffer;
 }
 
-/** Splits one connection's bytes into whole frames, keeping a partial frame until the rest arrives. */
 export class FrameReader<F extends Framed> {
 	private unread = Buffer.alloc(0);
 

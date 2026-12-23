@@ -37,6 +37,7 @@ describe(SweepRendezvous, () => {
 		const firstSweep = first.retention.sweep(windowSweep(orders));
 		await nextTurn();
 		const alone = [...started];
+
 		await Promise.all([
 			firstSweep,
 			second.retention.sweep(windowSweep(orders)),

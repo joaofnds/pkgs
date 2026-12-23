@@ -1,5 +1,5 @@
-import { LedgerObservation } from "../src/ledger-evidence";
 import { LedgerDestination } from "../src/ledger-destination";
+import { LedgerObservation } from "../src/ledger-evidence";
 
 export function committed(
 	destination: LedgerDestination,

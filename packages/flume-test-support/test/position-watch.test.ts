@@ -39,6 +39,7 @@ describe(PositionWatch, () => {
 		await watch.observe(async () => observationOf([position]));
 		clock.advance(THRESHOLD_MS);
 		await watch.observe(async () => observationOf([position]));
+
 		await watch.observe(async () => observationOf([]));
 
 		expect(watch.judged).toBe(true);
@@ -47,6 +48,7 @@ describe(PositionWatch, () => {
 	it("is not judged while the deletion the later observation led to may still run", async () => {
 		await watch.observe(async () => observationOf([position]));
 		clock.advance(THRESHOLD_MS);
+
 		await watch.observe(async () => observationOf([position]));
 
 		expect(watch.judged).toBe(false);
@@ -56,6 +58,7 @@ describe(PositionWatch, () => {
 		await watch.observe(async () => observationOf([position]));
 		clock.advance(THRESHOLD_MS - 1);
 		await watch.observe(async () => observationOf([position]));
+
 		await watch.observe(async () => observationOf([position]));
 
 		expect(watch.judged).toBe(false);
@@ -78,6 +81,7 @@ describe(PositionWatch, () => {
 		await watch.observe(async () => observationOf([other]));
 		clock.advance(THRESHOLD_MS);
 		await watch.observe(async () => observationOf([other]));
+
 		await watch.observe(async () => observationOf([other]));
 
 		expect(watch.judged).toBe(false);
@@ -88,6 +92,7 @@ describe(PositionWatch, () => {
 			await watch.observe(async () => observationOf([position], "first"));
 			clock.advance(THRESHOLD_MS);
 			await watch.observe(async () => observationOf([position], "second"));
+
 			await watch.observe(async () => observationOf([position], "second"));
 
 			expect(watch.judged).toBe(false);
@@ -100,6 +105,7 @@ describe(PositionWatch, () => {
 			await watch.observe(async () => observationOf([]));
 			clock.advance(THRESHOLD_MS);
 			await watch.observe(async () => observationOf([position]));
+
 			await watch.observe(async () => observationOf([position]));
 
 			expect(watch.judged).toBe(false);

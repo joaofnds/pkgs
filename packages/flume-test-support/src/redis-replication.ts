@@ -3,7 +3,6 @@ import { ComposeProject } from "./compose-project";
 
 export type RedisReplicationServer = "primary" | "replica";
 
-/** A Redis primary and one replica of it, each published on its own loopback port. */
 export class RedisReplication implements AsyncDisposable {
 	private constructor(private readonly project: ComposeProject) {}
 
@@ -23,7 +22,6 @@ export class RedisReplication implements AsyncDisposable {
 		return `redis://${await this.project.address(server, 6379)}`;
 	}
 
-	/** Freezes the replica, so it neither receives nor acknowledges the primary's writes until it resumes. */
 	async pauseReplica(): Promise<void> {
 		await this.project.pause("replica");
 	}

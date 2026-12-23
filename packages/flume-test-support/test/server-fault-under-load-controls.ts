@@ -8,7 +8,6 @@ const LEASE_MS = 5_000;
 export function serverFaultUnderLoadControls(
 	server: FakeServer,
 	clock: FakeClock,
-	fault: FaultUnderLoadControls["fault"],
 ): FaultUnderLoadControls {
 	return {
 		clock,
@@ -21,6 +20,6 @@ export function serverFaultUnderLoadControls(
 		storedEvents: { has: async () => false },
 		pending: serverPendingDeliveries(server),
 		positions: serverBroadcastPositions(server),
-		fault,
+		fault: async () => {},
 	};
 }

@@ -4,7 +4,6 @@ import { LedgerCounts, LedgerEvidence, NO_EVIDENCE } from "./ledger-evidence";
 import { LedgerEvidenceError } from "./ledger-evidence-error";
 import { LedgerFault } from "./ledger-fault";
 
-/** One subscribed destination, owed every emission to its topic from the moment it subscribed. */
 export class LedgerWatch {
 	private readonly evidence = new Map<string, LedgerEvidence>();
 
@@ -42,7 +41,6 @@ export class LedgerWatch {
 		if (!settled) deliveries.interrupt();
 	}
 
-	/** The keys of the emissions it is owed that have yet to take effect or be parked. Throws on evidence no correct run leaves. */
 	missing(emissions: readonly EmissionRecord[]): string[] {
 		return emissions
 			.filter((emission) => this.owed(emission) && this.misses(emission))

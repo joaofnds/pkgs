@@ -60,6 +60,7 @@ export const broadcastCases = {
 				.retire([{ topic: fixture.topic, subscription: "charge" }]);
 			const caller = fixture.instance();
 			caller.topic(fixture.topic);
+
 			await caller.start();
 
 			assertClaim({

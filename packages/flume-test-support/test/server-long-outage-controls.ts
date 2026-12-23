@@ -1,18 +1,15 @@
-import {
-	FakeBroker,
-	FakeClock,
-	FakeRandom,
-	FakeServer,
-} from "@joaofnds/flume/testing";
+import { FakeClock, FakeRandom, FakeServer } from "@joaofnds/flume/testing";
 import { LongOutageControls } from "../src/long-outage-scenario";
 import { serverBroadcastPositions } from "./server-broadcast-positions";
+import { ServerConnections } from "./server-connections";
 import { serverPendingDeliveries } from "./server-pending-deliveries";
 
 export function serverLongOutageControls(
 	server: FakeServer,
 	clock: FakeClock,
 ): LongOutageControls {
-	const connected: FakeBroker[] = [];
+	const connections = new ServerConnections(server);
+
 	return {
 		clock,
 		random: new FakeRandom(),
@@ -21,22 +18,12 @@ export function serverLongOutageControls(
 		outageMs: 3_000,
 		sampleEveryMs: 1_000,
 		settleWithinMs: 2_000,
-		broker: (instance) => {
-			const broker = server.connect(instance);
-
-			connected.push(broker);
-
-			return broker;
-		},
+		broker: connections.broker,
 		storedEvents: { has: async () => false },
 		pending: serverPendingDeliveries(server),
 		positions: serverBroadcastPositions(server),
 		heapAfterCollection: () => 0,
-		cut: () => {
-			for (const broker of connected) broker.dropConnection();
-		},
-		restore: () => {
-			for (const broker of connected) broker.restoreConnection();
-		},
+		cut: () => connections.drop(),
+		restore: () => connections.restore(),
 	};
 }

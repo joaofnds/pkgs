@@ -1,23 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import {
-	BrokerFactory,
-	DeliveryMode,
-	JsonCodec,
-	Retention,
-} from "@joaofnds/flume";
-import {
 	FakeClock,
 	FakeRandom,
 	FakeServer,
 	sweepPeriodMs,
 } from "@joaofnds/flume/testing";
 import { DeliveryLedger } from "../src/delivery-ledger";
-import { LedgerInstance } from "../src/ledger-instance";
 import {
 	positionOf,
 	requireBroadcastPositionKept,
 } from "../src/kept-broadcast-position";
 import { LedgerDestination } from "../src/ledger-destination";
+import { LedgerInstance } from "../src/ledger-instance";
 import { LostBroadcastPositionError } from "../src/lost-broadcast-position-error";
 import { pollUntil } from "../src/poll-until";
 import { anError } from "./an-error";
@@ -25,9 +19,7 @@ import { RefusingLossRecords } from "./refusing-loss-records";
 import { rejectionOf } from "./rejection-of";
 import { runOnClock } from "./run-on-clock";
 import { serverBroadcastPositions } from "./server-broadcast-positions";
-
-const TOPIC = "orders";
-const TOPIC_AGE_MS = 60_000;
+import { CACHE_TOPIC_AGE_MS, startCacheInstance } from "./start-cache-instance";
 
 describe(requireBroadcastPositionKept, () => {
 	let clock: FakeClock;
@@ -35,28 +27,6 @@ describe(requireBroadcastPositionKept, () => {
 	let ledger: DeliveryLedger;
 	let app: LedgerInstance;
 	let destination: LedgerDestination;
-
-	async function started(
-		broker: BrokerFactory,
-	): Promise<{ app: LedgerInstance; destination: LedgerDestination }> {
-		const app = ledger.instance({
-			namespace: "ns",
-			broker,
-			codec: new JsonCodec(),
-		});
-
-		app.flume.topic(TOPIC, {
-			retention: Retention.window({ maxAgeMs: TOPIC_AGE_MS }),
-		});
-		const destination = app.subscribe(
-			{ topic: TOPIC, name: "cache" },
-			{ delivery: DeliveryMode.Broadcast },
-		);
-
-		await app.flume.start();
-
-		return { app, destination };
-	}
 
 	beforeEach(async () => {
 		clock = new FakeClock();
@@ -66,7 +36,7 @@ describe(requireBroadcastPositionKept, () => {
 			random: new FakeRandom(),
 			storedEvents: { has: async () => false },
 		});
-		({ app, destination } = await started((instance) =>
+		({ app, destination } = await startCacheInstance(ledger, (instance) =>
 			server.connect(instance),
 		));
 	});
@@ -138,7 +108,8 @@ describe(requireBroadcastPositionKept, () => {
 		});
 
 		it("rejects with the position", async () => {
-			const reading = await started(
+			const reading = await startCacheInstance(
+				ledger,
 				(instance) => new RefusingLossRecords(server.connect(instance)),
 			);
 			refused = reading.app;
@@ -171,7 +142,9 @@ describe(requireBroadcastPositionKept, () => {
 		let other: LedgerInstance;
 
 		beforeEach(async () => {
-			const reading = await started((instance) => server.connect(instance));
+			const reading = await startCacheInstance(ledger, (instance) =>
+				server.connect(instance),
+			);
 
 			other = reading.app;
 			server.deleteInstancePosition(positionOf(other, reading.destination));
@@ -180,7 +153,7 @@ describe(requireBroadcastPositionKept, () => {
 				pollUntil(
 					"the instance reads the other instance's gap",
 					() => app.flume.status().gaps.some((gap) => gap.unknown.count > 0),
-					2 * sweepPeriodMs(TOPIC_AGE_MS),
+					2 * sweepPeriodMs(CACHE_TOPIC_AGE_MS),
 					clock,
 				),
 			);

@@ -9,7 +9,6 @@ export interface ComposeProjectOptions {
 	readonly name: string;
 }
 
-/** A Docker Compose project of its own, started from one file and removed with its volumes. */
 export class ComposeProject implements AsyncDisposable {
 	private readonly file: string;
 	private readonly name: string;
@@ -71,7 +70,6 @@ export class ComposeProject implements AsyncDisposable {
 		await this.compose("stop", "--timeout", "1", service);
 	}
 
-	/** Starts a stopped service with the volumes it stopped with, and waits until it reports healthy. */
 	async start(service: string): Promise<void> {
 		await this.compose("up", "-d", "--wait", "--wait-timeout", "60", service);
 	}

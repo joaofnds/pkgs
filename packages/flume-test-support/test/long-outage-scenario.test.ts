@@ -8,6 +8,7 @@ import { LostBroadcastPositionError } from "../src/lost-broadcast-position-error
 import { LostEventsError } from "../src/lost-events-error";
 import { overridingSettlements } from "../src/overriding-settlements";
 import { tappedBroker } from "../src/tapped-broker";
+import { acknowledgingOnceRedelivered } from "./acknowledging-once-redelivered";
 import { anError } from "./an-error";
 import { droppingAcknowledgements } from "./dropping-acknowledgements";
 import { rejectionOf } from "./rejection-of";
@@ -75,23 +76,11 @@ describe(longOutageScenario, () => {
 			longOutageScenario({
 				...controls,
 				outageMs: controls.leaseMs + controls.sampleEveryMs,
-				broker: (instance) =>
-					tappedBroker(controls.broker(instance), {
-						delivered: (sub, message) => {
-							if (sub.name !== "receipt") return message;
-
-							if (message.deliveryCount > 1)
-								firstRedelivered.resolve(message.id);
-							if (message.id !== SECOND_ID) return message;
-
-							return overridingSettlements(message, {
-								ack: async () => {
-									await firstRedelivered.promise;
-									await message.ack();
-								},
-							});
-						},
-					}),
+				broker: acknowledgingOnceRedelivered(controls.broker, {
+					subscription: "receipt",
+					messageId: SECOND_ID,
+					redelivered: firstRedelivered,
+				}),
 			}),
 		);
 
