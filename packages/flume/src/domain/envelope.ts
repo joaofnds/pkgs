@@ -45,8 +45,7 @@ export class Envelope {
 
 		Envelope.validateTimestamp(dispatchedAt);
 
-		const producer = encoder.encode(metadata.id.producer);
-		const value = encoder.encode(metadata.id.value);
+		const { producer, value } = metadata.id;
 		const headerLength = FIXED_HEADER_BYTES + producer.length + value.length;
 		const frame = new Uint8Array(headerLength + payload.byteLength);
 		const view = new DataView(frame.buffer);
@@ -57,8 +56,10 @@ export class Envelope {
 		view.setUint16(PRODUCER_LENGTH_OFFSET, producer.length);
 		view.setUint16(ID_LENGTH_OFFSET, value.length);
 		view.setUint16(PAYLOAD_LENGTH_OFFSET, payload.byteLength);
-		frame.set(producer, FIXED_HEADER_BYTES);
-		frame.set(value, FIXED_HEADER_BYTES + producer.length);
+		encoder.encodeInto(
+			producer + value,
+			frame.subarray(FIXED_HEADER_BYTES, headerLength),
+		);
 		frame.set(payload, headerLength);
 
 		return frame;
