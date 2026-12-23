@@ -268,7 +268,7 @@ describe(RedisLink, () => {
 		});
 	});
 
-	describe("a connect after an end", () => {
+	describe("a connect after an end or a close", () => {
 		it("opens the connection again", async () => {
 			await link.connect();
 			await link.end();
@@ -306,6 +306,27 @@ describe(RedisLink, () => {
 			await closing;
 
 			expect(client.isReady).toBe(true);
+		});
+
+		it("opens the connection again once a close still waiting for the server is done", async () => {
+			await link.connect();
+			client.fallSilent();
+			const closing = link.close();
+			await turn();
+			const connected = link.connect();
+
+			client.answerAgain();
+			await Promise.all([closing, connected]);
+
+			expect({
+				isReady: client.isReady,
+				dials: client.dials,
+				events: observer.events,
+			}).toEqual({
+				isReady: true,
+				dials: 2,
+				events: [["ready"], ["ready"]],
+			});
 		});
 
 		it("dials only once the dial it was ended in has closed", async () => {

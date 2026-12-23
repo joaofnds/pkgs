@@ -51,7 +51,8 @@ export class RedisLink<Connection extends LinkedConnection = LinkedConnection> {
 	private readonly liveness: RedisLiveness;
 	private readonly observers: LinkObserver[] = [];
 	private closing = new AbortController();
-	private dialling: Promise<unknown> = Promise.resolve();
+	/** The dial or close in progress, which the next dial waits for. */
+	private settling: Promise<unknown> = Promise.resolve();
 	private established = false;
 
 	constructor(options: RedisLinkOptions<Connection>) {
@@ -86,21 +87,27 @@ export class RedisLink<Connection extends LinkedConnection = LinkedConnection> {
 
 	/** Ends the link once the server has answered everything sent before. */
 	async close(): Promise<void> {
-		const { closing } = this;
-		closing.abort(new BrokerClosedError());
-		if (this.connection.isReady) await this.connection.ping().catch(() => {});
-
-		const openedAgain = this.closing !== closing;
-		if (!openedAgain) await this.end();
+		this.closing.abort(new BrokerClosedError());
+		const answered = this.connection.isReady
+			? this.connection.ping()
+			: Promise.resolve();
+		this.settling = Promise.allSettled([this.settling, answered]).then(() =>
+			this.release(),
+		);
+		await this.settling;
 	}
 
 	/** Closes the connection at once, and resolves when a dial in flight has closed too. */
 	async end(): Promise<void> {
 		this.closing.abort(new BrokerClosedError());
+		this.release();
+		await this.settling;
+	}
+
+	private release(): void {
 		this.established = false;
 		this.liveness.stop();
 		this.connection.destroy();
-		await this.dialling;
 	}
 
 	private establish(): void {
@@ -123,7 +130,7 @@ export class RedisLink<Connection extends LinkedConnection = LinkedConnection> {
 		isPermanent: (cause: unknown) => boolean,
 	): Promise<void> {
 		const { signal } = this.closing;
-		const earlier = this.dialling;
+		const earlier = this.settling;
 		const connected = dialUntilConnected({
 			dial: async () => {
 				await earlier;
@@ -137,7 +144,7 @@ export class RedisLink<Connection extends LinkedConnection = LinkedConnection> {
 			random: this.random,
 			signal,
 		});
-		this.dialling = Promise.allSettled([connected]);
+		this.settling = Promise.allSettled([connected]);
 		return connected;
 	}
 
