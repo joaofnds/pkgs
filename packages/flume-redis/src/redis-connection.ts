@@ -1,4 +1,4 @@
-import { Random, SystemClock } from "@joaofnds/flume";
+import { Clock, Random } from "@joaofnds/flume";
 import { createClient, RESP_TYPES, RedisClientType } from "redis";
 import { LinkedConnection, RedisLink } from "./redis-link";
 import { isCredentialRefusal } from "./reply-codes";
@@ -27,6 +27,7 @@ export type RedisReadingConnection = RedisClientType<
 export interface ConnectionSettings {
 	readonly url: string;
 	readonly name: string;
+	readonly clock: Clock;
 	readonly random: Random;
 }
 
@@ -67,13 +68,13 @@ function configuredClient(
 
 function linkOf<Connection extends LinkedConnection>(
 	connection: Connection,
-	{ name, random }: ConnectionSettings,
+	{ name, clock, random }: ConnectionSettings,
 	answerWithinMs: number,
 ): RedisLink<Connection> {
 	return new RedisLink({
 		connection,
 		name,
-		clock: new SystemClock(),
+		clock,
 		random,
 		answerWithinMs,
 		isPermanent: isCredentialRefusal,

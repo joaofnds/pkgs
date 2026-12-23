@@ -3,6 +3,7 @@ import {
 	BrokerClosedError,
 	BrokerFactory,
 	Bytes,
+	Clock,
 	CloseIncompleteError,
 	ConsumerTerms,
 	DeliveredMessage,
@@ -15,6 +16,7 @@ import {
 	PublishRejectedError,
 	RetentionSweep,
 	Subscription,
+	SystemClock,
 	Topic,
 	TopologyStore,
 	untilAborted,
@@ -58,7 +60,7 @@ import { NODE_SIZE_SETTINGS, requireBoundedNodeSize } from "./stream-node-size";
 import { confirmationOf, WriteConfirmation } from "./write-confirmation";
 
 export function redisBroker(options: RedisBrokerOptions): BrokerFactory {
-	return (instance) => new RedisBroker(instance, options);
+	return (instance) => new RedisBroker(instance, options, new SystemClock());
 }
 
 type Publishing =
@@ -90,6 +92,7 @@ export class RedisBroker implements Broker {
 	constructor(
 		readonly instance: FlumeInstance,
 		options: RedisBrokerOptions,
+		private readonly connectionClock: Clock,
 	) {
 		validateRedisBrokerOptions(options);
 		this.url = options.url;
@@ -242,6 +245,7 @@ export class RedisBroker implements Broker {
 		const reading = createReadingLink({
 			url: this.url,
 			name: readingConnectionName(this.instance, sub),
+			clock: this.connectionClock,
 			random: this.instance.random,
 		});
 
@@ -289,6 +293,7 @@ export class RedisBroker implements Broker {
 		return createLink({
 			url: this.url,
 			name,
+			clock: this.connectionClock,
 			random: this.instance.random,
 		});
 	}
