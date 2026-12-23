@@ -1,8 +1,7 @@
-import { MAX_PAYLOAD_BYTES, validateFrameSize } from "../domain/frame-limits";
 import { Bytes, Codec } from "../ports/codec";
+import { PayloadTooLargeError } from "../ports/payload-too-large-error";
 import { JsonDecodingError } from "./json-decoding-error";
 import { JsonEncodingError } from "./json-encoding-error";
-import { PayloadTooLargeError } from "./payload-too-large-error";
 
 const encoder = new TextEncoder();
 
@@ -24,16 +23,14 @@ export class JsonCodec implements Codec {
 
 	encodeInto(value: unknown, destination: Uint8Array): number {
 		const text = stringify(value);
-		const sink = destination.subarray(0, MAX_PAYLOAD_BYTES);
-
-		const { read, written } = encoder.encodeInto(text, sink);
-		if (read < text.length) throw new PayloadTooLargeError(sink.byteLength);
+		const { read, written } = encoder.encodeInto(text, destination);
+		if (read < text.length)
+			throw new PayloadTooLargeError(destination.byteLength);
 
 		return written;
 	}
 
 	decode(body: Bytes): unknown {
-		validateFrameSize(body, MAX_PAYLOAD_BYTES);
 		try {
 			return JSON.parse(this.decoder.decode(body));
 		} catch (cause) {

@@ -1,5 +1,5 @@
-import { PayloadTooLargeError } from "../codec/payload-too-large-error";
 import { Bytes, Codec } from "../ports/codec";
+import { PayloadTooLargeError } from "../ports/payload-too-large-error";
 
 export class RawBytesCodec implements Codec {
 	encode(value: unknown): Bytes {

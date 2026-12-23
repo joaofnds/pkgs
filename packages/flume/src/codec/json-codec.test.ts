@@ -1,7 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { MAX_PAYLOAD_BYTES } from "../domain/frame-limits";
 import {
-	FrameTooLargeError,
 	JsonCodec,
 	JsonDecodingError,
 	JsonEncodingError,
@@ -102,15 +101,6 @@ describe(JsonCodec, () => {
 				anError(PayloadTooLargeError, { maxBytes: capacity }),
 			);
 		});
-
-		it("rejects payloads beyond the codec limit in larger destinations", () => {
-			const value = "x".repeat(MAX_PAYLOAD_BYTES - 1);
-			const destination = new Uint8Array(MAX_PAYLOAD_BYTES + 1);
-
-			expect(() => codec.encodeInto(value, destination)).toThrow(
-				anError(PayloadTooLargeError, { maxBytes: MAX_PAYLOAD_BYTES }),
-			);
-		});
 	});
 
 	describe("when the value has no JSON form", () => {
@@ -152,17 +142,6 @@ describe(JsonCodec, () => {
 			expect(() => codec.decode(body)).toThrow(
 				anError(JsonDecodingError, {
 					message: "Cannot decode the payload as JSON",
-				}),
-			);
-		});
-
-		it("refuses a body beyond the codec limit", () => {
-			const body = new Uint8Array(MAX_PAYLOAD_BYTES + 1);
-
-			expect(() => codec.decode(body)).toThrow(
-				anError(FrameTooLargeError, {
-					size: MAX_PAYLOAD_BYTES + 1,
-					maximum: MAX_PAYLOAD_BYTES,
 				}),
 			);
 		});

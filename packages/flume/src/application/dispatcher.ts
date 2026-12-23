@@ -1,4 +1,3 @@
-import { PayloadTooLargeError } from "../codec/payload-too-large-error";
 import { Envelope } from "../domain/envelope";
 import { EventId } from "../domain/event-id";
 import { MAX_PAYLOAD_BYTES } from "../domain/frame-limits";
@@ -7,6 +6,7 @@ import { InvalidEnvelopeError } from "../domain/invalid-envelope-error";
 import { Topic } from "../domain/topic";
 import { Clock } from "../ports/clock";
 import { Bytes, Codec } from "../ports/codec";
+import { PayloadTooLargeError } from "../ports/payload-too-large-error";
 import { isPublishFailure, PublishFailure } from "../ports/publish-failure";
 import { PublishRefusedError } from "../ports/publish-refused-error";
 import { PublishRejectedError } from "../ports/publish-rejected-error";

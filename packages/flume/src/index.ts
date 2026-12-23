@@ -57,7 +57,6 @@ export { SystemClock } from "./clock/system-clock";
 export { JsonCodec } from "./codec/json-codec";
 export { JsonDecodingError } from "./codec/json-decoding-error";
 export { JsonEncodingError } from "./codec/json-encoding-error";
-export { PayloadTooLargeError } from "./codec/payload-too-large-error";
 export { broadcastThresholdMs } from "./domain/broadcast-threshold";
 export type {
 	ParkingCause,
@@ -162,6 +161,7 @@ export type {
 	RedriveRules,
 } from "./ports/parking-store";
 export { unlistedPosition } from "./ports/parking-store";
+export { PayloadTooLargeError } from "./ports/payload-too-large-error";
 export type {
 	DeliveryObservation,
 	DeliveryStage,
