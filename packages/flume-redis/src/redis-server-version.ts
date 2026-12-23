@@ -7,7 +7,7 @@ interface Release {
 }
 
 const MINIMUM: Release = { major: 7, minor: 2 };
-const RELEASE = /^(\d+)\.(\d+)\.(\d+)$/;
+const RELEASE = /^(\d+)\.(\d+)\.\d+$/;
 
 export function requireSupportedServer(info: string): void {
 	const reply = new InfoReply(info);
@@ -15,15 +15,15 @@ export function requireSupportedServer(info: string): void {
 	const server = valkey === undefined ? "redis" : "valkey";
 	const version = valkey ?? reply.field("redis_version");
 
-	const release = version === undefined ? null : RELEASE.exec(version);
-	if (release === null)
+	const [, major, minor] = RELEASE.exec(version ?? "") ?? [];
+	if (major === undefined || minor === undefined)
 		throw new UnsupportedRedisServerError({
 			server,
 			version,
 			problem: "unreadable",
 		});
 
-	if (!isSupported({ major: Number(release[1]), minor: Number(release[2]) }))
+	if (!isSupported({ major: Number(major), minor: Number(minor) }))
 		throw new UnsupportedRedisServerError({
 			server,
 			version,
