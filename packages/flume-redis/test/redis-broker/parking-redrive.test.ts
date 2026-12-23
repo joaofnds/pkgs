@@ -427,6 +427,24 @@ describe(RedisBroker, () => {
 			);
 		});
 
+		it("rejects with its signal's reason once that aborts while the server is unreachable", async () => {
+			using proxy = await FaultProxy.start(brokerUrl());
+			const broker = await brokers.connect({ url: proxy.url });
+			await cutOff(proxy, () => broker.connected, systemClock);
+			const reason = new Error("the caller gave up");
+
+			const rejection = await rejectionOf(
+				broker.parking.redrive(
+					chargeOf(uniqueTopic()),
+					{ limit: 10 },
+					frameMover,
+					AbortSignal.abort(reason),
+				),
+			);
+
+			expect(rejection).toBe(reason);
+		});
+
 		it("refuses as unavailable when its connection breaks before the server answers the move", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());
 			const charge = await server.parking.redrivable("1-0");

@@ -70,11 +70,14 @@ export class RedisParkingStore implements ParkingStore {
 	): Promise<RedriveOutcome> {
 		requireListedPosition(page);
 
-		return topologyRead(this.transactions, () =>
-			this.transactions.run(
-				(connection) => redriveOnce(connection, subscription, page, rules),
-				signal,
+		return untilAborted(
+			topologyRead(this.transactions, () =>
+				this.transactions.run(
+					(connection) => redriveOnce(connection, subscription, page, rules),
+					signal,
+				),
 			),
+			signal,
 		);
 	}
 }
@@ -106,6 +109,7 @@ async function redriveOnce(
 	if (moves.length === 0) return { moved: 0, skipped };
 
 	await requireRedriveStream(connection, redriveStreamKey(subscription));
+
 	await topologyWrite(connection, () => move(connection, subscription, moves));
 
 	return { moved: moves.length, skipped };
