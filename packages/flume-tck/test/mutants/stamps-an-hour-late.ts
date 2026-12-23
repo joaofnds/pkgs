@@ -14,7 +14,10 @@ export class StampsAnHourLate extends BrokerDecorator {
 		return this.inner.prepare(
 			sub,
 			terms,
-			(msg) => deliver(altered(msg, { storedAtMs: msg.storedAtMs + HOUR_MS })),
+			(msg) =>
+				deliver(
+					altered(msg, { storedAtServerMs: msg.storedAtServerMs + HOUR_MS }),
+				),
 			signal,
 		);
 	}

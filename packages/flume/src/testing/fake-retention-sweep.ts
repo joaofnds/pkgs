@@ -42,7 +42,7 @@ export class FakeRetentionSweep implements RetentionSweep {
 
 	async sweep({
 		topic,
-		cutoffMs,
+		cutoffServerMs,
 		counted,
 		parkings,
 		expired,
@@ -54,11 +54,14 @@ export class FakeRetentionSweep implements RetentionSweep {
 
 		if (this.sweepError !== undefined) throw this.sweepError;
 
-		for (const gap of this.server.sweep(topic, cutoffMs)) counted(gap);
+		for (const gap of this.server.sweep(topic, cutoffServerMs)) counted(gap);
 
 		for (const parking of parkings) {
 			const { subscription } = parking;
-			const count = this.server.expireParked(subscription, parking.cutoffMs);
+			const count = this.server.expireParked(
+				subscription,
+				parking.cutoffServerMs,
+			);
 			if (count > 0) expired({ subscription, count, bound: "exact" });
 		}
 	}

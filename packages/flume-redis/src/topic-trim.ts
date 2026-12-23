@@ -51,8 +51,13 @@ export class TopicTrim {
 		private readonly intents: SweepIntents,
 	) {}
 
-	async trim({ topic, cutoffMs, signal, counted }: TopicSweep): Promise<void> {
-		const ageCutoff = StreamId.firstAt(cutoffMs);
+	async trim({
+		topic,
+		cutoffServerMs,
+		signal,
+		counted,
+	}: TopicSweep): Promise<void> {
+		const ageCutoff = StreamId.firstAt(cutoffServerMs);
 		let exactAt: string | undefined;
 
 		while (!signal.aborted) {

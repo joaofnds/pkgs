@@ -5,7 +5,6 @@ import { EndedEntry, PositionRefused } from "./declaration-settlement";
 
 export type PresentPosition = Extract<PositionResource, { kind: "present" }>;
 
-/** A broadcast position belongs to one instance, so an instance that does not start has none to read. */
 export const UNREAD_POSITION: PresentPosition = Object.freeze({
 	kind: "present",
 	settings: [],

@@ -34,11 +34,11 @@ export class StreamInspector {
 
 	async storeAt(
 		stream: string,
-		storedAtMs: readonly number[],
+		storedAtServerMs: readonly number[],
 	): Promise<string[]> {
 		const ids: string[] = [];
 
-		for (const ms of storedAtMs)
+		for (const ms of storedAtServerMs)
 			ids.push(
 				await this.client.xAdd(stream, `${ms}-0`, { envelope: `${ms}` }),
 			);

@@ -2,12 +2,10 @@ import { RetentionStrategy } from "../domain/retention";
 import { SubscriptionAddress } from "../domain/subscription-address";
 import { Topic } from "../domain/topic";
 
-/** The least share of its period that passes between two sweeps of a topic by one instance. */
 export interface TopicSweep {
 	readonly topic: Topic;
 	readonly strategy: RetentionStrategy;
-	/** In server time. */
-	readonly cutoffMs: number;
+	readonly cutoffServerMs: number;
 	readonly periodMs: number;
 	/** Aborts once the sweep's period has passed, and the sweep stops at its next chunk boundary. */
 	readonly signal: AbortSignal;
@@ -20,8 +18,7 @@ export interface TopicSweep {
 
 export interface ParkingSweep {
 	readonly subscription: SubscriptionAddress;
-	/** In server time. */
-	readonly cutoffMs: number;
+	readonly cutoffServerMs: number;
 }
 
 export interface ParkedExpiry {
@@ -76,6 +73,7 @@ export interface SubscriptionBacklog {
 	readonly parked: number;
 }
 
+/** Each call settles within a bound of the adapter's own, since the next sweep waits for it. */
 export interface RetentionSweep {
 	/**
 	 * Removes what the topic holds from before the cutoff, and counts each

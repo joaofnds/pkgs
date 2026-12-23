@@ -75,7 +75,7 @@ export class TopologyObserver {
 
 		return {
 			address,
-			key: declaration.topic.key(),
+			key: declaration.topic.name,
 			read: async () => {
 				const resource = await this.store.inspectTopic(declaration);
 				const recorded = await this.record.entry(ref);
@@ -116,7 +116,7 @@ export class TopologyObserver {
 
 		return {
 			address: ref.address,
-			key: topic.key(),
+			key: topic.name,
 			read: async () => {
 				const recorded = await this.record.entry(ref);
 
@@ -134,12 +134,12 @@ function undeclaredTopics(
 	declaration: Declaration,
 	emitted: readonly Topic[],
 ): readonly Topic[] {
-	const declared = new Set(declaration.topics.map(({ topic }) => topic.key()));
+	const declared = new Set(declaration.topics.map(({ topic }) => topic.name));
 	const used = new Map(
 		[...declaration.subscriptions.map(({ topic }) => topic), ...emitted].map(
-			(topic) => [topic.key(), topic],
+			(topic) => [topic.name, topic],
 		),
 	);
 
-	return [...used.values()].filter((topic) => !declared.has(topic.key()));
+	return [...used.values()].filter((topic) => !declared.has(topic.name));
 }

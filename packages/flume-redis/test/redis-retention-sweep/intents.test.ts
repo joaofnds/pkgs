@@ -47,7 +47,7 @@ describe(RedisRetentionSweep, () => {
 			await rejectionOf(
 				harness.sweeps.run(topic, {
 					by: harness.dyingSweep(),
-					cutoffMs: 121,
+					cutoffServerMs: 121,
 					periodMs: SHORT_PERIOD_MS,
 				}),
 			);
@@ -57,7 +57,7 @@ describe(RedisRetentionSweep, () => {
 			await harness.intents.untilDead(topic, SHORT_PERIOD_MS);
 
 			await harness.sweeps.run(topic, {
-				cutoffMs: 121,
+				cutoffServerMs: 121,
 				periodMs: SHORT_PERIOD_MS,
 			});
 
@@ -84,14 +84,14 @@ describe(RedisRetentionSweep, () => {
 			await rejectionOf(
 				harness.sweeps.run(topic, {
 					by: harness.dyingSweep(),
-					cutoffMs: 121,
+					cutoffServerMs: 121,
 					periodMs: SHORT_PERIOD_MS,
 				}),
 			);
 			await harness.intents.untilDead(topic, SHORT_PERIOD_MS);
 
 			await harness.sweeps.run(topic, {
-				cutoffMs: 121,
+				cutoffServerMs: 121,
 				periodMs: SHORT_PERIOD_MS,
 			});
 
@@ -258,7 +258,9 @@ describe(RedisRetentionSweep, () => {
 
 				await harness.sweeps.run(topic, {
 					by: settled,
-					parkings: [{ subscription: chargeOf(topic), cutoffMs: CUTOFF_MS }],
+					parkings: [
+						{ subscription: chargeOf(topic), cutoffServerMs: CUTOFF_MS },
+					],
 					expired: (expiry) => expired.push(expiry),
 				});
 
@@ -304,7 +306,9 @@ describe(RedisRetentionSweep, () => {
 
 			await harness.sweeps.run(topic, {
 				by: contended,
-				parkings: [{ subscription: chargeOf(topic), cutoffMs: CUTOFF_MS }],
+				parkings: [
+					{ subscription: chargeOf(topic), cutoffServerMs: CUTOFF_MS },
+				],
 			});
 
 			expect(await harness.sweeps.expiredOf(chargeOf(topic))).toEqual({

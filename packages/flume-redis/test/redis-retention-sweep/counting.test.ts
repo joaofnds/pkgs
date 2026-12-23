@@ -35,7 +35,7 @@ describe(RedisRetentionSweep, () => {
 		const topic = uniqueTopic();
 		const ids = await harness.topics.store(topic);
 
-		await harness.sweeps.run(topic, { cutoffMs: CUTOFF_MS + 0.5 });
+		await harness.sweeps.run(topic, { cutoffServerMs: CUTOFF_MS + 0.5 });
 
 		expect(await harness.topics.ids(topic)).toEqual(ids.slice(4));
 	});
@@ -127,7 +127,7 @@ describe(RedisRetentionSweep, () => {
 			acknowledged: 0,
 		});
 
-		await harness.sweeps.run(topic, { cutoffMs: held.length + 1 });
+		await harness.sweeps.run(topic, { cutoffServerMs: held.length + 1 });
 
 		expect(await harness.sweeps.totalsOf(chargeOf(topic))).toEqual({
 			...NO_GAPS,
@@ -155,7 +155,7 @@ describe(RedisRetentionSweep, () => {
 		await harness.sweeps.run(topic);
 		await harness.topics.periodPassed(topic);
 
-		await harness.sweeps.run(topic, { cutoffMs: CUTOFF_MS + 1 });
+		await harness.sweeps.run(topic, { cutoffServerMs: CUTOFF_MS + 1 });
 
 		expect(await harness.sweeps.totalsOf(chargeOf(topic))).toEqual({
 			...NO_GAPS,
@@ -209,7 +209,7 @@ describe(RedisRetentionSweep, () => {
 			acknowledged: 5,
 		});
 
-		await harness.sweeps.run(topic, { cutoffMs: 0 });
+		await harness.sweeps.run(topic, { cutoffServerMs: 0 });
 
 		expect(await harness.topics.ids(topic)).toEqual(ids);
 	});
@@ -250,7 +250,7 @@ describe(RedisRetentionSweep, () => {
 			await harness.topics.subscribe(chargeOf(topic));
 			await harness.server.client.xDel(topicStreamKey(topic), ids[50]);
 
-			await harness.sweeps.run(topic, { cutoffMs: 141 });
+			await harness.sweeps.run(topic, { cutoffServerMs: 141 });
 
 			expect((await harness.sweeps.totalsOf(chargeOf(topic)))?.unknown).toBe(1);
 		});
@@ -261,7 +261,7 @@ describe(RedisRetentionSweep, () => {
 			await harness.topics.subscribe(chargeOf(topic));
 			await harness.server.client.xDel(topicStreamKey(topic), ids[145]);
 
-			await harness.sweeps.run(topic, { cutoffMs: 141 });
+			await harness.sweeps.run(topic, { cutoffServerMs: 141 });
 
 			expect((await harness.sweeps.totalsOf(chargeOf(topic)))?.unknown).toBe(1);
 		});
@@ -272,7 +272,7 @@ describe(RedisRetentionSweep, () => {
 			await harness.topics.subscribe(chargeOf(topic));
 			await harness.server.client.xDel(topicStreamKey(topic), ids[20]);
 			await harness.server.client.xDel(topicStreamKey(topic), ids[145]);
-			await harness.sweeps.run(topic, { cutoffMs: 141 });
+			await harness.sweeps.run(topic, { cutoffServerMs: 141 });
 			await harness.topics.read(chargeOf(topic), {
 				read: 150,
 				acknowledged: 150,
@@ -303,7 +303,7 @@ describe(RedisRetentionSweep, () => {
 			const ids = await harness.topics.store(topic);
 			await harness.topics.subscribe(chargeOf(topic));
 			await harness.server.client.xDel(topicStreamKey(topic), ids[1]);
-			await harness.sweeps.run(topic, { cutoffMs: 3_000 });
+			await harness.sweeps.run(topic, { cutoffServerMs: 3_000 });
 			await harness.topics.periodPassed(topic);
 
 			await harness.sweeps.run(topic, { periodMs: SHORT_PERIOD_MS });

@@ -15,7 +15,7 @@ export const PERIOD_MS = 60_000;
 
 export interface SweepOptions {
 	readonly strategy?: RetentionStrategy;
-	readonly cutoffMs?: number;
+	readonly cutoffServerMs?: number;
 	readonly periodMs?: number;
 	readonly signal?: AbortSignal;
 	readonly by?: RedisRetentionSweep;
@@ -31,7 +31,7 @@ export class SweepRuns {
 		topic: Topic,
 		{
 			strategy = "window",
-			cutoffMs = CUTOFF_MS,
+			cutoffServerMs = CUTOFF_MS,
 			periodMs = PERIOD_MS,
 			signal = new AbortController().signal,
 			by = this.retention,
@@ -43,7 +43,7 @@ export class SweepRuns {
 		await by.sweep({
 			topic,
 			strategy,
-			cutoffMs,
+			cutoffServerMs,
 			periodMs,
 			signal,
 			counted,

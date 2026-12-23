@@ -15,7 +15,7 @@ export function userCreatedDelivery(
 		id: "7",
 		body: jsonEnvelope({}),
 		deliveryCount: 1,
-		storedAtMs: clock.now().getTime(),
+		storedAtServerMs: clock.now().getTime(),
 		route: "topic",
 		...overrides,
 	});

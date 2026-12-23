@@ -140,7 +140,7 @@ export class WorkerAttempt {
 		if (expiresFirst)
 			return this.giveUp(cause, "handler", { cause: "retention-deadline" });
 
-		if (await this.ending.retry(cause, delayMs))
+		if ((await this.ending.retry(cause, delayMs)) === "run-again")
 			return this.run(envelope, attempt + 1);
 	}
 
@@ -149,7 +149,9 @@ export class WorkerAttempt {
 
 		if (msg.route === "redrive") return Number.POSITIVE_INFINITY;
 
-		return msg.storedAtMs + terms.maxAgeMs - this.services.serverClock.nowMs();
+		return (
+			msg.storedAtServerMs + terms.maxAgeMs - this.services.serverClock.nowMs()
+		);
 	}
 
 	private giveUp(

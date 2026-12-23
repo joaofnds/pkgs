@@ -68,7 +68,6 @@ export class FakeServerState {
 	private positionDeleteError: unknown;
 	private topicDeleteError: unknown;
 
-	/** A server given a clock keeps its own time; one without answers with the clock of the instance that asks. */
 	constructor(options: FakeServerOptions = {}) {
 		this.clock = options.clock;
 		this.capsTopicBytes = options.capsTopicBytes ?? true;
@@ -84,10 +83,10 @@ export class FakeServerState {
 		this.lossListeners.push(listener);
 	}
 
-	append(topic: Topic, body: Bytes, storedAtMs: number): void {
+	append(topic: Topic, body: Bytes, storedAtServerMs: number): void {
 		this.record(topic, body);
 
-		const entry = this.entry({ body, storedAtMs, route: "topic" });
+		const entry = this.entry({ body, storedAtServerMs, route: "topic" });
 		const groups = this.positions.groupsOf(topic);
 		if (groups.length === 0 && this.topics.removesAcknowledged(topic)) return;
 
@@ -102,7 +101,6 @@ export class FakeServerState {
 		this.published.push(new PublishedMessage(topic, body));
 	}
 
-	/** A parking record written here has no parking time, so no parking age removes it. */
 	recordParked(subscription: SubscriptionAddress, body: Bytes): void {
 		this.parkings.record(subscription, body);
 	}
@@ -118,7 +116,6 @@ export class FakeServerState {
 		return this.parkings.refuseWith(subscription, error);
 	}
 
-	/** The position reads as absent until a create of it makes the parking again. */
 	deleteParking(subscription: SubscriptionAddress): void {
 		this.parkings.lose(subscription);
 	}
@@ -220,11 +217,11 @@ export class FakeServerState {
 		);
 	}
 
-	sweep(topic: Topic, cutoffMs: number): readonly SweptGap[] {
+	sweep(topic: Topic, cutoffServerMs: number): readonly SweptGap[] {
 		const removed = new Set(
 			this.topics
 				.messages(topic)
-				.filter(({ storedAtMs }) => storedAtMs < cutoffMs)
+				.filter(({ storedAtServerMs }) => storedAtServerMs < cutoffServerMs)
 				.map(({ id }) => id),
 		);
 		const swept: SweptGap[] = [];
@@ -241,8 +238,11 @@ export class FakeServerState {
 		return swept;
 	}
 
-	expireParked(subscription: SubscriptionAddress, cutoffMs: number): number {
-		const expired = this.parkings.expire(subscription, cutoffMs);
+	expireParked(
+		subscription: SubscriptionAddress,
+		cutoffServerMs: number,
+	): number {
+		const expired = this.parkings.expire(subscription, cutoffServerMs);
 
 		this.gapTotals.expired(subscription, expired);
 
@@ -371,7 +371,7 @@ export class FakeServerState {
 		subscription: SubscriptionAddress,
 		page: ParkingPage,
 		rules: RedriveRules,
-		storedAtMs: number,
+		storedAtServerMs: number,
 	): RedriveOutcome {
 		rules.admit({
 			topic: this.readEntry({ kind: "topic", topic: subscription.topic }),
@@ -391,7 +391,11 @@ export class FakeServerState {
 			this.parkings.remove(parked);
 			this.positions.routeRedriven(
 				subscription,
-				this.entry({ body: choice.envelope, storedAtMs, route: "redrive" }),
+				this.entry({
+					body: choice.envelope,
+					storedAtServerMs,
+					route: "redrive",
+				}),
 			);
 		}
 
@@ -408,16 +412,18 @@ export class FakeServerState {
 	publishedTo(topic: Topic | string): readonly PublishedMessage[] {
 		const stored = typeof topic === "string" ? new Topic(topic) : topic;
 
-		return this.storedUnder(stored.key());
+		return this.published.filter(
+			({ destination }) =>
+				destination instanceof Topic && destination.equals(stored),
+		);
 	}
 
 	parkedBy(subscription: SubscriptionAddress): readonly PublishedMessage[] {
-		return this.storedUnder(subscription.key());
-	}
+		const key = subscription.key();
 
-	private storedUnder(key: string): readonly PublishedMessage[] {
 		return this.published.filter(
-			({ destination }) => destination.key() === key,
+			({ destination }) =>
+				!(destination instanceof Topic) && destination.key() === key,
 		);
 	}
 

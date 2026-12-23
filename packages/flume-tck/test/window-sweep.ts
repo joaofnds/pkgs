@@ -7,7 +7,7 @@ export function windowSweep(
 	return {
 		topic,
 		strategy: "window",
-		cutoffMs: 0,
+		cutoffServerMs: 0,
 		periodMs: 1_000,
 		signal,
 		counted: () => {},

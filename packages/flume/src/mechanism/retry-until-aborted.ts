@@ -12,7 +12,6 @@ export interface Retrying<T> {
 	readonly signal: AbortSignal;
 }
 
-/** Once the signal aborts it resolves with what an attempt in flight still produces, such as a connection the caller has to close, and otherwise rejects with the signal's reason. */
 export async function retryUntilAborted<T>({
 	attempt,
 	isPermanent,

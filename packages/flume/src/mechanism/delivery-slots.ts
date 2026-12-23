@@ -3,7 +3,6 @@ import { SlottedMessage } from "./slotted-message";
 
 const UNSETTLED_PER_SLOT = 2;
 
-/** A delivery gives its slot up when flume acknowledges it, before the broker confirms that, so a slow confirmation holds no handler back. */
 export class DeliverySlots {
 	private readonly held = new Set<DeliveredMessage>();
 	private readonly unsettled = new Set<Promise<void>>();
@@ -30,7 +29,6 @@ export class DeliverySlots {
 		await Promise.all(this.unsettled);
 	}
 
-	/** A delivery whose `deliver` rejects frees its slot too, since the broker delivers it again once its lease ends. */
 	run(
 		msg: DeliveredMessage,
 		deliver: (msg: DeliveredMessage) => Promise<void>,

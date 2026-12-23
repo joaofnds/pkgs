@@ -5,7 +5,6 @@ import { Bytes } from "../ports/codec";
 import { DeliveredMessage } from "../ports/consumer";
 import { FlumeInstance } from "../ports/flume-instance";
 import { TopologyLostError } from "../ports/topology-lost-error";
-import { FakeBrokerMisuseError } from "./fake-broker-misuse-error";
 import { FakeConnection } from "./fake-connection";
 import {
 	DeliveryBinding,
@@ -79,7 +78,7 @@ export class FakeDeliveries {
 			id: entry.id,
 			body: entry.body,
 			deliveryCount,
-			storedAtMs: entry.storedAtMs,
+			storedAtServerMs: entry.storedAtServerMs,
 			route: entry.route,
 			instanceId:
 				sub.delivery === DeliveryMode.Broadcast

@@ -1,5 +1,4 @@
 import { TopicCapacity } from "../application/topic-capacity";
-import { Topic } from "../index";
 import { FakeBroker } from "../testing/fake-broker";
 import { FakeClock } from "../testing/fake-clock";
 
@@ -17,7 +16,7 @@ export function ordersCapacity({
 	capacity.govern(
 		new Map([
 			[
-				new Topic("orders").key(),
+				"orders",
 				{
 					strategy: "window",
 					maxAgeMs: 3_600_000,

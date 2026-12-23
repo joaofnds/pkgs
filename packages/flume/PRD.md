@@ -114,10 +114,10 @@ three times as long, on a connection of its own.
 
 ## Reconnecting
 
-The driver reconnects for as long as it takes, from 250 ms up to 10 seconds between tries,
-with jitter. Nothing in Flume watches the connection a second time, because two layers
-that both reconnect fight each other. An error that reconnecting cannot fix, such as a
-revoked permission, ends the one subscription it hits.
+The driver reconnects for as long as it takes. Each wait is random, up to a limit that
+starts at 250 ms and doubles to 10 seconds. Nothing in Flume watches the connection a
+second time, because two layers that both reconnect fight each other. An error that
+reconnecting cannot fix, such as a revoked permission, ends the one subscription it hits.
 
 ## Time
 

@@ -30,7 +30,7 @@ export class LossRecorder {
 		try {
 			await this.options.store.lost(loss.subscription, loss.resource);
 		} catch (cause) {
-			this.unrecorded.set(topic.key(), [...this.pending(topic), loss]);
+			this.unrecorded.set(topic.name, [...this.pending(topic), loss]);
 			this.options.failed(topic, cause);
 
 			return false;
@@ -52,7 +52,7 @@ export class LossRecorder {
 			}
 
 			this.unrecorded.set(
-				topic.key(),
+				topic.name,
 				this.pending(topic).filter((pending) => pending !== loss),
 			);
 
@@ -61,7 +61,7 @@ export class LossRecorder {
 	}
 
 	private pending(topic: Topic): readonly Loss[] {
-		return this.unrecorded.get(topic.key()) ?? [];
+		return this.unrecorded.get(topic.name) ?? [];
 	}
 
 	private report({ subscription, resource }: Loss): void {

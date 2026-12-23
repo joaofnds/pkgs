@@ -20,7 +20,7 @@ export interface FakeDelivery {
 	readonly id: string;
 	readonly body: Bytes;
 	readonly deliveryCount: number;
-	readonly storedAtMs: number;
+	readonly storedAtServerMs: number;
 	readonly route: DeliveryRoute;
 	readonly instanceId?: string;
 	readonly binding?: DeliveryBinding;
@@ -31,7 +31,7 @@ export class FakeDeliveredMessage implements DeliveredMessage {
 	readonly id: string;
 	readonly body: Bytes;
 	readonly deliveryCount: number;
-	readonly storedAtMs: number;
+	readonly storedAtServerMs: number;
 	readonly route: DeliveryRoute;
 	readonly instanceId?: string;
 	private readonly binding?: DeliveryBinding;
@@ -55,7 +55,7 @@ export class FakeDeliveredMessage implements DeliveredMessage {
 		this.id = delivery.id;
 		this.body = delivery.body;
 		this.deliveryCount = delivery.deliveryCount;
-		this.storedAtMs = delivery.storedAtMs;
+		this.storedAtServerMs = delivery.storedAtServerMs;
 		this.route = delivery.route;
 		this.instanceId = delivery.instanceId;
 		this.binding = delivery.binding;

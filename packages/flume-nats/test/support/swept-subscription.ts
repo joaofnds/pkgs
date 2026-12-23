@@ -11,7 +11,7 @@ import {
 import { JetStreamInspector } from "./jetstream-inspector";
 import { nextOnSubject } from "./next-on-subject";
 import { RecordStream } from "./record-stream";
-import { storedAtMs } from "./stored-at-ms";
+import { storedAtServerMs } from "./stored-at-server-ms";
 import { SweptTopic } from "./swept-topic";
 
 const PARKED = 5;
@@ -104,7 +104,11 @@ export class SweptSubscription {
 	}
 
 	parkedAt(sequence: number): Promise<number> {
-		return storedAtMs(this.inspector.manager, this.parkingStream, sequence);
+		return storedAtServerMs(
+			this.inspector.manager,
+			this.parkingStream,
+			sequence,
+		);
 	}
 
 	async stillParked(): Promise<number[]> {

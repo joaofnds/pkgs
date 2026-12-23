@@ -458,7 +458,7 @@ describe(Worker, () => {
 				id: "1",
 				body: frame.toBytes(),
 				deliveryCount: 1,
-				storedAtMs: frame.dispatchedAt.getTime(),
+				storedAtServerMs: frame.dispatchedAt.getTime(),
 				route: "topic",
 			});
 			const consumer = new DeliveringOnActivation(message);

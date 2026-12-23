@@ -25,14 +25,14 @@ export interface DeliveredMessage {
 	readonly id: string;
 	readonly body: Bytes;
 	readonly deliveryCount: number;
-	/** In server time. */
-	readonly storedAtMs: number;
+	readonly storedAtServerMs: number;
 	readonly instanceId?: string;
 	/**
-	 * Stores the dead letter in the subscription's parking and settles the delivery, both or neither. Rejects
-	 * when it did neither, and the delivery then stays pending. An adapter that
-	 * repeats a settlement nobody confirmed stops once `signal` aborts, which it
-	 * does when the subscription ends or the stop's cutoff passes.
+	 * Stores the dead letter in the subscription's parking and settles the
+	 * delivery, both or neither. Rejects when it did neither, and the delivery
+	 * then stays pending. An adapter that repeats a settlement nobody confirmed
+	 * stops once `signal` aborts, which it does when the subscription ends or
+	 * the stop's cutoff passes.
 	 */
 	park(frame: Bytes, signal: AbortSignal): Promise<Hold>;
 	/**

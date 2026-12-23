@@ -32,7 +32,7 @@ describe(RedisRetentionSweep, () => {
 	it("counts each pending entry a chunk removed when one reply lists them all", async () => {
 		const charge = await pendingInNodes(server, ONE_NODE, 10_000);
 
-		await sweep.runs.run(charge.topic, { cutoffMs: 10_001 });
+		await sweep.runs.run(charge.topic, { cutoffServerMs: 10_001 });
 
 		expect(await sweep.runs.totalsOf(charge)).toEqual({
 			...NO_GAPS,
@@ -43,7 +43,7 @@ describe(RedisRetentionSweep, () => {
 	it("counts exactly when the reply lists pending entries past what the chunk removed", async () => {
 		const charge = await pendingInNodes(server, DEFAULT_NODES, 10_050);
 
-		await sweep.runs.run(charge.topic, { cutoffMs: 10_051 });
+		await sweep.runs.run(charge.topic, { cutoffServerMs: 10_051 });
 
 		expect(await sweep.runs.totalsOf(charge)).toEqual({
 			...NO_GAPS,
@@ -55,7 +55,7 @@ describe(RedisRetentionSweep, () => {
 		it("counts a gap of unknown size beside what the reply listed", async () => {
 			const charge = await pendingInNodes(server, ONE_NODE, 10_002);
 
-			await sweep.runs.run(charge.topic, { cutoffMs: 10_003 });
+			await sweep.runs.run(charge.topic, { cutoffServerMs: 10_003 });
 
 			expect(await sweep.runs.totalsOf(charge)).toEqual({
 				...NO_GAPS,
@@ -74,8 +74,8 @@ describe(RedisRetentionSweep, () => {
 		const expired: ParkedExpiry[] = [];
 
 		await sweep.runs.run(charge.topic, {
-			cutoffMs: 1,
-			parkings: [{ subscription: charge, cutoffMs: 10_051 }],
+			cutoffServerMs: 1,
+			parkings: [{ subscription: charge, cutoffServerMs: 10_051 }],
 			expired: (expiry) => expired.push(expiry),
 		});
 

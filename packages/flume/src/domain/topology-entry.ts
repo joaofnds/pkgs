@@ -24,8 +24,7 @@ export interface TopologyEntryProps<S extends EntrySettings> {
 	readonly declaredAt: number;
 	readonly state: TopologyEntryState;
 	readonly settings: S;
-	/** The fields a later release added, which a rewrite keeps. */
-	readonly unknown: {
+	readonly laterFields: {
 		readonly entry: EntryFields;
 		readonly settings: EntryFields;
 	};
@@ -33,14 +32,14 @@ export interface TopologyEntryProps<S extends EntrySettings> {
 
 const NO_LIMIT = "none";
 
-const NOTHING_UNKNOWN = Object.freeze({ entry: {}, settings: {} });
+const NO_LATER_FIELDS = Object.freeze({ entry: {}, settings: {} });
 
 export abstract class TopologyEntry<S extends EntrySettings = EntrySettings> {
 	readonly owner: string;
 	readonly declaredAt: number;
 	readonly state: TopologyEntryState;
 	readonly settings: S;
-	private readonly unknown: TopologyEntryProps<S>["unknown"];
+	private readonly laterFields: TopologyEntryProps<S>["laterFields"];
 
 	protected constructor(props: TopologyEntryProps<S>) {
 		if (!isServerTime(props.declaredAt))
@@ -52,7 +51,7 @@ export abstract class TopologyEntry<S extends EntrySettings = EntrySettings> {
 		this.declaredAt = props.declaredAt;
 		this.state = props.state;
 		this.settings = props.settings;
-		this.unknown = props.unknown;
+		this.laterFields = props.laterFields;
 		Object.freeze(this);
 	}
 
@@ -77,12 +76,12 @@ export abstract class TopologyEntry<S extends EntrySettings = EntrySettings> {
 	encode(): Uint8Array {
 		return new TextEncoder().encode(
 			JSON.stringify({
-				...this.unknown.entry,
+				...this.laterFields.entry,
 				version: TOPOLOGY_ENTRY_VERSION,
 				owner: this.owner,
 				declaredAt: this.declaredAt,
 				state: this.state,
-				settings: { ...this.unknown.settings, ...this.settings },
+				settings: { ...this.laterFields.settings, ...this.settings },
 			}),
 		);
 	}
@@ -93,7 +92,7 @@ export abstract class TopologyEntry<S extends EntrySettings = EntrySettings> {
 			declaredAt: this.declaredAt,
 			state: this.state,
 			settings: this.settings,
-			unknown: this.unknown,
+			laterFields: this.laterFields,
 		};
 	}
 }
@@ -103,7 +102,7 @@ export function declaredProps<S extends EntrySettings>(declared: {
 	readonly declaredAt: number;
 	readonly settings: S;
 }): TopologyEntryProps<S> {
-	return { ...declared, state: "active", unknown: NOTHING_UNKNOWN };
+	return { ...declared, state: "active", laterFields: NO_LATER_FIELDS };
 }
 
 export function decodedProps<S extends EntrySettings>(
@@ -141,7 +140,7 @@ export function decodedProps<S extends EntrySettings>(
 		declaredAt,
 		state,
 		settings: known,
-		unknown: { entry, settings: without(settings, Object.keys(known)) },
+		laterFields: { entry, settings: without(settings, Object.keys(known)) },
 	};
 }
 

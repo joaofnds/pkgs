@@ -1,6 +1,6 @@
 import { JetStreamManager } from "@nats-io/jetstream";
 
-export async function storedAtMs(
+export async function storedAtServerMs(
 	manager: JetStreamManager,
 	stream: string,
 	sequence: number,

@@ -46,15 +46,15 @@ export class DeclarationSettler {
 			const { topic } = declaration;
 			const settlement = await this.settleTopic(declaration);
 
-			settled.set(topic.key(), settlement);
+			settled.set(topic.name, settlement);
 			tally.topic(topic, settlement);
 
 			if (settlement.kind === "declared")
-				retentions.set(topic.key(), settlement.retention);
+				retentions.set(topic.name, settlement.retention);
 		}
 
 		for (const subscription of subscriptions) {
-			const topicKey = subscription.topic.key();
+			const topicKey = subscription.topic.name;
 			const topic = settled.get(topicKey);
 			const settlement = topic
 				? await this.onTopic(topic, subscription)

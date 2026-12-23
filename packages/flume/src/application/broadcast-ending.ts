@@ -2,7 +2,7 @@ import { ParkingSource } from "../domain/dead-letter";
 import { pause } from "../mechanism/pause";
 import { Clock } from "../ports/clock";
 import { AttemptDelivery } from "./attempt-delivery";
-import { DeliveryEnding } from "./delivery-ending";
+import { DeliveryEnding, RetryOutcome } from "./delivery-ending";
 import { DeliveryProbe } from "./delivery-probe";
 import { DeliverySettlement } from "./delivery-settlement";
 import { HandlerCut } from "./handler-outcome";
@@ -19,7 +19,7 @@ export interface BroadcastEndingOptions {
 export class BroadcastEnding implements DeliveryEnding {
 	constructor(private readonly options: BroadcastEndingOptions) {}
 
-	async retry(cause: unknown, delayMs: number): Promise<boolean> {
+	async retry(cause: unknown, delayMs: number): Promise<RetryOutcome> {
 		const { delivery, clock, extension, settlement, probe } = this.options;
 		const { signal, cutoff } = delivery;
 
@@ -29,11 +29,11 @@ export class BroadcastEnding implements DeliveryEnding {
 			pause(delayMs, { clock, signals: [signal, cutoff] }),
 		);
 
-		if (!cutoff.aborted) return true;
+		if (!cutoff.aborted) return "run-again";
 
 		await settlement.drop("stopped");
 
-		return false;
+		return "ended";
 	}
 
 	giveUp({ cause }: ParkingSource): Promise<void> {

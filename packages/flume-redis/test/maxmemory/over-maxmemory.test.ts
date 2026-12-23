@@ -384,7 +384,7 @@ describe("RedisBroker over maxmemory", () => {
 		await rejectionOf(
 			sweep.runs.run(topic, {
 				strategy: "untilAcknowledged",
-				cutoffMs: LONG_AGO_MS,
+				cutoffServerMs: LONG_AGO_MS,
 			}),
 		);
 
@@ -422,7 +422,7 @@ describe("RedisBroker over maxmemory", () => {
 
 		await sweep.runs.run(orders.topic, {
 			strategy: "untilAcknowledged",
-			cutoffMs: LONG_AGO_MS,
+			cutoffServerMs: LONG_AGO_MS,
 		});
 
 		const kept = await server.streams.ids(topicStreamKey(orders.topic));
@@ -440,7 +440,7 @@ describe("RedisBroker over maxmemory", () => {
 
 		await sweep.runs.run(orders.topic, {
 			strategy: "untilAcknowledged",
-			cutoffMs: LONG_AGO_MS,
+			cutoffServerMs: LONG_AGO_MS,
 		});
 
 		expect(await server.client.xLen(topicStreamKey(orders.topic))).toBe(0);
@@ -455,7 +455,7 @@ describe("RedisBroker over maxmemory", () => {
 
 		await using _ = await server.faults.overMaxmemory();
 		const refusal = await sweep.runs
-			.run(topic, { strategy: "window", cutoffMs: LONG_AGO_MS })
+			.run(topic, { strategy: "window", cutoffServerMs: LONG_AGO_MS })
 			.then(
 				() => "swept",
 				(error: unknown) => error,
@@ -489,11 +489,17 @@ describe("RedisBroker over maxmemory", () => {
 		await using sweep = await OpenedSweep.open("sweep-over-maxmemory");
 		await using memory = await server.faults.overMaxmemory();
 		await rejectionOf(
-			sweep.runs.run(topic, { strategy: "window", cutoffMs: LONG_AGO_MS }),
+			sweep.runs.run(topic, {
+				strategy: "window",
+				cutoffServerMs: LONG_AGO_MS,
+			}),
 		);
 
 		await memory.end();
-		await sweep.runs.run(topic, { strategy: "window", cutoffMs: LONG_AGO_MS });
+		await sweep.runs.run(topic, {
+			strategy: "window",
+			cutoffServerMs: LONG_AGO_MS,
+		});
 
 		expect({
 			stored: await server.client.xLen(stream),

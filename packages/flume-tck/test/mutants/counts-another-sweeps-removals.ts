@@ -34,7 +34,7 @@ export class CountsAnotherSweepsRemovals extends RetentionSweepDecorator {
 			},
 		});
 
-		const key = sweep.topic.key();
+		const key = sweep.topic.name;
 		const earlier = this.last.get(key);
 
 		if (gaps.length > 0) {

@@ -134,7 +134,7 @@ describe(Declarer, () => {
 			});
 
 			expect(retentions).toEqual(
-				new Map([[topic.key(), agedSettings(RECORDED_AGE_MS)]]),
+				new Map([[topic.name, agedSettings(RECORDED_AGE_MS)]]),
 			);
 		});
 
@@ -150,7 +150,7 @@ describe(Declarer, () => {
 			});
 
 			expect(retentions).toEqual(
-				new Map([[topic.key(), agedSettings(RECORDED_AGE_MS)]]),
+				new Map([[topic.name, agedSettings(RECORDED_AGE_MS)]]),
 			);
 		});
 
@@ -168,7 +168,7 @@ describe(Declarer, () => {
 				});
 
 			expect(retentions).toEqual(
-				new Map([[topic.key(), agedSettings(RECORDED_AGE_MS)]]),
+				new Map([[topic.name, agedSettings(RECORDED_AGE_MS)]]),
 			);
 		});
 	});

@@ -25,16 +25,16 @@ export class DeclaredTopics {
 	}
 
 	add(topic: Topic): void {
-		this.known.set(topic.key(), topic);
+		this.known.set(topic.name, topic);
 		this.sweeper.track(topic);
 	}
 
 	forget(topic: Topic): void {
-		this.known.delete(topic.key());
+		this.known.delete(topic.name);
 	}
 
 	declared(topic: Topic): boolean {
-		return this.known.has(topic.key());
+		return this.known.has(topic.name);
 	}
 
 	topics(): readonly Topic[] {
@@ -54,7 +54,7 @@ export class DeclaredTopics {
 		if (entry.state === "retired")
 			throw new PublishRejectedError("retired", eventId);
 
-		this.govern(new Map([[topic.key(), entry.settings]]));
+		this.govern(new Map([[topic.name, entry.settings]]));
 		this.add(topic);
 	}
 

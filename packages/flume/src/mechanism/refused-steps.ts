@@ -2,7 +2,6 @@ import { Clock } from "../ports/clock";
 
 export const REFUSED_STEP_REST_MS = 5 * 60_000;
 
-/** The steps of one topic's sweep the broker refused when each last ran. */
 export class RefusedSteps {
 	private readonly refusedAtMs = new Map<string, number>();
 

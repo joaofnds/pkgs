@@ -169,7 +169,11 @@ describe(subscriptionOfPosition, () => {
 
 describe(parkMessageId, () => {
 	const orders = new Topic("orders");
-	const source = { stream: "flume__orders", sequence: 7, storedAtMs: 1_000 };
+	const source = {
+		stream: "flume__orders",
+		sequence: 7,
+		storedAtServerMs: 1_000,
+	};
 
 	it.each([
 		[
@@ -202,7 +206,10 @@ describe(parkMessageId, () => {
 
 	it.each([
 		["source stream", { ...source, stream: "flume__orders__redrive" }],
-		["message of a stream created again", { ...source, storedAtMs: 2_000 }],
+		[
+			"message of a stream created again",
+			{ ...source, storedAtServerMs: 2_000 },
+		],
 		["position", { ...source, sequence: 8 }],
 	])("gives a park from another %s another id", (_, other) => {
 		const parking = new SubscriptionAddress({

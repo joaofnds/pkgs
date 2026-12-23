@@ -1,6 +1,5 @@
-const LEASES_PER_THRESHOLD = 3;
+const MISSED_LEASES_ALLOWED = 2;
 
-/** A live instance shows activity at least once a lease, so three leases leave room for two missed ones. */
 export function broadcastThresholdMs(leaseMs: number): number {
-	return LEASES_PER_THRESHOLD * leaseMs;
+	return (MISSED_LEASES_ALLOWED + 1) * leaseMs;
 }

@@ -64,18 +64,20 @@ describe(NatsRetentionSweep, () => {
 	});
 
 	it("removes what the topic stored before the cutoff", async () => {
-		const cutoffMs = await orders.store();
+		const cutoffServerMs = await orders.store();
 
-		await retention.sweep(topicSweep(topic, cutoffMs));
+		await retention.sweep(topicSweep(topic, cutoffServerMs));
 
 		expect(await orders.remaining()).toEqual([4, 5]);
 	});
 
 	it("purges a backlog in steps of at most 10,000 messages until the cutoff", async () => {
-		const cutoffMs = await orders.storeBacklog(25_000);
+		const cutoffServerMs = await orders.storeBacklog(25_000);
 		const purges: (PurgeOpts | undefined)[] = [];
 
-		await recordingPurges(inspector, purges).sweep(topicSweep(topic, cutoffMs));
+		await recordingPurges(inspector, purges).sweep(
+			topicSweep(topic, cutoffServerMs),
+		);
 
 		expect({ remaining: await orders.remaining(), purges }).toEqual({
 			remaining: [],
@@ -84,7 +86,7 @@ describe(NatsRetentionSweep, () => {
 	});
 
 	it("counts every subscription of a topic with more consumers than the server lists at once", async () => {
-		const cutoffMs = await orders.store();
+		const cutoffServerMs = await orders.store();
 		const names = Array.from({ length: 300 }, (_, index) => `charge-${index}`);
 		await Promise.all(
 			names.map((name) =>
@@ -95,7 +97,7 @@ describe(NatsRetentionSweep, () => {
 			),
 		);
 
-		await retention.sweep(topicSweep(topic, cutoffMs));
+		await retention.sweep(topicSweep(topic, cutoffServerMs));
 
 		const counted = await retention.gaps(topic);
 
@@ -105,10 +107,10 @@ describe(NatsRetentionSweep, () => {
 	});
 
 	it("counts what a subscription had yet to receive as never delivered", async () => {
-		const cutoffMs = await orders.store();
+		const cutoffServerMs = await orders.store();
 		await charge.consume({ read: 0, acknowledged: [] });
 
-		await retention.sweep(topicSweep(topic, cutoffMs));
+		await retention.sweep(topicSweep(topic, cutoffServerMs));
 
 		expect(await totalsOf(retention, charge.address)).toEqual({
 			...NOTHING,
@@ -117,10 +119,10 @@ describe(NatsRetentionSweep, () => {
 	});
 
 	it("counts what a subscription held as removed while pending", async () => {
-		const cutoffMs = await orders.store();
+		const cutoffServerMs = await orders.store();
 		await charge.consume({ read: 5, acknowledged: [1] });
 
-		await retention.sweep(topicSweep(topic, cutoffMs));
+		await retention.sweep(topicSweep(topic, cutoffServerMs));
 
 		expect(await totalsOf(retention, charge.address)).toEqual({
 			...NOTHING,
@@ -129,10 +131,10 @@ describe(NatsRetentionSweep, () => {
 	});
 
 	it("counts only what a subscription held when it acknowledged out of order", async () => {
-		const cutoffMs = await orders.store();
+		const cutoffServerMs = await orders.store();
 		await charge.consume({ read: 3, acknowledged: [2] });
 
-		await retention.sweep(topicSweep(topic, cutoffMs));
+		await retention.sweep(topicSweep(topic, cutoffServerMs));
 
 		expect(await totalsOf(retention, charge.address)).toEqual({
 			...NOTHING,
@@ -141,29 +143,29 @@ describe(NatsRetentionSweep, () => {
 	});
 
 	it("counts nothing for a consumer flume did not create", async () => {
-		const cutoffMs = await orders.store();
+		const cutoffServerMs = await orders.store();
 		await orders.addConsumer("inspector");
 
-		await retention.sweep(topicSweep(topic, cutoffMs));
+		await retention.sweep(topicSweep(topic, cutoffServerMs));
 
 		expect(await retention.gaps(topic)).toEqual([]);
 	});
 
 	it("counts nothing for a subscription that acknowledged what was removed", async () => {
-		const cutoffMs = await orders.store();
+		const cutoffServerMs = await orders.store();
 		await charge.consume({ read: 5, acknowledged: [1, 2, 3, 4, 5] });
 
-		await retention.sweep(topicSweep(topic, cutoffMs));
+		await retention.sweep(topicSweep(topic, cutoffServerMs));
 
 		expect(await totalsOf(retention, charge.address)).toBeUndefined();
 	});
 
 	it("counts each subscription by its own position", async () => {
-		const cutoffMs = await orders.store();
+		const cutoffServerMs = await orders.store();
 		await charge.consume({ read: 2, acknowledged: [1, 2] });
 		await audit.consume({ read: 0, acknowledged: [] });
 
-		await retention.sweep(topicSweep(topic, cutoffMs));
+		await retention.sweep(topicSweep(topic, cutoffServerMs));
 
 		expect({
 			charge: await totalsOf(retention, charge.address),
@@ -175,10 +177,10 @@ describe(NatsRetentionSweep, () => {
 	});
 
 	it("adds what each broadcast instance had yet to receive to its subscription's totals, with no entry of the instance's own", async () => {
-		const cutoffMs = await orders.store();
+		const cutoffServerMs = await orders.store();
 		await charge.addInstances("00000000000000aa", "00000000000000bb");
 
-		await retention.sweep(topicSweep(topic, cutoffMs));
+		await retention.sweep(topicSweep(topic, cutoffServerMs));
 
 		expect({
 			recorded: Object.keys((await gaps.read<{ totals: object }>()).totals),
@@ -190,10 +192,10 @@ describe(NatsRetentionSweep, () => {
 	});
 
 	it("adds each sweep's counts to the totals", async () => {
-		const cutoffMs = await orders.store();
+		const cutoffServerMs = await orders.store();
 		await charge.consume({ read: 4, acknowledged: [1] });
 		await audit.consume({ read: 0, acknowledged: [] });
-		await retention.sweep(topicSweep(topic, cutoffMs));
+		await retention.sweep(topicSweep(topic, cutoffServerMs));
 
 		await gaps.untilOlderThan(RECENT_FINISH_MS);
 		await retention.sweep(
@@ -212,12 +214,14 @@ describe(NatsRetentionSweep, () => {
 	});
 
 	it("reports each count it adds to a subscription's totals once their write lands", async () => {
-		const cutoffMs = await orders.store();
+		const cutoffServerMs = await orders.store();
 		await charge.consume({ read: 1, acknowledged: [] });
 		const counted: SweptGap[] = [];
 
 		await retention.sweep(
-			topicSweep(topic, cutoffMs, { counted: (gap) => counted.push(gap) }),
+			topicSweep(topic, cutoffServerMs, {
+				counted: (gap) => counted.push(gap),
+			}),
 		);
 
 		expect(counted).toEqual([
@@ -231,13 +235,15 @@ describe(NatsRetentionSweep, () => {
 	});
 
 	it("reports nothing when the write of its counts fails", async () => {
-		const cutoffMs = await orders.store();
+		const cutoffServerMs = await orders.store();
 		await charge.consume({ read: 0, acknowledged: [] });
 		const counted: SweptGap[] = [];
 
 		const failure = await rejectionOf(
 			disconnectedAfter(1, inspector).sweep(
-				topicSweep(topic, cutoffMs, { counted: (gap) => counted.push(gap) }),
+				topicSweep(topic, cutoffServerMs, {
+					counted: (gap) => counted.push(gap),
+				}),
 			),
 		);
 
@@ -256,7 +262,7 @@ describe(NatsRetentionSweep, () => {
 
 	describe("when its signal aborts between two steps of a purge", () => {
 		it("sends no further step, and a later sweep finishes the purge and counts it", async () => {
-			const cutoffMs = await orders.storeBacklog(25_000);
+			const cutoffServerMs = await orders.storeBacklog(25_000);
 			await charge.consume({ read: 0, acknowledged: [] });
 			const period = new AbortController();
 			const purges: (PurgeOpts | undefined)[] = [];
@@ -271,13 +277,13 @@ describe(NatsRetentionSweep, () => {
 				}),
 			);
 			await cutShort.sweep(
-				topicSweep(topic, cutoffMs, { signal: period.signal }),
+				topicSweep(topic, cutoffServerMs, { signal: period.signal }),
 			);
 			const countedByThen = await totalsOf(retention, charge.address);
 			await gaps.untilOlderThan(LIVE_INTENT_MS);
 
 			await retention.sweep(
-				topicSweep(topic, cutoffMs, { periodMs: SHORT_PERIOD_MS }),
+				topicSweep(topic, cutoffServerMs, { periodMs: SHORT_PERIOD_MS }),
 			);
 
 			expect({
@@ -296,7 +302,7 @@ describe(NatsRetentionSweep, () => {
 
 	describe("when the server lists only part of the topic's consumers", () => {
 		it("fails, removing and counting nothing", async () => {
-			const cutoffMs = await orders.store();
+			const cutoffServerMs = await orders.store();
 			await charge.consume({ read: 0, acknowledged: [] });
 			const partial = retentionSweepOver(
 				inspector.replacing({
@@ -308,7 +314,7 @@ describe(NatsRetentionSweep, () => {
 			);
 
 			const failure = await rejectionOf(
-				partial.sweep(topicSweep(topic, cutoffMs)),
+				partial.sweep(topicSweep(topic, cutoffServerMs)),
 			);
 
 			expect({
@@ -325,11 +331,11 @@ describe(NatsRetentionSweep, () => {
 
 	describe("when a server limit set outside flume removed messages the subscription had yet to receive", () => {
 		it("counts a gap of unknown size for the subscription along with what the sweep removed", async () => {
-			const cutoffMs = await orders.store();
+			const cutoffServerMs = await orders.store();
 			await charge.consume({ read: 1, acknowledged: [1] });
 			await orders.limitTo(3);
 
-			await retention.sweep(topicSweep(topic, cutoffMs));
+			await retention.sweep(topicSweep(topic, cutoffServerMs));
 
 			expect(await totalsOf(retention, charge.address)).toEqual({
 				...NOTHING,
@@ -339,13 +345,15 @@ describe(NatsRetentionSweep, () => {
 		});
 
 		it("reports the gap of unknown size it counts", async () => {
-			const cutoffMs = await orders.store();
+			const cutoffServerMs = await orders.store();
 			await charge.consume({ read: 1, acknowledged: [1] });
 			await orders.limitTo(3);
 			const counted: SweptGap[] = [];
 
 			await retention.sweep(
-				topicSweep(topic, cutoffMs, { counted: (gap) => counted.push(gap) }),
+				topicSweep(topic, cutoffServerMs, {
+					counted: (gap) => counted.push(gap),
+				}),
 			);
 
 			expect(counted).toContainEqual({
@@ -360,9 +368,9 @@ describe(NatsRetentionSweep, () => {
 			await orders.store();
 			await charge.consume({ read: 0, acknowledged: [] });
 			await orders.ageOut();
-			const cutoffMs = await orders.storeNext();
+			const cutoffServerMs = await orders.storeNext();
 
-			await retention.sweep(topicSweep(topic, cutoffMs));
+			await retention.sweep(topicSweep(topic, cutoffServerMs));
 
 			expect(await totalsOf(retention, charge.address)).toEqual({
 				...NOTHING,
@@ -374,11 +382,11 @@ describe(NatsRetentionSweep, () => {
 			await orders.store();
 			await orders.addConsumer("inspector");
 			await orders.ageOut();
-			const cutoffMs = await orders.storeNext();
+			const cutoffServerMs = await orders.storeNext();
 			const purges: (PurgeOpts | undefined)[] = [];
 
 			await recordingPurges(inspector, purges).sweep(
-				topicSweep(topic, cutoffMs),
+				topicSweep(topic, cutoffServerMs),
 			);
 
 			expect(purges).toEqual([]);
@@ -388,10 +396,10 @@ describe(NatsRetentionSweep, () => {
 			await orders.store();
 			await charge.consume({ read: 0, acknowledged: [] });
 			await orders.ageOut();
-			const cutoffMs = await orders.storeNext();
+			const cutoffServerMs = await orders.storeNext();
 
-			await retention.sweep(topicSweep(topic, cutoffMs, { periodMs: 0 }));
-			await retention.sweep(topicSweep(topic, cutoffMs, { periodMs: 0 }));
+			await retention.sweep(topicSweep(topic, cutoffServerMs, { periodMs: 0 }));
+			await retention.sweep(topicSweep(topic, cutoffServerMs, { periodMs: 0 }));
 
 			expect(await totalsOf(retention, charge.address)).toEqual({
 				...NOTHING,
@@ -400,11 +408,11 @@ describe(NatsRetentionSweep, () => {
 		});
 
 		it("counts no gap of unknown size for a subscription that had received every removed message", async () => {
-			const cutoffMs = await orders.store();
+			const cutoffServerMs = await orders.store();
 			await charge.consume({ read: 2, acknowledged: [1, 2] });
 			await orders.limitTo(3);
 
-			await retention.sweep(topicSweep(topic, cutoffMs));
+			await retention.sweep(topicSweep(topic, cutoffServerMs));
 
 			expect(await totalsOf(retention, charge.address)).toEqual({
 				...NOTHING,
@@ -432,23 +440,23 @@ describe(NatsRetentionSweep, () => {
 
 	describe("when a sweep of the topic finished less than 80% of a period ago", () => {
 		it("removes nothing", async () => {
-			const cutoffMs = await orders.store();
+			const cutoffServerMs = await orders.store();
 			await retention.sweep(topicSweep(topic, await orders.storedAt(2)));
 
 			await retention.sweep(
-				topicSweep(topic, cutoffMs, { periodMs: PERIOD_MS }),
+				topicSweep(topic, cutoffServerMs, { periodMs: PERIOD_MS }),
 			);
 
 			expect(await orders.remaining()).toEqual([2, 3, 4, 5]);
 		});
 
 		it("removes what the topic stored before the cutoff once 80% of the period has passed", async () => {
-			const cutoffMs = await orders.store();
+			const cutoffServerMs = await orders.store();
 			await retention.sweep(topicSweep(topic, await orders.storedAt(2)));
 
 			await gaps.untilOlderThan(RECENT_FINISH_MS);
 			await retention.sweep(
-				topicSweep(topic, cutoffMs, { periodMs: SHORT_PERIOD_MS }),
+				topicSweep(topic, cutoffServerMs, { periodMs: SHORT_PERIOD_MS }),
 			);
 
 			expect(await orders.remaining()).toEqual([4, 5]);
@@ -457,12 +465,12 @@ describe(NatsRetentionSweep, () => {
 
 	describe("when its purge fails for another reason", () => {
 		it("rejects with the failure as it is", async () => {
-			const cutoffMs = await orders.store();
+			const cutoffServerMs = await orders.store();
 			const stop = new Error("the sweep stopped");
 			const stopped = dyingAtItsPurge(inspector, stop);
 
 			const failure = await rejectionOf(
-				stopped.sweep(topicSweep(topic, cutoffMs)),
+				stopped.sweep(topicSweep(topic, cutoffServerMs)),
 			);
 
 			expect(failure).toBe(stop);
@@ -471,12 +479,12 @@ describe(NatsRetentionSweep, () => {
 
 	describe("when its period has passed before it starts", () => {
 		it("removes nothing", async () => {
-			const cutoffMs = await orders.store();
+			const cutoffServerMs = await orders.store();
 			const ended = new AbortController();
 			ended.abort();
 
 			await retention.sweep(
-				topicSweep(topic, cutoffMs, { signal: ended.signal }),
+				topicSweep(topic, cutoffServerMs, { signal: ended.signal }),
 			);
 
 			expect(await orders.remaining()).toEqual([1, 2, 3, 4, 5]);
@@ -487,14 +495,14 @@ describe(NatsRetentionSweep, () => {
 		it("finds each cutoff through the stream get the stream leader answers, so a lagging replica never answers it", async () => {
 			const keptFromMs = await orders.store();
 			const sequences = await charge.park();
-			const cutoffMs = await charge.parkedAt(sequences[3]);
+			const cutoffServerMs = await charge.parkedAt(sequences[3]);
 			await orders.allowDirectReads();
 			await charge.allowDirectReads();
 			await using requests = await ApiRequests.on("$JS.API.>");
 
 			await retention.sweep(
 				topicSweep(topic, keptFromMs, {
-					parkings: [{ subscription: charge.address, cutoffMs }],
+					parkings: [{ subscription: charge.address, cutoffServerMs }],
 				}),
 			);
 

@@ -46,7 +46,7 @@ export interface FreshMessage {
 	readonly id: string;
 	readonly body: Bytes;
 	readonly topic?: Topic;
-	readonly storedAtMs?: number;
+	readonly storedAtServerMs?: number;
 }
 
 export interface RepeatedMessage extends FreshMessage {
@@ -385,7 +385,7 @@ export class FakeBroker implements Broker {
 
 	private async deliver(
 		sub: Subscription,
-		{ id, body, count, topic, storedAtMs }: RepeatedMessage,
+		{ id, body, count, topic, storedAtServerMs }: RepeatedMessage,
 	): Promise<FakeDeliveredMessage> {
 		const member = this.consumers.receiving(sub);
 		const delivered = this.line.message(
@@ -394,7 +394,8 @@ export class FakeBroker implements Broker {
 				entry: {
 					id,
 					body,
-					storedAtMs: storedAtMs ?? this.server.nowMs(this.instance.clock),
+					storedAtServerMs:
+						storedAtServerMs ?? this.server.nowMs(this.instance.clock),
 					route: "topic",
 				},
 				deliveryCount: count,

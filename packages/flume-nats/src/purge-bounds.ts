@@ -13,7 +13,7 @@ export interface PurgeBounds extends StreamPurge {
 
 export async function purgeBounds(
 	manager: JetStreamManager,
-	{ topic, cutoffMs, parkings }: TopicSweep,
+	{ topic, cutoffServerMs, parkings }: TopicSweep,
 	info: StreamInfo | undefined,
 ): Promise<PurgeBounds> {
 	const parkingBounds = await boundsOfParkings(manager, topic, parkings);
@@ -22,7 +22,7 @@ export async function purgeBounds(
 		return { first: 0, purgeBelow: 0, parkings: parkingBounds };
 
 	const first = info.state.first_seq;
-	const below = await sequenceAt(manager, info, cutoffMs);
+	const below = await sequenceAt(manager, info, cutoffServerMs);
 
 	return {
 		first,
@@ -59,8 +59,8 @@ async function boundsOfParkings(
 
 	const bounds: Record<string, number> = {};
 
-	for (const { subscription, cutoffMs } of parkings) {
-		const below = await sequenceAt(manager, info, cutoffMs);
+	for (const { subscription, cutoffServerMs } of parkings) {
+		const below = await sequenceAt(manager, info, cutoffServerMs);
 		const firstParked = await firstOnSubject(manager, {
 			stream,
 			subject: parkingSubject(subscription),
@@ -76,9 +76,13 @@ async function boundsOfParkings(
 async function sequenceAt(
 	manager: JetStreamManager,
 	info: StreamInfo,
-	cutoffMs: number,
+	cutoffServerMs: number,
 ): Promise<number> {
-	const stored = await firstStoredSince(manager, info.config.name, cutoffMs);
+	const stored = await firstStoredSince(
+		manager,
+		info.config.name,
+		cutoffServerMs,
+	);
 
 	return stored?.seq ?? info.state.last_seq + 1;
 }

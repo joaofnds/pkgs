@@ -12,7 +12,7 @@ export class RelabelledMessage implements DeliveredMessage {
 	readonly id: string;
 	readonly body: Bytes;
 	readonly deliveryCount: number;
-	readonly storedAtMs: number;
+	readonly storedAtServerMs: number;
 
 	constructor(
 		private readonly inner: DeliveredMessage,
@@ -23,7 +23,7 @@ export class RelabelledMessage implements DeliveredMessage {
 		this.id = inner.id;
 		this.body = inner.body;
 		this.deliveryCount = inner.deliveryCount;
-		this.storedAtMs = inner.storedAtMs;
+		this.storedAtServerMs = inner.storedAtServerMs;
 	}
 
 	park(frame: Bytes, signal: AbortSignal): Promise<Hold> {

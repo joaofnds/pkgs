@@ -10,7 +10,7 @@ export function altered(
 		id: msg.id,
 		body: msg.body,
 		deliveryCount: msg.deliveryCount,
-		storedAtMs: msg.storedAtMs,
+		storedAtServerMs: msg.storedAtServerMs,
 		instanceId: msg.instanceId,
 		invalidFrame: msg.invalidFrame,
 		park: (frame, signal) => msg.park(frame, signal),

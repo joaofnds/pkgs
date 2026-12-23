@@ -64,11 +64,11 @@ describe(NatsRetentionSweep, () => {
 		afterAll(() => unpermitted.close());
 
 		it("refuses the sweep for permission, keeping the server's error, and removes and counts nothing", async () => {
-			const cutoffMs = await orders.store();
+			const cutoffServerMs = await orders.store();
 			await charge.consume({ read: 0, acknowledged: [] });
 
 			const refusal = await rejectionOf(
-				refused.sweep(topicSweep(topic, cutoffMs)),
+				refused.sweep(topicSweep(topic, cutoffServerMs)),
 			);
 
 			expect({
@@ -90,11 +90,11 @@ describe(NatsRetentionSweep, () => {
 		});
 
 		it("leaves the topic to a sweep that may purge it in the same period", async () => {
-			const cutoffMs = await orders.store();
+			const cutoffServerMs = await orders.store();
 			await charge.consume({ read: 0, acknowledged: [] });
-			await rejectionOf(refused.sweep(topicSweep(topic, cutoffMs)));
+			await rejectionOf(refused.sweep(topicSweep(topic, cutoffServerMs)));
 
-			await retention.sweep(topicSweep(topic, cutoffMs));
+			await retention.sweep(topicSweep(topic, cutoffServerMs));
 
 			expect({
 				remaining: await orders.remaining(),
@@ -108,7 +108,7 @@ describe(NatsRetentionSweep, () => {
 
 	describe("when its user is given the right to purge the topic", () => {
 		it("purges the topic once five minutes have passed since the refusal", async () => {
-			const cutoffMs = await orders.store();
+			const cutoffServerMs = await orders.store();
 			await using unpermitted = await JetStreamInspector.connect({
 				authenticator: asUser("nopurge"),
 			});
@@ -118,11 +118,11 @@ describe(NatsRetentionSweep, () => {
 				clock,
 				random: new SystemRandom(),
 			});
-			await rejectionOf(sweep.sweep(topicSweep(topic, cutoffMs)));
+			await rejectionOf(sweep.sweep(topicSweep(topic, cutoffServerMs)));
 			session = inspector;
 			clock.advance(FIVE_MINUTES_MS);
 
-			await sweep.sweep(topicSweep(topic, cutoffMs));
+			await sweep.sweep(topicSweep(topic, cutoffServerMs));
 
 			expect(await orders.remaining()).toEqual([4, 5]);
 		});
@@ -145,16 +145,16 @@ describe(NatsRetentionSweep, () => {
 			const orders = new SweptTopic(inspector, new Topic("denied.expire"));
 			const { topic } = orders;
 			const charge = new SweptSubscription(inspector, orders, "charge");
-			const cutoffMs = await orders.store();
+			const cutoffServerMs = await orders.store();
 			await charge.consume({ read: 0, acknowledged: [] });
 			const sequences = await charge.park();
 			const parkingCutoffMs = await charge.parkedAt(sequences[3]);
 
 			const refusal = await rejectionOf(
 				refused.sweep(
-					topicSweep(topic, cutoffMs, {
+					topicSweep(topic, cutoffServerMs, {
 						parkings: [
-							{ subscription: charge.address, cutoffMs: parkingCutoffMs },
+							{ subscription: charge.address, cutoffServerMs: parkingCutoffMs },
 						],
 					}),
 				),
@@ -182,20 +182,20 @@ describe(NatsRetentionSweep, () => {
 			const orders = new SweptTopic(inspector, new Topic("denied.share"));
 			const { topic } = orders;
 			const charge = new SweptSubscription(inspector, orders, "charge");
-			const cutoffMs = await orders.store();
+			const cutoffServerMs = await orders.store();
 			const sequences = await charge.park();
 			const parkingCutoffMs = await charge.parkedAt(sequences[3]);
 			await rejectionOf(
 				refused.sweep(
-					topicSweep(topic, cutoffMs, {
+					topicSweep(topic, cutoffServerMs, {
 						parkings: [
-							{ subscription: charge.address, cutoffMs: parkingCutoffMs },
+							{ subscription: charge.address, cutoffServerMs: parkingCutoffMs },
 						],
 					}),
 				),
 			);
 
-			await retention.sweep(topicSweep(topic, cutoffMs));
+			await retention.sweep(topicSweep(topic, cutoffServerMs));
 
 			expect(await orders.remaining()).toEqual([4, 5]);
 		});
@@ -204,17 +204,17 @@ describe(NatsRetentionSweep, () => {
 			const orders = new SweptTopic(inspector, new Topic("denied.recent"));
 			const { topic } = orders;
 			const charge = new SweptSubscription(inspector, orders, "charge");
-			const cutoffMs = await orders.store();
+			const cutoffServerMs = await orders.store();
 			const sequences = await charge.park();
 			const parkingCutoffMs = await charge.parkedAt(sequences[3]);
-			await retention.sweep(topicSweep(topic, cutoffMs));
+			await retention.sweep(topicSweep(topic, cutoffServerMs));
 			await new RecordedGaps(inspector, topic).untilOlderThan(0);
 			await rejectionOf(
 				refused.sweep(
-					topicSweep(topic, cutoffMs, {
+					topicSweep(topic, cutoffServerMs, {
 						periodMs: 0,
 						parkings: [
-							{ subscription: charge.address, cutoffMs: parkingCutoffMs },
+							{ subscription: charge.address, cutoffServerMs: parkingCutoffMs },
 						],
 					}),
 				),
@@ -230,12 +230,12 @@ describe(NatsRetentionSweep, () => {
 		it("skips the refused purge on its later sweeps and reports no refusal again", async () => {
 			const orders = new SweptTopic(inspector, new Topic("denied.again"));
 			const { topic } = orders;
-			const cutoffMs = await orders.store();
+			const cutoffServerMs = await orders.store();
 			await rejectionOf(
-				refused.sweep(topicSweep(topic, cutoffMs, { periodMs: 0 })),
+				refused.sweep(topicSweep(topic, cutoffServerMs, { periodMs: 0 })),
 			);
 
-			await refused.sweep(topicSweep(topic, cutoffMs, { periodMs: 0 }));
+			await refused.sweep(topicSweep(topic, cutoffServerMs, { periodMs: 0 }));
 
 			expect(await orders.remaining()).toEqual([1, 2, 3, 4, 5]);
 		});
@@ -243,13 +243,13 @@ describe(NatsRetentionSweep, () => {
 		it("leaves a dead sweep's intent to an instance that may purge the topic", async () => {
 			const orders = new SweptTopic(inspector, new Topic("denied.dead"));
 			const { topic } = orders;
-			const cutoffMs = await orders.store();
+			const cutoffServerMs = await orders.store();
 			const intent = { purgeBelow: 4, counts: {} };
 			const gaps = new RecordedGaps(inspector, topic);
 			await gaps.write({ totals: {}, intent });
 
 			await rejectionOf(
-				refused.sweep(topicSweep(topic, cutoffMs, { periodMs: 0 })),
+				refused.sweep(topicSweep(topic, cutoffServerMs, { periodMs: 0 })),
 			);
 
 			expect({
@@ -262,16 +262,16 @@ describe(NatsRetentionSweep, () => {
 			const orders = new SweptTopic(inspector, new Topic("denied.parking"));
 			const { topic } = orders;
 			const charge = new SweptSubscription(inspector, orders, "charge");
-			const cutoffMs = await orders.store();
+			const cutoffServerMs = await orders.store();
 			await charge.consume({ read: 0, acknowledged: [] });
 			const sequences = await charge.park();
 			const parkingCutoffMs = await charge.parkedAt(sequences[3]);
 
 			const refusal = await rejectionOf(
 				refused.sweep(
-					topicSweep(topic, cutoffMs, {
+					topicSweep(topic, cutoffServerMs, {
 						parkings: [
-							{ subscription: charge.address, cutoffMs: parkingCutoffMs },
+							{ subscription: charge.address, cutoffServerMs: parkingCutoffMs },
 						],
 					}),
 				),

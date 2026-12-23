@@ -43,7 +43,8 @@ export const deliveryCases = {
 			claim:
 				"the message's stored time falls between the server times read before and after its publish",
 			actual: received.items.map(
-				({ storedAtMs }) => beforeMs <= storedAtMs && storedAtMs <= afterMs,
+				({ storedAtServerMs }) =>
+					beforeMs <= storedAtServerMs && storedAtServerMs <= afterMs,
 			),
 			expected: [true],
 		});

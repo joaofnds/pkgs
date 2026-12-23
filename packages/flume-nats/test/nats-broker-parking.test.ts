@@ -39,7 +39,7 @@ import { labelPrintStreams } from "./support/label-print-streams";
 import { movedUntilEmpty } from "./support/moved-until-empty";
 import { movingOnly } from "./support/moving-only";
 import { OpenedBrokers } from "./support/opened-brokers";
-import { storedAtMs } from "./support/stored-at-ms";
+import { storedAtServerMs } from "./support/stored-at-server-ms";
 import { SubscriptionStreams } from "./support/subscription-streams";
 import { uniqueTestTopic } from "./support/unique-test-topic";
 import { untilWaitingPast } from "./support/until-waiting-past";
@@ -399,7 +399,7 @@ describe(NatsBroker, () => {
 				{ limit: 1 },
 				unbounded,
 			);
-			const parkedAt = await storedAtMs(
+			const parkedAt = await storedAtServerMs(
 				inspector.manager,
 				park,
 				Number(entry.position),

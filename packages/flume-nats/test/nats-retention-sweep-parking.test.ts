@@ -61,11 +61,11 @@ describe(NatsRetentionSweep, () => {
 		it("purges each parked message stored before the parking's cutoff", async () => {
 			await orders.store();
 			const sequences = await charge.park();
-			const cutoffMs = await charge.parkedAt(sequences[3]);
+			const cutoffServerMs = await charge.parkedAt(sequences[3]);
 
 			await retention.sweep(
 				topicSweep(topic, 0, {
-					parkings: [{ subscription: charge.address, cutoffMs }],
+					parkings: [{ subscription: charge.address, cutoffServerMs }],
 				}),
 			);
 
@@ -75,12 +75,12 @@ describe(NatsRetentionSweep, () => {
 		it("adds what it purged to the subscription's expired parked messages and reports it once the write lands", async () => {
 			await orders.store();
 			const sequences = await charge.park();
-			const cutoffMs = await charge.parkedAt(sequences[3]);
+			const cutoffServerMs = await charge.parkedAt(sequences[3]);
 			const expired: ParkedExpiry[] = [];
 
 			await retention.sweep(
 				topicSweep(topic, 0, {
-					parkings: [{ subscription: charge.address, cutoffMs }],
+					parkings: [{ subscription: charge.address, cutoffServerMs }],
 					expired: (expiry) => expired.push(expiry),
 				}),
 			);
@@ -107,11 +107,11 @@ describe(NatsRetentionSweep, () => {
 					parkings: [
 						{
 							subscription: charge.address,
-							cutoffMs: await charge.parkedAt(charged[1]),
+							cutoffServerMs: await charge.parkedAt(charged[1]),
 						},
 						{
 							subscription: audit.address,
-							cutoffMs: await audit.parkedAt(audited[4]),
+							cutoffServerMs: await audit.parkedAt(audited[4]),
 						},
 					],
 				}),
@@ -138,12 +138,12 @@ describe(NatsRetentionSweep, () => {
 			it("purges each parked message stored before the parking's cutoff and counts it expired", async () => {
 				await orders.store();
 				const sequences = await charge.park();
-				const cutoffMs = await charge.parkedAt(sequences[3]);
+				const cutoffServerMs = await charge.parkedAt(sequences[3]);
 				await inspector.manager.streams.delete(topicStreamName(topic));
 
 				await retention.sweep(
 					topicSweep(topic, 0, {
-						parkings: [{ subscription: charge.address, cutoffMs }],
+						parkings: [{ subscription: charge.address, cutoffServerMs }],
 					}),
 				);
 
@@ -166,7 +166,7 @@ describe(NatsRetentionSweep, () => {
 					parkings: [
 						{
 							subscription: charge.address,
-							cutoffMs: await charge.parkedAt(sequences[1]),
+							cutoffServerMs: await charge.parkedAt(sequences[1]),
 						},
 					],
 				}),
@@ -179,7 +179,7 @@ describe(NatsRetentionSweep, () => {
 					parkings: [
 						{
 							subscription: charge.address,
-							cutoffMs: await charge.parkedAt(sequences[3]),
+							cutoffServerMs: await charge.parkedAt(sequences[3]),
 						},
 					],
 				}),
@@ -201,14 +201,14 @@ describe(NatsRetentionSweep, () => {
 		it("purges no parking of a subscription that parked nothing before its cutoff", async () => {
 			await orders.store();
 			const sequences = await charge.park();
-			const cutoffMs = await charge.parkedAt(sequences[3]);
+			const cutoffServerMs = await charge.parkedAt(sequences[3]);
 			const purges: (PurgeOpts | undefined)[] = [];
 
 			await recordingPurges(inspector, purges).sweep(
 				topicSweep(topic, 0, {
 					parkings: [
-						{ subscription: charge.address, cutoffMs },
-						{ subscription: audit.address, cutoffMs },
+						{ subscription: charge.address, cutoffServerMs },
+						{ subscription: audit.address, cutoffServerMs },
 					],
 				}),
 			);
@@ -226,7 +226,7 @@ describe(NatsRetentionSweep, () => {
 					parkings: [
 						{
 							subscription: charge.address,
-							cutoffMs: systemClock.now().getTime(),
+							cutoffServerMs: systemClock.now().getTime(),
 						},
 					],
 				}),
@@ -247,7 +247,7 @@ describe(NatsRetentionSweep, () => {
 					parkings: [
 						{
 							subscription: charge.address,
-							cutoffMs: systemClock.now().getTime(),
+							cutoffServerMs: systemClock.now().getTime(),
 						},
 					],
 				}),
@@ -260,13 +260,13 @@ describe(NatsRetentionSweep, () => {
 	it("reports no expired parked messages when the write of their count fails", async () => {
 		await orders.store();
 		const sequences = await charge.park();
-		const cutoffMs = await charge.parkedAt(sequences[3]);
+		const cutoffServerMs = await charge.parkedAt(sequences[3]);
 		const expired: ParkedExpiry[] = [];
 
 		const failure = await rejectionOf(
 			disconnectedAfter(1, inspector).sweep(
 				topicSweep(topic, 0, {
-					parkings: [{ subscription: charge.address, cutoffMs }],
+					parkings: [{ subscription: charge.address, cutoffServerMs }],
 					expired: (expiry) => expired.push(expiry),
 				}),
 			),
@@ -287,12 +287,12 @@ describe(NatsRetentionSweep, () => {
 		it("completes that purge and records an unknown number of expired parked messages once twice the period has passed", async () => {
 			await orders.store();
 			const sequences = await charge.park();
-			const cutoffMs = await charge.parkedAt(sequences[3]);
+			const cutoffServerMs = await charge.parkedAt(sequences[3]);
 			const died = dyingAtItsPurge(inspector);
 			await rejectionOf(
 				died.sweep(
 					topicSweep(topic, 0, {
-						parkings: [{ subscription: charge.address, cutoffMs }],
+						parkings: [{ subscription: charge.address, cutoffServerMs }],
 					}),
 				),
 			);
@@ -302,7 +302,7 @@ describe(NatsRetentionSweep, () => {
 			await retention.sweep(
 				topicSweep(topic, 0, {
 					periodMs: SHORT_PERIOD_MS,
-					parkings: [{ subscription: charge.address, cutoffMs }],
+					parkings: [{ subscription: charge.address, cutoffServerMs }],
 					expired: (expiry) => expired.push(expiry),
 				}),
 			);
@@ -327,8 +327,8 @@ describe(NatsRetentionSweep, () => {
 		it("reports no expired parked messages when the write that completes that purge fails", async () => {
 			await orders.store();
 			const sequences = await charge.park();
-			const cutoffMs = await charge.parkedAt(sequences[3]);
-			const parkings = [{ subscription: charge.address, cutoffMs }];
+			const cutoffServerMs = await charge.parkedAt(sequences[3]);
+			const parkings = [{ subscription: charge.address, cutoffServerMs }];
 			const died = dyingAtItsPurge(inspector);
 			await rejectionOf(died.sweep(topicSweep(topic, 0, { parkings })));
 			await gaps.untilOlderThan(LIVE_INTENT_MS);
@@ -359,12 +359,12 @@ describe(NatsRetentionSweep, () => {
 			it("completes that parking purge all the same", async () => {
 				await orders.store();
 				const sequences = await charge.park();
-				const cutoffMs = await charge.parkedAt(sequences[3]);
+				const cutoffServerMs = await charge.parkedAt(sequences[3]);
 				const died = dyingAtItsPurge(inspector);
 				await rejectionOf(
 					died.sweep(
 						topicSweep(topic, 0, {
-							parkings: [{ subscription: charge.address, cutoffMs }],
+							parkings: [{ subscription: charge.address, cutoffServerMs }],
 						}),
 					),
 				);
@@ -374,7 +374,7 @@ describe(NatsRetentionSweep, () => {
 				await retention.sweep(
 					topicSweep(topic, 0, {
 						periodMs: SHORT_PERIOD_MS,
-						parkings: [{ subscription: charge.address, cutoffMs }],
+						parkings: [{ subscription: charge.address, cutoffServerMs }],
 					}),
 				);
 

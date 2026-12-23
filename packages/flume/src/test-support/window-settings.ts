@@ -7,7 +7,7 @@ export function windowSettings(
 ): ReadonlyMap<string, TopicSettings> {
 	return new Map(
 		topics.map((topic) => [
-			topic.key(),
+			topic.name,
 			{ strategy: "window", maxAgeMs, deduplicationWindowMs: 60_000 },
 		]),
 	);

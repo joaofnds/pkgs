@@ -26,13 +26,13 @@ export class Registrations {
 
 	addTopic(declaration: TopicDeclaration): void {
 		const { topic } = declaration;
-		if (this.topics.has(topic.key()))
+		if (this.topics.has(topic.name))
 			throw new InvalidDeclarationError({
 				field: "topic",
 				requirement: `declared once per instance, and ${topic.name} already is`,
 			});
 
-		this.topics.set(topic.key(), declaration);
+		this.topics.set(topic.name, declaration);
 	}
 
 	addSubscription(subscription: Subscription): void {
@@ -72,7 +72,7 @@ export class Registrations {
 	}
 
 	private declared(topic: Topic): TopicDeclaration {
-		const declaration = this.topics.get(topic.key());
+		const declaration = this.topics.get(topic.name);
 		if (declaration === undefined)
 			throw new InvalidDeclarationError({
 				field: "recreate",

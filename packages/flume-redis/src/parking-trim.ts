@@ -33,11 +33,11 @@ export class ParkingTrim {
 
 	/** An approximate trim keeps a message until its node fills, so once a chunk removes nothing, one exact trim takes the rest. */
 	async trim(
-		{ subscription, cutoffMs }: ParkingSweep,
+		{ subscription, cutoffServerMs }: ParkingSweep,
 		{ signal, expired }: TopicSweep,
 	): Promise<void> {
 		const { topic } = subscription;
-		const cutoff = StreamId.firstAt(cutoffMs);
+		const cutoff = StreamId.firstAt(cutoffServerMs);
 		let trims: Trims = "approximately";
 
 		while (!signal.aborted) {

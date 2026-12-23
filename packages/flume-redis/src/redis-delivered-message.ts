@@ -26,7 +26,7 @@ export class RedisDeliveredMessage implements DeliveredMessage {
 	readonly id: string;
 	readonly deliveryCount: number;
 	readonly body: Bytes;
-	readonly storedAtMs: number;
+	readonly storedAtServerMs: number;
 	readonly instanceId?: string;
 	readonly invalidFrame?: DeliveredMessage["invalidFrame"];
 	private readonly settlement: Settlement;
@@ -49,7 +49,7 @@ export class RedisDeliveredMessage implements DeliveredMessage {
 		this.settlement = props.settlement;
 		this.instanceId = props.instanceId;
 		this.invalidFrame = props.invalidFrame;
-		this.storedAtMs = Number(props.id.slice(0, props.id.indexOf("-")));
+		this.storedAtServerMs = Number(props.id.slice(0, props.id.indexOf("-")));
 	}
 
 	static read(entry: {

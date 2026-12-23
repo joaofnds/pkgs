@@ -49,8 +49,9 @@ export type PositionResource =
 	  };
 
 /**
- * Each method that writes rejects with TopologyWriteRefusedError when the
- * broker refuses the write for a cause that clears by itself.
+ * Each call settles within a bound of the adapter's own. Each method that
+ * writes rejects with TopologyWriteRefusedError when the broker refuses the
+ * write for a cause that clears by itself.
  */
 export interface TopologyStore {
 	readonly capsTopicBytes: boolean;

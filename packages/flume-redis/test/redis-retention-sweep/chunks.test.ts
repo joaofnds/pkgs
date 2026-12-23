@@ -69,7 +69,11 @@ describe(RedisRetentionSweep, () => {
 			1,
 			() =>
 				harness.topics.read(chargeOf(topic), { read: 120, acknowledged: 120 }),
-			() => harness.sweeps.run(topic, { by: harness.heldSweep, cutoffMs: 121 }),
+			() =>
+				harness.sweeps.run(topic, {
+					by: harness.heldSweep,
+					cutoffServerMs: 121,
+				}),
 		);
 
 		expect(await harness.sweeps.totalsOf(chargeOf(topic))).toBeUndefined();
@@ -184,7 +188,7 @@ describe(RedisRetentionSweep, () => {
 		const topic = uniqueTopic();
 		await harness.topics.store(topic);
 		await harness.topics.subscribe(chargeOf(topic));
-		await harness.sweeps.run(topic, { cutoffMs: 2_000 });
+		await harness.sweeps.run(topic, { cutoffServerMs: 2_000 });
 		await harness.topics.periodPassed(topic);
 
 		await harness.chunks.whileHeld(
@@ -280,7 +284,7 @@ describe(RedisRetentionSweep, () => {
 				() =>
 					harness.sweeps.run(topic, {
 						by: harness.heldSweep,
-						cutoffMs: 121,
+						cutoffServerMs: 121,
 						signal: ended.signal,
 					}),
 			);

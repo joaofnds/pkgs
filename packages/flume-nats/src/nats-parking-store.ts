@@ -90,7 +90,7 @@ export class NatsParkingStore implements ParkingStore {
 				source: {
 					stream: parkingStreamName(subscription.topic),
 					sequence: message.seq,
-					storedAtMs: message.time.getTime(),
+					storedAtServerMs: message.time.getTime(),
 				},
 			});
 			if (stored) moved++;

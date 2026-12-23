@@ -5,7 +5,7 @@ import { nanos } from "@nats-io/transport-node";
 import { topicStreamName, topicSubject } from "../../src/nats-names";
 import { JetStreamInspector } from "./jetstream-inspector";
 import { RecordStream } from "./record-stream";
-import { storedAtMs } from "./stored-at-ms";
+import { storedAtServerMs } from "./stored-at-server-ms";
 import { uniqueTestTopic } from "./unique-test-topic";
 
 export const STORED = 5;
@@ -58,7 +58,7 @@ export class SweptTopic {
 	}
 
 	storedAt(sequence: number): Promise<number> {
-		return storedAtMs(this.inspector.manager, this.stream, sequence);
+		return storedAtServerMs(this.inspector.manager, this.stream, sequence);
 	}
 
 	async remaining(): Promise<number[]> {

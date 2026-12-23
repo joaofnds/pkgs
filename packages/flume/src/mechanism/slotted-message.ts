@@ -8,7 +8,7 @@ export class SlottedMessage implements DeliveredMessage {
 	readonly id: string;
 	readonly body: Bytes;
 	readonly deliveryCount: number;
-	readonly storedAtMs: number;
+	readonly storedAtServerMs: number;
 	readonly instanceId?: string;
 	readonly invalidFrame?: DeliveredMessage["invalidFrame"];
 
@@ -21,7 +21,7 @@ export class SlottedMessage implements DeliveredMessage {
 		this.id = message.id;
 		this.body = message.body;
 		this.deliveryCount = message.deliveryCount;
-		this.storedAtMs = message.storedAtMs;
+		this.storedAtServerMs = message.storedAtServerMs;
 		this.instanceId = message.instanceId;
 		this.invalidFrame = message.invalidFrame;
 	}

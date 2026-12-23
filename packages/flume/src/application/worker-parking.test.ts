@@ -304,7 +304,7 @@ describe(Worker, () => {
 			const msg = await broker.deliverFresh(sub, {
 				id: "1",
 				body: jsonEnvelope({}),
-				storedAtMs: clock.now().getTime() - 55_000,
+				storedAtServerMs: clock.now().getTime() - 55_000,
 			});
 
 			expect(parkedRecord(broker, sub).details).toMatchObject({
@@ -318,7 +318,7 @@ describe(Worker, () => {
 			const msg = await broker.deliverFresh(sub, {
 				id: "1",
 				body: jsonEnvelope({}),
-				storedAtMs: clock.now().getTime() - 50_000,
+				storedAtServerMs: clock.now().getTime() - 50_000,
 			});
 
 			expect(settlementOf(msg)).toEqual({
@@ -334,7 +334,7 @@ describe(Worker, () => {
 			const msg = await broker.deliverFresh(sub, {
 				id: "1",
 				body: jsonEnvelope({}),
-				storedAtMs: clock.now().getTime() - 55_000,
+				storedAtServerMs: clock.now().getTime() - 55_000,
 			});
 
 			expect(settlementOf(msg)).toEqual({

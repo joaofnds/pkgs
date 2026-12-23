@@ -18,7 +18,6 @@ export async function whileConnected(
 	await broker.close(signal);
 }
 
-/** A close the signal cut short goes on by itself, and reporting it would hide the deadline or the stop that ended the call. */
 export async function closeAfter(
 	failure: unknown,
 	broker: Broker,

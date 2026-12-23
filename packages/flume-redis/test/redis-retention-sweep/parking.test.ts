@@ -28,7 +28,9 @@ describe(RedisRetentionSweep, () => {
 			const ids = await harness.topics.park(chargeOf(topic));
 
 			await harness.sweeps.run(topic, {
-				parkings: [{ subscription: chargeOf(topic), cutoffMs: CUTOFF_MS }],
+				parkings: [
+					{ subscription: chargeOf(topic), cutoffServerMs: CUTOFF_MS },
+				],
 			});
 
 			expect(await harness.topics.parkedIds(chargeOf(topic))).toEqual(
@@ -41,7 +43,9 @@ describe(RedisRetentionSweep, () => {
 			await harness.topics.park(chargeOf(topic));
 
 			await harness.sweeps.run(topic, {
-				parkings: [{ subscription: chargeOf(topic), cutoffMs: CUTOFF_MS }],
+				parkings: [
+					{ subscription: chargeOf(topic), cutoffServerMs: CUTOFF_MS },
+				],
 			});
 
 			expect({
@@ -65,7 +69,9 @@ describe(RedisRetentionSweep, () => {
 			const expired: ParkedExpiry[] = [];
 
 			await harness.sweeps.run(topic, {
-				parkings: [{ subscription: chargeOf(topic), cutoffMs: CUTOFF_MS }],
+				parkings: [
+					{ subscription: chargeOf(topic), cutoffServerMs: CUTOFF_MS },
+				],
 				expired: (expiry) => expired.push(expiry),
 			});
 
@@ -81,10 +87,10 @@ describe(RedisRetentionSweep, () => {
 
 			await harness.sweeps.run(topic, {
 				parkings: [
-					{ subscription: chargeOf(topic), cutoffMs: 2_000 },
+					{ subscription: chargeOf(topic), cutoffServerMs: 2_000 },
 					{
 						subscription: billingSubscription(topic, "audit"),
-						cutoffMs: 5_000,
+						cutoffServerMs: 5_000,
 					},
 				],
 			});
@@ -104,12 +110,14 @@ describe(RedisRetentionSweep, () => {
 			const topic = uniqueTopic();
 			await harness.topics.park(chargeOf(topic));
 			await harness.sweeps.run(topic, {
-				parkings: [{ subscription: chargeOf(topic), cutoffMs: 2_000 }],
+				parkings: [{ subscription: chargeOf(topic), cutoffServerMs: 2_000 }],
 			});
 			await harness.topics.periodPassed(topic);
 
 			await harness.sweeps.run(topic, {
-				parkings: [{ subscription: chargeOf(topic), cutoffMs: CUTOFF_MS }],
+				parkings: [
+					{ subscription: chargeOf(topic), cutoffServerMs: CUTOFF_MS },
+				],
 			});
 
 			expect(await harness.sweeps.expiredOf(chargeOf(topic))).toEqual({
@@ -123,7 +131,7 @@ describe(RedisRetentionSweep, () => {
 			await harness.topics.park(chargeOf(topic), NODE_AND_A_HALF_MS);
 			const commands = await monitored(harness.server.client, () =>
 				harness.sweeps.run(topic, {
-					parkings: [{ subscription: chargeOf(topic), cutoffMs: 121 }],
+					parkings: [{ subscription: chargeOf(topic), cutoffServerMs: 121 }],
 				}),
 			);
 
@@ -151,7 +159,9 @@ describe(RedisRetentionSweep, () => {
 			const topic = uniqueTopic();
 
 			await harness.sweeps.run(topic, {
-				parkings: [{ subscription: chargeOf(topic), cutoffMs: CUTOFF_MS }],
+				parkings: [
+					{ subscription: chargeOf(topic), cutoffServerMs: CUTOFF_MS },
+				],
 			});
 
 			expect({
@@ -170,7 +180,9 @@ describe(RedisRetentionSweep, () => {
 
 			await harness.sweeps.run(topic, {
 				signal: ended.signal,
-				parkings: [{ subscription: chargeOf(topic), cutoffMs: CUTOFF_MS }],
+				parkings: [
+					{ subscription: chargeOf(topic), cutoffServerMs: CUTOFF_MS },
+				],
 			});
 
 			expect(await harness.topics.parkedIds(chargeOf(topic))).toEqual(ids);

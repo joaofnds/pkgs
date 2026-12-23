@@ -265,11 +265,11 @@ describe(RedisBroker, () => {
 			).retention.sweep({
 				topic: charge.topic,
 				strategy: "window",
-				cutoffMs: 0,
+				cutoffServerMs: 0,
 				periodMs: 60_000,
 				signal: new AbortController().signal,
 				counted: () => {},
-				parkings: [{ subscription: charge, cutoffMs: 2 }],
+				parkings: [{ subscription: charge, cutoffServerMs: 2 }],
 				expired: (expiry) => expired.push(expiry),
 			});
 

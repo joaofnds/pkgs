@@ -28,5 +28,5 @@ export function subscriptionKey(address: {
 	readonly namespace: string;
 	readonly name: string;
 }): string {
-	return JSON.stringify([address.topic.key(), address.namespace, address.name]);
+	return JSON.stringify([address.topic.name, address.namespace, address.name]);
 }

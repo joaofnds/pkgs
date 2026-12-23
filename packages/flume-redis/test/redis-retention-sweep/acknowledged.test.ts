@@ -25,7 +25,7 @@ describe(RedisRetentionSweep, () => {
 
 			await harness.sweeps.run(topic, {
 				strategy: "untilAcknowledged",
-				cutoffMs: 0,
+				cutoffServerMs: 0,
 			});
 
 			expect(await harness.topics.ids(topic)).toEqual(ids.slice(3));
@@ -41,7 +41,7 @@ describe(RedisRetentionSweep, () => {
 
 			await harness.sweeps.run(topic, {
 				strategy: "untilAcknowledged",
-				cutoffMs: 0,
+				cutoffServerMs: 0,
 				signal: AbortSignal.abort(),
 			});
 
@@ -54,7 +54,7 @@ describe(RedisRetentionSweep, () => {
 
 			await harness.sweeps.run(topic, {
 				strategy: "untilAcknowledged",
-				cutoffMs: 0,
+				cutoffServerMs: 0,
 			});
 
 			expect(await harness.topics.ids(topic)).toEqual([]);
@@ -74,7 +74,7 @@ describe(RedisRetentionSweep, () => {
 			const topic = uniqueTopic();
 			const route = await harness.topics.redriveAcknowledged(topic, 2);
 
-			await harness.sweeps.run(topic, { cutoffMs: 0 });
+			await harness.sweeps.run(topic, { cutoffServerMs: 0 });
 
 			expect(await harness.server.streams.ids(route)).toEqual(["3000-0"]);
 		});
@@ -84,7 +84,7 @@ describe(RedisRetentionSweep, () => {
 			const route = await harness.topics.redriveAcknowledged(topic, 2);
 
 			await harness.sweeps.run(topic, {
-				cutoffMs: 0,
+				cutoffServerMs: 0,
 				signal: AbortSignal.abort(),
 			});
 
@@ -99,7 +99,7 @@ describe(RedisRetentionSweep, () => {
 			const topic = uniqueTopic();
 			const route = await harness.topics.redrive(topic);
 
-			await harness.sweeps.run(topic, { cutoffMs: 0 });
+			await harness.sweeps.run(topic, { cutoffServerMs: 0 });
 
 			expect(await harness.server.streams.ids(route)).toEqual([
 				"1000-0",
@@ -115,7 +115,7 @@ describe(RedisRetentionSweep, () => {
 				"billing:charge",
 			);
 
-			await harness.sweeps.run(topic, { cutoffMs: 0 });
+			await harness.sweeps.run(topic, { cutoffServerMs: 0 });
 
 			expect(await harness.retention.gaps(topic)).toEqual([]);
 		});

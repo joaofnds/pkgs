@@ -22,7 +22,7 @@ export class ForgetsWhileOffline extends BrokerDecorator {
 		body: Bytes,
 		eventId: EventId,
 	): Promise<void> {
-		if (this.consumersOf(topic.key()) === 0) return;
+		if (this.consumersOf(topic.name) === 0) return;
 
 		await this.inner.publish(topic, body, eventId);
 	}
@@ -34,7 +34,7 @@ export class ForgetsWhileOffline extends BrokerDecorator {
 		signal: AbortSignal,
 	): Promise<PreparedConsumer> {
 		const prepared = await this.inner.prepare(sub, terms, deliver, signal);
-		const key = sub.topic.key();
+		const key = sub.topic.name;
 
 		return {
 			lifetime: prepared.lifetime,

@@ -55,18 +55,18 @@ export function redriveSubject(sub: SubscriptionAddress): string {
 export interface StoredPosition {
 	readonly stream: string;
 	readonly sequence: number;
-	readonly storedAtMs: number;
+	readonly storedAtServerMs: number;
 }
 
 export function parkMessageId(
 	subscription: SubscriptionAddress,
 	source: StoredPosition,
 ): string {
-	return `park:${subscription.namespace}:${subscription.name}:${source.stream}@${source.storedAtMs}:${source.sequence}`;
+	return `park:${subscription.namespace}:${subscription.name}:${source.stream}@${source.storedAtServerMs}:${source.sequence}`;
 }
 
 export function redriveMessageId(source: StoredPosition): string {
-	return `redrive:${source.stream}@${source.storedAtMs}:${source.sequence}`;
+	return `redrive:${source.stream}@${source.storedAtServerMs}:${source.sequence}`;
 }
 
 export function consumerName(sub: SubscriptionAddress): string {

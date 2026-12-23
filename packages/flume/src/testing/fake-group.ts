@@ -31,7 +31,7 @@ export interface GroupMember extends MemberConnection {
 export interface GroupEntry {
 	readonly id: string;
 	readonly body: Bytes;
-	readonly storedAtMs: number;
+	readonly storedAtServerMs: number;
 	readonly route: DeliveryRoute;
 }
 
@@ -97,7 +97,6 @@ export class FakeGroup {
 		return this.owed.has(entryId);
 	}
 
-	/** A delivery in progress still settles, and is not redelivered. */
 	remove(entryIds: ReadonlySet<string>): RemovedCount {
 		let neverDelivered = 0;
 		let removedWhilePending = 0;
@@ -161,7 +160,6 @@ export class FakeGroup {
 		this.quiesce(member);
 	}
 
-	/** Owes the entry before it is offered, so a group that settles it first leaves it to the groups still owing it. */
 	owe(entryId: string): void {
 		this.owed.add(entryId);
 	}

@@ -1,6 +1,6 @@
 import { ParkingSource } from "../domain/dead-letter";
 import { SettlementUnconfirmedError } from "../ports/settlement-unconfirmed-error";
-import { DeliveryEnding } from "./delivery-ending";
+import { DeliveryEnding, RetryOutcome } from "./delivery-ending";
 import { DeliveryProbe } from "./delivery-probe";
 import { DeliverySettlement } from "./delivery-settlement";
 import { HandlerCut } from "./handler-outcome";
@@ -11,10 +11,10 @@ export class CompetingEnding implements DeliveryEnding {
 		private readonly probe: DeliveryProbe,
 	) {}
 
-	async retry(cause: unknown, delayMs: number): Promise<boolean> {
+	async retry(cause: unknown, delayMs: number): Promise<RetryOutcome> {
 		await this.settlement.handBack({ cause, stage: "handler" }, delayMs);
 
-		return false;
+		return "ended";
 	}
 
 	giveUp(source: ParkingSource): Promise<void> {

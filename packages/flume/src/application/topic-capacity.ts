@@ -44,7 +44,7 @@ export class TopicCapacity {
 	private limit(topic: Topic): number | undefined {
 		if (this.store.capsTopicEntries) return undefined;
 
-		return this.limits.get(topic.key());
+		return this.limits.get(topic.name);
 	}
 
 	private async lengthBefore(eventId: EventId, topic: Topic): Promise<number> {
@@ -56,7 +56,7 @@ export class TopicCapacity {
 	}
 
 	private length(topic: Topic): Promise<number> {
-		const key = topic.key();
+		const key = topic.name;
 		const nowMs = this.clock.monotonicNow();
 		const last = this.reads.get(key);
 		if (last !== undefined && nowMs - last.readAtMs < LENGTH_READ_PERIOD_MS)

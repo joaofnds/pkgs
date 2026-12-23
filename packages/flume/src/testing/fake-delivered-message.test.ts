@@ -13,7 +13,7 @@ describe(FakeDeliveredMessage, () => {
 			id: "1",
 			body: new Uint8Array(),
 			deliveryCount: 1,
-			storedAtMs: 0,
+			storedAtServerMs: 0,
 			route: "topic",
 			binding: unsettlingBinding,
 		});

@@ -63,7 +63,7 @@ describe(RetentionSweeper, () => {
 			{
 				topic: orders,
 				strategy: "window",
-				cutoffMs:
+				cutoffServerMs:
 					clock.now().getTime() +
 					SweepingInstance.SERVER_AHEAD_MS -
 					10 * MINUTE_MS,
@@ -92,11 +92,11 @@ describe(RetentionSweeper, () => {
 			[
 				{
 					subscription: new SubscriptionAddress(charge),
-					cutoffMs: serverNowMs - HOUR_MS,
+					cutoffServerMs: serverNowMs - HOUR_MS,
 				},
 				{
 					subscription: new SubscriptionAddress(refund),
-					cutoffMs: serverNowMs - 2 * HOUR_MS,
+					cutoffServerMs: serverNowMs - 2 * HOUR_MS,
 				},
 			],
 		]);

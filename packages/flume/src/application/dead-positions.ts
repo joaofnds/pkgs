@@ -11,7 +11,6 @@ interface Sighting {
 	readonly activity: PositionActivity;
 }
 
-/** One quiet reading also shows a live position whose broker restarted or failed over, so only two readings a threshold apart on one connection show it dead. */
 export class DeadPositions {
 	private readonly sightings = new Map<string, Map<string, Sighting>>();
 
@@ -21,7 +20,7 @@ export class DeadPositions {
 		atMs: number,
 		thresholdMs: (position: InstancePosition) => number | undefined,
 	): readonly InstancePosition[] {
-		const earlier = this.sightings.get(topic.key()) ?? new Map();
+		const earlier = this.sightings.get(topic.name) ?? new Map();
 		const kept = new Map<string, Sighting>();
 		const dead: InstancePosition[] = [];
 
@@ -50,13 +49,13 @@ export class DeadPositions {
 				});
 		}
 
-		this.sightings.set(topic.key(), kept);
+		this.sightings.set(topic.name, kept);
 
 		return dead;
 	}
 
 	deleted(topic: Topic, position: InstancePosition): void {
-		this.sightings.get(topic.key())?.delete(keyOf(position));
+		this.sightings.get(topic.name)?.delete(keyOf(position));
 	}
 }
 

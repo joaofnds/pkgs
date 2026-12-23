@@ -18,7 +18,7 @@ export function overridingSettlements(
 		id: message.id,
 		body: message.body,
 		deliveryCount: message.deliveryCount,
-		storedAtMs: message.storedAtMs,
+		storedAtServerMs: message.storedAtServerMs,
 		instanceId: message.instanceId,
 		park: overrides.park ?? ((frame, signal) => message.park(frame, signal)),
 		nack: overrides.nack ?? ((delayMs) => message.nack(delayMs)),

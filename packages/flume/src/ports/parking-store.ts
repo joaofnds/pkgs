@@ -36,6 +36,7 @@ export interface RedriveOutcome {
 	readonly skipped: readonly ParkedEntry[];
 }
 
+/** Each call settles within a bound of the adapter's own, whatever its signal does. */
 export interface ParkingStore {
 	/**
 	 * Rejects with `InvalidFlumeConfigurationError` when `after` is not a

@@ -7,7 +7,7 @@ export function heldOrdersDelivery(): HeldAcknowledgement {
 		id: "7",
 		body: new Uint8Array(),
 		deliveryCount: 1,
-		storedAtMs: 0,
+		storedAtServerMs: 0,
 		route: "topic",
 	});
 }

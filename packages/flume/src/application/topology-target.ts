@@ -1,4 +1,3 @@
-/** Without a `subscription`, it names the topic itself. */
 export interface TopologyTarget {
 	readonly topic: string;
 	readonly subscription?: string;

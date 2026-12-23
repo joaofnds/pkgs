@@ -434,7 +434,7 @@ describe(Dispatcher, () => {
 			topics.govern(
 				new Map([
 					[
-						topic.key(),
+						topic.name,
 						{
 							strategy: "window",
 							maxAgeMs: 3_600_000,

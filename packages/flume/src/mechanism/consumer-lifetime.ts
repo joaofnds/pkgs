@@ -6,6 +6,10 @@ import {
 } from "../ports/consumer-observation";
 import { observeSafely } from "./observe-safely";
 
+function hasEnded(state: ConsumerState): state is ConsumerOutcome {
+	return state.status === "stopped" || state.status === "terminal";
+}
+
 export class ConsumerLifetime implements ConsumerObservation {
 	private current: ConsumerState;
 	private readonly completion = Promise.withResolvers<ConsumerOutcome>();
@@ -37,11 +41,8 @@ export class ConsumerLifetime implements ConsumerObservation {
 
 	observeTerminal(listener: (outcome: ConsumerOutcome) => void): () => void {
 		const state = this.current;
-		if (state.status === "stopped" || state.status === "terminal") {
-			observeSafely(() => listener(state));
-		} else {
-			this.listeners.add(listener);
-		}
+		if (hasEnded(state)) observeSafely(() => listener(state));
+		else this.listeners.add(listener);
 
 		return () => this.listeners.delete(listener);
 	}
@@ -70,7 +71,7 @@ export class ConsumerLifetime implements ConsumerObservation {
 	}
 
 	drain(): void {
-		if (this.current.status !== "terminal" && this.current.status !== "stopped")
+		if (!hasEnded(this.current))
 			this.current = Object.freeze({ status: "stopping" });
 	}
 
@@ -83,8 +84,7 @@ export class ConsumerLifetime implements ConsumerObservation {
 	}
 
 	private finish(outcome: ConsumerOutcome): void {
-		if (this.current.status === "stopped" || this.current.status === "terminal")
-			return;
+		if (hasEnded(this.current)) return;
 
 		const final = Object.freeze(outcome);
 

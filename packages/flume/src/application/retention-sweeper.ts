@@ -41,8 +41,8 @@ export class RetentionSweeper {
 	}
 
 	track(topic: Topic): void {
-		this.topics.set(topic.key(), topic);
-		this.begin(topic.key());
+		this.topics.set(topic.name, topic);
+		this.begin(topic.name);
 	}
 
 	govern(retentions: ReadonlyMap<string, TopicSettings>): void {
@@ -93,8 +93,8 @@ export class RetentionSweeper {
 
 	private async readTotals(topic: Topic): Promise<void> {
 		try {
-			this.totals.set(topic.key(), await this.options.store.gaps(topic));
-			this.backlogs.set(topic.key(), await this.options.store.backlog(topic));
+			this.totals.set(topic.name, await this.options.store.gaps(topic));
+			this.backlogs.set(topic.name, await this.options.store.backlog(topic));
 		} catch (cause) {
 			this.failed(topic, cause);
 		}

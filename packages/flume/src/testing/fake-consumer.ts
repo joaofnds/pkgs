@@ -93,7 +93,6 @@ export class FakeConsumer implements PreparedConsumer {
 		if (this.member?.stopped === false) this.lifetime.readFailed(cause);
 	}
 
-	/** A consumer on a dropped connection learns that its position is gone only once it is restored. */
 	markLost(cause: TopologyLostError): void {
 		this.lost = cause;
 	}

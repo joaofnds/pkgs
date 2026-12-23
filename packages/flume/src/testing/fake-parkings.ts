@@ -32,7 +32,6 @@ export class FakeParkings {
 
 	constructor(private readonly published: PublishedMessage[]) {}
 
-	/** A park of a delivery the parking already holds stores nothing, as a broker that deduplicates parks by message id does. */
 	park(
 		subscription: SubscriptionAddress,
 		frame: Bytes,
@@ -108,7 +107,7 @@ export class FakeParkings {
 
 			if (this.removed.has(index)) continue;
 
-			if (destination.key() !== key) continue;
+			if (destination instanceof Topic || destination.key() !== key) continue;
 
 			entries.push({ kind: "frame", position: String(index), frame: body });
 
@@ -126,10 +125,11 @@ export class FakeParkings {
 		this.removed.add(Number(entry.position));
 	}
 
-	expire(subscription: SubscriptionIdentity, cutoffMs: number): number {
+	expire(subscription: SubscriptionIdentity, cutoffServerMs: number): number {
 		const expired = this.entries(subscription, { limit: Infinity }).filter(
 			({ position }) =>
-				(this.parkedAt.get(Number(position)) ?? cutoffMs) < cutoffMs,
+				(this.parkedAt.get(Number(position)) ?? cutoffServerMs) <
+				cutoffServerMs,
 		);
 
 		for (const entry of expired) this.remove(entry);

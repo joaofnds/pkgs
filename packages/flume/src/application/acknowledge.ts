@@ -12,7 +12,6 @@ export interface AcknowledgementTerms {
 	readonly signals: readonly AbortSignal[];
 }
 
-/** An acknowledgement lost with its connection runs the event again, and one the broker always refuses would hold its slot for good. */
 export async function acknowledge(
 	lastCopy: () => DeliveredMessage,
 	terms: AcknowledgementTerms,

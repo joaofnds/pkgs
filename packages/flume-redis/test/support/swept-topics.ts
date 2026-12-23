@@ -22,9 +22,9 @@ export class SweptTopics {
 
 	store(
 		topic: Topic,
-		storedAtMs: readonly number[] = STORED_AT_MS,
+		storedAtServerMs: readonly number[] = STORED_AT_MS,
 	): Promise<string[]> {
-		return this.server.streams.storeAt(topicStreamKey(topic), storedAtMs);
+		return this.server.streams.storeAt(topicStreamKey(topic), storedAtServerMs);
 	}
 
 	ids(topic: Topic): Promise<string[]> {

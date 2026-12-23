@@ -56,7 +56,7 @@ export class NatsDeliveredMessage implements DeliveredMessage {
 	readonly id: string;
 	readonly body: Bytes;
 	readonly deliveryCount: number;
-	readonly storedAtMs: number;
+	readonly storedAtServerMs: number;
 
 	readonly topic: Topic;
 	readonly route: DeliveryRoute;
@@ -79,7 +79,7 @@ export class NatsDeliveredMessage implements DeliveredMessage {
 		this.id = String(msg.seq);
 		this.body = msg.data;
 		this.deliveryCount = msg.info.deliveryCount;
-		this.storedAtMs = Number(msg.timestampNanos / NANOS_PER_MS);
+		this.storedAtServerMs = Number(msg.timestampNanos / NANOS_PER_MS);
 	}
 
 	async ack(): Promise<void> {
@@ -115,7 +115,7 @@ export class NatsDeliveredMessage implements DeliveredMessage {
 			parkMessageId(subscription, {
 				stream: source,
 				sequence: this.msg.seq,
-				storedAtMs: this.storedAtMs,
+				storedAtServerMs: this.storedAtServerMs,
 			}),
 		);
 		await this.lease.acknowledge(() => this.ack(), signal);

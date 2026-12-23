@@ -44,7 +44,7 @@ export class GoverningTerms implements ConsumerTerms {
 
 		this.terms = terms.get(this.sub.key()) ?? this.terms;
 		this.policy = new RetryPolicy(this.terms);
-		this.retention = retentions.get(this.sub.topic.key()) ?? this.retention;
+		this.retention = retentions.get(this.sub.topic.name) ?? this.retention;
 
 		if (this.terms.leaseMs === leaseMs) return;
 

@@ -172,7 +172,7 @@ describe(RetentionSweeper, () => {
 
 			await elapse(clock, 4_800);
 
-			expect(store.sweeps.map(({ cutoffMs }) => cutoffMs)).toEqual([
+			expect(store.sweeps.map(({ cutoffServerMs }) => cutoffServerMs)).toEqual([
 				clock.now().getTime() +
 					SweepingInstance.SERVER_AHEAD_MS -
 					2 * MINUTE_MS,

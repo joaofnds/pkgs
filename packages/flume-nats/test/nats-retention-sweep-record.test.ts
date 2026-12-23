@@ -56,10 +56,10 @@ describe(NatsRetentionSweep, () => {
 
 	describe("when an earlier sweep died between recording its intent and its purge", () => {
 		it("completes that sweep's purge and count once twice the period has passed", async () => {
-			const cutoffMs = await orders.store();
+			const cutoffServerMs = await orders.store();
 			await charge.consume({ read: 0, acknowledged: [] });
 			await rejectionOf(
-				dyingAtItsPurge(inspector).sweep(topicSweep(topic, cutoffMs)),
+				dyingAtItsPurge(inspector).sweep(topicSweep(topic, cutoffServerMs)),
 			);
 			await gaps.untilOlderThan(LIVE_INTENT_MS);
 			const purges: (PurgeOpts | undefined)[] = [];
@@ -88,10 +88,10 @@ describe(NatsRetentionSweep, () => {
 		});
 
 		it("reports the counts of that sweep once it completes them, then its own", async () => {
-			const cutoffMs = await orders.store();
+			const cutoffServerMs = await orders.store();
 			await charge.consume({ read: 0, acknowledged: [] });
 			await rejectionOf(
-				dyingAtItsPurge(inspector).sweep(topicSweep(topic, cutoffMs)),
+				dyingAtItsPurge(inspector).sweep(topicSweep(topic, cutoffServerMs)),
 			);
 			await gaps.untilOlderThan(LIVE_INTENT_MS);
 			const counted: SweptGap[] = [];
@@ -118,17 +118,17 @@ describe(NatsRetentionSweep, () => {
 		});
 
 		it("reports none of that sweep's counts when the write that completes them fails", async () => {
-			const cutoffMs = await orders.store();
+			const cutoffServerMs = await orders.store();
 			await charge.consume({ read: 0, acknowledged: [] });
 			await rejectionOf(
-				dyingAtItsPurge(inspector).sweep(topicSweep(topic, cutoffMs)),
+				dyingAtItsPurge(inspector).sweep(topicSweep(topic, cutoffServerMs)),
 			);
 			await gaps.untilOlderThan(LIVE_INTENT_MS);
 			const counted: SweptGap[] = [];
 
 			const failure = await rejectionOf(
 				disconnectedAfter(0, inspector).sweep(
-					topicSweep(topic, cutoffMs, {
+					topicSweep(topic, cutoffServerMs, {
 						periodMs: SHORT_PERIOD_MS,
 						counted: (gap) => counted.push(gap),
 					}),
@@ -145,9 +145,9 @@ describe(NatsRetentionSweep, () => {
 		});
 
 		it("completes that sweep's purge in steps of at most 10,000 messages", async () => {
-			const cutoffMs = await orders.storeBacklog(25_000);
+			const cutoffServerMs = await orders.storeBacklog(25_000);
 			await rejectionOf(
-				dyingAtItsPurge(inspector).sweep(topicSweep(topic, cutoffMs)),
+				dyingAtItsPurge(inspector).sweep(topicSweep(topic, cutoffServerMs)),
 			);
 			await gaps.untilOlderThan(LIVE_INTENT_MS);
 			await orders.publish(25_001);
@@ -171,13 +171,13 @@ describe(NatsRetentionSweep, () => {
 		});
 
 		it("removes nothing while that sweep may still run", async () => {
-			const cutoffMs = await orders.store();
+			const cutoffServerMs = await orders.store();
 			await rejectionOf(
-				dyingAtItsPurge(inspector).sweep(topicSweep(topic, cutoffMs)),
+				dyingAtItsPurge(inspector).sweep(topicSweep(topic, cutoffServerMs)),
 			);
 
 			await retention.sweep(
-				topicSweep(topic, cutoffMs, { periodMs: PERIOD_MS }),
+				topicSweep(topic, cutoffServerMs, { periodMs: PERIOD_MS }),
 			);
 
 			expect(await orders.remaining()).toEqual([1, 2, 3, 4, 5]);
@@ -186,7 +186,7 @@ describe(NatsRetentionSweep, () => {
 
 	describe("when the topic's record names a purge past what the sweep would remove", () => {
 		it("removes nothing the sweep's own cutoffs keep, from the topic or a parking", async () => {
-			const cutoffMs = await orders.store();
+			const cutoffServerMs = await orders.store();
 			const sequences = await charge.park();
 			const parkingCutoffMs = await charge.parkedAt(sequences[3]);
 			await gaps.write({
@@ -199,10 +199,10 @@ describe(NatsRetentionSweep, () => {
 			});
 
 			await retention.sweep(
-				topicSweep(topic, cutoffMs, {
+				topicSweep(topic, cutoffServerMs, {
 					periodMs: 0,
 					parkings: [
-						{ subscription: charge.address, cutoffMs: parkingCutoffMs },
+						{ subscription: charge.address, cutoffServerMs: parkingCutoffMs },
 					],
 				}),
 			);
@@ -222,11 +222,11 @@ describe(NatsRetentionSweep, () => {
 		])(
 			"rejects a record whose %s it cannot read, and removes nothing",
 			async (_, record) => {
-				const cutoffMs = await orders.store();
+				const cutoffServerMs = await orders.store();
 				await gaps.write(record);
 
 				const failure = await rejectionOf(
-					retention.sweep(topicSweep(topic, cutoffMs, { periodMs: 0 })),
+					retention.sweep(topicSweep(topic, cutoffServerMs, { periodMs: 0 })),
 				);
 
 				expect({
@@ -254,17 +254,17 @@ describe(NatsRetentionSweep, () => {
 		});
 
 		it("keeps them while it adds what it removed", async () => {
-			const cutoffMs = await orders.store();
+			const cutoffServerMs = await orders.store();
 			await charge.consume({ read: 0, acknowledged: [] });
 			const sequences = await charge.park();
 			const parkingCutoffMs = await charge.parkedAt(sequences[3]);
 			await gaps.write(newer);
 
 			await retention.sweep(
-				topicSweep(topic, cutoffMs, {
+				topicSweep(topic, cutoffServerMs, {
 					periodMs: 0,
 					parkings: [
-						{ subscription: charge.address, cutoffMs: parkingCutoffMs },
+						{ subscription: charge.address, cutoffServerMs: parkingCutoffMs },
 					],
 				}),
 			);
@@ -302,7 +302,7 @@ describe(NatsRetentionSweep, () => {
 
 	describe("when another sweep writes the topic's record first", () => {
 		it("ends without failing and removes nothing", async () => {
-			const cutoffMs = await orders.store();
+			const cutoffServerMs = await orders.store();
 			const raced = retentionSweepOver(
 				inspector.replacing({
 					client: writtenFirstByAnother(
@@ -315,7 +315,7 @@ describe(NatsRetentionSweep, () => {
 				}),
 			);
 
-			await raced.sweep(topicSweep(topic, cutoffMs));
+			await raced.sweep(topicSweep(topic, cutoffServerMs));
 
 			expect(await orders.remaining()).toEqual([1, 2, 3, 4, 5]);
 		});

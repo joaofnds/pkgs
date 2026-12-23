@@ -52,7 +52,6 @@ interface EntryPlan<S extends EntrySettings, Created> {
 	readonly step: ReconcileStep;
 }
 
-/** Every entry has a plan before any changes, so one that cannot change stops the rest. */
 export class Reconciler {
 	private readonly record: TopologyRecord;
 	private readonly settler: DeclarationSettler;
@@ -88,15 +87,14 @@ export class Reconciler {
 		for (const [{ topic }, plan] of topicPlans) {
 			const settlement = await this.carryOut(plan);
 
-			if (settlement.kind === "ended") endedTopics.set(topic.key(), settlement);
+			if (settlement.kind === "ended") endedTopics.set(topic.name, settlement);
 			tally.topic(topic, settlement);
 		}
 
 		for (const [subscription, plan] of subscriptionPlans)
 			tally.subscription(
 				subscription,
-				endedTopics.get(subscription.topic.key()) ??
-					(await this.carryOut(plan)),
+				endedTopics.get(subscription.topic.name) ?? (await this.carryOut(plan)),
 			);
 
 		return tally.report();

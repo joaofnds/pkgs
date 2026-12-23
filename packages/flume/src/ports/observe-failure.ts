@@ -22,7 +22,6 @@ function observeError(error: Error): FailureObservation {
 	}
 }
 
-/** Node reports a dial refused at each of a host's addresses as an aggregate with an empty message. */
 function messageOf(error: Error): string {
 	if (error.message !== "" || !(error instanceof AggregateError))
 		return String(error.message);

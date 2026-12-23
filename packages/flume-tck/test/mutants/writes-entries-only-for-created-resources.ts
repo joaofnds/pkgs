@@ -12,7 +12,7 @@ export class WritesEntriesOnlyForCreatedResources extends TopologyStoreDecorator
 	private readonly created = new Set<string>();
 
 	override async createTopic(declaration: TopicDeclaration): Promise<void> {
-		this.created.add(declaration.topic.key());
+		this.created.add(declaration.topic.name);
 		await this.inner.createTopic(declaration);
 	}
 
@@ -30,7 +30,7 @@ export class WritesEntriesOnlyForCreatedResources extends TopologyStoreDecorator
 	): Promise<Bytes> {
 		const key =
 			address.kind === "topic"
-				? address.topic.key()
+				? address.topic.name
 				: address.subscription.key();
 		if (this.created.has(key)) return this.inner.createEntry(address, entryAt);
 

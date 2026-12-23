@@ -50,8 +50,8 @@ describe(TopologyObserver, () => {
 
 		expect(retentions).toEqual(
 			new Map([
-				[refunds.key(), agedSettings(REFUNDS_AGE_MS)],
-				[orders.key(), agedSettings(ORDERS_AGE_MS)],
+				[refunds.name, agedSettings(REFUNDS_AGE_MS)],
+				[orders.name, agedSettings(ORDERS_AGE_MS)],
 			]),
 		);
 	});

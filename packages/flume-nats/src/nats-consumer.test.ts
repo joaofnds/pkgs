@@ -508,7 +508,7 @@ describe(NatsConsumer, () => {
 				parkMessageId(subscription, {
 					stream: "flume__orders__redrive",
 					sequence: 7,
-					storedAtMs: 1_700_000_000_123,
+					storedAtServerMs: 1_700_000_000_123,
 				}),
 			]);
 		});

@@ -83,9 +83,9 @@ describe(NatsRetentionSweep, () => {
 		});
 
 		it("keeps the losses beside the counts of a sweep", async () => {
-			const cutoffMs = await orders.store();
+			const cutoffServerMs = await orders.store();
 			await charge.consume({ read: 0, acknowledged: [] });
-			await retention.sweep(topicSweep(topic, cutoffMs));
+			await retention.sweep(topicSweep(topic, cutoffServerMs));
 
 			await retention.lost(charge.address, "messages");
 
@@ -153,10 +153,10 @@ describe(NatsRetentionSweep, () => {
 		});
 
 		it("sweeps the topic as if no loss had been recorded", async () => {
-			const cutoffMs = await orders.store();
+			const cutoffServerMs = await orders.store();
 			await retention.lost(charge.address, "messages");
 
-			await retention.sweep(topicSweep(topic, cutoffMs));
+			await retention.sweep(topicSweep(topic, cutoffServerMs));
 
 			expect(await orders.remaining()).toEqual([4, 5]);
 		});

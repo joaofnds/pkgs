@@ -95,7 +95,9 @@ describe(RedisRetentionSweep, () => {
 			const refusal = await harness.sweeps
 				.run(topic, {
 					by: user.sweep,
-					parkings: [{ subscription: chargeOf(topic), cutoffMs: CUTOFF_MS }],
+					parkings: [
+						{ subscription: chargeOf(topic), cutoffServerMs: CUTOFF_MS },
+					],
 				})
 				.then(
 					() => "swept",
@@ -216,7 +218,9 @@ describe(RedisRetentionSweep, () => {
 			const refusal = await harness.sweeps
 				.run(topic, {
 					by: user.sweep,
-					parkings: [{ subscription: chargeOf(topic), cutoffMs: CUTOFF_MS }],
+					parkings: [
+						{ subscription: chargeOf(topic), cutoffServerMs: CUTOFF_MS },
+					],
 				})
 				.then(
 					() => "swept",

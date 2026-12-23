@@ -14,7 +14,6 @@ export class SweepPermissions {
 
 	constructor(private readonly options: SweepPermissionsOptions) {}
 
-	/** Rejects with a refusal once for each step the broker refuses, until that step has run again. */
 	async attempt<T>(
 		topic: Topic,
 		work: (steps: PermittedSteps) => Promise<T>,
@@ -35,9 +34,9 @@ export class SweepPermissions {
 
 	private refusedOn(topic: Topic): RefusedSteps {
 		const known =
-			this.refused.get(topic.key()) ?? new RefusedSteps(this.options.clock);
+			this.refused.get(topic.name) ?? new RefusedSteps(this.options.clock);
 
-		this.refused.set(topic.key(), known);
+		this.refused.set(topic.name, known);
 
 		return known;
 	}
