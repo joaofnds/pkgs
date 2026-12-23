@@ -1,150 +1,65 @@
-import assert from "node:assert/strict";
-import { eventually, LocalBrokerLab } from "./local-broker-lab";
+import { LocalBrokerLab } from "./local-broker-lab";
+import { ReplicatedRedis, StoredJob } from "./replicated-redis";
+
 export async function redisFailover(lab: LocalBrokerLab) {
-	const redis = (node: string, ...command: string[]) =>
-		lab.compose("exec", "-T", node, "redis-cli", "-e", "--raw", ...command);
-	const stream = "jobs";
-	const settings = await Promise.all(
-		["primary", "replica"].map(async (node) => {
-			const values = await redis(
-				node,
-				"CONFIG",
-				"GET",
-				"appendonly",
-				"appendfsync",
-				"maxmemory-policy",
-			);
-			const parts = values.split("\n");
-			const config: Record<string, string> = {};
+	const redis = new ReplicatedRedis(lab);
+	const settings = await redis.durableSettings();
 
-			for (let i = 0; i < parts.length; i += 2) config[parts[i]] = parts[i + 1];
-			assert.deepEqual(config, {
-				appendonly: "yes",
-				appendfsync: "always",
-				"maxmemory-policy": "noeviction",
-			});
+	await redis.untilReplicating();
+	const replicated = await replicatedDelivery(redis);
 
-			return { node, config };
-		}),
-	);
+	await redis.partitionReplica();
+	const primaryOnly = await redis.add("primary", "during-partition");
+	const promotedProgressMs = await promote(redis, { replicated, primaryOnly });
 
-	await eventually(async () => {
-		assert.match(
-			await redis("replica", "INFO", "replication"),
-			/master_link_status:up\b/,
-		);
-	});
-	const replicated = await redis(
-		"primary",
-		"XADD",
-		stream,
-		"*",
-		"event",
-		"before-partition",
-	);
-
-	await eventually(async () => {
-		assert.equal(
-			await redis("replica", "XRANGE", stream, replicated, replicated),
-			[replicated, "event", "before-partition"].join("\n"),
-		);
-	});
-
-	await redis("primary", "XGROUP", "CREATE", stream, "workers", "0");
-	const delivered = await redis(
-		"primary",
-		"XREADGROUP",
-		"GROUP",
-		"workers",
-		"worker-1",
-		"COUNT",
-		"1",
-		"STREAMS",
-		stream,
-		">",
-	);
-
-	assert.ok(delivered.split("\n").includes(replicated));
-	const pending = () =>
-		redis(
-			"replica",
-			"XPENDING",
-			stream,
-			"workers",
-			replicated,
-			replicated,
-			"1",
-		);
-
-	await eventually(async () => {
-		assert.deepEqual((await pending()).split("\n").slice(0, 2), [
-			replicated,
-			"worker-1",
-		]);
-	});
-	const replica = await lab.compose("ps", "-q", "replica");
-	const network = `${lab.project}_default`;
-
-	await lab.docker("network", "disconnect", network, replica);
-	await redis("primary", "CLIENT", "KILL", "TYPE", "replica");
-	await eventually(async () => {
-		assert.match(
-			await redis("primary", "INFO", "replication"),
-			/connected_slaves:0\b/,
-		);
-	});
-	const primaryOnly = await redis(
-		"primary",
-		"XADD",
-		stream,
-		"*",
-		"event",
-		"during-partition",
-	);
-
-	assert.match(primaryOnly, /^\d+-\d+$/);
-	const trigger = performance.now();
-
-	await lab.compose("kill", "-s", "SIGKILL", "primary");
-	await redis("replica", "REPLICAOF", "NO", "ONE");
-	assert.equal(
-		await redis("replica", "XRANGE", stream, replicated, replicated),
-		[replicated, "event", "before-partition"].join("\n"),
-	);
-	assert.equal(
-		await redis("replica", "XRANGE", stream, primaryOnly, primaryOnly),
-		"",
-	);
-	assert.match(
-		await redis("replica", "XADD", stream, "*", "event", "after-promotion"),
-		/^\d+-\d+$/,
-	);
-	assert.deepEqual((await pending()).split("\n").slice(0, 2), [
-		replicated,
-		"worker-1",
-	]);
-	assert.equal(
-		await redis("replica", "XACK", stream, "workers", replicated),
-		"1",
-	);
-	const promotedWriteMs = Math.ceil(performance.now() - trigger);
-
-	// Reopen the old primary while its replica link is disconnected to read its own AOF.
-	await lab.compose("start", "primary");
-	await eventually(async () => {
-		assert.equal(
-			await redis("primary", "XRANGE", stream, primaryOnly, primaryOnly),
-			[primaryOnly, "event", "during-partition"].join("\n"),
-		);
-	});
+	await readOldPrimary(redis, primaryOnly);
 
 	return {
 		settings,
-		replicated,
-		primaryOnly,
+		replicated: replicated.id,
+		primaryOnly: primaryOnly.id,
 		missingOnPromotion: 1,
 		presentAfterOldPrimaryRestart: true,
-		settledPendingOnReplica: replicated,
-		promotedProgressMs: promotedWriteMs,
+		settledPendingOnReplica: replicated.id,
+		promotedProgressMs,
 	};
+}
+
+async function replicatedDelivery(redis: ReplicatedRedis): Promise<StoredJob> {
+	const job = await redis.add("primary", "before-partition");
+
+	await redis.eventually(() => redis.requireHeld("replica", job));
+	await redis.deliverFrom("primary", job);
+	await redis.eventually(() => redis.requirePending("replica", job));
+
+	return job;
+}
+
+async function promote(
+	redis: ReplicatedRedis,
+	{
+		replicated,
+		primaryOnly,
+	}: { readonly replicated: StoredJob; readonly primaryOnly: StoredJob },
+): Promise<number> {
+	const killedAt = performance.now();
+
+	await redis.killPrimary();
+	await redis.promoteReplica();
+	await redis.requireHeld("replica", replicated);
+	await redis.requireMissing("replica", primaryOnly);
+	await redis.add("replica", "after-promotion");
+	await redis.requirePending("replica", replicated);
+	await redis.acknowledge("replica", replicated);
+
+	return Math.ceil(performance.now() - killedAt);
+}
+
+/** The old primary restarts with its replica still disconnected, so what it holds came from its own append-only file. */
+async function readOldPrimary(
+	redis: ReplicatedRedis,
+	primaryOnly: StoredJob,
+): Promise<void> {
+	await redis.startPrimary();
+	await redis.eventually(() => redis.requireHeld("primary", primaryOnly));
 }

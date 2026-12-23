@@ -1,45 +1,46 @@
-import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
+import { interruption } from "./interruption";
+import { localDockerEndpoint } from "./local-docker-endpoint";
 
 const exec = promisify(execFile);
-async function localEndpoint() {
-	const configured = process.env.DOCKER_CONTEXT
-		? undefined
-		: process.env.DOCKER_HOST;
-	const endpoint =
-		configured ||
-		(
-			await exec(
-				"docker",
-				["context", "inspect", "--format", "{{.Endpoints.docker.Host}}"],
-				{ timeout: 5000 },
-			)
-		).stdout.trim();
-
-	assert.ok(
-		endpoint.startsWith("unix:///") || endpoint.startsWith("npipe:////./pipe/"),
-		"Qualification requires a local Docker socket",
-	);
-
-	return endpoint;
-}
-const interruption = new AbortController();
-function interrupt() {
-	interruption.abort(new Error("Local qualification interrupted"));
-}
-process.once("SIGINT", interrupt);
-process.once("SIGTERM", interrupt);
 
 export class LocalBrokerLab {
 	readonly project = `flume-lab-${randomUUID()}`;
 	readonly password = `lab-${randomUUID()}`;
-	private constructor(readonly endpoint: string) {}
-	static async local() {
-		return new LocalBrokerLab(await localEndpoint());
+	readonly endpoint: string;
+	readonly interrupted: AbortSignal;
+
+	private constructor(props: {
+		readonly endpoint: string;
+		readonly interrupted: AbortSignal;
+	}) {
+		this.endpoint = props.endpoint;
+		this.interrupted = props.interrupted;
 	}
+
+	static async local(): Promise<LocalBrokerLab> {
+		return new LocalBrokerLab({
+			endpoint: await localDockerEndpoint(),
+			interrupted: interruption(),
+		});
+	}
+
+	compose(...args: string[]): Promise<string> {
+		return this.composeWith(["qualification/compose.yaml"], ...args);
+	}
+
+	composeWith(files: readonly string[], ...args: string[]): Promise<string> {
+		return this.docker(
+			"compose",
+			"-p",
+			this.project,
+			...files.flatMap((file) => ["-f", file]),
+			...args,
+		);
+	}
+
 	async docker(...args: string[]): Promise<string> {
 		const { stdout } = await exec(
 			"docker",
@@ -52,34 +53,10 @@ export class LocalBrokerLab {
 					FLUME_LAB_PASSWORD: this.password,
 				},
 				timeout: 60_000,
-				signal: args.includes("down") ? undefined : interruption.signal,
+				signal: args.includes("down") ? undefined : this.interrupted,
 			},
 		);
+
 		return stdout.trim();
-	}
-
-	compose(...args: string[]) {
-		return this.docker(
-			"compose",
-			"-p",
-			this.project,
-			"-f",
-			"qualification/compose.yaml",
-			...args,
-		);
-	}
-}
-export async function eventually<T>(observation: () => Promise<T>): Promise<T> {
-	const deadline = performance.now() + 30_000;
-	for (;;) {
-		try {
-			return await observation();
-		} catch (error) {
-			interruption.signal.throwIfAborted();
-
-			if (performance.now() >= deadline) throw error;
-
-			await delay(150);
-		}
 	}
 }

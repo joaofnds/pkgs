@@ -1,199 +1,105 @@
 import assert from "node:assert/strict";
+import { LocalBrokerLab } from "./local-broker-lab";
 import {
-	AckPolicy,
-	DiscardPolicy,
-	jetstream,
-	jetstreamManager,
-	StorageType,
-} from "@nats-io/jetstream";
-import { connect } from "@nats-io/transport-node";
-import { eventually, LocalBrokerLab } from "./local-broker-lab";
+	NATS_NODES,
+	ReplicatedJetStream,
+	StoredJob,
+} from "./replicated-jet-stream";
 
-const natsNodes = ["nats-a", "nats-b", "nats-c"];
+const WITHOUT_QUORUM = "without-quorum";
 
 export async function jetStreamFailover(lab: LocalBrokerLab) {
-	const servers = await Promise.all(
-		natsNodes.map((node) => lab.compose("port", node, "4222")),
-	);
-	const connection = await connect({
-		servers,
-		user: "operator",
-		pass: lab.password,
-		ignoreClusterUpdates: true,
-		reconnectTimeWait: 100,
-		timeout: 2000,
+	await using jobs = await ReplicatedJetStream.create(lab);
+	const first = await jobs.publish("before-fault");
+
+	await jobs.settle([first.seq]);
+	const leader = await jobs.leaderOnceReplicated(first);
+	const [survivor, minority] = NATS_NODES.filter((node) => node !== leader);
+
+	const { second, electedWriteMs } = await writeAfterElection(jobs, {
+		leader,
+		first,
 	});
 
-	try {
-		const admin = await eventually(() =>
-			jetstreamManager(connection, { timeout: 1000 }),
-		);
-		const client = jetstream(connection);
-		const name = "JOBS";
-		const subject = "fixture.jobs";
+	await jobs.kill(survivor);
+	await jobs.requireRefusedWithoutQuorum(minority, WITHOUT_QUORUM);
 
-		await eventually(() =>
-			admin.streams.add({
-				name,
-				subjects: [subject],
-				num_replicas: 3,
-				storage: StorageType.File,
-				discard: DiscardPolicy.New,
-				max_bytes: 1_048_576,
-			}),
-		);
-		const durable = "workers";
+	const { durableAckFloor, restoredConsumerMs } = await restore(jobs, {
+		nodes: [leader, survivor],
+		confirmed: [first, second],
+	});
 
-		await eventually(() =>
-			admin.consumers.add(name, {
-				durable_name: durable,
-				ack_policy: AckPolicy.Explicit,
-				num_replicas: 3,
-			}),
-		);
-		const first = await client.publish(subject, "before-fault", {
-			timeout: 2000,
-		});
-		const consumer = await client.consumers.get(name, durable);
-		const delivery = await consumer.next({ expires: 2000 });
+	assert.equal(durableAckFloor, first.seq);
+	const recoveredUnknown = await jobs.storedAfter(second.seq, WITHOUT_QUORUM);
+	const resumed = await jobs.publish("after-restoration");
 
-		assert.ok(delivery);
-		assert.equal(delivery.seq, first.seq);
-		assert.equal(await delivery.ackAck({ timeout: 2000 }), true);
-		const leader = await eventually(async () => {
-			const { cluster } = await admin.streams.info(name);
+	await jobs.settle([second.seq, ...recoveredUnknown, resumed.seq]);
+	const settled = await jobs.position();
 
-			assert.ok(cluster?.leader && natsNodes.includes(cluster.leader));
-			assert.equal(cluster.replicas?.filter((node) => node.current).length, 2);
-			const position = await admin.consumers.info(name, durable);
+	assert.equal(settled.ack_floor.stream_seq, resumed.seq);
 
-			assert.equal(position.ack_floor.stream_seq, first.seq);
-			assert.equal(
-				position.cluster?.replicas?.filter((node) => node.current).length,
-				2,
-			);
+	return {
+		settings: await settingsOf(jobs),
+		leader,
+		restoredAckFloor: settled.ack_floor.stream_seq,
+		recoveredUnknown,
+		durableAckFloor,
+		restoredConsumerMs,
+		confirmed: [first.seq, second.seq],
+		missingAfterRestart: 0,
+		quorumLossOutcome: "unconfirmed",
+		electedWriteMs,
+	};
+}
 
-			return cluster.leader;
-		});
-		const trigger = performance.now();
+async function writeAfterElection(
+	jobs: ReplicatedJetStream,
+	{ leader, first }: { readonly leader: string; readonly first: StoredJob },
+): Promise<{ second: StoredJob; electedWriteMs: number }> {
+	const killedAt = performance.now();
 
-		await lab.compose("kill", "-s", "SIGKILL", leader);
-		await eventually(async () => {
-			assert.equal(
-				(await admin.streams.getMessage(name, { seq: first.seq }))?.string(),
-				"before-fault",
-			);
-		});
-		const second = await client.publish(subject, "after-election", {
-			timeout: 3000,
-		});
-		const electedWriteMs = Math.ceil(performance.now() - trigger);
-		const survivor = natsNodes.find((node) => node !== leader);
+	await jobs.kill(leader);
+	await jobs.eventually(() => jobs.requireHeld(first));
+	const second = await jobs.publish("after-election");
 
-		assert.ok(survivor);
-		await lab.compose("kill", "-s", "SIGKILL", survivor);
-		const minority = natsNodes.find(
-			(node) => node !== leader && node !== survivor,
-		);
+	return {
+		second,
+		electedWriteMs: Math.ceil(performance.now() - killedAt),
+	};
+}
 
-		assert.ok(minority);
-		const isolated = await connect({
-			servers: await lab.compose("port", minority, "4222"),
-			user: "operator",
-			pass: lab.password,
-			reconnect: false,
-		});
+async function restore(
+	jobs: ReplicatedJetStream,
+	{
+		nodes,
+		confirmed,
+	}: {
+		readonly nodes: readonly string[];
+		readonly confirmed: readonly StoredJob[];
+	},
+): Promise<{ durableAckFloor: number; restoredConsumerMs: number }> {
+	const startedAt = performance.now();
 
-		try {
-			await isolated.flush();
-			await assert.rejects(
-				jetstream(isolated).publish(subject, "without-quorum", {
-					timeout: 1000,
-				}),
-			);
-			await isolated.flush();
-		} finally {
-			await isolated.close();
-		}
-		const restoreTrigger = performance.now();
+	await jobs.start(...nodes);
+	await jobs.streamOnceReplicated(confirmed);
+	const position = await jobs.positionOnceReplicated();
 
-		await lab.compose("start", leader, survivor);
-		await eventually(async () => {
-			for (const [seq, value] of [
-				[first.seq, "before-fault"],
-				[second.seq, "after-election"],
-			] as const) {
-				assert.equal(
-					(await admin.streams.getMessage(name, { seq }))?.string(),
-					value,
-				);
-			}
-			const { cluster } = await admin.streams.info(name);
+	return {
+		durableAckFloor: position.ack_floor.stream_seq,
+		restoredConsumerMs: Math.ceil(performance.now() - startedAt),
+	};
+}
 
-			assert.equal(cluster?.replicas?.filter((node) => node.current).length, 2);
-		});
-		const position = await eventually(async () => {
-			const consumer = await admin.consumers.info(name, durable);
+async function settingsOf(jobs: ReplicatedJetStream) {
+	const { config: stream } = await jobs.stream();
+	const { config: consumer } = await jobs.position();
 
-			assert.ok(
-				consumer.cluster?.leader && natsNodes.includes(consumer.cluster.leader),
-			);
-			assert.equal(
-				consumer.cluster.replicas?.filter((node) => node.current).length,
-				2,
-			);
-
-			return consumer;
-		});
-		const restoredConsumerMs = Math.ceil(performance.now() - restoreTrigger);
-
-		assert.equal(position.ack_floor.stream_seq, first.seq);
-		const { state, config } = await admin.streams.info(name);
-		const recoveredUnknown: number[] = [];
-
-		for (let seq = second.seq + 1; seq <= state.last_seq; seq++) {
-			assert.equal(
-				(await admin.streams.getMessage(name, { seq }))?.string(),
-				"without-quorum",
-			);
-			recoveredUnknown.push(seq);
-		}
-		const resumed = await client.publish(subject, "after-restoration", {
-			timeout: 3000,
-		});
-		const restored = await client.consumers.get(name, durable);
-
-		for (const expected of [second.seq, ...recoveredUnknown, resumed.seq]) {
-			const message = await restored.next({ expires: 3000 });
-
-			assert.ok(message);
-			assert.equal(message.seq, expected);
-			assert.equal(await message.ackAck({ timeout: 2000 }), true);
-		}
-		const settled = await admin.consumers.info(name, durable);
-
-		assert.equal(settled.ack_floor.stream_seq, resumed.seq);
-
-		return {
-			settings: {
-				replicas: config.num_replicas,
-				storage: config.storage,
-				discard: config.discard,
-				maxBytes: config.max_bytes,
-				ackPolicy: settled.config.ack_policy,
-				durableReplicas: settled.config.num_replicas,
-			},
-			leader,
-			restoredAckFloor: settled.ack_floor.stream_seq,
-			recoveredUnknown,
-			durableAckFloor: position.ack_floor.stream_seq,
-			restoredConsumerMs,
-			confirmed: [first.seq, second.seq],
-			missingAfterRestart: 0,
-			quorumLossOutcome: "unconfirmed",
-			electedWriteMs,
-		};
-	} finally {
-		await connection.close();
-	}
+	return {
+		replicas: stream.num_replicas,
+		storage: stream.storage,
+		discard: stream.discard,
+		maxBytes: stream.max_bytes,
+		ackPolicy: consumer.ack_policy,
+		durableReplicas: consumer.num_replicas,
+	};
 }

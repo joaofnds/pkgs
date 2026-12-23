@@ -7,20 +7,7 @@ export interface PackageManifest {
 	readonly version: string;
 }
 
-function parseManifest(directory: string): unknown {
-	const file = join(directory, "package.json");
-	return existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : undefined;
-}
-
-function nameAt(directory: string): unknown {
-	const manifest = parseManifest(directory);
-	return typeof manifest === "object" && manifest !== null && "name" in manifest
-		? manifest.name
-		: undefined;
-}
-
-// `from` resolves a transitive package as its dependent loads it, so the
-// recorded copy is the one that ran.
+/** Finds the package as `from` loads it, since a transitive package can be installed more than once and only that copy ran. */
 export function packageRoot(
 	name: string,
 	{ from }: { readonly from?: string } = {},
@@ -53,4 +40,17 @@ export function packageManifest(root: string): PackageManifest {
 	);
 
 	return { name: manifest.name, version: manifest.version };
+}
+
+function parseManifest(directory: string): unknown {
+	const file = join(directory, "package.json");
+	return existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : undefined;
+}
+
+function nameAt(directory: string): unknown {
+	const manifest = parseManifest(directory);
+
+	return typeof manifest === "object" && manifest !== null && "name" in manifest
+		? manifest.name
+		: undefined;
 }
