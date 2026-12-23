@@ -7,7 +7,6 @@ import {
 	extensionIntervalMs,
 	FlumeInstance,
 	PreparedConsumer,
-	reconnectDelayMs,
 	Subscription,
 	TopologyLostError,
 } from "@joaofnds/flume";
@@ -19,6 +18,7 @@ import {
 	ParkingPublisher,
 } from "./nats-delivered-message";
 import { positionName, pullSubject } from "./nats-names";
+import { PullBackoff } from "./pull-backoff";
 import { classifyPullError, PullEnding } from "./pull-failure";
 import { settlesDeliveryOf } from "./reply-delivery";
 import { UnfencedLease } from "./unfenced-lease";
@@ -67,8 +67,6 @@ interface PullFailure {
 	readonly ending: PullEnding;
 }
 
-type PullOutcome = "completed" | PullFailure;
-
 export interface NatsConsumerOptions {
 	readonly sub: Subscription;
 	readonly terms: ConsumerTerms;
@@ -101,6 +99,8 @@ export class NatsConsumer implements PreparedConsumer {
 	private readonly flush: () => Promise<void>;
 	private readonly parking: ParkingPublisher;
 	private readonly deletePosition: () => Promise<void>;
+	private readonly topicBackoff: PullBackoff;
+	private readonly redriveBackoff: PullBackoff;
 
 	constructor(options: NatsConsumerOptions) {
 		this.sub = options.sub;
@@ -112,6 +112,9 @@ export class NatsConsumer implements PreparedConsumer {
 		this.flush = options.flush;
 		this.parking = options.parking;
 		this.deletePosition = options.deletePosition;
+		const { clock, random } = options.instance;
+		this.topicBackoff = new PullBackoff({ clock, random, terms: this.terms });
+		this.redriveBackoff = new PullBackoff({ clock, random, terms: this.terms });
 	}
 
 	async activate(): Promise<void> {
@@ -157,35 +160,54 @@ export class NatsConsumer implements PreparedConsumer {
 	}
 
 	private async read(): Promise<void> {
-		let failedPulls = 0;
 		while (!this.stopping) {
 			if (this.connection.reconnecting) {
 				await this.pause();
 				continue;
 			}
-
-			const free = this.sub.slots - this.inFlight.size;
-			if (free === 0) {
+			if (this.freeSlots === 0) {
 				await Promise.race(this.inFlight);
 				continue;
 			}
 
-			const outcome = await this.pullRoutes(free);
-			if (outcome === "completed") {
-				failedPulls = 0;
-			} else if (outcome.ending === "lost") {
-				this.end("lost", new TopologyLostError(outcome.cause));
-			} else if (outcome.ending === "failed") {
-				this.end("failed", outcome.cause);
-			} else {
-				this.owner.readFailed(outcome.cause);
-				await this.pause(reconnectDelayMs(this.instance.random, failedPulls++));
-			}
+			await this.pullRedriven();
+			if (this.freeSlots === 0 || this.stopping || this.connection.reconnecting)
+				continue;
+
+			if (await this.pulled(this.routes.topic)) this.topicBackoff.succeeded();
+			else await this.pause(this.topicBackoff.failed());
 		}
+	}
+
+	private get freeSlots(): number {
+		return this.sub.slots - this.inFlight.size;
+	}
+
+	private async pullRedriven(): Promise<void> {
+		const { redrive } = this.routes;
+		if (redrive === undefined || this.redriveBackoff.waiting) return;
+
+		if (await this.pulled(redrive)) this.redriveBackoff.succeeded();
+		else this.redriveBackoff.failed();
+	}
+
+	/** Pulls the route once for every free slot and resolves whether it answered. A route that is gone or denied ends the subscription. */
+	private async pulled(route: Route): Promise<boolean> {
+		const failure = await this.pullOnce(route, this.freeSlots);
+		if (failure === undefined) return true;
+
+		if (failure.ending === "lost")
+			this.end("lost", new TopologyLostError(failure.cause));
+		else if (failure.ending === "failed") this.end("failed", failure.cause);
+		else void this.explain(route, failure.cause);
+
+		return false;
 	}
 
 	/** Waits for the connection to change or the subscription to stop, and no longer than `delayMs` when given one. */
 	private async pause(delayMs?: number): Promise<void> {
+		if (this.stopping) return;
+
 		const woken = Promise.withResolvers<void>();
 		this.wake = woken.resolve;
 		const unwatch = this.connection.onChange(woken.resolve);
@@ -212,21 +234,11 @@ export class NatsConsumer implements PreparedConsumer {
 		this.owner.fail(reason, cause);
 	}
 
-	private async pullRoutes(free: number): Promise<PullOutcome> {
-		if (this.routes.redrive === undefined)
-			return this.pullOnce(this.routes.topic, free);
-
-		const redriven = await this.pullOnce(this.routes.redrive, free);
-		if (redriven !== "completed") return redriven;
-
-		const left = this.sub.slots - this.inFlight.size;
-		if (left === 0 || this.stopping) return "completed";
-
-		return this.pullOnce(this.routes.topic, left);
-	}
-
 	/** Sends one pull and dispatches what it brings. One the connection drops under ends there, since the server forgets it with the connection. */
-	private async pullOnce(route: Route, batch: number): Promise<PullOutcome> {
+	private async pullOnce(
+		route: Route,
+		batch: number,
+	): Promise<PullFailure | undefined> {
 		const pulledAtMs = this.instance.clock.monotonicNow();
 		try {
 			this.pull = route.source.pull({
@@ -235,18 +247,21 @@ export class NatsConsumer implements PreparedConsumer {
 			});
 			for await (const msg of this.pull)
 				this.dispatch(this.delivered(route, msg, pulledAtMs));
-			return "completed";
+			return undefined;
 		} catch (cause) {
-			if (this.connection.reconnecting) return "completed";
+			if (this.connection.reconnecting) return undefined;
 
-			const ending = classifyPullError(cause);
-			if (ending !== "transient") return { cause, ending };
-
-			const loss = await this.lossOf(route);
-			return loss === undefined
-				? { cause, ending }
-				: { cause: loss, ending: "lost" };
+			return { cause, ending: classifyPullError(cause) };
 		}
+	}
+
+	/** Reports a pull that failed with no word of why, once the server has said whether its consumer is gone. */
+	private async explain(route: Route, cause: unknown): Promise<void> {
+		const loss = await this.lossOf(route);
+		if (this.stopping) return;
+
+		if (loss === undefined) this.owner.readFailed(cause);
+		else this.end("lost", new TopologyLostError(loss));
 	}
 
 	private delivered(

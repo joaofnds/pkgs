@@ -30,6 +30,7 @@ import {
 	TimeoutError,
 } from "@nats-io/transport-node";
 import { rejectionOf } from "../test/rejection-of";
+import { elapsed } from "./elapsed";
 import { GuardedBrokerProbe } from "./guarded-broker-probe";
 import { NatsConnectionState } from "./nats-connection-state";
 import {
@@ -52,6 +53,8 @@ import { StatusFeed } from "./test-support/status-feed";
 const systemClock = new SystemClock();
 const DISCONNECT: Status = { type: "disconnect", server: "127.0.0.1:4222" };
 const RECONNECT: Status = { type: "reconnect", server: "127.0.0.1:4222" };
+/** Half of the first reconnect delay's ceiling, as the fake random draws it. */
+const FIRST_DELAY_MS = 125;
 /** The longest pause after a failed pull. */
 const MAX_RECONNECT_DELAY_MS = 10_000;
 
@@ -106,10 +109,22 @@ class ArrivingPull implements Pull {
 	stop(): void {}
 }
 
+/** The messages of each of its pulls, one after the other. */
+class JoinedPull implements Pull {
+	constructor(private readonly pulls: readonly Pull[]) {}
+
+	async *[Symbol.asyncIterator](): AsyncIterator<JetStreamDelivery> {
+		for (const pull of this.pulls) yield* pull;
+	}
+
+	stop(): void {}
+}
+
 class ScriptedPulls implements PullSource {
 	sent = 0;
 	lookupFailure: unknown;
 	lookups = 0;
+	beforeLookup = Promise.resolve();
 
 	constructor(
 		readonly script: Pull[] = [],
@@ -126,9 +141,19 @@ class ScriptedPulls implements PullSource {
 
 	async lookup(): Promise<unknown> {
 		this.lookups++;
+		await this.beforeLookup;
 		if (this.lookupFailure !== undefined) throw this.lookupFailure;
 		return {};
 	}
+}
+
+function pulled(source: ScriptedPulls, times: number): Promise<void> {
+	return pollUntil(
+		`${times} pulls are sent`,
+		() => source.sent === times,
+		1_000,
+		systemClock,
+	);
 }
 
 function redriveOf(script: Pull[] = [], log: string[] = []): ScriptedPulls {
@@ -276,6 +301,70 @@ describe(NatsConsumer, () => {
 		expect(subject.lifetime.state.status).toBe("stopped");
 	});
 
+	it("reads on, and stops, while the server has yet to say whether its consumer is gone", async () => {
+		const pulls = new ScriptedPulls([new EndedPull(new TimeoutError())]);
+		pulls.beforeLookup = new Promise(() => {});
+		const subject = consumerOf(pulls);
+		await subject.activate();
+		await pollUntil(
+			"the lookup is sent",
+			() => pulls.lookups === 1,
+			1_000,
+			systemClock,
+		);
+
+		clock.advance(FIRST_DELAY_MS);
+		await pollUntil(
+			"the second pull is sent",
+			() => pulls.sent === 2,
+			1_000,
+			systemClock,
+		);
+		await subject.stop();
+
+		expect(subject.lifetime.state.status).toBe("stopped");
+	});
+
+	it("reports no failed read once it has stopped", async () => {
+		const pulls = new ScriptedPulls([new EndedPull(new TimeoutError())]);
+		const lookup = Promise.withResolvers<void>();
+		pulls.beforeLookup = lookup.promise;
+		const subject = consumerOf(pulls);
+		const failures = readFailuresOf(subject);
+		await subject.activate();
+		await pollUntil(
+			"the lookup is sent",
+			() => pulls.lookups === 1,
+			1_000,
+			systemClock,
+		);
+
+		await subject.stop();
+		lookup.resolve();
+		await elapsed(0, systemClock);
+
+		expect(failures).toEqual([]);
+	});
+
+	it("stops at once when its pull fails as it stops", async () => {
+		const arrival = Promise.withResolvers<JetStreamDelivery>();
+		const pulls = new ScriptedPulls([new ArrivingPull(arrival.promise)]);
+		const subject = consumerOf(pulls);
+		await subject.activate();
+		await pollUntil(
+			"the pull is sent",
+			() => pulls.sent === 1,
+			1_000,
+			systemClock,
+		);
+
+		const stopping = subject.stop();
+		arrival.reject(new TimeoutError());
+		await stopping;
+
+		expect(subject.lifetime.state.status).toBe("stopped");
+	});
+
 	it("pauses for the first delay again after a completed pull ends a run of failures", async () => {
 		const failed = () =>
 			new EndedPull(new PullStatusError(409, "Exceeded MaxWaiting"));
@@ -295,7 +384,7 @@ describe(NatsConsumer, () => {
 			1_000,
 			systemClock,
 		);
-		clock.advance(125);
+		clock.advance(FIRST_DELAY_MS);
 		await pollUntil(
 			"the second pull is fetched",
 			() => pulls.sent === 2,
@@ -310,7 +399,7 @@ describe(NatsConsumer, () => {
 			systemClock,
 		);
 
-		clock.advance(125);
+		clock.advance(FIRST_DELAY_MS);
 
 		await pollUntil(
 			"the fifth pull is fetched",
@@ -360,6 +449,32 @@ describe(NatsConsumer, () => {
 			);
 
 			expect(log).toEqual(["topic 4", "stopped", "back", "topic 4"]);
+		});
+
+		it("sends no topic pull after its redrive pull until the connection is back", async () => {
+			const statuses = new StatusFeed();
+			const log: string[] = [];
+			const redrive = redriveOf([new WaitingPull()], log);
+			const topic = new ScriptedPulls([], log);
+			await consumerOf(topic, { statuses, redrive }).activate();
+			await pollUntil(
+				"the redrive pull is sent",
+				() => redrive.sent === 1,
+				1_000,
+				systemClock,
+			);
+
+			await statuses.push(DISCONNECT);
+			log.push("back");
+			await statuses.push(RECONNECT);
+			await pollUntil(
+				"the topic is pulled",
+				() => topic.sent === 1,
+				1_000,
+				systemClock,
+			);
+
+			expect(log).toEqual(["redrive 4", "back", "redrive 4", "topic 4"]);
 		});
 
 		it("reports no failed read for a pull that fails with it", async () => {
@@ -574,6 +689,36 @@ describe(NatsConsumer, () => {
 			);
 			handling.resolve();
 			expect(log).toEqual(["redrive 4", "topic 3"]);
+		});
+
+		it("pulls no topic while they fill every slot", async () => {
+			const log: string[] = [];
+			const redriven = Array.from(
+				{ length: subscription.slots },
+				() => new ArrivingPull(Promise.resolve(new SpyJetStreamDelivery())),
+			);
+			const handling = Promise.withResolvers<void>();
+			let handled = 0;
+			const subject = consumerOf(new ScriptedPulls([], log), {
+				redrive: redriveOf([new JoinedPull(redriven)], log),
+				deliver: () => {
+					handled++;
+					return handling.promise;
+				},
+			});
+
+			await subject.activate();
+
+			await pollUntil(
+				"every slot is taken",
+				() => handled === subscription.slots,
+				1_000,
+				systemClock,
+			);
+			await elapsed(0, systemClock);
+			const whileFull = [...log];
+			handling.resolve();
+			expect(whileFull).toEqual(["redrive 4"]);
 		});
 
 		it("parks a redriven delivery under the redrive stream's position", async () => {
@@ -843,6 +988,54 @@ describe(NatsConsumer, () => {
 				reason: "lost",
 				cause: expect.any(TopologyLostError),
 			});
+		});
+	});
+
+	describe("when its redrive route does not answer", () => {
+		it("goes on reading the topic, and pulls the redrive route again once its delay has passed", async () => {
+			const redrive = redriveOf([new EndedPull(new TimeoutError())]);
+			const waiting = new WaitingPull();
+			const topic = new ScriptedPulls([
+				new EndedPull(),
+				new EndedPull(),
+				waiting,
+			]);
+			const subject = consumerOf(topic, { redrive });
+			const failures = readFailuresOf(subject);
+			await subject.activate();
+			await pulled(topic, 3);
+			const sentWithinDelay = redrive.sent;
+
+			clock.advance(FIRST_DELAY_MS);
+			waiting.stop();
+
+			await pulled(redrive, 2);
+			expect([sentWithinDelay, failures]).toEqual([
+				1,
+				[expect.any(TimeoutError)],
+			]);
+		});
+
+		it("waits for the first delay again after it has answered in between", async () => {
+			const waiting = [new WaitingPull(), new WaitingPull(), new WaitingPull()];
+			const topic = new ScriptedPulls([...waiting]);
+			const redrive = redriveOf([
+				new EndedPull(new TimeoutError()),
+				new EndedPull(),
+				new EndedPull(new TimeoutError()),
+			]);
+			await consumerOf(topic, { redrive }).activate();
+			await pulled(topic, 1);
+			clock.advance(FIRST_DELAY_MS);
+			waiting[0].stop();
+			await pulled(topic, 2);
+			waiting[1].stop();
+			await pulled(topic, 3);
+
+			clock.advance(FIRST_DELAY_MS);
+			waiting[2].stop();
+
+			await pulled(redrive, 4);
 		});
 	});
 
