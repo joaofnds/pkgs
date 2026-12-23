@@ -6,12 +6,9 @@ import { Collector } from "../src/collector";
 import { RetentionAlteredBroker } from "../src/retention-altered-broker";
 import { SweepRendezvous } from "../src/sweep-rendezvous";
 import { ConditionWait } from "../src/wait";
+import { nextTurn } from "./next-turn";
 
 const orders = new Topic("orders");
-
-function nextTurn(): Promise<void> {
-	return new Promise((resolve) => setImmediate(resolve));
-}
 
 function sweepOf(signal = new AbortController().signal): TopicSweep {
 	return {
