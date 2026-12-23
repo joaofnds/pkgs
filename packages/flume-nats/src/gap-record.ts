@@ -10,10 +10,10 @@ export interface Totals {
 
 export interface GapRecord {
 	readonly totals: Readonly<Record<string, Totals>>;
-	readonly parked?: Readonly<Record<string, ParkedExpiryTotals>>;
-	readonly intent?: Intent;
+	readonly parked: Readonly<Record<string, ParkedExpiryTotals>> | undefined;
+	readonly intent: Intent | undefined;
 	/** Server time of the last sweep that purged the topic, written by a sweep that purged only parkings, since the record's own time then tells when that sweep ran. */
-	readonly sweptAtMs?: number;
+	readonly sweptAtMs: number | undefined;
 }
 
 /** What a sweep records before it purges, so a sweep that finds it dead can complete it. */
@@ -31,7 +31,12 @@ export interface Losses {
 
 export type LossRecord = Readonly<Record<string, Losses>>;
 
-/** Any credential that may run flume may write the record, so the sweep reads it as untrusted and acts on no value outside its shape. */
+/**
+ * Any credential that may run flume may write the record, so the sweep reads
+ * it as untrusted and acts on no value outside its shape. The fields it does
+ * not know stay on the value returned, since a sweep that rewrote the record
+ * without them would erase what a newer version keeps there.
+ */
 export function gapRecordOf(message: StoredMsg): GapRecord {
 	const value = jsonOf(message);
 	if (!isObject(value)) throw new GapRecordInvalidError(message.subject);
@@ -45,7 +50,7 @@ export function gapRecordOf(message: StoredMsg): GapRecord {
 	)
 		throw new GapRecordInvalidError(message.subject);
 
-	return { totals, parked, intent, sweptAtMs };
+	return { ...value, totals, parked, intent, sweptAtMs };
 }
 
 export function lossRecordOf(message: StoredMsg): LossRecord {

@@ -70,6 +70,7 @@ const LIVE_INTENT_MS = 2 * SHORT_PERIOD_MS;
 const SERVER_CLOCK_WAIT_MS = 10_000;
 const PUBLISH_BATCH = 1_000;
 const MAX_AGE_MS = 1_000;
+const NO_LOSS = { neverDelivered: 0, removedWhilePending: 0, unknown: 0 };
 const NOTHING: GapTotals = {
 	neverDelivered: { count: 0, bound: "exact" },
 	removedWhilePending: { count: 0, bound: "exact" },
@@ -1192,6 +1193,72 @@ describe(NatsRetentionSweep, () => {
 				});
 			},
 		);
+	});
+
+	describe("when a newer version wrote fields this one does not know to the topic's record", () => {
+		/** A record of a newer version, its subscription's totals and expiries included. */
+		function newerRecord(topic: Topic) {
+			const charged = consumerName(charge(topic));
+			return {
+				totals: { [charged]: { ...NO_LOSS, neverDelivered: 1, skipped: 2 } },
+				parked: { [charged]: { expired: 4, unknown: 0, archived: 3 } },
+				compactedAtMs: 7,
+			};
+		}
+
+		async function recordOf(topic: Topic): Promise<unknown> {
+			const message = await manager.streams.getMessage(TOPOLOGY_STREAM, {
+				last_by_subj: gapRecordSubject(topic),
+			});
+			return message?.json();
+		}
+
+		it("keeps them while it adds what it removed", async () => {
+			const topic = uniqueTopic();
+			const cutoffMs = await stored(topic);
+			await consumer(topic, "charge", { read: 0, acknowledged: [] });
+			const sequences = await parked(charge(topic));
+			const parkingCutoffMs = await parkedAtMs(topic, sequences[3] ?? 0);
+			const newer = newerRecord(topic);
+			await recorded(topic, newer);
+
+			await sweepOf(topic, cutoffMs, {
+				periodMs: 0,
+				parkings: [{ subscription: charge(topic), cutoffMs: parkingCutoffMs }],
+			});
+
+			const charged = consumerName(charge(topic));
+			expect(await recordOf(topic)).toEqual({
+				...newer,
+				totals: { [charged]: { ...NO_LOSS, neverDelivered: 4, skipped: 2 } },
+				parked: { [charged]: { expired: 7, unknown: 0, archived: 3 } },
+			});
+		});
+
+		it("keeps them when it finds nothing to remove", async () => {
+			const topic = uniqueTopic();
+			await stored(topic);
+			const newer = newerRecord(topic);
+			await recorded(topic, newer);
+
+			await sweepOf(topic, 0, { periodMs: 0 });
+
+			expect(await recordOf(topic)).toEqual(newer);
+		});
+
+		it("keeps them while it completes a dead sweep", async () => {
+			const topic = uniqueTopic();
+			await stored(topic);
+			const newer = newerRecord(topic);
+			await recorded(topic, {
+				...newer,
+				intent: { purgeBelow: 1, counts: {}, parkings: {} },
+			});
+
+			await sweepOf(topic, 0, { periodMs: 0 });
+
+			expect(await recordOf(topic)).toEqual(newer);
+		});
 	});
 
 	describe("when a sweep of the topic found nothing to remove less than 80% of a period ago", () => {

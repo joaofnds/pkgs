@@ -80,6 +80,13 @@ const NO_GAPS: Totals = {
 	unknown: 0,
 };
 
+const NO_RECORD: GapRecord = {
+	totals: {},
+	parked: undefined,
+	intent: undefined,
+	sweptAtMs: undefined,
+};
+
 interface StoredRecord {
 	readonly sequence: number;
 	readonly record: GapRecord;
@@ -225,9 +232,11 @@ export class NatsRetentionSweep implements RetentionSweep {
 
 		const { totals, parked = {} } = stored.record;
 		const lost = unknownExpiries(topic, intent.parkings ?? {});
-		await this.write(topic, stored.sequence, {
+		await this.write(topic, stored, {
 			totals: added({ totals, counts: intent.counts }),
 			parked: parkedAdded(parked, lost),
+			intent: undefined,
+			sweptAtMs: undefined,
 		});
 		for (const gap of sweptGaps(topic, intent.counts)) counted(gap);
 		for (const expiry of lost) expired(expiry);
@@ -261,11 +270,16 @@ export class NatsRetentionSweep implements RetentionSweep {
 			Object.values(counts).every((count) => count.unknown === 0)
 		) {
 			if (purgesTopic)
-				await this.write(topic, stored.sequence, { totals, parked });
+				await this.write(topic, stored, {
+					totals,
+					parked,
+					intent: undefined,
+					sweptAtMs: undefined,
+				});
 			return;
 		}
 
-		const intended = await this.write(topic, stored.sequence, {
+		const sequence = await this.write(topic, stored, {
 			...stored.record,
 			intent: { purgeBelow, counts, parkings },
 		});
@@ -284,14 +298,19 @@ export class NatsRetentionSweep implements RetentionSweep {
 			)) ?? [];
 
 		const landed = topicPurge === "finished" ? counts : {};
-		await this.write(topic, intended, {
-			totals: added({ totals, counts: landed }),
-			parked: parkedAdded(parked, purged),
-			...(topicPurge === "finished" ? {} : { sweptAtMs }),
-			...(topicPurge === "stopped"
-				? { intent: { purgeBelow, counts, parkings: {} } }
-				: {}),
-		});
+		await this.write(
+			topic,
+			{ ...stored, sequence },
+			{
+				totals: added({ totals, counts: landed }),
+				parked: parkedAdded(parked, purged),
+				intent:
+					topicPurge === "stopped"
+						? { purgeBelow, counts, parkings: {} }
+						: undefined,
+				sweptAtMs: topicPurge === "finished" ? undefined : sweptAtMs,
+			},
+		);
 		for (const gap of sweptGaps(topic, landed)) counted(gap);
 		for (const expiry of purged) expired(expiry);
 	}
@@ -380,7 +399,7 @@ export class NatsRetentionSweep implements RetentionSweep {
 	private async read(topic: Topic): Promise<StoredRecord> {
 		const stored = await this.latest(gapRecordSubject(topic));
 		if (stored === undefined)
-			return { sequence: 0, record: { totals: {} }, writtenAtMs: 0 };
+			return { sequence: 0, record: NO_RECORD, writtenAtMs: 0 };
 
 		return {
 			sequence: stored.seq,
@@ -402,13 +421,13 @@ export class NatsRetentionSweep implements RetentionSweep {
 
 	private async write(
 		topic: Topic,
-		after: number,
-		record: GapRecord,
+		{ sequence, record }: StoredRecord,
+		written: GapRecord,
 	): Promise<number> {
 		const { seq } = await this.session().client.publish(
 			gapRecordSubject(topic),
-			JSON.stringify(record),
-			{ expect: { lastSubjectSequence: after } },
+			JSON.stringify({ ...record, ...written }),
+			{ expect: { lastSubjectSequence: sequence } },
 		);
 		return seq;
 	}
@@ -697,6 +716,7 @@ function added({
 			continue;
 		const current = sum[consumer];
 		sum[consumer] = {
+			...current,
 			neverDelivered: (current?.neverDelivered ?? 0) + count.neverDelivered,
 			removedWhilePending:
 				(current?.removedWhilePending ?? 0) + count.removedWhilePending,
