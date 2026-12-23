@@ -96,13 +96,13 @@ export class TopicStreams {
 
 	async reconcile(declaration: TopicDeclaration): Promise<void> {
 		const { streams } = this.session().manager;
-		const name = topicStreamName(declaration.topic);
-		const info = await this.requests.unlessMissing(() => streams.info(name));
-		if (info === undefined) return;
-
-		await this.requests.send(() =>
-			streams.update(name, { ...info.config, ...this.config(declaration) }),
+		const updated = await this.requests.unlessMissing(() =>
+			streams.update(
+				topicStreamName(declaration.topic),
+				this.config(declaration),
+			),
 		);
+		if (updated === undefined) return;
 
 		await this.shared.reconcile(TOPOLOGY_STREAM);
 	}

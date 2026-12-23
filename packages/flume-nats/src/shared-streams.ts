@@ -26,8 +26,8 @@ export class SharedStreams {
 		const { config } = info;
 		if (this.fieldsToChange(config).length === 0) return;
 
-		await this.requests.send(() =>
-			streams.update(stream, { ...config, ...this.wanted(config) }),
+		await this.requests.unlessMissing(() =>
+			streams.update(stream, this.wanted(config)),
 		);
 	}
 

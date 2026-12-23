@@ -9,13 +9,15 @@ import {
 } from "@joaofnds/flume";
 import { FakeClock } from "@joaofnds/flume/testing";
 import { FaultProxy, rejectionOf } from "@joaofnds/flume-test-support";
-import { jetstreamManager } from "@nats-io/jetstream";
+import { jetstreamManager, StorageType } from "@nats-io/jetstream";
 import { connect, TimeoutError } from "@nats-io/transport-node";
 import { UNANSWERED_FOR_MS } from "../src/jetstream-answers";
+import { parkingStreamName, parkingSubjects } from "../src/nats-names";
 import { NatsTopologyStore } from "../src/nats-topology-store";
 import { brokerUrl } from "./broker-url";
 import { asUser } from "./support/as-user";
 import { declaration } from "./support/declaration";
+import { deletingAtItsUpdate } from "./support/deleting-at-its-update";
 import { deniedByServer } from "./support/denied-by-server";
 import { JetStreamInspector } from "./support/jetstream-inspector";
 import { labelPrintOf } from "./support/label-print-of";
@@ -63,6 +65,44 @@ describe(NatsTopologyStore, () => {
 				cause: deniedByServer(),
 			}),
 		);
+	});
+
+	describe("when a stream is deleted while it is reconciled", () => {
+		let inspector: JetStreamInspector;
+
+		beforeEach(async () => {
+			inspector = await JetStreamInspector.connect();
+		});
+
+		afterEach(() => inspector.close());
+
+		it("leaves the topic missing", async () => {
+			const topology = deletingAtItsUpdate(inspector);
+			await topology.createTopic(declared);
+
+			await topology.reconcileTopic(declared);
+
+			expect(await topology.inspectTopic(declared)).toEqual({ kind: "absent" });
+		});
+
+		it("leaves the subscription's parking missing", async () => {
+			const topology = deletingAtItsUpdate(inspector);
+			const [subscription] = declaration(topic).subscriptions;
+			await topology.createTopic(declared);
+			await inspector.manager.streams.add({
+				name: parkingStreamName(topic),
+				subjects: [parkingSubjects(topic)],
+				storage: StorageType.Memory,
+			});
+			await topology.createPosition(subscription, "new");
+
+			await topology.reconcilePosition(subscription);
+
+			expect(await topology.inspectPosition(subscription)).toEqual({
+				kind: "absent",
+				lost: ["parking"],
+			});
+		});
 	});
 
 	describe("when the server leaves a request unanswered for thirty seconds", () => {

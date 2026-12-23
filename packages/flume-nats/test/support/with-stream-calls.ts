@@ -1,6 +1,9 @@
 import { JetStreamManager } from "@nats-io/jetstream";
 
-type StreamCalls = Pick<JetStreamManager["streams"], "purge" | "info">;
+type StreamCalls = Pick<
+	JetStreamManager["streams"],
+	"purge" | "info" | "update"
+>;
 
 export function withStreamCalls(
 	manager: JetStreamManager,
