@@ -67,7 +67,7 @@ export interface SweepFailedCall {
 	error: SweepFailureObservation;
 }
 
-export class FakeProbe implements Required<Probe> {
+export class FakeProbe implements Probe {
 	readonly publishedTopics: TopicObservation[] = [];
 	readonly publishFailedCalls: PublishFailedCall[] = [];
 	readonly handledCalls: HandledCall[] = [];
