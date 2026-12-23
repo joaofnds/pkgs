@@ -88,6 +88,7 @@ export class RedisBroker implements Broker {
 		private readonly connectionClock: Clock,
 	) {
 		validateRedisBrokerOptions(options);
+
 		this.url = options.url;
 		this.confirm = confirmationSetting(options.confirm);
 
@@ -134,6 +135,7 @@ export class RedisBroker implements Broker {
 		const connecting = new AbortController();
 
 		this.connecting = connecting;
+
 		try {
 			const establishing = AbortSignal.any([signal, connecting.signal]);
 
@@ -148,6 +150,7 @@ export class RedisBroker implements Broker {
 		await Promise.all(this.links.map((link) => link.connect(signal)));
 
 		requireSupportedServer(await this.control.info("server"));
+
 		await this.requireTransactions();
 		await this.requireBoundedNodeSize();
 		await checkConfirmation(this.control, this.confirm, this.probe);
@@ -227,6 +230,7 @@ export class RedisBroker implements Broker {
 			await reading.connect(signal);
 		} catch (cause) {
 			void this.endReading(reading);
+
 			throw cause;
 		}
 

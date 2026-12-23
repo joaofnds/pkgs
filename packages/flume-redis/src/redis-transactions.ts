@@ -59,6 +59,7 @@ export class RedisTransactions<C extends WatchingConnection = RedisConnection> {
 		};
 		const start = async () => {
 			waitLimit?.removeEventListener("abort", abandon);
+
 			try {
 				outcome.resolve(await this.isolated(section));
 			} catch (cause) {

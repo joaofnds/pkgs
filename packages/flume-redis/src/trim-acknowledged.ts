@@ -2,7 +2,7 @@ import { RedisConnection } from "./redis-connection";
 import { isErrorCode } from "./reply-codes";
 import { groupsOf, StreamGroups, streamDeleted } from "./stream-groups";
 import { StreamId } from "./stream-id";
-import { CHUNK_ENTRIES } from "./sweep-chunk";
+import { TRIM_OPTIONS } from "./sweep-chunk";
 
 export type RemovedWithoutGroups = "everything" | "nothing";
 
@@ -18,13 +18,15 @@ export async function trimAcknowledged(
 	const id = bound.toString();
 
 	do {
-		const removed = await control.xTrim(stream, "MINID", id, {
-			strategyModifier: "~",
-			LIMIT: CHUNK_ENTRIES,
-		});
+		const removed = await control.xTrim(
+			stream,
+			"MINID",
+			id,
+			TRIM_OPTIONS.approximately,
+		);
 		if (removed > 0) continue;
 
-		await control.xTrim(stream, "MINID", id);
+		await control.xTrim(stream, "MINID", id, TRIM_OPTIONS.exactly);
 
 		return;
 	} while (!signal.aborted);
@@ -46,6 +48,7 @@ async function acknowledgedBound(
 	}
 
 	let least: StreamId | undefined;
+
 	for (const group of groups) {
 		const bound = await groupBound(control, stream, group);
 		if (bound === undefined) continue;

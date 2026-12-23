@@ -24,7 +24,7 @@ export interface RouteContext {
 	readonly transactions: RedisTransactions;
 	readonly instance: FlumeInstance;
 	readonly lost: (cause: TopologyLostError) => void;
-	readonly refused: (cause: unknown) => void;
+	readonly failed: (cause: unknown) => void;
 	readonly sweepFailed: (cause: unknown) => void;
 }
 
@@ -64,7 +64,7 @@ export class RedisRoute {
 			instance,
 			acknowledged: () => this.trim?.acknowledged(),
 			lost: context.lost,
-			refused: context.refused,
+			failed: context.failed,
 		});
 	}
 

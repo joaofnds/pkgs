@@ -69,8 +69,11 @@ export function sweepIntentKey(topic: Topic): string {
 	return `flume:{${topic.name}}:intent`;
 }
 
-export function groupName(sub: SubscriptionAddress): string {
-	return `${sub.namespace}:${sub.name}`;
+export function groupName({
+	namespace,
+	name,
+}: Pick<SubscriptionAddress, "namespace" | "name">): string {
+	return `${namespace}:${name}`;
 }
 
 export function subscriptionOfGroup(

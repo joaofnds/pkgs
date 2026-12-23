@@ -46,7 +46,10 @@ export function instancePositionOfGroup(
 
 	if (rest.length > 0) return undefined;
 
-	const subscription = subscriptionOfGroup(topic, `${namespace}:${name}`);
+	const subscription = subscriptionOfGroup(
+		topic,
+		groupName({ namespace, name }),
+	);
 
 	return subscription === undefined ? undefined : { subscription, instanceId };
 }

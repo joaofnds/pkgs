@@ -34,7 +34,7 @@ export interface RedisSettlementOptions {
 	readonly instance: FlumeInstance;
 	readonly acknowledged: () => void;
 	readonly lost: (cause: TopologyLostError) => void;
-	readonly refused: (cause: unknown) => void;
+	readonly failed: (cause: unknown) => void;
 }
 
 export class RedisSettlement implements Settlement {
@@ -79,12 +79,12 @@ export class RedisSettlement implements Settlement {
 	}
 
 	private async acknowledgeAll(ids: readonly string[]): Promise<void> {
-		const { control, stream, position, refused, acknowledged } = this.options;
+		const { control, stream, position, failed, acknowledged } = this.options;
 
 		try {
 			await control.xAck(stream, position.group, [...ids]);
 		} catch (cause) {
-			if (isPermanentReply(cause)) refused(cause);
+			if (isPermanentReply(cause)) failed(cause);
 
 			throw cause;
 		}

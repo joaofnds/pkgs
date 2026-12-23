@@ -57,6 +57,7 @@ export function validateRedisBrokerOptions(options: RedisBrokerOptions): void {
 		});
 
 	if (probe !== undefined) validatePort("probe", probe, PROBE_PORT);
+
 	if (deduplication !== undefined && typeof deduplication !== "boolean")
 		throw new InvalidFlumeConfigurationError({
 			field: "deduplication",

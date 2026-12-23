@@ -104,6 +104,7 @@ export class RedisLink<Connection extends LinkedConnection = LinkedConnection> {
 			this.settling,
 			this.connection.ping(),
 		]).then(() => this.release());
+
 		await this.settling;
 	}
 
@@ -187,6 +188,7 @@ export class RedisLink<Connection extends LinkedConnection = LinkedConnection> {
 		};
 
 		this.connection.on("connect", closeIfEnded);
+
 		try {
 			await this.connection.connect();
 			await requireWritableWithin(this.answerWithinMs, {

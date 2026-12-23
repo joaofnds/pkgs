@@ -12,7 +12,7 @@ import {
 import { isErrorCode } from "./reply-codes";
 import { StreamGroups, streamDeleted } from "./stream-groups";
 import { StreamId } from "./stream-id";
-import { CHUNK_ENTRIES, PENDING_LISTED } from "./sweep-chunk";
+import { PENDING_LISTED, TRIM_OPTIONS, TrimPrecision } from "./sweep-chunk";
 import { SweepIntents } from "./sweep-intents";
 import { SweepTransactions } from "./sweep-transactions";
 
@@ -29,7 +29,7 @@ interface TrimBounds {
 interface ChunkPlan {
 	readonly first: StreamId;
 	readonly cutoff: StreamId;
-	readonly trims: "approximately" | "exactly";
+	readonly trims: TrimPrecision;
 	readonly groups: readonly string[];
 	readonly deleted: string;
 	readonly deletedUncounted: boolean;
@@ -138,14 +138,7 @@ async function trimChunk(
 	const transaction = connection
 		.multi()
 		.xInfoGroups(stream)
-		.xTrim(
-			stream,
-			"MINID",
-			cutoff.toString(),
-			trims === "exactly"
-				? undefined
-				: { strategyModifier: "~", LIMIT: CHUNK_ENTRIES },
-		)
+		.xTrim(stream, "MINID", cutoff.toString(), TRIM_OPTIONS[trims])
 		.xInfoStream(stream)
 		.xAdd(sweepIntentKey(topic), "*", { trimmed: "topic" })
 		.hSet(gapsKey(topic), COUNTED_DELETION, deleted);

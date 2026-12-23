@@ -101,7 +101,7 @@ export class RedisTopologyStore implements TopologyStore {
 		return topologyRead(this.control, () =>
 			subscription.delivery === DeliveryMode.Broadcast
 				? this.inspectBroadcastPosition(subscription)
-				: this.inspectWorkerPosition(subscription),
+				: this.inspectCompetingPosition(subscription),
 		);
 	}
 
@@ -124,6 +124,7 @@ export class RedisTopologyStore implements TopologyStore {
 	deletePosition(subscription: SubscriptionAddress): Promise<void> {
 		return topologyWrite(this.control, async () => {
 			const stream = topicStreamKey(subscription.topic);
+
 			for (const group of await this.positionGroups(subscription))
 				await destroyGroup(this.control, { stream, group });
 
@@ -146,7 +147,7 @@ export class RedisTopologyStore implements TopologyStore {
 		);
 	}
 
-	private async inspectWorkerPosition(
+	private async inspectCompetingPosition(
 		subscription: Subscription,
 	): Promise<PositionResource> {
 		const reads = await this.canRead(subscription);

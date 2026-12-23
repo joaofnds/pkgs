@@ -39,8 +39,7 @@ export class RedisConsumer implements PreparedConsumer {
 	private readonly redrive?: RedisRoute;
 	private readonly routes: readonly RedisRoute[];
 	private readonly slots: DeliverySlots;
-	private readonly stopped = Promise.withResolvers<void>();
-	private reopened = Promise.withResolvers<void>();
+	private wake = () => {};
 	private reads?: Promise<void>;
 	private readerId?: number;
 	private failedReads = 0;
@@ -67,7 +66,7 @@ export class RedisConsumer implements PreparedConsumer {
 			transactions,
 			instance,
 			lost: (cause: TopologyLostError) => this.end("lost", cause),
-			refused: (cause: unknown) => this.end("failed", cause),
+			failed: (cause: unknown) => this.end("failed", cause),
 			sweepFailed: (cause: unknown) => this.owner.sweepFailed(cause),
 		};
 
@@ -86,8 +85,7 @@ export class RedisConsumer implements PreparedConsumer {
 
 		reading.onReady(() => {
 			this.readerId = undefined;
-			this.reopened.resolve();
-			this.reopened = Promise.withResolvers<void>();
+			this.wake();
 		});
 	}
 
@@ -98,7 +96,8 @@ export class RedisConsumer implements PreparedConsumer {
 
 	async stop(): Promise<void> {
 		this.stopping = true;
-		this.stopped.resolve();
+		this.wake();
+
 		// Without it the server hands an entry added before it sees the socket
 		// close to this departed reader, and the entry waits out the lease.
 		await this.unblockReader();
@@ -118,8 +117,7 @@ export class RedisConsumer implements PreparedConsumer {
 		while (!this.stopping) {
 			const { free } = this.slots;
 
-			if (!this.reading.isOpen)
-				await Promise.race([this.reopened.promise, this.stopped.promise]);
+			if (!this.reading.isOpen) await this.untilWoken();
 			else if (free === 0) await this.slots.freed();
 			else await this.readInto(free);
 		}
@@ -146,17 +144,20 @@ export class RedisConsumer implements PreparedConsumer {
 		if (isPermanentReply(cause)) return this.end("failed", cause);
 
 		this.owner.readFailed(cause);
+
 		if (!this.reading.isOpen) return;
 
 		const delayMs = reconnectDelayMs(this.instance.random, this.failedReads);
 
 		this.failedReads += 1;
+
 		await this.pause(delayMs);
 	}
 
 	private async readOnce(free: number): Promise<void> {
 		const left =
 			this.redeliveries.dueInMs > 0 ? free : await this.takeRedeliveries(free);
+
 		if (left > 0) await this.readTopic(left);
 	}
 
@@ -193,21 +194,28 @@ export class RedisConsumer implements PreparedConsumer {
 	}
 
 	private async pause(delayMs: number): Promise<void> {
-		const woken = Promise.withResolvers<void>();
-		const cancel = this.instance.clock.after(delayMs, woken.resolve);
+		const cancel = this.instance.clock.after(delayMs, () => this.wake());
 
-		await Promise.race([
-			woken.promise,
-			this.reopened.promise,
-			this.stopped.promise,
-		]);
+		await this.untilWoken();
+
 		cancel();
+	}
+
+	private async untilWoken(): Promise<void> {
+		if (this.stopping) return;
+
+		const woken = Promise.withResolvers<void>();
+
+		this.wake = woken.resolve;
+
+		await woken.promise;
 	}
 
 	private end(reason: ConsumerFailureReason, cause: unknown): void {
 		if (this.stopping) return;
 
 		this.stopping = true;
+		this.wake();
 		void this.reading.end();
 
 		for (const route of this.routes) void route.stop();

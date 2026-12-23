@@ -14,13 +14,13 @@ import {
 	unparkMarkKey,
 } from "./redis-keys";
 import { StreamId } from "./stream-id";
-import { CHUNK_ENTRIES } from "./sweep-chunk";
+import { TRIM_OPTIONS, TrimPrecision } from "./sweep-chunk";
 import { SweepIntents } from "./sweep-intents";
 import { SweepTransactions } from "./sweep-transactions";
 
 interface ChunkTrim {
 	readonly cutoff: StreamId;
-	readonly trims: "approximately" | "exactly";
+	readonly trims: TrimPrecision;
 }
 
 interface TrimmedChunk {
@@ -40,7 +40,7 @@ export class ParkingTrim {
 	): Promise<void> {
 		const { topic } = subscription;
 		const cutoff = StreamId.firstAt(cutoffServerMs);
-		let trims: ChunkTrim["trims"] = "approximately";
+		let trims: TrimPrecision = "approximately";
 
 		while (!signal.aborted) {
 			const chunk = await this.transactions.runSweepWork((connection) =>
@@ -93,9 +93,7 @@ async function trimChunk(
 			parkingStreamKey(subscription),
 			"MINID",
 			cutoff.toString(),
-			trims === "exactly"
-				? undefined
-				: { strategyModifier: "~", LIMIT: CHUNK_ENTRIES },
+			TRIM_OPTIONS[trims],
 		)
 		.xAdd(sweepIntentKey(subscription.topic), "*", {
 			park: groupName(subscription),
