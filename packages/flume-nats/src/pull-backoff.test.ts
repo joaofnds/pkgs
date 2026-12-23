@@ -1,34 +1,16 @@
 import { beforeEach, describe, expect, it } from "bun:test";
-import { FakeClock, FakeRandom } from "@joaofnds/flume/testing";
+import { FakeRandom } from "@joaofnds/flume/testing";
 import { PullBackoff } from "./pull-backoff";
 
 const FIRST_DELAY_MS = 125;
 
 describe(PullBackoff, () => {
-	let clock: FakeClock;
 	let terms: { leaseMs: number };
 	let backoff: PullBackoff;
 
 	beforeEach(() => {
-		clock = new FakeClock();
 		terms = { leaseMs: 30_000 };
-		backoff = new PullBackoff({ clock, random: new FakeRandom(0.5), terms });
-	});
-
-	it("holds the next pull for the delay it gives a failed one, and none before it", () => {
-		const untouched = backoff.waiting;
-
-		const delayMs = backoff.failed();
-		clock.advance(FIRST_DELAY_MS - 1);
-		const before = backoff.waiting;
-		clock.advance(1);
-
-		expect({ untouched, delayMs, before, after: backoff.waiting }).toEqual({
-			untouched: false,
-			delayMs: FIRST_DELAY_MS,
-			before: true,
-			after: false,
-		});
+		backoff = new PullBackoff(new FakeRandom(0.5), terms);
 	});
 
 	it("doubles the delay with each failure and starts over after an answer", () => {

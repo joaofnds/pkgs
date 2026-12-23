@@ -15,7 +15,6 @@ import {
 	ParkingPublisher,
 } from "./nats-delivered-message";
 import { positionName, pullSubject } from "./nats-names";
-import { PullBackoff } from "./pull-backoff";
 import { pullExpiryMs } from "./pull-expiry";
 import { classifyPullError } from "./pull-failure";
 import { Pull, PullSource, Route } from "./pull-source";
@@ -32,7 +31,6 @@ export interface RouteContext {
 }
 
 export class NatsRoute {
-	readonly backoff: PullBackoff;
 	private readonly source: PullSource;
 	private readonly position: {
 		readonly stream: string;
@@ -47,13 +45,11 @@ export class NatsRoute {
 		{ source, stream }: Route,
 		private readonly context: RouteContext,
 	) {
-		const { sub, terms, instance, parking } = context;
-		const { clock, random } = instance;
+		const { sub, instance, parking } = context;
 
 		this.source = source;
 		this.position = { stream, consumer: positionName(sub, instance.id) };
 		this.parking = { subscription: sub, source: stream, publisher: parking };
-		this.backoff = new PullBackoff({ clock, random, terms });
 	}
 
 	needs(subject: string): boolean {

@@ -270,7 +270,7 @@ describe(NatsConsumer, () => {
 			await statuses.push(RECONNECT);
 			await pullsSent(topic, 1);
 
-			expect(log).toEqual(["redrive 4", "back", "redrive 4", "topic 4"]);
+			expect(log).toEqual(["redrive 4", "back", "topic 4"]);
 		});
 
 		it("reports no failed read for a pull that fails with it", async () => {
@@ -494,6 +494,25 @@ describe(NatsConsumer, () => {
 			handling.resolve();
 
 			expect(whileFull).toEqual(["redrive 4"]);
+		});
+
+		it("pulls from it again before it pulls the topic again", async () => {
+			const log: string[] = [];
+
+			await consumers
+				.open({
+					topic: new ScriptedPulls([new StubEndedPull()], log),
+					redrive: redriveOf([arrivedPull()], log),
+				})
+				.activate();
+
+			await pollUntil(
+				"the topic is pulled twice",
+				() => log.length === 4,
+				1_000,
+				systemClock,
+			);
+			expect(log).toEqual(["redrive 4", "topic 4", "redrive 4", "topic 4"]);
 		});
 
 		it("parks a redriven delivery under the redrive stream's position", async () => {
@@ -815,6 +834,27 @@ describe(NatsConsumer, () => {
 		});
 	});
 
+	describe("when its redrive route is empty", () => {
+		it("goes on reading the topic, and pulls the redrive route again once a second has passed", async () => {
+			const waiting = new StubWaitingPull();
+			const topic = new ScriptedPulls([
+				new StubEndedPull(),
+				new StubEndedPull(),
+				waiting,
+			]);
+			const redrive = redriveOf();
+			await consumers.open({ topic, redrive }).activate();
+			await pullsSent(topic, 3);
+			const sentWithinSecond = redrive.sent;
+
+			clock.advance(1_000);
+			waiting.stop();
+
+			await pullsSent(redrive, 2);
+			expect(sentWithinSecond).toBe(1);
+		});
+	});
+
 	describe("when its redrive route does not answer", () => {
 		it("goes on reading the topic, and pulls the redrive route again once its delay has passed", async () => {
 			const redrive = redriveOf([new StubEndedPull(new TimeoutError())]);
@@ -839,32 +879,6 @@ describe(NatsConsumer, () => {
 				1,
 				[expect.any(TimeoutError)],
 			]);
-		});
-
-		it("waits for the first delay again after it has answered in between", async () => {
-			const waiting = [
-				new StubWaitingPull(),
-				new StubWaitingPull(),
-				new StubWaitingPull(),
-			];
-			const topic = new ScriptedPulls([...waiting]);
-			const redrive = redriveOf([
-				new StubEndedPull(new TimeoutError()),
-				new StubEndedPull(),
-				new StubEndedPull(new TimeoutError()),
-			]);
-			await consumers.open({ topic, redrive }).activate();
-			await pullsSent(topic, 1);
-			clock.advance(FIRST_DELAY_MS);
-			waiting[0].stop();
-			await pullsSent(topic, 2);
-			waiting[1].stop();
-			await pullsSent(topic, 3);
-
-			clock.advance(FIRST_DELAY_MS);
-			waiting[2].stop();
-
-			await pullsSent(redrive, 4);
 		});
 	});
 
