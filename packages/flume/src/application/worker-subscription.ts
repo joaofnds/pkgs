@@ -16,6 +16,7 @@ import {
 import { SubscriptionObservation } from "../ports/probe";
 import { ConsumerStopFailedError } from "./consumer-stop-failed-error";
 import { GoverningTerms } from "./governing-terms";
+import { Attempt, LastCopies } from "./last-copies";
 import { observeSubscription } from "./observe-subscription";
 import { RecordedSettings } from "./recorded-settings";
 import { failedBy } from "./terminal-failure";
@@ -31,6 +32,11 @@ export interface SubscriptionHealth {
 
 export type StartPulling = (until: AbortSignal) => void;
 
+interface AttachedConsumer {
+	readonly handle: PreparedConsumer;
+	readonly detach: () => void;
+}
+
 export interface SubscriptionReports {
 	readonly failed: (failure: ConsumerFailure) => void;
 	readonly readFailed: (cause: unknown) => void;
@@ -42,14 +48,12 @@ export class WorkerSubscription {
 	readonly signal: AbortSignal = this.shutdown.signal;
 	private readonly lifetime = new ConsumerLifetime("starting");
 	private preparing?: Promise<PreparedConsumer>;
-	private handle?: PreparedConsumer;
-	private detach?: () => void;
-	private active = false;
-	private closing?: Promise<void>;
+	private attached?: AttachedConsumer;
 	private pulling?: Promise<void>;
+	private closing?: Promise<void>;
 	private droppedCount = 0;
 	private terms?: GoverningTerms;
-	private readonly running = new Map<string, DeliveredMessage>();
+	private readonly copies = new LastCopies();
 	private readonly deliveries = new InFlightWork();
 	readonly observation: SubscriptionHealth;
 
@@ -75,8 +79,8 @@ export class WorkerSubscription {
 
 	get state(): ConsumerState {
 		const state = this.lifetime.state;
-		if (state.status === "starting" && this.active && this.handle)
-			return this.handle.lifetime.state;
+		if (state.status === "starting" && this.pulling && this.attached)
+			return this.attached.handle.lifetime.state;
 
 		return state;
 	}
@@ -89,29 +93,20 @@ export class WorkerSubscription {
 		this.droppedCount++;
 	}
 
-	async runUnlessRunning(
-		msg: DeliveredMessage,
-		run: (lastCopy: () => DeliveredMessage) => Promise<void>,
-	): Promise<void> {
-		if (this.sub.delivery !== DeliveryMode.Broadcast) return run(() => msg);
+	run(msg: DeliveredMessage, attempt: Attempt): Promise<void> {
+		if (this.sub.delivery === DeliveryMode.Broadcast)
+			return this.copies.runUnlessRunning(msg, attempt);
 
-		const repeated = this.running.has(msg.id);
-
-		this.running.set(msg.id, msg);
-
-		if (repeated) return;
-
-		try {
-			await run(() => this.running.get(msg.id) ?? msg);
-		} finally {
-			this.running.delete(msg.id);
-		}
+		return attempt(() => msg);
 	}
 
 	get acceptsDelivery(): boolean {
 		const { status } = this.state;
 
-		return this.active && (status === "starting" || status === "running");
+		return (
+			this.pulling !== undefined &&
+			(status === "starting" || status === "running")
+		);
 	}
 
 	govern(recorded: RecordedSettings): void {
@@ -138,18 +133,19 @@ export class WorkerSubscription {
 
 		const handle = await this.preparing;
 
-		this.handle = handle;
 		handle.lifetime.observeReadFailures(this.reports.readFailed);
 		handle.lifetime.observeSweepFailures(this.reports.sweepFailed);
-		this.detach = handle.lifetime.observeTerminal((outcome) =>
-			this.consumerEnded(outcome, signal),
-		);
+		this.attached = {
+			handle,
+			detach: handle.lifetime.observeTerminal((outcome) =>
+				this.consumerEnded(outcome, signal),
+			),
+		};
 
 		return (until) => this.startPulling(handle, until);
 	}
 
 	private startPulling(handle: PreparedConsumer, signal: AbortSignal): void {
-		this.active = true;
 		this.pulling = Promise.resolve()
 			.then(() => {
 				if (!signal.aborted && this.acceptsDelivery) return handle.activate();
@@ -191,7 +187,7 @@ export class WorkerSubscription {
 			return;
 		}
 
-		if (this.active || start.aborted) {
+		if (this.pulling || start.aborted) {
 			this.lifetime.stop();
 			return;
 		}
@@ -202,11 +198,11 @@ export class WorkerSubscription {
 	}
 
 	private async dispose(): Promise<void> {
-		if (this.handle === undefined) await Promise.allSettled([this.preparing]);
+		if (!this.attached) await Promise.allSettled([this.preparing]);
 
 		const disposed = await Promise.allSettled([
-			Promise.try(() => this.detach?.()),
-			Promise.try(() => this.handle?.stop()),
+			Promise.try(() => this.attached?.detach()),
+			Promise.try(() => this.attached?.handle.stop()),
 			this.pulling,
 		]);
 

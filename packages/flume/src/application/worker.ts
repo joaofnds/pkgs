@@ -232,7 +232,7 @@ export class Worker {
 		if (!workerSub.acceptsDelivery)
 			return this.handBackUnrun(workerSub.sub, msg);
 
-		return workerSub.runUnlessRunning(msg, (lastCopy) =>
+		return workerSub.run(msg, (lastCopy) =>
 			new WorkerAttempt(
 				{
 					sub: workerSub.sub,
