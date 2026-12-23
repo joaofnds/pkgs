@@ -1,7 +1,7 @@
 import { Clock } from "@joaofnds/flume";
 import { pollUntil } from "@joaofnds/flume-test-support";
 import { createClient } from "redis";
-import { isErrorCode } from "../src/redis-connection";
+import { isErrorCode } from "../src/reply-codes";
 
 type Client = ReturnType<typeof createClient>;
 

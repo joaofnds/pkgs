@@ -1,9 +1,6 @@
-import {
-	groupsOf,
-	isErrorCode,
-	RedisConnection,
-	streamDeleted,
-} from "./redis-connection";
+import { RedisConnection } from "./redis-connection";
+import { isErrorCode } from "./reply-codes";
+import { groupsOf, StreamGroups, streamDeleted } from "./stream-groups";
 import { StreamId } from "./stream-id";
 
 const TRIM_STEP = 10_000;
@@ -69,7 +66,7 @@ async function acknowledgedBound(
 async function groupBound(
 	control: RedisConnection,
 	stream: string,
-	group: Awaited<ReturnType<typeof groupsOf>>[number],
+	group: StreamGroups[number],
 ): Promise<StreamId | undefined> {
 	const delivered = StreamId.parse(String(group["last-delivered-id"]));
 

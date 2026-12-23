@@ -12,8 +12,6 @@ import {
 } from "@joaofnds/flume";
 import { RedeliveryCheck } from "./redelivery-check";
 import {
-	isErrorCode,
-	isPermanentReply,
 	READ_BLOCK_MS,
 	RedisConnection,
 	RedisReadingConnection,
@@ -23,6 +21,7 @@ import { RedisLink } from "./redis-link";
 import { positionOf } from "./redis-position";
 import { RedisRoute } from "./redis-route";
 import { RedisTransactions } from "./redis-transactions";
+import { isErrorCode, isPermanentReply } from "./reply-codes";
 
 export interface RedisConsumerOptions {
 	readonly sub: Subscription;

@@ -13,12 +13,9 @@ import {
 	untilAborted,
 } from "@joaofnds/flume";
 import { RESP_TYPES, WatchError } from "redis";
+import { asBuffer } from "./as-buffer";
 import { readStoredEntry } from "./read-stored-entry";
-import {
-	isErrorCode,
-	RedisConnection,
-	refusedForMemory,
-} from "./redis-connection";
+import { RedisConnection } from "./redis-connection";
 import {
 	DEAD_LETTER_FIELD,
 	ENVELOPE_FIELD,
@@ -30,6 +27,7 @@ import {
 	unparkMarkKey,
 } from "./redis-keys";
 import { RedisTransactions } from "./redis-transactions";
+import { isErrorCode, refusedForMemory } from "./reply-codes";
 import { UnexpectedRedisTypeError } from "./unexpected-redis-type-error";
 
 const BINARY_REPLIES = { [RESP_TYPES.BLOB_STRING]: Buffer };
@@ -191,8 +189,4 @@ function parkedEntry(
 		};
 
 	return { kind: "frame", position, frame };
-}
-
-function asBuffer(bytes: Bytes): Buffer {
-	return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 }

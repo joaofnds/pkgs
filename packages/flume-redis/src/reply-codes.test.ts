@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { ErrorReply } from "redis";
-import { isPermanentReply } from "./redis-connection";
+import { isPermanentReply } from "./reply-codes";
 
 describe(isPermanentReply, () => {
 	it.each([

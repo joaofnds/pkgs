@@ -16,13 +16,9 @@ import {
 	TopologyStore,
 } from "@joaofnds/flume";
 import { MultiErrorReply, RESP_TYPES, WatchError } from "redis";
+import { asBuffer } from "./as-buffer";
 import { readStoredEntry } from "./read-stored-entry";
-import {
-	groupsOf,
-	isErrorCode,
-	RedisConnection,
-	refusedForMemory,
-} from "./redis-connection";
+import { RedisConnection } from "./redis-connection";
 import {
 	gapsKey,
 	groupName,
@@ -39,6 +35,8 @@ import {
 } from "./redis-keys";
 import { instancePositionOfGroup, positionOf } from "./redis-position";
 import { RedisTransactions } from "./redis-transactions";
+import { isErrorCode, refusedForMemory } from "./reply-codes";
+import { groupsOf } from "./stream-groups";
 import { UnexpectedRedisTypeError } from "./unexpected-redis-type-error";
 
 const BINARY_REPLIES = { [RESP_TYPES.BLOB_STRING]: Buffer };
@@ -370,10 +368,6 @@ function entryKey(address: TopologyEntryAddress): string {
 	if (address.kind === "topic") return topicEntryKey(address.topic);
 
 	return subscriptionEntryKey(address.subscription);
-}
-
-function asBuffer(bytes: Bytes): Buffer {
-	return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 }
 
 function onlyBusyGroup(error: unknown): boolean {

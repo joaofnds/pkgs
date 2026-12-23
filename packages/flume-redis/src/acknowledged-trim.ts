@@ -4,8 +4,9 @@ import {
 	SweepRefusedError,
 	Topic,
 } from "@joaofnds/flume";
-import { isErrorCode, RedisConnection } from "./redis-connection";
+import { RedisConnection } from "./redis-connection";
 import { acknowledgedTrimKey } from "./redis-keys";
+import { isErrorCode } from "./reply-codes";
 import { trimAcknowledged } from "./trim-acknowledged";
 
 export const ACKNOWLEDGED_TRIM_PERIOD_MS = 1_000;

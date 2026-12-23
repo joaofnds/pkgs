@@ -1,10 +1,7 @@
-import {
-	Random,
-	SystemClock,
-	TopologyWriteRefusedError,
-} from "@joaofnds/flume";
-import { createClient, ErrorReply, RESP_TYPES, RedisClientType } from "redis";
+import { Random, SystemClock } from "@joaofnds/flume";
+import { createClient, RESP_TYPES, RedisClientType } from "redis";
 import { LinkedConnection, RedisLink } from "./redis-link";
+import { isCredentialRefusal } from "./reply-codes";
 
 export const READ_BLOCK_MS = 5_000;
 const SOCKET_TIMEOUT_MS = 10_000;
@@ -53,69 +50,6 @@ export function createReadingLink(
 		settings,
 		READ_SOCKET_TIMEOUT_MS,
 	);
-}
-
-const PERMANENT_REPLIES: ReadonlySet<string> = new Set([
-	"NOPERM",
-	"NOGROUP",
-	"WRONGTYPE",
-]);
-
-const REFUSED_CREDENTIALS: ReadonlySet<string> = new Set([
-	"WRONGPASS",
-	"NOAUTH",
-	"NOPERM",
-]);
-
-export function isErrorCode(error: unknown, code: string): boolean {
-	return error instanceof ErrorReply && replyCode(error) === code;
-}
-
-/** Tells a read of a deleted stream from one that failed, since the server's reply to it carries no code of its own. */
-export async function streamDeleted(
-	connection: RedisConnection,
-	stream: string,
-): Promise<boolean> {
-	return (await connection.exists(stream)) === 0;
-}
-
-/** The groups of `stream`, none once a retire has deleted it. */
-export async function groupsOf(
-	connection: RedisConnection,
-	stream: string,
-): Promise<Awaited<ReturnType<RedisConnection["xInfoGroups"]>>> {
-	try {
-		return await connection.xInfoGroups(stream);
-	} catch (cause) {
-		if (await streamDeleted(connection, stream)) return [];
-
-		throw cause;
-	}
-}
-
-export async function refusedForMemory<T>(write: () => Promise<T>): Promise<T> {
-	try {
-		return await write();
-	} catch (cause) {
-		if (isErrorCode(cause, "OOM"))
-			throw new TopologyWriteRefusedError("memory", cause);
-
-		throw cause;
-	}
-}
-
-export function isPermanentReply(error: unknown): boolean {
-	return error instanceof ErrorReply && PERMANENT_REPLIES.has(replyCode(error));
-}
-
-function isCredentialRefusal(error: unknown): boolean {
-	return (
-		error instanceof ErrorReply && REFUSED_CREDENTIALS.has(replyCode(error))
-	);
-}
-
-function replyCode(error: ErrorReply): string {
-	return error.message.split(" ", 1)[0] ?? "";
 }
 
 function configuredClient(

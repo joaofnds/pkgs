@@ -1,6 +1,7 @@
 import { StoredEntry, TopologyReadRefusedError } from "@joaofnds/flume";
 import { RESP_TYPES } from "redis";
-import { isErrorCode, RedisConnection } from "./redis-connection";
+import { RedisConnection } from "./redis-connection";
+import { isErrorCode } from "./reply-codes";
 
 const BINARY_REPLIES = { [RESP_TYPES.BLOB_STRING]: Buffer };
 const KEY_OF_ANOTHER_TYPE = Buffer.alloc(0);

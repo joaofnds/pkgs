@@ -14,12 +14,9 @@ import {
 import { WatchError } from "redis";
 import { AcknowledgedTrim } from "./acknowledged-trim";
 import { AcknowledgementBatch } from "./acknowledgement-batch";
+import { asBuffer } from "./as-buffer";
 import { ParkWaitExceededError } from "./park-wait-exceeded-error";
-import {
-	isPermanentReply,
-	RedisConnection,
-	RedisReadingConnection,
-} from "./redis-connection";
+import { RedisConnection, RedisReadingConnection } from "./redis-connection";
 import { HeldEntry, RedisDeliveredMessage } from "./redis-delivered-message";
 import {
 	DEAD_LETTER_FIELD,
@@ -31,6 +28,7 @@ import {
 } from "./redis-keys";
 import { RedisPosition } from "./redis-position";
 import { RedisTransactions } from "./redis-transactions";
+import { isPermanentReply } from "./reply-codes";
 
 /** What every route of one subscription reads and settles with. */
 export interface RouteContext {
@@ -243,7 +241,10 @@ export class RedisRoute {
 		frame: Bytes,
 	): Promise<Hold> {
 		const parking = parkingStreamKey(subscription);
-		const mark = parkMarkKey(subscription, this.stream, entry.id);
+		const mark = parkMarkKey(subscription, {
+			stream: this.stream,
+			id: entry.id,
+		});
 
 		await connection.watch(mark);
 		if ((await this.hold(entry, connection)) === "fenced") return "fenced";
@@ -256,11 +257,7 @@ export class RedisRoute {
 		const committed = await connection
 			.multi()
 			.xAdd(parking, "*", {
-				[DEAD_LETTER_FIELD]: Buffer.from(
-					frame.buffer,
-					frame.byteOffset,
-					frame.byteLength,
-				),
+				[DEAD_LETTER_FIELD]: asBuffer(frame),
 			})
 			.xAck(this.stream, this.group, entry.id)
 			.set(mark, "", { PX: MARK_TTL_MS })

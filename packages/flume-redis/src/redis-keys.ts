@@ -35,8 +35,7 @@ export const MARK_TTL_MS = 1;
 /** Written by the transaction that parks the entry `id` of `stream`, so another park of the same delivery that overlaps it aborts. */
 export function parkMarkKey(
 	sub: SubscriptionAddress,
-	stream: string,
-	id: string,
+	{ stream, id }: { readonly stream: string; readonly id: string },
 ): string {
 	return `flume:{${sub.topic.name}}:parkmark:${groupName(sub)}:${stream}:${id}`;
 }

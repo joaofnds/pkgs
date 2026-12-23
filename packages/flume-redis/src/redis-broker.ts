@@ -20,6 +20,7 @@ import {
 	untilAborted,
 } from "@joaofnds/flume";
 import { ErrorReply } from "redis";
+import { asBuffer } from "./as-buffer";
 import { checkConfirmation } from "./confirmation-start-check";
 import { emitDeduplicated } from "./deduplicated-emit";
 import { GuardedBrokerProbe } from "./guarded-broker-probe";
@@ -201,13 +202,7 @@ export class RedisBroker implements Broker {
 	}
 
 	async publish(topic: Topic, body: Bytes, eventId: EventId): Promise<void> {
-		const fields = {
-			[ENVELOPE_FIELD]: Buffer.from(
-				body.buffer,
-				body.byteOffset,
-				body.byteLength,
-			),
-		};
+		const fields = { [ENVELOPE_FIELD]: asBuffer(body) };
 
 		this.memoryGuard.refuse(eventId);
 		if (this.publishing.deduplicated)

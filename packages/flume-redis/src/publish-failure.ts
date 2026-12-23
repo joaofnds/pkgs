@@ -3,7 +3,7 @@ import {
 	PublishRefusedError,
 	PublishRejectedError,
 } from "@joaofnds/flume";
-import { isErrorCode } from "./redis-connection";
+import { isErrorCode } from "./reply-codes";
 
 /** Replies a server gives to a write it did not run because of its own state, which can change without anything about the topic changing. */
 const UNAVAILABLE_REPLIES = [

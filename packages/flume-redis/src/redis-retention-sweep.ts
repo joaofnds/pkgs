@@ -21,12 +21,7 @@ import {
 	TopicSweep,
 } from "@joaofnds/flume";
 import { MultiErrorReply, WatchError } from "redis";
-import {
-	groupsOf,
-	isErrorCode,
-	RedisConnection,
-	streamDeleted,
-} from "./redis-connection";
+import { RedisConnection } from "./redis-connection";
 import {
 	gapsKey,
 	groupName,
@@ -46,6 +41,8 @@ import {
 	instancePositionOfGroup,
 	subscriptionOfPosition,
 } from "./redis-position";
+import { isErrorCode } from "./reply-codes";
+import { groupsOf, streamDeleted } from "./stream-groups";
 import { StreamId } from "./stream-id";
 import { trimAcknowledged } from "./trim-acknowledged";
 
