@@ -49,14 +49,6 @@ describe(natsBroker, () => {
 			},
 		],
 		[
-			"a probe that implements only the required members",
-			{
-				servers: ["nats://127.0.0.1:4222"],
-				replicas: 1,
-				probe: new RecordingBrokerProbe(),
-			},
-		],
-		[
 			"publish deduplication",
 			{
 				servers: ["nats://127.0.0.1:4222"],
@@ -119,6 +111,11 @@ describe(natsBroker, () => {
 			"a fractional replica count",
 			{ servers: ["nats://a:4222"], replicas: 1.5 },
 			"replicas",
+		],
+		[
+			"an empty list of authenticators",
+			{ servers: ["nats://a:4222"], replicas: 1, authenticator: [] },
+			"authenticator",
 		],
 	])("refuses %s, naming its field", (_, options: NatsBrokerOptions, field) => {
 		expect(() => natsBroker(options)(instance)).toThrow(

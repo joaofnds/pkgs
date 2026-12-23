@@ -15,6 +15,10 @@ export interface NatsBrokerOptions {
 	readonly deduplication?: boolean;
 }
 
+export interface ObservedNatsBrokerOptions extends NatsBrokerOptions {
+	readonly probe: BrokerProbe;
+}
+
 const MAX_REPLICAS = 5;
 
 export const TLS_PROTOCOL = "tls:";
@@ -59,10 +63,11 @@ export function validateNatsBrokerOptions(options: NatsBrokerOptions): void {
 	if (authenticator !== undefined && !isAuthenticator(authenticator))
 		throw new InvalidFlumeConfigurationError({
 			field: "authenticator",
-			requirement: "a function or a list of functions",
+			requirement: "a function or a non-empty list of functions",
 		});
 
 	if (probe !== undefined) validatePort("probe", probe, PROBE_PORT);
+
 	if (deduplication !== undefined && typeof deduplication !== "boolean")
 		throw new InvalidFlumeConfigurationError({
 			field: "deduplication",
@@ -101,7 +106,10 @@ function isReplicaCount(replicas: unknown): boolean {
 
 function isAuthenticator(authenticator: unknown): boolean {
 	if (Array.isArray(authenticator))
-		return authenticator.every((entry) => typeof entry === "function");
+		return (
+			authenticator.length > 0 &&
+			authenticator.every((entry) => typeof entry === "function")
+		);
 
 	return typeof authenticator === "function";
 }
