@@ -422,8 +422,6 @@ export class FakeBroker implements Broker {
 	}
 
 	private closedOrAborted(signal: AbortSignal): Promise<never> {
-		return pendingUntil(
-			AbortSignal.any([this.connection.untilClosed, signal]),
-		);
+		return pendingUntil(AbortSignal.any([this.connection.untilClosed, signal]));
 	}
 }

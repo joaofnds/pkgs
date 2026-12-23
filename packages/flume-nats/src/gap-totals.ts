@@ -79,7 +79,10 @@ export function unknownExpiries(
 }
 
 /** What a write of the counts adds to each subscription's totals, each an upper bound as `upperBounds` says. */
-export function sweptGaps(topic: Topic, counts: TotalsByConsumer): readonly SweptGap[] {
+export function sweptGaps(
+	topic: Topic,
+	counts: TotalsByConsumer,
+): readonly SweptGap[] {
 	return Object.entries(counts).flatMap(([consumer, count]) => {
 		const subscription = subscriptionOfConsumer(topic, consumer);
 		if (subscription === undefined) return [];

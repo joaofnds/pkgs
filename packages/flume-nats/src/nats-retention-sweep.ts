@@ -11,11 +11,8 @@ import {
 	Topic,
 	TopicSweep,
 } from "@joaofnds/flume";
-import { GapRecordStore, } from "./gap-record-store";
-import {
-	isMissing,
-	meetsAnotherWrite,
-} from "./jetstream-answers";
+import { GapRecordStore } from "./gap-record-store";
+import { isMissing, meetsAnotherWrite } from "./jetstream-answers";
 import { JetStreamSession } from "./jetstream-session";
 import {
 	gapRecordSubject,

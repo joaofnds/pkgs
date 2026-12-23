@@ -1,4 +1,9 @@
-import { ParkedExpiry, PermittedSteps, Topic, TopicSweep } from "@joaofnds/flume";
+import {
+	ParkedExpiry,
+	PermittedSteps,
+	Topic,
+	TopicSweep,
+} from "@joaofnds/flume";
 import { StreamInfo } from "@nats-io/jetstream";
 import { PurgeEnd, purgeParkings, purgeTopic } from "./bounded-purges";
 import { Intent } from "./gap-record";

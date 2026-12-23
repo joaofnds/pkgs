@@ -1,8 +1,4 @@
-import {
-	SubscriptionAddress,
-	Topic,
-	TopologyLostError,
-} from "@joaofnds/flume";
+import { SubscriptionAddress, Topic, TopologyLostError } from "@joaofnds/flume";
 import {
 	ConsumerConfig,
 	ConsumerInfo,

@@ -158,7 +158,9 @@ describe(FakeBroker, () => {
 		afterEach(() => held.close(new AbortController().signal));
 
 		it("keeps a selected preparation pending", async () => {
-			const preparing = rejectionOf(held.prepare(sub, terms, async () => {}, new AbortController().signal));
+			const preparing = rejectionOf(
+				held.prepare(sub, terms, async () => {}, new AbortController().signal),
+			);
 
 			expect(await settlesWithinATurn(preparing)).toBe(false);
 		});

@@ -15,7 +15,7 @@ import {
 	Subscription,
 	Topic,
 } from "@joaofnds/flume";
-import { connect, } from "@nats-io/transport-node";
+import { connect } from "@nats-io/transport-node";
 import { ConsumerPulls, PullKind } from "./consumer-pulls";
 import { flushed } from "./flushed";
 import { GuardedBrokerProbe } from "./guarded-broker-probe";
@@ -28,9 +28,7 @@ import {
 	NatsBrokerOptions,
 	validateNatsBrokerOptions,
 } from "./nats-broker-options";
-import {
-	isPermanentDialError,
-} from "./nats-connection";
+import { isPermanentDialError } from "./nats-connection";
 import { NatsConsumer, Route, Routes } from "./nats-consumer";
 import { NatsDialler } from "./nats-dialler";
 import {
