@@ -9,6 +9,7 @@ export class ScriptedDials {
 
 	readonly dial = (): Promise<string> => {
 		this.dials += 1;
+
 		const answer = this.answersLeft.shift();
 		if (!answer) throw new Error("no answer is left for this dial");
 

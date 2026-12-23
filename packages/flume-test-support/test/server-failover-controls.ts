@@ -73,8 +73,10 @@ export function serverFailoverControls(
 		},
 		failover: async () => {
 			failedOver = true;
+
 			for (const message of held)
 				message.failExtensionsWith(new SettlementUnconfirmedError());
+
 			for (const message of lost.splice(0)) void message.nack(handBackAfterMs);
 		},
 	};

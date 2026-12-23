@@ -129,6 +129,7 @@ export class FakeDeliveries {
 		const { server, connection, instance, lost } = this.options;
 
 		connection.requireConfirming();
+
 		if (!destination.equals(sub.parkingAddress()))
 			throw new FakeBrokerMisuseError("foreign-parking-destination", sub.key());
 

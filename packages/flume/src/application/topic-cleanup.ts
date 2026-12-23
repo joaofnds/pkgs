@@ -83,6 +83,7 @@ export class TopicCleanup {
 
 		for (const subscription of await topology.listSubscriptions(topic))
 			await topology.deletePosition(subscription);
+
 		await topology.deleteTopic(topic);
 	}
 
@@ -148,6 +149,7 @@ export class TopicCleanup {
 
 		try {
 			await serverClock.sample();
+
 			const nowMs = serverClock.nowMs();
 
 			await store.sweep({

@@ -45,6 +45,7 @@ describe(Worker, () => {
 			sub = sendEmail({
 				handler: new FailingHandler(new Error("retryable failure")),
 			});
+
 			const consumer = new AlteringDeliveries(broker, {
 				nack: () => Promise.reject(refusal),
 			});
@@ -83,6 +84,7 @@ describe(Worker, () => {
 
 		beforeEach(async () => {
 			handler.shouldFail = true;
+
 			const sub = sendEmail({ handler });
 
 			await workers.running(sub);

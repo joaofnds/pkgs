@@ -17,6 +17,7 @@ export class ConsumerLifetime implements ConsumerObservation {
 
 	constructor(initial: "starting" | "running" = "running") {
 		this.current = Object.freeze({ status: initial });
+
 		const owner = this;
 
 		this.observation = Object.freeze({
@@ -89,7 +90,9 @@ export class ConsumerLifetime implements ConsumerObservation {
 
 		this.current = final;
 		this.completion.resolve(final);
+
 		for (const listener of this.listeners) observeSafely(() => listener(final));
+
 		this.listeners.clear();
 	}
 }

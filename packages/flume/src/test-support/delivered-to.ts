@@ -13,6 +13,7 @@ export async function deliveredTo(
 	});
 
 	await consume(broker, sub, async () => {});
+
 	const msg = await broker.deliverFresh(sub, {
 		id: "1",
 		body: new Uint8Array(),

@@ -12,6 +12,7 @@ const LOOPBACK_PORT = /^127\.0\.0\.1:\d+$/;
 
 async function run(command: readonly string[]): Promise<void> {
 	assert.ok(command.length, "A benchmark command is required");
+
 	const lab = await LocalBrokerLab.local();
 	const compose = (...args: string[]) =>
 		lab.composeWith(COMPOSE_FILES, ...args);
@@ -19,6 +20,7 @@ async function run(command: readonly string[]): Promise<void> {
 	console.log("Disposable benchmark project", lab.project);
 	try {
 		await compose("up", "-d", "--wait", "--wait-timeout", "40");
+
 		const redis = await compose("port", "primary", "6379");
 		const nats = await compose("port", "nats-a", "4222");
 

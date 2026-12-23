@@ -37,6 +37,7 @@ export class UnconfirmedDeliveries {
 		const worker = await workers.running(sub, { ...options, consumer });
 
 		broker.failAcksWith(refusal);
+
 		const pending = broker.deliverFresh(sub, {
 			id: "1",
 			body: jsonEnvelope({ x: 1 }),

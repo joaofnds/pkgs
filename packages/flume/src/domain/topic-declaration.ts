@@ -22,6 +22,7 @@ export class TopicDeclaration {
 		deduplicationWindowMs?: number;
 	}) {
 		validateName(props.owner, "namespace");
+
 		if (!(props.retention instanceof Retention))
 			throw new InvalidDeclarationError({
 				field: "retention",

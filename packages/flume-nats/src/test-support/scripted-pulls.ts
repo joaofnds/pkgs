@@ -24,6 +24,7 @@ export class ScriptedPulls implements PullSource {
 	async lookup(): Promise<unknown> {
 		this.lookups++;
 		await this.beforeLookup;
+
 		if (this.lookupFailure !== undefined) throw this.lookupFailure;
 
 		return {};

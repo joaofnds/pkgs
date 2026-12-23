@@ -183,6 +183,7 @@ export class RedisBroker implements Broker {
 			if (outstanding.size === 0) return;
 
 			for (const link of outstanding) void link.end();
+
 			throw new CloseIncompleteError({
 				outstanding: Array.from(outstanding, ({ name }) => name),
 				cause,
@@ -228,6 +229,7 @@ export class RedisBroker implements Broker {
 		readonly publisher: Publisher;
 	} {
 		const { confirm, instance } = this;
+
 		if (!options.deduplication) {
 			const link = this.linkNamed(connectionName(instance, "publish"));
 			return {

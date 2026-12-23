@@ -41,6 +41,7 @@ export class SlowEmits implements AsyncDisposable {
 		});
 		await app.start();
 		await app.emit(options.topic, "first");
+
 		const emits = new SlowEmits(app, options);
 
 		emits.schedule();

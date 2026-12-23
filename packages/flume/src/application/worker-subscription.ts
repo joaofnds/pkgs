@@ -109,6 +109,7 @@ export class WorkerSubscription {
 		const repeated = this.running.has(msg.id);
 
 		this.running.set(msg.id, msg);
+
 		if (repeated) return;
 
 		try {

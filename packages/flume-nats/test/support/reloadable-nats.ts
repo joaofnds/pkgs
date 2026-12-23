@@ -70,6 +70,7 @@ export class ReloadableNats implements AsyncDisposable {
 		let container: string | undefined;
 		try {
 			await configure(directory, INITIAL_SETTINGS);
+
 			const started = await docker(
 				"run",
 				"--detach",
@@ -85,6 +86,7 @@ export class ReloadableNats implements AsyncDisposable {
 			);
 
 			container = started.stdout;
+
 			const { stdout: address } = await docker("port", container, "4222/tcp");
 			const server = new ReloadableNats({
 				url: `nats://${address}`,

@@ -45,6 +45,7 @@ export function validateRedisBrokerOptions(options: RedisBrokerOptions): void {
 	} = options;
 
 	refuseUnsupportedOptions(unsupported);
+
 	if (!isRedisUrl(url))
 		throw new InvalidFlumeConfigurationError({
 			field: "url",

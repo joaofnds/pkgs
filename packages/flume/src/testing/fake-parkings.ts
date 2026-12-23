@@ -40,6 +40,7 @@ export class FakeParkings {
 		{ delivery, parkedAtMs }: Park,
 	): void {
 		this.admit(destination);
+
 		const key = parkingKey(destination);
 		const parked = this.parkedDeliveries.get(key) ?? new Set<string>();
 		if (parked.has(delivery)) return;
@@ -105,6 +106,7 @@ export class FakeParkings {
 			if (!parksFor(destination, subscription)) continue;
 
 			entries.push({ kind: "frame", position: String(index), frame: body });
+
 			if (entries.length === page.limit) break;
 		}
 

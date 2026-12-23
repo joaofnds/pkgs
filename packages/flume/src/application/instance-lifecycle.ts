@@ -52,6 +52,7 @@ export class InstanceLifecycle {
 
 		try {
 			await work.stop(timers.deadline);
+
 			const windingDown = await this.windDown(timers);
 			const closing = await Promise.allSettled([broker.close(timers.deadline)]);
 
@@ -71,6 +72,7 @@ export class InstanceLifecycle {
 		try {
 			await broker.connect(signal);
 			await untilAborted(serverClock.sample(), signal);
+
 			const outcome = await untilAborted(this.settled(mode), signal);
 
 			this.record(outcome);
@@ -99,7 +101,9 @@ export class InstanceLifecycle {
 		const { drift, topics } = this.options;
 
 		drift.add(outcome.drift);
+
 		for (const { topic } of outcome.endedTopics) topics.forget(topic);
+
 		topics.govern(outcome.retentions);
 	}
 

@@ -79,6 +79,7 @@ describe(Worker, () => {
 		beforeEach(async () => {
 			sub = sendEmail({ handler });
 			await workers.running(sub);
+
 			const dispatcher = new Dispatcher(
 				dispatcherOptions(broker, { topic, clock, probe }),
 			);

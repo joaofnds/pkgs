@@ -17,6 +17,7 @@ export class HeldChunks {
 			this.proxy.resume();
 			reached = this.proxy.stallOn("XTRIM");
 		}
+
 		await reached;
 		await this.releaseAfter(write);
 
@@ -37,6 +38,7 @@ export class HeldChunks {
 			held += 1;
 			await this.releaseAfter(write);
 		}
+
 		this.proxy.resume();
 
 		return { outcome: await swept, held };

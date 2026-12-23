@@ -48,6 +48,7 @@ export class HeldFirstOrder {
 			retry: new RetryPolicy({ maxAttempts: 1 }),
 		});
 		await worker.start();
+
 		for (const order of [1, 2, 3]) await worker.emit(topic.name, order);
 
 		await pollUntil(
@@ -57,6 +58,7 @@ export class HeldFirstOrder {
 			5_000,
 			new SystemClock(),
 		);
+
 		const [pendingId] = await server.streams.ids(topicStreamKey(topic));
 
 		return new HeldFirstOrder({ topic, pendingId, probe, handler });
@@ -80,6 +82,7 @@ export class HeldFirstOrder {
 		} finally {
 			await memory.end();
 		}
+
 		await pollUntil(
 			"the order is parked",
 			() => this.probe.parkedCalls.length > 0,

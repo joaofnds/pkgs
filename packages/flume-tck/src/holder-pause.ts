@@ -35,6 +35,7 @@ export class HolderPause {
 		return altered(msg, {
 			extend: async () => {
 				await this.resumed.promise;
+
 				const hold = await msg.extend();
 
 				this.extensions.add(hold);

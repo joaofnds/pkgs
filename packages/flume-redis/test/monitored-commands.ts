@@ -39,6 +39,7 @@ export async function monitored(
 
 	try {
 		await act();
+
 		const lines = await recording.take();
 		const clients = await inspector.clientList();
 		const names = new Map(clients.map(({ addr, name }) => [addr, name]));

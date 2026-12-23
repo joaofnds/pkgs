@@ -43,6 +43,7 @@ describe(NatsParkingStore, () => {
 		await new Declarer(broker.topology).declare(declaration(topic));
 
 		proxy = await FaultProxy.start(brokerUrl());
+
 		const connection = await connect({ servers: proxy.url });
 
 		proxied = new JetStreamInspector(

@@ -24,6 +24,7 @@ export class ParkedOrders {
 			new ParkingHandler(),
 		);
 		await worker.start();
+
 		for (const order of orders) await worker.emit(topic.name, order);
 
 		await pollUntil(

@@ -100,6 +100,7 @@ async function storeOnce(
 	const { connection } = link;
 
 	await connection.watch([emit.marker, emit.entry]);
+
 	const [streamType, stored, marker] = await Promise.all([
 		connection.type(emit.stream),
 		readStoredEntry(connection, emit.entry),
@@ -155,6 +156,7 @@ async function appendedWithMarker(
 
 		throw cause;
 	}
+
 	if (id !== null) return true;
 
 	await connection.del(emit.marker);

@@ -29,6 +29,7 @@ export async function awaitedMicros(
 	const samples: LatencySummary[] = [];
 
 	for (let run = 0; run < warmup; run += 1) await operation();
+
 	for (let sample = 0; sample < SAMPLES; sample += 1) {
 		const durations: number[] = [];
 
@@ -38,6 +39,7 @@ export async function awaitedMicros(
 			await operation();
 			durations.push((performance.now() - start) * 1000);
 		}
+
 		samples.push(latencySummary(durations));
 	}
 
@@ -50,6 +52,7 @@ export function batchedNanos(operation: () => number): Spread {
 	let folded = 0;
 
 	for (let run = 0; run < BATCHED_WARMUP; run += 1) folded ^= operation();
+
 	for (let sample = 0; sample < SAMPLES; sample += 1) {
 		const durations: number[] = [];
 
@@ -57,8 +60,10 @@ export function batchedNanos(operation: () => number): Spread {
 			const start = performance.now();
 
 			for (let run = 0; run < BATCH; run += 1) folded ^= operation();
+
 			durations.push(((performance.now() - start) * 1e6) / BATCH);
 		}
+
 		samples.push(latencySummary(durations));
 	}
 

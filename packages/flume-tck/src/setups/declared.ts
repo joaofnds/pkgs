@@ -13,6 +13,7 @@ export async function declared(
 	const declaring = fixture.instance();
 
 	declaring.topic(topic);
+
 	for (const name of subscriptions)
 		declaring.on({ topic, subscription: name }, fixture.handler());
 

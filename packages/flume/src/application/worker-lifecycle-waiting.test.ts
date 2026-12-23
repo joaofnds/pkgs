@@ -45,6 +45,7 @@ describe(Worker, () => {
 
 			beforeEach(async () => {
 				probe = new FakeProbe();
+
 				const waiting = jobsSubscription("waiting");
 				const run = workers.create({
 					consumer: consumerBySubscription({
@@ -93,6 +94,7 @@ describe(Worker, () => {
 
 			beforeEach(async () => {
 				probe = new FakeProbe();
+
 				const waiting = jobsSubscription("waiting");
 				const run = workers.create({
 					consumer: consumerBySubscription({ sibling: () => preparedHandle() }),

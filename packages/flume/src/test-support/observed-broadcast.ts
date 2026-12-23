@@ -45,7 +45,9 @@ export class ObservedBroadcast {
 			connection: connection(),
 			positions: [{ ...this.gone, instanceId, activity: activity() }],
 		}));
+
 		for (const topic of alsoTracking) sweeper.track(topic);
+
 		sweeper.govern(
 			windowSettings(maxAgeMs, [subscription.topic, ...alsoTracking]),
 		);

@@ -116,6 +116,7 @@ describe.concurrent("RedisBroker across a failover", () => {
 				"the instance reconnects and its guard reads the promoted replica's memory",
 				async () => {
 					await emits.emit();
+
 					const { connected, memory } = flume.status();
 
 					return connected && memory?.maxBytes === promotedMaxmemory;

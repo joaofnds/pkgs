@@ -29,6 +29,7 @@ export async function dialUntilConnected<Connection>(
 
 			dialling.failed(cause);
 		}
+
 		await pause(reconnectDelayMs(random, failures), {
 			clock,
 			signals: [signal],

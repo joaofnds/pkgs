@@ -66,8 +66,10 @@ async function pendingPage(client: RedisClient): Promise<string[]> {
 	const ids: string[] = [];
 
 	await client.xGroupCreate(PENDING, GROUP, "0", { MKSTREAM: true });
+
 	for (let entry = 0; entry < PAGE; entry += 1)
 		ids.push(await client.xAdd(PENDING, "*", { payload: "x" }));
+
 	await client.xReadGroup(
 		GROUP,
 		"dead",

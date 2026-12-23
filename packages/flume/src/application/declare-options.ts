@@ -25,6 +25,7 @@ export function parseDeclareOptions({
 }: DeclareOptions) {
 	refuseUnsupportedOptions(unsupported, "declare");
 	requireTimerDelay("declare.deadlineMs", deadlineMs);
+
 	if (reconcile && recreate.length > 0)
 		throw new InvalidDeclarationError({
 			field: "recreate",

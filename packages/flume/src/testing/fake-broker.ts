@@ -277,6 +277,7 @@ export class FakeBroker implements Broker {
 			throw new PublishRefusedError("full", eventId);
 
 		const nowMs = this.server.nowMs(this.instance.clock);
+
 		if (!this.deduplicating) {
 			this.server.append(topic, body, nowMs);
 

@@ -113,6 +113,7 @@ async function redriveOnce(
 			moves.push({ position: entry.position, envelope: choice.envelope });
 		else skipped.push(entry);
 	}
+
 	if (moves.length === 0) return { moved: 0, skipped, last };
 
 	// MULTI does not roll back: an XADD failing on a key of another type would
@@ -127,6 +128,7 @@ async function redriveOnce(
 
 	for (const { envelope } of moves)
 		transaction.xAdd(redrive, "*", { [ENVELOPE_FIELD]: asBuffer(envelope) });
+
 	transaction.xDel(
 		parking,
 		moves.map(({ position }) => position),

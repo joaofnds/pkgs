@@ -351,6 +351,7 @@ describe(Worker, () => {
 				run = workers.create({
 					consumer: consumerBySubscription({ billing: () => local }),
 				});
+
 				const sub = run.register(jobsSubscription("billing"));
 
 				sub.observeTerminal(() => run.stop(AbortSignal.abort()));

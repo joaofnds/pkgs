@@ -90,6 +90,7 @@ describe(Worker, () => {
 
 		beforeEach(async () => {
 			sub = sendEmail({ handler });
+
 			const consumer = new AlteringDeliveries(broker, {
 				invalidFrame: {
 					cause: new Error("native message exceeds live frame limit"),
@@ -271,6 +272,7 @@ describe(Worker, () => {
 		beforeEach(async () => {
 			handler.shouldFail = true;
 			sub = sendEmail({ handler, leaseMs });
+
 			const w = workers.create();
 
 			w.register(sub);

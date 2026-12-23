@@ -461,6 +461,7 @@ describe(Worker, () => {
 				leaseMs: 5_000,
 				handler: held,
 			});
+
 			const consumer = new CapturingConsumer(broker);
 
 			await workers.running(sub, { consumer });

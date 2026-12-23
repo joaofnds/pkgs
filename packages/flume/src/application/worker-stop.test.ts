@@ -130,6 +130,7 @@ describe(Worker, () => {
 
 		beforeEach(async () => {
 			sub = sendEmail({ handler });
+
 			const consumer = new LifetimeOverridingConsumer(broker);
 
 			await workers.running(sub, {
@@ -261,6 +262,7 @@ describe(Worker, () => {
 
 		beforeEach(async () => {
 			held = new HeldHandler();
+
 			const sub = sendEmail({
 				handler: held,
 			});
@@ -381,18 +383,21 @@ describe(Worker, () => {
 
 		beforeEach(async () => {
 			held = new HeldHandler();
+
 			const sub = sendEmail({
 				delivery: DeliveryMode.Broadcast,
 				handler: held,
 			});
 
 			w = await workers.running(sub);
+
 			const pending = broker.deliverFresh(sub, {
 				id: "1",
 				body: jsonEnvelope({}),
 			});
 
 			await held.entered;
+
 			const stopping = w.stop(AbortSignal.abort());
 
 			delivery = await pending;

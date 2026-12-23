@@ -33,6 +33,7 @@ export class FakeRedisClient extends EventEmitter implements LinkedConnection {
 			this.fail(cause);
 			throw cause;
 		}
+
 		this.isReady = true;
 		this.emit("ready");
 	}
@@ -129,12 +130,14 @@ export class FakeRedisClient extends EventEmitter implements LinkedConnection {
 
 		this.held = undefined;
 		await held?.promise;
+
 		const refusal = this.refusals.shift();
 		if (refusal) throw refusal;
 
 		this.socketOpen = true;
 		this.answer = this.answerOnceOpen;
 		this.emit("connect");
+
 		if (!this.socketOpen) throw new Error("Socket closed unexpectedly");
 
 		if (this.handshake === "silence") await this.leftUnanswered();
@@ -150,6 +153,7 @@ export class FakeRedisClient extends EventEmitter implements LinkedConnection {
 	private disconnect(cause: Error): void {
 		this.isReady = false;
 		this.socketOpen = false;
+
 		for (const { reject } of this.unanswered.splice(0)) reject(cause);
 	}
 }

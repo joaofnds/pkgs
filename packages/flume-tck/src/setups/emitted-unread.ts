@@ -22,6 +22,7 @@ export async function emittedUnread(
 	app.topic(fixture.topic, { retention });
 	await app.start();
 	await emitNumbered(app, fixture.topic, count);
+
 	const begunBeforeEmitsEnded = sweeps.rounds;
 
 	return () =>

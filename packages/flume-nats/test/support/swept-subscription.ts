@@ -46,6 +46,7 @@ export class SweptSubscription {
 
 	async consume({ read, acknowledged }: Progress): Promise<void> {
 		await this.orders.addConsumer(this.consumer);
+
 		if (read === 0) return;
 
 		const consumer = await this.inspector.client.consumers.get(
@@ -86,6 +87,7 @@ export class SweptSubscription {
 			name: this.parkingStream,
 			subjects: [parkingSubjects(this.address.topic)],
 		});
+
 		const sequences: number[] = [];
 
 		for (let message = 1; message <= count; message += 1) {

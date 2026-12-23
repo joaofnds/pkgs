@@ -41,6 +41,7 @@ export class DeliverySlots {
 		};
 
 		this.held.add(msg);
+
 		const delivery: Promise<void> = deliver(
 			new SlottedMessage(msg, () => this.release(msg)),
 		).then(settle, settle);
@@ -50,6 +51,7 @@ export class DeliverySlots {
 
 	private release(msg: DeliveredMessage): void {
 		this.held.delete(msg);
+
 		if (this.free === 0) return;
 
 		this.waiting?.resolve();

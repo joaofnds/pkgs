@@ -69,7 +69,9 @@ describe(NatsBroker, () => {
 
 		beforeEach(async () => {
 			({ topic, token } = uniqueTestTopic());
+
 			const { topology } = await brokers.connect();
+
 			await new Declarer(topology).declare(declaration(topic));
 			retirer = new Retirer(topology);
 			labelPrint = labelPrintStreams(inspector, token);

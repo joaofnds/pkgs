@@ -53,6 +53,7 @@ describe(ConsumerPulls, () => {
 				durable_name: consumer,
 				ack_policy: AckPolicy.Explicit,
 			});
+
 			for (const body of ["1", "2", "3"])
 				await inspector.client.publish(stream, body);
 		});

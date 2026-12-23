@@ -150,6 +150,7 @@ class RevokedSubscriptionRun {
 		const journal = new MemoryEffectJournal();
 
 		app.flume.topic(topic);
+
 		const destination = subscribeEffects({
 			ledger: this.ledger,
 			app,

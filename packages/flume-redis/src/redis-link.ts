@@ -80,10 +80,12 @@ export class RedisLink<Connection extends LinkedConnection = LinkedConnection> {
 
 	async connect(signal: AbortSignal): Promise<void> {
 		this.closing = new AbortController();
+
 		const abort = () => this.halt(signal.reason);
 
 		signal.addEventListener("abort", abort, { once: true });
 		if (signal.aborted) abort();
+
 		try {
 			await this.dialUntilReady({ isPermanent: this.isPermanent, afterMs: 0 });
 			signal.throwIfAborted();
@@ -123,6 +125,7 @@ export class RedisLink<Connection extends LinkedConnection = LinkedConnection> {
 		this.established = true;
 		this.redialDelay.opened();
 		this.liveness.start();
+
 		for (const observer of this.observers) observer.ready?.();
 	}
 
@@ -132,7 +135,9 @@ export class RedisLink<Connection extends LinkedConnection = LinkedConnection> {
 
 		this.established = false;
 		this.liveness.stop();
+
 		for (const observer of this.observers) observer.lost?.(cause);
+
 		void this.dialUntilReady({
 			isPermanent: () => false,
 			afterMs: this.redialDelay.afterLoss(),
@@ -156,6 +161,7 @@ export class RedisLink<Connection extends LinkedConnection = LinkedConnection> {
 		const connected = dialUntilConnected({
 			dial: async () => {
 				await due;
+
 				signal.throwIfAborted();
 
 				await this.dial(signal);
@@ -187,6 +193,7 @@ export class RedisLink<Connection extends LinkedConnection = LinkedConnection> {
 				connection: this.connection,
 				clock: this.clock,
 			});
+
 			ended.throwIfAborted();
 		} catch (cause) {
 			this.connection.destroy();

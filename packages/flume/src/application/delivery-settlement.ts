@@ -77,6 +77,7 @@ export class DeliverySettlement {
 			}).toBytes();
 
 			this.requireRunning();
+
 			const hold = await this.extension.whileHeld(() =>
 				msg.park(destination, frame, AbortSignal.any([signal, cutoff])),
 			);

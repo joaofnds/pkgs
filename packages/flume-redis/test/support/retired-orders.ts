@@ -80,6 +80,7 @@ export class RetiredOrders {
 		const flume = this.open(new FakeClock(), new FakeProbe());
 
 		flume.topic(this.topic.name, { retention: this.retention });
+
 		const subscriptions = [
 			flume.on(
 				{ topic: this.topic.name, subscription: "charge" },

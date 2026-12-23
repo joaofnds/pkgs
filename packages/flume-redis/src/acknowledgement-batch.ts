@@ -22,6 +22,7 @@ export class AcknowledgementBatch {
 
 	private async drain(): Promise<void> {
 		this.sending = true;
+
 		while (this.waiting.length > 0) {
 			const batch = this.waiting;
 
@@ -34,6 +35,7 @@ export class AcknowledgementBatch {
 				for (const { settled } of batch) settled.reject(error);
 			}
 		}
+
 		this.sending = false;
 	}
 }

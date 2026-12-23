@@ -45,6 +45,7 @@ export class CountsAnotherSweepsRemovals extends RetentionSweepDecorator {
 		if (earlier === undefined || earlier.by === this.by) return;
 
 		this.last.delete(key);
+
 		for (const gap of earlier.gaps) {
 			if (gap.cause !== "never-delivered") continue;
 

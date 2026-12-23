@@ -34,6 +34,7 @@ export class PagedConsumerList implements Pick<NatsConnection, "request"> {
 		const { offset }: ListingRequest = JSON.parse(String(payload));
 
 		this.offsets.push(offset);
+
 		for (const { before, change } of this.changes)
 			if (before === this.offsets.length) change(this.names);
 

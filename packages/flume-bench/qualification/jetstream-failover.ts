@@ -13,6 +13,7 @@ export async function jetStreamFailover(lab: LocalBrokerLab) {
 	const first = await jobs.publish("before-fault");
 
 	await jobs.settle([first.seq]);
+
 	const leader = await jobs.leaderOnceReplicated(first);
 	const [survivor, minority] = NATS_NODES.filter((node) => node !== leader);
 
@@ -30,10 +31,12 @@ export async function jetStreamFailover(lab: LocalBrokerLab) {
 	});
 
 	assert.equal(durableAckFloor, first.seq);
+
 	const recoveredUnknown = await jobs.storedAfter(second.seq, WITHOUT_QUORUM);
 	const resumed = await jobs.publish("after-restoration");
 
 	await jobs.settle([second.seq, ...recoveredUnknown, resumed.seq]);
+
 	const settled = await jobs.position();
 
 	assert.equal(settled.ack_floor.stream_seq, resumed.seq);
@@ -60,6 +63,7 @@ async function writeAfterElection(
 
 	await jobs.kill(leader);
 	await jobs.eventually(() => jobs.requireHeld(first));
+
 	const second = await jobs.publish("after-election");
 
 	return {
@@ -82,6 +86,7 @@ async function restore(
 
 	await jobs.start(...nodes);
 	await jobs.streamOnceReplicated(confirmed);
+
 	const position = await jobs.positionOnceReplicated();
 
 	return {

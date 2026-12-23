@@ -13,6 +13,7 @@ export class GatedHandler implements EventHandler {
 	async handle(): Promise<void> {
 		this.entrance.resolve();
 		await this.released.promise;
+
 		if (this.failure) throw this.failure;
 	}
 

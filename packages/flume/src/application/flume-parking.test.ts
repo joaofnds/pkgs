@@ -294,6 +294,7 @@ describe(Flume, () => {
 		beforeEach(async () => {
 			charge = new DecliningUntilFixed();
 			refund = new DecliningUntilFixed();
+
 			const twice = { retry: new RetryPolicy({ maxAttempts: 2 }) };
 
 			flume.topic("orders");

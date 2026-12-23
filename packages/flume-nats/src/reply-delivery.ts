@@ -20,6 +20,7 @@ export class ReplyDelivery implements JetStreamDelivery {
 		private readonly connection: Pick<NatsConnection, "request">,
 	) {
 		this.reply = msg.reply ?? "";
+
 		const ack = parseAckSubject(this.reply);
 		if (ack === undefined) throw new NotAJetStreamDeliveryError(this.reply);
 

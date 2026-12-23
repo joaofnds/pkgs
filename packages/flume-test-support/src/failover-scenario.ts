@@ -143,19 +143,24 @@ class FailoverRun {
 		const claimant = this.open("claimant");
 
 		this.subscribeReceipt(claimant, "claimant");
+
 		const cache = this.subscribeBroadcast(claimant);
 
 		await this.start(claimant);
+
 		const producer = await this.loadFrom(claimant);
 
 		await this.controls.stopReplication();
+
 		const deliveredBefore = await this.loseUnreplicated(receipt, cache);
 
 		this.failedOver.resolve();
+
 		const emittedBefore = producer.keys.length;
 		const watch = this.watchPosition(claimant, cache);
 
 		await this.untilDeliveredAgain(receipt, deliveredBefore);
+
 		const answeredBefore = await this.resumeHolder();
 
 		await this.requireConfirmedStored(producer.keys.slice(0, emittedBefore));
@@ -292,6 +297,7 @@ class FailoverRun {
 			this.controls.clock,
 		);
 		await this.requireReplicaHoldsHeld(receipt);
+
 		const { deliveries } = this.ledger.counts(receipt, HELD);
 
 		await this.controls.failover();
@@ -358,6 +364,7 @@ class FailoverRun {
 
 		for (const [key, event] of confirmed)
 			if (!(await this.controls.storedEvents.has(event))) lost.push(key);
+
 		if (lost.length > 0) throw new LostConfirmedEmitsError(lost);
 	}
 
@@ -401,6 +408,7 @@ class FailoverRun {
 		const key = ledgerKeyIn(message.body, this.codec);
 
 		this.keysById.set(message.id, key);
+
 		if (role !== "holder" || key !== HELD) return message;
 
 		this.heldMessage ??= message;

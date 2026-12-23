@@ -70,6 +70,7 @@ export class HandlerCall {
 		const run = new HandlerRun(this.delivery, clock, this.extension);
 
 		this.probe.handlerInvoked();
+
 		const ending = await this.endingOf(event, run);
 
 		run.end();

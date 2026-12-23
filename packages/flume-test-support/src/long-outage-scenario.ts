@@ -102,6 +102,7 @@ class LongOutageRun {
 		const { topic } = this.controls;
 
 		this.app.flume.topic(topic);
+
 		const receipt = this.subscribeHeld();
 		const cache = this.subscribeBroadcast();
 
@@ -198,6 +199,7 @@ class LongOutageRun {
 
 		for (let second = 1; second * SECOND_MS <= outageMs; second++) {
 			outageOutcomes = tally(await this.emitWindow(second), outageOutcomes);
+
 			const untilSecondEndsMs =
 				startMs + second * SECOND_MS - this.controls.clock.monotonicNow();
 

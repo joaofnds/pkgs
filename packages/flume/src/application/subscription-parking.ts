@@ -49,6 +49,7 @@ export class SubscriptionParking {
 
 			moved += batch.moved;
 			skipped.push(...batch.skipped);
+
 			if (batch.last === undefined) break;
 
 			after = batch.last;

@@ -87,6 +87,7 @@ export function parseFlumeOptions({
 	...unsupported
 }: FlumeOptions): Required<FlumeOptions> {
 	refuseUnsupportedOptions(unsupported);
+
 	if (typeof broker !== "function")
 		throw new InvalidFlumeConfigurationError({
 			field: "broker",

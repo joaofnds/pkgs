@@ -38,6 +38,7 @@ export class FakePositions {
 
 	create(subscription: Subscription): void {
 		this.seed(subscription, []);
+
 		if (subscription.delivery !== DeliveryMode.Competing) return;
 
 		const key = subscription.key();
@@ -45,6 +46,7 @@ export class FakePositions {
 		const waiting = this.redriven.get(key) ?? [];
 
 		this.redriven.delete(key);
+
 		for (const entry of waiting) group.offer(entry);
 	}
 

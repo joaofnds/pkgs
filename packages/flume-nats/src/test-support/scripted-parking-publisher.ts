@@ -17,6 +17,7 @@ export class ScriptedParkingPublisher implements ParkingPublisher {
 		messageId: string,
 	): Promise<void> {
 		this.published.push({ destination, frame, messageId });
+
 		const store = Promise.withResolvers<void>();
 
 		this.stores.push(store);

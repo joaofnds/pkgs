@@ -29,6 +29,7 @@ export async function startCacheInstance(
 	app.flume.topic(TOPIC, {
 		retention: Retention.window({ maxAgeMs: CACHE_TOPIC_AGE_MS }),
 	});
+
 	const destination = app.subscribe(
 		{ topic: TOPIC, name: "cache" },
 		{ delivery: DeliveryMode.Broadcast },

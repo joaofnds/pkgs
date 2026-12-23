@@ -87,12 +87,15 @@ export class FakeServerState {
 
 	append(topic: Topic, body: Bytes, storedAtMs: number): void {
 		this.record(topic, body);
+
 		const entry = this.entry({ body, storedAtMs, route: "topic" });
 		const groups = this.positions.groupsOf(topic);
 		if (groups.length === 0 && this.topics.removesAcknowledged(topic)) return;
 
 		this.topics.keep(topic, entry);
+
 		for (const group of groups) group.owe(entry.id);
+
 		for (const group of groups) group.offer(entry);
 	}
 
@@ -226,6 +229,7 @@ export class FakeServerState {
 		const swept: SweptGap[] = [];
 
 		this.topics.remove(topic, removed);
+
 		for (const group of this.positions.groupsOf(topic)) {
 			const count = group.remove(removed);
 
@@ -289,11 +293,13 @@ export class FakeServerState {
 
 	createPosition(subscription: Subscription, start: SubscriptionStart): void {
 		const { topic } = subscription;
+
 		if (this.positionCreateError !== undefined) throw this.positionCreateError;
 
 		if (this.isLost(topic)) throw new TopologyLostError();
 
 		this.parkings.restore(subscription);
+
 		if (this.positions.has(subscription)) return;
 
 		this.positions.create(subscription);
@@ -370,6 +376,7 @@ export class FakeServerState {
 			topic: this.readEntry({ kind: "topic", topic: subscription.topic }),
 			subscription: this.readEntry({ kind: "subscription", subscription }),
 		});
+
 		const entries = this.parkings.entries(subscription, page);
 		const skipped: ParkedEntry[] = [];
 

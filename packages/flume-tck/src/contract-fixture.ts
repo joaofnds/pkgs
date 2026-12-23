@@ -105,6 +105,7 @@ export class ContractFixture {
 		options?: SubscriptionOptions,
 	): Promise<RunningConsumer> {
 		await this.resources.createUnrecorded(name, options);
+
 		const consumer = await consume(
 			await this.direct.broker(),
 			this.names.subscription(name, options),
@@ -134,6 +135,7 @@ export class ContractFixture {
 
 	async close(): Promise<void> {
 		this.holds.release();
+
 		const allows = await this.parking.allowWrites();
 		const [stops, ends] = await Promise.all([
 			this.instances.stop(),

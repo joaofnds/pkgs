@@ -39,9 +39,11 @@ export class ReplaysHistoryToNewSubscription extends BrokerDecorator {
 			lifetime: prepared.lifetime,
 			activate: async () => {
 				await prepared.activate();
+
 				if (this.started.has(sub.key())) return;
 
 				this.started.add(sub.key());
+
 				for (const earlier of this.history.filter((p) =>
 					p.topic.equals(sub.topic),
 				))

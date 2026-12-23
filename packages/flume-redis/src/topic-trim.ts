@@ -103,6 +103,7 @@ async function planChunk(
 	const stream = topicStreamKey(topic);
 
 	await connection.watch([sweepIntentKey(topic), retainedStartsKey(topic)]);
+
 	if (await streamDeleted(connection, stream)) return undefined;
 
 	const info = await connection.xInfoStream(stream);
@@ -156,6 +157,7 @@ async function trimChunk(
 			`(${cutoff}`,
 			PENDING_LISTED,
 		);
+
 	const [atTrim, removed, after, intent, , ...pendingReplies] =
 		await despiteDestroyedGroups(transaction.execTyped());
 	// node-redis types a transaction only by the commands chained in one

@@ -6,9 +6,11 @@ export async function redisFailover(lab: LocalBrokerLab) {
 	const settings = await redis.durableSettings();
 
 	await redis.untilReplicating();
+
 	const replicated = await replicatedDelivery(redis);
 
 	await redis.partitionReplica();
+
 	const primaryOnly = await redis.add("primary", "during-partition");
 	const promotedProgressMs = await promote(redis, { replicated, primaryOnly });
 

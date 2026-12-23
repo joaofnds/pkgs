@@ -55,6 +55,7 @@ describe(DeliveryLedger, () => {
 			storedEvents.failReadsWith(unread);
 			harness = new LedgerHarness({ clock, server, storedEvents });
 			ledger = harness.ledger;
+
 			const app = harness.instance({
 				wrap: (inner) =>
 					new RefusingBroker(
@@ -94,6 +95,7 @@ describe(DeliveryLedger, () => {
 			read = storedEvents.hold();
 			harness = new LedgerHarness({ clock, server, storedEvents });
 			ledger = harness.ledger;
+
 			const app = harness.instance({
 				wrap: (inner) =>
 					new StoringReplyLosingBroker(
@@ -356,6 +358,7 @@ describe(DeliveryLedger, () => {
 			charge = app.subscribe({ topic: ORDERS, name: CHARGE });
 			app.subscribe({ topic: ORDERS, name: "audit" });
 			await harness.start(app);
+
 			const emitted = await emitPastDeadline(
 				app,
 				{ topic: ORDERS, key: ORDER },
@@ -406,6 +409,7 @@ describe(DeliveryLedger, () => {
 			storedEvents = new StubStoredEvents();
 			harness = new LedgerHarness({ clock, server, storedEvents });
 			ledger = harness.ledger;
+
 			const app = harness.instance({
 				wrap: (inner) =>
 					new RefusingBroker(
@@ -469,6 +473,7 @@ describe(DeliveryLedger, () => {
 			app = harness.instance();
 			charge = app.subscribe({ topic: ORDERS, name: CHARGE });
 			await harness.start(app);
+
 			const emitted = await ledger.duringFault({ losesUnconfirmed: true }, () =>
 				emitPastDeadline(app, { topic: ORDERS, key: ORDER }, clock),
 			);

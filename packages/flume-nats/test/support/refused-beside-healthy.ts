@@ -59,6 +59,7 @@ export class RefusedBesideHealthy implements AsyncDisposable {
 			new Uint8Array([2]),
 			new EventId({ producer: "billing", value: "e-2" }),
 		);
+
 		const { body } = await this.delivery.message;
 
 		return { body, status: this.healthy.lifetime.state.status };

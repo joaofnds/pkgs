@@ -29,6 +29,7 @@ export const redis: BrokerProfile = {
 
 		await inspector.connect();
 		opening.defer(() => inspector.close());
+
 		const user = opening.use(await serverUser(inspector, EVERYTHING));
 		const opened = opening.move();
 

@@ -124,6 +124,7 @@ describe(FakeBroker, () => {
 
 		beforeEach(async () => {
 			held = await connectedBroker(new FakeServer(), { clock });
+
 			const consumer = await consume(held, sub, async () => {});
 
 			held.holdConsumerStops();
@@ -187,6 +188,7 @@ describe(FakeBroker, () => {
 
 		beforeEach(async () => {
 			closed = new FakeServer();
+
 			const closing = await connectedBroker(closed, { clock });
 			const consumer = await closing.prepare(
 				broadcast,

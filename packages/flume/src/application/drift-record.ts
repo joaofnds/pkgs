@@ -16,6 +16,7 @@ export class DriftRecord {
 		const unseen = this.unseen(drift);
 
 		this.observed = [...this.observed, ...unseen];
+
 		for (const observation of unseen) this.report(observation);
 	}
 
@@ -30,6 +31,7 @@ export class DriftRecord {
 		const unseen = this.unseen(next);
 
 		this.observed = next;
+
 		for (const observation of unseen) this.report(observation);
 	}
 

@@ -10,13 +10,16 @@ export function pause(
 	return new Promise((resolve) => {
 		const wake = () => {
 			cancel();
+
 			for (const signal of signals) signal.removeEventListener("abort", wake);
+
 			resolve();
 		};
 		const cancel = clock.after(ms, wake);
 
 		for (const signal of signals)
 			signal.addEventListener("abort", wake, { once: true });
+
 		if (signals.some(({ aborted }) => aborted)) wake();
 	});
 }

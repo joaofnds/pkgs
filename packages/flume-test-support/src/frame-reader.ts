@@ -14,6 +14,7 @@ export class FrameReader<F extends Framed> {
 
 	read(chunk: Buffer): ReadFrame<F>[] {
 		this.unread = Buffer.concat([this.unread, chunk]);
+
 		const frames: ReadFrame<F>[] = [];
 
 		for (

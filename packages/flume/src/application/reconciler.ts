@@ -76,6 +76,7 @@ export class Reconciler {
 				topic,
 				await this.plan(this.topicTarget(topic, declaredAt)),
 			);
+
 		for (const subscription of declaration.subscriptions)
 			subscriptionPlans.set(
 				subscription,
@@ -84,6 +85,7 @@ export class Reconciler {
 
 		for (const [{ topic }, plan] of topicPlans)
 			tally.topic(topic, await this.carryOut(plan));
+
 		for (const [subscription, plan] of subscriptionPlans) {
 			const topicEnd = tally.topicEnd(subscription.topic);
 
@@ -199,6 +201,7 @@ export class Reconciler {
 			if (step.kind !== "replace") return step;
 
 			await target.changeInPlace();
+
 			if (await this.record.replace(target.ref, step))
 				return { kind: "declared", drift: [] };
 

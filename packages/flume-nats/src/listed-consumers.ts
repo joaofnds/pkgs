@@ -25,6 +25,7 @@ export async function listedConsumers(
 			throw new ConsumerListIncompleteError(stream, []);
 
 		listed.push(...consumers);
+
 		if (listed.length >= total) return listed;
 
 		if (consumers.length < 2) throw new ConsumerListIncompleteError(stream, []);

@@ -125,6 +125,7 @@ describe(NatsBroker, () => {
 			beforeEach(async () => {
 				({ topic, token } = uniqueTestTopic());
 				broker = await brokers.connect();
+
 				const declared = declaration(topic);
 
 				[sub] = declared.subscriptions;

@@ -63,8 +63,10 @@ export class RedisTransactions<C extends WatchingConnection = RedisConnection> {
 		if (this.draining) return;
 
 		this.draining = true;
+
 		for (let start = this.next(); start !== undefined; start = this.next())
 			await start();
+
 		this.draining = false;
 	}
 

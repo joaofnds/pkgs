@@ -15,6 +15,7 @@ export async function recreateCharge(
 	const app = fixture.instance(options);
 
 	app.topic(fixture.topic, { retention: SHORTEST_WINDOW });
+
 	const charge = app.on(
 		{ topic: fixture.topic, subscription: "charge" },
 		fixture.handler(),

@@ -48,7 +48,9 @@ export class DeclarationWait {
 
 	stop(): void {
 		this.stopped = true;
+
 		for (const cancel of this.timers) cancel();
+
 		this.timers.clear();
 	}
 
@@ -125,6 +127,7 @@ export class DeclarationWait {
 				: await this.options.declarer.declareToStart(declaration);
 
 		this.options.drifted(outcome.drift);
+
 		if (outcome.waiting.length > 0) return "declaration";
 
 		if (outcome.refusedPositions.length > 0) return "position";

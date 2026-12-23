@@ -48,6 +48,7 @@ export class ConsumerPull implements Pull {
 
 				yield new ReplyDelivery(reply, this.props.connection);
 				delivered++;
+
 				if (delivered === this.props.batch) return;
 			}
 			if (this.unanswered) throw this.unanswered;

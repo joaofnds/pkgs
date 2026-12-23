@@ -43,6 +43,7 @@ export class RecreatablePosition implements PreparedConsumer {
 		private readonly recreation: PositionRecreation,
 	) {
 		this.current = first;
+
 		const owner = this.owner;
 		const position = this;
 
@@ -122,6 +123,7 @@ export class RecreatablePosition implements PreparedConsumer {
 		if (!recreated || this.stopping.signal.aborted) return;
 
 		this.recreation.lost(sub);
+
 		const next = await this.retrying(() => this.activated());
 		if (!next) return;
 

@@ -84,6 +84,7 @@ export class FailoverServers implements AsyncDisposable {
 
 	async failOver({ outageMs }: { readonly outageMs: number }): Promise<void> {
 		await this.replication.pausePrimary();
+
 		for (const endpoint of this.endpoints) {
 			endpoint.refuseNew();
 			endpoint.sever();
@@ -92,6 +93,7 @@ export class FailoverServers implements AsyncDisposable {
 		await elapsed(outageMs, this.clock);
 
 		await this.replica.sendCommand(["REPLICAOF", "NO", "ONE"]);
+
 		for (const endpoint of this.endpoints) {
 			endpoint.retarget(this.replicaUrl);
 			endpoint.acceptNew();
@@ -105,6 +107,7 @@ export class FailoverServers implements AsyncDisposable {
 		try {
 			await this.replica.sendCommand(["REPLICAOF", "NO", "ONE"]);
 			await primary.sendCommand(["REPLICAOF", "127.0.0.1", "1"]);
+
 			for (const endpoint of this.endpoints) endpoint.retarget(this.replicaUrl);
 		} finally {
 			primary.destroy();

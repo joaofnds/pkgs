@@ -15,6 +15,7 @@ export function parksWithoutRunning(
 		app.topic(fixture.topic);
 		app.on({ topic: fixture.topic, subscription: "charge" }, handler);
 		await app.start();
+
 		const published = frame();
 
 		await fixture.resources.publish(published);
@@ -22,6 +23,7 @@ export function parksWithoutRunning(
 			"the delivery is parked",
 			() => probe.parkedCalls.length > 0,
 		);
+
 		const parked = await app.parked(
 			{ topic: fixture.topic, subscription: "charge" },
 			{ limit: 100 },

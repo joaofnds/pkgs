@@ -88,6 +88,7 @@ export class RedisSettlement implements Settlement {
 
 	private async acknowledgeAll(ids: readonly string[]): Promise<void> {
 		const { control, stream, position, refused, acknowledged } = this.options;
+
 		try {
 			await control.xAck(stream, position.group, [...ids]);
 		} catch (cause) {
@@ -148,6 +149,7 @@ export class RedisSettlement implements Settlement {
 		const mark = parkMarkKey(parking, { stream, id: entry.id });
 
 		await connection.watch(mark);
+
 		if ((await this.hold(entry, connection)) === "fenced") return "fenced";
 
 		// A key of another type fails the XADD without aborting the XACK.

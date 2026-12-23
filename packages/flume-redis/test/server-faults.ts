@@ -32,6 +32,7 @@ export class ServerFaults {
 		const previous = await this.inspector.configGet("busy-reply-threshold");
 
 		await this.inspector.configSet("busy-reply-threshold", "100");
+
 		const running = scripting
 			.eval("while true do end", { keys: [], arguments: [] })
 			.catch(() => {});
@@ -59,6 +60,7 @@ export class ServerFaults {
 			filler.map((key): [string, string] => [key, "x".repeat(512)]),
 		);
 		await filled();
+
 		const previous = await this.inspector.configGet([
 			"key-load-delay",
 			"loading-process-events-interval-bytes",
@@ -68,6 +70,7 @@ export class ServerFaults {
 			"key-load-delay": "1000",
 			"loading-process-events-interval-bytes": "1024",
 		});
+
 		const reload = reloading.sendCommand(["DEBUG", "RELOAD"]);
 
 		await this.answering("LOADING");

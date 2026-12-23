@@ -6,6 +6,7 @@ export async function startCharge(
 	maxAttempts: number,
 ): Promise<SubscriptionHealth> {
 	flume.topic("orders");
+
 	const charge = flume.on(
 		{ topic: "orders", subscription: "charge" },
 		new RecordingHandler(),

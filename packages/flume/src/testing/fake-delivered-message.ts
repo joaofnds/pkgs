@@ -75,9 +75,11 @@ export class FakeDeliveredMessage implements DeliveredMessage {
 		if (this.fenced()) return "fenced";
 
 		await this.parkRelease;
+
 		if (this.parkError !== undefined) throw this.parkError;
 
 		await this.binding?.publish(destination, frame);
+
 		if (this.parkAcknowledgementError !== undefined)
 			throw this.parkAcknowledgementError;
 
@@ -147,6 +149,7 @@ export class FakeDeliveredMessage implements DeliveredMessage {
 
 		this.extensions += 1;
 		await this.extensionReply;
+
 		if (this.extensionError !== undefined) throw this.extensionError;
 
 		this.binding?.extend();

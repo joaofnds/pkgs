@@ -34,6 +34,7 @@ export class PermittedSteps {
 		if (this.fresh.size === 0) return undefined;
 
 		for (const step of this.fresh.keys()) this.refused.add(step);
+
 		const causes = [...this.fresh.values()];
 
 		return new SweepRefusedError(

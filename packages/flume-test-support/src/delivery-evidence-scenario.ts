@@ -151,6 +151,7 @@ class DeliveryEvidenceRun {
 			this.controls.clock,
 		);
 		await nothingPending(this.settlementOf(initial));
+
 		if (!this.controls.interruptBeforeAck) return;
 
 		await app.emit({ topic, key: INTERRUPTED });
@@ -170,6 +171,7 @@ class DeliveryEvidenceRun {
 		});
 
 		app.flume.topic(this.controls.topic);
+
 		const destination = subscribeEffects({
 			ledger: this.ledger,
 			app,

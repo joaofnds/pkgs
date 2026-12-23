@@ -53,6 +53,7 @@ export class ParkingTrim {
 			);
 
 			for (const expiry of recorded) expired(expiry);
+
 			if (trims === "exactly") return;
 
 			trims = removed === 0 ? "exactly" : "approximately";

@@ -47,6 +47,7 @@ export class RedisLiveness {
 		this.wait(this.answerWithinMs, () =>
 			this.fail(new ServerUnresponsiveError(this.answerWithinMs)),
 		);
+
 		try {
 			await requireWritable(this.connection);
 		} catch (cause) {
@@ -58,6 +59,7 @@ export class RedisLiveness {
 			// An error reply is an answer too, and only a broken connection gives none.
 			if (!(cause instanceof ErrorReply)) return;
 		}
+
 		if (this.watching) this.rest();
 	}
 

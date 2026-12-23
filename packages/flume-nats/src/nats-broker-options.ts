@@ -42,6 +42,7 @@ export function validateNatsBrokerOptions(options: NatsBrokerOptions): void {
 	} = options;
 
 	refuseUnsupportedOptions(unsupported);
+
 	if (!isServerList(servers))
 		throw new InvalidFlumeConfigurationError({
 			field: "servers",

@@ -51,6 +51,7 @@ export class SteadyProducer {
 		void this.stopped.promise.then(() => {
 			producing = false;
 		});
+
 		while (producing) {
 			const key = `e${this.keys.length}`;
 
@@ -61,6 +62,7 @@ export class SteadyProducer {
 					(error: unknown) => (isPublishFailure(error) ? [] : [error]),
 				),
 			);
+
 			const interval = Promise.withResolvers<void>();
 			const cancel = this.clock.after(EMIT_INTERVAL_MS, interval.resolve);
 

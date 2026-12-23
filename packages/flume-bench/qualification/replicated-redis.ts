@@ -53,6 +53,7 @@ export class ReplicatedRedis {
 
 	async deliverFrom(node: RedisNode, { id }: StoredJob): Promise<void> {
 		await this.cli(node, "XGROUP", "CREATE", STREAM, GROUP, "0");
+
 		const delivered = await this.cli(
 			node,
 			"XREADGROUP",

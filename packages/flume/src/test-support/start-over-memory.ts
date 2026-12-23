@@ -23,6 +23,7 @@ export async function startOverMemory({
 	readonly memoryFalls: () => void;
 }> {
 	await deployment.startedAndStopped(ordersWith(["charge"]));
+
 	const memoryFalls = server.failPositionCreatesWith(
 		new TopologyWriteRefusedError("memory"),
 	);

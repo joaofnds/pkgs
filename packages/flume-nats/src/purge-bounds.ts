@@ -17,6 +17,7 @@ export async function purgeBounds(
 	info: StreamInfo | undefined,
 ): Promise<PurgeBounds> {
 	const parkingBounds = await boundsOfParkings(manager, topic, parkings);
+
 	if (info === undefined)
 		return { first: 0, purgeBelow: 0, parkings: parkingBounds };
 

@@ -23,6 +23,7 @@ export class PositionWatch {
 		const atMs = this.options.clock.monotonicNow();
 
 		this.acted = this.spanned;
+
 		const observation = await read();
 
 		this.sighted(observation, atMs);

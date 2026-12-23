@@ -188,6 +188,7 @@ export class Flume {
 
 	topic(name: string, options: TopicOptions = {}): void {
 		this.registrations.requireOpen();
+
 		const { retention, deduplicationWindowMs } = parseTopicOptions(options);
 		if (
 			retention.maxBytes !== undefined &&
@@ -249,6 +250,7 @@ export class Flume {
 
 	async start(options: StartOptions = {}): Promise<void> {
 		this.work.requireIdle();
+
 		const { signal, deadlineMs, declare } = parseStartOptions(options);
 
 		this.registrations.close();
@@ -262,6 +264,7 @@ export class Flume {
 
 	async declare(options: DeclareOptions = {}): Promise<void> {
 		this.work.requireIdle();
+
 		const { signal, deadlineMs, reconcile, recreate } =
 			parseDeclareOptions(options);
 		const recreation = this.registrations.recreation(recreate);
@@ -285,6 +288,7 @@ export class Flume {
 		options: RetireOptions = {},
 	): Promise<void> {
 		this.work.requireIdle();
+
 		const { signal, deadlineMs } = parseRetireOptions(options);
 		const retirements = targets.map((target) => this.retirement(target));
 
@@ -403,6 +407,7 @@ export class Flume {
 		work: () => Promise<void>,
 	): Promise<void> {
 		this.registrations.close();
+
 		const timer = startDeadline(this.clock, operation, deadlineMs);
 
 		return this.work.occupy(() =>

@@ -22,6 +22,7 @@ export async function parkedOrders(
 	await worker.start();
 
 	for (const order of orders) await worker.emit(topic.name, order);
+
 	await pollUntil(
 		"every order is parked",
 		() => probe.parkedCalls.length === orders.length,

@@ -37,6 +37,7 @@ export const nats: BrokerProfile = {
 		const connection = await connect({ servers: brokerUrl() });
 
 		opening.defer(() => connection.close());
+
 		const { streams, consumers } = await jetstreamManager(connection);
 		const opened = opening.move();
 

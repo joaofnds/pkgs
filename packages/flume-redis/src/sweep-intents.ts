@@ -59,6 +59,7 @@ export class SweepIntents {
 
 		return runUntilCommitted(this.transactions, async (connection) => {
 			await connection.watch(intents);
+
 			const standing = await connection.xRange(intents, id, id);
 			if ((standing ?? []).length === 0) return [];
 
@@ -67,6 +68,7 @@ export class SweepIntents {
 
 			for (const { field, count } of losses.map(increment))
 				transaction.hIncrBy(gapsKey(topic), field, count);
+
 			transaction.xDel(intents, id);
 			await transaction.exec();
 
@@ -90,6 +92,7 @@ export class SweepIntents {
 			const intents = entries ?? [];
 
 			for (const intent of intents) await this.settleEntry(intent, sweep);
+
 			if (intents.length < INTENTS_SETTLED) return;
 		}
 	}

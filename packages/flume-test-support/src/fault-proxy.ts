@@ -105,12 +105,15 @@ export class FaultProxy implements Disposable {
 		this.replyFault = undefined;
 		this.stallTrigger = undefined;
 		this.stalled = false;
+
 		for (const flush of this.buffered.splice(0)) flush();
 	}
 
 	sever(): void {
 		this.replyFault = undefined;
+
 		for (const pair of this.pairs) pair.destroy();
+
 		this.pairs.clear();
 	}
 
@@ -149,7 +152,9 @@ export class FaultProxy implements Disposable {
 		this.stalled = false;
 		this.buffered.length = 0;
 		this.sever();
+
 		for (const socket of [...this.held, ...this.lingered]) socket.destroy();
+
 		this.held.clear();
 		this.lingered.clear();
 		this.server.close();
@@ -177,6 +182,7 @@ export class FaultProxy implements Disposable {
 		const upstream = net.connect(this.upstream.port, this.upstream.host);
 
 		outliveErrors(upstream);
+
 		const pair = new ConnectionPair({ client, upstream });
 
 		this.pairs.add(pair);

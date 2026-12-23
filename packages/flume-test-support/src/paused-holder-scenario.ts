@@ -159,6 +159,7 @@ class PausedHolderRun {
 	private async takeOverWhilePaused(): Promise<Opened> {
 		await this.controls.pause();
 		this.awaitingResume = true;
+
 		const other = this.open("other");
 
 		await this.start(other.app);
@@ -201,6 +202,7 @@ class PausedHolderRun {
 		});
 
 		app.flume.topic(this.controls.topic);
+
 		const destination = subscribeEffects({
 			ledger: this.ledger,
 			app,

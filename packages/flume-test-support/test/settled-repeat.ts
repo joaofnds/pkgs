@@ -24,6 +24,7 @@ export class SettledRepeat {
 					overridingSettlements(message, {
 						ack: async () => {
 							await message.ack();
+
 							if (sub.name !== subscription) return;
 
 							const { id, body, deliveryCount } = message;

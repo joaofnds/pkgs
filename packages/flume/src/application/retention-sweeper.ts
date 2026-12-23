@@ -60,7 +60,9 @@ export class RetentionSweeper {
 	stop(): void {
 		this.running = false;
 		this.stopping.abort();
+
 		for (const cancel of this.turns.values()) cancel();
+
 		this.turns.clear();
 	}
 
@@ -154,6 +156,7 @@ export class RetentionSweeper {
 		const { topic } = turn;
 
 		await this.losses.recordPending(topic);
+
 		try {
 			await this.cleanup.clean(turn);
 		} catch (cause) {

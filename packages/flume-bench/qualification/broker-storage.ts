@@ -31,6 +31,7 @@ export async function qualifiedStorage(): Promise<
 
 	for (const store of Object.values(redis))
 		assert.deepEqual(store, REDIS_STORE, "Redis at a fixed 1 ms fsync");
+
 	for (const store of Object.values(nats))
 		assert.deepEqual(store, NATS_STORE, "each JetStream store on tmpfs");
 

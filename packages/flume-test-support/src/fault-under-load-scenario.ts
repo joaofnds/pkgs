@@ -104,6 +104,7 @@ class FaultUnderLoadRun {
 
 	async result(): Promise<FaultUnderLoadEvidence> {
 		this.app.flume.topic(this.controls.topic);
+
 		const receipt = this.subscribe({
 			name: "receipt",
 			delivery: DeliveryMode.Competing,
@@ -116,6 +117,7 @@ class FaultUnderLoadRun {
 		});
 
 		await this.app.flume.start();
+
 		const watch = new ConnectedWatch(
 			() => this.app.flume.status().connected,
 			this.controls.clock,
@@ -187,6 +189,7 @@ class FaultUnderLoadRun {
 			this.controls.confirmAgainWithinMs,
 			this.controls.clock,
 		);
+
 		const faultStart = producer.keys.length;
 
 		await this.ledger.duringFault({}, () => this.recover(producer));
@@ -202,6 +205,7 @@ class FaultUnderLoadRun {
 			withinMs: this.controls.deliverWithinMs,
 			clock: this.controls.clock,
 		});
+
 		const gapped = this.gappedSubscriptions();
 		if (gapped.length > 0) throw new ReportedGapError(gapped);
 

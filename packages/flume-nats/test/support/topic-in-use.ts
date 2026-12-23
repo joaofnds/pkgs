@@ -58,12 +58,15 @@ export class TopicInUse {
 		const flume = this.registered(flumes, probe);
 
 		await flume.declare();
+
 		const gapRecorded = await this.sweptWithAGap(flumes);
 
 		await flume.start();
+
 		const storedOfTwoEmits = await this.emittedTwice(flume);
 
 		await parkedTimes(1, probe, SETTLES_WITHIN_MS);
+
 		const redriven = await flume.redrive(
 			{ topic: this.topic.name, subscription: "charge" },
 			{
@@ -125,6 +128,7 @@ export class TopicInUse {
 			SETTLES_WITHIN_MS,
 			systemClock,
 		);
+
 		const record = new RecordStream(this.inspector.manager);
 		const subjects = await record.subjectsOf(this.token);
 
@@ -134,6 +138,7 @@ export class TopicInUse {
 	private async emittedTwice(flume: Flume): Promise<number> {
 		await flume.emit(this.topic.name, { order: 1 }, { id: "order-1" });
 		await flume.emit(this.topic.name, { order: 1 }, { id: "order-1" });
+
 		const { state } = await this.inspector.manager.streams.info(
 			topicStreamName(this.topic),
 		);

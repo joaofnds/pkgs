@@ -151,6 +151,7 @@ export class FakeGroup {
 
 	quiesce(member: GroupMember): void {
 		member.stopping = true;
+
 		const at = this.members.indexOf(member);
 		if (at >= 0) this.members.splice(at, 1);
 	}

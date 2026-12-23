@@ -50,6 +50,7 @@ export class RefusedBesideHealthy {
 		const [healthySub] = healthy.subscriptions;
 
 		await new Declarer(broker.topology).declare(healthy);
+
 		const refusedConsumer = await brokers.consume(
 			broker,
 			refusedSub,

@@ -34,6 +34,7 @@ export class HeldDelivery implements AsyncDisposable {
 		const [sub] = declared.subscriptions;
 
 		await new Declarer(broker.topology).declare(declared);
+
 		const delivery = new ReceivedDelivery();
 		const consumer = await consume(broker, sub, delivery.receive);
 

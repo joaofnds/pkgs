@@ -87,7 +87,9 @@ async function fetchCost(
 
 	for (let message = 0; message < WAITING; message += 1)
 		await client.publish(PULLED.subject, body);
+
 	await addConsumer();
+
 	const consumer = await client.consumers.get(PULLED.name, "puller");
 
 	return awaitedMicros(PULLS, () => fetchOne(consumer));
@@ -101,5 +103,6 @@ async function fetchOne(consumer: Consumer): Promise<void> {
 		message.ack();
 		received += 1;
 	}
+
 	assert.equal(received, 1, "a waiting message per pull");
 }

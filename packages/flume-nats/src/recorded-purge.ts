@@ -69,6 +69,7 @@ export class RecordedPurge {
 
 		const completed = await this.sweepState(sweep);
 		if (completed === undefined) return;
+
 		if (completed.stored.record.intent !== undefined) return;
 
 		await this.purgeBelowCutoff(sweep, steps, completed);
@@ -118,6 +119,7 @@ export class RecordedPurge {
 		await steps.run(parkingStream, () =>
 			purgeParkings(manager, topic, parkings),
 		);
+
 		if (!steps.permitted(parkingStream)) return "held";
 
 		const { totals, parked = {} } = stored.record;
@@ -181,6 +183,7 @@ export class RecordedPurge {
 		const parkings = steps.permitted(parkingStreamName(topic))
 			? bounds.parkings
 			: {};
+
 		if (info === undefined || !steps.permitted(topicStreamName(topic)))
 			return {
 				purgesTopic: false,

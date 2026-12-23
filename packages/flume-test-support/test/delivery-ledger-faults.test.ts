@@ -51,6 +51,7 @@ describe(DeliveryLedger, () => {
 
 		beforeEach(async () => {
 			handler = new RecordingHandler();
+
 			const first = harness.instance();
 
 			charge = first.subscribe({ topic: ORDERS, name: CHARGE }, { handler });
@@ -58,6 +59,7 @@ describe(DeliveryLedger, () => {
 			await first.emit({ topic: ORDERS, key: ORDER });
 			await first.broker.idle();
 			await first.flume.stop();
+
 			const successor = harness.instance();
 
 			successor.subscribe({ topic: ORDERS, name: CHARGE });
@@ -100,6 +102,7 @@ describe(DeliveryLedger, () => {
 				clock.advance(STOP_CUTOFF_MS);
 				await stopping;
 			});
+
 			const successor = harness.instance();
 			const observed = Promise.withResolvers<void>();
 
@@ -431,10 +434,12 @@ describe(DeliveryLedger, () => {
 		describe("when the consumer stops holding a delivery", () => {
 			beforeEach(async () => {
 				await handler.entered;
+
 				const stopping = first.flume.stop();
 
 				clock.advance(STOP_CUTOFF_MS);
 				await stopping;
+
 				const successor = harness.instance();
 
 				successor.subscribe({ topic: ORDERS, name: CHARGE });

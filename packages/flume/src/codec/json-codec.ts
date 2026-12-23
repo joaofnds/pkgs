@@ -13,6 +13,7 @@ function stringify(value: unknown): string {
 	} catch (cause) {
 		throw new JsonEncodingError(cause);
 	}
+
 	if (text === undefined) throw new JsonEncodingError();
 
 	return text;

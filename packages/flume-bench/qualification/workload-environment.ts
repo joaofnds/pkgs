@@ -55,6 +55,7 @@ function loadedPackages(): Record<string, string> {
 
 function packageRecord(name: string, root: string) {
 	const { version } = packageManifest(root);
+
 	if (!name.startsWith("@joaofnds/")) return { version };
 
 	return { version, builtTreeSha256: builtTreeHash(root) };

@@ -11,6 +11,7 @@ export class InfoReply {
 			const name = line.slice(0, separator);
 			if (!fields.has(name)) fields.set(name, line.slice(separator + 1));
 		}
+
 		this.fields = fields;
 	}
 

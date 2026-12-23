@@ -88,8 +88,11 @@ export class RecordingRetentionSweep implements RetentionSweep {
 	async sweep(sweep: TopicSweep): Promise<void> {
 		this.sweeps.push(sweep);
 		await this.hold;
+
 		for (const gap of this.swept) sweep.counted(gap);
+
 		for (const expiry of this.expiries) sweep.expired(expiry);
+
 		if (this.failure === undefined) return;
 
 		if (
@@ -120,6 +123,7 @@ export class RecordingRetentionSweep implements RetentionSweep {
 	): Promise<void> {
 		this.losses.push({ subscription, resource });
 		await this.hold;
+
 		if (this.lossFailure !== undefined) throw this.lossFailure;
 	}
 

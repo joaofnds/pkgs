@@ -18,6 +18,7 @@ export class AgedOrders {
 
 	constructor(clock: FakeClock) {
 		this.serverClock = new FakeClock(clock.now());
+
 		const server = new FakeServer({ clock: this.serverClock });
 
 		this.deployment = new Deployment(server);

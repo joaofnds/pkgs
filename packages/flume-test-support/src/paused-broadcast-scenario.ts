@@ -184,6 +184,7 @@ class PausedBroadcastRun {
 		app.flume.topic(this.controls.topic, {
 			retention: Retention.window({ maxAgeMs: PAUSED_BROADCAST_TOPIC_AGE_MS }),
 		});
+
 		const destination = subscribeEffects({
 			ledger: this.ledger,
 			app,

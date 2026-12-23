@@ -23,6 +23,7 @@ export class FakeTopics {
 
 	create(topic: Topic, retention: Retention): void {
 		this.lost.delete(topic.name);
+
 		if (this.settings.has(topic.name)) return;
 
 		this.settings.set(topic.name, []);

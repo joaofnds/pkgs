@@ -21,6 +21,7 @@ export class UnansweredRequests {
 
 	readonly send = async (): Promise<string> => {
 		this.sentAt.push(this.clock.monotonicNow());
+
 		if (this.sentAt.length > this.failures) return "answer";
 
 		this.clock.advance(this.takesMs);

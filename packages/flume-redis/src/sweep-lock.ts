@@ -42,6 +42,7 @@ export class SweepLock {
 		try {
 			await this.transactions.runSweepWork(async (connection) => {
 				await connection.watch(lock);
+
 				if ((await connection.get(lock)) !== this.instanceId) return;
 
 				await connection.multi().del(lock).exec();

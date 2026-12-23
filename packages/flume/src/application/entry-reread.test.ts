@@ -33,6 +33,7 @@ describe(EntryReread, () => {
 
 	beforeEach(async () => {
 		clock = new FakeClock();
+
 		const server = new FakeServer();
 
 		store = new GatedTopologyStore(server, clock, UNGUARDED);

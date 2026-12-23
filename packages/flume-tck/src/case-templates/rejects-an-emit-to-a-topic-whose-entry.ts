@@ -12,6 +12,7 @@ export function rejectsAnEmitToATopicWhoseEntry(
 	return async (fixture) => {
 		await declared(fixture);
 		await fixture.records.rewriteTopic(change);
+
 		const producer = await startedProducer(fixture);
 
 		const outcome = await outcomeOf(producer.emit(fixture.topic, "unreadable"));

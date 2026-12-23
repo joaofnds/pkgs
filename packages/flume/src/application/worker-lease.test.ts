@@ -45,6 +45,7 @@ describe(Worker, () => {
 
 		beforeEach(async () => {
 			held = new HeldHandler();
+
 			const sub = sendEmail({
 				leaseMs: 5_000,
 				handler: held,
@@ -290,6 +291,7 @@ describe(Worker, () => {
 
 		beforeEach(async () => {
 			held = new HeldHandler();
+
 			const sub = sendEmail({
 				leaseMs: 5_000,
 				handlerDeadlineMs: 10_000,

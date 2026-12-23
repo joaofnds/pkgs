@@ -11,9 +11,11 @@ export function endsOnlyTheSubscriptionOf(
 	return async (fixture) => {
 		await declared(fixture, { subscriptions: ["charge", "audit"] });
 		await fixture.records.rewriteSubscription("charge", change);
+
 		const app = fixture.instance();
 
 		app.topic(fixture.topic);
+
 		const charge = app.on(
 			{ topic: fixture.topic, subscription: "charge" },
 			fixture.handler(),

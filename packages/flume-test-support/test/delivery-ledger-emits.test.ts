@@ -163,6 +163,7 @@ describe(DeliveryLedger, () => {
 
 		beforeEach(async () => {
 			classifier = new RecordingClassifier(() => "refused");
+
 			const app = harness.instance({
 				wrap: (inner) =>
 					new RefusingBroker(
@@ -211,6 +212,7 @@ describe(DeliveryLedger, () => {
 			classifier = new RecordingClassifier(() => {
 				throw classification;
 			});
+
 			const app = harness.instance({
 				wrap: (inner) =>
 					new RefusingBroker(

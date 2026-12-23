@@ -157,6 +157,7 @@ export class WorkerAttempt {
 				signals: [signal, cutoff],
 			}),
 		);
+
 		if (cutoff.aborted) return this.settlement.drop("stopped");
 
 		return this.run(envelope, attempt);

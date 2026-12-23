@@ -163,6 +163,7 @@ export class DeliveryLedger {
 		}
 
 		this.settleUnknownAgain();
+
 		const verification = new LedgerVerification(
 			this.clock,
 			() => this.missing(),
