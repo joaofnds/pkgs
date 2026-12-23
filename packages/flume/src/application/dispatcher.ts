@@ -102,7 +102,9 @@ export class Dispatcher {
 
 		try {
 			const frame = this.frame(id, encodePayload);
-			const unread = () => new PublishRefusedError("record-unavailable", id);
+			const unread = () => {
+				throw new PublishRefusedError("record-unavailable", id);
+			};
 
 			if (!this.topics.declared(topic))
 				await this.within(this.topics.confirm(topic, id), deadline, unread);
@@ -156,11 +158,9 @@ export class Dispatcher {
 
 			sending.then(release, release);
 
-			await this.within(
-				sending,
-				deadline,
-				() => new PublishUnknownError("deadline", id),
-			);
+			await this.within(sending, deadline, () => {
+				throw new PublishUnknownError("deadline", id);
+			});
 		} catch (cause) {
 			if (isPublishFailure(cause)) throw cause;
 
@@ -176,7 +176,7 @@ export class Dispatcher {
 		if (!(failure instanceof PublishRejectedError) || failure.reason !== "lost")
 			return failure;
 
-		return this.within(
+		return this.within<PublishFailure>(
 			this.topics.explainLoss(topic, failure),
 			deadline,
 			() => failure,
@@ -186,10 +186,12 @@ export class Dispatcher {
 	private within<T>(
 		operation: Promise<T>,
 		deadline: Deadline,
-		expired: () => PublishFailure,
+		expired: () => T,
 	): Promise<T> {
 		return new Promise((resolve, reject) => {
-			const cancelTimer = deadline.onExpiry(() => reject(expired()));
+			const cancelTimer = deadline.onExpiry(() =>
+				resolve(Promise.try(expired)),
+			);
 
 			operation.then(
 				(value) => {

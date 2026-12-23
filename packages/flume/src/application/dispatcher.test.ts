@@ -482,28 +482,41 @@ describe(Dispatcher, () => {
 	});
 
 	describe("when the topic's entry read after a lost publish outlasts the publish deadline", () => {
-		it("rejects the event as lost", async () => {
-			const store = new GatedTopologyStore(
-				new FakeServer(),
-				fakeInstance(clock),
-			);
+		let store: GatedTopologyStore;
+		let rejected: Promise<unknown>;
+
+		beforeEach(async () => {
+			store = new GatedTopologyStore(new FakeServer(), fakeInstance(clock));
 			const topics = new DeclaredTopics(store, clock, UNSWEPT_TOPICS);
 			topics.add(topic);
 			broker.rejectPublishes("lost");
 			store.hold();
-			const rejected = rejectionOf(
+			rejected = rejectionOf(
 				new Dispatcher({ ...options, topics }).dispatch(topic, "payload"),
 			);
 			await nextTurn();
+		});
 
-			clock.advance(publishDeadlineMs);
-			const rejection = await rejected;
+		afterEach(async () => {
 			store.release();
 			await nextTurn();
+		});
 
-			expect(rejection).toEqual(
+		it("rejects the event as lost", async () => {
+			clock.advance(publishDeadlineMs);
+
+			expect(await rejected).toEqual(
 				anError(PublishRejectedError, { reason: "lost" }),
 			);
+		});
+
+		it("reports the event as lost", async () => {
+			clock.advance(publishDeadlineMs);
+			await rejected;
+
+			expect(probe.publishFailedCalls).toMatchObject([
+				{ topic: { name: topic.name }, failure: { reason: "lost" } },
+			]);
 		});
 	});
 });
