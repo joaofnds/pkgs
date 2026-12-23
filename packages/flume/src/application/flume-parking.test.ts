@@ -12,6 +12,7 @@ import {
 	ParkingRejectedReason,
 	PermanentFailure,
 	RetryPolicy,
+	SubscriptionAddress,
 	TruncatedDeadLetterError,
 } from "../index";
 import { DecliningUntilFixed } from "../test-support/declining-until-fixed";
@@ -158,10 +159,7 @@ describe(Flume, () => {
 
 		describe("when a parked record does not decode", () => {
 			it("lists it with the error that stopped its decoding", async () => {
-				server.record(
-					ordersSubscription("charge").parkingAddress(),
-					new Uint8Array([4]),
-				);
+				server.recordParked(ordersSubscription("charge"), new Uint8Array([4]));
 				const listed = await flume.parked(
 					{ topic: "orders", subscription: "charge" },
 					{ limit: 100 },
@@ -175,8 +173,8 @@ describe(Flume, () => {
 			});
 
 			it("lists one past the parking frame limit with the frame's size", async () => {
-				server.record(
-					ordersSubscription("charge").parkingAddress(),
+				server.recordParked(
+					ordersSubscription("charge"),
 					new Uint8Array(MAX_PARKING_FRAME_BYTES + 1),
 				);
 				const listed = await flume.parked(
@@ -380,8 +378,8 @@ describe(Flume, () => {
 
 		describe("when a parked record does not decode", () => {
 			it("leaves one past the parking frame limit parked and lists it as skipped", async () => {
-				server.record(
-					ordersSubscription("charge").parkingAddress(),
+				server.recordParked(
+					ordersSubscription("charge"),
 					new Uint8Array(MAX_PARKING_FRAME_BYTES + 1),
 				);
 
@@ -411,10 +409,7 @@ describe(Flume, () => {
 			});
 
 			it("leaves it parked and lists it as skipped", async () => {
-				server.record(
-					ordersSubscription("charge").parkingAddress(),
-					new Uint8Array([4]),
-				);
+				server.recordParked(ordersSubscription("charge"), new Uint8Array([4]));
 
 				const redriven = await flume.redrive(
 					{ topic: "orders", subscription: "charge" },
@@ -441,13 +436,15 @@ describe(Flume, () => {
 
 		describe("when a message was parked as an invalid envelope", () => {
 			it("leaves it parked and lists it as skipped", async () => {
-				server.record(
-					ordersSubscription("charge").parkingAddress(),
+				server.recordParked(
+					ordersSubscription("charge"),
 					new DeadLetter({
 						body: Uint8Array.of(1),
 						details: {
 							source: { cause: "invalid-envelope", brokerId: "7" },
-							destination: ordersSubscription("charge").parkingAddress(),
+							destination: new SubscriptionAddress(
+								ordersSubscription("charge"),
+							),
 							deliveryCount: 1,
 							parkedAt: startedAt,
 						},
@@ -485,18 +482,15 @@ describe(Flume, () => {
 					body: broker.published[0].body,
 					details: {
 						source: { cause: "exhausted" },
-						destination: ordersSubscription("charge").parkingAddress(),
+						destination: new SubscriptionAddress(ordersSubscription("charge")),
 						deliveryCount: 2,
 						parkedAt: startedAt,
 					},
 				}).toBytes();
-				server.record(
-					ordersSubscription("charge").parkingAddress(),
-					new Uint8Array([4]),
-				);
-				server.record(ordersSubscription("charge").parkingAddress(), runnable);
-				server.record(ordersSubscription("charge").parkingAddress(), runnable);
-				server.record(ordersSubscription("charge").parkingAddress(), runnable);
+				server.recordParked(ordersSubscription("charge"), new Uint8Array([4]));
+				server.recordParked(ordersSubscription("charge"), runnable);
+				server.recordParked(ordersSubscription("charge"), runnable);
+				server.recordParked(ordersSubscription("charge"), runnable);
 			});
 
 			it("looks at no more messages than its limit, those it skips included", async () => {

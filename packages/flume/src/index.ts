@@ -86,7 +86,6 @@ export { InvalidNameError } from "./domain/invalid-name-error";
 export { InvalidRecordEntryError } from "./domain/invalid-record-entry-error";
 export { extensionIntervalMs } from "./domain/lease-extension";
 export type { NameKind } from "./domain/name-kind";
-export { ParkingAddress } from "./domain/parking-address";
 export { PermanentFailure } from "./domain/permanent-failure";
 export { refuseUnsupportedOptions } from "./domain/refuse-unsupported-options";
 export type { RetentionOptions, RetentionStrategy } from "./domain/retention";

@@ -35,8 +35,8 @@ export class LedgerDeliveries {
 				await message.ack();
 				delivery.settled = true;
 			},
-			park: async (destination, frame, signal) => {
-				const hold = await message.park(destination, frame, signal);
+			park: async (frame, signal) => {
+				const hold = await message.park(frame, signal);
 				if (hold === "held") delivery.settled = true;
 
 				return hold;

@@ -1,10 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import {
-	DeliveryMode,
-	ParkingAddress,
-	SubscriptionAddress,
-	Topic,
-} from "@joaofnds/flume";
+import { DeliveryMode, SubscriptionAddress, Topic } from "@joaofnds/flume";
 import {
 	consumerName,
 	instancePositionName,
@@ -188,15 +183,15 @@ describe(parkMessageId, () => {
 	])(
 		"gives a park by namespace and subscription %p an id apart from one by %p",
 		([firstNamespace, firstName], [secondNamespace, secondName]) => {
-			const first = new ParkingAddress({
+			const first = new SubscriptionAddress({
 				topic: orders,
 				namespace: firstNamespace,
-				subscription: firstName,
+				name: firstName,
 			});
-			const second = new ParkingAddress({
+			const second = new SubscriptionAddress({
 				topic: orders,
 				namespace: secondNamespace,
-				subscription: secondName,
+				name: secondName,
 			});
 
 			expect(parkMessageId(first, source)).not.toBe(
@@ -210,10 +205,10 @@ describe(parkMessageId, () => {
 		["message of a stream created again", { ...source, storedAtMs: 2_000 }],
 		["position", { ...source, sequence: 8 }],
 	])("gives a park from another %s another id", (_, other) => {
-		const parking = new ParkingAddress({
+		const parking = new SubscriptionAddress({
 			topic: orders,
 			namespace: "shipping",
-			subscription: "label.print",
+			name: "label.print",
 		});
 
 		expect(parkMessageId(parking, source)).not.toBe(

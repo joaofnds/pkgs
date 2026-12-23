@@ -7,7 +7,7 @@ function unconfirmed(): never {
 
 export const unsettlingBinding: DeliveryBinding = {
 	isCurrent: () => true,
-	publish: async () => {},
+	park: async () => {},
 	settle: unconfirmed,
 	handBack: unconfirmed,
 	extend: unconfirmed,

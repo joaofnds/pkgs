@@ -1,4 +1,3 @@
-import { ParkingAddress } from "../domain/parking-address";
 import { Subscription } from "../domain/subscription";
 import { Topic } from "../domain/topic";
 import { Bytes } from "./codec";
@@ -30,16 +29,12 @@ export interface DeliveredMessage {
 	readonly storedAtMs: number;
 	readonly instanceId?: string;
 	/**
-	 * Stores the dead letter and settles the delivery, both or neither. Rejects
+	 * Stores the dead letter in the subscription's parking and settles the delivery, both or neither. Rejects
 	 * when it did neither, and the delivery then stays pending. An adapter that
 	 * repeats a settlement nobody confirmed stops once `signal` aborts, which it
 	 * does when the subscription ends or the stop's cutoff passes.
 	 */
-	park(
-		destination: ParkingAddress,
-		frame: Bytes,
-		signal: AbortSignal,
-	): Promise<Hold>;
+	park(frame: Bytes, signal: AbortSignal): Promise<Hold>;
 	/**
 	 * Settles the delivery even when it is fenced. Rejects when the broker did
 	 * not confirm it within a bound of the adapter's own, and flume then calls

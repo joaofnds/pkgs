@@ -33,7 +33,7 @@ describe(FakeBroker, () => {
 		it("keeps what a redrive moves while the subscription's position is lost, and delivers it as attempt 1 once a create makes the position again", async () => {
 			const audit = ordersSubscription("audit");
 			broker.server.createPosition(audit, "new");
-			broker.server.record(audit.parkingAddress(), Uint8Array.of(5));
+			broker.server.recordParked(audit, Uint8Array.of(5));
 			broker.server.deletePosition(audit);
 			await broker.parking.redrive(
 				audit,
@@ -54,11 +54,7 @@ describe(FakeBroker, () => {
 				broker,
 				ordersSubscription("charge"),
 				async (msg) => {
-					await msg.park(
-						ordersSubscription("charge").parkingAddress(),
-						msg.body,
-						unbounded,
-					);
+					await msg.park(msg.body, unbounded);
 				},
 			);
 			await publishOrders(broker, 1);
@@ -79,11 +75,7 @@ describe(FakeBroker, () => {
 				broker,
 				charge,
 				async (msg) => {
-					parks.push(
-						await outcomeOf(
-							msg.park(charge.parkingAddress(), msg.body, unbounded),
-						),
-					);
+					parks.push(await outcomeOf(msg.park(msg.body, unbounded)));
 				},
 			);
 			await publishOrders(broker, 1);
@@ -96,7 +88,7 @@ describe(FakeBroker, () => {
 			expect([
 				charging.attempts(),
 				parks,
-				broker.publishedTo(charge.parkingAddress()).length,
+				broker.parkedBy(charge).length,
 			]).toEqual([
 				[
 					[1, 1],
@@ -116,11 +108,7 @@ describe(FakeBroker, () => {
 				broker,
 				charge,
 				async (msg) => {
-					parks.push(
-						await outcomeOf(
-							msg.park(charge.parkingAddress(), msg.body, unbounded),
-						),
-					);
+					parks.push(await outcomeOf(msg.park(msg.body, unbounded)));
 				},
 			);
 			await publishOrders(broker, 1);
@@ -132,7 +120,7 @@ describe(FakeBroker, () => {
 			expect([
 				charging.attempts(),
 				parks,
-				broker.publishedTo(charge.parkingAddress()).length,
+				broker.parkedBy(charge).length,
 			]).toEqual([
 				[
 					[1, 1],
@@ -156,16 +144,14 @@ describe(FakeBroker, () => {
 			await broker.idle();
 			const [msg] = charging.seen;
 
-			const park = rejectionOf(
-				msg.park(charge.parkingAddress(), msg.body, settling.signal),
-			);
+			const park = rejectionOf(msg.park(msg.body, settling.signal));
 			const settledBefore = await settlesWithinATurn(park);
 			settling.abort();
 
 			expect({
 				settledBefore,
 				rejection: await park,
-				parked: broker.publishedTo(charge.parkingAddress()).length,
+				parked: broker.parkedBy(charge).length,
 				pending: broker.server.pendingDeliveries(charge),
 			}).toEqual({
 				settledBefore: false,
@@ -180,11 +166,7 @@ describe(FakeBroker, () => {
 				const charge = ordersSubscription("charge");
 				const parks: unknown[] = [];
 				const parking = await consume(broker, charge, async (msg) => {
-					parks.push(
-						await outcomeOf(
-							msg.park(charge.parkingAddress(), msg.body, unbounded),
-						),
-					);
+					parks.push(await outcomeOf(msg.park(msg.body, unbounded)));
 				});
 				server.deleteParking(charge);
 				await publishOrders(broker, 1);
@@ -209,7 +191,7 @@ describe(FakeBroker, () => {
 				const charge = ordersSubscription("charge");
 				server.createPosition(charge, "new");
 				await RecordingMember.join(broker, charge, async (msg) => {
-					await msg.park(charge.parkingAddress(), msg.body, unbounded);
+					await msg.park(msg.body, unbounded);
 				});
 				await publishOrders(broker, 1);
 				await broker.idle();
@@ -234,7 +216,7 @@ describe(FakeBroker, () => {
 			it("deletes the subscription's parked messages", async () => {
 				const charge = ordersSubscription("charge");
 				await RecordingMember.join(broker, charge, async (msg) => {
-					await msg.park(charge.parkingAddress(), msg.body, unbounded);
+					await msg.park(msg.body, unbounded);
 				});
 				await publishOrders(broker, 1);
 				await broker.idle();
@@ -258,33 +240,29 @@ describe(FakeBroker, () => {
 			await publishOrders(broker, 1);
 			await broker.idle();
 			const parking = rejectionOf(
-				holding.seen[0].park(
-					charge.parkingAddress(),
-					new Uint8Array(),
-					unbounded,
-				),
+				holding.seen[0].park(new Uint8Array(), unbounded),
 			);
 
 			broker.dropConnection();
 			write();
 
 			expect(await parking).toEqual(anError(SettlementUnconfirmedError));
-			expect(broker.publishedTo(charge.parkingAddress())).toEqual([]);
+			expect(broker.parkedBy(charge)).toEqual([]);
 		});
 
-		it("parks a routed delivery on its subscription's parking address", async () => {
+		it("parks a delivery in its subscription's parking", async () => {
 			const charge = ordersSubscription("charge");
 			await RecordingMember.join(broker, charge, async (msg) => {
-				await msg.park(charge.parkingAddress(), msg.body, unbounded);
+				await msg.park(msg.body, unbounded);
 				await msg.ack();
 			});
 
 			await publishOrders(broker, 1);
 			await broker.idle();
 
-			expect(
-				broker.publishedTo(charge.parkingAddress()).map((m) => m.body),
-			).toEqual([Uint8Array.of(1)]);
+			expect(broker.parkedBy(charge).map((m) => m.body)).toEqual([
+				Uint8Array.of(1),
+			]);
 		});
 	});
 });

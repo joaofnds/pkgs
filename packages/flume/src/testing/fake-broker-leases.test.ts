@@ -42,12 +42,7 @@ describe(FakeBroker, () => {
 			["nack", (msg: DeliveredMessage) => msg.nack()],
 			[
 				"park",
-				(msg: DeliveredMessage) =>
-					msg.park(
-						ordersSubscription("charge").parkingAddress(),
-						new Uint8Array(),
-						unbounded,
-					),
+				(msg: DeliveredMessage) => msg.park(new Uint8Array(), unbounded),
 			],
 		] as const;
 
@@ -309,11 +304,7 @@ describe(FakeBroker, () => {
 
 			await expired.extend();
 			await expired.nack();
-			await expired.park(
-				ordersSubscription("charge").parkingAddress(),
-				new Uint8Array(),
-				unbounded,
-			);
+			await expired.park(new Uint8Array(), unbounded);
 
 			expect(expired).toMatchObject({
 				extensions: 0,

@@ -1,10 +1,8 @@
-import { ParkingAddress } from "../domain/parking-address";
 import { Topic } from "../domain/topic";
 import { Bytes } from "../ports/codec";
 import { DeliveredMessage, DeliveryRoute, Hold } from "../ports/consumer";
 import { SettlementUnconfirmedError } from "../ports/settlement-unconfirmed-error";
 import { pendingUntil } from "./pending-until";
-import { PublishedMessage } from "./published-message";
 
 export interface DeliverySession {
 	isCurrent(): boolean;
@@ -14,7 +12,7 @@ export interface DeliverySession {
 }
 
 export interface DeliveryBinding extends DeliverySession {
-	publish(destination: ParkingAddress, frame: Bytes): Promise<void>;
+	park(frame: Bytes): Promise<void>;
 }
 
 export interface FakeDelivery {
@@ -42,7 +40,7 @@ export class FakeDeliveredMessage implements DeliveredMessage {
 	extensions = 0;
 	fencedExtensions = 0;
 	retryDelayMs?: number;
-	parked?: PublishedMessage;
+	parked?: Bytes;
 	private ackError: unknown;
 	private parkError: unknown;
 	private parkAcknowledgementError: unknown;
@@ -67,18 +65,14 @@ export class FakeDeliveredMessage implements DeliveredMessage {
 		this.claimedElsewhere = true;
 	}
 
-	async park(
-		destination: ParkingAddress,
-		frame: Bytes,
-		signal: AbortSignal,
-	): Promise<Hold> {
+	async park(frame: Bytes, signal: AbortSignal): Promise<Hold> {
 		if (this.fenced()) return "fenced";
 
 		await this.parkRelease;
 
 		if (this.parkError !== undefined) throw this.parkError;
 
-		await this.binding?.publish(destination, frame);
+		await this.binding?.park(frame);
 
 		if (this.parkAcknowledgementError !== undefined)
 			throw this.parkAcknowledgementError;
@@ -86,7 +80,7 @@ export class FakeDeliveredMessage implements DeliveredMessage {
 		if (this.losesParkAcknowledgements) await acknowledgedUnheardUntil(signal);
 
 		this.binding?.settle("parked");
-		this.parked = new PublishedMessage(destination, frame);
+		this.parked = frame;
 
 		return "held";
 	}

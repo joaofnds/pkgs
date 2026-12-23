@@ -1,6 +1,6 @@
 import { EventId } from "../domain/event-id";
-import { ParkingAddress } from "../domain/parking-address";
 import { Subscription } from "../domain/subscription";
+import { SubscriptionAddress } from "../domain/subscription-address";
 import { Topic } from "../domain/topic";
 import { Bytes } from "../ports/codec";
 import {
@@ -135,10 +135,12 @@ export class FakeBroker implements Broker {
 		return this.server.published;
 	}
 
-	publishedTo(
-		destination: Topic | ParkingAddress | string,
-	): readonly PublishedMessage[] {
-		return this.server.publishedTo(destination);
+	publishedTo(topic: Topic | string): readonly PublishedMessage[] {
+		return this.server.publishedTo(topic);
+	}
+
+	parkedBy(subscription: SubscriptionAddress): readonly PublishedMessage[] {
+		return this.server.parkedBy(subscription);
 	}
 
 	async connect(signal: AbortSignal): Promise<void> {

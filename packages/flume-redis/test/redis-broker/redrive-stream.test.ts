@@ -192,11 +192,7 @@ describe(RedisBroker, () => {
 				await server.parking.putOnRedrive(sub, REDRIVEN);
 				const msg = await brokers.firstDelivery(broker, sub);
 
-				const hold = await msg.park(
-					sub.parkingAddress(),
-					new Uint8Array([7]),
-					unbounded,
-				);
+				const hold = await msg.park(new Uint8Array([7]), unbounded);
 
 				expect({
 					hold,

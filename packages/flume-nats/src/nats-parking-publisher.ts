@@ -1,9 +1,4 @@
-import {
-	Bytes,
-	ParkingAddress,
-	ParkingLostError,
-	SubscriptionAddress,
-} from "@joaofnds/flume";
+import { Bytes, ParkingLostError, SubscriptionAddress } from "@joaofnds/flume";
 import { JetStreamClient } from "@nats-io/jetstream";
 import { ParkingPublisher } from "./nats-delivered-message";
 import { parkingStreamName, parkingSubject } from "./nats-names";
@@ -20,21 +15,14 @@ export class NatsParkingPublisher implements ParkingPublisher {
 	) {}
 
 	async publish(
-		destination: ParkingAddress,
+		subscription: SubscriptionAddress,
 		frame: Bytes,
 		messageId: string,
 	): Promise<void> {
-		const stream = parkingStreamName(destination.topic);
-		const subject = parkingSubject(
-			new SubscriptionAddress({
-				topic: destination.topic,
-				namespace: destination.namespace,
-				name: destination.subscription,
-			}),
-		);
+		const stream = parkingStreamName(subscription.topic);
 
 		try {
-			await this.client.publish(subject, frame, {
+			await this.client.publish(parkingSubject(subscription), frame, {
 				msgID: messageId,
 				expect: { streamName: stream },
 			});

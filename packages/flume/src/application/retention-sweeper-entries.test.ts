@@ -83,7 +83,7 @@ describe(RetentionSweeper, () => {
 			const charge = ordersSubscription("charge");
 			server.createTopic(orders);
 			server.createPosition(charge, "new");
-			server.park(charge.parkingAddress(), Uint8Array.of(1), {
+			server.park(charge, Uint8Array.of(1), {
 				delivery: "1",
 				parkedAtMs: 0,
 			});

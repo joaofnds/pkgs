@@ -3,7 +3,6 @@ import { EventHandler } from "./event-handler";
 import { InvalidDeclarationError } from "./invalid-declaration-error";
 import { InvalidFlumeConfigurationError } from "./invalid-flume-configuration-error";
 import { validateName } from "./name";
-import { ParkingAddress } from "./parking-address";
 import { RetryPolicy } from "./retry-policy";
 import { subscriptionKey } from "./subscription-address";
 import {
@@ -73,14 +72,6 @@ export class Subscription {
 
 	key(): string {
 		return subscriptionKey(this);
-	}
-
-	parkingAddress(): ParkingAddress {
-		return new ParkingAddress({
-			topic: this.topic,
-			namespace: this.namespace,
-			subscription: this.name,
-		});
 	}
 }
 

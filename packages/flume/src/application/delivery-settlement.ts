@@ -66,14 +66,13 @@ export class DeliverySettlement {
 
 	async park(source: ParkingSource): Promise<void> {
 		const { sub, msg, signal, cutoff } = this.delivery;
-		const destination = sub.parkingAddress();
 
 		try {
 			const frame = new DeadLetter({
 				body: msg.body,
 				details: {
 					source,
-					destination,
+					destination: sub,
 					deliveryCount: msg.deliveryCount,
 					parkedAt: this.services.clock.now(),
 				},
@@ -82,7 +81,7 @@ export class DeliverySettlement {
 			this.requireRunning();
 
 			const hold = await this.extension.whileHeld(() =>
-				msg.park(destination, frame, AbortSignal.any([signal, cutoff])),
+				msg.park(frame, AbortSignal.any([signal, cutoff])),
 			);
 
 			if (hold === "held") this.probe.parked(source.cause);

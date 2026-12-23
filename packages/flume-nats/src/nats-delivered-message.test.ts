@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 import {
-	ParkingAddress,
 	SettlementUnconfirmedError,
+	SubscriptionAddress,
 	Topic,
 } from "@joaofnds/flume";
 import { FakeClock, FakeRandom } from "@joaofnds/flume/testing";
@@ -18,10 +18,10 @@ const LEASE_MS = 6_000;
 const TWO_THIRDS_MS = 4_000;
 const STORED_AT_MS = 1_700_000_000_123;
 const FRAME = new Uint8Array([0xff, 0xfe, 7]);
-const destination = new ParkingAddress({
+const labelPrint = new SubscriptionAddress({
 	topic: new Topic("orders"),
 	namespace: "shipping",
-	subscription: "label.print",
+	name: "label.print",
 });
 
 describe(NatsDeliveredMessage, () => {
@@ -49,7 +49,11 @@ describe(NatsDeliveredMessage, () => {
 				clock,
 				random: new FakeRandom(0.5),
 			}),
-			parking: { source: "flume__orders", publisher: parking },
+			parking: {
+				subscription: labelPrint,
+				source: "flume__orders",
+				publisher: parking,
+			},
 			unsettled: () => {
 				unsettled++;
 			},
@@ -123,14 +127,14 @@ describe(NatsDeliveredMessage, () => {
 		expect(delivery.acknowledgements).toBe(1);
 	});
 
-	it("parks a delivery it holds on its parking address under the park id of its source stream and position", async () => {
-		const park = msg.park(destination, FRAME, unbounded);
+	it("parks a delivery it holds for its subscription under the park id of its source stream and position", async () => {
+		const park = msg.park(FRAME, unbounded);
 		parking.confirm();
 
 		expect(await park).toBe("held");
 		expect(parking.published).toEqual([
 			{
-				destination,
+				subscription: labelPrint,
 				frame: FRAME,
 				messageId: `park:shipping:label.print:flume__orders@${STORED_AT_MS}:7`,
 			},
@@ -138,7 +142,7 @@ describe(NatsDeliveredMessage, () => {
 	});
 
 	it("acknowledges a delivery it parks only once the server confirmed its dead letter stored", async () => {
-		const park = msg.park(destination, FRAME, unbounded);
+		const park = msg.park(FRAME, unbounded);
 		await Promise.resolve();
 		const acksBeforeConfirmation = delivery.acknowledgements;
 
@@ -181,7 +185,7 @@ describe(NatsDeliveredMessage, () => {
 		});
 
 		it("sends that of a parked delivery again, since its dead letter is stored", async () => {
-			const park = msg.park(destination, FRAME, unbounded);
+			const park = msg.park(FRAME, unbounded);
 			parking.confirm();
 			await sendingAgainOn(clock);
 
@@ -197,7 +201,7 @@ describe(NatsDeliveredMessage, () => {
 			const unconfirmed = new SettlementUnconfirmedError();
 			delivery.answer = () => Promise.reject(unconfirmed);
 			const stopping = new AbortController();
-			const park = rejectionOf(msg.park(destination, FRAME, stopping.signal));
+			const park = rejectionOf(msg.park(FRAME, stopping.signal));
 			parking.confirm();
 			await sendingAgainOn(clock);
 
@@ -214,7 +218,7 @@ describe(NatsDeliveredMessage, () => {
 	describe("when the server refuses to store its dead letter", () => {
 		it("fails the park with the refusal and leaves the delivery unacknowledged", async () => {
 			const refusal = new Error("parking refused");
-			const park = rejectionOf(msg.park(destination, FRAME, unbounded));
+			const park = rejectionOf(msg.park(FRAME, unbounded));
 
 			parking.refuse(refusal);
 
@@ -235,7 +239,7 @@ describe(NatsDeliveredMessage, () => {
 		it("parks nothing and leaves the delivery unacknowledged", async () => {
 			clock.advance(TWO_THIRDS_MS + 1);
 
-			const hold = await msg.park(destination, FRAME, unbounded);
+			const hold = await msg.park(FRAME, unbounded);
 
 			expect([hold, parking.published, delivery.acknowledgements]).toEqual([
 				"fenced",

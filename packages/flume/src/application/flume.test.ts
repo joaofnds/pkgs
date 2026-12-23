@@ -218,9 +218,7 @@ describe(Flume, () => {
 		});
 
 		it("parks the fifth delivery as exhausted", () => {
-			const parked = broker.publishedTo(
-				ordersSubscription("charge").parkingAddress(),
-			);
+			const parked = broker.parkedBy(ordersSubscription("charge"));
 
 			expect(
 				parked.map((record) => DeadLetter.parse(record.body).details.source),

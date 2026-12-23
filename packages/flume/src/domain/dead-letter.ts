@@ -7,7 +7,7 @@ import {
 } from "./frame-limits";
 import { InvalidDeadLetterError } from "./invalid-dead-letter-error";
 import { isRecord } from "./is-record";
-import { ParkingAddress } from "./parking-address";
+import { SubscriptionAddress } from "./subscription-address";
 import { Topic } from "./topic";
 import { TruncatedDeadLetterError } from "./truncated-dead-letter-error";
 
@@ -45,7 +45,7 @@ export type ParkingCause = ParkingSource["cause"];
 
 export interface ParkingDetails {
 	readonly source: ParkingSource;
-	readonly destination: ParkingAddress;
+	readonly destination: SubscriptionAddress;
 	readonly deliveryCount: number;
 	readonly parkedAt: Date;
 }
@@ -80,9 +80,6 @@ function validateSource(source: unknown): asserts source is ParkingSource {
 function validateDetails(details: ParkingDetails): void {
 	validateSource(details.source);
 
-	if (!(details.destination instanceof ParkingAddress))
-		throw new InvalidDeadLetterError("destination");
-
 	if (!Number.isSafeInteger(details.deliveryCount) || details.deliveryCount < 1)
 		throw new InvalidDeadLetterError("delivery count");
 
@@ -110,7 +107,7 @@ function writeMetadata(details: ParkingDetails): Record<string, unknown> {
 		destination: {
 			topic: destination.topic.name,
 			namespace: destination.namespace,
-			subscription: destination.subscription,
+			subscription: destination.name,
 		},
 		deliveryCount,
 		parkedAt: parkedAt.getTime(),
@@ -134,7 +131,7 @@ function readSource(metadata: Record<string, unknown>): ParkingSource {
 	return { cause, brokerId };
 }
 
-function readDestination(destination: unknown): ParkingAddress {
+function readDestination(destination: unknown): SubscriptionAddress {
 	if (!isRecord(destination)) throw new InvalidDeadLetterError("destination");
 
 	const { topic, namespace, subscription } = destination;
@@ -146,10 +143,10 @@ function readDestination(destination: unknown): ParkingAddress {
 		throw new InvalidDeadLetterError("destination");
 
 	try {
-		return new ParkingAddress({
+		return new SubscriptionAddress({
 			topic: new Topic(topic),
 			namespace,
-			subscription,
+			name: subscription,
 		});
 	} catch (cause) {
 		throw new InvalidDeadLetterError("destination", cause);

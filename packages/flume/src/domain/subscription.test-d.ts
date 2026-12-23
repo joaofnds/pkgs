@@ -1,14 +1,14 @@
 import { DeliveryMode } from "./delivery-mode";
-import { ParkingAddress } from "./parking-address";
 import { RetryPolicy } from "./retry-policy";
 import { Subscription } from "./subscription";
+import { SubscriptionAddress } from "./subscription-address";
 
-export function subscriptionOnParkingAddress(
-	parking: ParkingAddress,
+export function subscriptionOnAnother(
+	parked: SubscriptionAddress,
 ): Subscription {
 	return new Subscription({
-		// @ts-expect-error A subscription consumes a live topic, never a parking address.
-		topic: parking,
+		// @ts-expect-error A subscription consumes a live topic, never another subscription's parking.
+		topic: parked,
 		namespace: "billing",
 		name: "parked",
 		handler: { async handle() {} },

@@ -404,7 +404,7 @@ describe(NatsConsumer, () => {
 		beforeEach(async () => {
 			parking = new ScriptedParkingPublisher();
 			park = new SettlingDelivery((msg) =>
-				rejectionOf(msg.park(subscription.parkingAddress(), FRAME, unbounded)),
+				rejectionOf(msg.park(FRAME, unbounded)),
 			);
 			subject = consumers.open({
 				topic: new ScriptedPulls([arrivedPull()]),
@@ -493,9 +493,7 @@ describe(NatsConsumer, () => {
 
 		it("parks a redriven delivery under the redrive stream's position", async () => {
 			const parking = new ScriptedParkingPublisher();
-			const park = new SettlingDelivery((msg) =>
-				msg.park(subscription.parkingAddress(), FRAME, unbounded),
-			);
+			const park = new SettlingDelivery((msg) => msg.park(FRAME, unbounded));
 			const subject = consumers.open({
 				redrive: redriveOf([arrivedPull()]),
 				parking,
@@ -507,7 +505,7 @@ describe(NatsConsumer, () => {
 			parking.confirm();
 
 			expect(parking.published.map(({ messageId }) => messageId)).toEqual([
-				parkMessageId(subscription.parkingAddress(), {
+				parkMessageId(subscription, {
 					stream: "flume__orders__redrive",
 					sequence: 7,
 					storedAtMs: 1_700_000_000_123,

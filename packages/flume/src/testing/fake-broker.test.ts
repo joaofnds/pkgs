@@ -2,7 +2,6 @@ import { beforeEach, describe, expect, it } from "bun:test";
 import {
 	type DeliveredMessage,
 	EventId,
-	ParkingAddress,
 	PublishRefusedError,
 	PublishRejectedError,
 	Topic,
@@ -68,7 +67,6 @@ describe(FakeBroker, () => {
 	});
 
 	describe("when a member stops holding a delivery", () => {
-		const parking = sub.parkingAddress();
 		let old: FakeDeliveredMessage;
 		let fresh: FakeDeliveredMessage;
 
@@ -85,8 +83,8 @@ describe(FakeBroker, () => {
 		});
 
 		it("parks nothing for the stopped member, which finds the delivery fenced", async () => {
-			expect(await old.park(parking, old.body, unbounded)).toBe("fenced");
-			expect(broker.publishedTo(parking)).toHaveLength(0);
+			expect(await old.park(old.body, unbounded)).toBe("fenced");
+			expect(broker.parkedBy(sub)).toHaveLength(0);
 		});
 
 		it("accepts an acknowledgement from the stopped member", async () => {
@@ -95,27 +93,10 @@ describe(FakeBroker, () => {
 			expect(old.acked).toBe(true);
 		});
 
-		it("refuses parking at another subscription's address", async () => {
-			const foreign = new ParkingAddress({
-				topic: sub.topic,
-				namespace: "billing",
-				subscription: "another",
-			});
-
-			expect(
-				await rejectionOf(fresh.park(foreign, fresh.body, unbounded)),
-			).toEqual(
-				anError(FakeBrokerMisuseError, {
-					misuse: "foreign-parking-destination",
-				}),
-			);
-			expect(broker.publishedTo(foreign)).toHaveLength(0);
-		});
-
 		it("parks the current delivery", async () => {
-			await fresh.park(parking, fresh.body, unbounded);
+			await fresh.park(fresh.body, unbounded);
 
-			expect(broker.publishedTo(parking)).toHaveLength(1);
+			expect(broker.parkedBy(sub)).toHaveLength(1);
 		});
 	});
 
@@ -190,10 +171,8 @@ describe(FakeBroker, () => {
 			body: new Uint8Array(),
 		});
 
-		expect(
-			await rejectionOf(msg.park(sub.parkingAddress(), msg.body, unbounded)),
-		).toBe(seeded);
-		expect(broker.publishedTo(sub.parkingAddress())).toHaveLength(0);
+		expect(await rejectionOf(msg.park(msg.body, unbounded))).toBe(seeded);
+		expect(broker.parkedBy(sub)).toHaveLength(0);
 	});
 
 	it("records every published message", async () => {

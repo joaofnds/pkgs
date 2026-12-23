@@ -105,7 +105,7 @@ describe(Worker, () => {
 
 				expect({
 					settlement: settlementOf(delivery),
-					parkedRecords: broker.publishedTo(sub.parkingAddress()),
+					parkedRecords: broker.parkedBy(sub),
 					dropped: probe.droppedCalls.map((call) => call.cause),
 					counted: w.status().subscriptions.map((s) => s.dropped),
 				}).toEqual({

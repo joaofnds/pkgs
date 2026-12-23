@@ -5,7 +5,7 @@ import {
 	InvalidDeadLetterError,
 	InvalidEnvelopeError,
 	InvalidNameError,
-	ParkingAddress,
+	SubscriptionAddress,
 	Topic,
 	TruncatedDeadLetterError,
 } from "../index";
@@ -18,10 +18,10 @@ import { DeadLetter, MAX_METADATA_BYTES } from "./dead-letter";
 import { MAX_LIVE_FRAME_BYTES, MAX_PARKING_FRAME_BYTES } from "./frame-limits";
 
 const eventId = new EventId({ producer: "billing", value: "order-42" });
-const destination = new ParkingAddress({
+const destination = new SubscriptionAddress({
 	topic: new Topic("orders"),
 	namespace: "billing",
-	subscription: "charge",
+	name: "charge",
 });
 const storedDestination = {
 	topic: "orders",
@@ -131,11 +131,6 @@ describe(DeadLetter, () => {
 			{ source: { cause: "invalid-envelope" } },
 			"broker id",
 		],
-		[
-			"a destination that is not a parking address",
-			{ destination: "orders parking" },
-			"destination",
-		],
 		["a delivery count of 0", { deliveryCount: 0 }, "delivery count"],
 		["a fractional delivery count", { deliveryCount: 1.5 }, "delivery count"],
 		[
@@ -206,10 +201,10 @@ describe(DeadLetter, () => {
 	});
 
 	describe("with a maximum-sized quarantined record and the longest destination", () => {
-		const member = new ParkingAddress({
+		const member = new SubscriptionAddress({
 			topic: new Topic("t".repeat(128)),
 			namespace: "n".repeat(64),
-			subscription: "s".repeat(64),
+			name: "s".repeat(64),
 		});
 		const position = String(Number.MAX_SAFE_INTEGER);
 		const body = new Uint8Array(MAX_LIVE_FRAME_BYTES + 512).fill(0xfe);

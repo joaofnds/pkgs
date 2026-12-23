@@ -1,8 +1,8 @@
 import { ParkingDetails } from "../domain/dead-letter";
-import { ParkingAddress } from "../index";
+import { SubscriptionAddress } from "../index";
 
 export function parkingDetails(
-	destination: ParkingAddress,
+	destination: SubscriptionAddress,
 	overrides: Partial<ParkingDetails> = {},
 ): ParkingDetails {
 	return {

@@ -1,4 +1,3 @@
-import { ParkingAddress } from "../domain/parking-address";
 import {
 	SubscriptionAddress,
 	subscriptionKey,
@@ -35,24 +34,29 @@ export class FakeParkings {
 
 	/** A park of a delivery the parking already holds stores nothing, as a broker that deduplicates parks by message id does. */
 	park(
-		destination: ParkingAddress,
+		subscription: SubscriptionAddress,
 		frame: Bytes,
 		{ delivery, parkedAtMs }: Park,
 	): void {
-		this.admit(destination);
+		this.admit(subscription);
 
-		const key = parkingKey(destination);
+		const key = subscription.key();
 		const parked = this.parkedDeliveries.get(key) ?? new Set<string>();
 		if (parked.has(delivery)) return;
 
 		parked.add(delivery);
 		this.parkedDeliveries.set(key, parked);
 		this.parkedAt.set(this.published.length, parkedAtMs);
-		this.published.push(new PublishedMessage(destination, frame));
+		this.published.push(new PublishedMessage(subscription, frame));
 	}
 
-	admit(destination: ParkingAddress): void {
-		const key = parkingKey(destination);
+	record(subscription: SubscriptionAddress, body: Bytes): void {
+		this.admit(subscription);
+		this.published.push(new PublishedMessage(subscription, body));
+	}
+
+	private admit(subscription: SubscriptionAddress): void {
+		const key = subscription.key();
 		if (this.lost.has(key)) throw new ParkingLostError();
 
 		const refusal = this.refusals.get(key);
@@ -95,7 +99,8 @@ export class FakeParkings {
 		page: ParkingPage,
 	): readonly ParkedEntry[] {
 		const after = page.after === undefined ? -1 : publishedIndex(page.after);
-		const start = this.starts.get(subscriptionKey(subscription)) ?? 0;
+		const key = subscriptionKey(subscription);
+		const start = this.starts.get(key) ?? 0;
 		const entries: ParkedEntry[] = [];
 
 		for (const [index, { destination, body }] of this.published.entries()) {
@@ -103,7 +108,7 @@ export class FakeParkings {
 
 			if (this.removed.has(index)) continue;
 
-			if (!parksFor(destination, subscription)) continue;
+			if (destination.key() !== key) continue;
 
 			entries.push({ kind: "frame", position: String(index), frame: body });
 
@@ -139,24 +144,4 @@ function publishedIndex(position: string): number {
 		throw unlistedPosition();
 
 	return index;
-}
-
-function parksFor(
-	destination: Topic | ParkingAddress,
-	subscription: SubscriptionIdentity,
-): boolean {
-	return (
-		destination instanceof ParkingAddress &&
-		destination.topic.equals(subscription.topic) &&
-		destination.namespace === subscription.namespace &&
-		destination.subscription === subscription.name
-	);
-}
-
-function parkingKey(destination: ParkingAddress): string {
-	return subscriptionKey({
-		topic: destination.topic,
-		namespace: destination.namespace,
-		name: destination.subscription,
-	});
 }

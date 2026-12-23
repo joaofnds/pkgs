@@ -2,7 +2,6 @@ import {
 	Broker,
 	DeliveredMessage,
 	EventId,
-	ParkingAddress,
 	RunningConsumer,
 } from "@joaofnds/flume";
 import { consume, Declarer } from "@joaofnds/flume/testing";
@@ -13,18 +12,15 @@ import { uniqueTestTopic } from "./unique-test-topic";
 export class HeldDelivery implements AsyncDisposable {
 	readonly token: string;
 	readonly message: DeliveredMessage;
-	readonly destination: ParkingAddress;
 	readonly consumer: RunningConsumer;
 
 	private constructor(props: {
 		readonly token: string;
 		readonly message: DeliveredMessage;
-		readonly destination: ParkingAddress;
 		readonly consumer: RunningConsumer;
 	}) {
 		this.token = props.token;
 		this.message = props.message;
-		this.destination = props.destination;
 		this.consumer = props.consumer;
 	}
 
@@ -47,7 +43,6 @@ export class HeldDelivery implements AsyncDisposable {
 		return new HeldDelivery({
 			token,
 			message: await delivery.message,
-			destination: sub.parkingAddress(),
 			consumer,
 		});
 	}

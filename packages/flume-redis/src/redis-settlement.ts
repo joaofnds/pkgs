@@ -4,10 +4,8 @@ import {
 	DeliveryMode,
 	FlumeInstance,
 	Hold,
-	ParkingAddress,
 	ParkingLostError,
 	Subscription,
-	SubscriptionAddress,
 	TopologyLostError,
 } from "@joaofnds/flume";
 import { WatchError } from "redis";
@@ -59,26 +57,17 @@ export class RedisSettlement implements Settlement {
 		return this.reclaimIfHeld(entry, leaseMs - Math.min(delayMs, leaseMs));
 	}
 
-	async park(
-		entry: HeldEntry,
-		destination: ParkingAddress,
-		frame: Bytes,
-	): Promise<Hold> {
+	async park(entry: HeldEntry, frame: Bytes): Promise<Hold> {
 		const { instance, transactions, terms } = this.options;
 		const { leaseMs } = terms;
 		const waitLimit = new AbortController();
 		const cancelWaitLimit = instance.clock.after(leaseMs, () =>
 			waitLimit.abort(new ParkWaitExceededError(leaseMs)),
 		);
-		const parking = new SubscriptionAddress({
-			topic: destination.topic,
-			namespace: destination.namespace,
-			name: destination.subscription,
-		});
 
 		try {
 			return await transactions.run(
-				(connection) => this.parkHeld(connection, entry, { parking, frame }),
+				(connection) => this.parkHeld(connection, entry, frame),
 				waitLimit.signal,
 			);
 		} finally {
@@ -139,14 +128,11 @@ export class RedisSettlement implements Settlement {
 	private async parkHeld(
 		connection: RedisConnection,
 		entry: HeldEntry,
-		{
-			parking,
-			frame,
-		}: { readonly parking: SubscriptionAddress; readonly frame: Bytes },
+		frame: Bytes,
 	): Promise<Hold> {
-		const { stream, position, acknowledged } = this.options;
-		const parkingStream = parkingStreamKey(parking);
-		const mark = parkMarkKey(parking, { stream, id: entry.id });
+		const { sub, stream, position, acknowledged } = this.options;
+		const parkingStream = parkingStreamKey(sub);
+		const mark = parkMarkKey(sub, { stream, id: entry.id });
 
 		await connection.watch(mark);
 

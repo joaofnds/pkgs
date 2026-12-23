@@ -1,5 +1,4 @@
 import { DeliveryMode } from "../domain/delivery-mode";
-import { ParkingAddress } from "../domain/parking-address";
 import { Subscription } from "../domain/subscription";
 import { Topic } from "../domain/topic";
 import { Bytes } from "../ports/codec";
@@ -116,25 +115,21 @@ export class FakeDeliveries {
 				connection.requireConfirming();
 				session.extend();
 			},
-			publish: async (destination, frame) =>
-				this.park(sub, entry, { destination, frame }),
+			park: async (frame) => this.park(sub, entry, frame),
 		};
 	}
 
 	private park(
 		sub: Subscription,
 		{ route, id }: GroupEntry,
-		{ destination, frame }: { destination: ParkingAddress; frame: Bytes },
+		frame: Bytes,
 	): void {
 		const { server, connection, instance, lost } = this.options;
 
 		connection.requireConfirming();
 
-		if (!destination.equals(sub.parkingAddress()))
-			throw new FakeBrokerMisuseError("foreign-parking-destination", sub.key());
-
 		try {
-			server.park(destination, frame, {
+			server.park(sub, frame, {
 				delivery: `${route}:${id}`,
 				parkedAtMs: server.nowMs(instance.clock),
 			});

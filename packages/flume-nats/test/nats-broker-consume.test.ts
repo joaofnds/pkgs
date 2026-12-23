@@ -214,7 +214,7 @@ describe(NatsBroker, () => {
 					msg,
 				);
 
-				const hold = await msg.park(sub.parkingAddress(), FRAME, unbounded);
+				const hold = await msg.park(FRAME, unbounded);
 
 				expect({
 					hold,
@@ -254,11 +254,7 @@ describe(NatsBroker, () => {
 			afterEach(() => held[Symbol.asyncDispose]());
 
 			it("stores its dead letter under its park id on the subscription's parking subject, then acknowledges it", async () => {
-				const hold = await held.message.park(
-					held.destination,
-					FRAME,
-					unbounded,
-				);
+				const hold = await held.message.park(FRAME, unbounded);
 
 				expect({
 					hold,
@@ -278,11 +274,7 @@ describe(NatsBroker, () => {
 						msgID: parkId,
 					});
 
-					const hold = await held.message.park(
-						held.destination,
-						FRAME,
-						unbounded,
-					);
+					const hold = await held.message.park(FRAME, unbounded);
 
 					expect({
 						hold,
@@ -306,7 +298,7 @@ describe(NatsBroker, () => {
 					});
 
 					const failure = await rejectionOf(
-						held.message.park(held.destination, FRAME, unbounded),
+						held.message.park(FRAME, unbounded),
 					);
 
 					const { state } = await inspector.manager.streams.info(
@@ -326,7 +318,7 @@ describe(NatsBroker, () => {
 					await inspector.manager.streams.delete(`flume__${held.token}__park`);
 
 					const failure = await rejectionOf(
-						held.message.park(held.destination, FRAME, unbounded),
+						held.message.park(FRAME, unbounded),
 					);
 
 					expect([
@@ -354,9 +346,7 @@ describe(NatsBroker, () => {
 				await using held = await HeldDelivery.through(broker);
 				const labelPrint = labelPrintStreams(inspector, held.token);
 
-				const failure = await rejectionOf(
-					held.message.park(held.destination, FRAME, unbounded),
-				);
+				const failure = await rejectionOf(held.message.park(FRAME, unbounded));
 
 				expect({
 					failure,

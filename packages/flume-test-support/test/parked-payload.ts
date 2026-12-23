@@ -4,7 +4,7 @@ import { DeadLetter, Envelope, FakeServer } from "@joaofnds/flume/testing";
 const codec = new JsonCodec();
 
 export function parkedPayload(server: FakeServer, sub: Subscription) {
-	const [{ body }] = server.publishedTo(sub.parkingAddress());
+	const [{ body }] = server.parkedBy(sub);
 
 	return codec.decode(Envelope.parse(DeadLetter.parse(body).body).payload);
 }

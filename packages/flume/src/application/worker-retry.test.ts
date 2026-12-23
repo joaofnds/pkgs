@@ -174,7 +174,7 @@ describe(Worker, () => {
 			});
 
 			expect(msg.acked).toBe(true);
-			expect(broker.publishedTo(sub.parkingAddress())).toHaveLength(0);
+			expect(broker.parkedBy(sub)).toHaveLength(0);
 		});
 
 		describe("when maxAttempts is 1 and the first attempt fails", () => {
@@ -196,7 +196,7 @@ describe(Worker, () => {
 			});
 
 			it("parks the event", () => {
-				expect(broker.publishedTo(sub.parkingAddress())).toHaveLength(1);
+				expect(broker.parkedBy(sub)).toHaveLength(1);
 				expect(parkedRecord(broker, sub)).toMatchObject({
 					eventId: JSON_EVENT_ID,
 					body,
@@ -232,7 +232,7 @@ describe(Worker, () => {
 			});
 
 			it("parks the second failure", () => {
-				expect(broker.publishedTo(sub.parkingAddress())).toHaveLength(1);
+				expect(broker.parkedBy(sub)).toHaveLength(1);
 			});
 
 			it("settles the delivery through the park alone", () => {
@@ -262,7 +262,7 @@ describe(Worker, () => {
 
 			it("acks the redelivery without parking it", () => {
 				expect(second.acked).toBe(true);
-				expect(broker.publishedTo(sub.parkingAddress())).toHaveLength(0);
+				expect(broker.parkedBy(sub)).toHaveLength(0);
 			});
 		});
 	});

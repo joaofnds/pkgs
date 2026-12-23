@@ -6,5 +6,5 @@ export function parkedRecord(
 	broker: FakeBroker,
 	sub: Subscription,
 ): DeadLetter {
-	return DeadLetter.parse(broker.publishedTo(sub.parkingAddress())[0].body);
+	return DeadLetter.parse(broker.parkedBy(sub)[0].body);
 }

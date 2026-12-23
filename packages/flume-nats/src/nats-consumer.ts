@@ -65,9 +65,9 @@ export class NatsConsumer implements PreparedConsumer {
 	private readonly topicBackoff: PullBackoff;
 	private readonly redriveBackoff: PullBackoff;
 	private readonly endingOnLoss: ParkingPublisher = {
-		publish: async (destination, frame, messageId) => {
+		publish: async (subscription, frame, messageId) => {
 			try {
-				await this.parking.publish(destination, frame, messageId);
+				await this.parking.publish(subscription, frame, messageId);
 			} catch (cause) {
 				if (cause instanceof TopologyLostError) this.end("lost", cause);
 
@@ -264,7 +264,11 @@ export class NatsConsumer implements PreparedConsumer {
 			route: route === this.routes.redrive ? "redrive" : "topic",
 			msg,
 			lease: broadcast ? new UnfencedLease(lease) : lease,
-			parking: { source: route.stream, publisher: this.endingOnLoss },
+			parking: {
+				subscription: this.sub,
+				source: route.stream,
+				publisher: this.endingOnLoss,
+			},
 			instanceId: broadcast ? this.instance.id : undefined,
 			unsettled: () => void this.endIfGone(route),
 		});

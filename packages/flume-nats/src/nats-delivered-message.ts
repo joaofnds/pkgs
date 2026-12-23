@@ -3,7 +3,7 @@ import {
 	DeliveredMessage,
 	DeliveryRoute,
 	Hold,
-	ParkingAddress,
+	SubscriptionAddress,
 	Topic,
 } from "@joaofnds/flume";
 import { parkMessageId } from "./nats-names";
@@ -23,7 +23,7 @@ export interface JetStreamDelivery {
 
 export interface ParkingPublisher {
 	publish(
-		destination: ParkingAddress,
+		subscription: SubscriptionAddress,
 		frame: Bytes,
 		messageId: string,
 	): Promise<void>;
@@ -37,6 +37,7 @@ export interface Lease {
 }
 
 export interface Parking {
+	readonly subscription: SubscriptionAddress;
 	readonly source: string;
 	readonly publisher: ParkingPublisher;
 }
@@ -103,19 +104,15 @@ export class NatsDeliveredMessage implements DeliveredMessage {
 		return "held";
 	}
 
-	async park(
-		destination: ParkingAddress,
-		frame: Bytes,
-		signal: AbortSignal,
-	): Promise<Hold> {
+	async park(frame: Bytes, signal: AbortSignal): Promise<Hold> {
 		if (this.lease.fenced()) return "fenced";
 
-		const { source, publisher } = this.parking;
+		const { subscription, source, publisher } = this.parking;
 
 		await publisher.publish(
-			destination,
+			subscription,
 			frame,
-			parkMessageId(destination, {
+			parkMessageId(subscription, {
 				stream: source,
 				sequence: this.msg.seq,
 				storedAtMs: this.storedAtMs,

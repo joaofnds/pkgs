@@ -139,7 +139,7 @@ describe("NatsBroker holding deliveries", () => {
 		await consumers.consume(broker, sub, deliveries.hold);
 		await publishedEach(publisher, sub.topic, [1, 2, 3, 4]);
 		await deliveries.held(SLOTS);
-		await deliveries.messages[0].park(sub.parkingAddress(), before, unbounded);
+		await deliveries.messages[0].park(before, unbounded);
 		await inspector.manager.streams.delete(topicStreamName(sub.topic));
 		await new Declarer(publisher.topology).recreate(declared, declared);
 		await publishedEach(publisher, sub.topic, [5]);
@@ -147,7 +147,7 @@ describe("NatsBroker holding deliveries", () => {
 		await deliveries.held(SLOTS + 1);
 		const created = deliveries.messages[SLOTS];
 
-		await created.park(sub.parkingAddress(), after, unbounded);
+		await created.park(after, unbounded);
 
 		const parked = await publisher.parking.list(sub, { limit: 10 }, unbounded);
 

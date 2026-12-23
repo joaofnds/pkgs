@@ -3,7 +3,6 @@ import {
 	DeliveredMessage,
 	DeliveryRoute,
 	Hold,
-	ParkingAddress,
 	Topic,
 } from "@joaofnds/flume";
 
@@ -27,12 +26,8 @@ export class RelabelledMessage implements DeliveredMessage {
 		this.storedAtMs = inner.storedAtMs;
 	}
 
-	park(
-		destination: ParkingAddress,
-		frame: Bytes,
-		signal: AbortSignal,
-	): Promise<Hold> {
-		return this.inner.park(destination, frame, signal);
+	park(frame: Bytes, signal: AbortSignal): Promise<Hold> {
+		return this.inner.park(frame, signal);
 	}
 
 	ack(): Promise<void> {

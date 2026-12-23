@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { PermanentFailure } from "../domain/permanent-failure";
+import { SubscriptionAddress } from "../domain/subscription-address";
 import {
 	type Bytes,
 	type EventHandler,
@@ -113,7 +114,7 @@ describe(Worker, () => {
 					cause: "invalid-envelope",
 					brokerId: "619",
 				},
-				destination: sub.parkingAddress(),
+				destination: new SubscriptionAddress(sub),
 				deliveryCount: 1,
 			});
 		});
@@ -165,7 +166,7 @@ describe(Worker, () => {
 			expect(settlementOf(delivery)).toEqual(PARKED);
 			expect(parkedRecord(broker, sub).details).toEqual({
 				source: { cause: "invalid-envelope", brokerId: "1" },
-				destination: sub.parkingAddress(),
+				destination: new SubscriptionAddress(sub),
 				deliveryCount: 1,
 				parkedAt: clock.now(),
 			});
@@ -203,7 +204,7 @@ describe(Worker, () => {
 			expect(settlementOf(delivery)).toEqual(PARKED);
 			expect(parkedRecord(broker, sub).details).toEqual({
 				source: { cause, brokerId: "1" },
-				destination: sub.parkingAddress(),
+				destination: new SubscriptionAddress(sub),
 				deliveryCount: 1,
 				parkedAt: clock.now(),
 			});
@@ -439,7 +440,7 @@ describe(Worker, () => {
 		});
 
 		it("stores no dead letter", () => {
-			expect(broker.publishedTo(sub.parkingAddress())).toHaveLength(0);
+			expect(broker.parkedBy(sub)).toHaveLength(0);
 		});
 
 		it("reports parkFailed with the park's error", () => {

@@ -1,6 +1,5 @@
 import { DeliveryMode } from "../domain/delivery-mode";
 import { EventId } from "../domain/event-id";
-import { ParkingAddress } from "../domain/parking-address";
 import { Retention } from "../domain/retention";
 import { Subscription } from "../domain/subscription";
 import { SubscriptionAddress } from "../domain/subscription-address";
@@ -99,15 +98,17 @@ export class FakeServerState {
 		for (const group of groups) group.offer(entry);
 	}
 
-	/** A parking record written here has no parking time, so no parking age removes it. */
-	record(destination: Topic | ParkingAddress, body: Bytes): void {
-		if (destination instanceof ParkingAddress) this.parkings.admit(destination);
-
-		this.published.push(new PublishedMessage(destination, body));
+	record(topic: Topic, body: Bytes): void {
+		this.published.push(new PublishedMessage(topic, body));
 	}
 
-	park(destination: ParkingAddress, frame: Bytes, park: Park): void {
-		this.parkings.park(destination, frame, park);
+	/** A parking record written here has no parking time, so no parking age removes it. */
+	recordParked(subscription: SubscriptionAddress, body: Bytes): void {
+		this.parkings.record(subscription, body);
+	}
+
+	park(subscription: SubscriptionAddress, frame: Bytes, park: Park): void {
+		this.parkings.park(subscription, frame, park);
 	}
 
 	refuseParkingWith(
@@ -404,14 +405,20 @@ export class FakeServerState {
 		return this.parkings.entries(subscription, page);
 	}
 
-	publishedTo(
-		destination: Topic | ParkingAddress | string,
-	): readonly PublishedMessage[] {
-		const key = (
-			typeof destination === "string" ? new Topic(destination) : destination
-		).key();
+	publishedTo(topic: Topic | string): readonly PublishedMessage[] {
+		const stored = typeof topic === "string" ? new Topic(topic) : topic;
 
-		return this.published.filter((m) => m.destination.key() === key);
+		return this.storedUnder(stored.key());
+	}
+
+	parkedBy(subscription: SubscriptionAddress): readonly PublishedMessage[] {
+		return this.storedUnder(subscription.key());
+	}
+
+	private storedUnder(key: string): readonly PublishedMessage[] {
+		return this.published.filter(
+			({ destination }) => destination.key() === key,
+		);
 	}
 
 	private entry(entry: Omit<GroupEntry, "id">): GroupEntry {

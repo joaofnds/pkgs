@@ -1,4 +1,3 @@
-import { ParkingAddress } from "../domain/parking-address";
 import { Topic } from "../domain/topic";
 import { Bytes } from "../ports/codec";
 import { DeliveredMessage, DeliveryRoute, Hold } from "../ports/consumer";
@@ -41,11 +40,7 @@ export class SlottedMessage implements DeliveredMessage {
 		return this.message.extend();
 	}
 
-	park(
-		destination: ParkingAddress,
-		frame: Bytes,
-		signal: AbortSignal,
-	): Promise<Hold> {
-		return this.message.park(destination, frame, signal);
+	park(frame: Bytes, signal: AbortSignal): Promise<Hold> {
+		return this.message.park(frame, signal);
 	}
 }

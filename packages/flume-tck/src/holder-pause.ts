@@ -49,8 +49,8 @@ export class HolderPause {
 
 				return hold;
 			},
-			park: async (destination, frame, signal) => {
-				const hold = await msg.park(destination, frame, signal);
+			park: async (frame, signal) => {
+				const hold = await msg.park(frame, signal);
 
 				this.parks.add(hold);
 

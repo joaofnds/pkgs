@@ -190,7 +190,7 @@ describe(RedisBroker, () => {
 					removesAcknowledged: true,
 				});
 
-				await msg.park(sub.parkingAddress(), new Uint8Array([7]), unbounded);
+				await msg.park(new Uint8Array([7]), unbounded);
 
 				await server.streams.untilEmpty(topicStreamKey(topic));
 			});

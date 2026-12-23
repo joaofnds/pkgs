@@ -3,7 +3,6 @@ import {
 	InstancePosition,
 	InvalidNameError,
 	isInstanceId,
-	ParkingAddress,
 	Subscription,
 	SubscriptionAddress,
 	Topic,
@@ -60,10 +59,10 @@ export interface StoredPosition {
 }
 
 export function parkMessageId(
-	destination: ParkingAddress,
+	subscription: SubscriptionAddress,
 	source: StoredPosition,
 ): string {
-	return `park:${destination.namespace}:${destination.subscription}:${source.stream}@${source.storedAtMs}:${source.sequence}`;
+	return `park:${subscription.namespace}:${subscription.name}:${source.stream}@${source.storedAtMs}:${source.sequence}`;
 }
 
 export function redriveMessageId(source: StoredPosition): string {
