@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "bun:test";
+import { describe, expect, it } from "bun:test";
 import {
 	Flume,
 	PublishRefusedError,
@@ -21,21 +21,14 @@ const systemClock = new SystemClock();
 const random = new SystemRandom();
 const HOUR_MS = 60 * 60 * 1000;
 
-describe("NatsBroker publish window", () => {
-	let flumes: Flume[] = [];
-	let witnesses: NatsConnection[] = [];
-
-	afterEach(async () => {
-		await Promise.all(flumes.map((flume) => flume.stop()));
-		await Promise.all(witnesses.map((witness) => witness.close()));
-		flumes = [];
-		witnesses = [];
-	});
-
+describe.concurrent("NatsBroker publish window", () => {
 	/** A second client through the proxy, connected before it stalls, whose requests the stall holds as it holds the adapter's. */
-	async function witnessThrough(proxy: FaultProxy): Promise<NatsConnection> {
+	async function witnessThrough(
+		proxy: FaultProxy,
+		running: AsyncDisposableStack,
+	): Promise<NatsConnection> {
 		const witness = await connect({ servers: proxy.url });
-		witnesses.push(witness);
+		running.defer(() => witness.close());
 		return witness;
 	}
 
@@ -56,6 +49,7 @@ describe("NatsBroker publish window", () => {
 	async function started(
 		url: string,
 		publishDeadlineMs: number,
+		running: AsyncDisposableStack,
 	): Promise<{ flume: Flume; topic: string }> {
 		const topic = `orders.${random.id()}`;
 		const flume = new Flume({
@@ -64,7 +58,7 @@ describe("NatsBroker publish window", () => {
 			probe: new FakeProbe(),
 			publishDeadlineMs,
 		});
-		flumes.push(flume);
+		running.defer(() => flume.stop());
 		flume.topic(topic, {
 			retention: Retention.window({ maxAgeMs: HOUR_MS }),
 		});
@@ -100,8 +94,9 @@ describe("NatsBroker publish window", () => {
 
 	it("resolves an emit whose acknowledgement arrives past the client's default request timeout but inside the publish deadline", async () => {
 		using proxy = await FaultProxy.start(brokerUrl());
-		const { flume, topic } = await started(proxy.url, 10_000);
-		const witness = await witnessThrough(proxy);
+		await using running = new AsyncDisposableStack();
+		const { flume, topic } = await started(proxy.url, 10_000, running);
+		const witness = await witnessThrough(proxy, running);
 		const stalled = proxy.stallOn(topicSubject(new Topic(topic)));
 
 		const emit = outcome(flume.emit(topic, 1));
@@ -117,8 +112,9 @@ describe("NatsBroker publish window", () => {
 
 	it("holds the window slots of emits that went unknown until a flush round trip completes after their requests time out", async () => {
 		using proxy = await FaultProxy.start(brokerUrl());
-		const { flume, topic } = await started(proxy.url, 1_000);
-		const witness = await witnessThrough(proxy);
+		await using running = new AsyncDisposableStack();
+		const { flume, topic } = await started(proxy.url, 1_000, running);
+		const witness = await witnessThrough(proxy, running);
 		const unknown = await windowHeldPastTheDeadline(proxy, flume, topic);
 		const pastTheRequests = await timedOut(witness, topic, {
 			timeout: PUBLISH_REQUEST_TIMEOUT_MS,
@@ -146,8 +142,9 @@ describe("NatsBroker publish window", () => {
 
 	it("releases the window slots of emits that went unknown once the client dials again", async () => {
 		using proxy = await FaultProxy.start(brokerUrl());
-		const { flume, topic } = await started(proxy.url, 1_000);
-		const witness = await witnessThrough(proxy);
+		await using running = new AsyncDisposableStack();
+		const { flume, topic } = await started(proxy.url, 1_000, running);
+		const witness = await witnessThrough(proxy, running);
 		await windowHeldPastTheDeadline(proxy, flume, topic);
 		const pastTheRequests = await timedOut(witness, topic, {
 			timeout: PUBLISH_REQUEST_TIMEOUT_MS,
