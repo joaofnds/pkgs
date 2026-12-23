@@ -90,6 +90,7 @@ export {
 	holdRedisRepliesAfter,
 	holdRedisRepliesFrom,
 } from "./redis-reply-hold";
+export { RejectingProbeLogger } from "./rejecting-probe-logger";
 export { rejectionOf } from "./rejection-of";
 export { ReportedGapError } from "./reported-gap-error";
 export type { RequestsInFlight } from "./requests-in-flight";

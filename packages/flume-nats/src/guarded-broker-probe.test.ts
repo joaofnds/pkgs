@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it } from "bun:test";
+import { RejectingProbeLogger } from "@joaofnds/flume-test-support";
 import { GuardedBrokerProbe } from "./guarded-broker-probe";
 import { LoggingBrokerProbe } from "./logging-broker-probe";
 import { RecordingBrokerProbe } from "./test-support/recording-broker-probe";
-import { RejectingProbeLogger } from "./test-support/rejecting-probe-logger";
 import { ThrowingBrokerProbe } from "./test-support/throwing-broker-probe";
 
 interface ProbeCall {

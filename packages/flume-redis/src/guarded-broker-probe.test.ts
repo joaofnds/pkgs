@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it } from "bun:test";
+import { RejectingProbeLogger } from "@joaofnds/flume-test-support";
 import { GuardedBrokerProbe } from "./guarded-broker-probe";
 import { LoggingBrokerProbe } from "./logging-broker-probe";
 import { CapableError } from "./test-support/capable-error";
 import { RecordingBrokerProbe } from "./test-support/recording-broker-probe";
-import { RejectingLogger } from "./test-support/rejecting-logger";
 import { ThrowingBrokerProbe } from "./test-support/throwing-broker-probe";
 
 const calls: {
@@ -114,7 +114,7 @@ describe(GuardedBrokerProbe, () => {
 
 	describe("when the delegate's logger rejects", () => {
 		const rejecting = new GuardedBrokerProbe(
-			new LoggingBrokerProbe(new RejectingLogger()),
+			new LoggingBrokerProbe(new RejectingProbeLogger()),
 		);
 
 		it.each(calls)("contains the rejection of $call", ({ invoke }) => {
