@@ -77,7 +77,6 @@ import {
 import {
 	ClientOfflineError,
 	createClient,
-	ErrorReply,
 	RESP_TYPES,
 	SimpleError,
 } from "redis";
@@ -114,8 +113,16 @@ import { brokerUrl } from "./broker-url";
 import { intercepting } from "./intercepting";
 import { MonitoredCommand, monitored } from "./monitored-commands";
 import { ServerFaults } from "./server-faults";
+import { chargeOf } from "./support/charge-of";
+import { claimsThatTrimmed } from "./support/claims-that-trimmed";
 import { connectionIdsNamed } from "./support/connection-ids-named";
+import { connectionsRunning } from "./support/connections-running";
+import { declaration } from "./support/declaration";
 import { OpenedConnections } from "./support/opened-connections";
+import { publishEach } from "./support/publish-each";
+import { replyCodesOf } from "./support/reply-codes-of";
+import { shortestGapMs } from "./support/shortest-gap-ms";
+import { uniqueTopic } from "./support/unique-topic";
 
 const unbounded = new AbortController().signal;
 const HOUR_MS = 60 * 60 * 1000;
@@ -123,21 +130,6 @@ const OUTAGE_SECONDS = 60;
 
 const systemClock = new SystemClock();
 const random = new SystemRandom();
-
-/** Publishes one event per value, in order, each with the producer billing. */
-async function publishEach(
-	broker: Pick<Broker, "publish">,
-	topic: Topic,
-	values: readonly string[],
-	body: (index: number) => Uint8Array = () => new Uint8Array([1]),
-): Promise<void> {
-	for (const [index, value] of values.entries())
-		await broker.publish(
-			topic,
-			body(index),
-			new EventId({ producer: "billing", value }),
-		);
-}
 
 /**
  * How much earlier than a full period two granted claims' MONITOR stamps may
@@ -149,91 +141,9 @@ async function publishEach(
  */
 const CLAIM_STAMP_SLACK_MS = 10;
 
-/**
- * Each claim of the trim key a full trim followed on the same connection,
- * which is a claim the server granted.
- */
-function claimsThatTrimmed(
-	commands: readonly MonitoredCommand[],
-	{ key, stream }: { readonly key: string; readonly stream: string },
-): MonitoredCommand[] {
-	const lastClaim = new Map<string, MonitoredCommand>();
-	const granted: MonitoredCommand[] = [];
-	for (const command of commands) {
-		const [name, target] = command.args;
-		if (name === "SET" && target === key)
-			lastClaim.set(command.connection, command);
-		const trims =
-			name === "XTRIM" && target === stream && !command.args.includes("~");
-		const claim = lastClaim.get(command.connection);
-		if (!trims || claim === undefined) continue;
-
-		granted.push(claim);
-		lastClaim.delete(command.connection);
-	}
-	return granted;
-}
-
-function shortestGapMs(commands: readonly MonitoredCommand[]): number {
-	const times = commands.map(({ atMs }) => atMs).sort((a, b) => a - b);
-	return Math.min(...times.slice(1).map((atMs, i) => atMs - (times[i] ?? 0)));
-}
-
-function connectionsRunning(
-	commands: readonly MonitoredCommand[],
-	...prefix: string[]
-): string[] {
-	const running = commands.filter(({ args }) =>
-		prefix.every((word, i) => args[i] === word),
-	);
-	return [...new Set(running.map(({ connection }) => connection))].sort();
-}
-
 interface StoredEntry {
 	readonly declaredAt: number;
 	readonly [field: string]: unknown;
-}
-
-function declaration(topic: Topic, slots?: number) {
-	return {
-		topics: [
-			new TopicDeclaration({
-				topic,
-				owner: "billing",
-				retention: Retention.untilAcknowledged({ maxAgeMs: HOUR_MS }),
-			}),
-		],
-		subscriptions: [
-			new Subscription({
-				topic,
-				namespace: "shipping",
-				name: "label",
-				handler: new RecordingHandler(),
-				retry: new RetryPolicy({ maxAttempts: 3 }),
-				delivery: DeliveryMode.Competing,
-				slots,
-			}),
-		],
-	};
-}
-
-function replyCodesOf(failures: readonly unknown[]): string[] {
-	const codes = failures.map((cause) =>
-		cause instanceof ErrorReply ? cause.message.split(" ", 1)[0] : cause,
-	);
-	return [...new Set(codes)].map(String);
-}
-
-function uniqueTopic(): Topic {
-	return new Topic(`orders.${random.id()}`);
-}
-
-function chargeOf(topic: Topic): SubscriptionAddress {
-	return new SubscriptionAddress({
-		topic,
-		namespace: "billing",
-		name: "charge",
-	});
 }
 
 describe("RedisBroker", () => {

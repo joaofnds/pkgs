@@ -6,34 +6,12 @@ import {
 	MEMORY_READ_INTERVAL_MS,
 	RedisMemoryGuard,
 } from "./redis-memory-guard";
+import { infoMemory } from "./test-support/info-memory";
 import { RecordingBrokerProbe } from "./test-support/recording-broker-probe";
 import { UnreadableMemoryInfoError } from "./unreadable-memory-info-error";
 import { UnsupportedEvictionPolicyError } from "./unsupported-eviction-policy-error";
 
 const eventId = new EventId({ producer: "billing", value: "e-1" });
-
-function infoMemory({
-	used,
-	max,
-	policy = "noeviction",
-	loading = 0,
-}: {
-	readonly used: number;
-	readonly max: number;
-	readonly policy?: string;
-	readonly loading?: number;
-}): string {
-	return [
-		"# Memory",
-		`used_memory:${used}`,
-		`maxmemory:${max}`,
-		`maxmemory_policy:${policy}`,
-		"",
-		"# Persistence",
-		`loading:${loading}`,
-		"",
-	].join("\r\n");
-}
 
 function refusalOf(guard: RedisMemoryGuard): unknown {
 	try {

@@ -31,7 +31,9 @@ import { RedisTransactions } from "../../src/redis-transactions";
 import { rejectionOf } from "../../src/test-support/rejection-of";
 import { brokerUrl } from "../broker-url";
 import { ServerFaults } from "../server-faults";
+import { claimAndRunReplied } from "../support/claim-and-run-replied";
 import { OpenedConnections } from "../support/opened-connections";
+import { refusedForMemory } from "../support/refused-for-memory";
 
 const systemClock = new SystemClock();
 const random = new SystemRandom();
@@ -627,22 +629,3 @@ describe("RedisBroker over maxmemory", () => {
 		}).toEqual({ stored: 0, neverDelivered: { count: 3, bound: "exact" } });
 	});
 });
-
-/**
- * Waits for two round trips on the connection a trim shares with the test.
- * The server answers one connection in order, so the first reply lands
- * behind the trim's claim of its key and the second behind the command the
- * claim's reply sends next.
- */
-function refusedForMemory(rejection: unknown): false {
-	if (rejection instanceof PublishRefusedError && rejection.reason === "memory")
-		return false;
-	throw rejection;
-}
-
-async function claimAndRunReplied(connection: {
-	ping(): Promise<unknown>;
-}): Promise<void> {
-	await connection.ping();
-	await connection.ping();
-}

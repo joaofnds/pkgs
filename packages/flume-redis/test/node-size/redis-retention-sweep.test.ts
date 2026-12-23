@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import {
-	GapCount,
 	GapTotals,
 	ParkedExpiry,
 	SubscriptionAddress,
@@ -11,6 +10,7 @@ import { RedisConnection } from "../../src/redis-connection";
 import { parkingStreamKey, topicStreamKey } from "../../src/redis-keys";
 import { RedisRetentionSweep } from "../../src/redis-retention-sweep";
 import { RedisTransactions } from "../../src/redis-transactions";
+import { exact } from "../support/exact";
 import { OpenedConnections } from "../support/opened-connections";
 
 const random = new SystemRandom();
@@ -34,10 +34,6 @@ const DEFAULT_NODES: NodeSize = {
 	"stream-node-max-entries": "100",
 	"stream-node-max-bytes": "4096",
 };
-
-function exact(count: number): GapCount {
-	return { count, bound: "exact" };
-}
 
 describe(RedisRetentionSweep, () => {
 	const connections = new OpenedConnections();

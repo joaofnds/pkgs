@@ -1,11 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { requireSupportedServer } from "./redis-server-version";
+import { infoServer } from "./test-support/info-server";
 import { UnsupportedRedisServerError } from "./unsupported-redis-server-error";
-
-function infoServer(fields: Record<string, string>): string {
-	const lines = Object.entries(fields).map(([key, value]) => `${key}:${value}`);
-	return ["# Server", ...lines, ""].join("\r\n");
-}
 
 describe(requireSupportedServer, () => {
 	it.each([

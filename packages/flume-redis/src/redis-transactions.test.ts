@@ -1,23 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { RedisTransactions } from "./redis-transactions";
-
-class RecordingConnection {
-	readonly isReady = true;
-	private readonly refusals: Error[] = [];
-
-	constructor(private readonly events: string[] = []) {}
-
-	refuseNextUnwatch(refusal: Error): void {
-		this.refusals.push(refusal);
-	}
-
-	async unwatch(): Promise<void> {
-		const refusal = this.refusals.shift();
-		if (refusal !== undefined) throw refusal;
-
-		this.events.push("unwatched");
-	}
-}
+import { RecordingConnection } from "./test-support/recording-connection";
 
 describe(RedisTransactions, () => {
 	it("starts a section only once the one before it ended, and clears the watch that one left first", async () => {

@@ -1,32 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { AcknowledgementBatch } from "./acknowledgement-batch";
-
-class ScriptedServer {
-	readonly sent: string[][] = [];
-	private readonly replies: PromiseWithResolvers<void>[] = [];
-
-	readonly send = (ids: readonly string[]): Promise<void> => {
-		this.sent.push([...ids]);
-		const reply = Promise.withResolvers<void>();
-		this.replies.push(reply);
-		return reply.promise;
-	};
-
-	answer(): void {
-		this.replies.shift()?.resolve();
-	}
-
-	refuse(error: Error): void {
-		this.replies.shift()?.reject(error);
-	}
-}
-
-async function settled(promise: Promise<void>): Promise<string> {
-	return promise.then(
-		() => "acknowledged",
-		(error: Error) => error.message,
-	);
-}
+import { acknowledgementOutcome } from "./test-support/acknowledgement-outcome";
+import { ScriptedServer } from "./test-support/scripted-server";
 
 describe(AcknowledgementBatch, () => {
 	it("sends the first acknowledgement at once", () => {
@@ -56,8 +31,8 @@ describe(AcknowledgementBatch, () => {
 	it("settles each acknowledgement with the outcome of its own batch", async () => {
 		const server = new ScriptedServer();
 		const batch = new AcknowledgementBatch(server.send);
-		const first = settled(batch.acknowledge("1-0"));
-		const second = settled(batch.acknowledge("2-0"));
+		const first = acknowledgementOutcome(batch.acknowledge("1-0"));
+		const second = acknowledgementOutcome(batch.acknowledge("2-0"));
 
 		server.refuse(new Error("connection lost"));
 		await first;

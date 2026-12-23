@@ -14,7 +14,9 @@ import {
 import { RedisConnection } from "../src/redis-connection";
 import { acknowledgedTrimKey, topicStreamKey } from "../src/redis-keys";
 import { brokerUrl } from "./broker-url";
-import { intercepting } from "./intercepting";
+import { afterGroupsRead } from "./support/after-groups-read";
+import { claimAndRunReplied } from "./support/claim-and-run-replied";
+import { heldAtGroupsRead } from "./support/held-at-groups-read";
 import { OpenedConnections } from "./support/opened-connections";
 
 const systemClock = new SystemClock();
@@ -428,59 +430,3 @@ describe("AcknowledgedTrim", () => {
 		});
 	});
 });
-
-/** Holds the connection's first read of a stream's groups until `release`, and resolves `reached` once that read is held. */
-function heldAtGroupsRead(connection: RedisConnection): {
-	readonly connection: RedisConnection;
-	readonly reached: Promise<void>;
-	readonly release: () => void;
-} {
-	const reached = Promise.withResolvers<void>();
-	const released = Promise.withResolvers<void>();
-	let held = false;
-	return {
-		reached: reached.promise,
-		release: () => released.resolve(),
-		connection: intercepting(
-			connection,
-			"xInfoGroups",
-			async (original, ...args) => {
-				if (!held) {
-					held = true;
-					reached.resolve();
-					await released.promise;
-				}
-				return original(...args);
-			},
-		),
-	};
-}
-
-/** Runs `between` once, after the connection's first read of a stream's groups returns. */
-function afterGroupsRead(
-	connection: RedisConnection,
-	between: () => Promise<void>,
-): RedisConnection {
-	let ran = false;
-	return intercepting(connection, "xInfoGroups", async (original, ...args) => {
-		const reply = await original(...args);
-		if (!ran) {
-			ran = true;
-			await between();
-		}
-		return reply;
-	});
-}
-
-/**
- * Waits for two round trips on the connection a trim shares with the test.
- * The server answers one connection in order, so the first reply lands
- * behind the trim's claim of its key and the second behind the command the
- * claim's reply sends next.
- */
-async function claimAndRunReplied(connection: {
-	ping(): Promise<unknown>;
-}): Promise<void> {
-	await connection.ping();
-	await connection.ping();
-}

@@ -1,19 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { requireBoundedNodeSize } from "./stream-node-size";
+import { nodeSizeSettings } from "./test-support/node-size-settings";
 import { UnsupportedNodeSizeError } from "./unsupported-node-size-error";
-
-function settings({
-	entries,
-	bytes,
-}: {
-	readonly entries: string;
-	readonly bytes: string;
-}): Record<string, string> {
-	return {
-		"stream-node-max-entries": entries,
-		"stream-node-max-bytes": bytes,
-	};
-}
 
 describe(requireBoundedNodeSize, () => {
 	it.each([
@@ -26,7 +14,8 @@ describe(requireBoundedNodeSize, () => {
 		},
 		{ node: "one byte a node", entries: "100", bytes: "1" },
 	])("accepts $node", ({ entries, bytes }) => {
-		const check = () => requireBoundedNodeSize(settings({ entries, bytes }));
+		const check = () =>
+			requireBoundedNodeSize(nodeSizeSettings({ entries, bytes }));
 
 		expect(check).not.toThrow();
 	});
@@ -63,7 +52,8 @@ describe(requireBoundedNodeSize, () => {
 	])(
 		"refuses $node, naming the setting",
 		({ entries, bytes, setting, value }) => {
-			const check = () => requireBoundedNodeSize(settings({ entries, bytes }));
+			const check = () =>
+				requireBoundedNodeSize(nodeSizeSettings({ entries, bytes }));
 
 			expect(check).toThrow(
 				expect.objectContaining({

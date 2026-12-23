@@ -1,32 +1,17 @@
 import { describe, expect, it } from "bun:test";
+import { monitorLine } from "../support/monitor-line";
+import { monitoredHandshake } from "../support/monitored-handshake";
 import { SentCommands } from "./sent-commands";
-
-function line(address: string, ...args: string[]): string {
-	return `1796648251.579503 [0 ${address}] ${args.map((arg) => `"${arg}"`).join(" ")}`;
-}
-
-function handshake(
-	address: string,
-	{ name }: { readonly name?: string } = {},
-): string[] {
-	const named =
-		name === undefined ? [] : [line(address, "CLIENT", "SETNAME", name)];
-	return [
-		...named,
-		line(address, "CLIENT", "SETINFO", "LIB-VER", "6.3.1"),
-		line(address, "CLIENT", "SETINFO", "LIB-NAME", "node-redis"),
-	];
-}
 
 describe(SentCommands, () => {
 	it("names each command by the connection its handshake named", () => {
 		const sent = new SentCommands();
-		for (const shake of handshake("10.0.0.1:5000", {
+		for (const shake of monitoredHandshake("10.0.0.1:5000", {
 			name: "flume:a1:control",
 		}))
 			sent.read(shake);
 
-		const command = sent.read(line("10.0.0.1:5000", "TIME"));
+		const command = sent.read(monitorLine("10.0.0.1:5000", "TIME"));
 
 		expect(command).toEqual({
 			connection: "flume:a1:control",
@@ -115,20 +100,20 @@ describe(SentCommands, () => {
 	])("signs %p as %p", (args, signature) => {
 		const sent = new SentCommands();
 
-		const command = sent.read(line("10.0.0.1:5000", ...args));
+		const command = sent.read(monitorLine("10.0.0.1:5000", ...args));
 
 		expect(command.signature).toBe(signature);
 	});
 
 	it("leaves a command unnamed when a connection whose handshake named none reuses the address", () => {
 		const sent = new SentCommands();
-		for (const shake of handshake("10.0.0.1:5000", {
+		for (const shake of monitoredHandshake("10.0.0.1:5000", {
 			name: "flume:a1:control",
 		}))
 			sent.read(shake);
-		for (const shake of handshake("10.0.0.1:5000")) sent.read(shake);
+		for (const shake of monitoredHandshake("10.0.0.1:5000")) sent.read(shake);
 
-		const command = sent.read(line("10.0.0.1:5000", "TIME"));
+		const command = sent.read(monitorLine("10.0.0.1:5000", "TIME"));
 
 		expect(command.connection).toBe("");
 	});
@@ -136,11 +121,11 @@ describe(SentCommands, () => {
 	it("names a connection whose handshake sends other commands between its name and its library version", () => {
 		const sent = new SentCommands();
 		const address = "10.0.0.1:5000";
-		sent.read(line(address, "CLIENT", "SETNAME", "flume:a1:control"));
-		sent.read(line(address, "SELECT", "1"));
-		sent.read(line(address, "CLIENT", "SETINFO", "LIB-VER", "6.3.1"));
+		sent.read(monitorLine(address, "CLIENT", "SETNAME", "flume:a1:control"));
+		sent.read(monitorLine(address, "SELECT", "1"));
+		sent.read(monitorLine(address, "CLIENT", "SETINFO", "LIB-VER", "6.3.1"));
 
-		const command = sent.read(line(address, "TIME"));
+		const command = sent.read(monitorLine(address, "TIME"));
 
 		expect(command.connection).toBe("flume:a1:control");
 	});
@@ -151,10 +136,10 @@ describe(SentCommands, () => {
 			const address = "10.0.0.1:5000";
 
 			const signatures = [
-				line(address, "WATCH", "flume:{orders}:park:ns:billing"),
-				line(address, "TYPE", "flume:{orders}:park:ns:billing"),
-				line(address, "MULTI"),
-				line(
+				monitorLine(address, "WATCH", "flume:{orders}:park:ns:billing"),
+				monitorLine(address, "TYPE", "flume:{orders}:park:ns:billing"),
+				monitorLine(address, "MULTI"),
+				monitorLine(
 					address,
 					"XADD",
 					"flume:{orders}:park:ns:billing",
@@ -162,8 +147,8 @@ describe(SentCommands, () => {
 					"body",
 					"x",
 				),
-				line(address, "EXEC"),
-				line(address, "UNWATCH"),
+				monitorLine(address, "EXEC"),
+				monitorLine(address, "UNWATCH"),
 			].map((sentLine) => sent.read(sentLine).signature);
 
 			expect(signatures).toEqual([
@@ -179,10 +164,12 @@ describe(SentCommands, () => {
 		it("signs a command after UNWATCH as sent outside a transaction", () => {
 			const sent = new SentCommands();
 			const address = "10.0.0.1:5000";
-			sent.read(line(address, "WATCH", "flume:{orders}:topic"));
-			sent.read(line(address, "UNWATCH"));
+			sent.read(monitorLine(address, "WATCH", "flume:{orders}:topic"));
+			sent.read(monitorLine(address, "UNWATCH"));
 
-			const command = sent.read(line(address, "GET", "flume:{orders}:topic"));
+			const command = sent.read(
+				monitorLine(address, "GET", "flume:{orders}:topic"),
+			);
 
 			expect(command.signature).toBe("GET topic");
 		});
@@ -190,13 +177,17 @@ describe(SentCommands, () => {
 		it("signs what a new connection on the address of one closed inside a transaction sends as sent outside it", () => {
 			const sent = new SentCommands();
 			const address = "10.0.0.1:5000";
-			for (const shake of handshake(address, { name: "flume:a1:transaction" }))
+			for (const shake of monitoredHandshake(address, {
+				name: "flume:a1:transaction",
+			}))
 				sent.read(shake);
-			sent.read(line(address, "WATCH", "flume:{orders}:park:ns:billing"));
+			sent.read(
+				monitorLine(address, "WATCH", "flume:{orders}:park:ns:billing"),
+			);
 
 			const signatures = [
-				...handshake(address, { name: "flume:b2:control" }),
-				line(address, "TIME"),
+				...monitoredHandshake(address, { name: "flume:b2:control" }),
+				monitorLine(address, "TIME"),
 			].map((sentLine) => sent.read(sentLine).signature);
 
 			expect(signatures).toEqual([

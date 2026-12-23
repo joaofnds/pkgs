@@ -1,22 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { RedisDeduplicationPool } from "./redis-deduplication-pool";
-
-class StubLink {
-	unwatched = 0;
-
-	readonly name: string;
-	readonly isOpen: boolean;
-	readonly connection = {
-		unwatch: async () => {
-			this.unwatched += 1;
-		},
-	};
-
-	constructor(state: { readonly name: string; readonly isOpen: boolean }) {
-		this.name = state.name;
-		this.isOpen = state.isOpen;
-	}
-}
+import { StubLink } from "./test-support/stub-link";
 
 describe(RedisDeduplicationPool, () => {
 	it("lends an open link ahead of one that is reconnecting", async () => {

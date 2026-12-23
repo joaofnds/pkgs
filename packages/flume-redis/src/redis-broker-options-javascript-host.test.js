@@ -6,6 +6,7 @@ import {
 	FakeRandom,
 } from "@joaofnds/flume/testing";
 import { redisBroker } from "./redis-broker";
+import { probeWith } from "./test-support/probe-with";
 
 describe(redisBroker, () => {
 	describe("under a JavaScript host", () => {
@@ -47,14 +48,3 @@ describe(redisBroker, () => {
 		});
 	});
 });
-
-function probeWith(members) {
-	const ignore = () => {};
-	return {
-		connected: ignore,
-		disconnected: ignore,
-		reconnected: ignore,
-		dialFailed: ignore,
-		...members,
-	};
-}

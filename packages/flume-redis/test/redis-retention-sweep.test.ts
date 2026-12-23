@@ -9,7 +9,6 @@ import {
 } from "bun:test";
 import {
 	DeliveryMode,
-	GapCount,
 	GapTotals,
 	ParkedExpiry,
 	ParkedExpiryTotals,
@@ -52,8 +51,14 @@ import { RedisTopologyStore } from "../src/redis-topology-store";
 import { RedisTransactions } from "../src/redis-transactions";
 import { rejectionOf } from "../src/test-support/rejection-of";
 import { brokerUrl } from "./broker-url";
-import { intercepting } from "./intercepting";
+import { atMost } from "./support/at-most";
+import { beforeFirst } from "./support/before-first";
+import { deletingBefore } from "./support/deleting-before";
+import { diesAfterFirstTrim } from "./support/dies-after-first-trim";
+import { exact } from "./support/exact";
+import { onCall } from "./support/on-call";
 import { OpenedConnections } from "./support/opened-connections";
+import { settlingAround } from "./support/settling-around";
 
 const systemClock = new SystemClock();
 const random = new SystemRandom();
@@ -82,81 +87,6 @@ interface SweepOptions {
 	readonly counted?: (gap: SweptGap) => void;
 	readonly parkings?: readonly ParkingSweep[];
 	readonly expired?: (expiry: ParkedExpiry) => void;
-}
-
-/** Deletes `key` just before the connection's first `command`, as a retire on another instance would. */
-function deletingBefore(
-	connection: RedisConnection,
-	command: keyof RedisConnection & string,
-	key: string,
-): RedisConnection {
-	return beforeFirst(connection, command, () => connection.del(key));
-}
-
-/** Runs `action` once, just before the connection's first `command`. */
-function beforeFirst(
-	connection: RedisConnection,
-	command: keyof RedisConnection & string,
-	action: () => Promise<unknown>,
-): RedisConnection {
-	let ran = false;
-	return intercepting(connection, command, async (original, ...args) => {
-		if (!ran) {
-			ran = true;
-			await action();
-		}
-		return original(...args);
-	});
-}
-
-/** Lets the sweep's first transaction run, and fails every later one as a sweep that died would. */
-function diesAfterFirstTrim(
-	transactions: RedisTransactions,
-): RedisTransactions {
-	let runs = 0;
-	return intercepting(transactions, "runSweepWork", (original, ...args) => {
-		runs += 1;
-		return runs === 1
-			? original(...args)
-			: Promise.reject(new Error("the sweep died"));
-	});
-}
-
-/**
- * Removes every intent of the topic around one command of each count, as a
- * sweep that settles them would.
- */
-function settlingAround(
-	connection: RedisConnection,
-	settle: () => Promise<unknown>,
-	moment: { command: "watch" | "xRange"; when: "before" | "after" },
-): RedisConnection {
-	return intercepting(connection, moment.command, async (original, ...args) => {
-		if (moment.when === "before") await settle();
-		const reply = await original(...args);
-		if (moment.when === "after") await settle();
-		return reply;
-	});
-}
-
-/** Runs `action` on the call numbered `call` alone. */
-function onCall(
-	call: number,
-	action: () => Promise<unknown>,
-): () => Promise<unknown> {
-	let calls = 0;
-	return async () => {
-		calls += 1;
-		if (calls === call) await action();
-	};
-}
-
-function exact(count: number): GapCount {
-	return { count, bound: "exact" };
-}
-
-function atMost(count: number): GapCount {
-	return { count, bound: "atMost" };
 }
 
 describe(RedisRetentionSweep, () => {
