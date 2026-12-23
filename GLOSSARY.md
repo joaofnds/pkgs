@@ -35,15 +35,15 @@ choice.
   `subscriptionEnded`.
 - **terminal state**: what the host can observe and act on when a subscription has
   ended without a stop request: `status()` shows it terminal with its cause.
-- **dead-letter (DLQ)** means storing an exhausted message in the subscription's
-  parking destination before settling the original. Broadcast parking is scoped
-  to the instance that exhausted its attempts.
+- **parking (dead-letter)** means storing an event whose attempts ran out apart from
+  its topic, under the subscription that gave up on it, before settling the original.
+  A broadcast event is never parked. It is dropped and reported.
 - **redrive** means asking the subscriber that parked an event to process it
   again under its original event identity. One replay request can yield more
   than one physical delivery if publication is uncertain.
-- **parking retention** is how long a parked event stays available for redrive.
-  Unset, it stays until the owner removes it. An owner-set retention removes it
-  after that age, and a removed event can no longer be redriven.
+- **parking retention** is how long a parked event stays available for redrive, 14
+  days unless the subscription declares another age. After it the event is removed
+  and counted.
 - **competing / broadcast** — `DeliveryMode`: one shared consumer group splitting
   work, versus a per-instance group so every instance sees every event.
 - **instance** is one running Flume in a service. It draws its own random id
@@ -79,9 +79,8 @@ choice.
 ## Deployment
 
 - **failover** is the promotion of a replica in place of a primary that stopped
-  serving. On Redis the adapter supports one only behind a fixed endpoint
-  (doc-79, Redis deployment). Finding the new primary through Sentinel is not
-  supported.
+  serving. On Redis the adapter supports one only behind a fixed endpoint. Finding
+  the new primary through Sentinel is not supported.
 - **fixed endpoint** is the address the adapter connects to across a failover.
   Before the replica is promoted it closes every connection it carries to the
   old primary and refuses new ones, then it forwards new connections to the new
@@ -90,37 +89,12 @@ choice.
 
 ## Observability
 
-- **Probe (core)** — the business-event port: published, publishFailed, handled,
-  failed, parked, parkFailed, parkedExpired, dropped, gap, topologyDrift,
-  topologyRereadFailed, readFailed, subscriptionEnded, ackFailed and sweepFailed.
-  Guarded intrinsically (`GuardedProbe`); best-effort, never load-bearing.
-- **BrokerProbe (adapter)** — each adapter's operational port: its connection
-  events and, on Redis, `memoryUnbounded`, `nodeSizeUnknown` and
-  `confirmUnreachable`. It reports no reclaim, health check or stall. Kept off
-  the core Probe so broker mechanics never leak through the hexagonal port.
-- **symptom vs cause** — the log-level rule (`ProbeLogger` TSDoc,
-  `.boris/CONTEXT.md`): a member reporting impact is a symptom and logs at
-  `error`; a cause flume works around on its own may log at `warn` only when its
-  impact reaches an error-level symptom event on a path nameable in the source.
 - **subscription state** — what `status()` shows for a subscription: starting
   from its registration until it reads; running while it reads, including while
   its reads fail or its connection is down; stopping while a stop request ends
   it; stopped once a stop request has ended it; terminal once it has ended on its
   own, with its cause.
-- **delivery gap** means events that left a subscription's stream before the
-  subscription received them, while it held none of them pending. A report
-  gives a window of stream positions and how many events in it were lost, or
-  `unknown` when the count cannot be trusted. Each adapter's README, under
-  Delivery gaps, says which subscriptions it checks and when, how it bounds the
-  window, and which losses it cannot see.
-
-## Testing
-
-- **TCK / contract suite** — `@joaofnds/flume-tck`'s `brokerContractTests`: the
-  cross-adapter port contract, run by each adapter against its real backend,
-  asserting observable behavior only (no backend introspection, no fault
-  injection). Behavior needing a fault seam is pinned outside it, in the core
-  suite or in an adapter's own suite through `@joaofnds/flume-test-support`.
-- **deliverFresh / redeliver** — `FakeBroker`'s two distinct drivers, kept
-  separate because the Redis adapter cannot honor "count accurate on every
-  delivery".
+- **delivery gap** means events that left a topic before a subscription confirmed
+  them. Its cause says whether they were never delivered or were removed while pending,
+  or is `unknown` when something outside flume removed them or a removal was
+  interrupted. The count is exact, an upper bound, or unknown.

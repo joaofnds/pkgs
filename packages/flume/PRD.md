@@ -1,800 +1,167 @@
-# PRD — @joaofnds/flume
-
-> Durable, at-least-once event dispatch and processing over a pluggable broker.
-> bee's per-handler durable semantics, expressed through a hexagonal core, with
-> Redis Streams as the first concrete broker (NATS / Kafka / RabbitMQ later).
-
-Status: **draft** · Owner: joaofnds · Scope of this doc: the framework-agnostic
-**core** + the **Redis Streams** adapter. NestJS integration is explicitly out of
-scope for v1 and arrives later as a driving adapter.
-
-> **Packaging note.** The Redis Streams adapter now ships as its own package,
-> `@joaofnds/flume-redis` (import `RedisStreamsBroker` from there, not the former
-> `@joaofnds/flume/redis` subpath). This doc still specs both the core and the adapter
-> as one design; only the published artifact boundary changed.
-
----
-
-## 1. Background & motivation
-
-Two existing packages bracket the problem:
-
-- **`@joaofnds/bee`** gives the developer ergonomics we want: a handler is a
-  durable unit, **each handler retries independently** of its siblings (one
-  failing listener never blocks the others), retry/backoff is configurable, and
-  producer and consumer tiers can run as **separate processes** against shared
-  infrastructure. But it is welded to BullMQ (Redis-specific) *and* NestJS.
-- **`@joaofnds/streams-connector`** already proves out the Redis Streams
-  mechanics we need — consumer groups, blocking `XREADGROUP`, `XAUTOCLAIM`
-  reclaim of stalled messages, dead-lettering on max-deliveries, idempotent
-  group creation, separate read/write/reclaim clients. But its model is "mirror
-  `EventEmitter2` across processes", not "durable, independently-retried
-  per-handler work".
-
-**Flume is the synthesis:** bee's per-handler durable processing model, lifted
-off BullMQ and behind a **broker port**, so the same handler code runs over
-Redis Streams today and NATS/Kafka/RabbitMQ tomorrow without changing the
-domain. The core is framework-agnostic; NestJS, like every transport, is an
-adapter.
-
-The shape app code sees is an **event emitter** — `emit(topic, payload)` /
-`on(topic, handler)` — but every classic event-system guarantee (durability,
-at-least-once, retry, dead-letter, survives restarts, multi-machine) is provided
-behind it. Familiar surface, real infrastructure underneath.
-
-**Why drop BullMQ specifically — the core motivation.** BullMQ leans heavily on
-**server-side Lua scripts** to move jobs between states atomically. Redis runs
-Lua on its single command thread and **blocks the entire server for the script's
-duration**, so under load Bull's scripting serializes every other client; and on
-many **managed Redis providers** `EVAL` is throttled, priced per-command, or
-constrained in cluster mode (every key a script touches must hash to one slot).
-This is not theoretical — it has forced a Redis-provider switch in production.
-**That bottleneck is the primary reason Flume exists.**
-
-Redis Streams sidestep it entirely: `XADD` / `XREADGROUP` / `XACK` /
-`XAUTOCLAIM` are **plain native commands** every provider supports and prices
-normally — **no `EVAL`**. They're also leaner per message (append-only log,
-batched reads, native consumer-group + pending-entry tracking) than Bull's
-multi-structure job lifecycle. The price we accept: **no native delayed
-delivery**, so retry/backoff timing is reclaim-idle-driven and coarse (§8). Raw
-throughput is still validated with a **benchmark vs a BullMQ baseline** (M2,
-§14) — but the no-scripting / portability win is the load-bearing motivation,
-independent of the throughput numbers.
-
-A flume is a channel that carries flowing water — the name fits an event
-pipeline.
-
----
-
-## 2. Goals / non-goals
-
-### Goals (v1)
-
-1. A **framework-agnostic, dependency-free core** that models dispatching and
-   processing events, with all I/O behind ports.
-2. **Per-handler retry isolation** — each handler is its own durable unit; one
-   handler's failure, retries, and dead-lettering are independent of siblings.
-3. A **Redis Streams broker adapter** (TCP Redis) implementing the broker port,
-   **isolated behind its own entry point** so it can later be extracted into a
-   standalone `@joaofnds/flume-redis` package (and `flume-nats`, etc.) without
-   touching the core — see §13.
-4. **Horizontal scale-out by default** (competing consumers across instances),
-   with **broadcast** as an opt-in per subscription.
-5. **At-least-once delivery** with a configurable retry policy and dead-lettering
-   on exhaustion.
-6. **An `EventEmitter`-like public surface over a classic-OOP core.** App code
-   uses a familiar emit / subscribe facade; the internals are hexagonal —
-   handlers are classes implementing a role interface, subscriptions are explicit
-   value objects, construction is DI-friendly, no global import-side-effect
-   registry. Two necessary departures from `EventEmitter`: `emit` is **async**
-   (it crosses the network), and durable subscribers need a **stable name** (it
-   becomes the consumer group) — see §5.
-7. A **fast unit-test path** for the core (in-memory `FakeBroker` + `FakeClock`),
-   plus **integration tests** for the Redis adapter against real Redis.
-8. **No server-side scripting.** The Redis adapter uses only plain Stream
-   commands — **never `EVAL`/Lua** — so it stays fast under load and portable
-   across managed Redis providers. This is the motivating constraint (§1), not an
-   afterthought.
-
-### Non-goals (v1 — revisit later)
-
-- **NestJS adapter** — designed for, not built yet.
-- **NATS / Kafka / RabbitMQ adapters** — the port is shaped to accept them; only
-  Redis Streams ships in v1.
-- **Exactly-once delivery** — at-least-once only. Handlers must be idempotent.
-- **One write across the database and the broker.** Committing an application
-  transaction and publishing its event are two writes to two systems, and Flume
-  cannot join them. A host that must not lose the event records a durable publish
-  intent in the same transaction as its business write and relays it later under
-  a stable event ID. `packages/flume-bench/examples/order-service.ts` does this
-  with `ReplayIntentStore` from `@joaofnds/flume/operator`, whose `accept()`
-  commits business writes only inside the store's own SQLite database. A host
-  whose business data lives in another database records the intent in that
-  database's transaction instead.
-- **Precise scheduled / delayed delivery** — Redis Streams has no native delay;
-  retry timing in v1 is reclaim-driven (coarse), not arbitrary backoff curves.
-- **Strict cross-message ordering** — competing consumers process concurrently;
-  no global ordering guarantee (same as bee/BullMQ).
-- **Schema validation inside the core** — the core is payload-agnostic. A typed
-  (Zod) layer is optional and sits *on top* of the core, never inside it.
-
----
-
-## 3. Ubiquitous language (DDD glossary)
-
-| Term            | Meaning |
-|-----------------|---------|
-| **Event**       | A domain occurrence: a `Topic` + a payload + minimal metadata. |
-| **Topic**       | The named channel an event flows on (e.g. `user.created`). Value object. |
-| **Message**     | An event encoded for the wire: an envelope around serialized bytes. |
-| **Handler**     | A class that processes events for a topic. The durable unit. Plays the `EventHandler` role. |
-| **Subscription**| The binding of `{ topic, handler, name, retry policy, delivery mode }`. Its `name` is the durable identity → the consumer group. |
-| **Dispatch**    | Publishing an event so subscribers can process it durably (bee: emit → enqueue). |
-| **Process**     | A subscriber consuming an event: invoke handler → ack on success → leave for redelivery on failure → dead-letter on exhaustion. |
-| **Broker**      | The driven port abstracting the eventing backend (Redis Streams, NATS, …). Composed of `Publisher` + `Consumer` roles. |
-| **Codec**       | The serialization port. JSON by default. |
-| **DeadLetter**  | Destination for messages whose handler exhausted its retry policy. |
-| **Probe**       | The observability port — declares business-relevant events (dispatched, processed, failed, dead-lettered). No-op in tests. |
-
----
-
-## 4. Architecture (hexagonal / ports & adapters)
-
-Dependencies point inward. The core depends on nothing; adapters depend on the
-core's ports.
-
-```
-        ┌──────────────────────────────────────────────┐
-        │                  Driving side                  │
-        │     app code · (later) NestJS adapter · CLI     │
-        └───────────────┬────────────────┬───────────────┘
-            dispatch(…)  │                │  register(sub) + start()
-                         ▼                ▼
-        ┌──────────────────────────────────────────────┐
-        │                   Flume core                   │
-        │  Dispatcher · Worker · Subscription            │
-        │  Event · Topic · RetryPolicy · DeliveryMode    │
-        │                                                │
-        │  driven ports:                                 │
-        │   Publisher · Consumer · Codec · Clock · Probe │
-        └───────────────┬────────────────┬───────────────┘
-              implements │                │ implements
-                         ▼                ▼
-        ┌──────────────────────────────────────────────┐
-        │                 Driven adapters                │
-        │  RedisStreamsBroker (v1) · JsonCodec ·         │
-        │  SystemClock · (later) NATS / Kafka / Rabbit   │
-        └──────────────────────────────────────────────┘
-```
-
-**Division of responsibility — the key decision.** Retry *policy* (count
-attempts, decide when to dead-letter) is **domain logic and lives in the core**.
-Retry *mechanics* (how redelivery actually happens — `XAUTOCLAIM` reclaim, idle
-timeouts, group management, offset commits) live **in the adapter**. The broker
-port is defined at the level of *"at-least-once delivery with explicit
-acknowledgment, per-message delivery count, and redelivery"* — the common
-denominator across the target brokers. This keeps the policy testable without
-infrastructure and keeps each broker free to implement redelivery natively.
-
----
-
-## 5. Domain model & ports
-
-> Interface sketches below are **indicative, driven out by TDD** — not a frozen
-> API. They exist to convey shape and the dependency direction.
-
-### Core value objects & roles
-
-```ts
-class Topic {
-  constructor(readonly name: string) {}
-}
-
-// Payload is `unknown` at the agnostic core. A concrete handler parses it at its
-// own boundary (e.g. with Zod), or the optional typed layer parses for it.
-class Event<T = unknown> {
-  constructor(readonly props: {
-    readonly topic: Topic;
-    readonly payload: T;
-    readonly id: string;          // producer-scoped logical event key
-    readonly deliveryCount: number; // 1 on first delivery
-    readonly dispatchedAt: Date;
-  }) {}
-}
-
-// The durable-unit role. Concrete handlers are classes with injected deps.
-interface EventHandler<T = unknown> {
-  handle(event: Event<T>): Promise<void>;
-}
-
-class RetryPolicy {
-  // v1 contract is attempt-count only. Retry *timing* is broker config
-  // (Redis: reclaim minIdleTime/interval), NOT a per-policy promise — the broker
-  // port has no delay primitive (§8), and a `nack` redelivers immediately on
-  // brokers that lack idle-based reclaim. Precise backoff needs a scheduler:
-  // deferred. Promising `backoff` here would be a contract the port can't keep.
-  constructor(readonly props: { readonly maxAttempts: number }) {}
-}
-
-enum DeliveryMode { Competing, Broadcast }
-
-// The binding. `name` is the durable identity → consumer group → MUST be stable
-// across deploys AND unique per topic: two subs sharing {topic, name} would share
-// one group and split work, silently breaking per-handler isolation (Worker
-// rejects duplicates — see below). Renaming it orphans the old group's pending.
-class Subscription {
-  constructor(readonly props: {
-    readonly topic: Topic;
-    readonly namespace?: string;
-    readonly name: string;
-    readonly handler: EventHandler;
-    readonly retry: RetryPolicy;
-    readonly delivery: DeliveryMode;
-    readonly startFrom?: "new" | "beginning"; // default "new" — see §8
-  }) {}
-}
-```
-
-### Driven ports
-
-```ts
-type Bytes = Uint8Array; // runtime-neutral; adapters convert at the edge (Redis: Buffer/string)
-
-// Producer side. The API tier needs only this. `body` is the framed envelope
-// bytes (versioned wire format, §6); the adapter treats it as opaque.
-interface Publisher {
-  publish(topic: Topic, body: Bytes): Promise<void>;
-}
-
-// Consumer side. The adapter delivers BOTH fresh reads and reclaimed
-// redeliveries through this one callback; `deliveryCount` distinguishes them. The
-// adapter owns all redelivery mechanics (reclaim, idle timeouts, group mgmt).
-interface Consumer {
-  readonly lifetime?: ConsumerObservation;
-  prepare(
-    sub: Subscription,
-    deliver: (msg: DeliveredMessage) => Promise<void>,
-    signal?: AbortSignal,
-  ): Promise<PreparedConsumer>;
-}
-
-interface DeliveredMessage {
-  readonly topic: Topic;
-  readonly id: string;
-  readonly body: Bytes;
-  // Attempt number for THIS delivery. `1` on a fresh delivery — set with NO extra
-  // broker round-trip (Redis `XREADGROUP >` returns no count; a first read is
-  // attempt 1 by definition). `> 1` only on a redelivery, where the broker
-  // supplies the count (Redis: `XAUTOCLAIM`/`XPENDING`). So there is no
-  // per-message `XPENDING` on the hot/fresh path; the count is authoritative only
-  // on redelivery. Attempt-accounting rule: §7/§8.
-  readonly deliveryCount: number;
-  readonly instanceId?: string; // present on broadcast deliveries
-  park(destination: Topic, frame: Bytes): Promise<void>;
-  ack(): Promise<void>;  // processed OK — remove from the pending set (XACK)
-  nack(): Promise<void>; // leave pending → reclaim loop redelivers it later
-}
-
-interface RunningConsumer { readonly lifetime: ConsumerObservation; stop(): Promise<void>; }
-interface PreparedConsumer extends RunningConsumer { activate(): Promise<void>; }
-
-interface Broker extends Publisher, Consumer {
-  readonly lifetime: ConsumerObservation;
-  consume(sub: Subscription, deliver: (msg: DeliveredMessage) => Promise<void>): Promise<RunningConsumer>;
-}
-
-interface Codec {
-  encodeInto?(value: unknown, destination: Bytes): number;
-  decode(body: Bytes): unknown;
-}
-
-interface Clock { now(): Date; }
-
-// Flume guards these callbacks and observes their results independently of settlement.
-interface Probe {
-  consumerEnded?(event: ConsumerEndObservation): void;
-  policyFailed?(error: FailureObservation): void;
-  dispatched(topic: TopicObservation): void;
-  dispatchFailed(topic: TopicObservation, error: FailureObservation): void;
-  processed(sub: SubscriptionObservation, msg: DeliveryObservation, timing: ProcessingTiming): void;
-  failed(sub: SubscriptionObservation, msg: DeliveryObservation, error: FailureObservation): void;
-  ackFailed(sub: SubscriptionObservation, msg: DeliveryObservation, error: FailureObservation): void;
-  deadLettered(sub: SubscriptionObservation, msg: DeliveryObservation): void;
-}
-```
-
-An adapter's `prepare` binds the subscription and returns a handle that owns its acquired resources. Pulling or claiming a message must wait until `activate`. The worker commits only after all bindings succeed, then activates them. An activation may deliver its first message before its promise resolves. The raw broker's `consume` binds and activates in one call. Stopping either a prepared or an active handle must release its acquisitions.
-
-### Core application services
-
-The dispatcher admits a publish before allocating or encoding its live frame.
-Its injected clock supplies the timestamp. The publisher receives the opaque
-bytes and the dispatcher reports the resulting outcome through a guarded probe.
-
-The worker validates the delivery and its frame. Within the retry budget it
-decodes the payload, calls the handler, and acknowledges success. On exhaustion
-it parks the raw frame with the subscription address, delivery count, parking
-timestamp, and cause before acknowledging the original. Exhausted malformed
-frames carry the broker position for investigation. Normal redrive skips them.
-Settlement errors reach the adapter and its probe after the attempted ack.
-
-Note the **retry policy lives in `Worker`** (the core), not the adapter. The
-adapter supplies count 1 for fresh messages, the broker's count on redelivery,
-and the instance ID for broadcast. It also owns `ack` and `nack`. This makes
-the whole retry/dead-letter behavior unit-testable against a `FakeBroker` — and
-the fake **must** let a test drive the two occasions distinctly (deliver fresh
-vs. redeliver with count N), because Redis cannot merge them (§7/§8). Building the
-fake around "count is accurate on every delivery, dead-letter inline" would pass
-tests the real adapter can't satisfy.
-
-### Public facade (event-emitter-like)
-
-The surface app code touches wraps `Dispatcher` + `Worker` so the common case
-reads like an event emitter:
-
-```ts
-// `namespace` (your service identity) prefixes every consumer-group id, so two
-// services subscribing the same handler name to the same topic stay isolated
-// instead of accidentally sharing one group. Stable per service.
-const flume = new Flume({ namespace: "billing", broker, codec, clock, probe });
-
-// produce — async + durable (not EventEmitter's synchronous, in-process emit)
-await flume.emit("user.created", new JsonRecord([["userId", "123"]]));
-
-// consume — a durable subscriber needs a STABLE name (→ consumer group)
-flume.on("user.created", "send-welcome-email", new SendWelcomeEmail(mailer), {
-  retry: new RetryPolicy({ maxAttempts: 5 }),
-  delivery: DeliveryMode.Competing,
-});
-
-await flume.start();
-```
-
-`emit` delegates to `Dispatcher.dispatch`; `on` constructs a `Subscription` and
-registers it with the `Worker`. The facade is thin convenience — the underlying
-objects stay public for tests and advanced wiring.
-
-**The one hard constraint:** a pure `on(event, fn)` (anonymous listener) carries
-no durable identity, and per-handler retry isolation requires a **stable name
-per subscriber** that survives restarts and is shared across instances — it *is*
-the consumer group. **Canonical form: `on(topic, name, handler, opts)`** — the
-name is an explicit, stable string at the registration site (most emitter-like,
-and visible exactly where consumer groups are wired). The full durable group
-identity includes the topic, namespace, name and delivery mode. Broadcast
-positions also include their instance identity. `Worker.register` rejects duplicate
-registrations. This is the deliberate departure from `EventEmitter` that makes
-"classic event-system guarantees" possible; renaming `namespace` or `name`
-orphans the old group's pending messages.
-
----
-
-## 6. Dispatch flow & wire format
-
-The v2 envelope holds a version byte, the dispatch timestamp, three field lengths,
-a CRC-32, the UTF-8 producer and event ID, and the encoded payload. The checksum
-covers all frame bytes outside its own field. Each identity part is limited to
-256 UTF-8 bytes. Payload bytes pass through the broker port verbatim.
-The payload, live frame and parking frame limits are 60, 64 and 80 KiB respectively.
-
-Dispatch:
-
-1. The caller publishes with an existing event ID or lets Flume generate one.
-2. The dispatcher reserves count and byte credits before allocating the frame.
-3. The codec writes within the bounded payload region. The dispatcher stamps the
-   envelope from the injected clock and retains credits through publish completion.
-4. `Publisher.publish(topic, body)` → broker stores the message (durable).
-5. `Probe.dispatched(topic)` — best-effort, guarded.
-
-On the consume side the `Worker` parses the envelope, decodes the payload, and
-builds the `Event` with a logical ID and timestamp from the envelope and
-`deliveryCount` from the broker. The adapter retains the broker position for
-settlement. A retried publish with the same producer and caller ID, or a replay
-of the original frame, keeps the same logical ID. The timestamp is informational
-and is subject to clock skew.
-
----
-
-## 7. Processing flow (retry, ack, dead-letter)
-
-Redis surfaces a message on two distinct occasions, and the `Worker` handles them
-differently — through one `deliver` callback, keyed on `deliveryCount`:
-
-- **Fresh delivery** (`XREADGROUP >`, `deliveryCount === 1`): decode + run the
-  handler. Success → `ack` (+ `processed`). Throw → `nack` (+ `failed`); `nack` is
-  a no-op that leaves the entry pending — *nothing redelivers it immediately*, the
-  reclaim loop will, after `minIdleTime`.
-- **Redelivery** (reclaim via `XAUTOCLAIM`, `deliveryCount > 1`): the **only**
-  occasion with an authoritative count, so the **only** place the dead-letter
-  decision is made. When `deliveryCount > maxAttempts`, the worker calls
-  `msg.park` with the handler's parking address. The adapter must bind parking
-  and settlement to the delivery's original session. If that session has been
-  replaced, the adapter refuses the stale operation. Once parking is confirmed,
-  the worker acknowledges the original and reports `deadLettered` after the
-  acknowledgement succeeds. Within the retry budget it runs the handler again.
-
-So a failing message's retry latency is `~minIdleTime` per attempt (reclaim-
-driven), and dead-lettering happens on the reclaim pass that pushes the count past
-`maxAttempts` — never inline on a fresh delivery. Attempt-accounting and the
-slow-but-healthy hazard are pinned down in §8.
-
-Because each handler has **its own consumer group** (§8), handler A reaching
-dead-letter has no effect on handler B's processing of the same event. This
-isolation depends on `{topic, name}` being unique per handler — `Worker.register`
-rejects duplicates at wiring time so a copy-pasted name can't silently merge two
-handlers into one shared group.
-
----
-
-## 8. Redis Streams adapter
-
-Maps Flume concepts onto Redis Streams, reusing the techniques proven in
-`streams-connector`:
-
-| Flume concept                  | Redis Streams |
-|--------------------------------|---------------|
-| Topic                          | generation-scoped live stream key |
-| Subscription (per handler)     | consumer group on the topic stream, keyed by namespace, name and delivery mode |
-| Competing consumers            | multiple consumers in the **same** group → load splits |
-| Broadcast                      | a per-instance group so every instance sees every message |
-| Delivery                       | `XREADGROUP GROUP {group} {consumer} … BLOCK … COUNT …` |
-| `deliveryCount`                | `1` on fresh `XREADGROUP >` (no count returned → attempt 1, no extra call); on reclaim, the count from `XAUTOCLAIM`/`XPENDING` |
-| Redelivery / reclaim           | one `XAUTOCLAIM` page of messages idle past `minIdleTime`, taken by the consumer's own read loop ahead of its `XREADGROUP`, never by a periodic sweep; **it increments the delivery count as it claims** (non-`JUSTID`) — see *Attempt accounting* |
-| ack                            | `XACK` |
-| nack                           | no-op (leave in PEL) → reclaimed after idle |
-| dead-letter                    | the core publishes the logical ID and original live frame to the subscription's parking stream, then settles the original |
-| group creation                 | the operator records the requested frontier, creates the group, and verifies its enrollment receipt before runtime attachment |
-| group start position            | a concrete ID the operator records before group creation, from `subscription.startFrom`: the observed stream tail for `new` (the default, so a newly-added handler does **not** see earlier events), or, for `beginning`, the ID just before the oldest entry retained at enrollment, so its first read is that entry, or the stream tail when nothing is retained |
-
-The facade sets the namespace on each subscription. The Redis adapter encodes
-topic, namespace, local subscription name, delivery role and any broadcast
-instance in the relevant physical addresses. Live and parking streams use
-separate address spaces within a generation.
-
-**Redis clients.** Each broker owns one publish client and a separate client
-for settlement and health checks. Each subscription has a blocking read client.
-The reference cap of 16 physical clients leaves room for 14 readers.
-`XREADGROUP` occupies a reader connection until Redis returns or the read
-times out. The same reader issues `XAUTOCLAIM` between blocking reads.
-The adapter uses node-redis 6.3.1.
-
-**Binary reads (don't corrupt non-UTF-8 payloads).** node-redis v6 defaults to
-RESP3 and returns **strings** for blob replies, so a binary `Uint8Array` wire is
-not free: read clients must map blob strings to `Buffer`
-(`withTypeMapping({ [RESP_TYPES.BLOB_STRING]: Buffer })`) and the stream commands
-need `unstableResp3: true` (or pin `RESP: 2`), or `XREADGROUP` transforms throw.
-Skip this and a JSON payload survives by luck, but a msgpack/protobuf codec gets
-silently UTF-8-mangled — the exact feature we advertise. M2 must include a
-**non-UTF-8 round-trip test** (e.g. bytes `0xFF 0xFE`); JSON-only tests won't catch it.
-
-**Retry timing.** Redis Streams has no native per-message delay. A `nack`'d
-message is redelivered when the reclaim loop next picks it up after `minIdleTime`.
-So retry *cadence* is **broker configuration** (reclaim `minIdleTime` / `interval`),
-not a per-subscription promise — which is exactly why `RetryPolicy` carries only
-`maxAttempts` in v1 (§5). A precise per-message backoff curve would need a
-scheduler (BullMQ-style delayed sets) and is a deferred enhancement, not v1.
-
-**Attempt accounting (and the slow-consumer hazard).** Pin to **non-`JUSTID`**
-`XAUTOCLAIM`, which increments the delivery count as it claims. Mapping: fresh
-delivery = attempt 1 (count 1); each reclaim = the next attempt, count already
-incremented by the claim. Rule: in the reclaim path, `deliveryCount > maxAttempts`
-→ dead-letter (don't invoke); else invoke. That yields exactly `maxAttempts`
-handler invocations — **verify the boundary in M1 unit tests (`maxAttempts` 1 and
-2).** The hazard: because the *act of reclaiming* bumps the count, reclaiming a
-**slow-but-healthy** in-flight message (not a failed one) inflates its count and
-could dead-letter work that never failed. Two mitigations, both required: set
-`minIdleTime` safely above the **max expected handler duration**, and **gate
-reclaim on local throughput** (as `streams-connector` does — only reclaim when
-this consumer is underloaded, i.e. the message is likely abandoned, not in-flight).
-
-**No Lua, and provider compatibility.** Everything above is a plain native
-command — **no `EVAL`** (see §1/§2). Where two writes must both land (dead-letter
-= `XADD` to the dead stream, then `XACK` the original), we lean on
-**at-least-once** instead of a Lua/`MULTI` transaction: a crash between the two
-just redelivers the message, which re-dead-letters it — consistent with our
-guarantees, dedupable, and far cheaper than blocking the server. Two
-compatibility notes: `XAUTOCLAIM` needs **Redis ≥ 6.2**, and the blocking
-`XREADGROUP` loop needs a **TCP Redis that supports `BLOCK`** — a pure
-HTTP/serverless Redis would force a polling fallback (open Q §15).
-
-**Retention and trimming.** Acknowledging a message advances one group's
-position. Other entitled groups may still need the same entry. A privileged
-operator checks every declared group's enrollment, delivery frontier and oldest
-pending entry against independent evidence of handling or parking. It selects
-up to 64 entries and observes at most one additional entry to establish the
-exclusive cutoff. A changed membership revision invalidates the transaction.
-Redis 8.2 or later supplies the final native `ACKED` guard. An uncertain trim
-retains its original cutoff for reconciliation. Missing evidence holds the data
-and can leave producers under capacity pressure. Parking records remain
-available for redrive.
-
-Runtime credentials cannot trim streams or destroy groups. Graceful shutdown
-preserves broadcast membership. Removing a retired consumer requires fencing
-its old credentials and establishing that its pending list is empty.
-
----
-
-## 9. Multi-machine / scaling semantics
-
-This was called out as a first-class concern. Most of it is handled by the
-broker adapter, but the contract the core guarantees:
-
-- **Competing consumers (default).** Instances of the same handler share one
-  consumer group. A pending event can reach another instance after a crash or
-  an unconfirmed acknowledgement. Each process uses a unique consumer name
-  (a fresh UUID by default) so survivors can reclaim its pending work.
-- **Broadcast (opt-in).** Each enrolled instance has its own group and receives
-  the events to which it is entitled. Retiring that group can discard its pending
-  and unread position. Graceful shutdown retains that position. See §8 for
-  the fenced retirement procedure.
-- **Crash recovery.** Messages stuck in a dead consumer's pending set are
-  reclaimed by survivors after `minIdleTime` → at-least-once preserved.
-- **Producer/consumer split.** The API tier supplies a `Publisher` to its
-  `Dispatcher`. The worker tier supplies a `Consumer` to its `Worker`. Each
-  delivery provides the operations to park, acknowledge or request redelivery.
-  One process can do both. This replaces bee's `enableListeners`/`enableWorkers`
-  booleans with explicit object composition.
-- **No global ordering** across instances; **at-least-once**, so **handlers must
-  be idempotent**. Stated loudly because it's the #1 correctness footgun.
-- **Effect identity.** `Event.id` remains stable across redelivery and replay of
-  the original frame. A host can combine it with the intended effect's identity
-  in its atomic receipt or use an idempotent downstream operation.
-- **Redis connection capacity.** A broker reserves one handle for publishing and
-  one for settlement and control. Each subscription uses another handle for its
-  blocking `XREADGROUP`. The limit of 16 handles permits 14 concurrent readers
-  per broker. A retired subscription can still occupy a handle while its socket
-  closes or an outstanding DNS request completes. Allow for every broker instance
-  when setting the Redis connection budget.
-
----
-
-## 10. Configuration (indicative)
-
-- **Flume (app-level):** `namespace` is the stable service identity for both
-  publish IDs and subscription addresses.
-- **Broker (Redis).** Configure the connection, `instanceId`, consumer name,
-  `readTimeout`, `readCount` and reclaim `interval` and `minIdleTime`. Reclaim
-  controls the native retry cadence. Only the retention operator trims live history. Keep
-  parking records for redrive under the retention requirements in §8.
-- **Per subscription:** `topic`, `name` (durable group identity, **unique per
-  topic**), `retry` (`maxAttempts` only), `delivery` (Competing | Broadcast),
-  `startFrom` (`"new"` default | `"beginning"`).
-- **Codec:** `JsonCodec` default; swap for any `Codec` implementation. The
-  versioned envelope framing (§6) is core-owned and not swappable.
-
----
-
-## 11. Observability
-
-A core `Probe` port declares business-relevant events: `dispatched`,
-`dispatchFailed`, `processed` (carrying a `ProcessingTiming` — handler duration +
-dispatch→process latency), `failed`, `ackFailed`, and `deadLettered`. Production
-wiring emits metrics/logs (`LoggingProbe`); tests use a no-op/recording fake.
-Keeps observability decoupled from the processing logic.
-
-`ackFailed` is the infrastructure counterpart of `failed`: the handler (or the
-dead-letter publish) succeeded and the broker refused the ack. The `Worker`
-reports it and **rethrows** — no nack, no `processed`/`deadLettered` — so the
-rejection reaches the adapter's read loop, where its failure pacing/reporting
-sees it (flume-redis: `consecutiveReadFailures`/`consumerStalled`).
-`LoggingProbe` logs it at `warn`: the error-level symptom path in core is
-`flume.dead_lettered`, reached once redelivery exhausts the budget — after the
-outage heals, since a dead write client blocks the dead-letter ack too. While
-the outage persists, the loud signal is the adapter's stall reporting
-(flume-redis: `flume.broker.consumer_stalled` at `error`), fed by the very
-rejection this member rethrows. The
-retry budget is *not* protected from it: `deliveryCount` is broker-owned and no
-broker distinguishes redelivery-after-failed-ack from redelivery-after-nack, so
-after an ack outage heals, a message whose acks failed through `maxAttempts`
-dead-letters without a further attempt — spurious parking of completed work,
-recoverable by redrive, accepted on PKGS-27.
-
-The **adapter** operational plane is a *separate*, adapter-owned `BrokerProbe`
-port (one per adapter — Redis and NATS each have their own), so Redis/NATS
-mechanics never leak through the core port. The core `Probe` reports domain
-events; the `BrokerProbe` reports infrastructure events (connection lifecycle,
-reclaim counts, health check failures, redrive results and delivery failures).
-Saturation **gauges** are an on-demand *query* (`RedisStreamsBroker.sampleSaturation()`),
-not a probe push — gauges are pull-shaped and a sampling timer would put
-continuous Redis load on the system even when unobserved (see §11.1).
-
-**Best-effort observation.** The core calls each probe after the broker operation
-and contains synchronous exceptions and promise rejections. Async callbacks can
-finish independently of the next publish or delivery. A subscription snapshot
-identifies the topic, namespace, name, delivery mode and start position. A delivery
-snapshot records the topic, broker ID, delivery count and broadcast instance.
-Both snapshots and processing timing are frozen. Failure metadata preserves an
-error's name and message or describes a thrown value. The dispatcher reports transport failures through PublishOutcomeError with the original cause, certainty of admission and the assigned logical event ID. A handler failure triggers a nack and a failure observation. A successful nack completes the delivery callback. Each adapter guards its own operational probe.
-
-**One rule sets every `BrokerProbe` signature: a member carrying more than one
-field takes a readonly record; a member carrying zero or one field stays
-positional.** It exists because a published port's positional arguments of the
-same type are silently swappable at a call site and cannot grow a field without a
-breaking release. It governs the adapter-owned `BrokerProbe` ports only. The core
-`Probe` is deliberately exempt: its multi-argument members take mutually
-unassignable types (`SubscriptionObservation`, `DeliveryObservation`, `ProcessingTiming`), so a
-swap is already a compile error and the rule would buy nothing.
-
-### 11.1 Operational signals
-
-1. **Consumer health.** A Redis reclaim failure reaches
-   `BrokerProbe.reclaimFailed`. A failed periodic health check reaches
-   `healthCheckFailed`. A check still in flight causes the next tick to skip.
-   JetStream reports delivery failures through `BrokerProbe.deliveryFailed`.
-2. **Latency — instrumented.** `Worker` is `Clock`-injected and times the handler;
-   `processed(sub, msg, timing)` carries `handlerDurationMs` and `endToEndLatencyMs`
-   (`end − envelope.dispatchedAt`, un-clamped — clock skew is a real signal).
-   `LoggingProbe` logs both, so p50/p95/p99 is derivable downstream.
-3. **Produce-side failure — instrumented.** `dispatchFailed(topic, error)` on the
-   core `Probe`; `Dispatcher` emits it when `publish` throws, then rethrows (guarded).
-4. **Adapter operational plane — observed.** `BrokerProbe` (adapter-owned, guarded,
-   no-op + logging impls): Redis emits `reclaimed`/`reclaimFailed`, `healthCheckFailed`, `redrove({redriven, skipped})`, and `connected`/`disconnected`/
-   `reconnected` (via the write client's lifecycle); NATS emits the NATS-shaped subset
-   (`connected`/`disconnected`/`reconnected` + `deliveryFailed`).
-5. **Saturation / backlog — exposed.** `RedisStreamsBroker.sampleSaturation()` returns
-   per-consumer `streamDepth` (XLEN), `pendingCount` + `consumerLag` (one `XINFO GROUPS`
-   per stream) and `throughputPerSecond` (that consumer's own in-memory `Throughput`, the
-   number its reclaim gate reads), broker-wide `throughputPerSecond` (a second
-   `Throughput`, this process across every consumer), and
-   `healthChecksSkipped`. A rising skip count means a previous check was still
-   active when the next tick arrived.
-
-**Remaining (tracked, lower priority):**
-- **No metrics sink ships.** Only logging impls (`LoggingProbe`, `LoggingBrokerProbe`)
-  and recording fakes exist. A `MetricsProbe` / `MetricsBrokerProbe` (counter / gauge /
-  histogram) is now *unblocked* — every signature carries the durations, counts, and
-  results a backend needs — but is not built.
-- **NATS has no saturation-gauge analog.** `sampleSaturation()` is Redis-only; a NATS
-  version would read consumer `num_pending` / `num_ack_pending` / `num_redelivered`
-  from JetStream consumer info. Tracked.
-
----
-
-## 12. Testing strategy
-
-- **Core (fast, no infra):** unit tests with an in-memory **`FakeBroker`**, a
-  **`FakeClock`**, and a recording **`FakeProbe`**. The `FakeBroker` must let a
-  test drive **fresh delivery (count 1) and redelivery (count N) distinctly** (§5)
-  and assert `ack`/`nack` — not just "push a message", or the suite encodes
-  semantics the Redis adapter can't honor. These cover dispatch, fresh vs.
-  redelivery processing, attempt-accounting boundaries (`maxAttempts` 1 and 2,
-  §8), dead-letter routing, duplicate-name rejection, and **a throwing `FakeProbe`
-  that must not break ack/nack/dispatch** (§11) — the actual domain rules, without
-  Docker. Hand-written fakes only; no `vi.fn()` for domain deps.
-- **Redis adapter (integration):** tests against real Redis via
-  `docker compose` (`pretest`/`posttest`), mirroring `bee` and
-  `streams-connector`. Needs its **own host port to coexist** — `bee` uses 6380,
-  `streams-connector` uses 6379, so Flume → **6381**.
-- The bee test scenarios are the acceptance bar for behavior: "only processes
-  when delivered", "each handler processed independently", "a failing handler
-  doesn't affect others", "exhausted handler dead-letters and acks".
-
----
-
-## 13. Package layout, module boundaries & dependencies
-
-v1 ships as **one package** (`@joaofnds/flume`) but with a **hard boundary**
-between core and adapter, surfaced as **separate entry points**, so extracting
-`@joaofnds/flume-redis` / `@joaofnds/flume-nats` later is a lift-and-shift, not a
-refactor.
-
-```
-packages/flume/
-  src/
-    domain/        Topic, Event, RetryPolicy, DeliveryMode, Subscription, EventHandler
-    application/   Dispatcher, Worker, Flume (facade)
-    ports/         Publisher, Consumer, Codec, Clock, Probe
-    mechanism/     ConsumerLifetime, reconnectDelayMs, untilAborted
-    codec/         JsonCodec        (dependency-free, core default)
-    clock/         SystemClock      (dependency-free, core default)
-    testing/       FakeBroker, FakeClock, FakeProbe
-    adapters/
-      redis/       RedisStreamsBroker (Publisher + Consumer)   ← isolated
-    index.ts       core entry  — exports domain / application / ports / codec / clock
-    redis.ts       adapter entry — exports the Redis adapter only
-  test/            integration tests (docker compose Redis on 6381)
-  compose.yaml
-```
-
-**Entry points (`exports` map in `package.json`):**
-
-- `@joaofnds/flume` → core. **Zero runtime dependencies; never `require`s a
-  broker client.** This is exactly what a future `flume-nats` would depend on.
-- `@joaofnds/flume/redis` → the Redis Streams adapter; the **only** path that
-  pulls in `redis`.
-- `@joaofnds/flume/testing` → fakes, for consumers' own tests.
-
-**Dependency rule, made physical:** `adapters/redis` imports only from `ports/`,
-`domain/` and `mechanism/`. `ports/` holds interfaces, types and the errors they
-name, and no mechanism; what every adapter runs the same way, the consumer
-lifetime, the reconnect backoff and the abort race, lives in `mechanism/`, which
-depends on `ports/` and `domain/` only. Nothing in `domain/` `application/` `ports/` `codec/` `clock/`
-may import from `adapters/`. The core never learns a broker exists. This is the
-precondition for splitting packages cleanly — and a lint/boundary check should
-enforce it so the arrow can't silently reverse.
-
-- **Core** (`.`): zero runtime deps — pure TypeScript.
-- **`redis` is an *optional `peerDependency`*** of `@joaofnds/flume`, not a
-  regular `dependency`. Subpath exports stop runtime *loading*, but a normal
-  `dependency` would still **install** `redis` for every consumer — including
-  core-only and future NATS users — so "zero runtime deps" would be false at
-  install time. As an optional peer, only apps that import `@joaofnds/flume/redis`
-  install it. (The package also lists `redis` as a `devDependency` so its own
-  integration tests run.) When the adapter is later extracted to
-  `@joaofnds/flume-redis`, `redis` becomes that package's own direct dependency.
-- **`@joaofnds/throughput` gets the *same* optional-peer treatment.** The Redis
-  adapter gates its reclaim loop on local throughput (§8 slow-but-healthy
-  mitigation), so it depends on `@joaofnds/throughput` — but only under `./redis`.
-  Making it a regular `dependency` would install it for core-only/NATS consumers
-  too, so it is an **optional `peerDependency`** (+ `devDependency` for the
-  tests/benchmark), exactly like `redis`. It also becomes a direct dependency of
-  `@joaofnds/flume-redis` on extraction.
-- `JsonCodec`, `SystemClock`: dependency-free, shipped as core defaults.
-
-**Future split.** Publishing `@joaofnds/flume-redis` / `@joaofnds/flume-nats`
-turns each adapter into its own package that depends on `@joaofnds/flume` (core)
-and declares its own client dep (`redis`, `nats`, …). Because the boundary
-already holds, the move is: relocate the adapter folder, repoint the import
-specifier, add a `package.json`. No core changes. The NATS adapter is the
-intended **second** implementation — its real job is to prove the broker port is
-genuinely transport-agnostic, not Redis-shaped.
-
----
-
-## 14. Milestones
-
-1. **M1 — Core + fakes.** Domain model, ports, `Dispatcher`, `Worker` (retry +
-   dead-letter policy), `FakeBroker`/`FakeClock`/`FakeProbe`, full unit suite. No
-   real infra. *This is where the design is validated.*
-2. **M2 — Redis Streams adapter.** The `@joaofnds/flume/redis` entry point (§13):
-   Publisher + Consumer with per-handler groups, reclaim, dead-letter; integration
-   tests against Redis on 6381. **Plus a throughput benchmark vs a BullMQ
-   baseline** (reuse `@joaofnds/throughput`) to test the "leaner than Bull"
-   hypothesis with numbers, not assertions.
-3. **M3 — Scaling, ops & ergonomics.** Broadcast mode with durable group membership (§8),
-   unique consumer-name defaults, producer/consumer-split wiring docs, `Probe`
-   production impl, and a DLQ redrive utility that copies stored frames to
-   the original live topic.
-4. **M4 (later) — NestJS adapter.** Driving adapter: a module that wires
-   `Dispatcher`/`Worker` into DI and (optionally) restores decorator ergonomics
-   on top of the OOP core.
-5. **M5 (later) — More brokers.** NATS (JetStream maps cleanly: ack/nak/term +
-   delivery count), then RabbitMQ, then Kafka (the impedance mismatch — see §16).
-
----
-
-## 15. Open questions
-
-1. **Dead-letter topology.** A subscription has a parking address derived from
-   its typed identity, including its instance for broadcast.
-2. **Retry backoff — RESOLVED.** `RetryPolicy` is `maxAttempts`-only in v1; retry
-   *cadence* is broker reclaim config (§8). Precise per-message backoff needs a
-   scheduler and is deferred — the port has no delay primitive.
-3. **Facade subscribe signature — RESOLVED.** Canonical `on(topic, name, handler,
-   opts)` (explicit stable name). The group identity uses all subscription
-   address parts. `Worker.register` rejects intra-process duplicates (§5). `Dispatcher`/`Worker`
-   stay public under the facade.
-4. **Wire envelope.** The v2 frame includes the producer scope, logical event ID,
-   dispatch timestamp and encoded payload (§6). The core owns framing.
-5. **`Bytes` type — RESOLVED.** `Uint8Array` at the codec/port boundary — runtime-
-   neutral (Node + edge), binary-clean for msgpack/protobuf. Adapters convert at
-   the edge (Redis ↔ Buffer/string); `JsonCodec` uses `TextEncoder`/`TextDecoder`.
-6. **Redis client — RESOLVED.** `redis` v6 (node-redis) — proven in-repo for these
-   exact Streams ops, no second Redis client in the monorepo. `ioredis` is the
-   fallback if cluster/sentinel resilience later forces it (§8).
-7. **Serverless / HTTP Redis — RESOLVED.** v1 targets **TCP Redis** only (blocking
-   `XREADGROUP` holds). An HTTP/serverless polling consumer is out of scope for
-   v1; revisit per-adapter if a REST-only provider becomes a target later.
-
----
-
-## 16. Future adapters & known impedance mismatches
-
-Each future broker ships as its **own package** depending on the core (§13) —
-`@joaofnds/flume-nats`, `@joaofnds/flume-rabbit`, …. The broker port assumes
-**per-message ack + a broker-tracked delivery count + redelivery**. This fits
-Redis Streams, NATS JetStream, and RabbitMQ well. **Kafka is the outlier**: offset-based commits, no per-message ack, no native per-message
-delivery count, and "dead letter" means producing to another topic. When the
-Kafka adapter is built it will likely need a different retry strategy (e.g.
-offset-tracking + a side structure for attempt counts, or a retry-topic ladder).
-We deliberately **do not** generalize the port for Kafka now (YAGNI) — we note it
-so the v1 port shape isn't mistaken for the final word.
+# Flume's design
+
+Flume carries events between services, and work inside one, over the Redis, Valkey or
+NATS JetStream server they already run. It is a library that every service links, with
+no process of its own. It puts surviving failures first and speed second, and it must
+never lose an event quietly.
+
+This document holds the decisions the code cannot show, with what ruled out the
+alternatives. The [guide](README.md) says how to use Flume, and the adapters' guides say
+what each server needs.
+
+## Why it exists
+
+BullMQ moves each job between states with Lua scripts. Redis runs a script on its only
+command thread, so under load one service's jobs hold up every other client, and
+managed Redis providers limit or charge for scripts. Flume sends plain commands. It uses
+a transaction only where two writes must land together, and bounds what each one
+touches.
+
+Flume does not schedule work, keep order, or deliver exactly once. It also does not join
+a database transaction. A service that must not lose an event writes it to its own table
+and emits it from there.
+
+## The layers
+
+| Folder | Holds | May import |
+| --- | --- | --- |
+| `domain` | names, settings, the event and dead letter formats, the retry rule | nothing |
+| `ports` | what an adapter, clock, codec or probe must do | `domain` |
+| `mechanism` | the slots, reconnection and waiting that adapters share | `ports`, `domain` |
+| `application` | `Flume` and everything it runs | all of them |
+
+`src/layering.test.ts` enforces the table. The core has no dependencies and imports
+nothing from Node. When to retry, park or remove an event is decided in the core, once
+for all servers. How a server redelivers, counts and removes belongs to its adapter. The
+contract kit in `packages/flume-tck` runs one list of cases against every adapter and
+against the in-memory server, so the two cannot drift apart.
+
+## Settings live on the server
+
+The first instance to declare a topic or subscription records its settings on the
+server, and every instance applies the recorded ones. Two versions of a service run at
+once during a deploy, so settings read from each one's code would make them disagree on
+when to park or remove. A changed declaration is reported as drift and applied only by
+`declare({ reconcile: true })`.
+
+The record is also what tells a deleted topic from a new one. Without it, a restart after
+a deletion would create the topic again, empty, and nobody would hear of the loss.
+
+## Delivery
+
+An instance takes no more events than it has free slots, so nothing waits in memory
+under a lease that no one extends. A slot frees when the handler finishes, before the
+server confirms the acknowledgement, because waiting for that answer would cap a
+subscription at one round trip per slot. At most twice as many deliveries as slots are
+unconfirmed at a time.
+
+A lease of 30 seconds is extended every third of it while the handler runs. The lease
+therefore decides how soon a crashed instance's events move, and the handler deadline
+how long work may take.
+
+An instance paused past its lease finds that another took its event. It stops extending,
+and never parks or hands the event back. It still acknowledges if its handler succeeds,
+because the work is done.
+
+## Retries and parking
+
+The delay before a retry doubles from 1 second up to the lease, with jitter over its
+upper half. The server counts deliveries, and that count decides when the attempts are
+used up. Counting handler runs would take a stored write before each run, and still
+could not tell a crash inside the handler from one before it. So a delivery lost with
+its connection uses an attempt.
+
+An event past its last attempt is parked without running. A handler that crashes the
+process never reports a failure, and would otherwise crash every instance in turn.
+
+Parking stores the event apart from the topic and only then acknowledges it. On Redis one
+transaction does both. On NATS a crash between them can deliver the event again, and the
+second parking is dropped as a duplicate.
+
+## Broadcast
+
+Each instance of a broadcast subscription has a position of its own, which starts at new
+events and ends with the instance. Keeping it across restarts would need a stable name
+for each instance and a way to stop two processes using one name, and neither server
+offers that. A service that needs every event across restarts uses a subscription of its
+own.
+
+## Removing old events
+
+The instances remove events by age themselves, and no server setting does it. A server
+that removes an event keeps no trace of who had not read it, while Flume counts those and
+reports them as a gap. Before each removal it stores what it is about to do, so a crash
+in the middle becomes a gap of unknown size and never an unreported one.
+
+The same reason rules out every limit that drops the oldest events. A full topic refuses
+new ones, which keeps the problem in front of the service that causes it.
+
+`Retention.untilAcknowledged` is the default because Redis holds every topic in memory,
+where a week of traffic would not fit. Its age bounds what an abandoned subscription can
+hold.
+
+## Emitting
+
+An `emit` that fails says whether the event was stored: no, never, or unknown. Unknown is
+a separate error since a retry then may store the event twice.
+
+While the connection is down an emit refuses at once, so an outage fills no memory. Up to
+1,024 emits or 2 MiB wait for the server at a time. The bound is what lets the driver
+notice a dead Redis connection, since its timeout counts every write as a sign of life.
+
+Dropping repeated ids is off by default, since on Redis it makes every emit take about
+three times as long, on a connection of its own.
+
+## Reconnecting
+
+The driver reconnects for as long as it takes, from 250 ms up to 10 seconds between tries,
+with jitter. Nothing in Flume watches the connection a second time, because two layers
+that both reconnect fight each other. An error that reconnecting cannot fix, such as a
+revoked permission, ends the one subscription it hits.
+
+## Time
+
+Leases and deadlines use the instance's monotonic clock. Ages use the server's clock,
+sampled when connecting and at every sweep, since the server stamps the events. Time,
+timers, jitter and ids come from the `Clock` and `Random` ports, and the lint rules refuse
+any other source.
+
+## What gets reported
+
+Anything that affects an event or a subscription is logged as an error. A trouble Flume
+works around by itself is a warning, provided an error follows when it cannot. What only
+one kind of server reports goes to that adapter's own probe, so the core's probe means the
+same everywhere.
+
+## Formats
+
+An event is a binary frame, version 3, with big-endian numbers.
+
+| Bytes | Field |
+| --- | --- |
+| 0 | version |
+| 1 to 2 | header length |
+| 3 to 10 | emit time, milliseconds as a 64-bit float |
+| 11 to 12 | producer length |
+| 13 to 14 | id length |
+| 15 to 16 | payload length |
+| 17 onward | producer, id, payload |
+
+A payload is at most 60 KiB and a frame 64 KiB. Producer and id are printable ASCII.
+
+Services upgrade at different times. A reader ignores a field it does not know. It parks an
+event of a version it does not know, which a redrive delivers after the upgrade. So a new
+version ships in two releases, the first to read it and the second to write it.
+
+## Tried and ruled out
+
+| Idea | What ruled it out |
+| --- | --- |
+| Newer Redis commands such as `XACKDEL` | Valkey and Redis 7.2 lack them, and two code paths double what can break |
+| A consumer name for each Redis instance | deleting a dead one races its next read and loses events |
+| Deleting an event at its acknowledgement on Redis | it makes the server's unread count wrong, which the gap count needs |
+| Lowering the delivery count when handing back | two instances then both believe they hold the event |
+| Watching a Redis stream inside a transaction | servers disagree on which reads break the watch |
+| Interest retention for redriven events on NATS | the server drops one whose consumer is missing |
+| Direct reads from NATS replicas | a replica that lags answers with an old record |
+| A local database for pending redrives | each server can move an event safely by itself |
