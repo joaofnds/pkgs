@@ -1,0 +1,302 @@
+import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import { SweepRefusedError } from "@joaofnds/flume";
+import { SimpleError } from "redis";
+import {
+	parkingStreamKey,
+	sweepLockKey,
+	topicStreamKey,
+} from "../../src/redis-keys";
+import { RedisRetentionSweep } from "../../src/redis-retention-sweep";
+import { rejectionOf } from "../../src/test-support/rejection-of";
+import { beforeFirst } from "../support/before-first";
+import { chargeOf } from "../support/charge-of";
+import { denialsLogged } from "../support/denials-logged";
+import { SweepHarness } from "../support/sweep-harness";
+import { CUTOFF_MS } from "../support/sweep-runs";
+import { sweepingUser } from "../support/sweeping-user";
+import { trimOnly } from "../support/trim-only";
+import { uniqueTopic } from "../support/unique-topic";
+
+const ANOTHER_INSTANCE_ID = "00000000000000bb";
+
+describe(RedisRetentionSweep, () => {
+	let harness: SweepHarness;
+
+	beforeAll(async () => {
+		harness = await SweepHarness.setup();
+	});
+
+	afterAll(() => harness.teardown());
+
+	describe("when its user may not trim the topic", () => {
+		it("refuses the sweep for permission, keeping the server's error, and removes and counts nothing", async () => {
+			const topic = uniqueTopic();
+			const ids = await harness.topics.store(topic);
+			await harness.topics.subscribe(chargeOf(topic));
+			await using user = await sweepingUser(harness.server, [
+				"~*",
+				"&*",
+				"+@all",
+				"-xtrim",
+			]);
+
+			const refusal = await harness.sweeps.run(topic, { by: user.sweep }).then(
+				() => "swept",
+				(error: unknown) => error,
+			);
+
+			expect({
+				refusal,
+				remaining: await harness.topics.ids(topic),
+				gaps: await harness.retention.gaps(topic),
+				intents: await harness.intents.count(topic),
+			}).toEqual({
+				refusal: expect.objectContaining({
+					constructor: SweepRefusedError,
+					reason: "permission",
+					cause: expect.objectContaining({
+						constructor: SimpleError,
+						message: expect.stringMatching(/^NOPERM /),
+					}),
+				}),
+				remaining: ids,
+				gaps: [],
+				intents: 0,
+			});
+		});
+
+		it("leaves the topic's sweep lock to another instance", async () => {
+			const topic = uniqueTopic();
+			await harness.topics.store(topic);
+			await using user = await sweepingUser(harness.server, [
+				"~*",
+				"&*",
+				"+@all",
+				"-xtrim",
+			]);
+
+			await rejectionOf(harness.sweeps.run(topic, { by: user.sweep }));
+
+			expect(await harness.server.client.exists(sweepLockKey(topic))).toBe(0);
+		});
+
+		it("expires the parked messages of a parking it may trim all the same", async () => {
+			const topic = uniqueTopic();
+			const ids = await harness.topics.store(topic);
+			await harness.topics.park(chargeOf(topic));
+			await using user = await sweepingUser(
+				harness.server,
+				trimOnly(parkingStreamKey(chargeOf(topic))),
+			);
+
+			const refusal = await harness.sweeps
+				.run(topic, {
+					by: user.sweep,
+					parkings: [{ subscription: chargeOf(topic), cutoffMs: CUTOFF_MS }],
+				})
+				.then(
+					() => "swept",
+					(error: unknown) => error,
+				);
+
+			expect({
+				refusal,
+				remaining: await harness.topics.ids(topic),
+				parked: await harness.sweeps.expiredOf(chargeOf(topic)),
+			}).toEqual({
+				refusal: expect.objectContaining({
+					constructor: SweepRefusedError,
+					reason: "permission",
+				}),
+				remaining: ids,
+				parked: { expired: 3, unknown: 0 },
+			});
+		});
+
+		it("skips the refused trim on its later sweeps and reports no refusal again", async () => {
+			const topic = uniqueTopic();
+			await harness.topics.store(topic);
+			await using user = await sweepingUser(
+				harness.server,
+				trimOnly(parkingStreamKey(chargeOf(topic))),
+			);
+			await rejectionOf(harness.sweeps.run(topic, { by: user.sweep }));
+
+			const later = await harness.sweeps.run(topic, { by: user.sweep }).then(
+				() => "swept",
+				(error: unknown) => error,
+			);
+
+			expect({
+				later,
+				refusedTrims: await denialsLogged(harness.server.client, {
+					user: user.name,
+					object: topicStreamKey(topic),
+				}),
+			}).toEqual({ later: "swept", refusedTrims: 1 });
+		});
+
+		it("leaves the topic's sweep lock to another instance on its later sweeps", async () => {
+			const topic = uniqueTopic();
+			await harness.topics.store(topic);
+			await using user = await sweepingUser(
+				harness.server,
+				trimOnly(parkingStreamKey(chargeOf(topic))),
+			);
+			await rejectionOf(harness.sweeps.run(topic, { by: user.sweep }));
+
+			await harness.sweeps.run(topic, { by: user.sweep });
+
+			expect(await harness.server.client.exists(sweepLockKey(topic))).toBe(0);
+		});
+	});
+
+	describe("when its user may not trim a parking", () => {
+		it("trims the topic all the same", async () => {
+			const topic = uniqueTopic();
+			const ids = await harness.topics.store(topic);
+			const parkedIds = await harness.topics.park(chargeOf(topic));
+			await using user = await sweepingUser(
+				harness.server,
+				trimOnly(topicStreamKey(topic)),
+			);
+
+			const refusal = await harness.sweeps
+				.run(topic, {
+					by: user.sweep,
+					parkings: [{ subscription: chargeOf(topic), cutoffMs: CUTOFF_MS }],
+				})
+				.then(
+					() => "swept",
+					(error: unknown) => error,
+				);
+
+			expect({
+				refusal,
+				remaining: await harness.topics.ids(topic),
+				parked: await harness.topics.parkedIds(chargeOf(topic)),
+			}).toEqual({
+				refusal: expect.objectContaining({
+					constructor: SweepRefusedError,
+					reason: "permission",
+				}),
+				remaining: ids.slice(3),
+				parked: parkedIds,
+			});
+		});
+	});
+
+	describe("when its user may not read the consumers of a broadcast group", () => {
+		const DENIED = ["~*", "&*", "+@all", "-xinfo|consumers"];
+
+		it("refuses the observation for permission once, then observes nothing", async () => {
+			const topic = uniqueTopic();
+			await harness.topics.store(topic);
+			await harness.topics.subscribeInstance(topic, ANOTHER_INSTANCE_ID);
+			await using user = await sweepingUser(harness.server, DENIED);
+
+			const refusal = await rejectionOf(user.sweep.observePositions(topic));
+			const later = await user.sweep.observePositions(topic);
+
+			expect({ refusal, later: later.positions }).toEqual({
+				refusal: expect.objectContaining({
+					constructor: SweepRefusedError,
+					reason: "permission",
+				}),
+				later: [],
+			});
+		});
+
+		it("still takes the topic's sweep lock", async () => {
+			const topic = uniqueTopic();
+			await harness.topics.store(topic);
+			await harness.topics.subscribeInstance(topic, ANOTHER_INSTANCE_ID);
+			await using user = await sweepingUser(harness.server, DENIED);
+			await rejectionOf(user.sweep.observePositions(topic));
+
+			await harness.sweeps.run(topic, { by: user.sweep });
+
+			expect(await harness.server.client.exists(sweepLockKey(topic))).toBe(1);
+		});
+	});
+
+	describe("when its user may not destroy a broadcast group", () => {
+		it("refuses the delete for permission once, then leaves the group alone", async () => {
+			const topic = uniqueTopic();
+			await harness.topics.store(topic);
+			const group = await harness.topics.subscribeInstance(
+				topic,
+				ANOTHER_INSTANCE_ID,
+			);
+			await using user = await sweepingUser(harness.server, [
+				"~*",
+				"&*",
+				"+@all",
+				"-xgroup|destroy",
+			]);
+			const position = {
+				subscription: chargeOf(topic),
+				instanceId: ANOTHER_INSTANCE_ID,
+			};
+
+			const refusal = await rejectionOf(
+				user.sweep.deleteInstancePosition(position),
+			);
+			const later = await user.sweep.deleteInstancePosition(position).then(
+				() => "skipped",
+				(error: unknown) => error,
+			);
+
+			expect({
+				refusal,
+				later,
+				groups: await harness.topics.groupNames(topic),
+			}).toEqual({
+				refusal: expect.objectContaining({
+					constructor: SweepRefusedError,
+					reason: "permission",
+				}),
+				later: "skipped",
+				groups: [group],
+			});
+		});
+	});
+
+	describe("when the server fails the sweep for another reason", () => {
+		it("rejects with the server's error as it is", async () => {
+			const topic = uniqueTopic();
+			await harness.server.client.set(topicStreamKey(topic), "not a stream");
+
+			expect(await rejectionOf(harness.sweeps.run(topic))).toEqual(
+				expect.objectContaining({
+					constructor: SimpleError,
+					message: expect.stringMatching(/^WRONGTYPE /),
+				}),
+			);
+		});
+		it("leaves the topic's sweep lock to another instance", async () => {
+			const topic = uniqueTopic();
+			await harness.server.client.set(topicStreamKey(topic), "not a stream");
+
+			await rejectionOf(harness.sweeps.run(topic));
+
+			expect(await harness.server.client.exists(sweepLockKey(topic))).toBe(0);
+		});
+
+		it("keeps the lock another instance took once its own expired", async () => {
+			const topic = uniqueTopic();
+			await harness.server.client.set(topicStreamKey(topic), "not a stream");
+			const sweep = harness.sweepOver({
+				control: beforeFirst(harness.control, "sMembers", () =>
+					harness.server.client.set(sweepLockKey(topic), "another"),
+				),
+			});
+
+			await rejectionOf(harness.sweeps.run(topic, { by: sweep }));
+
+			expect(await harness.server.client.get(sweepLockKey(topic))).toBe(
+				"another",
+			);
+		});
+	});
+});
