@@ -19,6 +19,9 @@ export class ThrowingBrokerProbe implements BrokerProbe {
 	confirmUnreachable(): void {
 		throw new Error("broker probe boom");
 	}
+	memoryUnknown(): void {
+		throw new Error("broker probe boom");
+	}
 	memoryUnbounded(): void {
 		throw new Error("broker probe boom");
 	}

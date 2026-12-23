@@ -38,6 +38,7 @@ const PROBE_PORT: PortContract<BrokerProbe> = {
 		nodeSizeUnknown: "optional",
 		confirmUnreachable: "optional",
 		memoryUnbounded: "optional",
+		memoryUnknown: "optional",
 	},
 };
 

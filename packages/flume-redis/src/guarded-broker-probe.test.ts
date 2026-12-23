@@ -61,6 +61,14 @@ const calls: {
 		expected: [{ replicas: 2, connected: 1 }],
 	},
 	{
+		call: "memoryUnknown",
+		invoke: (probe) => probe.memoryUnknown(new Error("NOPERM info")),
+		recorded: (delegate) => delegate.memoryUnknownCauses,
+		expected: [
+			{ name: "Error", message: "NOPERM info", stack: expect.any(String) },
+		],
+	},
+	{
 		call: "memoryUnbounded",
 		invoke: (probe) => probe.memoryUnbounded(),
 		recorded: (delegate) => delegate.memoryUnboundedCalls,

@@ -9,6 +9,7 @@ export class RecordingBrokerProbe implements BrokerProbe {
 	readonly dialFailedCauses: FailureObservation[] = [];
 	readonly nodeSizeUnknownCauses: unknown[] = [];
 	readonly confirmUnreachableCalls: RedisUnreachableConfirmation[] = [];
+	readonly memoryUnknownCauses: FailureObservation[] = [];
 	memoryUnboundedCalls = 0;
 
 	get dialFailedMessages(): string[] {
@@ -38,6 +39,10 @@ export class RecordingBrokerProbe implements BrokerProbe {
 
 	confirmUnreachable(unreachable: RedisUnreachableConfirmation): void {
 		this.confirmUnreachableCalls.push(unreachable);
+	}
+
+	memoryUnknown(cause: FailureObservation): void {
+		this.memoryUnknownCauses.push(cause);
 	}
 
 	memoryUnbounded(): void {

@@ -25,13 +25,14 @@ interface MemoryReading {
  * Reads the server's memory once a second, so emits refuse while it holds
  * 90% of maxmemory or more, or runs an `allkeys-*` policy. A failed read,
  * or one whose memory figures do not parse, keeps the last reading, since the
- * connection's own events report why and the server's own OOM refusal still
- * stands behind it. So does a read taken while the server loads its dataset,
- * whose memory climbs from near nothing until the load ends.
+ * server's own OOM refusal still stands behind it. So does a read taken while
+ * the server loads its dataset, whose memory climbs from near nothing until
+ * the load ends.
  */
 export class RedisMemoryGuard {
 	private refusal?: PublishRefusedReason;
 	private use?: MemoryUse;
+	private unknown = false;
 	private running?: object;
 	private cancelRead?: CancelTimer;
 
@@ -86,14 +87,24 @@ export class RedisMemoryGuard {
 	private async observe(running: object): Promise<void> {
 		try {
 			const reading = readingOf(await this.read());
+
+			this.unknown = false;
 			if (!reading.loading) this.settle(reading);
-		} catch {}
+		} catch (cause) {
+			if (this.running === running) this.reportUnknown(cause);
+		}
 		if (this.running === running) this.schedule(running);
+	}
+
+	private reportUnknown(cause: unknown): void {
+		if (!this.unknown) this.probe.memoryUnknown(cause);
+		this.unknown = true;
 	}
 }
 
 function readingOf(info: string): MemoryReading {
 	const reply = new InfoReply(info);
+
 	return {
 		usedBytes: byteCount(reply, "used_memory"),
 		maxBytes: maximumOf(reply),

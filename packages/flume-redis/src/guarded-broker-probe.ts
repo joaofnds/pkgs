@@ -18,6 +18,10 @@ export class GuardedBrokerProbe implements BrokerProbe<unknown> {
 		observeSafely(() => this.delegate.memoryUnbounded?.());
 	}
 
+	memoryUnknown(cause: unknown): void {
+		observeSafely(() => this.delegate.memoryUnknown?.(observeFailure(cause)));
+	}
+
 	connected(): void {
 		observeSafely(() => this.delegate.connected());
 	}

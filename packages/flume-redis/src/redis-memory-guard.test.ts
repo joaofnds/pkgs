@@ -249,6 +249,47 @@ describe(RedisMemoryGuard, () => {
 		});
 	});
 
+	it("reports a failed read once until a read succeeds", async () => {
+		await guard.start(new AbortController().signal);
+
+		info.reply = new Error("NOPERM info");
+		await nextMemoryRead(clock);
+		await nextMemoryRead(clock);
+		info.reply = infoMemory({ used: 100, max: 1_000 });
+		await nextMemoryRead(clock);
+		info.reply = new Error("connection lost");
+		await nextMemoryRead(clock);
+
+		expect(probe.memoryUnknownCauses.map(({ message }) => message)).toEqual([
+			"NOPERM info",
+			"connection lost",
+		]);
+	});
+
+	it("reports a read that finds no readable memory figures", async () => {
+		await guard.start(new AbortController().signal);
+
+		info.reply = "# Memory\r\nmaxmemory_policy:noeviction\r\n";
+		await nextMemoryRead(clock);
+
+		expect(probe.memoryUnknownCauses).toEqual([
+			expect.objectContaining({ name: "UnreadableMemoryInfoError" }),
+		]);
+	});
+
+	it("reports no failure of a read it stopped waiting for", async () => {
+		await guard.start(new AbortController().signal);
+		const answer = Promise.withResolvers<string>();
+		info.reply = answer.promise;
+		await nextMemoryRead(clock);
+
+		guard.stop();
+		answer.reject(new Error("connection closed"));
+		await nextMemoryRead(clock);
+
+		expect(probe.memoryUnknownCauses).toEqual([]);
+	});
+
 	it("reads once a second until it stops", async () => {
 		await guard.start(new AbortController().signal);
 		await nextMemoryRead(clock);

@@ -24,6 +24,12 @@ export class LoggingBrokerProbe implements BrokerProbe {
 		return this.logger.warn("flume.broker.memory_unbounded", {});
 	}
 
+	memoryUnknown(failure: FailureObservation) {
+		return this.logger.warn("flume.broker.memory_unknown", {
+			failure: summaryOf(failure),
+		});
+	}
+
 	connected(): void | PromiseLike<void> {
 		return this.logger.info("flume.broker.connected", {});
 	}

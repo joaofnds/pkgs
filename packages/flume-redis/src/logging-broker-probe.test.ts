@@ -83,6 +83,18 @@ describe(LoggingBrokerProbe, () => {
 		]);
 	});
 
+	it("logs an unknown memory at warn with the reason", () => {
+		probe.memoryUnknown({ name: "Error", message: "NOPERM info" });
+
+		expect(logger.lines).toEqual([
+			{
+				level: "warn",
+				event: "flume.broker.memory_unknown",
+				fields: { failure: { name: "Error", message: "NOPERM info" } },
+			},
+		]);
+	});
+
 	it("logs an unbounded memory at warn", () => {
 		probe.memoryUnbounded();
 
