@@ -270,6 +270,82 @@ describe(RedisBroker, () => {
 			});
 		});
 
+		it("refuses an emit as unavailable once it waited the longest publish deadline for a connection", async () => {
+			using proxy = await FaultProxy.start(brokerUrl());
+			const clock = new FakeClock();
+			const topic = uniqueTopic();
+			const broker = await brokers.connect({
+				instance: flumeInstance(clock),
+				url: proxy.url,
+				deduplication: true,
+				deduplicationConnections: 1,
+			});
+			await new Declarer(broker.topology).declare(declaration(topic));
+			const held = proxy.stallOn("EXEC");
+			void publishOutcome(
+				broker,
+				topic,
+				new EventId({ producer: "billing", value: "e-1" }),
+			);
+			await held;
+
+			const waiting = publishOutcome(
+				broker,
+				topic,
+				new EventId({ producer: "billing", value: "e-2" }),
+			);
+			clock.advance(MAX_PUBLISH_DEADLINE_MS);
+
+			expect(await waiting).toEqual(
+				expect.objectContaining({
+					constructor: PublishRefusedError,
+					reason: "unavailable",
+				}),
+			);
+		});
+
+		it("counts the wait for a connection against the time an emit may keep attempting", async () => {
+			using proxy = await FaultProxy.start(brokerUrl());
+			const clock = new FakeClock();
+			const topic = uniqueTopic();
+			const broker = await brokers.connect({
+				instance: flumeInstance(clock),
+				url: proxy.url,
+				deduplication: true,
+				deduplicationConnections: 1,
+			});
+			await new Declarer(broker.topology).declare(declaration(topic));
+			const held = proxy.stallOn("EXEC");
+			const holding = publishOutcome(
+				broker,
+				topic,
+				new EventId({ producer: "billing", value: "e-1" }),
+			);
+			await held;
+			const waiting = publishOutcome(
+				broker,
+				topic,
+				new EventId({ producer: "billing", value: "e-2" }),
+			);
+			clock.advance(MAX_PUBLISH_DEADLINE_MS - 1);
+			proxy.resume();
+			const rewritten = proxy
+				.stallOn("EXEC")
+				.then(() => server.entries.rewrite(topicEntryKey(topic)));
+			await holding;
+			await rewritten;
+
+			clock.advance(1);
+			proxy.resume();
+
+			expect(await waiting).toEqual(
+				expect.objectContaining({
+					constructor: PublishUnknownError,
+					reason: "deadline",
+				}),
+			);
+		});
+
 		it("refuses as disconnected on a connection it reopened until the server has said it takes writes", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());
 			const instance = flumeInstance();

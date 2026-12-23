@@ -1,3 +1,5 @@
+import { Clock } from "@joaofnds/flume";
+import { DeduplicationWaitExceededError } from "./deduplication-wait-exceeded-error";
 import { WatchingConnection } from "./watching-connection";
 
 export interface PooledLink {
@@ -5,13 +7,23 @@ export interface PooledLink {
 	readonly connection: Pick<WatchingConnection, "unwatch">;
 }
 
+export interface RedisDeduplicationPoolOptions<Link> {
+	readonly links: readonly Link[];
+	readonly clock: Clock;
+	readonly waitLimitMs: number;
+}
+
 /** Redis keeps a `WATCH` per connection, and any `EXEC` or `UNWATCH` on it clears every key it watches, so no two emits share a link at once. */
 export class RedisDeduplicationPool<Link extends PooledLink> {
 	private readonly idle: Link[];
-	private readonly waiting: ((link: Link) => void)[] = [];
+	private readonly waiting = new Set<(link: Link) => void>();
+	private readonly clock: Clock;
+	private readonly waitLimitMs: number;
 
-	constructor(links: readonly Link[]) {
-		this.idle = [...links];
+	constructor(options: RedisDeduplicationPoolOptions<Link>) {
+		this.idle = [...options.links];
+		this.clock = options.clock;
+		this.waitLimitMs = options.waitLimitMs;
 	}
 
 	async run<T>(section: (link: Link) => Promise<T>): Promise<T> {
@@ -36,15 +48,28 @@ export class RedisDeduplicationPool<Link extends PooledLink> {
 		const index = open === -1 ? this.idle.length - 1 : open;
 		if (index !== -1) return Promise.resolve(this.idle.splice(index, 1)[0]);
 
-		const lent = Promise.withResolvers<Link>();
+		return this.nextGiven();
+	}
 
-		this.waiting.push(lent.resolve);
+	private nextGiven(): Promise<Link> {
+		const given = Promise.withResolvers<Link>();
+		const cancelLimit = this.clock.after(this.waitLimitMs, () => {
+			this.waiting.delete(lend);
+			given.reject(new DeduplicationWaitExceededError(this.waitLimitMs));
+		});
+		const lend = (link: Link) => {
+			this.waiting.delete(lend);
+			cancelLimit();
+			given.resolve(link);
+		};
 
-		return lent.promise;
+		this.waiting.add(lend);
+
+		return given.promise;
 	}
 
 	private give(link: Link): void {
-		const next = this.waiting.shift();
+		const [next] = this.waiting;
 		if (next === undefined) this.idle.push(link);
 		else next(link);
 	}

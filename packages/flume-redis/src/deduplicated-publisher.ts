@@ -13,6 +13,7 @@ import {
 } from "@joaofnds/flume";
 import { WatchError } from "redis";
 import { asBuffer } from "./as-buffer";
+import { DeduplicationWaitExceededError } from "./deduplication-wait-exceeded-error";
 import { publishFailureOf } from "./publish-failure";
 import { readStoredEntry } from "./read-stored-entry";
 import { RedisConfirmation } from "./redis-broker-options";
@@ -33,6 +34,7 @@ interface Emit {
 	readonly marker: string;
 	readonly fields: Record<string, Buffer>;
 	readonly eventId: EventId;
+	readonly startedAt: number;
 }
 
 export interface DeduplicatedPublisherOptions {
@@ -47,7 +49,11 @@ export class DeduplicatedPublisher implements Publisher {
 	private readonly clock: Clock;
 
 	constructor(options: DeduplicatedPublisherOptions) {
-		this.pool = new RedisDeduplicationPool(options.links);
+		this.pool = new RedisDeduplicationPool({
+			links: options.links,
+			clock: options.clock,
+			waitLimitMs: MAX_PUBLISH_DEADLINE_MS,
+		});
 		this.confirm = options.confirm;
 		this.clock = options.clock;
 	}
@@ -59,22 +65,28 @@ export class DeduplicatedPublisher implements Publisher {
 			marker: publishMarkerKey(topic, eventId),
 			fields: { [ENVELOPE_FIELD]: asBuffer(body) },
 			eventId,
+			startedAt: this.clock.monotonicNow(),
 		};
 
-		return this.pool.run(async (link) => {
-			await this.store(link, emit);
-			await confirmationOf(link.connection, this.confirm).confirmed(eventId);
-		});
+		return this.pool
+			.run(async (link) => {
+				await this.store(link, emit);
+				await confirmationOf(link.connection, this.confirm).confirmed(eventId);
+			})
+			.catch((cause: unknown) => {
+				if (cause instanceof DeduplicationWaitExceededError)
+					throw new PublishRefusedError("unavailable", eventId, cause);
+
+				throw cause;
+			});
 	}
 
 	private async store(
 		link: RedisLink<RedisConnection>,
 		emit: Emit,
 	): Promise<void> {
-		const startedAt = this.clock.monotonicNow();
-
 		while (!(await attempt(link, emit)))
-			if (this.clock.monotonicNow() - startedAt >= MAX_PUBLISH_DEADLINE_MS)
+			if (this.clock.monotonicNow() - emit.startedAt >= MAX_PUBLISH_DEADLINE_MS)
 				throw new PublishUnknownError("deadline", emit.eventId);
 	}
 }

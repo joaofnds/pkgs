@@ -1,4 +1,6 @@
-export class StubLink {
+import { PooledLink } from "../redis-deduplication-pool";
+
+export class SpyLink implements PooledLink {
 	unwatched = 0;
 
 	readonly name: string;
