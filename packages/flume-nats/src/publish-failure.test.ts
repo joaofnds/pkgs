@@ -9,11 +9,8 @@ import {
 import {
 	deniedPermission,
 	foundNoStream,
-	foundStreamGone,
 	reachedStreamLimit,
 } from "./publish-failure";
-import { apiError } from "./test-support/api-error";
-import { lookupAnswering } from "./test-support/lookup-answering";
 
 const STORE_FAILED = 10077;
 
@@ -95,56 +92,5 @@ describe(deniedPermission, () => {
 		{ failure: "a timeout", cause: new TimeoutError() },
 	])("reads $failure as not denied", ({ cause }) => {
 		expect(deniedPermission(cause)).toBe(false);
-	});
-});
-
-describe(foundStreamGone, () => {
-	it("reads a stream the server reports not found as gone", async () => {
-		const streams = lookupAnswering(() =>
-			Promise.reject(apiError(JetStreamApiCodes.StreamNotFound)),
-		);
-
-		expect(await foundStreamGone(unanswered, streams, "flume__orders")).toBe(
-			true,
-		);
-	});
-
-	it.each([
-		{ outcome: "is found", info: () => Promise.resolve({}) },
-		{
-			outcome: "cannot be looked up",
-			info: () => Promise.reject(new TimeoutError()),
-		},
-		{
-			outcome: "is refused with another JetStream code",
-			info: () => Promise.reject(apiError(JetStreamApiCodes.ConsumerNotFound)),
-		},
-	])("reads a stream that $outcome as not gone", async ({ info }) => {
-		expect(
-			await foundStreamGone(unanswered, lookupAnswering(info), "flume__orders"),
-		).toBe(false);
-	});
-
-	it("looks up the stream it is given", async () => {
-		const asked: string[] = [];
-		const streams = {
-			info: async (stream: string) => {
-				asked.push(stream);
-			},
-		};
-
-		await foundStreamGone(unanswered, streams, "flume__orders");
-
-		expect(asked).toEqual(["flume__orders"]);
-	});
-
-	it("reads the stream of a publish that failed otherwise as not gone", async () => {
-		const streams = lookupAnswering(() =>
-			Promise.reject(apiError(JetStreamApiCodes.StreamNotFound)),
-		);
-
-		expect(
-			await foundStreamGone(new TimeoutError(), streams, "flume__orders"),
-		).toBe(false);
 	});
 });

@@ -16,6 +16,7 @@ import { jetstreamManager } from "@nats-io/jetstream";
 import { connect, TimeoutError } from "@nats-io/transport-node";
 import { parkingStreamName, parkingSubject } from "../src/nats-names";
 import { NatsParkingStore } from "../src/nats-parking-store";
+import { StreamPublisher } from "../src/stream-publisher";
 import { brokerUrl } from "./broker-url";
 import { declaration } from "./support/declaration";
 import { JetStreamInspector } from "./support/jetstream-inspector";
@@ -58,10 +59,14 @@ describe(NatsParkingStore, () => {
 		);
 		await proxied.client.publish(parkingSubject(subscription), "first");
 		clock = new FakeClock();
-		parking = new NatsParkingStore(() => proxied, {
-			clock,
-			random: new SystemRandom(),
-		});
+
+		const instance = { clock, random: new SystemRandom() };
+
+		parking = new NatsParkingStore(
+			() => proxied,
+			new StreamPublisher(() => proxied, instance),
+			instance,
+		);
 	});
 
 	afterEach(async () => {

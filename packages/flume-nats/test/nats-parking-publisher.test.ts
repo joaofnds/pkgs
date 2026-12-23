@@ -1,14 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import {
-	createFlumeInstance,
-	FakeClock,
-	FakeRandom,
-} from "@joaofnds/flume/testing";
+import { FakeClock, FakeRandom } from "@joaofnds/flume/testing";
 import { rejectionOf } from "@joaofnds/flume-test-support";
 import { JetStreamApiError } from "@nats-io/jetstream";
 import { parkingSubject } from "../src/nats-names";
 import { NatsParkingPublisher } from "../src/nats-parking-publisher";
 import { IN_PROCESS_RETRY_DELAY_MS } from "../src/repeated-while-in-process";
+import { StreamPublisher } from "../src/stream-publisher";
 import { undecided } from "../src/test-support/undecided";
 import { declaration } from "./support/declaration";
 import { inProcessAnswers } from "./support/in-process-answers";
@@ -35,8 +32,10 @@ describe(NatsParkingPublisher, () => {
 		const [subscription] = declaration(uniqueTestTopic().topic).subscriptions;
 		await using server = await inProcessAnswers(parkingSubject(subscription));
 		const publisher = new NatsParkingPublisher(
-			session,
-			createFlumeInstance({ clock, random: new FakeRandom(0.5) }),
+			new StreamPublisher(() => session, {
+				clock,
+				random: new FakeRandom(0.5),
+			}),
 		);
 		const parking = publisher.publish(subscription, FRAME, "park-1", unbounded);
 		await untilWaitingPast(0, clock);
@@ -54,8 +53,10 @@ describe(NatsParkingPublisher, () => {
 		const [subscription] = declaration(uniqueTestTopic().topic).subscriptions;
 		await using server = await inProcessAnswers(parkingSubject(subscription));
 		const publisher = new NatsParkingPublisher(
-			session,
-			createFlumeInstance({ clock, random: new FakeRandom(0.5) }),
+			new StreamPublisher(() => session, {
+				clock,
+				random: new FakeRandom(0.5),
+			}),
 		);
 		const parking = rejectionOf(
 			publisher.publish(subscription, FRAME, "park-1", abandoned.signal),

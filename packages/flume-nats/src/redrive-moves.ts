@@ -1,9 +1,4 @@
-import {
-	Bytes,
-	FlumeInstance,
-	SubscriptionAddress,
-	TopologyLostError,
-} from "@joaofnds/flume";
+import { Bytes, SubscriptionAddress, TopologyLostError } from "@joaofnds/flume";
 import { deleteParked } from "./delete-parked";
 import { JetStreamSession } from "./jetstream-session";
 import {
@@ -12,8 +7,7 @@ import {
 	redriveSubject,
 	StoredPosition,
 } from "./nats-names";
-import { foundStreamGone } from "./publish-failure";
-import { repeatedWhileInProcess } from "./repeated-while-in-process";
+import { StreamPublisher } from "./stream-publisher";
 import { topologyWrite } from "./topology-refusal";
 
 export interface RedriveMove {
@@ -25,48 +19,28 @@ export interface RedriveMove {
 export class RedriveMoves {
 	constructor(
 		private readonly session: () => JetStreamSession,
-		private readonly instance: Pick<FlumeInstance, "clock" | "random">,
+		private readonly streams: StreamPublisher,
 	) {}
 
-	run(move: RedriveMove): Promise<boolean> {
-		const { streams } = this.session().manager;
-		const { stream, sequence } = move.source;
-
+	run({ subscription, envelope, source }: RedriveMove): Promise<boolean> {
 		return topologyWrite(async () => {
-			const stored = await this.store(move);
+			const { duplicate } = await this.streams.publish({
+				stream: redriveStreamName(subscription.topic),
+				subject: redriveSubject(subscription),
+				body: envelope,
+				messageId: redriveMessageId(source),
+				signals: [],
+				missing: (cause) =>
+					new TopologyLostError({ lost: ["messages"], cause }),
+			});
 
-			await deleteParked(streams, stream, sequence);
-
-			return stored;
-		});
-	}
-
-	private async store({
-		subscription,
-		envelope,
-		source,
-	}: RedriveMove): Promise<boolean> {
-		const { client, manager, state } = this.session();
-		const { clock, random } = this.instance;
-		const stream = redriveStreamName(subscription.topic);
-
-		try {
-			const ack = await repeatedWhileInProcess(
-				(timeout) =>
-					client.publish(redriveSubject(subscription), envelope, {
-						msgID: redriveMessageId(source),
-						expect: { streamName: stream },
-						timeout,
-					}),
-				{ clock, random, connection: state, signals: [] },
+			await deleteParked(
+				this.session().manager.streams,
+				source.stream,
+				source.sequence,
 			);
 
-			return !ack.duplicate;
-		} catch (cause) {
-			if (await foundStreamGone(cause, manager.streams, stream))
-				throw new TopologyLostError({ lost: ["messages"], cause });
-
-			throw cause;
-		}
+			return !duplicate;
+		});
 	}
 }

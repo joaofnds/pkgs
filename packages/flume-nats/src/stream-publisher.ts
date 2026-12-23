@@ -1,0 +1,65 @@
+import { Bytes, FlumeInstance } from "@joaofnds/flume";
+import { JetStreamClient, PubAck } from "@nats-io/jetstream";
+import { MissingStreams } from "./missing-streams";
+import { foundNoStream } from "./publish-failure";
+import { repeatedWhileInProcess } from "./repeated-while-in-process";
+
+export interface StreamMessage {
+	readonly stream: string;
+	readonly subject: string;
+	readonly body: Bytes;
+	readonly messageId?: string;
+	readonly signals: readonly AbortSignal[];
+	readonly missing: (cause: unknown) => Error;
+}
+
+export interface PublishingSession {
+	readonly client: Pick<JetStreamClient, "publish">;
+	readonly manager: {
+		readonly streams: { info(stream: string): Promise<unknown> };
+	};
+	readonly state: { readonly connected: boolean };
+}
+
+export class StreamPublisher {
+	private readonly missing: MissingStreams;
+
+	constructor(
+		private readonly session: () => PublishingSession,
+		private readonly instance: Pick<FlumeInstance, "clock" | "random">,
+	) {
+		this.missing = new MissingStreams(
+			(stream) => session().manager.streams.info(stream),
+			instance.clock,
+		);
+	}
+
+	async publish({
+		stream,
+		subject,
+		body,
+		messageId,
+		signals,
+		missing,
+	}: StreamMessage): Promise<PubAck> {
+		const { client, state } = this.session();
+		const { clock, random } = this.instance;
+
+		try {
+			return await repeatedWhileInProcess(
+				(timeout) =>
+					client.publish(subject, body, {
+						msgID: messageId,
+						expect: { streamName: stream },
+						timeout,
+					}),
+				{ clock, random, connection: state, signals },
+			);
+		} catch (cause) {
+			if (foundNoStream(cause) && (await this.missing.has(stream)))
+				throw missing(cause);
+
+			throw cause;
+		}
+	}
+}

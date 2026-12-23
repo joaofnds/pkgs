@@ -20,6 +20,7 @@ import {
 import { ParkedMessages, ParkedRange } from "./parked-messages";
 import { readStoredEntry } from "./read-stored-entry";
 import { RedriveMoves } from "./redrive-moves";
+import { StreamPublisher } from "./stream-publisher";
 import { topologyRead } from "./topology-refusal";
 
 const SEQUENCE = /^[1-9][0-9]*$/;
@@ -30,10 +31,11 @@ export class NatsParkingStore implements ParkingStore {
 
 	constructor(
 		private readonly session: () => JetStreamSession,
+		streams: StreamPublisher,
 		private readonly instance: Pick<FlumeInstance, "clock" | "random">,
 	) {
 		this.parked = new ParkedMessages(session, instance);
-		this.moves = new RedriveMoves(session, instance);
+		this.moves = new RedriveMoves(session, streams);
 	}
 
 	async list(

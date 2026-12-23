@@ -44,6 +44,7 @@ import { NatsPublisher } from "./nats-publisher";
 import { NatsRetentionSweep } from "./nats-retention-sweep";
 import { NatsTopologyStore } from "./nats-topology-store";
 import { Route, Routes } from "./pull-source";
+import { StreamPublisher } from "./stream-publisher";
 import { withLastCredentials } from "./with-last-credentials";
 
 export function natsBroker(options: NatsBrokerOptions): BrokerFactory {
@@ -66,6 +67,7 @@ export class NatsBroker implements Broker {
 	private connecting?: Connecting;
 	private readonly probe: GuardedBrokerProbe;
 	private readonly dialler: NatsDialler;
+	private readonly streams: StreamPublisher;
 	private readonly publisher: NatsPublisher;
 	private readonly requests: AnsweredRequests;
 
@@ -96,10 +98,11 @@ export class NatsBroker implements Broker {
 			instance,
 			this.probe,
 		);
+		this.streams = new StreamPublisher(() => this.open(), instance);
 		this.publisher = new NatsPublisher({
 			session: () => this.session,
+			streams: this.streams,
 			deduplication,
-			instance,
 		});
 		this.requests = new AnsweredRequests(
 			() => this.open().connection,
@@ -110,7 +113,11 @@ export class NatsBroker implements Broker {
 			replicas,
 			instance,
 		});
-		this.parking = new NatsParkingStore(() => this.open(), instance);
+		this.parking = new NatsParkingStore(
+			() => this.open(),
+			this.streams,
+			instance,
+		);
 		this.retention = new NatsRetentionSweep(() => this.open(), instance);
 	}
 
@@ -167,7 +174,7 @@ export class NatsBroker implements Broker {
 			routes: this.routes(session, sub),
 			connection: session.state,
 			instance: this.instance,
-			parking: new NatsParkingPublisher(session, this.instance),
+			parking: new NatsParkingPublisher(this.streams),
 			deletePosition: () => this.topology.deleteOwnPosition(sub),
 		});
 	}
