@@ -3,7 +3,6 @@ import {
 	BrokerClosedError,
 	BrokerFactory,
 	Bytes,
-	CloseIncompleteError,
 	ConsumerTerms,
 	DeliveredMessage,
 	DeliveryMode,
@@ -12,23 +11,16 @@ import {
 	FlumeInstance,
 	ParkingStore,
 	PreparedConsumer,
-	PublishRefusedError,
-	PublishRejectedError,
 	RetentionSweep,
 	Subscription,
 	Topic,
-	untilAborted,
 } from "@joaofnds/flume";
-import {
-	JetStreamClient,
-	JetStreamManager,
-	jetstream,
-	jetstreamManager,
-} from "@nats-io/jetstream";
-import { connect, NatsConnection } from "@nats-io/transport-node";
+import { connect, } from "@nats-io/transport-node";
 import { ConsumerPulls, PullKind } from "./consumer-pulls";
+import { flushed } from "./flushed";
 import { GuardedBrokerProbe } from "./guarded-broker-probe";
 import { untilAnswered } from "./jetstream-answers";
+import { NatsSession } from "./jetstream-session";
 import { LoggingBrokerProbe } from "./logging-broker-probe";
 import { NatsBrokerAlreadyConnectedError } from "./nats-broker-already-connected-error";
 import { NatsBrokerNotConnectedError } from "./nats-broker-not-connected-error";
@@ -37,31 +29,21 @@ import {
 	validateNatsBrokerOptions,
 } from "./nats-broker-options";
 import {
-	ConnectionSettings,
-	connectionOptions,
 	isPermanentDialError,
-	requireMaxPayload,
 } from "./nats-connection";
-import { NatsConnectionState } from "./nats-connection-state";
 import { NatsConsumer, Route, Routes } from "./nats-consumer";
+import { NatsDialler } from "./nats-dialler";
 import {
 	positionName,
 	pullSubject,
 	redriveStreamName,
 	topicStreamName,
-	topicSubject,
 } from "./nats-names";
 import { NatsParkingPublisher } from "./nats-parking-publisher";
 import { NatsParkingStore } from "./nats-parking-store";
+import { NatsPublisher } from "./nats-publisher";
 import { NatsRetentionSweep } from "./nats-retention-sweep";
 import { NatsTopologyStore } from "./nats-topology-store";
-import {
-	deniedPermission,
-	foundNoStream,
-	reachedStreamLimit,
-	streamIsMissing,
-} from "./publish-failure";
-import { repeatedWhileInProcess } from "./repeated-while-in-process";
 
 export function natsBroker(options: NatsBrokerOptions): BrokerFactory {
 	return (instance) => new NatsBroker(instance, options, connect);
@@ -69,39 +51,42 @@ export function natsBroker(options: NatsBrokerOptions): BrokerFactory {
 
 interface Connecting {
 	readonly controller: AbortController;
-	readonly attempt: Promise<void>;
-}
-
-interface Session {
-	readonly connection: NatsConnection;
-	readonly state: NatsConnectionState;
-	readonly manager: JetStreamManager;
-	readonly client: JetStreamClient;
+	readonly attempt: Promise<unknown>;
 }
 
 export class NatsBroker implements Broker {
-	private session?: Session;
+	private session?: NatsSession;
 	readonly topology: NatsTopologyStore;
 	readonly parking: ParkingStore;
 	readonly retention: RetentionSweep;
 	private connecting?: Connecting;
-	private readonly lateDials = new Set<Promise<void>>();
 	private readonly probe: GuardedBrokerProbe;
-	private readonly settings: ConnectionSettings;
-	private readonly deduplication: boolean;
+	private readonly dialler: NatsDialler;
+	private readonly publisher: NatsPublisher;
 
 	constructor(
 		readonly instance: FlumeInstance,
 		options: NatsBrokerOptions,
-		private readonly dialServer: typeof connect,
+		dialServer: typeof connect,
 	) {
 		validateNatsBrokerOptions(options);
-		this.settings = {
-			servers: [...options.servers],
-			authenticator: options.authenticator,
-		};
-		this.deduplication = options.deduplication === true;
 
+		const { servers, authenticator, deduplication = false } = options;
+
+		this.probe = new GuardedBrokerProbe(
+			options.probe ?? new LoggingBrokerProbe(),
+		);
+		this.dialler = new NatsDialler(
+			dialServer,
+			{ servers: [...servers], authenticator },
+			instance.random,
+			this.probe,
+		);
+		this.publisher = new NatsPublisher({
+			session: () => this.session,
+			deduplication,
+			instance,
+		});
 		this.topology = new NatsTopologyStore({
 			session: () => this.open(),
 			replicas: options.replicas,
@@ -109,9 +94,6 @@ export class NatsBroker implements Broker {
 		});
 		this.parking = new NatsParkingStore(() => this.open(), instance);
 		this.retention = new NatsRetentionSweep(() => this.open(), instance);
-		this.probe = new GuardedBrokerProbe(
-			options.probe ?? new LoggingBrokerProbe(),
-		);
 	}
 
 	get connected(): boolean {
@@ -127,7 +109,8 @@ export class NatsBroker implements Broker {
 			AbortSignal.any([signal, controller.signal]),
 		);
 
-		this.connecting = { controller, attempt: attempt.catch(() => {}) };
+		this.connecting = { controller, attempt: Promise.allSettled([attempt]) };
+
 		try {
 			await attempt;
 		} finally {
@@ -145,68 +128,11 @@ export class NatsBroker implements Broker {
 		await connecting?.attempt;
 		await this.session?.connection.close();
 		this.session = undefined;
-		if (this.lateDials.size === 0) return;
-
-		try {
-			await untilAborted(Promise.all(this.lateDials), signal);
-		} catch (cause) {
-			throw new CloseIncompleteError({
-				outstanding: this.settings.servers,
-				cause,
-			});
-		}
+		await this.dialler.untilAbandonedClosed(signal);
 	}
 
-	async publish(topic: Topic, body: Bytes, eventId: EventId): Promise<void> {
-		const session = this.session;
-		if (!session) throw new PublishRefusedError("disconnected", eventId);
-
-		const stream = topicStreamName(topic);
-		const deduplicated = this.deduplication
-			? { msgID: `${eventId.producer}:${eventId.value}` }
-			: {};
-
-		try {
-			await repeatedWhileInProcess(async (timeout) => {
-				if (!session.state.connected)
-					throw new PublishRefusedError("disconnected", eventId);
-
-				await session.client.publish(topicSubject(topic), body, {
-					expect: { streamName: stream },
-					timeout,
-					...deduplicated,
-				});
-			}, this.instance);
-		} catch (cause) {
-			throw await this.publishFailure(session, stream, eventId, cause);
-		}
-	}
-
-	/** The error a publish that failed with `cause` rejects with, once what it sent has left the client. */
-	private async publishFailure(
-		session: Session,
-		stream: string,
-		eventId: EventId,
-		cause: unknown,
-	): Promise<unknown> {
-		if (cause instanceof PublishRefusedError) return cause;
-
-		if (deniedPermission(cause))
-			return new PublishRejectedError("permission", eventId, cause);
-
-		if (reachedStreamLimit(cause))
-			return new PublishRefusedError("full", eventId, cause);
-
-		if (foundNoStream(cause)) {
-			if (await streamIsMissing(session.manager.streams, stream))
-				return new PublishRejectedError("lost", eventId, cause);
-
-			return new PublishRefusedError("unavailable", eventId, cause);
-		}
-
-		await flushed(session.connection).catch(() => {});
-
-		return cause;
+	publish(topic: Topic, body: Bytes, eventId: EventId): Promise<void> {
+		return this.publisher.publish(topic, body, eventId);
 	}
 
 	async prepare(
@@ -235,7 +161,7 @@ export class NatsBroker implements Broker {
 	}
 
 	private async routes(
-		session: Session,
+		session: NatsSession,
 		sub: Subscription,
 		signal: AbortSignal,
 	): Promise<Routes> {
@@ -260,7 +186,7 @@ export class NatsBroker implements Broker {
 	}
 
 	private async route(
-		session: Session,
+		session: NatsSession,
 		sub: Subscription,
 		{ stream, kind }: { readonly stream: string; readonly kind: PullKind },
 		signal: AbortSignal,
@@ -285,72 +211,20 @@ export class NatsBroker implements Broker {
 
 	private async establish(signal: AbortSignal): Promise<void> {
 		this.session = await dialUntilConnected({
-			dial: () => this.dialUnlessAborted(signal),
+			dial: () => this.dialler.dial(signal),
 			isPermanent: isPermanentDialError,
 			failed: (cause) => this.probe.dialFailed(cause),
 			clock: this.instance.clock,
 			random: this.instance.random,
 			signal,
 		});
+
 		this.probe.connected();
 	}
 
-	private async dialUnlessAborted(signal: AbortSignal): Promise<Session> {
-		const dialled = this.dial();
-		try {
-			return await untilAborted(dialled, signal);
-		} catch (cause) {
-			if (signal.aborted) this.closeOnArrival(dialled);
-			throw cause;
-		}
-	}
-
-	private async dial(): Promise<Session> {
-		const connection = await this.dialServer(
-			connectionOptions(this.settings, this.instance.random),
-		);
-		const state = new NatsConnectionState(connection.status(), this.probe);
-
-		try {
-			requireMaxPayload(connection.info);
-			return {
-				connection,
-				state,
-				manager: await jetstreamManager(connection),
-				client: jetstream(connection),
-			};
-		} catch (cause) {
-			await connection.close();
-			throw cause;
-		}
-	}
-
-	private closeOnArrival(dialled: Promise<Session>): void {
-		const closing = dialled
-			.then(
-				(late) =>
-					late.connection
-						.close()
-						.catch((cause) => this.probe.abandonedConnectionFailed(cause)),
-				(cause) => this.probe.dialFailed(cause),
-			)
-			.finally(() => this.lateDials.delete(closing));
-		this.lateDials.add(closing);
-	}
-
-	private open(): Session {
+	private open(): NatsSession {
 		if (!this.session) throw new NatsBrokerNotConnectedError();
 
 		return this.session;
 	}
-}
-
-/**
- * Resolves once the server has read everything sent before the call, or the
- * connection has closed, which leaves a flush the driver still waits on
- * unsettled. Rejects when the client dials again, since it then discards
- * what it had not sent.
- */
-async function flushed(connection: NatsConnection): Promise<void> {
-	await Promise.race([connection.flush(), connection.closed()]);
 }
