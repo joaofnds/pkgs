@@ -6,8 +6,8 @@ import { LeaseExtender } from "./lease-extender";
 
 /** The time a handler has for one event, whose lease is held for as long as its signal has not aborted. */
 export class HandlerRun {
-	readonly signal: AbortSignal;
-	private readonly deadline = new AbortController();
+	private readonly aborting = new AbortController();
+	readonly signal: AbortSignal = this.aborting.signal;
 	private readonly cutting = Promise.withResolvers<UnhandledEvent>();
 	/** Resolves at the worker's stop deadline, whether or not the handler has returned. */
 	readonly cut = this.cutting.promise;
@@ -21,15 +21,14 @@ export class HandlerRun {
 	) {
 		const { sub, signal, cutoff } = delivery;
 
-		this.signal = AbortSignal.any([signal, cutoff, this.deadline.signal]);
 		this.cancelDeadline = clock.after(sub.handlerDeadlineMs, () => {
 			this.exceeded = new DeadlineExceededError({
 				operation: "handler",
 				deadlineMs: sub.handlerDeadlineMs,
 			});
-			this.deadline.abort(this.exceeded);
+			this.abort(this.exceeded);
 		});
-		this.signal.addEventListener("abort", this.release, { once: true });
+		signal.addEventListener("abort", this.onStop, { once: true });
 		cutoff.addEventListener("abort", this.onCut, { once: true });
 		extension.hold();
 	}
@@ -39,20 +38,27 @@ export class HandlerRun {
 	}
 
 	end(): void {
-		this.release();
+		const { signal, cutoff } = this.delivery;
+
+		this.extension.release();
 		this.cancelDeadline();
-		this.signal.removeEventListener("abort", this.release);
-		this.delivery.cutoff.removeEventListener("abort", this.onCut);
+		signal.removeEventListener("abort", this.onStop);
+		cutoff.removeEventListener("abort", this.onCut);
 	}
 
-	private readonly release = (): void => {
-		this.extension.release();
+	private readonly onStop = (): void => {
+		this.abort(this.delivery.signal.reason);
 	};
 
 	private readonly onCut = (): void => {
-		this.cutting.resolve({
-			status: "cut",
-			cause: this.delivery.cutoff.reason,
-		});
+		const cause: unknown = this.delivery.cutoff.reason;
+
+		this.abort(cause);
+		this.cutting.resolve({ status: "cut", cause });
 	};
+
+	private abort(reason: unknown): void {
+		this.extension.release();
+		this.aborting.abort(reason);
+	}
 }
