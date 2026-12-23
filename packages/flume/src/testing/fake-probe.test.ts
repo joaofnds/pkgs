@@ -130,6 +130,16 @@ const records: Record<keyof Probe, Recording> = {
 		recorded: (probe) => probe.ackFailedCalls,
 		expected: { sub, msg, error },
 	},
+	handBackFailed: {
+		report: (probe) => probe.handBackFailed(sub, msg, error),
+		recorded: (probe) => probe.handBackFailedCalls,
+		expected: { sub, msg, error },
+	},
+	leaseExtensionFailed: {
+		report: (probe) => probe.leaseExtensionFailed(sub, msg, error),
+		recorded: (probe) => probe.leaseExtensionFailedCalls,
+		expected: { sub, msg, error },
+	},
 	parked: {
 		report: (probe) => probe.parked(sub, msg, "exhausted"),
 		recorded: (probe) => probe.parkedCalls,

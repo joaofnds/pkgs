@@ -37,6 +37,12 @@ export class ThrowingProbe implements Probe {
 	ackFailed(): void {
 		throw new Error("probe boom");
 	}
+	handBackFailed(): void {
+		throw new Error("probe boom");
+	}
+	leaseExtensionFailed(): void {
+		throw new Error("probe boom");
+	}
 	parked(): void {
 		throw new Error("probe boom");
 	}

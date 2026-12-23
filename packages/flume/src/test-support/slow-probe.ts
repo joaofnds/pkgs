@@ -59,6 +59,16 @@ export class SlowProbe implements Probe {
 		this.clock.advance(SLOW_PROBE_CALL_MS);
 		this.recorded.ackFailed(...args);
 	}
+	handBackFailed(...args: Parameters<FakeProbe["handBackFailed"]>): void {
+		this.clock.advance(SLOW_PROBE_CALL_MS);
+		this.recorded.handBackFailed(...args);
+	}
+	leaseExtensionFailed(
+		...args: Parameters<FakeProbe["leaseExtensionFailed"]>
+	): void {
+		this.clock.advance(SLOW_PROBE_CALL_MS);
+		this.recorded.leaseExtensionFailed(...args);
+	}
 	parked(...args: Parameters<FakeProbe["parked"]>): void {
 		this.clock.advance(SLOW_PROBE_CALL_MS);
 		this.recorded.parked(...args);

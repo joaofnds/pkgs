@@ -62,6 +62,8 @@ const PROBE_PORT: PortContract<Probe> = {
 		handled: "function",
 		failed: "function",
 		ackFailed: "function",
+		handBackFailed: "function",
+		leaseExtensionFailed: "function",
 		parked: "function",
 		parkFailed: "function",
 		subscriptionEnded: "function",

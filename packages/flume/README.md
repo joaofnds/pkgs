@@ -259,7 +259,7 @@ The default probe writes one JSON line per event to the console.
 | Level | Events | Response |
 | --- | --- | --- |
 | `error` | `publish_failed`, `parked`, `dropped`, `park_failed`, `gap`, `parked_expired`, `subscription_ended`, `topology_drift`, `topology_reread_failed`, `read_failed`, `sweep_failed` | Act now. |
-| `warn` | `failed`, `ack_failed` | Flume is handling it. An `error` follows if it cannot. |
+| `warn` | `failed`, `ack_failed`, `hand_back_failed`, `lease_extension_failed` | Flume is handling it. An `error` follows if it cannot. |
 | `info` | `published`, `handled` | None. |
 
 A worker whose only job is handling events should report itself unready while

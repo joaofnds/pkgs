@@ -105,8 +105,18 @@ describe(GuardedProbe, () => {
 		},
 		ackFailed: {
 			call: (target, delivered) =>
-				target.delivery(delivered).settlementFailed(new Error("boom"), "ack"),
+				target.delivery(delivered).ackFailed(new Error("boom")),
 			recorded: (delegate) => delegate.ackFailedCalls,
+		},
+		handBackFailed: {
+			call: (target, delivered) =>
+				target.delivery(delivered).handBackFailed(new Error("boom")),
+			recorded: (delegate) => delegate.handBackFailedCalls,
+		},
+		leaseExtensionFailed: {
+			call: (target, delivered) =>
+				target.delivery(delivered).leaseExtensionFailed(new Error("boom")),
+			recorded: (delegate) => delegate.leaseExtensionFailedCalls,
 		},
 		parked: {
 			call: (target, delivered) =>
@@ -131,24 +141,6 @@ describe(GuardedProbe, () => {
 		delegate = new FakeProbe();
 		probe = new GuardedProbe(delegate);
 	});
-
-	it.each(["ack", "nack", "extend"] as const)(
-		"reports a failed %s as a failed settlement at that stage",
-		async (stage) => {
-			const delivered = await deliveredTo(sub);
-
-			probe
-				.delivery(delivered)
-				.settlementFailed(new Error("reply lost"), stage);
-
-			expect(
-				delegate.ackFailedCalls.map((call) => ({
-					stage: call.msg.stage,
-					error: call.error.message,
-				})),
-			).toEqual([{ stage, error: "reply lost" }]);
-		},
-	);
 
 	it.each(Object.entries(members))(
 		"forwards %s to the delegate",

@@ -9,10 +9,12 @@ choice.
 
 - **ack** — the broker call that settles a delivered message as done and removes it
   from the pending set (Redis: XACK). Port: `DeliveredMessage.ack()`.
-- **ack failure** means the delivery's settlement could not be confirmed. The
+- **ack failure** means the delivery's acknowledgement could not be confirmed. The
   broker may already have applied an acknowledgement whose reply was lost.
   The worker reports the failure through `Probe.ackFailed`. A later delivery
-  can repeat an effect that already succeeded.
+  can repeat an effect that already succeeded. A failed hand back and a failed
+  lease extension have their own reports, `Probe.handBackFailed` and
+  `Probe.leaseExtensionFailed`.
 - **hand back** returns a delivery to the broker unsettled, counting the
   attempt, so a reader can take it again once an optional delay passes:
   `XCLAIM ... IDLE <idle> JUSTID` on Redis, `nak()` on JetStream. Port:

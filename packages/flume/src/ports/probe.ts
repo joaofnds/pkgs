@@ -114,8 +114,17 @@ export interface Probe {
 		msg: DeliveryObservation,
 		error: FailureObservation,
 	): void;
-	/** A settlement of the delivery failed: its acknowledgement, its hand-back (`stage: "nack"`) or the extension of its lease (`stage: "extend"`). */
 	ackFailed(
+		sub: SubscriptionObservation,
+		msg: DeliveryObservation,
+		error: FailureObservation,
+	): void;
+	handBackFailed(
+		sub: SubscriptionObservation,
+		msg: DeliveryObservation,
+		error: FailureObservation,
+	): void;
+	leaseExtensionFailed(
 		sub: SubscriptionObservation,
 		msg: DeliveryObservation,
 		error: FailureObservation,

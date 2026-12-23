@@ -32,7 +32,7 @@ export class WorkerAttempt {
 			lastCopy: delivery.lastCopy,
 			lease: delivery.terms,
 			clock: services.clock,
-			refused: (cause) => probe.settlementFailed(cause, "extend"),
+			refused: (cause) => probe.leaseExtensionFailed(cause),
 		});
 		const settlement = new DeliverySettlement(
 			delivery,

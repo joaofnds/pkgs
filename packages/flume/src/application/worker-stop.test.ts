@@ -225,7 +225,7 @@ describe(Worker, () => {
 
 			await consumer.receive(delivery);
 
-			expect(probe.ackFailedCalls).toMatchObject([
+			expect(probe.handBackFailedCalls).toMatchObject([
 				{
 					msg: { stage: "nack", handlerInvoked: false },
 					error: { name: SettlementUnconfirmedError.name },

@@ -18,9 +18,11 @@ describe("Probe", () => {
 			readFailed: true,
 			subscriptionEnded: true,
 			ackFailed: true,
+			handBackFailed: true,
+			leaseExtensionFailed: true,
 			sweepFailed: true,
 		};
 
-		expect(Object.keys(members)).toHaveLength(15);
+		expect(Object.keys(members)).toHaveLength(17);
 	});
 });

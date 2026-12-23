@@ -53,11 +53,31 @@ export class DeliveryProbe {
 		);
 	}
 
-	settlementFailed(error: unknown, stage: "ack" | "nack" | "extend"): void {
+	ackFailed(error: unknown): void {
 		observeSafely(() =>
 			this.delegate.ackFailed(
 				observeSubscription(this.sub),
-				this.observed(stage),
+				this.observed("ack"),
+				observeFailure(error),
+			),
+		);
+	}
+
+	handBackFailed(error: unknown): void {
+		observeSafely(() =>
+			this.delegate.handBackFailed(
+				observeSubscription(this.sub),
+				this.observed("nack"),
+				observeFailure(error),
+			),
+		);
+	}
+
+	leaseExtensionFailed(error: unknown): void {
+		observeSafely(() =>
+			this.delegate.leaseExtensionFailed(
+				observeSubscription(this.sub),
+				this.observed("extend"),
 				observeFailure(error),
 			),
 		);

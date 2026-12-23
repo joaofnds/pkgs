@@ -71,7 +71,7 @@ describe(Worker, () => {
 				msg: { stage: "handler", handlerInvoked: true },
 				error: { message: "retryable failure" },
 			});
-			expect(probe.ackFailedCalls[0]).toMatchObject({
+			expect(probe.handBackFailedCalls[0]).toMatchObject({
 				msg: { stage: "nack", handlerInvoked: true },
 				error: { message: "nack unconfirmed" },
 			});

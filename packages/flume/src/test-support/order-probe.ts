@@ -66,6 +66,10 @@ export class OrderProbe implements Probe {
 		this.record("ackFailed");
 	}
 
+	handBackFailed(): void {}
+
+	leaseExtensionFailed(): void {}
+
 	parked(): void {
 		this.record("parked");
 	}

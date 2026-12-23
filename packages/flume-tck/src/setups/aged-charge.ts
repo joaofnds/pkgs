@@ -62,6 +62,7 @@ export class AgedCharge {
 				this.probe.parkedCalls.length > 0 ||
 				this.probe.handledCalls.length > 0 ||
 				this.probe.ackFailedCalls.length > 0 ||
+				this.probe.handBackFailedCalls.length > 0 ||
 				this.handler.events.items.length > 1,
 		);
 	}

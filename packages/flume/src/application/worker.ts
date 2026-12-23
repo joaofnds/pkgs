@@ -257,7 +257,7 @@ export class Worker {
 		try {
 			await msg.nack();
 		} catch (cause) {
-			this.probe.delivery({ sub, msg }).settlementFailed(cause, "nack");
+			this.probe.delivery({ sub, msg }).handBackFailed(cause);
 		}
 	}
 

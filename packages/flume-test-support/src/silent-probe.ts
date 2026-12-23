@@ -6,6 +6,8 @@ export class SilentProbe implements Probe {
 	handled(): void {}
 	failed(): void {}
 	ackFailed(): void {}
+	handBackFailed(): void {}
+	leaseExtensionFailed(): void {}
 	parked(): void {}
 	parkFailed(): void {}
 	dropped(): void {}

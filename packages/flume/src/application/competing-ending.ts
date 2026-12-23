@@ -34,6 +34,6 @@ export class CompetingEnding implements DeliveryEnding {
 		const { status } = await handling;
 		if (status !== "returned") return;
 
-		this.probe.settlementFailed(new SettlementUnconfirmedError(cause), "ack");
+		this.probe.ackFailed(new SettlementUnconfirmedError(cause));
 	}
 }

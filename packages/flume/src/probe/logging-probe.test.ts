@@ -27,16 +27,16 @@ describe(LoggingProbe, () => {
 		probe = new LoggingProbe(logger);
 	});
 
-	it("attributes unconfirmed broadcast settlement to the affected member", () => {
+	it("attributes a failed broadcast hand-back to the affected instance", () => {
 		const broadcast = { ...sub, delivery: DeliveryMode.Broadcast };
 		const reply = { name: "TimeoutError", message: "reply lost" };
 
-		probe.ackFailed(
+		probe.handBackFailed(
 			broadcast,
 			{ ...deliveryObservation(), instanceId: "east", stage: "nack" },
 			reply,
 		);
-		probe.ackFailed(
+		probe.handBackFailed(
 			broadcast,
 			{ ...deliveryObservation(), instanceId: "west", stage: "nack" },
 			reply,
@@ -157,8 +157,12 @@ describe(LoggingProbe, () => {
 		]);
 	});
 
-	it("logs an ack failure at warn with the error message", () => {
-		probe.ackFailed(
+	it.each([
+		["ack_failed", "ackFailed"],
+		["hand_back_failed", "handBackFailed"],
+		["lease_extension_failed", "leaseExtensionFailed"],
+	] as const)("logs %s at warn with the error message", (event, report) => {
+		probe[report](
 			sub,
 			deliveryObservation(2),
 			new Error("write client is closed"),
@@ -167,7 +171,7 @@ describe(LoggingProbe, () => {
 		expect(logger.lines).toEqual([
 			{
 				level: "warn",
-				event: "flume.ack_failed",
+				event: `flume.${event}`,
 				fields: {
 					subscription: "send-email",
 					namespace: "svc",

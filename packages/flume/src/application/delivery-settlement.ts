@@ -36,7 +36,7 @@ export class DeliverySettlement {
 
 			return true;
 		} catch (cause) {
-			this.probe.settlementFailed(cause, "ack");
+			this.probe.ackFailed(cause);
 
 			return false;
 		}
@@ -50,7 +50,7 @@ export class DeliverySettlement {
 			this.requireRunning();
 			await this.delivery.msg.nack(delayMs);
 		} catch (refusal) {
-			this.probe.settlementFailed(refusal, "nack");
+			this.probe.handBackFailed(refusal);
 			throw refusal;
 		} finally {
 			this.probe.failed(cause, stage);

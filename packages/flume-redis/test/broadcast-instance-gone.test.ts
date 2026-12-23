@@ -138,8 +138,7 @@ describe.concurrent(
 			);
 			await pollUntil(
 				"an extension is refused while disconnected",
-				() =>
-					probes[0].ackFailedCalls.some(({ msg }) => msg.stage === "extend"),
+				() => probes[0].leaseExtensionFailedCalls.length > 0,
 				5_000,
 				systemClock,
 			);

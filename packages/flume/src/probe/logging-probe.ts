@@ -125,6 +125,28 @@ export class LoggingProbe implements Probe {
 		});
 	}
 
+	handBackFailed(
+		sub: SubscriptionObservation,
+		msg: DeliveryObservation,
+		error: FailureObservation,
+	): void | PromiseLike<void> {
+		return this.logger.warn("flume.hand_back_failed", {
+			...this.context(sub, msg),
+			error: error.message,
+		});
+	}
+
+	leaseExtensionFailed(
+		sub: SubscriptionObservation,
+		msg: DeliveryObservation,
+		error: FailureObservation,
+	): void | PromiseLike<void> {
+		return this.logger.warn("flume.lease_extension_failed", {
+			...this.context(sub, msg),
+			error: error.message,
+		});
+	}
+
 	parked(
 		sub: SubscriptionObservation,
 		msg: DeliveryObservation,

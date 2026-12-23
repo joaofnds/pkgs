@@ -33,12 +33,6 @@ export interface PublishFailedCall {
 	failure: PublishFailureObservation;
 }
 
-export interface AckFailedCall {
-	sub: SubscriptionObservation;
-	msg: DeliveryObservation;
-	error: FailureObservation;
-}
-
 export interface ParkedCall {
 	sub: SubscriptionObservation;
 	msg: DeliveryObservation;
@@ -49,12 +43,6 @@ export interface DroppedCall {
 	sub: SubscriptionObservation;
 	msg: DeliveryObservation;
 	cause: DropCause;
-}
-
-export interface ParkFailedCall {
-	sub: SubscriptionObservation;
-	msg: DeliveryObservation;
-	error: FailureObservation;
 }
 
 export interface ReadFailedCall {
@@ -72,10 +60,12 @@ export class FakeProbe implements Probe {
 	readonly publishFailedCalls: PublishFailedCall[] = [];
 	readonly handledCalls: HandledCall[] = [];
 	readonly failedCalls: FailedCall[] = [];
-	readonly ackFailedCalls: AckFailedCall[] = [];
+	readonly ackFailedCalls: FailedCall[] = [];
+	readonly handBackFailedCalls: FailedCall[] = [];
+	readonly leaseExtensionFailedCalls: FailedCall[] = [];
 	readonly parkedCalls: ParkedCall[] = [];
 	readonly droppedCalls: DroppedCall[] = [];
-	readonly parkFailedCalls: ParkFailedCall[] = [];
+	readonly parkFailedCalls: FailedCall[] = [];
 	readonly subscriptionEndings: SubscriptionEndObservation[] = [];
 	readonly topologyDrifts: TopologyDriftObservation[] = [];
 	readonly topologyRereadFailures: TopologyRereadFailureObservation[] = [];
@@ -138,6 +128,22 @@ export class FakeProbe implements Probe {
 		error: FailureObservation,
 	): void {
 		this.ackFailedCalls.push({ sub, msg, error });
+	}
+
+	handBackFailed(
+		sub: SubscriptionObservation,
+		msg: DeliveryObservation,
+		error: FailureObservation,
+	): void {
+		this.handBackFailedCalls.push({ sub, msg, error });
+	}
+
+	leaseExtensionFailed(
+		sub: SubscriptionObservation,
+		msg: DeliveryObservation,
+		error: FailureObservation,
+	): void {
+		this.leaseExtensionFailedCalls.push({ sub, msg, error });
 	}
 
 	parked(

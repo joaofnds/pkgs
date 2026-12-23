@@ -93,13 +93,13 @@ describe(Worker, () => {
 			expect(delivered.extensions).toBe(2);
 		});
 
-		it("reports each refused extension as a failed settlement", async () => {
+		it("reports each refused extension", async () => {
 			delivered.failExtensionsWith(new Error("connection lost"));
 
 			await advanceInSteps(clock, { steps: 2, stepMs: 1_666 });
 
 			expect(
-				probe.ackFailedCalls.map(({ msg, error }) => ({
+				probe.leaseExtensionFailedCalls.map(({ msg, error }) => ({
 					stage: msg.stage,
 					handlerInvoked: msg.handlerInvoked,
 					error,
@@ -187,6 +187,7 @@ describe(Worker, () => {
 
 				it("reports no failed settlement", () => {
 					expect(probe.ackFailedCalls).toEqual([]);
+					expect(probe.handBackFailedCalls).toEqual([]);
 				});
 			});
 
@@ -239,13 +240,13 @@ describe(Worker, () => {
 			expect(delivered.extensions).toBe(3);
 		});
 
-		it("reports each refused extension as a failed settlement", async () => {
+		it("reports each refused extension", async () => {
 			delivered.failExtensionsWith(new Error("connection lost"));
 
 			await advanceInSteps(clock, { steps: 2, stepMs: 1_666 });
 
 			expect(
-				probe.ackFailedCalls.map(({ msg, error }) => ({
+				probe.leaseExtensionFailedCalls.map(({ msg, error }) => ({
 					stage: msg.stage,
 					handlerInvoked: msg.handlerInvoked,
 					error,
