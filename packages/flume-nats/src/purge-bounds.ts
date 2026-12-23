@@ -5,6 +5,8 @@ import { consumerName, parkingStreamName, parkingSubject } from "./nats-names";
 import { StreamPurge } from "./position-gaps";
 import { firstOnSubject, firstStoredSince } from "./stream-lookups";
 
+const FIRST_SEQUENCE = 1;
+
 export type ParkingBounds = Readonly<Record<string, number>>;
 
 export interface PurgeBounds extends StreamPurge {
@@ -17,9 +19,10 @@ export async function purgeBounds(
 	info: StreamInfo | undefined,
 ): Promise<PurgeBounds> {
 	const parkings = await boundsOfParkings(manager, sweep);
-	if (info === undefined) return { first: 0, purgeBelow: 0, parkings };
+	if (info === undefined)
+		return { first: FIRST_SEQUENCE, purgeBelow: FIRST_SEQUENCE, parkings };
 
-	const first = info.state.first_seq;
+	const first = Math.max(FIRST_SEQUENCE, info.state.first_seq);
 	const below = await sequenceAt(manager, info, sweep.cutoffServerMs);
 
 	return { first, purgeBelow: Math.max(first, below), parkings };

@@ -14,8 +14,8 @@ import { NatsRetentionSweep } from "../src/nats-retention-sweep";
 import { createRecordStream } from "./support/create-record-stream";
 import { disconnectedAfter } from "./support/disconnected-after";
 import { dyingAtItsPurge } from "./support/dying-at-its-purge";
-import { endedAtPurgeOf } from "./support/ended-at-purge-of";
 import { expiredOf } from "./support/expired-of";
+import { interruptedAtPurgeOf } from "./support/interrupted-at-purge-of";
 import { JetStreamInspector } from "./support/jetstream-inspector";
 import { NOTHING } from "./support/nothing-lost";
 import { RecordedGaps } from "./support/recorded-gaps";
@@ -266,9 +266,9 @@ describe(NatsRetentionSweep, () => {
 			const audited = await audit.park();
 			const cutoffServerMs = systemClock.now().getTime();
 			const period = new AbortController();
-			const cutShort = endedAtPurgeOf(parkingStreamName(topic), {
+			const cutShort = interruptedAtPurgeOf(parkingStreamName(topic), {
 				inspector,
-				period,
+				interrupt: async () => period.abort(),
 			});
 
 			await cutShort.sweep(
@@ -452,6 +452,29 @@ describe(NatsRetentionSweep, () => {
 					parked: sequences.slice(3),
 					expired: { expired: 0, unknown: 1 },
 				});
+			});
+
+			it("keeps an event emitted while it completes that purge once the topic is created again", async () => {
+				await orders.store();
+				const sequences = await charge.park();
+				const cutoffServerMs = await charge.parkedAt(sequences[3]);
+				const parkings = [{ subscription: charge.address, cutoffServerMs }];
+				await inspector.manager.streams.delete(orders.stream);
+				await rejectionOf(
+					dyingAtItsPurge(inspector).sweep(topicSweep(topic, 0, { parkings })),
+				);
+				await orders.create();
+				await gaps.untilOlderThan(LIVE_INTENT_MS);
+				const completing = interruptedAtPurgeOf(orders.stream, {
+					inspector,
+					interrupt: () => orders.publish(1),
+				});
+
+				await completing.sweep(
+					topicSweep(topic, 0, { periodMs: SHORT_PERIOD_MS, parkings }),
+				);
+
+				expect(await orders.remaining()).toEqual([1]);
 			});
 		});
 	});

@@ -28,6 +28,13 @@ export class SweptTopic {
 		this.record = new RecordStream(inspector.manager);
 	}
 
+	async create(): Promise<void> {
+		await this.inspector.manager.streams.add({
+			name: this.stream,
+			subjects: [this.subject],
+		});
+	}
+
 	async store(): Promise<number> {
 		await this.create();
 
@@ -114,12 +121,5 @@ export class SweptTopic {
 		await this.publish(STORED + 1);
 
 		return this.storedAt(STORED + 1);
-	}
-
-	private async create(): Promise<void> {
-		await this.inspector.manager.streams.add({
-			name: this.stream,
-			subjects: [this.subject],
-		});
 	}
 }

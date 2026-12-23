@@ -68,9 +68,9 @@ function isIntent(value: unknown): value is Intent {
 	const { purgeBelow, counts, parkings } = value;
 
 	return (
-		isCount(purgeBelow) &&
+		isSequence(purgeBelow) &&
 		recordOf(counts, isTotals) &&
-		(parkings === undefined || recordOf(parkings, isCount))
+		(parkings === undefined || recordOf(parkings, isSequence))
 	);
 }
 
@@ -102,6 +102,10 @@ function recordOf<T>(
 
 function isObject(value: unknown): value is Record<string, unknown> {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isSequence(value: unknown): value is number {
+	return isCount(value) && value > 0;
 }
 
 function isCount(value: unknown): value is number {

@@ -3,14 +3,14 @@ import { JetStreamInspector } from "./jetstream-inspector";
 import { retentionSweepOver } from "./retention-sweep-over";
 import { withStreamCalls } from "./with-stream-calls";
 
-export function endedAtPurgeOf(
-	ended: string,
+export function interruptedAtPurgeOf(
+	purged: string,
 	{
 		inspector,
-		period,
+		interrupt,
 	}: {
 		readonly inspector: JetStreamInspector;
-		readonly period: AbortController;
+		readonly interrupt: () => Promise<void>;
 	},
 ): NatsRetentionSweep {
 	const { streams } = inspector.manager;
@@ -18,8 +18,8 @@ export function endedAtPurgeOf(
 	return retentionSweepOver(
 		inspector.replacing({
 			manager: withStreamCalls(inspector.manager, {
-				purge: (stream, options) => {
-					if (stream === ended) period.abort();
+				purge: async (stream, options) => {
+					if (stream === purged) await interrupt();
 
 					return streams.purge(stream, options);
 				},
