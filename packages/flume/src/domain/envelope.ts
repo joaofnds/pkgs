@@ -93,28 +93,33 @@ export class Envelope {
 		const payload = bytes.subarray(headerLength);
 
 		validateFrameSize(payload, MAX_PAYLOAD_BYTES);
-		let id: EventId;
-		try {
-			id = new EventId({
-				producer: decoder.decode(
-					bytes.subarray(FIXED_HEADER_BYTES, producerEnd),
-				),
-				value: decoder.decode(bytes.subarray(producerEnd, identityEnd)),
-			});
-		} catch (cause) {
-			throw new InvalidEnvelopeError("identity", cause);
-		}
 
 		return new Envelope({
-			id,
+			id: identity({
+				producer: bytes.subarray(FIXED_HEADER_BYTES, producerEnd),
+				value: bytes.subarray(producerEnd, identityEnd),
+			}),
 			dispatchedAt: new Date(time),
-			payload: Uint8Array.from(payload),
+			payload: new Uint8Array(payload),
 		});
 	}
 
 	private static validateTimestamp(time: number): void {
-		if (!Number.isInteger(time) || Number.isNaN(new Date(time).getTime())) {
+		if (!Number.isInteger(time) || Number.isNaN(new Date(time).getTime()))
 			throw new InvalidEnvelopeError("timestamp");
-		}
+	}
+}
+
+function identity(encoded: {
+	readonly producer: Uint8Array;
+	readonly value: Uint8Array;
+}): EventId {
+	try {
+		return new EventId({
+			producer: decoder.decode(encoded.producer),
+			value: decoder.decode(encoded.value),
+		});
+	} catch (cause) {
+		throw new InvalidEnvelopeError("identity", cause);
 	}
 }

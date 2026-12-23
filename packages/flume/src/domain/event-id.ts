@@ -7,19 +7,18 @@ const PRINTABLE_ASCII = /^[\x21-\x7E]+$/;
 export class EventId {
 	readonly producer: string;
 	readonly value: string;
-	private readonly identity: string;
 
 	constructor({ producer, value }: { producer: string; value: string }) {
 		validateName(producer, "namespace");
 		EventId.validateId(value);
+
 		this.producer = producer;
 		this.value = value;
-		this.identity = JSON.stringify([producer, value]);
 		Object.freeze(this);
 	}
 
 	key(): string {
-		return this.identity;
+		return JSON.stringify([this.producer, this.value]);
 	}
 
 	private static validateId(value: unknown): void {
