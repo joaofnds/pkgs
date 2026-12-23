@@ -28,7 +28,7 @@ export const LOSS_RETRY_DELAY_MS = 20;
 
 const NO_RECORD: GapRecord = {
 	totals: {},
-	parked: undefined,
+	parked: {},
 	intent: undefined,
 	topicSweptAtMs: undefined,
 };

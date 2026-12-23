@@ -249,9 +249,9 @@ describe(NatsRetentionSweep, () => {
 			const orders = new SweptTopic(inspector, new Topic("denied.dead"));
 			const { topic } = orders;
 			const cutoffServerMs = await orders.store();
-			const intent = { purgeBelow: 4, counts: {} };
+			const intent = { purgeBelow: 4, counts: {}, parkings: {} };
 			const gaps = new RecordedGaps(inspector, topic);
-			await gaps.write({ totals: {}, intent });
+			await gaps.write({ totals: {}, parked: {}, intent });
 
 			await rejectionOf(
 				refused.sweep(topicSweep(topic, cutoffServerMs, { periodMs: 0 })),
@@ -279,7 +279,7 @@ describe(NatsRetentionSweep, () => {
 				parkings: { [charge.consumer]: sequences[3] },
 			};
 			const gaps = new RecordedGaps(inspector, topic);
-			await gaps.write({ totals: {}, intent });
+			await gaps.write({ totals: {}, parked: {}, intent });
 
 			await rejectionOf(
 				refused.sweep(

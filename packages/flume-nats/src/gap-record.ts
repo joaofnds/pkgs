@@ -10,7 +10,7 @@ export interface Totals {
 
 export interface GapRecord {
 	readonly totals: Readonly<Record<string, Totals>>;
-	readonly parked: Readonly<Record<string, ParkedExpiryTotals>> | undefined;
+	readonly parked: Readonly<Record<string, ParkedExpiryTotals>>;
 	readonly intent: Intent | undefined;
 	readonly topicSweptAtMs: number | undefined;
 }
@@ -18,7 +18,7 @@ export interface GapRecord {
 export interface Intent {
 	readonly purgeBelow: number;
 	readonly counts: Readonly<Record<string, Totals>>;
-	readonly parkings?: Readonly<Record<string, number>>;
+	readonly parkings: Readonly<Record<string, number>>;
 }
 
 export interface Losses {
@@ -37,7 +37,7 @@ export function gapRecordOf(message: RecordMessage): GapRecord {
 	const { totals, parked, intent, topicSweptAtMs } = value;
 	if (
 		!recordOf(totals, isTotals) ||
-		(parked !== undefined && !recordOf(parked, isParked)) ||
+		!recordOf(parked, isParked) ||
 		(intent !== undefined && !isIntent(intent)) ||
 		(topicSweptAtMs !== undefined && !isCount(topicSweptAtMs))
 	)
@@ -70,7 +70,7 @@ function isIntent(value: unknown): value is Intent {
 	return (
 		isSequence(purgeBelow) &&
 		recordOf(counts, isTotals) &&
-		(parkings === undefined || recordOf(parkings, isSequence))
+		recordOf(parkings, isSequence)
 	);
 }
 

@@ -93,7 +93,7 @@ export class RecordedPurge {
 	): Promise<"completed" | "held"> {
 		const { topic, signal } = sweep;
 		const { manager } = this.session();
-		const recorded = intent.parkings ?? {};
+		const recorded = intent.parkings;
 		const bounds = await purgeBounds(manager, sweep, info);
 		if (signal.aborted) return "held";
 
@@ -117,7 +117,7 @@ export class RecordedPurge {
 		)
 			return "held";
 
-		const { totals, parked = {} } = stored.record;
+		const { totals, parked } = stored.record;
 		const expiries = unknownExpiries(topic, Object.keys(recorded));
 
 		await this.records.write(topic, stored, {
@@ -222,7 +222,7 @@ export class RecordedPurge {
 			readonly expiries: readonly ParkedExpiry[];
 		},
 	): Promise<void> {
-		const { totals, parked = {}, topicSweptAtMs } = stored.record;
+		const { totals, parked, topicSweptAtMs } = stored.record;
 		const taken = topicPurge === "finished" ? counts : {};
 
 		await this.records.write(sweep.topic, stored, {
@@ -245,7 +245,7 @@ export class RecordedPurge {
 		topic: Topic,
 		stored: StoredGapRecord,
 	): Promise<void> {
-		const { totals, parked = {} } = stored.record;
+		const { totals, parked } = stored.record;
 
 		await this.records.write(topic, stored, {
 			totals,

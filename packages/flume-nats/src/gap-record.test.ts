@@ -23,15 +23,34 @@ describe(gapRecordOf, () => {
 	const total = { neverDelivered: 0, removedWhilePending: 0, unknown: 0 };
 
 	it.each([
-		{ purges: "the topic", intent: { purgeBelow: 0, counts: {} } },
+		{
+			purges: "the topic",
+			intent: { purgeBelow: 0, counts: {}, parkings: {} },
+		},
 		{
 			purges: "a parking",
 			intent: { purgeBelow: 1, counts: {}, parkings: { charge: 0 } },
 		},
 	])("refuses an intent to purge $purges below sequence 0", ({ intent }) => {
 		const message = new StubRecordMessage(
-			JSON.stringify({ totals: { charge: total }, intent }),
+			JSON.stringify({ totals: { charge: total }, parked: {}, intent }),
 		);
+
+		expect(() => gapRecordOf(message)).toThrow(GapRecordInvalidError);
+	});
+
+	it.each([
+		{ missing: "its parking totals", record: { totals: {} } },
+		{
+			missing: "the parkings its intent purges",
+			record: {
+				totals: {},
+				parked: {},
+				intent: { purgeBelow: 1, counts: {} },
+			},
+		},
+	])("refuses a record without $missing", ({ record }) => {
+		const message = new StubRecordMessage(JSON.stringify(record));
 
 		expect(() => gapRecordOf(message)).toThrow(GapRecordInvalidError);
 	});

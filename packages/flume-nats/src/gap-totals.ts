@@ -112,7 +112,7 @@ export function sweptGaps(
 
 export function subscriptionGaps(
 	topic: Topic,
-	{ totals, parked = {} }: GapRecord,
+	{ totals, parked }: GapRecord,
 	losses: LossRecord,
 ): readonly SubscriptionGaps[] {
 	const consumers = new Set([totals, parked, losses].flatMap(Object.keys));

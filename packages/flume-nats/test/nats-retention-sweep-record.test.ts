@@ -198,6 +198,7 @@ describe(NatsRetentionSweep, () => {
 			const parkingCutoffMs = await charge.parkedAt(sequences[3]);
 			await gaps.write({
 				totals: {},
+				parked: {},
 				intent: {
 					purgeBelow: Number.MAX_SAFE_INTEGER,
 					counts: {},
@@ -225,9 +226,16 @@ describe(NatsRetentionSweep, () => {
 		it.each([
 			[
 				"intent",
-				{ totals: {}, intent: { purgeBelow: "everything", counts: {} } },
+				{
+					totals: {},
+					parked: {},
+					intent: { purgeBelow: "everything", counts: {}, parkings: {} },
+				},
 			],
-			["last sweep time", { totals: {}, topicSweptAtMs: "yesterday" }],
+			[
+				"last sweep time",
+				{ totals: {}, parked: {}, topicSweptAtMs: "yesterday" },
+			],
 		])(
 			"rejects a record with an unreadable %s, and removes nothing",
 			async (_, record) => {
@@ -321,6 +329,7 @@ describe(NatsRetentionSweep, () => {
 						gapRecordSubject(topic),
 						{
 							totals: {},
+							parked: {},
 						},
 					),
 				}),
