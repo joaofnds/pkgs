@@ -90,27 +90,11 @@ export class RedisRoute {
 			free,
 			{ IDLE: terms.leaseMs },
 		);
-		if (listed.length === 0) return [];
-
-		const claimed = await reader.xClaim(
-			this.stream,
-			this.group,
-			this.consumer,
-			terms.leaseMs,
-			listed.map(({ id }) => id.toString()),
-		);
-		const claimedFields = new Map(
-			claimed.flatMap((entry) =>
-				entry === null ? [] : [[entry.id.toString(), entry.message]],
-			),
+		const claims = await Promise.all(
+			listed.map(({ id }) => this.claimEntry(id.toString())),
 		);
 
-		return listed.flatMap(({ id, deliveriesCounter }) => {
-			const fields = claimedFields.get(id.toString());
-			if (fields === undefined) return [];
-
-			return [this.message(id.toString(), fields, deliveriesCounter + 1)];
-		});
+		return claims.flat();
 	}
 
 	async readNew(
@@ -129,6 +113,18 @@ export class RedisRoute {
 				this.message(id.toString(), message, 1),
 			),
 		);
+	}
+
+	/** Another instance may claim the entry after it was listed, so the count is read behind the claim. A transaction would corrupt the body, since the driver decodes its replies as text. */
+	private async claimEntry(id: string): Promise<RedisDeliveredMessage[]> {
+		const { reader, terms } = this.context;
+		const [[claimed], [pending]] = await Promise.all([
+			reader.xClaim(this.stream, this.group, this.consumer, terms.leaseMs, id),
+			reader.xPendingRange(this.stream, this.group, id, id, 1),
+		]);
+		if (!claimed || !pending) return [];
+
+		return [this.message(id, claimed.message, pending.deliveriesCounter)];
 	}
 
 	private message(

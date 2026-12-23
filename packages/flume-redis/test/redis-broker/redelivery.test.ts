@@ -248,7 +248,7 @@ describe(RedisBroker, () => {
 					expect(hold).toBe("fenced");
 				});
 
-				it("counts its claim from its listing, so a claim by another instance between the two fences it from the start", async () => {
+				it("counts the claims other instances made after it listed the entry, and finds its own held", async () => {
 					using proxy = await FaultProxy.start(brokerUrl());
 					const claiming = proxy.stallOn("XCLAIM");
 					const delivery = await ClaimedDelivery.start(
@@ -264,8 +264,10 @@ describe(RedisBroker, () => {
 					proxy.resume();
 					const msg = await delivery.first();
 
-					expect(msg.deliveryCount).toBe(2);
-					expect(await msg.extend()).toBe("fenced");
+					expect({
+						deliveryCount: msg.deliveryCount,
+						hold: await msg.extend(),
+					}).toEqual({ deliveryCount: 3, hold: "held" });
 				});
 
 				it("delivers again what a stale hand-back released, and fences the holder it released it from", async () => {
