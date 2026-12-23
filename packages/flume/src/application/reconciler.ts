@@ -7,18 +7,18 @@ import { TopologyEntry } from "../domain/topology-entry";
 import { Declaration } from "../ports/declaration";
 import { PositionResource, TopologyStore } from "../ports/topology-store";
 import { DeclarationReport } from "./declaration-outcome";
+import { DeclarationRules } from "./declaration-rules";
+import { DeclarationTally } from "./declaration-tally";
+import { Declarer } from "./declarer";
 import {
 	DeclaredEntry,
 	EndedEntry,
 	endedWithout,
 	endingUnreadable,
 	RETIRED,
-	SubscriptionSettlement,
-	TopicSettlement,
-} from "./declaration-settlement";
-import { DeclarationSettler } from "./declaration-settler";
-import { DeclarationTally } from "./declaration-tally";
-import { Declarer } from "./declarer";
+	SubscriptionOutcome,
+	TopicOutcome,
+} from "./entry-outcome";
 import { EntryRef, subscriptionEntry, topicEntry } from "./entry-ref";
 import { UNREAD_POSITION } from "./position-source";
 import { requireRetainingTopic } from "./retained-start";
@@ -50,9 +50,9 @@ interface EntryPlan<E extends TopologyEntry, Created> {
 	readonly step: ReconcileStep;
 }
 
-type TopicPlan = EntryPlan<TopicEntry, TopicSettlement>;
+type TopicPlan = EntryPlan<TopicEntry, TopicOutcome>;
 
-type SubscriptionPlan = EntryPlan<SubscriptionEntry, SubscriptionSettlement>;
+type SubscriptionPlan = EntryPlan<SubscriptionEntry, SubscriptionOutcome>;
 
 interface DeclarationPlan {
 	readonly topics: ReadonlyMap<TopicDeclaration, TopicPlan>;
@@ -61,11 +61,11 @@ interface DeclarationPlan {
 
 export class Reconciler {
 	private readonly record: TopologyRecord;
-	private readonly settler: DeclarationSettler;
+	private readonly rules: DeclarationRules;
 
 	constructor(private readonly store: TopologyStore) {
 		this.record = new TopologyRecord(store);
-		this.settler = new Declarer(store).settlerToDeclare();
+		this.rules = new Declarer(store).rulesToDeclare();
 	}
 
 	async reconcile(declaration: Declaration): Promise<DeclarationReport> {
@@ -98,17 +98,17 @@ export class Reconciler {
 		const tally = new DeclarationTally();
 
 		for (const [{ topic }, plan] of topics) {
-			const settlement = await this.settle(plan);
+			const outcome = await this.execute(plan);
 
-			if (settlement.kind === "ended") endedTopics.set(topic.name, settlement);
+			if (outcome.kind === "ended") endedTopics.set(topic.name, outcome);
 
-			tally.topic(topic, settlement);
+			tally.topic(topic, outcome);
 		}
 
 		for (const [subscription, plan] of subscriptions)
 			tally.subscription(
 				subscription,
-				endedTopics.get(subscription.topic.name) ?? (await this.settle(plan)),
+				endedTopics.get(subscription.topic.name) ?? (await this.execute(plan)),
 			);
 
 		return tally.report();
@@ -116,7 +116,7 @@ export class Reconciler {
 
 	private topicTarget(
 		declaration: TopicDeclaration,
-	): ReconcileTarget<TopicEntry, TopicSettlement> {
+	): ReconcileTarget<TopicEntry, TopicOutcome> {
 		return {
 			ref: topicEntry(declaration.topic),
 			owner: declaration.owner,
@@ -129,14 +129,14 @@ export class Reconciler {
 
 				return resource;
 			},
-			create: () => this.settler.settleTopic(declaration),
+			create: () => this.rules.topic(declaration),
 			changeInPlace: () => this.store.reconcileTopic(declaration),
 		};
 	}
 
 	private subscriptionTarget(
 		subscription: Subscription,
-	): ReconcileTarget<SubscriptionEntry, SubscriptionSettlement> {
+	): ReconcileTarget<SubscriptionEntry, SubscriptionOutcome> {
 		return {
 			ref: subscriptionEntry(subscription),
 			owner: subscription.namespace,
@@ -146,7 +146,7 @@ export class Reconciler {
 				subscription.delivery === DeliveryMode.Competing
 					? this.store.inspectPosition(subscription)
 					: UNREAD_POSITION,
-			create: () => this.settler.settleSubscription(subscription),
+			create: () => this.rules.subscription(subscription),
 			changeInPlace: () => this.store.reconcilePosition(subscription),
 		};
 	}
@@ -201,14 +201,14 @@ export class Reconciler {
 		};
 	}
 
-	private settle<E extends TopologyEntry, Created>({
+	private execute<E extends TopologyEntry, Created>({
 		target,
 		step,
 	}: EntryPlan<E, Created>): Promise<Created | DeclaredEntry | EndedEntry> {
-		return endingUnreadable(() => this.settleFrom(step, target));
+		return endingUnreadable(() => this.executeFrom(step, target));
 	}
 
-	private async settleFrom<E extends TopologyEntry, Created>(
+	private async executeFrom<E extends TopologyEntry, Created>(
 		first: ReconcileStep,
 		target: ReconcileTarget<E, Created>,
 	): Promise<Created | DeclaredEntry | EndedEntry> {

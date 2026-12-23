@@ -1,7 +1,7 @@
 import { Subscription } from "../domain/subscription";
 import { SubscriptionStart } from "../domain/subscription-start";
 import { TopologyStore } from "../ports/topology-store";
-import { endedWithout } from "./declaration-settlement";
+import { endedWithout } from "./entry-outcome";
 import { foundOrCreated } from "./found-or-created";
 import { PositionReading, PositionSource } from "./position-source";
 

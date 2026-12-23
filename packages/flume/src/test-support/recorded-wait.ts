@@ -1,12 +1,12 @@
 import {
 	DeclarationWaitOptions,
-	SubscriptionSettler,
+	SubscriptionRules,
 } from "../application/declaration-wait";
 import { TopologyEnd } from "../application/topology-end";
 import { Subscription } from "../index";
 import { TopologyDriftObservation } from "../ports/probe";
 
-interface FailedSettle {
+interface FailedReread {
 	readonly subscription: Subscription;
 	readonly cause: unknown;
 }
@@ -14,12 +14,12 @@ interface FailedSettle {
 export class RecordedWait {
 	readonly admitted: Subscription[] = [];
 	readonly ended: TopologyEnd[] = [];
-	readonly refused: FailedSettle[] = [];
-	readonly failed: FailedSettle[] = [];
+	readonly refused: FailedReread[] = [];
+	readonly failed: FailedReread[] = [];
 	readonly drift: TopologyDriftObservation[] = [];
 	readonly handedOff: {
 		readonly subscription: Subscription;
-		readonly settler: SubscriptionSettler;
+		readonly rules: SubscriptionRules;
 	}[] = [];
 	readonly endedElsewhere = new Set<Subscription>();
 	readonly reports: Pick<
@@ -27,8 +27,8 @@ export class RecordedWait {
 		"waits" | "handOff" | "admit" | "end" | "refuse" | "failed" | "drifted"
 	> = {
 		waits: (subscription) => !this.endedElsewhere.has(subscription),
-		handOff: (subscription, settler) => {
-			this.handedOff.push({ subscription, settler });
+		handOff: (subscription, rules) => {
+			this.handedOff.push({ subscription, rules });
 		},
 		admit: async (subscription) => {
 			this.admitted.push(subscription);

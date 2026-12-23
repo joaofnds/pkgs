@@ -7,7 +7,7 @@ import {
 	EndedEntry,
 	PositionRefused,
 	Waiting,
-} from "./declaration-settlement";
+} from "./entry-outcome";
 import { endOf, TopicEnd, TopologyEnd } from "./topology-end";
 
 export class DeclarationTally {
@@ -17,30 +17,30 @@ export class DeclarationTally {
 	private readonly ended: TopologyEnd[] = [];
 	private readonly endedTopics: TopicEnd[] = [];
 
-	topic(topic: Topic, settlement: DeclaredEntry | EndedEntry): void {
-		switch (settlement.kind) {
+	topic(topic: Topic, outcome: DeclaredEntry | EndedEntry): void {
+		switch (outcome.kind) {
 			case "declared":
-				this.drift.push(...settlement.drift);
+				this.drift.push(...outcome.drift);
 				return;
 			case "ended":
-				this.endedTopics.push({ topic, reason: settlement.reason });
+				this.endedTopics.push({ topic, reason: outcome.reason });
 				return;
 		}
 	}
 
 	subscription(
 		subscription: Subscription,
-		settlement: DeclaredEntry | EndedEntry | PositionRefused | Waiting,
+		outcome: DeclaredEntry | EndedEntry | PositionRefused | Waiting,
 	): void {
-		switch (settlement.kind) {
+		switch (outcome.kind) {
 			case "declared":
-				this.drift.push(...settlement.drift);
+				this.drift.push(...outcome.drift);
 				return;
 			case "ended":
-				this.ended.push(endOf(subscription, settlement));
+				this.ended.push(endOf(subscription, outcome));
 				return;
 			case "position-refused":
-				this.refusedPositions.push({ subscription, cause: settlement.cause });
+				this.refusedPositions.push({ subscription, cause: outcome.cause });
 				return;
 			case "waiting":
 				this.waiting.push(subscription);

@@ -3,8 +3,8 @@ import { Declaration } from "../ports/declaration";
 import { TopologyStore } from "../ports/topology-store";
 import { DeclarationMode } from "./declaration-mode";
 import { DeclarationOutcome } from "./declaration-outcome";
-import { NOT_DECLARED, WAITING } from "./declaration-settlement";
-import { DeclarationSettler } from "./declaration-settler";
+import { DeclarationRules } from "./declaration-rules";
+import { NOT_DECLARED, WAITING } from "./entry-outcome";
 import { InstancePositionSource } from "./instance-position-source";
 import { Recreation } from "./recreation";
 import { SharedPositionSource } from "./shared-position-source";
@@ -12,6 +12,8 @@ import { SubscriptionDeclarer } from "./subscription-declarer";
 import { TopicDeclarer } from "./topic-declarer";
 import { TopologyRecord } from "./topology-record";
 import { UnreadPositionSource } from "./unread-position-source";
+
+const NOTHING_RECREATED: Recreation = { topics: [], subscriptions: [] };
 
 export class Declarer {
 	private readonly record: TopologyRecord;
@@ -34,17 +36,13 @@ export class Declarer {
 		});
 	}
 
-	declare(declaration: Declaration): Promise<DeclarationOutcome> {
-		return this.settlerToDeclare().settle(declaration);
-	}
-
-	async recreate(
+	async declare(
 		declaration: Declaration,
-		{ topics, subscriptions }: Recreation,
+		{ topics, subscriptions }: Recreation = NOTHING_RECREATED,
 	): Promise<DeclarationOutcome> {
 		for (const topic of topics) await this.topics.requireRecreatable(topic);
 
-		return new DeclarationSettler(this.record, {
+		return new DeclarationRules(this.record, {
 			topic: (topic) =>
 				topics.includes(topic)
 					? this.topics.recreate(topic)
@@ -54,28 +52,28 @@ export class Declarer {
 					? this.deploying.recreate(subscription, topic)
 					: this.deploying.declare(subscription, topic),
 			undeclaredTopic: WAITING,
-		}).settle(declaration);
+		}).apply(declaration);
 	}
 
-	settlerToDeclare(): DeclarationSettler {
-		return this.settlerCreatingWith(this.deploying);
+	rulesToDeclare(): DeclarationRules {
+		return this.rulesCreatingWith(this.deploying);
 	}
 
-	settlerToStart(mode: DeclarationMode): DeclarationSettler {
+	rulesToStart(mode: DeclarationMode): DeclarationRules {
 		if (mode === "verify")
-			return new DeclarationSettler(this.record, {
+			return new DeclarationRules(this.record, {
 				topic: (topic) => this.topics.verify(topic),
 				position: (subscription) => this.starting.verify(subscription),
 				undeclaredTopic: NOT_DECLARED,
 			});
 
-		return this.settlerCreatingWith(this.starting);
+		return this.rulesCreatingWith(this.starting);
 	}
 
-	private settlerCreatingWith(
+	private rulesCreatingWith(
 		subscriptions: SubscriptionDeclarer,
-	): DeclarationSettler {
-		return new DeclarationSettler(this.record, {
+	): DeclarationRules {
+		return new DeclarationRules(this.record, {
 			topic: (topic) => this.topics.declare(topic),
 			position: (subscription, topic) =>
 				subscriptions.declare(subscription, topic),

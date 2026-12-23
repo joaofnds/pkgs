@@ -268,13 +268,13 @@ export class Flume {
 			this.addressesOf(recreate, "declare.recreate"),
 		);
 		const declaration = this.registrations.declaration();
-		const settle = reconcile
+		const carryOut = reconcile
 			? () => this.reconciler.reconcile(declaration)
-			: () => this.declarer.recreate(declaration, recreation);
+			: () => this.declarer.declare(declaration, recreation);
 
 		return this.whileConnected(
 			{ operation: "declare", deadlineMs, signal },
-			async () => this.requireDeclared(await settle()),
+			async () => this.requireDeclared(await carryOut()),
 		);
 	}
 

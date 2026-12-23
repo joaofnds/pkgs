@@ -81,8 +81,8 @@ describe(Declarer, () => {
 			});
 
 			const { retentions } = await new Declarer(topology)
-				.settlerToStart("verify")
-				.settle({
+				.rulesToStart("verify")
+				.apply({
 					topics: [],
 					subscriptions: [charge],
 				});
@@ -158,12 +158,10 @@ describe(Declarer, () => {
 			});
 			await store.deletePosition(broadcast);
 
-			const outcome = await new Declarer(store)
-				.settlerToStart("verify")
-				.settle({
-					topics: [],
-					subscriptions: [broadcast],
-				});
+			const outcome = await new Declarer(store).rulesToStart("verify").apply({
+				topics: [],
+				subscriptions: [broadcast],
+			});
 
 			expect(outcome.drift).toEqual([
 				{
@@ -192,8 +190,8 @@ describe(Declarer, () => {
 			server.deleteTopic(topic);
 
 			const { endedTopics } = await new Declarer(store)
-				.settlerToStart("verify")
-				.settle({ topics: [orders], subscriptions: [] });
+				.rulesToStart("verify")
+				.apply({ topics: [orders], subscriptions: [] });
 
 			expect(endedTopics).toEqual([{ topic, reason: "lost" }]);
 		});

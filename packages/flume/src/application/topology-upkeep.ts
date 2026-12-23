@@ -9,7 +9,7 @@ import { DECLARATION_REREAD_PERIOD_MS } from "./declaration-reread-period";
 import {
 	DeclarationWait,
 	DeclarationWaitOptions,
-	SubscriptionSettler,
+	SubscriptionRules,
 } from "./declaration-wait";
 import { DeclaredTopics } from "./declared-topics";
 import { DriftRecord } from "./drift-record";
@@ -49,15 +49,15 @@ export class TopologyUpkeep {
 
 		this.topicWait = this.wait({
 			keeps: "waiting",
-			handOff: (subscription, settler) =>
-				this.positionWait.start([subscription], settler),
+			handOff: (subscription, rules) =>
+				this.positionWait.start([subscription], rules),
 			delayMs: () => jitteredPeriodMs(random, DECLARATION_REREAD_PERIOD_MS),
 		});
 		this.positionWait = this.wait({
 			keeps: "position-refused",
-			handOff: (subscription, settler) =>
-				this.topicWait.start([subscription], settler),
-			delayMs: (failedSettles) => reconnectDelayMs(random, failedSettles),
+			handOff: (subscription, rules) =>
+				this.topicWait.start([subscription], rules),
+			delayMs: (rereads) => reconnectDelayMs(random, rereads),
 		});
 		this.entryReread = new EntryReread({
 			clock,
@@ -69,9 +69,9 @@ export class TopologyUpkeep {
 		});
 	}
 
-	start(waiting: WaitingSubscriptions, settler: SubscriptionSettler): void {
-		this.topicWait.start(waiting.undeclaredTopic, settler);
-		this.positionWait.start(waiting.refusedPosition, settler);
+	start(waiting: WaitingSubscriptions, rules: SubscriptionRules): void {
+		this.topicWait.start(waiting.undeclaredTopic, rules);
+		this.positionWait.start(waiting.refusedPosition, rules);
 		this.entryReread.start();
 	}
 

@@ -7,9 +7,9 @@ import { PresentPosition } from "../ports/topology-store";
 import {
 	DeclaredPosition,
 	NOT_DECLARED,
-	PositionSettlement,
+	PositionOutcome,
 	RETIRED,
-} from "./declaration-settlement";
+} from "./entry-outcome";
 import { subscriptionEntry } from "./entry-ref";
 import { PositionSource } from "./position-source";
 import { recordedTerms } from "./recorded-terms";
@@ -26,14 +26,14 @@ export class SubscriptionDeclarer {
 	async declare(
 		subscription: Subscription,
 		topic: TopicSettings,
-	): Promise<PositionSettlement> {
+	): Promise<PositionOutcome> {
 		const recorded = await this.record.entry(subscriptionEntry(subscription));
 		if (recorded === undefined) return this.first(subscription, topic);
 
 		return this.verified(subscription, recorded);
 	}
 
-	async verify(subscription: Subscription): Promise<PositionSettlement> {
+	async verify(subscription: Subscription): Promise<PositionOutcome> {
 		const recorded = await this.record.entry(subscriptionEntry(subscription));
 		if (recorded === undefined) return NOT_DECLARED;
 
@@ -43,7 +43,7 @@ export class SubscriptionDeclarer {
 	async recreate(
 		subscription: Subscription,
 		topic: TopicSettings,
-	): Promise<PositionSettlement> {
+	): Promise<PositionOutcome> {
 		const ref = subscriptionEntry(subscription);
 		if ((await this.record.entry(ref)) === undefined)
 			return this.first(subscription, topic);
@@ -59,7 +59,7 @@ export class SubscriptionDeclarer {
 	private async verified(
 		subscription: Subscription,
 		recorded: SubscriptionEntry,
-	): Promise<PositionSettlement> {
+	): Promise<PositionOutcome> {
 		if (recorded.state === "retired") return RETIRED;
 
 		const position =
@@ -72,7 +72,7 @@ export class SubscriptionDeclarer {
 	private async first(
 		subscription: Subscription,
 		topic: TopicSettings,
-	): Promise<PositionSettlement> {
+	): Promise<PositionOutcome> {
 		if (subscription.from === "retained") requireRetainingTopic(topic);
 
 		return this.foundOrCreated(subscription, subscription.from);
@@ -81,7 +81,7 @@ export class SubscriptionDeclarer {
 	private async foundOrCreated(
 		subscription: Subscription,
 		start: SubscriptionStart,
-	): Promise<PositionSettlement> {
+	): Promise<PositionOutcome> {
 		const position = await this.positions[subscription.delivery].unrecorded(
 			subscription,
 			start,

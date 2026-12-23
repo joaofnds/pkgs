@@ -34,12 +34,11 @@ export interface Waiting {
 	readonly kind: "waiting";
 }
 
-export type TopicSettlement = DeclaredTopic | EndedEntry;
+export type TopicOutcome = DeclaredTopic | EndedEntry;
 
-export type PositionSettlement =
-	DeclaredPosition | EndedEntry | PositionRefused;
+export type PositionOutcome = DeclaredPosition | EndedEntry | PositionRefused;
 
-export type SubscriptionSettlement =
+export type SubscriptionOutcome =
 	ReadySubscription | EndedEntry | PositionRefused | Waiting;
 
 export const WAITING: Waiting = Object.freeze({ kind: "waiting" });
@@ -61,10 +60,10 @@ export function endedWithout(lost: LostResources): EndedEntry {
 }
 
 export async function endingUnreadable<T>(
-	settle: () => Promise<T>,
+	work: () => Promise<T>,
 ): Promise<T | EndedEntry> {
 	try {
-		return await settle();
+		return await work();
 	} catch (cause) {
 		if (cause instanceof UnreadableRecordEntryError)
 			return { kind: "ended", reason: cause.reason };

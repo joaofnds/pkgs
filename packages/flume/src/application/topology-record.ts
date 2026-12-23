@@ -3,7 +3,7 @@ import { TopologyEntry } from "../domain/topology-entry";
 import { UnreadableRecordEntryError } from "../domain/unreadable-record-entry-error";
 import { Bytes } from "../ports/codec";
 import { TopologyStore } from "../ports/topology-store";
-import { endingUnreadable, LOST, RETIRED } from "./declaration-settlement";
+import { endingUnreadable, LOST, RETIRED } from "./entry-outcome";
 import { EntryRef, subscriptionEntry, topicEntry } from "./entry-ref";
 import { TopologyEndReason } from "./topology-end";
 

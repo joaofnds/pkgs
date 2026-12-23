@@ -4,7 +4,7 @@ import { Broker } from "../ports/consumer";
 import { throwAfterClosing } from "./broker-connection";
 import { DeclarationMode } from "./declaration-mode";
 import { DeclarationOutcome } from "./declaration-outcome";
-import { DeclarationSettler } from "./declaration-settler";
+import { DeclarationRules } from "./declaration-rules";
 import { DeclaredTopics } from "./declared-topics";
 import { Declarer } from "./declarer";
 import { DriftRecord } from "./drift-record";
@@ -69,13 +69,13 @@ export class InstanceLifecycle {
 		signal: AbortSignal,
 	): Promise<void> {
 		const { broker, work, declarer, registrations, serverClock } = this.options;
-		const settler = declarer.settlerToStart(mode);
+		const rules = declarer.rulesToStart(mode);
 
 		try {
 			await broker.connect(signal);
 
 			const outcome = await untilAborted(
-				settler.settle(registrations.declaration()),
+				rules.apply(registrations.declaration()),
 				signal,
 			);
 
@@ -84,7 +84,7 @@ export class InstanceLifecycle {
 			if (outcome.ready.size > 0)
 				await untilAborted(serverClock.sample(), signal);
 
-			await this.consume(outcome, settler, {
+			await this.consume(outcome, rules, {
 				cutoff: AbortSignal.any([signal, timers.cutoff]),
 				deadline: timers.deadline,
 			});
@@ -107,7 +107,7 @@ export class InstanceLifecycle {
 
 	private async consume(
 		outcome: DeclarationOutcome,
-		settler: DeclarationSettler,
+		rules: DeclarationRules,
 		signals: StartSignals,
 	): Promise<void> {
 		const { worker, upkeep, sweeper } = this.options;
@@ -121,7 +121,7 @@ export class InstanceLifecycle {
 					({ subscription }) => subscription,
 				),
 			},
-			settler,
+			rules,
 		);
 
 		sweeper.start();
@@ -130,7 +130,7 @@ export class InstanceLifecycle {
 	private windDown({
 		cutoff,
 		deadline,
-	}: ReservedTimers): Promise<PromiseSettledResult<void>[]> {
+	}: ReservedTimers): Promise<readonly PromiseSettledResult<void>[]> {
 		const { worker, upkeep, sweeper } = this.options;
 		const stopping = untilAborted(worker.stop(cutoff), deadline);
 

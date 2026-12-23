@@ -7,12 +7,7 @@ import {
 	PresentTopic,
 	TopologyStore,
 } from "../ports/topology-store";
-import {
-	LOST,
-	NOT_DECLARED,
-	RETIRED,
-	TopicSettlement,
-} from "./declaration-settlement";
+import { LOST, NOT_DECLARED, RETIRED, TopicOutcome } from "./entry-outcome";
 import { topicEntry } from "./entry-ref";
 import { driftFrom } from "./topology-drift";
 import { TopologyRecord } from "./topology-record";
@@ -36,21 +31,21 @@ export class TopicDeclarer {
 		recorded.requireSameStrategy(declaration);
 	}
 
-	async declare(declaration: TopicDeclaration): Promise<TopicSettlement> {
+	async declare(declaration: TopicDeclaration): Promise<TopicOutcome> {
 		const recorded = await this.record.entry(topicEntry(declaration.topic));
 		if (recorded === undefined) return this.foundOrCreated(declaration);
 
 		return this.verified(declaration, recorded);
 	}
 
-	async verify(declaration: TopicDeclaration): Promise<TopicSettlement> {
+	async verify(declaration: TopicDeclaration): Promise<TopicOutcome> {
 		const recorded = await this.record.entry(topicEntry(declaration.topic));
 		if (recorded === undefined) return NOT_DECLARED;
 
 		return this.verified(declaration, recorded);
 	}
 
-	async recreate(declaration: TopicDeclaration): Promise<TopicSettlement> {
+	async recreate(declaration: TopicDeclaration): Promise<TopicOutcome> {
 		const reactivated = await this.record.reactivate(
 			topicEntry(declaration.topic),
 			(declaredAt) => TopicEntry.of(declaration, declaredAt),
@@ -63,7 +58,7 @@ export class TopicDeclarer {
 	private async verified(
 		declaration: TopicDeclaration,
 		recorded: TopicEntry,
-	): Promise<TopicSettlement> {
+	): Promise<TopicOutcome> {
 		if (recorded.state === "retired") return RETIRED;
 
 		const resource = await this.store.inspectTopic(declaration);
@@ -74,7 +69,7 @@ export class TopicDeclarer {
 
 	private async foundOrCreated(
 		declaration: TopicDeclaration,
-	): Promise<TopicSettlement> {
+	): Promise<TopicOutcome> {
 		const found = await this.store.inspectTopic(declaration);
 		const resource =
 			found.kind === "present" ? found : await this.created(declaration);
@@ -105,7 +100,7 @@ function declared(
 	declaration: TopicDeclaration,
 	resource: PresentTopic,
 	recorded: TopicEntry,
-): TopicSettlement {
+): TopicOutcome {
 	return {
 		kind: "declared",
 		drift: driftFrom(resource, {

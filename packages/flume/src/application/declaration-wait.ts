@@ -7,24 +7,21 @@ import {
 	PermissionRefusal,
 	refusedPermission,
 } from "../ports/refused-permission";
-import { PositionRefused, Waiting } from "./declaration-settlement";
-import { DeclarationSettler } from "./declaration-settler";
+import { DeclarationRules } from "./declaration-rules";
+import { PositionRefused, Waiting } from "./entry-outcome";
 import { GoverningSettings } from "./recorded-settings";
 import { endOf, TopologyEnd } from "./topology-end";
 
-export type SubscriptionSettler = Pick<
-	DeclarationSettler,
-	"settleSubscription"
->;
+export type SubscriptionRules = Pick<DeclarationRules, "subscription">;
 
 export interface DeclarationWaitOptions {
 	readonly clock: Clock;
 	readonly keeps: (Waiting | PositionRefused)["kind"];
 	readonly handOff: (
 		subscription: Subscription,
-		settler: SubscriptionSettler,
+		rules: SubscriptionRules,
 	) => void;
-	readonly delayMs: (failedSettles: number) => number;
+	readonly delayMs: (rereads: number) => number;
 	readonly waits: (subscription: Subscription) => boolean;
 	readonly admit: (
 		subscription: Subscription,
@@ -41,8 +38,8 @@ export interface DeclarationWaitOptions {
 
 interface Batch {
 	readonly waiting: readonly Subscription[];
-	readonly settler: SubscriptionSettler;
-	readonly failedSettles: number;
+	readonly rules: SubscriptionRules;
+	readonly rereads: number;
 }
 
 export class DeclarationWait {
@@ -52,9 +49,9 @@ export class DeclarationWait {
 
 	constructor(private readonly options: DeclarationWaitOptions) {}
 
-	start(waiting: readonly Subscription[], settler: SubscriptionSettler): void {
+	start(waiting: readonly Subscription[], rules: SubscriptionRules): void {
 		if (!this.stopped && waiting.length > 0)
-			this.schedule({ waiting, settler, failedSettles: 0 });
+			this.schedule({ waiting, rules, rereads: 0 });
 	}
 
 	stop(): void {
@@ -70,20 +67,16 @@ export class DeclarationWait {
 	}
 
 	private schedule(batch: Batch): void {
-		const delayMs = this.options.delayMs(batch.failedSettles);
+		const delayMs = this.options.delayMs(batch.rereads);
 		const cancel = this.options.clock.after(delayMs, () => {
 			this.timers.delete(cancel);
-			void this.inFlight.track(this.reread(batch));
+			void this.inFlight.track(this.rereadEach(batch));
 		});
 
 		this.timers.add(cancel);
 	}
 
-	private async reread({
-		waiting,
-		settler,
-		failedSettles,
-	}: Batch): Promise<void> {
+	private async rereadEach({ waiting, rules, rereads }: Batch): Promise<void> {
 		const remaining: Subscription[] = [];
 
 		for (const subscription of waiting) {
@@ -91,24 +84,24 @@ export class DeclarationWait {
 
 			if (!this.options.waits(subscription)) continue;
 
-			if (await this.stillWaiting(subscription, settler))
+			if (await this.stillWaiting(subscription, rules))
 				remaining.push(subscription);
 		}
 
 		if (!this.stopped && remaining.length > 0)
 			this.schedule({
 				waiting: remaining,
-				settler,
-				failedSettles: failedSettles + 1,
+				rules,
+				rereads: rereads + 1,
 			});
 	}
 
 	private async stillWaiting(
 		subscription: Subscription,
-		settler: SubscriptionSettler,
+		rules: SubscriptionRules,
 	): Promise<boolean> {
 		try {
-			return await this.settle(subscription, settler);
+			return await this.reread(subscription, rules);
 		} catch (cause) {
 			if (
 				cause instanceof InvalidDeclarationError ||
@@ -125,26 +118,27 @@ export class DeclarationWait {
 		}
 	}
 
-	private async settle(
+	private async reread(
 		subscription: Subscription,
-		settler: SubscriptionSettler,
+		rules: SubscriptionRules,
 	): Promise<boolean> {
-		const settlement = await settler.settleSubscription(subscription);
+		const outcome = await rules.subscription(subscription);
 
-		switch (settlement.kind) {
+		switch (outcome.kind) {
 			case "declared":
-				this.options.drifted(settlement.drift);
-				await this.options.admit(subscription, settlement.settings);
+				this.options.drifted(outcome.drift);
+				await this.options.admit(subscription, outcome.settings);
 
 				return false;
 			case "ended":
-				this.options.end(endOf(subscription, settlement));
+				this.options.end(endOf(subscription, outcome));
 
 				return false;
-			case this.options.keeps:
-				return true;
-			default:
-				this.options.handOff(subscription, settler);
+			case "waiting":
+			case "position-refused":
+				if (outcome.kind === this.options.keeps) return true;
+
+				this.options.handOff(subscription, rules);
 
 				return false;
 		}

@@ -4,80 +4,78 @@ import { TopicDeclaration } from "../domain/topic-declaration";
 import { TopicSettings } from "../domain/topic-entry";
 import { Declaration } from "../ports/declaration";
 import { DeclarationOutcome } from "./declaration-outcome";
+import { DeclarationTally } from "./declaration-tally";
 import {
 	EndedEntry,
 	endingUnreadable,
-	PositionSettlement,
+	PositionOutcome,
 	RETIRED,
-	SubscriptionSettlement,
-	TopicSettlement,
+	SubscriptionOutcome,
+	TopicOutcome,
 	Waiting,
-} from "./declaration-settlement";
-import { DeclarationTally } from "./declaration-tally";
+} from "./entry-outcome";
 import { topicEntry } from "./entry-ref";
 import { GoverningSettings } from "./recorded-settings";
 import { TopologyRecord } from "./topology-record";
 
-export interface SettlingRules {
-	readonly topic: (declaration: TopicDeclaration) => Promise<TopicSettlement>;
+export interface EntryRules {
+	readonly topic: (declaration: TopicDeclaration) => Promise<TopicOutcome>;
 	readonly position: (
 		subscription: Subscription,
 		topic: TopicSettings,
-	) => Promise<PositionSettlement>;
+	) => Promise<PositionOutcome>;
 	readonly undeclaredTopic: EndedEntry | Waiting;
 }
 
-export class DeclarationSettler {
+export class DeclarationRules {
 	constructor(
 		private readonly record: TopologyRecord,
-		private readonly rules: SettlingRules,
+		private readonly entries: EntryRules,
 	) {}
 
-	async settle({
+	async apply({
 		topics,
 		subscriptions,
 	}: Declaration): Promise<DeclarationOutcome> {
 		const tally = new DeclarationTally();
-		const settled = new Map<string, TopicSettlement>();
+		const outcomes = new Map<string, TopicOutcome>();
 		const ready = new Map<string, GoverningSettings>();
 		const retentions = new Map<string, TopicSettings>();
 
 		for (const declaration of topics) {
 			const { topic } = declaration;
-			const settlement = await this.settleTopic(declaration);
+			const outcome = await this.topic(declaration);
 
-			settled.set(topic.name, settlement);
-			tally.topic(topic, settlement);
+			outcomes.set(topic.name, outcome);
+			tally.topic(topic, outcome);
 
-			if (settlement.kind === "declared")
-				retentions.set(topic.name, settlement.retention);
+			if (outcome.kind === "declared")
+				retentions.set(topic.name, outcome.retention);
 		}
 
 		for (const subscription of subscriptions) {
 			const topicKey = subscription.topic.name;
-			const topic = settled.get(topicKey);
-			const settlement = topic
+			const topic = outcomes.get(topicKey);
+			const outcome = topic
 				? await this.onTopic(topic, subscription)
-				: await this.settleSubscription(subscription);
+				: await this.subscription(subscription);
 
-			tally.subscription(subscription, settlement);
+			tally.subscription(subscription, outcome);
 
-			if (settlement.kind === "declared") {
-				ready.set(subscription.key(), settlement.settings);
-				retentions.set(topicKey, settlement.settings.retention);
+			if (outcome.kind === "declared") {
+				ready.set(subscription.key(), outcome.settings);
+				retentions.set(topicKey, outcome.settings.retention);
 			}
 		}
 
 		return { ...tally.report(), ready, retentions };
 	}
 
-	settleTopic(declaration: TopicDeclaration): Promise<TopicSettlement> {
-		return endingUnreadable(() => this.rules.topic(declaration));
+	topic(declaration: TopicDeclaration): Promise<TopicOutcome> {
+		return endingUnreadable(() => this.entries.topic(declaration));
 	}
 
-	async settleSubscription(
-		subscription: Subscription,
-	): Promise<SubscriptionSettlement> {
+	async subscription(subscription: Subscription): Promise<SubscriptionOutcome> {
 		const topic = await endingUnreadable(() =>
 			this.recordedTopic(subscription.topic),
 		);
@@ -86,14 +84,14 @@ export class DeclarationSettler {
 	}
 
 	private async onTopic(
-		topic: TopicSettlement | Waiting,
+		topic: TopicOutcome | Waiting,
 		subscription: Subscription,
-	): Promise<SubscriptionSettlement> {
+	): Promise<SubscriptionOutcome> {
 		if (topic.kind !== "declared") return topic;
 
 		const { retention } = topic;
 		const position = await endingUnreadable(() =>
-			this.rules.position(subscription, retention),
+			this.entries.position(subscription, retention),
 		);
 		if (position.kind !== "declared") return position;
 
@@ -102,11 +100,9 @@ export class DeclarationSettler {
 		return { kind: "declared", drift, settings: { terms, retention } };
 	}
 
-	private async recordedTopic(
-		topic: Topic,
-	): Promise<TopicSettlement | Waiting> {
+	private async recordedTopic(topic: Topic): Promise<TopicOutcome | Waiting> {
 		const recorded = await this.record.entry(topicEntry(topic));
-		if (recorded === undefined) return this.rules.undeclaredTopic;
+		if (recorded === undefined) return this.entries.undeclaredTopic;
 
 		if (recorded.state === "retired") return RETIRED;
 

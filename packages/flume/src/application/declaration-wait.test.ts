@@ -16,7 +16,7 @@ import { rejectionOf } from "../test-support/rejection-of";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeServer } from "../testing/fake-server";
 import { DECLARATION_REREAD_PERIOD_MS } from "./declaration-reread-period";
-import { DeclarationWait, SubscriptionSettler } from "./declaration-wait";
+import { DeclarationWait, SubscriptionRules } from "./declaration-wait";
 import { Declarer } from "./declarer";
 
 const ordersDeclaration = ordersOwnedBy("orders", DEFAULT_RETENTION_AGE_MS);
@@ -27,8 +27,8 @@ describe(DeclarationWait, () => {
 	let server: FakeServer;
 	let store: GatedTopologyStore;
 	let owner: Declarer;
-	let creating: SubscriptionSettler;
-	let settled: RecordedWait;
+	let creating: SubscriptionRules;
+	let recorded: RecordedWait;
 	let wait: DeclarationWait;
 
 	beforeEach(() => {
@@ -36,10 +36,10 @@ describe(DeclarationWait, () => {
 		server = new FakeServer();
 		store = new GatedTopologyStore(server, fakeInstance(clock));
 		owner = new Declarer(store);
-		creating = owner.settlerToStart("create");
-		settled = new RecordedWait();
+		creating = owner.rulesToStart("create");
+		recorded = new RecordedWait();
 		wait = new DeclarationWait({
-			...settled.reports,
+			...recorded.reports,
 			clock,
 			keeps: "waiting",
 			delayMs: () => DECLARATION_REREAD_PERIOD_MS,
@@ -52,38 +52,38 @@ describe(DeclarationWait, () => {
 
 		await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
 
-		expect(settled.admitted).toEqual([charge]);
+		expect(recorded.admitted).toEqual([charge]);
 	});
 
-	it("waits the delay its failed settles call for before each settle", async () => {
+	it("waits the delay its rereads so far call for before each reread", async () => {
 		wait = new DeclarationWait({
-			...settled.reports,
+			...recorded.reports,
 			clock,
 			keeps: "waiting",
-			delayMs: (failedSettles) => [1_000, 5_000][failedSettles],
+			delayMs: (rereads) => [1_000, 5_000][rereads],
 		});
 		wait.start([charge], creating);
 		await elapse(clock, 1_000);
 		await owner.declare(ordersDeclaration);
 
 		await elapse(clock, 4_999);
-		const early = [...settled.admitted];
+		const early = [...recorded.admitted];
 		await elapse(clock, 1);
 
-		expect({ early, admitted: settled.admitted }).toEqual({
+		expect({ early, admitted: recorded.admitted }).toEqual({
 			early: [],
 			admitted: [charge],
 		});
 	});
 
-	it("settles a verifying start without writing the subscription's entry", async () => {
-		wait.start([charge], owner.settlerToStart("verify"));
+	it("rereads for a verifying start without writing the subscription's entry", async () => {
+		wait.start([charge], owner.rulesToStart("verify"));
 		await owner.declare(ordersDeclaration);
 
 		await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
 
 		expect({
-			admitted: settled.admitted,
+			admitted: recorded.admitted,
 			entry: chargeEntry(server),
 		}).toEqual({ admitted: [], entry: undefined });
 	});
@@ -100,10 +100,10 @@ describe(DeclarationWait, () => {
 			await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
 
 			expect({
-				handedOff: settled.handedOff,
+				handedOff: recorded.handedOff,
 				pending: clock.pendingTimers,
 			}).toEqual({
-				handedOff: [{ subscription: refresh, settler: creating }],
+				handedOff: [{ subscription: refresh, rules: creating }],
 				pending: 0,
 			});
 		});
@@ -122,7 +122,7 @@ describe(DeclarationWait, () => {
 			await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
 
 			expect({
-				refused: settled.refused,
+				refused: recorded.refused,
 				pending: clock.pendingTimers,
 			}).toEqual({
 				refused: [{ subscription: refresh, cause: denied }],
@@ -143,7 +143,7 @@ describe(DeclarationWait, () => {
 		});
 
 		it("reports the difference as drift", () => {
-			expect(settled.drift).toEqual([
+			expect(recorded.drift).toEqual([
 				{
 					topic: "orders",
 					namespace: "billing",
@@ -156,7 +156,7 @@ describe(DeclarationWait, () => {
 		});
 
 		it("admits the subscription", () => {
-			expect(settled.admitted).toEqual([charge]);
+			expect(recorded.admitted).toEqual([charge]);
 		});
 	});
 
@@ -171,7 +171,7 @@ describe(DeclarationWait, () => {
 
 			await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
 
-			expect({ admitted: settled.admitted, ended: settled.ended }).toEqual({
+			expect({ admitted: recorded.admitted, ended: recorded.ended }).toEqual({
 				admitted: [],
 				ended: [{ subscription: charge, reason: "lost", lost: ["messages"] }],
 			});
@@ -190,13 +190,13 @@ describe(DeclarationWait, () => {
 		});
 
 		it("hands over the subscription and the error", () => {
-			expect(settled.failed).toEqual([{ subscription: charge, cause: reset }]);
+			expect(recorded.failed).toEqual([{ subscription: charge, cause: reset }]);
 		});
 
 		it("re-reads again the next period", async () => {
 			await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
 
-			expect(settled.admitted).toEqual([charge]);
+			expect(recorded.admitted).toEqual([charge]);
 		});
 	});
 
@@ -210,8 +210,8 @@ describe(DeclarationWait, () => {
 			await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
 
 			expect({
-				refused: settled.refused,
-				failed: settled.failed,
+				refused: recorded.refused,
+				failed: recorded.failed,
 				pending: clock.pendingTimers,
 			}).toEqual({
 				refused: [{ subscription: charge, cause: refusal }],
@@ -229,7 +229,10 @@ describe(DeclarationWait, () => {
 
 			await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
 
-			expect({ admitted: settled.admitted, refused: settled.refused }).toEqual({
+			expect({
+				admitted: recorded.admitted,
+				refused: recorded.refused,
+			}).toEqual({
 				admitted: [],
 				refused: [
 					{
@@ -253,20 +256,20 @@ describe(DeclarationWait, () => {
 
 			await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
 
-			expect(settled.admitted).toEqual([refund]);
+			expect(recorded.admitted).toEqual([refund]);
 		});
 	});
 
 	describe("when a waiting subscription ended for another cause", () => {
-		it("drops it without settling it again", async () => {
+		it("drops it without rereading it", async () => {
 			wait.start([charge], creating);
 			await owner.declare(ordersDeclaration);
-			settled.endedElsewhere.add(charge);
+			recorded.endedElsewhere.add(charge);
 
 			await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
 
 			expect({
-				admitted: settled.admitted,
+				admitted: recorded.admitted,
 				position: server.inspectPosition(charge).kind,
 				pending: clock.pendingTimers,
 			}).toEqual({ admitted: [], position: "absent", pending: 0 });
@@ -323,7 +326,7 @@ describe(DeclarationWait, () => {
 			expect(clock.pendingTimers).toBe(0);
 		});
 
-		it("settles none of the batch it had not reached", async () => {
+		it("rereads none of the batch it had not reached", async () => {
 			const refund = ordersSubscription("refund");
 			wait.start([charge, refund], creating);
 			await owner.declare(ordersDeclaration);
@@ -350,7 +353,7 @@ describe(DeclarationWait, () => {
 			store.release();
 			await nextTurn();
 
-			expect(settled.failed).toEqual([]);
+			expect(recorded.failed).toEqual([]);
 		});
 
 		it("ends its stop once the re-read in flight has admitted the subscription", async () => {
@@ -361,11 +364,11 @@ describe(DeclarationWait, () => {
 
 			wait.stop();
 			const drained = wait.drained(new AbortController().signal);
-			const admittedAtStop = [...settled.admitted];
+			const admittedAtStop = [...recorded.admitted];
 			store.release();
 			await drained;
 
-			expect({ admittedAtStop, admitted: settled.admitted }).toEqual({
+			expect({ admittedAtStop, admitted: recorded.admitted }).toEqual({
 				admittedAtStop: [],
 				admitted: [charge],
 			});

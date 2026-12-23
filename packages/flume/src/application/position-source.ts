@@ -1,7 +1,7 @@
 import { Subscription } from "../domain/subscription";
 import { SubscriptionStart } from "../domain/subscription-start";
 import { PresentPosition } from "../ports/topology-store";
-import { EndedEntry, PositionRefused } from "./declaration-settlement";
+import { EndedEntry, PositionRefused } from "./entry-outcome";
 
 export const UNREAD_POSITION: PresentPosition = Object.freeze({
 	kind: "present",
