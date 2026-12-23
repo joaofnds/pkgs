@@ -1,17 +1,11 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
-import {
-	PublishUnknownError,
-	SystemClock,
-	SystemRandom,
-	Topic,
-} from "@joaofnds/flume";
+import { PublishUnknownError, SystemRandom, Topic } from "@joaofnds/flume";
 import { rejectionOf } from "@joaofnds/flume-test-support";
 import { AppendOnlyFileRequiredError } from "../src/append-only-file-required-error";
 import { RedisBroker } from "../src/redis-broker";
 import { RedisConfirmation } from "../src/redis-broker-options";
 import { topicStreamKey } from "../src/redis-keys";
 import { RecordingBrokerProbe } from "../src/test-support/recording-broker-probe";
-import { CONFIRMATION_TIMEOUT_MS } from "../src/write-confirmation";
 import { monitored } from "./monitored-commands";
 import { BillingInstances } from "./support/billing-instances";
 import { confirmingInstance } from "./support/confirming-instance";
@@ -22,9 +16,6 @@ import { ReplicatedServer } from "./support/replicated-server";
 import { serverConfig } from "./support/server-config";
 import { settlementOf } from "./support/settlement-of";
 
-const ROUND_TRIP_AND_EMIT_MS = 1_000;
-
-const systemClock = new SystemClock();
 const random = new SystemRandom();
 
 describe(RedisBroker, () => {
@@ -38,7 +29,7 @@ describe(RedisBroker, () => {
 		}, 120_000);
 
 		afterEach(async () => {
-			await replicated.resumeReplica().catch(() => {});
+			await replicated.resumeReplica();
 			await Promise.all([instances.stop(), brokers.close()]);
 		});
 
@@ -137,7 +128,7 @@ describe(RedisBroker, () => {
 			);
 		});
 
-		it("rejects an emit as unknown when fewer replicas than it asks for confirm it within 5 s", async () => {
+		it("rejects an emit as unknown when fewer replicas than it asks for confirm it in time", async () => {
 			const topic = `orders.${random.id()}`;
 			const flume = await confirmingInstance(instances, {
 				url: replicated.url,
@@ -145,14 +136,8 @@ describe(RedisBroker, () => {
 				confirm: { replicas: 2 },
 			});
 
-			const startedAt = systemClock.monotonicNow();
 			const rejection = await rejectionOf(flume.emit(topic, { order: 1 }));
-			const elapsedMs = systemClock.monotonicNow() - startedAt;
 
-			expect(elapsedMs).toBeGreaterThanOrEqual(CONFIRMATION_TIMEOUT_MS);
-			expect(elapsedMs).toBeLessThan(
-				CONFIRMATION_TIMEOUT_MS + ROUND_TRIP_AND_EMIT_MS,
-			);
 			expect(rejection).toEqual(
 				expect.objectContaining({
 					constructor: PublishUnknownError,

@@ -1,10 +1,15 @@
 import { Random } from "@joaofnds/flume";
 import { ComposeProject } from "./compose-project";
+import { Pause } from "./pause";
 
 export type RedisReplicationServer = "primary" | "replica";
 
 export class RedisReplication implements AsyncDisposable {
-	private constructor(private readonly project: ComposeProject) {}
+	private readonly replicaPause: Pause;
+
+	private constructor(private readonly project: ComposeProject) {
+		this.replicaPause = new Pause(() => project.unpause("replica"));
+	}
 
 	static async start(
 		composeFile: string,
@@ -23,11 +28,11 @@ export class RedisReplication implements AsyncDisposable {
 	}
 
 	async pauseReplica(): Promise<void> {
-		await this.project.pause("replica");
+		await this.replicaPause.begin(() => this.project.pause("replica"));
 	}
 
 	async resumeReplica(): Promise<void> {
-		await this.project.unpause("replica");
+		await this.replicaPause.end();
 	}
 
 	async pausePrimary(): Promise<void> {
