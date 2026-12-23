@@ -209,6 +209,29 @@ describe("RedisBroker over maxmemory", () => {
 		};
 	}
 
+	/** Has the server refuse the park of the held order for memory, then frees the memory and waits until the order is parked. */
+	async function parkedOnceMemoryFalls(orders: {
+		readonly probe: FakeProbe;
+		readonly decline: () => void;
+	}): Promise<void> {
+		{
+			await using _ = await faults.overMaxmemory();
+			orders.decline();
+			await pollUntil(
+				"the park is refused",
+				() => orders.probe.parkFailedCalls.length > 0,
+				5_000,
+				systemClock,
+			);
+		}
+		await pollUntil(
+			"the order is parked",
+			() => orders.probe.parkedCalls.length > 0,
+			MIN_LEASE_MS + 5_000,
+			systemClock,
+		);
+	}
+
 	async function entryIds(stream: string): Promise<string[]> {
 		const entries = await inspector.xRange(stream, "-", "+");
 		return (entries ?? []).flatMap((entry) =>
@@ -532,6 +555,28 @@ describe("RedisBroker over maxmemory", () => {
 		expect(await inspector.xLen(stream)).toBe(0);
 	});
 
+	it("keeps a delivery past its attempts pending while the server refuses its park, and parks it as delivery-limit once memory falls", async () => {
+		const orders = await firstOrderHeldWhileLaterOnesAreAcknowledged();
+
+		await parkedOnceMemoryFalls(orders);
+
+		const { parkFailedCalls, parkedCalls } = orders.probe;
+		const refusals = parkFailedCalls.length;
+		expect({
+			refused: parkFailedCalls.map(({ msg, error }) => [
+				msg.deliveryCount,
+				error,
+			]),
+			parked: parkedCalls.map(({ cause, msg }) => [cause, msg.deliveryCount]),
+		}).toEqual({
+			refused: Array.from({ length: refusals }, (_, i) => [
+				i + 1,
+				expect.objectContaining({ message: expect.stringMatching(/^OOM /) }),
+			]),
+			parked: [["delivery-limit", refusals + 1]],
+		});
+	});
+
 	it("frees nothing at or after a delivery past its attempts while the server refuses its park", async () => {
 		const orders = await firstOrderHeldWhileLaterOnesAreAcknowledged();
 		await using retention = await retentionSweep();
@@ -556,22 +601,7 @@ describe("RedisBroker over maxmemory", () => {
 	it("frees a delivery whose park the server refused once it is parked", async () => {
 		const orders = await firstOrderHeldWhileLaterOnesAreAcknowledged();
 		await using retention = await retentionSweep();
-		{
-			await using _ = await faults.overMaxmemory();
-			orders.decline();
-			await pollUntil(
-				"the park is refused",
-				() => orders.probe.parkFailedCalls.length > 0,
-				5_000,
-				systemClock,
-			);
-		}
-		await pollUntil(
-			"the order is parked",
-			() => orders.probe.parkedCalls.length > 0,
-			MIN_LEASE_MS + 5_000,
-			systemClock,
-		);
+		await parkedOnceMemoryFalls(orders);
 
 		await retention.sweep(orders.topic, "untilAcknowledged");
 
