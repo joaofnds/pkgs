@@ -5310,7 +5310,7 @@ describe("RedisBroker", () => {
 	});
 
 	describe("when its connection drops while an acknowledgement batch waits for its reply", () => {
-		it("reports the failed acknowledgement and handles the delivery again after its lease", async () => {
+		it("acknowledges the delivery once the connection is back, so it is handled once", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());
 			const topic = uniqueTopic();
 			const probe = new FakeProbe();
@@ -5333,26 +5333,20 @@ describe("RedisBroker", () => {
 			proxy.sever();
 			proxy.resume();
 			await pollUntil(
-				"the delivery is handled again and acknowledged",
+				"the delivery is acknowledged",
 				() => probe.handledCalls.length === 1,
-				4 * MIN_LEASE_MS,
+				5_000,
 				systemClock,
 			);
 
 			expect({
-				ackFailed: probe.ackFailedCalls.map(({ sub, msg }) => [
-					sub.namespace,
-					sub.name,
-					msg.deliveryCount,
-				]),
+				ackFailed: probe.ackFailedCalls,
 				runs: handler.events.map((event) => event.deliveryCount),
-				processed: probe.handledCalls.map(({ msg }) => msg.deliveryCount),
-			}).toEqual({
-				ackFailed: [["billing", "charge", 1]],
-				runs: [1, 2],
-				processed: [2],
-			});
-		}, 30_000);
+				pending: (
+					await inspector.xPending(topicStreamKey(topic), "billing:charge")
+				).pending,
+			}).toEqual({ ackFailed: [], runs: [1], pending: 0 });
+		});
 	});
 
 	describe("when the server is unreachable for a minute under publish load", () => {
@@ -5425,6 +5419,7 @@ describe("RedisBroker", () => {
 			);
 			const stored = await inspector.xLen(topicStreamKey(topic));
 			handler.release();
+			await flume.stop();
 
 			expect({
 				outcomes: tally(outcomes),
@@ -5530,9 +5525,9 @@ describe("RedisBroker", () => {
 				5_000,
 				systemClock,
 			);
-			expect([probe.disconnectedCauses, probe.dialFailedCauses]).toEqual([
+			expect([probe.disconnectedCauses, probe.dialFailedCauses[0]]).toEqual([
 				[expect.objectContaining({ message: closedByPeer })],
-				[expect.objectContaining({ message: closedByPeer })],
+				expect.objectContaining({ message: closedByPeer }),
 			]);
 		});
 

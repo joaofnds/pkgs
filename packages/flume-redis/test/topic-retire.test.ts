@@ -28,6 +28,7 @@ import {
 import { pollUntil } from "@joaofnds/flume-test-support";
 import { createClient } from "redis";
 import { redisBroker } from "../src/index";
+import { REDELIVERY_CHECK_PERIOD_MS } from "../src/redelivery-check";
 import { READ_BLOCK_MS } from "../src/redis-connection";
 import {
 	gapsKey,
@@ -44,7 +45,7 @@ const ONE_PERIOD_MS = 0.8 * (MAX_AGE_MS / 10);
 const DEDUPLICATION_WINDOW_MS = 1_000;
 /** A sweep, a park and the expiry of a key that lasts a second each settle well within this. */
 const SETTLES_WITHIN_MS = 5_000;
-/** A consumer reads its redrive route after its topic read, which blocks for up to `READ_BLOCK_MS` when the topic holds nothing new. */
+/** A consumer reads its redrive route after its topic read, which blocks for up to `READ_BLOCK_MS` of real time when the topic holds nothing new. */
 const REDRIVEN_WITHIN_MS = READ_BLOCK_MS + SETTLES_WITHIN_MS;
 
 const systemClock = new SystemClock();
@@ -164,10 +165,15 @@ describe("RedisBroker", () => {
 			expect(await inspector.exists(gapsKey(topic))).toBe(1);
 		}
 
-		async function parkedRedrivenAndParkedAgain(
-			current: Flume,
-			probe: FakeProbe,
-		): Promise<void> {
+		async function parkedRedrivenAndParkedAgain({
+			current,
+			clock,
+			probe,
+		}: {
+			readonly current: Flume;
+			readonly clock: FakeClock;
+			readonly probe: FakeProbe;
+		}): Promise<void> {
 			await current.emit(topic.name, { order: 1 }, { id: "order-1" });
 			await current.emit(topic.name, { order: 1 }, { id: "order-1" });
 			expect(await inspector.xLen(topicStreamKey(topic))).toBe(1);
@@ -181,6 +187,7 @@ describe("RedisBroker", () => {
 			expect(
 				await current.redrive(topic.name, "charge", { limit: 10 }),
 			).toEqual({ moved: 1, skipped: [] });
+			clock.advance(REDELIVERY_CHECK_PERIOD_MS);
 			await pollUntil(
 				"the charge parks the redriven event again",
 				() => probe.parkedCalls.length === 2,
@@ -190,12 +197,13 @@ describe("RedisBroker", () => {
 		}
 
 		async function used(): Promise<void> {
+			const clock = new FakeClock();
 			const probe = new FakeProbe();
-			const current = currentVersion(new FakeClock(), probe);
+			const current = currentVersion(clock, probe);
 			await current.declare();
 			await sweptWithAGap();
 			await current.start();
-			await parkedRedrivenAndParkedAgain(current, probe);
+			await parkedRedrivenAndParkedAgain({ current, clock, probe });
 			await Promise.all(flumes.splice(0).map((flume) => flume.stop()));
 		}
 
