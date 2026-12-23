@@ -15,9 +15,8 @@ import {
 	TopologyReadRefusedError,
 	TopologyStore,
 } from "@joaofnds/flume";
-import { MultiErrorReply, RESP_TYPES, WatchError } from "redis";
-import { asBuffer } from "./as-buffer";
-import { readStoredEntry } from "./read-stored-entry";
+import { DeclaredStreams } from "./declared-streams";
+import { RecordEntries } from "./record-entries";
 import { RedisConnection } from "./redis-connection";
 import {
 	gapsKey,
@@ -25,12 +24,9 @@ import {
 	parkingStreamKey,
 	redriveStreamKey,
 	retainedStartsKey,
-	subscriptionEntryKey,
 	subscriptionIndexKey,
-	subscriptionOfGroup,
 	sweepIntentKey,
 	sweepLockKey,
-	topicEntryKey,
 	topicStreamKey,
 } from "./redis-keys";
 import { instancePositionOfGroup, positionOf } from "./redis-position";
@@ -38,109 +34,68 @@ import { RedisTransactions } from "./redis-transactions";
 import { isErrorCode, refusedForMemory } from "./reply-codes";
 import { serverTimeMs } from "./server-time";
 import { groupsOf } from "./stream-groups";
-import { UnexpectedRedisTypeError } from "./unexpected-redis-type-error";
-
-const BINARY_REPLIES = { [RESP_TYPES.BLOB_STRING]: Buffer };
-const ABSENT: BrokerResource = { kind: "absent" };
-const PRESENT: BrokerResource = { kind: "present", settings: [] };
-
-interface StreamGroup {
-	readonly stream: string;
-	readonly group: string;
-}
 
 export class RedisTopologyStore implements TopologyStore {
 	readonly capsTopicBytes = false;
 	readonly capsTopicEntries = false;
+	private readonly entries: RecordEntries;
+	private readonly streams: DeclaredStreams;
 
 	constructor(
 		private readonly control: RedisConnection,
-		private readonly transactions: RedisTransactions,
+		transactions: RedisTransactions,
 		private readonly instanceId: string,
-	) {}
+	) {
+		this.entries = new RecordEntries(control, transactions);
+		this.streams = new DeclaredStreams(control);
+	}
 
 	serverTime(): Promise<number> {
 		return serverTimeMs(this.control);
-	}
-
-	async readEntry(address: TopologyEntryAddress): Promise<StoredEntry> {
-		if (!this.control.isReady)
-			throw new TopologyReadRefusedError("disconnected");
-
-		return readStoredEntry(this.control, entryKey(address));
 	}
 
 	async topicLength(topic: Topic): Promise<number> {
 		if (!this.control.isReady)
 			throw new TopologyReadRefusedError("disconnected");
 
-		return this.control.xLen(topicStreamKey(topic)).catch((cause: unknown) => {
+		try {
+			return await this.control.xLen(topicStreamKey(topic));
+		} catch (cause) {
 			if (isErrorCode(cause, "NOPERM"))
 				throw new TopologyReadRefusedError("permission", cause);
 
 			throw cause;
-		});
+		}
 	}
 
-	async createEntry(
-		address: TopologyEntryAddress,
-		entry: Bytes,
-	): Promise<void> {
-		await refusedForMemory(() => this.putEntry(address, entry));
+	readEntry(address: TopologyEntryAddress): Promise<StoredEntry> {
+		return this.entries.read(address);
 	}
 
-	private async putEntry(
-		address: TopologyEntryAddress,
-		entry: Bytes,
-	): Promise<void> {
-		if (address.kind === "subscription") await this.index(address.subscription);
-
-		const key = entryKey(address);
-		if ((await this.control.exists(key)) === 1) return;
-
-		await this.transactions.run((connection) =>
-			connection.set(key, asBuffer(entry), { condition: "NX" }),
-		);
+	createEntry(address: TopologyEntryAddress, entry: Bytes): Promise<void> {
+		return this.entries.createIfAbsent(address, entry);
 	}
 
 	replaceEntry(
 		address: TopologyEntryAddress,
-		{ current, next }: EntryReplacement,
+		replacement: EntryReplacement,
 	): Promise<boolean> {
-		return refusedForMemory(() => this.swapEntry(address, { current, next }));
+		return this.entries.replace(address, replacement);
 	}
 
-	private swapEntry(
-		address: TopologyEntryAddress,
-		{ current, next }: EntryReplacement,
-	): Promise<boolean> {
-		const key = entryKey(address);
-
-		return this.transactions.run(async (connection) => {
-			await connection.watch(key);
-			const stored = await connection.withTypeMapping(BINARY_REPLIES).get(key);
-			if (stored === null || !stored.equals(current)) return false;
-
-			try {
-				await connection.multi().set(key, asBuffer(next)).exec();
-				return true;
-			} catch (cause) {
-				if (cause instanceof WatchError) return false;
-
-				throw cause;
-			}
-		});
+	listSubscriptions(topic: Topic): Promise<readonly SubscriptionAddress[]> {
+		return this.entries.subscriptionsOf(topic);
 	}
 
-	async inspectTopic(declaration: TopicDeclaration): Promise<BrokerResource> {
-		const present = await this.streamPresent(topicStreamKey(declaration.topic));
-		return present ? PRESENT : ABSENT;
+	async inspectTopic({ topic }: TopicDeclaration): Promise<BrokerResource> {
+		if (await this.streams.has(topicStreamKey(topic)))
+			return { kind: "present", settings: [] };
+
+		return { kind: "absent" };
 	}
 
-	async createTopic(declaration: TopicDeclaration): Promise<void> {
-		await refusedForMemory(() =>
-			this.createStream(topicStreamKey(declaration.topic)),
-		);
+	createTopic({ topic }: TopicDeclaration): Promise<void> {
+		return refusedForMemory(() => this.streams.create(topicStreamKey(topic)));
 	}
 
 	async reconcileTopic(): Promise<void> {}
@@ -151,102 +106,32 @@ export class RedisTopologyStore implements TopologyStore {
 		if (subscription.delivery === DeliveryMode.Broadcast)
 			return this.inspectBroadcastPosition(subscription);
 
-		const reading = await this.readingPresent(subscription);
-		const parking = await this.streamPresent(parkingStreamKey(subscription));
+		const reads = await this.canRead(subscription);
+		const parks = await this.streams.has(parkingStreamKey(subscription));
 
-		if (!reading)
-			return {
-				kind: "absent",
-				lost: parking ? ["messages"] : ["messages", "parking"],
-			};
+		if (reads && parks) return { kind: "present", settings: [] };
 
-		if (!parking) return { kind: "absent", lost: ["parking"] };
+		if (reads) return { kind: "absent", lost: ["parking"] };
 
-		return { kind: "present", settings: [] };
+		if (parks) return { kind: "absent", lost: ["messages"] };
+
+		return { kind: "absent", lost: ["messages", "parking"] };
 	}
 
-	private async inspectBroadcastPosition(
-		subscription: Subscription,
-	): Promise<PositionResource> {
-		const stream = topicStreamKey(subscription.topic);
-		const { group } = positionOf(subscription, this.instanceId);
-		if (
-			(await this.streamPresent(stream)) &&
-			(await this.groupPresent({ stream, group }))
-		)
-			return { kind: "present", settings: [] };
-
-		return { kind: "absent", lost: ["messages"] };
-	}
-
-	private async readingPresent(subscription: Subscription): Promise<boolean> {
-		const stream = topicStreamKey(subscription.topic);
-		if (!(await this.streamPresent(stream))) return false;
-
-		if (!(await this.groupPresent({ stream, group: groupName(subscription) })))
-			return false;
-
-		const redrive = redriveStreamKey(subscription);
-		if (!(await this.streamPresent(redrive))) return false;
-
-		return this.groupPresent({
-			stream: redrive,
-			group: groupName(subscription),
-		});
-	}
-
-	private async groupPresent({ stream, group }: StreamGroup): Promise<boolean> {
-		const groups = await groupsOf(this.control, stream);
-		return groups.some(({ name }) => name === group);
-	}
-
-	async createPosition(
+	createPosition(
 		subscription: Subscription,
 		start: SubscriptionStart,
 	): Promise<void> {
-		await refusedForMemory(() => this.createGroupAt(subscription, start));
-	}
+		return refusedForMemory(async () => {
+			try {
+				await this.createPositionAt(subscription, start);
+			} catch (cause) {
+				if (await this.streams.has(topicStreamKey(subscription.topic)))
+					throw cause;
 
-	private async createGroupAt(
-		subscription: Subscription,
-		start: SubscriptionStart,
-	): Promise<void> {
-		const stream = topicStreamKey(subscription.topic);
-		try {
-			if (subscription.delivery === DeliveryMode.Broadcast)
-				await this.createGroup(
-					{ stream, group: positionOf(subscription, this.instanceId).group },
-					"$",
-				);
-			else await this.createCompetingResources(subscription, stream, start);
-		} catch (cause) {
-			if (!(await this.streamPresent(stream)))
 				throw new TopologyLostError(cause);
-
-			throw cause;
-		}
-	}
-
-	private async createCompetingResources(
-		subscription: Subscription,
-		stream: string,
-		start: SubscriptionStart,
-	): Promise<void> {
-		if (start === "retained") await this.createRetainedGroup(subscription);
-		else
-			await this.createGroup({ stream, group: groupName(subscription) }, "$");
-		await this.createStream(parkingStreamKey(subscription));
-		await this.createRedriveRoute(subscription);
-	}
-
-	private async createRedriveRoute(subscription: Subscription): Promise<void> {
-		const redrive = redriveStreamKey(subscription);
-
-		await this.createStream(redrive);
-		await this.createGroup(
-			{ stream: redrive, group: groupName(subscription) },
-			"0",
-		);
+			}
+		});
 	}
 
 	async deletePosition(subscription: SubscriptionAddress): Promise<void> {
@@ -256,21 +141,13 @@ export class RedisTopologyStore implements TopologyStore {
 			try {
 				await this.control.xGroupDestroy(stream, group);
 			} catch (cause) {
-				if (await this.streamPresent(stream)) throw cause;
+				if (await this.streams.has(stream)) throw cause;
 			}
 
 		await this.control.unlink([
 			parkingStreamKey(subscription),
 			redriveStreamKey(subscription),
 		]);
-	}
-
-	async listSubscriptions(
-		topic: Topic,
-	): Promise<readonly SubscriptionAddress[]> {
-		const groups = await this.control.sMembers(subscriptionIndexKey(topic));
-
-		return groups.flatMap((group) => subscriptionOfGroup(topic, group) ?? []);
 	}
 
 	async deleteTopic(topic: Topic): Promise<void> {
@@ -284,56 +161,47 @@ export class RedisTopologyStore implements TopologyStore {
 		]);
 	}
 
-	private async createStream(key: string): Promise<void> {
-		try {
-			await this.control.xAdd(
-				key,
-				"0-1",
-				{ flume: "declared" },
-				{ TRIM: { strategy: "MAXLEN", strategyModifier: "=", threshold: 0 } },
-			);
-		} catch (cause) {
-			const type = await this.control.type(key);
-			if (type === "none") throw cause;
+	private async inspectBroadcastPosition(
+		subscription: Subscription,
+	): Promise<PositionResource> {
+		const stream = topicStreamKey(subscription.topic);
+		const { group } = positionOf(subscription, this.instanceId);
+		if (await this.streams.hasGroup({ stream, group }))
+			return { kind: "present", settings: [] };
 
-			if (type !== "stream")
-				throw new UnexpectedRedisTypeError({ key, type, cause });
-		}
+		return { kind: "absent", lost: ["messages"] };
 	}
 
-	private async createGroup(
-		{ stream, group }: StreamGroup,
-		start: "$" | "0",
+	private async canRead(subscription: Subscription): Promise<boolean> {
+		const group = groupName(subscription);
+		const stream = topicStreamKey(subscription.topic);
+		if (!(await this.streams.hasGroup({ stream, group }))) return false;
+
+		return this.streams.hasGroup({
+			stream: redriveStreamKey(subscription),
+			group,
+		});
+	}
+
+	private async createPositionAt(
+		subscription: Subscription,
+		start: SubscriptionStart,
 	): Promise<void> {
-		try {
-			await this.control.xGroupCreate(stream, group, start);
-		} catch (cause) {
-			if (!isErrorCode(cause, "BUSYGROUP")) throw cause;
-		}
-	}
+		const stream = topicStreamKey(subscription.topic);
+		const { group } = positionOf(subscription, this.instanceId);
 
-	private async createRetainedGroup(subscription: Subscription): Promise<void> {
-		try {
-			await this.control
-				.multi()
-				.xGroupCreate(
-					topicStreamKey(subscription.topic),
-					groupName(subscription),
-					"0",
-				)
-				.incr(retainedStartsKey(subscription.topic))
-				.exec();
-		} catch (cause) {
-			if (!onlyBusyGroup(cause)) throw cause;
-		}
-	}
+		if (subscription.delivery === DeliveryMode.Broadcast)
+			return this.streams.createGroup({ stream, group }, "$");
 
-	private async index(subscription: SubscriptionAddress): Promise<void> {
-		const index = subscriptionIndexKey(subscription.topic);
-		const member = groupName(subscription);
-		if ((await this.control.sIsMember(index, member)) === 1) return;
+		if (start === "retained")
+			await this.streams.createRetainedGroup(subscription);
+		else await this.streams.createGroup({ stream, group }, "$");
 
-		await this.control.sAdd(index, member);
+		const redrive = redriveStreamKey(subscription);
+
+		await this.streams.create(parkingStreamKey(subscription));
+		await this.streams.create(redrive);
+		await this.streams.createGroup({ stream: redrive, group }, "0");
 	}
 
 	private async positionGroups(
@@ -351,26 +219,4 @@ export class RedisTopologyStore implements TopologyStore {
 
 		return [groupName(subscription), ...instanceGroups];
 	}
-
-	private async streamPresent(key: string): Promise<boolean> {
-		const type = await this.control.type(key);
-		if (type === "none") return false;
-
-		if (type !== "stream") throw new UnexpectedRedisTypeError({ key, type });
-
-		return true;
-	}
-}
-
-function entryKey(address: TopologyEntryAddress): string {
-	if (address.kind === "topic") return topicEntryKey(address.topic);
-
-	return subscriptionEntryKey(address.subscription);
-}
-
-function onlyBusyGroup(error: unknown): boolean {
-	return (
-		error instanceof MultiErrorReply &&
-		[...error.errors()].every((reply) => isErrorCode(reply, "BUSYGROUP"))
-	);
 }

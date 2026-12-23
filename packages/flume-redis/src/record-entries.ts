@@ -1,0 +1,111 @@
+import {
+	Bytes,
+	EntryReplacement,
+	StoredEntry,
+	SubscriptionAddress,
+	Topic,
+	TopologyEntryAddress,
+	TopologyReadRefusedError,
+} from "@joaofnds/flume";
+import { RESP_TYPES, WatchError } from "redis";
+import { asBuffer } from "./as-buffer";
+import { readStoredEntry } from "./read-stored-entry";
+import { RedisConnection } from "./redis-connection";
+import {
+	groupName,
+	subscriptionEntryKey,
+	subscriptionIndexKey,
+	subscriptionOfGroup,
+	topicEntryKey,
+} from "./redis-keys";
+import { RedisTransactions } from "./redis-transactions";
+import { refusedForMemory } from "./reply-codes";
+
+const BINARY_REPLIES = { [RESP_TYPES.BLOB_STRING]: Buffer };
+
+export class RecordEntries {
+	constructor(
+		private readonly control: RedisConnection,
+		private readonly transactions: RedisTransactions,
+	) {}
+
+	async read(address: TopologyEntryAddress): Promise<StoredEntry> {
+		if (!this.control.isReady)
+			throw new TopologyReadRefusedError("disconnected");
+
+		return readStoredEntry(this.control, entryKey(address));
+	}
+
+	createIfAbsent(address: TopologyEntryAddress, entry: Bytes): Promise<void> {
+		return refusedForMemory(async () => {
+			if (address.kind === "subscription")
+				await this.index(address.subscription);
+
+			await this.putIfAbsent(entryKey(address), entry);
+		});
+	}
+
+	replace(
+		address: TopologyEntryAddress,
+		{ current, next }: EntryReplacement,
+	): Promise<boolean> {
+		const key = entryKey(address);
+
+		return refusedForMemory(() =>
+			this.transactions.run(async (connection) => {
+				await connection.watch(key);
+
+				const stored = await connection
+					.withTypeMapping(BINARY_REPLIES)
+					.get(key);
+				if (stored === null || !stored.equals(current)) return false;
+
+				return setUnlessChanged(connection, key, next);
+			}),
+		);
+	}
+
+	async subscriptionsOf(topic: Topic): Promise<readonly SubscriptionAddress[]> {
+		const groups = await this.control.sMembers(subscriptionIndexKey(topic));
+
+		return groups.flatMap((group) => subscriptionOfGroup(topic, group) ?? []);
+	}
+
+	private async index(subscription: SubscriptionAddress): Promise<void> {
+		const index = subscriptionIndexKey(subscription.topic);
+		const member = groupName(subscription);
+		if ((await this.control.sIsMember(index, member)) === 1) return;
+
+		await this.control.sAdd(index, member);
+	}
+
+	private async putIfAbsent(key: string, entry: Bytes): Promise<void> {
+		if ((await this.control.exists(key)) === 1) return;
+
+		await this.transactions.run((connection) =>
+			connection.set(key, asBuffer(entry), { condition: "NX" }),
+		);
+	}
+}
+
+function entryKey(address: TopologyEntryAddress): string {
+	if (address.kind === "topic") return topicEntryKey(address.topic);
+
+	return subscriptionEntryKey(address.subscription);
+}
+
+async function setUnlessChanged(
+	watching: RedisConnection,
+	key: string,
+	next: Bytes,
+): Promise<boolean> {
+	try {
+		await watching.multi().set(key, asBuffer(next)).exec();
+
+		return true;
+	} catch (cause) {
+		if (cause instanceof WatchError) return false;
+
+		throw cause;
+	}
+}
