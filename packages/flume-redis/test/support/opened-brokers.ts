@@ -8,6 +8,7 @@ import {
 	Topic,
 } from "@joaofnds/flume";
 import { Declarer } from "@joaofnds/flume/testing";
+import { runThenCleanUp } from "@joaofnds/flume-test-support";
 import { redisBroker } from "../../src/redis-broker";
 import { RedisBrokerOptions } from "../../src/redis-broker-options";
 import { brokerUrl } from "../broker-url";
@@ -131,17 +132,27 @@ export class OpenedBrokers implements AsyncDisposable {
 	}
 
 	async close(): Promise<void> {
-		await Promise.all(
-			this.consumers.splice(0).map((consumer) => consumer.stop()),
-		);
-		await Promise.all(
-			this.brokers
-				.splice(0)
-				.map((broker) => broker.close(new AbortController().signal)),
+		await runThenCleanUp(
+			() => this.stopConsumers(),
+			[() => this.closeBrokers()],
 		);
 	}
 
 	[Symbol.asyncDispose](): Promise<void> {
 		return this.close();
+	}
+
+	private async stopConsumers(): Promise<void> {
+		await Promise.all(
+			this.consumers.splice(0).map((consumer) => consumer.stop()),
+		);
+	}
+
+	private async closeBrokers(): Promise<void> {
+		await Promise.all(
+			this.brokers
+				.splice(0)
+				.map((broker) => broker.close(new AbortController().signal)),
+		);
 	}
 }

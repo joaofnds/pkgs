@@ -37,7 +37,7 @@ export class SweepHarness {
 	readonly topology: RedisTopologyStore;
 	readonly topics: SweptTopics;
 	readonly intents: SweepIntents;
-	private readonly connections: OpenedConnections;
+	private readonly resources: AsyncDisposableStack;
 
 	private constructor(props: {
 		readonly server: InspectedServer;
@@ -45,14 +45,14 @@ export class SweepHarness {
 		readonly transaction: RedisConnection;
 		readonly proxied: RedisConnection;
 		readonly proxy: FaultProxy;
-		readonly connections: OpenedConnections;
+		readonly resources: AsyncDisposableStack;
 	}) {
 		this.server = props.server;
 		this.control = props.control;
 		this.transaction = props.transaction;
 		this.proxied = props.proxied;
 		this.proxy = props.proxy;
-		this.connections = props.connections;
+		this.resources = props.resources;
 		this.retention = this.sweepOver();
 		this.heldSweep = this.sweepOver({ transaction: this.proxied });
 		this.chunks = new HeldCommands(this.proxy, SENT_BY_CHUNKS_ALONE);
@@ -67,10 +67,13 @@ export class SweepHarness {
 	}
 
 	static async setup(): Promise<SweepHarness> {
-		const proxy = await FaultProxy.start(brokerUrl());
-		const connections = new OpenedConnections();
-		const [server, control, transaction, proxied] = await Promise.all([
-			InspectedServer.connect(),
+		await using opening = new AsyncDisposableStack();
+		const proxy = opening.use(await FaultProxy.start(brokerUrl()));
+		const server = opening.adopt(await InspectedServer.connect(), (opened) =>
+			opened.disconnect(),
+		);
+		const connections = opening.use(new OpenedConnections());
+		const [control, transaction, proxied] = await Promise.all([
 			connections.open("sweep-test"),
 			connections.open("sweep-test-transaction"),
 			connections.open("sweep-test-held", proxy.url),
@@ -82,7 +85,7 @@ export class SweepHarness {
 			transaction,
 			proxied,
 			proxy,
-			connections,
+			resources: opening.move(),
 		});
 	}
 
@@ -119,8 +122,6 @@ export class SweepHarness {
 	}
 
 	async teardown(): Promise<void> {
-		await this.connections.close();
-		this.server.disconnect();
-		this.proxy.close();
+		await this.resources.disposeAsync();
 	}
 }

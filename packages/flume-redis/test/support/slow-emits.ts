@@ -24,9 +24,11 @@ export class SlowEmits implements AsyncDisposable {
 	private constructor(
 		private readonly app: Flume,
 		private readonly options: SlowEmitsOptions,
+		private readonly resources: AsyncDisposableStack,
 	) {}
 
 	static async start(options: SlowEmitsOptions): Promise<SlowEmits> {
+		await using starting = new AsyncDisposableStack();
 		const app = new Flume({
 			namespace: "slow-emits",
 			broker: options.broker,
@@ -39,10 +41,11 @@ export class SlowEmits implements AsyncDisposable {
 				maxEntries: options.maxEntries,
 			}),
 		});
+		starting.defer(() => app.stop());
 		await app.start();
 		await app.emit(options.topic, "first");
 
-		const emits = new SlowEmits(app, options);
+		const emits = new SlowEmits(app, options, starting.move());
 
 		emits.schedule();
 
@@ -55,7 +58,7 @@ export class SlowEmits implements AsyncDisposable {
 
 	async [Symbol.asyncDispose](): Promise<void> {
 		this.cancelNext();
-		await this.app.stop();
+		await this.resources.disposeAsync();
 	}
 
 	private schedule(): void {
