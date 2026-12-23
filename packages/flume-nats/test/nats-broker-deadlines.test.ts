@@ -104,24 +104,6 @@ describe(NatsBroker, () => {
 			},
 		);
 
-		it.each(calls)(
-			"ends a $name with the caller's reason when the caller aborts mid-call, and closes every connection it opened",
-			async ({ call }) => {
-				const caller = new AbortController();
-				const reason = new Error("deploy cancelled");
-				const ending = rejectionOf(
-					call(flume, topic, { signal: caller.signal }),
-				);
-				await held;
-
-				caller.abort(reason);
-
-				expect(await ending).toBe(reason);
-
-				await untilClosed(proxy);
-			},
-		);
-
 		it("ends a start at its deadline and closes every connection it opened", async () => {
 			const starting = rejectionOf(flume.start({ deadlineMs: 1_000 }));
 			await held;
@@ -134,6 +116,26 @@ describe(NatsBroker, () => {
 			);
 
 			await untilClosed(proxy);
+		});
+
+		describe("when the caller aborts mid-call", () => {
+			it.each(calls)(
+				"ends a $name with the caller's reason, and closes every connection it opened",
+				async ({ call }) => {
+					const caller = new AbortController();
+					const reason = new Error("deploy cancelled");
+					const ending = rejectionOf(
+						call(flume, topic, { signal: caller.signal }),
+					);
+					await held;
+
+					caller.abort(reason);
+
+					expect(await ending).toBe(reason);
+
+					await untilClosed(proxy);
+				},
+			);
 		});
 	});
 
@@ -187,21 +189,23 @@ describe(NatsBroker, () => {
 			},
 		);
 
-		it.each(calls)(
-			"ends a $name with the caller's reason when the caller aborts mid-call",
-			async ({ call }) => {
-				const caller = new AbortController();
-				const reason = new Error("redrive cancelled");
-				const ending = rejectionOf(
-					call(operator, topic, { limit: 10, signal: caller.signal }),
-				);
-				await held;
+		describe("when the caller aborts mid-call", () => {
+			it.each(calls)(
+				"ends a $name with the caller's reason",
+				async ({ call }) => {
+					const caller = new AbortController();
+					const reason = new Error("redrive cancelled");
+					const ending = rejectionOf(
+						call(operator, topic, { limit: 10, signal: caller.signal }),
+					);
+					await held;
 
-				caller.abort(reason);
+					caller.abort(reason);
 
-				expect(await ending).toBe(reason);
-			},
-		);
+					expect(await ending).toBe(reason);
+				},
+			);
+		});
 	});
 
 	describe("redrive", () => {

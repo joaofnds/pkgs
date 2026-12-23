@@ -40,16 +40,6 @@ describe(Envelope, () => {
 		expect(parsed.payload).toEqual(payload);
 	});
 
-	it("keeps its payload when a driver writes over the buffer it was read from", () => {
-		const payload = Uint8Array.of(1, 2, 3);
-		const received = Buffer.from(envelopeBytes(id, payload));
-
-		const parsed = Envelope.parse(received);
-		received.fill(0);
-
-		expect(parsed.payload).toEqual(payload);
-	});
-
 	it("round-trips a header-only frame with an empty payload", () => {
 		const dispatchedAt = new Date("2026-06-18T00:00:00.000Z");
 
@@ -224,5 +214,17 @@ describe(Envelope, () => {
 		expect(() => Envelope.parse(bytes.subarray(0, bytes.length - 1))).toThrow(
 			anError(InvalidEnvelopeError, { field: "payload length" }),
 		);
+	});
+
+	describe("when a driver writes over the buffer it was read from", () => {
+		it("keeps its payload", () => {
+			const payload = Uint8Array.of(1, 2, 3);
+			const received = Buffer.from(envelopeBytes(id, payload));
+
+			const parsed = Envelope.parse(received);
+			received.fill(0);
+
+			expect(parsed.payload).toEqual(payload);
+		});
 	});
 });

@@ -74,32 +74,6 @@ describe(RedisBroker, () => {
 			});
 		}, 180_000);
 
-		it("moves to the promoted replica when the primary it was connected to is demoted with its connections left open", async () => {
-			await using servers = await FailoverServers.start(random, systemClock);
-			await using instances = new BillingInstances();
-			const endpoint = await servers.endpoint();
-			const topic = `orders.${random.id()}`;
-			const flume = instances.onTopic(topic, { url: endpoint.url });
-			const charge = new RecordingHandler();
-			flume.on({ topic, subscription: "charge" }, charge);
-			await flume.start();
-			await servers.switchOver();
-
-			await untilStored(
-				() => flume.emit(topic, 1),
-				MOVES_WITHIN_MS,
-				systemClock,
-			);
-			await pollUntil(
-				"the event is handled",
-				() => charge.events.length > 0,
-				MOVES_WITHIN_MS,
-				systemClock,
-			);
-
-			expect(charge.events.map(({ payload }) => payload)).toEqual([1]);
-		}, 120_000);
-
 		it("refuses every emit for memory across the failover, and accepts emits within a guard read of memory falling on the promoted replica", async () => {
 			await using servers = await FailoverServers.start(random, systemClock);
 			await using instances = new BillingInstances();
@@ -179,5 +153,33 @@ describe(RedisBroker, () => {
 				systemClock,
 			);
 		}, 120_000);
+
+		describe("when the primary it was connected to is demoted with its connections left open", () => {
+			it("moves to the promoted replica", async () => {
+				await using servers = await FailoverServers.start(random, systemClock);
+				await using instances = new BillingInstances();
+				const endpoint = await servers.endpoint();
+				const topic = `orders.${random.id()}`;
+				const flume = instances.onTopic(topic, { url: endpoint.url });
+				const charge = new RecordingHandler();
+				flume.on({ topic, subscription: "charge" }, charge);
+				await flume.start();
+				await servers.switchOver();
+
+				await untilStored(
+					() => flume.emit(topic, 1),
+					MOVES_WITHIN_MS,
+					systemClock,
+				);
+				await pollUntil(
+					"the event is handled",
+					() => charge.events.length > 0,
+					MOVES_WITHIN_MS,
+					systemClock,
+				);
+
+				expect(charge.events.map(({ payload }) => payload)).toEqual([1]);
+			}, 120_000);
+		});
 	});
 });

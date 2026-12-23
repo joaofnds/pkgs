@@ -2,21 +2,6 @@ import { describe, expect, it } from "bun:test";
 import { connectionKindsSeen, misplacedCommands } from "./connection-kinds";
 
 describe(misplacedCommands, () => {
-	it("finds nothing misplaced when each connection sends only what its kinds send", () => {
-		const sent = [
-			{
-				connection: "flume:a1:read:orders:ns:billing",
-				signature: "XREADGROUP stream",
-			},
-			{ connection: "flume:a1:publish", signature: "XADD stream *" },
-			{ connection: "flume:a1:publish:2", signature: "queued XADD stream *" },
-			{ connection: "flume:a1:control", signature: "XACK stream" },
-			{ connection: "flume:a1:transaction", signature: "queued XADD park *" },
-		];
-
-		expect(misplacedCommands(sent)).toEqual([]);
-	});
-
 	it("reports a command its connection's kinds do not send, once per connection kind", () => {
 		const sent = [
 			{ connection: "flume:a1:control", signature: "queued XADD park *" },
@@ -57,6 +42,23 @@ describe(misplacedCommands, () => {
 		];
 
 		expect(misplacedCommands(sent)).toEqual([]);
+	});
+
+	describe("when each connection sends only what its kinds send", () => {
+		it("finds nothing misplaced", () => {
+			const sent = [
+				{
+					connection: "flume:a1:read:orders:ns:billing",
+					signature: "XREADGROUP stream",
+				},
+				{ connection: "flume:a1:publish", signature: "XADD stream *" },
+				{ connection: "flume:a1:publish:2", signature: "queued XADD stream *" },
+				{ connection: "flume:a1:control", signature: "XACK stream" },
+				{ connection: "flume:a1:transaction", signature: "queued XADD park *" },
+			];
+
+			expect(misplacedCommands(sent)).toEqual([]);
+		});
 	});
 });
 

@@ -23,7 +23,7 @@ const HOUR_MS = 60 * 60 * 1000;
 
 describe(NatsBroker, () => {
 	describe("retry after an unknown emit", () => {
-		it("stores an event once when a retry after a reconnect repeats the id of an emit that went unknown with deduplication on", async () => {
+		it("stores the event once with deduplication on", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());
 			await using flumes = new OpenedFlumes();
 			await using inspector = await JetStreamInspector.connect();

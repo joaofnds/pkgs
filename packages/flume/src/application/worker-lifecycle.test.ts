@@ -86,27 +86,6 @@ describe(Worker, () => {
 			});
 		});
 
-		it("cancels a queued activation when another consumer fails first", async () => {
-			const second = new RecordingReader();
-			const run = workers.create({
-				consumer: consumerBySubscription({
-					first: () =>
-						preparedHandle({
-							activate: async () => second.lifetime.fail("refused"),
-						}),
-					second: () => second,
-				}),
-			});
-			run.register(jobsSubscription("first"));
-			const isolated = run.register(jobsSubscription("second"));
-
-			await run.startDeclared();
-			await isolated.terminal;
-			await run.stop(AbortSignal.abort());
-
-			expect(second.calls).toEqual(["stop"]);
-		});
-
 		it("acknowledges a message delivered before activation returns", async () => {
 			const frame = new Envelope({
 				id: new EventId({ producer: "fixture", value: "job" }),
@@ -436,14 +415,6 @@ describe(Worker, () => {
 				});
 			});
 
-			it("keeps the earlier subscription running when a later pull fails", async () => {
-				second.resolve(new ScriptedConsumer({ activation: fault }));
-
-				await start;
-
-				expect(first.state.status).toBe("running");
-			});
-
 			it("pulls from the committed consumer once every consumer is prepared", async () => {
 				second.resolve(new ScriptedConsumer({ activation: fault }));
 
@@ -461,6 +432,39 @@ describe(Worker, () => {
 					{ subscription: "first" },
 					{ subscription: "second" },
 				]);
+			});
+
+			describe("when a later pull fails", () => {
+				it("keeps the earlier subscription running", async () => {
+					second.resolve(new ScriptedConsumer({ activation: fault }));
+
+					await start;
+
+					expect(first.state.status).toBe("running");
+				});
+			});
+		});
+
+		describe("when another consumer fails first", () => {
+			it("cancels a queued activation", async () => {
+				const second = new RecordingReader();
+				const run = workers.create({
+					consumer: consumerBySubscription({
+						first: () =>
+							preparedHandle({
+								activate: async () => second.lifetime.fail("refused"),
+							}),
+						second: () => second,
+					}),
+				});
+				run.register(jobsSubscription("first"));
+				const isolated = run.register(jobsSubscription("second"));
+
+				await run.startDeclared();
+				await isolated.terminal;
+				await run.stop(AbortSignal.abort());
+
+				expect(second.calls).toEqual(["stop"]);
 			});
 		});
 	});

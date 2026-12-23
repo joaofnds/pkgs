@@ -40,26 +40,6 @@ describe(listedConsumers, () => {
 		);
 	});
 
-	it("rejects when a consumer deleted between two pages moved a later one past them", async () => {
-		const server = new FakeConsumerList({
-			names: ["a", "b", "c", "d", "e"],
-			pageSize: 3,
-			changes: [{ before: 2, change: (names) => names.splice(0, 1) }],
-		});
-
-		expect(await rejectionOf(listedConsumers(server, STREAM))).toBeInstanceOf(
-			ConsumerListIncompleteError,
-		);
-	});
-
-	it("rejects when a page brings no consumer past the one before", async () => {
-		const server = new FakeConsumerList({ names: ["a", "b"], pageSize: 1 });
-
-		expect(await rejectionOf(listedConsumers(server, STREAM))).toBeInstanceOf(
-			ConsumerListIncompleteError,
-		);
-	});
-
 	it("lists a consumer created after the page before", async () => {
 		const server = new FakeConsumerList({
 			names: ["a", "b", "c", "d"],
@@ -74,5 +54,29 @@ describe(listedConsumers, () => {
 			"d",
 			"e",
 		]);
+	});
+
+	describe("when a page brings no consumer past the one before", () => {
+		it("rejects", async () => {
+			const server = new FakeConsumerList({ names: ["a", "b"], pageSize: 1 });
+
+			expect(await rejectionOf(listedConsumers(server, STREAM))).toBeInstanceOf(
+				ConsumerListIncompleteError,
+			);
+		});
+	});
+
+	describe("when a consumer deleted between two pages moved a later one past them", () => {
+		it("rejects", async () => {
+			const server = new FakeConsumerList({
+				names: ["a", "b", "c", "d", "e"],
+				pageSize: 3,
+				changes: [{ before: 2, change: (names) => names.splice(0, 1) }],
+			});
+
+			expect(await rejectionOf(listedConsumers(server, STREAM))).toBeInstanceOf(
+				ConsumerListIncompleteError,
+			);
+		});
 	});
 });

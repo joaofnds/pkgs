@@ -58,32 +58,6 @@ describe(NatsRetentionSweep, () => {
 		audit = new SweptSubscription(inspector, orders, "audit");
 	});
 
-	it("reports no expired parked messages when the write of their count fails", async () => {
-		await orders.store();
-		const sequences = await charge.park();
-		const cutoffServerMs = await charge.parkedAt(sequences[3]);
-		const expired: ParkedExpiry[] = [];
-
-		const failure = await rejectionOf(
-			disconnectedAfter(1, inspector).sweep(
-				topicSweep(topic, 0, {
-					parkings: [{ subscription: charge.address, cutoffServerMs }],
-					expired: (expiry) => expired.push(expiry),
-				}),
-			),
-		);
-
-		expect({
-			failure,
-			parked: await charge.stillParked(),
-			expired,
-		}).toEqual({
-			failure: new Error("the sweep lost its connection"),
-			parked: sequences.slice(3),
-			expired: [],
-		});
-	});
-
 	describe("when a subscription's parking holds messages past its parking age", () => {
 		it("purges each parked message stored before the parking's cutoff", async () => {
 			await orders.store();
@@ -239,27 +213,6 @@ describe(NatsRetentionSweep, () => {
 			expect(await retention.gaps(topic)).toEqual([]);
 		});
 
-		it("removes nothing from the parking when its period has passed before it starts", async () => {
-			await orders.store();
-			const sequences = await charge.park();
-			const ended = new AbortController();
-			ended.abort();
-
-			await retention.sweep(
-				topicSweep(topic, 0, {
-					signal: ended.signal,
-					parkings: [
-						{
-							subscription: charge.address,
-							cutoffServerMs: systemClock.now().getTime(),
-						},
-					],
-				}),
-			);
-
-			expect(await charge.stillParked()).toEqual(sequences);
-		});
-
 		it("purges no further subscription's parking once its period has passed, and counts what it purged", async () => {
 			await orders.store();
 			const charged = await charge.park();
@@ -349,6 +302,29 @@ describe(NatsRetentionSweep, () => {
 				});
 			});
 		});
+
+		describe("when its period has passed before it starts", () => {
+			it("removes nothing from the parking", async () => {
+				await orders.store();
+				const sequences = await charge.park();
+				const ended = new AbortController();
+				ended.abort();
+
+				await retention.sweep(
+					topicSweep(topic, 0, {
+						signal: ended.signal,
+						parkings: [
+							{
+								subscription: charge.address,
+								cutoffServerMs: systemClock.now().getTime(),
+							},
+						],
+					}),
+				);
+
+				expect(await charge.stillParked()).toEqual(sequences);
+			});
+		});
 	});
 
 	describe("when an earlier sweep died between recording a parking purge and its count", () => {
@@ -389,37 +365,6 @@ describe(NatsRetentionSweep, () => {
 					},
 				],
 				expired: [{ subscription: charge.address, count: 1, bound: "unknown" }],
-			});
-		});
-
-		it("reports no expired parked messages when the write that completes that purge fails", async () => {
-			await orders.store();
-			const sequences = await charge.park();
-			const cutoffServerMs = await charge.parkedAt(sequences[3]);
-			const parkings = [{ subscription: charge.address, cutoffServerMs }];
-			const died = dyingAtItsPurge(inspector);
-			await rejectionOf(died.sweep(topicSweep(topic, 0, { parkings })));
-			await gaps.untilOlderThan(LIVE_INTENT_MS);
-			const expired: ParkedExpiry[] = [];
-
-			const failure = await rejectionOf(
-				disconnectedAfter(0, inspector).sweep(
-					topicSweep(topic, 0, {
-						periodMs: SHORT_PERIOD_MS,
-						parkings,
-						expired: (expiry) => expired.push(expiry),
-					}),
-				),
-			);
-
-			expect({
-				failure,
-				parked: await charge.stillParked(),
-				expired,
-			}).toEqual({
-				failure: new Error("the sweep lost its connection"),
-				parked: sequences.slice(3),
-				expired: [],
 			});
 		});
 
@@ -476,6 +421,67 @@ describe(NatsRetentionSweep, () => {
 				);
 
 				expect(await orders.remaining()).toEqual([1]);
+			});
+		});
+
+		describe("when the write that completes that purge fails", () => {
+			it("reports no expired parked messages", async () => {
+				await orders.store();
+				const sequences = await charge.park();
+				const cutoffServerMs = await charge.parkedAt(sequences[3]);
+				const parkings = [{ subscription: charge.address, cutoffServerMs }];
+				const died = dyingAtItsPurge(inspector);
+				await rejectionOf(died.sweep(topicSweep(topic, 0, { parkings })));
+				await gaps.untilOlderThan(LIVE_INTENT_MS);
+				const expired: ParkedExpiry[] = [];
+
+				const failure = await rejectionOf(
+					disconnectedAfter(0, inspector).sweep(
+						topicSweep(topic, 0, {
+							periodMs: SHORT_PERIOD_MS,
+							parkings,
+							expired: (expiry) => expired.push(expiry),
+						}),
+					),
+				);
+
+				expect({
+					failure,
+					parked: await charge.stillParked(),
+					expired,
+				}).toEqual({
+					failure: new Error("the sweep lost its connection"),
+					parked: sequences.slice(3),
+					expired: [],
+				});
+			});
+		});
+	});
+
+	describe("when the write of their count fails", () => {
+		it("reports no expired parked messages", async () => {
+			await orders.store();
+			const sequences = await charge.park();
+			const cutoffServerMs = await charge.parkedAt(sequences[3]);
+			const expired: ParkedExpiry[] = [];
+
+			const failure = await rejectionOf(
+				disconnectedAfter(1, inspector).sweep(
+					topicSweep(topic, 0, {
+						parkings: [{ subscription: charge.address, cutoffServerMs }],
+						expired: (expiry) => expired.push(expiry),
+					}),
+				),
+			);
+
+			expect({
+				failure,
+				parked: await charge.stillParked(),
+				expired,
+			}).toEqual({
+				failure: new Error("the sweep lost its connection"),
+				parked: sequences.slice(3),
+				expired: [],
 			});
 		});
 	});

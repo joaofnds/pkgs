@@ -185,27 +185,6 @@ describe(NatsBroker, () => {
 	});
 
 	describe("entry read", () => {
-		it("refuses as permission when its user may not read the entry, keeping the server's error", async () => {
-			const broker = await brokers.connect({
-				authenticator: asUser("noentry"),
-			});
-
-			const refusal = await rejectionOf(
-				broker.topology.readEntry({
-					kind: "topic",
-					topic: uniqueTestTopic().topic,
-				}),
-			);
-
-			expect(refusal).toEqual(
-				expect.objectContaining({
-					constructor: TopologyReadRefusedError,
-					reason: "permission",
-					cause: expect.any(Error),
-				}),
-			);
-		});
-
 		it("refuses as disconnected while the server is unreachable", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());
 			const broker = await brokers.connect({ servers: [proxy.url] });
@@ -224,6 +203,29 @@ describe(NatsBroker, () => {
 					reason: "disconnected",
 				}),
 			);
+		});
+
+		describe("when its user may not read the entry", () => {
+			it("refuses as permission, keeping the server's error", async () => {
+				const broker = await brokers.connect({
+					authenticator: asUser("noentry"),
+				});
+
+				const refusal = await rejectionOf(
+					broker.topology.readEntry({
+						kind: "topic",
+						topic: uniqueTestTopic().topic,
+					}),
+				);
+
+				expect(refusal).toEqual(
+					expect.objectContaining({
+						constructor: TopologyReadRefusedError,
+						reason: "permission",
+						cause: expect.any(Error),
+					}),
+				);
+			});
 		});
 	});
 
@@ -418,40 +420,6 @@ describe(NatsBroker, () => {
 			});
 		});
 
-		it("governs by the redrive consumer's ack wait when it is the shorter, reporting it as its setting", async () => {
-			const { topic, token } = uniqueTestTopic();
-			const { topics, subscriptions } = declaration(topic);
-			const broker = await brokers.connect();
-			await broker.topology.createTopic(topics[0]);
-			await inspector.manager.streams.add({
-				name: `flume__${token}__redrive`,
-				subjects: [`flume.r.${token}.>`],
-				retention: RetentionPolicy.Workqueue,
-			});
-			await inspector.manager.consumers.add(`flume__${token}__redrive`, {
-				durable_name: "shipping__label_print",
-				filter_subject: `flume.r.${token}.shipping.label_print`,
-				ack_policy: AckPolicy.Explicit,
-				ack_wait: nanos(5_000),
-				max_ack_pending: -1,
-			});
-			await broker.topology.createPosition(subscriptions[0], "new");
-
-			const resource = await broker.topology.inspectPosition(subscriptions[0]);
-
-			expect(resource).toEqual({
-				kind: "present",
-				settings: expect.arrayContaining([
-					{
-						field: "redrive.ack_wait",
-						declared: nanos(30_000),
-						actual: nanos(5_000),
-					},
-				]),
-				leaseMs: 5_000,
-			});
-		});
-
 		it("creates the instance's broadcast consumer at new messages, holding a delivery for a lease and kept idle for three", async () => {
 			const { topic, token } = uniqueTestTopic();
 			const sub = labelPrintSubscription({
@@ -561,7 +529,7 @@ describe(NatsBroker, () => {
 					broker.topology.createTopic(declaration(topic).topics[0]),
 			},
 		])(
-			"asks the server for its replica count when it creates $stream",
+			"asks the server for its replica count as it creates $stream",
 			async ({ create }) => {
 				const { topic } = uniqueTestTopic();
 				const broker = await brokers.connect({ replicas: 3 });
@@ -576,5 +544,43 @@ describe(NatsBroker, () => {
 				);
 			},
 		);
+
+		describe("when it is the shorter", () => {
+			it("governs by the redrive consumer's ack wait, reporting it as its setting", async () => {
+				const { topic, token } = uniqueTestTopic();
+				const { topics, subscriptions } = declaration(topic);
+				const broker = await brokers.connect();
+				await broker.topology.createTopic(topics[0]);
+				await inspector.manager.streams.add({
+					name: `flume__${token}__redrive`,
+					subjects: [`flume.r.${token}.>`],
+					retention: RetentionPolicy.Workqueue,
+				});
+				await inspector.manager.consumers.add(`flume__${token}__redrive`, {
+					durable_name: "shipping__label_print",
+					filter_subject: `flume.r.${token}.shipping.label_print`,
+					ack_policy: AckPolicy.Explicit,
+					ack_wait: nanos(5_000),
+					max_ack_pending: -1,
+				});
+				await broker.topology.createPosition(subscriptions[0], "new");
+
+				const resource = await broker.topology.inspectPosition(
+					subscriptions[0],
+				);
+
+				expect(resource).toEqual({
+					kind: "present",
+					settings: expect.arrayContaining([
+						{
+							field: "redrive.ack_wait",
+							declared: nanos(30_000),
+							actual: nanos(5_000),
+						},
+					]),
+					leaseMs: 5_000,
+				});
+			});
+		});
 	});
 });

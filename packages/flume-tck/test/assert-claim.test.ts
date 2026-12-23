@@ -3,32 +3,36 @@ import { assertClaim } from "../src/assert-claim";
 import { ContractViolationError } from "../src/contract-violation-error";
 
 describe(assertClaim, () => {
-	it("holds when the observed value equals the expected one", () => {
-		expect(() =>
-			assertClaim({
-				claim: "the body arrives byte for byte",
-				actual: Uint8Array.of(1),
-				expected: Uint8Array.of(1),
-			}),
-		).not.toThrow();
+	describe("when the observed value equals the expected one", () => {
+		it("holds", () => {
+			expect(() =>
+				assertClaim({
+					claim: "the body arrives byte for byte",
+					actual: Uint8Array.of(1),
+					expected: Uint8Array.of(1),
+				}),
+			).not.toThrow();
+		});
 	});
 
-	it("names the claim and both values when they differ", () => {
-		expect(() =>
-			assertClaim({
-				claim: "each event is handled once",
-				actual: [1, 1, 2],
-				expected: [1, 2],
-			}),
-		).toThrow(
-			expect.objectContaining({
-				constructor: ContractViolationError,
-				claim: "each event is handled once",
-				actual: [1, 1, 2],
-				expected: [1, 2],
-				message:
-					"each event is handled once: expected [ 1, 2 ], received [ 1, 1, 2 ]",
-			}),
-		);
+	describe("when they differ", () => {
+		it("names the claim and both values", () => {
+			expect(() =>
+				assertClaim({
+					claim: "each event is handled once",
+					actual: [1, 1, 2],
+					expected: [1, 2],
+				}),
+			).toThrow(
+				expect.objectContaining({
+					constructor: ContractViolationError,
+					claim: "each event is handled once",
+					actual: [1, 1, 2],
+					expected: [1, 2],
+					message:
+						"each event is handled once: expected [ 1, 2 ], received [ 1, 1, 2 ]",
+				}),
+			);
+		});
 	});
 });

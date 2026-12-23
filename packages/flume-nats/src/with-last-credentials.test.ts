@@ -61,10 +61,12 @@ describe(withLastCredentials, () => {
 			]);
 		});
 
-		it("throws the failure when it gave none before", () => {
-			secret.lose();
+		describe("when it gave none before", () => {
+			it("throws the failure", () => {
+				secret.lose();
 
-			expect(() => authenticate()).toThrow("the secret cannot be read");
+				expect(() => authenticate()).toThrow("the secret cannot be read");
+			});
 		});
 	});
 });

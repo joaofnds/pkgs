@@ -229,66 +229,76 @@ describe(DeliveryLedger, () => {
 			);
 		});
 
-		it("expects no evidence from the other subscriber when a fault could lose the event", async () => {
-			await ledger.duringFault({ losesUnconfirmed: true }, async () => {
+		describe("when a fault could lose the event", () => {
+			it("expects no evidence from the other subscriber", async () => {
+				await ledger.duringFault({ losesUnconfirmed: true }, async () => {
+					await rejectionOf(app.emit({ topic: ORDERS, key: ORDER }));
+				});
+				await app.broker.idle();
+
+				ledger.observe(committed(charge));
+
+				expect(await ledger.verifyNow()).toBeUndefined();
+			});
+		});
+
+		describe("when a fault that began before the emit settled could lose the event", () => {
+			it("expects no evidence from the other subscriber", async () => {
+				const emitting = app.emit({ topic: ORDERS, key: ORDER });
+				await ledger.duringFault({ losesUnconfirmed: true }, async () => {
+					await rejectionOf(emitting);
+				});
+				await app.broker.idle();
+
+				ledger.observe(committed(charge));
+
+				expect(await ledger.verifyNow()).toBeUndefined();
+			});
+		});
+
+		describe("when the fault that began before the emit settled loses nothing", () => {
+			it("names the subscriber whose effect is unobserved", async () => {
+				const emitting = app.emit({ topic: ORDERS, key: ORDER });
+				await ledger.duringFault({}, async () => {
+					await rejectionOf(emitting);
+				});
+				await app.broker.idle();
+
+				ledger.observe(committed(charge));
+
+				expect(await rejectionOf(ledger.verifyNow())).toEqual(
+					missingAt(AUDIT_LABEL, [ORDER]),
+				);
+			});
+		});
+
+		describe("when the emit started in a fault that loses nothing", () => {
+			it("names the subscriber whose effect is unobserved", async () => {
+				await ledger.duringFault({}, async () => {
+					await rejectionOf(app.emit({ topic: ORDERS, key: ORDER }));
+				});
+				await app.broker.idle();
+
+				ledger.observe(committed(charge));
+
+				expect(await rejectionOf(ledger.verifyNow())).toEqual(
+					missingAt(AUDIT_LABEL, [ORDER]),
+				);
+			});
+		});
+
+		describe("when the emit started after the fault that could lose it", () => {
+			it("names the subscriber whose effect is unobserved", async () => {
+				await ledger.duringFault({ losesUnconfirmed: true }, async () => {});
 				await rejectionOf(app.emit({ topic: ORDERS, key: ORDER }));
+				await app.broker.idle();
+
+				ledger.observe(committed(charge));
+
+				expect(await rejectionOf(ledger.verifyNow())).toEqual(
+					missingAt(AUDIT_LABEL, [ORDER]),
+				);
 			});
-			await app.broker.idle();
-
-			ledger.observe(committed(charge));
-
-			expect(await ledger.verifyNow()).toBeUndefined();
-		});
-
-		it("expects no evidence from the other subscriber when a fault that began before the emit settled could lose the event", async () => {
-			const emitting = app.emit({ topic: ORDERS, key: ORDER });
-			await ledger.duringFault({ losesUnconfirmed: true }, async () => {
-				await rejectionOf(emitting);
-			});
-			await app.broker.idle();
-
-			ledger.observe(committed(charge));
-
-			expect(await ledger.verifyNow()).toBeUndefined();
-		});
-
-		it("names the subscriber whose effect is unobserved when the fault that began before the emit settled loses nothing", async () => {
-			const emitting = app.emit({ topic: ORDERS, key: ORDER });
-			await ledger.duringFault({}, async () => {
-				await rejectionOf(emitting);
-			});
-			await app.broker.idle();
-
-			ledger.observe(committed(charge));
-
-			expect(await rejectionOf(ledger.verifyNow())).toEqual(
-				missingAt(AUDIT_LABEL, [ORDER]),
-			);
-		});
-
-		it("names the subscriber whose effect is unobserved when the emit started in a fault that loses nothing", async () => {
-			await ledger.duringFault({}, async () => {
-				await rejectionOf(app.emit({ topic: ORDERS, key: ORDER }));
-			});
-			await app.broker.idle();
-
-			ledger.observe(committed(charge));
-
-			expect(await rejectionOf(ledger.verifyNow())).toEqual(
-				missingAt(AUDIT_LABEL, [ORDER]),
-			);
-		});
-
-		it("names the subscriber whose effect is unobserved when the emit started after the fault that could lose it", async () => {
-			await ledger.duringFault({ losesUnconfirmed: true }, async () => {});
-			await rejectionOf(app.emit({ topic: ORDERS, key: ORDER }));
-			await app.broker.idle();
-
-			ledger.observe(committed(charge));
-
-			expect(await rejectionOf(ledger.verifyNow())).toEqual(
-				missingAt(AUDIT_LABEL, [ORDER]),
-			);
 		});
 	});
 
@@ -442,22 +452,26 @@ describe(DeliveryLedger, () => {
 			);
 		});
 
-		it("expects no evidence for the event when the verification finds nothing either", async () => {
-			expect(await ledger.verify({ within: 50 })).toBeUndefined();
+		describe("when the verification finds nothing either", () => {
+			it("expects no evidence for the event", async () => {
+				expect(await ledger.verify({ within: 50 })).toBeUndefined();
+			});
 		});
 
-		it("fails the verification when it cannot read the broker again", async () => {
-			const unread = new Error("broker unreachable");
-			storedEvents.failReadsWith(unread);
+		describe("when it cannot read the broker again", () => {
+			it("fails the verification", async () => {
+				const unread = new Error("broker unreachable");
+				storedEvents.failReadsWith(unread);
 
-			expect(await rejectionOf(ledger.verify({ within: 50 }))).toEqual(
-				anError(LedgerEvidenceError, {
-					destination: charge,
-					key: ORDER,
-					problem: "unsettled-outcome",
-					cause: unread,
-				}),
-			);
+				expect(await rejectionOf(ledger.verify({ within: 50 }))).toEqual(
+					anError(LedgerEvidenceError, {
+						destination: charge,
+						key: ORDER,
+						problem: "unsettled-outcome",
+						cause: unread,
+					}),
+				);
+			});
 		});
 	});
 

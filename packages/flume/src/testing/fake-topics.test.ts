@@ -35,18 +35,6 @@ describe(FakeTopics, () => {
 		});
 	});
 
-	it("keeps a seeded setting as it is when the topic is created", async () => {
-		const [declaration] = ordersOwnedBy("billing", 60_000).topics;
-		server.seedTopic(orders, [drifted]);
-
-		await broker.topology.createTopic(declaration);
-
-		expect(await broker.topology.inspectTopic(declaration)).toEqual({
-			kind: "present",
-			settings: [drifted],
-		});
-	});
-
 	it("gives a seeded topic the retention it is created with", async () => {
 		server.seedTopic(orders, [drifted]);
 		server.createTopic(
@@ -72,5 +60,19 @@ describe(FakeTopics, () => {
 		uncapped.createTopic(orders, oneByte);
 
 		expect(uncapped.isFull(orders, Uint8Array.of(1, 2))).toBe(false);
+	});
+
+	describe("when the topic is created", () => {
+		it("keeps a seeded setting as it is", async () => {
+			const [declaration] = ordersOwnedBy("billing", 60_000).topics;
+			server.seedTopic(orders, [drifted]);
+
+			await broker.topology.createTopic(declaration);
+
+			expect(await broker.topology.inspectTopic(declaration)).toEqual({
+				kind: "present",
+				settings: [drifted],
+			});
+		});
 	});
 });

@@ -388,18 +388,6 @@ describe(FakeBroker, () => {
 				]);
 			});
 
-			it("counts the idle time of a position with a free slot from when its connection is dropped", async () => {
-				await RecordingMember.join(broker, broadcast);
-				clock.advance(3_000);
-
-				broker.dropConnection();
-				clock.advance(2_000);
-
-				expect(await observedPositions(second, orders)).toEqual([
-					[broadcast.key(), INSTANCE, { kind: "idle", idleMs: 2_000 }],
-				]);
-			});
-
 			it("counts the idle time of a position whose deliveries fill its slots from its last delivery, though its connection is dropped since", async () => {
 				await consumeDeclared(broker, broadcast, neverReturns);
 				await publishOrders(broker, 1);
@@ -536,6 +524,20 @@ describe(FakeBroker, () => {
 						}),
 					),
 				).toEqual([true, true]);
+			});
+
+			describe("when its connection is dropped", () => {
+				it("counts the idle time of a position with a free slot from", async () => {
+					await RecordingMember.join(broker, broadcast);
+					clock.advance(3_000);
+
+					broker.dropConnection();
+					clock.advance(2_000);
+
+					expect(await observedPositions(second, orders)).toEqual([
+						[broadcast.key(), INSTANCE, { kind: "idle", idleMs: 2_000 }],
+					]);
+				});
 			});
 		});
 

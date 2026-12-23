@@ -50,28 +50,6 @@ describe(pollUntil, () => {
 		]);
 	});
 
-	it("rejects naming the condition when a check goes unanswered for as long as the condition may take", async () => {
-		let endedAt = 0;
-		const polling = pollUntil(
-			"the read holds",
-			() => new Promise(() => {}),
-			30,
-			clock,
-		).finally(() => {
-			endedAt = clock.monotonicNow();
-		});
-
-		const rejection = await rejectionOf(runOnClock(clock, polling));
-
-		expect([endedAt, rejection]).toEqual([
-			30,
-			anError(ConditionUnmetError, {
-				condition: "the read holds",
-				withinMs: 30,
-			}),
-		]);
-	});
-
 	it("takes the answer of the check it makes as its time runs out", async () => {
 		const checks = new RecordedChecks(clock, async () => {
 			await elapsed(20, clock);
@@ -104,5 +82,29 @@ describe(pollUntil, () => {
 		);
 
 		expect(rejection).toBe(failure);
+	});
+
+	describe("when a check goes unanswered for as long as the condition may take", () => {
+		it("rejects naming the condition", async () => {
+			let endedAt = 0;
+			const polling = pollUntil(
+				"the read holds",
+				() => new Promise(() => {}),
+				30,
+				clock,
+			).finally(() => {
+				endedAt = clock.monotonicNow();
+			});
+
+			const rejection = await rejectionOf(runOnClock(clock, polling));
+
+			expect([endedAt, rejection]).toEqual([
+				30,
+				anError(ConditionUnmetError, {
+					condition: "the read holds",
+					withinMs: 30,
+				}),
+			]);
+		});
 	});
 });

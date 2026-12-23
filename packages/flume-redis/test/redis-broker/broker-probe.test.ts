@@ -66,15 +66,6 @@ describe(RedisBroker, () => {
 			]);
 		});
 
-		it("reports no disconnect when it closes", async () => {
-			const probe = new RecordingBrokerProbe();
-			const broker = await brokers.connect({ probe });
-
-			await broker.close(new AbortController().signal);
-
-			expect(probe.connectionEvents).toEqual(["connected"]);
-		});
-
 		it("reports nothing of a connect whose signal aborted, once the server answers it", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());
 			const probe = new RecordingBrokerProbe();
@@ -100,6 +91,17 @@ describe(RedisBroker, () => {
 			await broker.connect(new AbortController().signal);
 
 			expect(probe.connectionEvents).toEqual(["connected", "connected"]);
+		});
+
+		describe("when it closes", () => {
+			it("reports no disconnect", async () => {
+				const probe = new RecordingBrokerProbe();
+				const broker = await brokers.connect({ probe });
+
+				await broker.close(new AbortController().signal);
+
+				expect(probe.connectionEvents).toEqual(["connected"]);
+			});
 		});
 	});
 });

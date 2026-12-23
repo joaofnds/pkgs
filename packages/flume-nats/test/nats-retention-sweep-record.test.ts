@@ -119,33 +119,6 @@ describe(NatsRetentionSweep, () => {
 			]);
 		});
 
-		it("reports none of that sweep's counts when the write that completes them fails", async () => {
-			const cutoffServerMs = await orders.store();
-			await charge.consume({ read: 0, acknowledged: [] });
-			await rejectionOf(
-				dyingAtItsPurge(inspector).sweep(topicSweep(topic, cutoffServerMs)),
-			);
-			await gaps.untilOlderThan(LIVE_INTENT_MS);
-			const counted: SweptGap[] = [];
-
-			const failure = await rejectionOf(
-				disconnectedAfter(0, inspector).sweep(
-					topicSweep(topic, cutoffServerMs, {
-						periodMs: SHORT_PERIOD_MS,
-						counted: (gap) => counted.push(gap),
-					}),
-				),
-			);
-
-			expect({ failure, remaining: await orders.remaining(), counted }).toEqual(
-				{
-					failure: new Error("the sweep lost its connection"),
-					remaining: [4, 5],
-					counted: [],
-				},
-			);
-		});
-
 		it("completes that sweep's purge in steps of at most 10,000 messages", async () => {
 			const cutoffServerMs = await orders.storeBacklog(25_000);
 			await rejectionOf(
@@ -183,6 +156,37 @@ describe(NatsRetentionSweep, () => {
 			);
 
 			expect(await orders.remaining()).toEqual([1, 2, 3, 4, 5]);
+		});
+
+		describe("when the write that completes them fails", () => {
+			it("reports none of that sweep's counts", async () => {
+				const cutoffServerMs = await orders.store();
+				await charge.consume({ read: 0, acknowledged: [] });
+				await rejectionOf(
+					dyingAtItsPurge(inspector).sweep(topicSweep(topic, cutoffServerMs)),
+				);
+				await gaps.untilOlderThan(LIVE_INTENT_MS);
+				const counted: SweptGap[] = [];
+
+				const failure = await rejectionOf(
+					disconnectedAfter(0, inspector).sweep(
+						topicSweep(topic, cutoffServerMs, {
+							periodMs: SHORT_PERIOD_MS,
+							counted: (gap) => counted.push(gap),
+						}),
+					),
+				);
+
+				expect({
+					failure,
+					remaining: await orders.remaining(),
+					counted,
+				}).toEqual({
+					failure: new Error("the sweep lost its connection"),
+					remaining: [4, 5],
+					counted: [],
+				});
+			});
 		});
 	});
 
@@ -280,15 +284,6 @@ describe(NatsRetentionSweep, () => {
 			});
 		});
 
-		it("keeps them when it finds nothing to remove", async () => {
-			await orders.store();
-			await gaps.write(newer);
-
-			await retention.sweep(topicSweep(topic, 0, { periodMs: 0 }));
-
-			expect(await gaps.read()).toEqual(newer);
-		});
-
 		it("keeps them while it completes a dead sweep", async () => {
 			await orders.store();
 			await gaps.write({
@@ -299,6 +294,17 @@ describe(NatsRetentionSweep, () => {
 			await retention.sweep(topicSweep(topic, 0, { periodMs: 0 }));
 
 			expect(await gaps.read()).toEqual(newer);
+		});
+
+		describe("when it finds nothing to remove", () => {
+			it("keeps them", async () => {
+				await orders.store();
+				await gaps.write(newer);
+
+				await retention.sweep(topicSweep(topic, 0, { periodMs: 0 }));
+
+				expect(await gaps.read()).toEqual(newer);
+			});
 		});
 	});
 

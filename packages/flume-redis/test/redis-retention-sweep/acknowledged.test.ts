@@ -48,24 +48,26 @@ describe(RedisRetentionSweep, () => {
 			expect(await harness.topics.ids(topic)).toEqual(ids);
 		});
 
-		it("removes everything when the topic has no subscription", async () => {
-			const topic = uniqueTopic();
-			await harness.topics.store(topic);
-
-			await harness.sweeps.run(topic, {
-				strategy: "untilAcknowledged",
-				cutoffServerMs: 0,
-			});
-
-			expect(await harness.topics.ids(topic)).toEqual([]);
-		});
-
 		it("sweeps a topic with no stream without failing", async () => {
 			const topic = uniqueTopic();
 
 			await harness.sweeps.run(topic, { strategy: "untilAcknowledged" });
 
 			expect(await harness.retention.gaps(topic)).toEqual([]);
+		});
+
+		describe("when the topic has no subscription", () => {
+			it("removes everything", async () => {
+				const topic = uniqueTopic();
+				await harness.topics.store(topic);
+
+				await harness.sweeps.run(topic, {
+					strategy: "untilAcknowledged",
+					cutoffServerMs: 0,
+				});
+
+				expect(await harness.topics.ids(topic)).toEqual([]);
+			});
 		});
 	});
 

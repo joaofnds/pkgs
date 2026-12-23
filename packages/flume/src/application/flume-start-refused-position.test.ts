@@ -150,19 +150,6 @@ describe(Flume, () => {
 				expect(clock.pendingTimers).toBe(0);
 			});
 
-			it("rejects with the refusal when the refused position is a competing subscription's", async () => {
-				await deployment.startedOwnerOf("orders");
-				server.failPositionCreatesWith(memory);
-				flume.on(
-					{ topic: "orders", subscription: "charge" },
-					new RecordingHandler(),
-				);
-
-				const rejection = await rejectionOf(flume.start());
-
-				expect(rejection).toBe(memory);
-			});
-
 			it("lets a declaration through, since it creates no broadcast position", async () => {
 				await deployment.startedOwnerOf("orders");
 				server.failPositionCreatesWith(memory);
@@ -183,6 +170,21 @@ describe(Flume, () => {
 						name: "refresh-cache",
 					}),
 				).toMatchObject({ state: "active" });
+			});
+
+			describe("when the refused position is a competing subscription's", () => {
+				it("rejects with the refusal", async () => {
+					await deployment.startedOwnerOf("orders");
+					server.failPositionCreatesWith(memory);
+					flume.on(
+						{ topic: "orders", subscription: "charge" },
+						new RecordingHandler(),
+					);
+
+					const rejection = await rejectionOf(flume.start());
+
+					expect(rejection).toBe(memory);
+				});
 			});
 		});
 

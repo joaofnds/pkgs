@@ -134,24 +134,6 @@ describe(RedisBroker, () => {
 			);
 		});
 
-		it("rejects an emit as unknown when fewer replicas than it asks for confirm it in time", async () => {
-			const topic = `orders.${random.id()}`;
-			const flume = await confirmingInstance(instances, {
-				url: replicated.url,
-				topic,
-				confirm: { replicas: 2 },
-			});
-
-			const rejection = await rejectionOf(flume.emit(topic, { order: 1 }));
-
-			expect(rejection).toEqual(
-				expect.objectContaining({
-					constructor: PublishUnknownError,
-					reason: "deadline",
-				}),
-			);
-		});
-
 		describe("when it starts", () => {
 			let server: InspectedServer;
 
@@ -179,7 +161,7 @@ describe(RedisBroker, () => {
 				[{ replicas: 1 }, "wait"],
 				["disk", "waitaof"],
 			])(
-				"refuses to start under confirmation %p when the server denies its credentials %s",
+				"refuses to start under confirmation %p on a server that denies its credentials %s",
 				async (confirm, command) => {
 					await using _ = await serverConfig(server.client, {
 						appendonly: "yes",
@@ -199,36 +181,60 @@ describe(RedisBroker, () => {
 				},
 			);
 
-			it("warns that confirmation is unreachable when fewer replicas are connected than it asks for", async () => {
-				const probe = new RecordingBrokerProbe();
-				const broker = brokers.build({
-					url: replicated.url,
-					confirm: { replicas: 2 },
-					probe,
-				});
+			describe("when fewer replicas are connected than it asks for", () => {
+				it("warns that confirmation is unreachable", async () => {
+					const probe = new RecordingBrokerProbe();
+					const broker = brokers.build({
+						url: replicated.url,
+						confirm: { replicas: 2 },
+						probe,
+					});
 
-				await broker.connect(new AbortController().signal);
+					await broker.connect(new AbortController().signal);
 
-				expect({
-					connected: broker.connected,
-					unreachable: probe.confirmUnreachableCalls,
-				}).toEqual({
-					connected: true,
-					unreachable: [{ replicas: 2, connected: 1 }],
+					expect({
+						connected: broker.connected,
+						unreachable: probe.confirmUnreachableCalls,
+					}).toEqual({
+						connected: true,
+						unreachable: [{ replicas: 2, connected: 1 }],
+					});
 				});
 			});
 
-			it("starts silently when as many replicas are connected as it asks for", async () => {
-				const probe = new RecordingBrokerProbe();
-				const broker = brokers.build({
+			describe("when as many replicas are connected as it asks for", () => {
+				it("starts silently", async () => {
+					const probe = new RecordingBrokerProbe();
+					const broker = brokers.build({
+						url: replicated.url,
+						confirm: { replicas: 1 },
+						probe,
+					});
+
+					await broker.connect(new AbortController().signal);
+
+					expect(probe.confirmUnreachableCalls).toEqual([]);
+				});
+			});
+		});
+
+		describe("when fewer replicas than it asks for confirm it in time", () => {
+			it("rejects an emit as unknown", async () => {
+				const topic = `orders.${random.id()}`;
+				const flume = await confirmingInstance(instances, {
 					url: replicated.url,
-					confirm: { replicas: 1 },
-					probe,
+					topic,
+					confirm: { replicas: 2 },
 				});
 
-				await broker.connect(new AbortController().signal);
+				const rejection = await rejectionOf(flume.emit(topic, { order: 1 }));
 
-				expect(probe.confirmUnreachableCalls).toEqual([]);
+				expect(rejection).toEqual(
+					expect.objectContaining({
+						constructor: PublishUnknownError,
+						reason: "deadline",
+					}),
+				);
 			});
 		});
 	});

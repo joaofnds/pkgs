@@ -135,24 +135,26 @@ describe(RedisTransactions, () => {
 			expect(started).toEqual(["in progress", "behind"]);
 		});
 
-		it("rejects a section whose limit had aborted when it was queued", async () => {
-			const transactions = new RedisTransactions(
-				new RecordingConnection(),
-				instance,
-			);
-			const waitLimit = new AbortController();
-			const reason = new Error("waited too long");
-			waitLimit.abort(reason);
-			let ran = false;
+		describe("when it was queued", () => {
+			it("rejects a section whose limit had aborted", async () => {
+				const transactions = new RedisTransactions(
+					new RecordingConnection(),
+					instance,
+				);
+				const waitLimit = new AbortController();
+				const reason = new Error("waited too long");
+				waitLimit.abort(reason);
+				let ran = false;
 
-			const rejection = await rejectionOf(
-				transactions.run(async () => {
-					ran = true;
-				}, waitLimit.signal),
-			);
+				const rejection = await rejectionOf(
+					transactions.run(async () => {
+						ran = true;
+					}, waitLimit.signal),
+				);
 
-			expect(rejection).toBe(reason);
-			expect(ran).toBe(false);
+				expect(rejection).toBe(reason);
+				expect(ran).toBe(false);
+			});
 		});
 	});
 

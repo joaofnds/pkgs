@@ -97,7 +97,7 @@ describe(repeatedWhileInProcess, () => {
 	});
 
 	it.each([0, 0.5])(
-		"rejects as undecided when %p ms are left for a repeat, which the client would refuse to send",
+		"rejects as undecided with %p ms left for a repeat, which the client would refuse to send",
 		async (leftMs) => {
 			const clock = new FakeClock();
 			const publishes = new FailingRequests({
@@ -123,25 +123,6 @@ describe(repeatedWhileInProcess, () => {
 			}).toEqual({ rejection: undecided(inProcess), sentAt: [0] });
 		},
 	);
-
-	it("rejects as undecided when a repeat fails, since the first copy may be stored by then", async () => {
-		const clock = new FakeClock();
-		const full = apiError(10077);
-		const failures = [inProcess, full];
-
-		const rejection = rejectionOf(
-			repeatedWhileInProcess(() => Promise.reject(failures.shift()), {
-				clock,
-				random,
-				connection,
-				signals: [],
-			}),
-		);
-		await nextTurn();
-		clock.advance(delayMs);
-
-		expect(await rejection).toEqual(undecided(full));
-	});
 
 	it("rejects as undecided without a repeat once the connection is down, so the repeat does not queue", async () => {
 		const clock = new FakeClock();
@@ -205,6 +186,27 @@ describe(repeatedWhileInProcess, () => {
 		expect({ rejection, sentAt: publishes.sentAt }).toEqual({
 			rejection: failure,
 			sentAt: [0],
+		});
+	});
+
+	describe("when a repeat fails", () => {
+		it("rejects as undecided", async () => {
+			const clock = new FakeClock();
+			const full = apiError(10077);
+			const failures = [inProcess, full];
+
+			const rejection = rejectionOf(
+				repeatedWhileInProcess(() => Promise.reject(failures.shift()), {
+					clock,
+					random,
+					connection,
+					signals: [],
+				}),
+			);
+			await nextTurn();
+			clock.advance(delayMs);
+
+			expect(await rejection).toEqual(undecided(full));
 		});
 	});
 });

@@ -52,7 +52,7 @@ describe(FaultProxy, () => {
 		expect(new URL(proxy.url).protocol).toBe("echo:");
 	});
 
-	it("closes live connections when its scope ends", async () => {
+	it("closes live connections at the end of its scope", async () => {
 		const client = await clients.connect(proxy.url);
 		await client.echo("ping");
 
@@ -260,21 +260,6 @@ describe(FaultProxy, () => {
 	});
 
 	describe("refuseNew", () => {
-		it("reports each inbound dial even when refusing new clients", async () => {
-			let dials = 0;
-			using observed = await FaultProxy.start(upstream.url, () => {
-				dials++;
-			});
-			observed.refuseNew();
-
-			const first = await EchoClient.connect(observed.url);
-			await first.closed;
-			const second = await EchoClient.connect(observed.url);
-			await second.closed;
-
-			expect(dials).toBe(2);
-		});
-
 		it("closes a new connection while the port stays bound", async () => {
 			proxy.refuseNew();
 
@@ -300,6 +285,23 @@ describe(FaultProxy, () => {
 			const client = await clients.connect(proxy.url);
 
 			expect(await client.echo("ping")).toBe("ping");
+		});
+
+		describe("when refusing new clients", () => {
+			it("reports each inbound dial", async () => {
+				let dials = 0;
+				using observed = await FaultProxy.start(upstream.url, () => {
+					dials++;
+				});
+				observed.refuseNew();
+
+				const first = await EchoClient.connect(observed.url);
+				await first.closed;
+				const second = await EchoClient.connect(observed.url);
+				await second.closed;
+
+				expect(dials).toBe(2);
+			});
 		});
 	});
 

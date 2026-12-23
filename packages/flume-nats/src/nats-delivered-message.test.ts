@@ -259,7 +259,7 @@ describe(NatsDeliveredMessage, () => {
 			]);
 		});
 
-		it("finds it fenced when that long passed since a confirmed extension was sent, however late it was confirmed", async () => {
+		it("finds it fenced once that long passed since a confirmed extension was sent, however late it was confirmed", async () => {
 			const confirmation = Promise.withResolvers<void>();
 			delivery.answerWith(() => confirmation.promise);
 			clock.advance(3_000);

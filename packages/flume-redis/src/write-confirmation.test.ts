@@ -34,17 +34,6 @@ describe(WriteConfirmation, () => {
 		expect(asked).toBe(1);
 	});
 
-	it("rejects as unknown when the writes were not confirmed in time", async () => {
-		const rejection = rejectionOf(confirmation.confirmed(eventId));
-		await nextTurn();
-
-		questions[0]?.resolve(false);
-
-		expect(await rejection).toEqual(
-			new PublishUnknownError("deadline", eventId),
-		);
-	});
-
 	describe("while a question waits for its answer", () => {
 		let first: Promise<void>;
 
@@ -69,18 +58,6 @@ describe(WriteConfirmation, () => {
 			expect([askedMeanwhile, questions.length]).toEqual([1, 2]);
 		});
 
-		it("leaves the later writes unconfirmed when the question fails", async () => {
-			const broken = new Error("read ECONNRESET");
-			const failures = Promise.all([
-				rejectionOf(first),
-				rejectionOf(confirmation.confirmed(eventId)),
-			]);
-
-			questions[0]?.reject(broken);
-
-			expect(await failures).toEqual([broken, broken]);
-		});
-
 		it("asks again for the next write once a question has failed", async () => {
 			questions[0]?.reject(new Error("read ECONNRESET"));
 			await rejectionOf(first);
@@ -90,6 +67,33 @@ describe(WriteConfirmation, () => {
 			questions[1]?.resolve(true);
 
 			expect(await next).toBeUndefined();
+		});
+
+		describe("when the question fails", () => {
+			it("leaves the later writes unconfirmed", async () => {
+				const broken = new Error("read ECONNRESET");
+				const failures = Promise.all([
+					rejectionOf(first),
+					rejectionOf(confirmation.confirmed(eventId)),
+				]);
+
+				questions[0]?.reject(broken);
+
+				expect(await failures).toEqual([broken, broken]);
+			});
+		});
+	});
+
+	describe("when the writes were not confirmed in time", () => {
+		it("rejects as unknown", async () => {
+			const rejection = rejectionOf(confirmation.confirmed(eventId));
+			await nextTurn();
+
+			questions[0]?.resolve(false);
+
+			expect(await rejection).toEqual(
+				new PublishUnknownError("deadline", eventId),
+			);
 		});
 	});
 });

@@ -79,28 +79,6 @@ describe(Worker, () => {
 		});
 	});
 
-	it("processes each handler independently when one fails", async () => {
-		const handlerOne = new RecordingHandler();
-		const handlerTwo = new RecordingHandler();
-		handlerTwo.fail();
-		const subOne = sendEmail({ name: "one", handler: handlerOne });
-		const subTwo = sendEmail({ name: "two", handler: handlerTwo });
-		const w = workers.create();
-		w.register(subOne);
-		w.register(subTwo);
-		await w.startDeclared();
-		const body = jsonEnvelope({ foo: "bar" });
-
-		const msgOne = await broker.deliverFresh(subOne, { id: "1", body });
-		const msgTwo = await broker.deliverFresh(subTwo, { id: "1", body });
-
-		expect(handlerOne.payloads()).toEqual([{ foo: "bar" }]);
-		expect(handlerTwo.payloads()).toEqual([{ foo: "bar" }]);
-		expect(msgOne.acked).toBe(true);
-		expect(msgTwo.nacked).toBe(true);
-		expect(msgTwo.acked).toBe(false);
-	});
-
 	it("delivers a non-UTF-8 payload through the codec unchanged", async () => {
 		const rawCodec = new RawBytesCodec();
 		const raw = new Uint8Array([0xff, 0xfe, 0x00, 0x10, 0x7f]);
@@ -263,5 +241,29 @@ describe(Worker, () => {
 				).toEqual([removesAcknowledged]);
 			},
 		);
+	});
+
+	describe("when one fails", () => {
+		it("processes each handler independently", async () => {
+			const handlerOne = new RecordingHandler();
+			const handlerTwo = new RecordingHandler();
+			handlerTwo.fail();
+			const subOne = sendEmail({ name: "one", handler: handlerOne });
+			const subTwo = sendEmail({ name: "two", handler: handlerTwo });
+			const w = workers.create();
+			w.register(subOne);
+			w.register(subTwo);
+			await w.startDeclared();
+			const body = jsonEnvelope({ foo: "bar" });
+
+			const msgOne = await broker.deliverFresh(subOne, { id: "1", body });
+			const msgTwo = await broker.deliverFresh(subTwo, { id: "1", body });
+
+			expect(handlerOne.payloads()).toEqual([{ foo: "bar" }]);
+			expect(handlerTwo.payloads()).toEqual([{ foo: "bar" }]);
+			expect(msgOne.acked).toBe(true);
+			expect(msgTwo.nacked).toBe(true);
+			expect(msgTwo.acked).toBe(false);
+		});
 	});
 });

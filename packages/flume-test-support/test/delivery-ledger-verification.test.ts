@@ -74,24 +74,28 @@ describe(DeliveryLedger, () => {
 				);
 			});
 
-			it("rejects at the deadline when the evidence has not stayed complete for the quiet window", async () => {
-				const verifying = ledger.verify({ within: 60, quietFor: 40 });
-				clock.advance(30);
-				ledger.observe(committed(charge));
+			describe("when the evidence has not stayed complete for the quiet window", () => {
+				it("rejects at the deadline", async () => {
+					const verifying = ledger.verify({ within: 60, quietFor: 40 });
+					clock.advance(30);
+					ledger.observe(committed(charge));
 
-				clock.advance(30);
+					clock.advance(30);
 
-				expect(await rejectionOf(verifying)).toEqual(unquietFor(40));
+					expect(await rejectionOf(verifying)).toEqual(unquietFor(40));
+				});
 			});
 
-			it("resolves when the quiet window ends exactly at the deadline", async () => {
-				const verifying = ledger.verify({ within: 60, quietFor: 40 });
-				clock.advance(20);
-				ledger.observe(committed(charge));
+			describe("when the quiet window ends exactly at the deadline", () => {
+				it("resolves", async () => {
+					const verifying = ledger.verify({ within: 60, quietFor: 40 });
+					clock.advance(20);
+					ledger.observe(committed(charge));
 
-				clock.advance(40);
+					clock.advance(40);
 
-				expect(await verifying).toBeUndefined();
+					expect(await verifying).toBeUndefined();
+				});
 			});
 		});
 
@@ -116,18 +120,6 @@ describe(DeliveryLedger, () => {
 				expect(await verifying).toBeUndefined();
 			});
 
-			it("restarts the quiet window when a new emission arrives", async () => {
-				const verifying = ledger.verify({ within: 60, quietFor: 40 });
-				clock.advance(30);
-				await app.emit({ topic: ORDERS, key: SECOND_ORDER });
-				await app.broker.idle();
-				ledger.observe(committed(charge, SECOND_ORDER));
-
-				clock.advance(30);
-
-				expect(await rejectionOf(verifying)).toEqual(unquietFor(40));
-			});
-
 			it("rejects a duplicate delivered inside the quiet window before the deadline", async () => {
 				const verifying = ledger.verify({ within: 100, quietFor: 40 });
 
@@ -141,6 +133,20 @@ describe(DeliveryLedger, () => {
 						problem: "repeated-delivery",
 					}),
 				);
+			});
+
+			describe("when a new emission arrives", () => {
+				it("restarts the quiet window", async () => {
+					const verifying = ledger.verify({ within: 60, quietFor: 40 });
+					clock.advance(30);
+					await app.emit({ topic: ORDERS, key: SECOND_ORDER });
+					await app.broker.idle();
+					ledger.observe(committed(charge, SECOND_ORDER));
+
+					clock.advance(30);
+
+					expect(await rejectionOf(verifying)).toEqual(unquietFor(40));
+				});
 			});
 		});
 	});

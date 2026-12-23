@@ -302,12 +302,14 @@ describe(DeclarationWait, () => {
 			expect(clock.pendingTimers).toBe(0);
 		});
 
-		it("ends at once under an aborted signal when no re-read is in flight", async () => {
-			wait.stop();
+		describe("when no re-read is in flight", () => {
+			it("ends at once under an aborted signal", async () => {
+				wait.stop();
 
-			expect(
-				await wait.drained(AbortSignal.abort(new Error("stop deadline"))),
-			).toBeUndefined();
+				expect(
+					await wait.drained(AbortSignal.abort(new Error("stop deadline"))),
+				).toBeUndefined();
+			});
 		});
 	});
 

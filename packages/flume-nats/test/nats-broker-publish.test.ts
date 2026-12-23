@@ -164,35 +164,6 @@ describe(NatsBroker, () => {
 			);
 		});
 
-		it("rejects as permission when its user may not publish to the topic, keeping the server's error and storing nothing", async () => {
-			const { topic, token } = uniqueTestTopic();
-			await new Declarer((await brokers.connect()).topology).declare(
-				declaration(topic),
-			);
-			const broker = await brokers.connect({
-				authenticator: asUser("nopublish"),
-			});
-			const eventId = new EventId({ producer: "billing", value: "e-1" });
-
-			const rejection = await rejectionOf(
-				broker.publish(topic, new Uint8Array([1]), eventId),
-			);
-
-			expect({
-				rejection,
-				stored: (await inspector.manager.streams.info(`flume__${token}`)).state
-					.messages,
-			}).toEqual({
-				rejection: expect.objectContaining({
-					constructor: PublishRejectedError,
-					reason: "permission",
-					eventId,
-					cause: expect.any(Error),
-				}),
-				stored: 0,
-			});
-		});
-
 		it("rejects as lost once its topic stream was deleted, keeping the server's error and storing nothing", async () => {
 			const { topic, token } = uniqueTestTopic();
 			const broker = await brokers.connect();
@@ -212,6 +183,37 @@ describe(NatsBroker, () => {
 					cause: expect.any(Error),
 				}),
 			);
+		});
+
+		describe("when its user may not publish to the topic", () => {
+			it("rejects as permission, keeping the server's error and storing nothing", async () => {
+				const { topic, token } = uniqueTestTopic();
+				await new Declarer((await brokers.connect()).topology).declare(
+					declaration(topic),
+				);
+				const broker = await brokers.connect({
+					authenticator: asUser("nopublish"),
+				});
+				const eventId = new EventId({ producer: "billing", value: "e-1" });
+
+				const rejection = await rejectionOf(
+					broker.publish(topic, new Uint8Array([1]), eventId),
+				);
+
+				expect({
+					rejection,
+					stored: (await inspector.manager.streams.info(`flume__${token}`))
+						.state.messages,
+				}).toEqual({
+					rejection: expect.objectContaining({
+						constructor: PublishRejectedError,
+						reason: "permission",
+						eventId,
+						cause: expect.any(Error),
+					}),
+					stored: 0,
+				});
+			});
 		});
 	});
 });

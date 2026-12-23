@@ -660,16 +660,6 @@ describe(RetentionSweeper, () => {
 			expect(await drained).toBe(exceeded);
 		});
 
-		it("ends at once under an aborted signal when no sweep is in progress", async () => {
-			const started = sweeping.sweeper(0);
-
-			started.stop();
-
-			expect(
-				await started.drained(AbortSignal.abort(new Error("stop deadline"))),
-			).toBeUndefined();
-		});
-
 		it("leaves no timer behind", async () => {
 			const started = sweeping.sweepOrdersKeptFor(MINUTE_MS);
 			await elapse(clock, SWEEP_DUE_MS);
@@ -699,6 +689,18 @@ describe(RetentionSweeper, () => {
 			await elapse(clock, MINUTE_MS);
 
 			expect(store.sweeps).toEqual([]);
+		});
+
+		describe("when no sweep is in progress", () => {
+			it("ends at once under an aborted signal", async () => {
+				const started = sweeping.sweeper(0);
+
+				started.stop();
+
+				expect(
+					await started.drained(AbortSignal.abort(new Error("stop deadline"))),
+				).toBeUndefined();
+			});
 		});
 	});
 });

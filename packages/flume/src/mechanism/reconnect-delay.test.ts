@@ -13,7 +13,7 @@ describe(reconnectDelayMs, () => {
 		{ failedAttempts: 3, fraction: 0.25, delayMs: 500 },
 		{ failedAttempts: 0, fraction: 0.1234, delayMs: 30 },
 	])(
-		"waits $delayMs ms after $failedAttempts failed attempts when the random fraction is $fraction",
+		"waits $delayMs ms after $failedAttempts failed attempts on a random fraction of $fraction",
 		({ failedAttempts, fraction, delayMs }) => {
 			expect(reconnectDelayMs(new FakeRandom(fraction), failedAttempts)).toBe(
 				delayMs,

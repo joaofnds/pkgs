@@ -87,24 +87,6 @@ describe(RedisBroker, () => {
 			});
 		});
 
-		it("reports a read failure when only the subscription's own connection drops", async () => {
-			await using brokers = new OpenedBrokers({ clock: systemClock, random });
-			const { instance, consumer } = await waitingRead(
-				server,
-				brokers,
-				brokerUrl(),
-			);
-			const failures: unknown[] = [];
-			consumer.lifetime.observeReadFailures((cause) => failures.push(cause));
-			const [reader = 0] =
-				await server.connections.waitingReaderIdsOf(instance);
-
-			await server.connections.kill(reader);
-			await server.connections.untilReadWaits(instance, [reader]);
-
-			expect(failures).toEqual([new SocketClosedUnexpectedlyError()]);
-		});
-
 		it("rejects an acknowledgement at once while its connection dials, so nothing queues", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());
 			await using brokers = new OpenedBrokers({ clock: systemClock, random });
@@ -227,5 +209,25 @@ describe(RedisBroker, () => {
 				"running",
 			]);
 		}, 30_000);
+
+		describe("when only the subscription's own connection drops", () => {
+			it("reports a read failure", async () => {
+				await using brokers = new OpenedBrokers({ clock: systemClock, random });
+				const { instance, consumer } = await waitingRead(
+					server,
+					brokers,
+					brokerUrl(),
+				);
+				const failures: unknown[] = [];
+				consumer.lifetime.observeReadFailures((cause) => failures.push(cause));
+				const [reader = 0] =
+					await server.connections.waitingReaderIdsOf(instance);
+
+				await server.connections.kill(reader);
+				await server.connections.untilReadWaits(instance, [reader]);
+
+				expect(failures).toEqual([new SocketClosedUnexpectedlyError()]);
+			});
+		});
 	});
 });

@@ -34,7 +34,7 @@ describe(RedisBroker, () => {
 
 		afterEach(() => instances.stop());
 
-		it("stores an event once when a retry after a reconnect repeats the id of an emit that went unknown with deduplication on", async () => {
+		it("stores the event once with deduplication on", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());
 			const topic = `orders.${random.id()}`;
 			const flume = instances.open(

@@ -103,16 +103,6 @@ describe(SentCommands, () => {
 		expect(command.signature).toBe(signature);
 	});
 
-	it("leaves a command unnamed when a connection whose handshake named none reuses the address", () => {
-		const sent = new SentCommands();
-		readHandshake(sent, "10.0.0.1:5000", { name: "flume:a1:control" });
-		readHandshake(sent, "10.0.0.1:5000");
-
-		const command = sent.read(monitorLine("10.0.0.1:5000", "TIME"));
-
-		expect(command.connection).toBe("");
-	});
-
 	it("names a connection whose handshake sends other commands between its name and its library version", () => {
 		const sent = new SentCommands();
 		const address = "10.0.0.1:5000";
@@ -188,6 +178,18 @@ describe(SentCommands, () => {
 				"CLIENT SETINFO",
 				"TIME",
 			]);
+		});
+	});
+
+	describe("when a connection whose handshake named none reuses the address", () => {
+		it("leaves a command unnamed", () => {
+			const sent = new SentCommands();
+			readHandshake(sent, "10.0.0.1:5000", { name: "flume:a1:control" });
+			readHandshake(sent, "10.0.0.1:5000");
+
+			const command = sent.read(monitorLine("10.0.0.1:5000", "TIME"));
+
+			expect(command.connection).toBe("");
 		});
 	});
 });

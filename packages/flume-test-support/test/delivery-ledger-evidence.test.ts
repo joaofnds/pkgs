@@ -42,28 +42,6 @@ describe(DeliveryLedger, () => {
 		expect(app.flume.status().memory).toEqual({ usedBytes: 10, maxBytes: 100 });
 	});
 
-	it("reports delivery to the wrong topic even when the key exists there", async () => {
-		const app = harness.instance();
-		app.subscribe({ topic: ORDERS, name: CHARGE });
-		const notify = app.subscribe({ topic: REFUNDS, name: "notify" });
-		await harness.start(app);
-		await app.emit({ topic: ORDERS, key: ORDER });
-		await app.emit({ topic: REFUNDS, key: ORDER });
-
-		await deliverPublished(app.broker, {
-			sub: route(REFUNDS, "notify"),
-			from: ORDERS,
-		});
-
-		expect(await rejectionOf(ledger.verifyNow())).toEqual(
-			anError(LedgerEvidenceError, {
-				destination: notify,
-				key: ORDER,
-				problem: "misrouted",
-			}),
-		);
-	});
-
 	it("limits a new subscription's entitlement to events after enrollment", async () => {
 		const app = harness.instance();
 		const charge = app.subscribe({ topic: ORDERS, name: CHARGE });
@@ -312,6 +290,30 @@ describe(DeliveryLedger, () => {
 				ledger.counts(copies.firstCopy, ORDER).deliveries,
 				ledger.counts(copies.secondCopy, ORDER).deliveries,
 			]).toEqual([1, 1]);
+		});
+	});
+
+	describe("when the key exists there", () => {
+		it("reports delivery to the wrong topic", async () => {
+			const app = harness.instance();
+			app.subscribe({ topic: ORDERS, name: CHARGE });
+			const notify = app.subscribe({ topic: REFUNDS, name: "notify" });
+			await harness.start(app);
+			await app.emit({ topic: ORDERS, key: ORDER });
+			await app.emit({ topic: REFUNDS, key: ORDER });
+
+			await deliverPublished(app.broker, {
+				sub: route(REFUNDS, "notify"),
+				from: ORDERS,
+			});
+
+			expect(await rejectionOf(ledger.verifyNow())).toEqual(
+				anError(LedgerEvidenceError, {
+					destination: notify,
+					key: ORDER,
+					problem: "misrouted",
+				}),
+			);
 		});
 	});
 });

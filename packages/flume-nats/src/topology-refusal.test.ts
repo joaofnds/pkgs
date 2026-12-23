@@ -82,26 +82,6 @@ describe(topologyRead, () => {
 		);
 	});
 
-	it("refuses the read as disconnected when its connection breaks before the reply", async () => {
-		const connection = { connected: true };
-		const unanswered = new TimeoutError();
-
-		const refusal = await rejectionOf(
-			topologyRead(connection, async () => {
-				connection.connected = false;
-				throw unanswered;
-			}),
-		);
-
-		expect(refusal).toEqual(
-			expect.objectContaining({
-				constructor: TopologyReadRefusedError,
-				reason: "disconnected",
-				cause: unanswered,
-			}),
-		);
-	});
-
 	it.each([
 		{
 			failed: "the refusal of a write made within the read",
@@ -115,6 +95,28 @@ describe(topologyRead, () => {
 		expect(
 			await rejectionOf(topologyRead(UP, () => Promise.reject(failure))),
 		).toBe(failure);
+	});
+
+	describe("when its connection breaks before the reply", () => {
+		it("refuses the read as disconnected", async () => {
+			const connection = { connected: true };
+			const unanswered = new TimeoutError();
+
+			const refusal = await rejectionOf(
+				topologyRead(connection, async () => {
+					connection.connected = false;
+					throw unanswered;
+				}),
+			);
+
+			expect(refusal).toEqual(
+				expect.objectContaining({
+					constructor: TopologyReadRefusedError,
+					reason: "disconnected",
+					cause: unanswered,
+				}),
+			);
+		});
 	});
 });
 

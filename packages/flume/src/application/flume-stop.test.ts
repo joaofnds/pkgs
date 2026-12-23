@@ -79,25 +79,6 @@ describe(Flume, () => {
 			expect(clock.pendingTimers).toBe(0);
 		});
 
-		it("leaves no timer behind when its probe stops it as its start ends a subscription", async () => {
-			const earlier = chargingAndRefunding(deployment);
-			await earlier.declare();
-			retireSubscription(server, "charge");
-			const stoppingProbe = new StoppingProbe();
-			const stoppedByProbe = deployment.unmanaged({ probe: stoppingProbe });
-			stoppedByProbe.topic("orders");
-			stoppedByProbe.on(
-				{ topic: "orders", subscription: "charge" },
-				new RecordingHandler(),
-			);
-			stoppingProbe.stopWhenEnded(stoppedByProbe);
-
-			await stoppedByProbe.start();
-			await stoppingProbe.stopped;
-
-			expect(clock.pendingTimers).toBe(0);
-		});
-
 		it("stops delivering to its running subscriptions at once while a settle is in flight", async () => {
 			const notified = new RecordingHandler();
 			flume.topic("payments");
@@ -432,58 +413,87 @@ describe(Flume, () => {
 				expect(failingBroker.connected).toBe(false);
 			});
 
-			it("rejects with both failures when the broker's close fails too", async () => {
-				const failing = deployment.unmanaged();
-				const failingBroker = server.broker(failing.instanceId);
-				failing.topic("orders");
-				failing.on(
-					{ topic: "orders", subscription: "charge" },
-					new RecordingHandler(),
-				);
-				await failing.start();
-				const closing = new Error("close failed");
-				failingBroker.failConsumerStopsWith(new Error("consumer stop failed"));
-				failingBroker.failClosesWith(closing);
+			describe("when the broker's close fails too", () => {
+				it("rejects with both failures", async () => {
+					const failing = deployment.unmanaged();
+					const failingBroker = server.broker(failing.instanceId);
+					failing.topic("orders");
+					failing.on(
+						{ topic: "orders", subscription: "charge" },
+						new RecordingHandler(),
+					);
+					await failing.start();
+					const closing = new Error("close failed");
+					failingBroker.failConsumerStopsWith(
+						new Error("consumer stop failed"),
+					);
+					failingBroker.failClosesWith(closing);
 
-				const rejection = await rejectionOf(failing.stop());
+					const rejection = await rejectionOf(failing.stop());
 
-				expect(rejection).toEqual(
-					anError(StopFailedError, {
-						errors: [anError(WorkerStopFailedError), closing],
-					}),
-				);
+					expect(rejection).toEqual(
+						anError(StopFailedError, {
+							errors: [anError(WorkerStopFailedError), closing],
+						}),
+					);
+				});
 			});
 
-			it("rejects with both failures when a sweep is still in progress at its deadline", async () => {
-				const failing = deployment.unmanaged();
-				const failingBroker = server.broker(failing.instanceId);
-				failing.topic("orders", {
-					retention: Retention.window({ maxAgeMs: 60_000 }),
+			describe("when a sweep is still in progress at its deadline", () => {
+				it("rejects with both failures", async () => {
+					const failing = deployment.unmanaged();
+					const failingBroker = server.broker(failing.instanceId);
+					failing.topic("orders", {
+						retention: Retention.window({ maxAgeMs: 60_000 }),
+					});
+					failing.on(
+						{ topic: "orders", subscription: "charge" },
+						new RecordingHandler(),
+					);
+					await failing.start();
+					failingBroker.holdSweeps();
+					await elapse(clock, 4_800);
+					failingBroker.failConsumerStopsWith(
+						new Error("consumer stop failed"),
+					);
+					const stopping = rejectionOf(failing.stop());
+					await nextTurn();
+
+					clock.advance(30_000);
+
+					expect(await stopping).toEqual(
+						anError(StopFailedError, {
+							errors: [
+								anError(WorkerStopFailedError),
+								anError(DeadlineExceededError, {
+									operation: "stop",
+									deadlineMs: 30_000,
+								}),
+							],
+						}),
+					);
 				});
-				failing.on(
+			});
+		});
+
+		describe("when its probe stops it as its start ends a subscription", () => {
+			it("leaves no timer behind", async () => {
+				const earlier = chargingAndRefunding(deployment);
+				await earlier.declare();
+				retireSubscription(server, "charge");
+				const stoppingProbe = new StoppingProbe();
+				const stoppedByProbe = deployment.unmanaged({ probe: stoppingProbe });
+				stoppedByProbe.topic("orders");
+				stoppedByProbe.on(
 					{ topic: "orders", subscription: "charge" },
 					new RecordingHandler(),
 				);
-				await failing.start();
-				failingBroker.holdSweeps();
-				await elapse(clock, 4_800);
-				failingBroker.failConsumerStopsWith(new Error("consumer stop failed"));
-				const stopping = rejectionOf(failing.stop());
-				await nextTurn();
+				stoppingProbe.stopWhenEnded(stoppedByProbe);
 
-				clock.advance(30_000);
+				await stoppedByProbe.start();
+				await stoppingProbe.stopped;
 
-				expect(await stopping).toEqual(
-					anError(StopFailedError, {
-						errors: [
-							anError(WorkerStopFailedError),
-							anError(DeadlineExceededError, {
-								operation: "stop",
-								deadlineMs: 30_000,
-							}),
-						],
-					}),
-				);
+				expect(clock.pendingTimers).toBe(0);
 			});
 		});
 	});

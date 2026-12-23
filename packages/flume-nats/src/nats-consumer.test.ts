@@ -159,20 +159,6 @@ describe(NatsConsumer, () => {
 		expect(failures.causes).toEqual([]);
 	});
 
-	it("stops at once when its pull fails as it stops", async () => {
-		const arrival = Promise.withResolvers<JetStreamDelivery>();
-		const pulls = new ScriptedPulls([new StubArrivingPull(arrival.promise)]);
-		const subject = consumers.open({ topic: pulls });
-		await subject.activate();
-		await nextTurn();
-
-		const stopping = subject.stop();
-		arrival.reject(new TimeoutError());
-		await stopping;
-
-		expect(subject.lifetime.state.status).toBe("stopped");
-	});
-
 	it("pauses for the first delay again after a completed pull ends a run of failures", async () => {
 		const pulls = new ScriptedPulls([
 			turnedAwayPull(),
@@ -192,22 +178,6 @@ describe(NatsConsumer, () => {
 		await nextTurn();
 
 		expect([sentBeforePause, pulls.sent]).toEqual([4, 5]);
-	});
-
-	it("ends the subscription as failed when the connection closed", async () => {
-		const subject = consumers.open({
-			topic: new ScriptedPulls([
-				new StubEndedPull(new ClosedConnectionError()),
-			]),
-		});
-
-		await subject.activate();
-
-		expect(await subject.lifetime.terminal).toEqual({
-			status: "terminal",
-			reason: "failed",
-			cause: expect.any(ClosedConnectionError),
-		});
 	});
 
 	it.each([
@@ -232,23 +202,6 @@ describe(NatsConsumer, () => {
 			});
 		},
 	);
-
-	it("keeps the subscription running when the server denies another subscription's publish", async () => {
-		const statuses = new FakeStatusFeed();
-		const subject = consumers.open({ statuses });
-		await subject.activate();
-
-		await statuses.push({
-			type: "error",
-			error: new PermissionViolationError(
-				"denied",
-				"publish",
-				"$JS.ACK.flume__orders.billing__charge.1.7.1.1700000000000000000.0",
-			),
-		});
-
-		expect(subject.lifetime.state.status).toBe("running");
-	});
 
 	describe("when the connection drops while a pull waits", () => {
 		it("ends the pull, and sends no other until the connection is back", async () => {
@@ -349,18 +302,20 @@ describe(NatsConsumer, () => {
 			expect(consumers.flushes).toBe(0);
 		});
 
-		it("stops when the connection drops before the server confirms", async () => {
-			const subject = consumers.open({
-				topic: new ScriptedPulls([new StubWaitingPull()]),
-				flush: async () => {
-					throw new RequestError("connection disconnected");
-				},
+		describe("when the connection drops before the server confirms", () => {
+			it("stops", async () => {
+				const subject = consumers.open({
+					topic: new ScriptedPulls([new StubWaitingPull()]),
+					flush: async () => {
+						throw new RequestError("connection disconnected");
+					},
+				});
+				await subject.activate();
+
+				await subject.stop();
+
+				expect(subject.lifetime.state.status).toBe("stopped");
 			});
-			await subject.activate();
-
-			await subject.stop();
-
-			expect(subject.lifetime.state.status).toBe("stopped");
 		});
 	});
 
@@ -383,24 +338,28 @@ describe(NatsConsumer, () => {
 			await park.started;
 		});
 
-		it("ends the subscription as lost when its parking stream is gone", async () => {
-			const lost = new ParkingLostError();
+		describe("when its parking stream is gone", () => {
+			it("ends the subscription as lost", async () => {
+				const lost = new ParkingLostError();
 
-			parking.refuse(lost);
-			await park.settled;
+				parking.refuse(lost);
+				await park.settled;
 
-			expect(await subject.lifetime.terminal).toEqual({
-				status: "terminal",
-				reason: "lost",
-				cause: lost,
+				expect(await subject.lifetime.terminal).toEqual({
+					status: "terminal",
+					reason: "lost",
+					cause: lost,
+				});
 			});
 		});
 
-		it("keeps the subscription running when the server refused it for another cause", async () => {
-			parking.refuse(new Error("parking refused"));
-			await park.settled;
+		describe("when the server refused it for another cause", () => {
+			it("keeps the subscription running", async () => {
+				parking.refuse(new Error("parking refused"));
+				await park.settled;
 
-			expect(subject.lifetime.state.status).toBe("running");
+				expect(subject.lifetime.state.status).toBe("running");
+			});
 		});
 	});
 
@@ -629,21 +588,23 @@ describe(NatsConsumer, () => {
 			});
 		});
 
-		it("reports a failed read and keeps the subscription running when its consumer lookup fails for another cause", async () => {
-			const topic = new ScriptedPulls([
-				new StubEndedPull(new PullStatusError(503, "")),
-			]);
-			topic.failLookups(new RequestError("the lookup timed out"));
-			const subject = consumers.open({ topic });
-			const failures = new ReadFailures(subject);
+		describe("when its consumer lookup fails for another cause", () => {
+			it("reports a failed read and keeps the subscription running", async () => {
+				const topic = new ScriptedPulls([
+					new StubEndedPull(new PullStatusError(503, "")),
+				]);
+				topic.failLookups(new RequestError("the lookup timed out"));
+				const subject = consumers.open({ topic });
+				const failures = new ReadFailures(subject);
 
-			await subject.activate();
-			await nextTurn();
+				await subject.activate();
+				await nextTurn();
 
-			expect([failures.causes, subject.lifetime.state.status]).toEqual([
-				[expect.any(PullStatusError)],
-				"running",
-			]);
+				expect([failures.causes, subject.lifetime.state.status]).toEqual([
+					[expect.any(PullStatusError)],
+					"running",
+				]);
+			});
 		});
 	});
 
@@ -679,35 +640,6 @@ describe(NatsConsumer, () => {
 			]);
 		});
 
-		it("ends the subscription as lost when its consumer went after an earlier one failed", async () => {
-			const topic = new ScriptedPulls([arrivedPull(unconfirmedDelivery())]);
-			const settlement = new SettlingDelivery(async (msg) => {
-				await rejectionOf(msg.ack());
-				topic.failLookups(consumerNotFound);
-				await rejectionOf(msg.ack());
-			});
-			const subject = consumers.open({ topic, deliver: settlement.deliver });
-
-			await subject.activate();
-
-			expect(await subject.lifetime.terminal).toEqual(
-				expect.objectContaining({ reason: "lost" }),
-			);
-		});
-
-		it("ends the subscription as lost when a redriven delivery's is the consumer that is gone", async () => {
-			const redrive = redriveOf([arrivedPull(unconfirmedDelivery())]);
-			redrive.failLookups(consumerNotFound);
-			const settlement = new SettlingDelivery((msg) => rejectionOf(msg.ack()));
-			const subject = consumers.open({ redrive, deliver: settlement.deliver });
-
-			await subject.activate();
-
-			expect(await subject.lifetime.terminal).toEqual(
-				expect.objectContaining({ reason: "lost" }),
-			);
-		});
-
 		it("looks nothing up while the connection is down", async () => {
 			const topic = new ScriptedPulls([arrivedPull(unconfirmedDelivery())]);
 			const statuses = new FakeStatusFeed();
@@ -738,6 +670,44 @@ describe(NatsConsumer, () => {
 			await rejectionOf(msg.ack());
 
 			expect(topic.lookups).toBe(0);
+		});
+
+		describe("when its consumer went after an earlier one failed", () => {
+			it("ends the subscription as lost", async () => {
+				const topic = new ScriptedPulls([arrivedPull(unconfirmedDelivery())]);
+				const settlement = new SettlingDelivery(async (msg) => {
+					await rejectionOf(msg.ack());
+					topic.failLookups(consumerNotFound);
+					await rejectionOf(msg.ack());
+				});
+				const subject = consumers.open({ topic, deliver: settlement.deliver });
+
+				await subject.activate();
+
+				expect(await subject.lifetime.terminal).toEqual(
+					expect.objectContaining({ reason: "lost" }),
+				);
+			});
+		});
+
+		describe("when a redriven delivery's is the consumer that is gone", () => {
+			it("ends the subscription as lost", async () => {
+				const redrive = redriveOf([arrivedPull(unconfirmedDelivery())]);
+				redrive.failLookups(consumerNotFound);
+				const settlement = new SettlingDelivery((msg) =>
+					rejectionOf(msg.ack()),
+				);
+				const subject = consumers.open({
+					redrive,
+					deliver: settlement.deliver,
+				});
+
+				await subject.activate();
+
+				expect(await subject.lifetime.terminal).toEqual(
+					expect.objectContaining({ reason: "lost" }),
+				);
+			});
 		});
 	});
 
@@ -829,7 +799,7 @@ describe(NatsConsumer, () => {
 	});
 
 	describe("when a delivery arrives late in its pull", () => {
-		it("counts its lease from when the pull was sent", async () => {
+		it("counts its lease from the moment the pull was sent", async () => {
 			const msg = await consumers.deliveredLate({
 				leaseMs: 6_000,
 				waitMs: FENCED_AFTER_MS,
@@ -850,5 +820,58 @@ describe(NatsConsumer, () => {
 				expect(await msg.extend()).toBe("held");
 			},
 		);
+	});
+
+	describe("when its pull fails as it stops", () => {
+		it("stops at once", async () => {
+			const arrival = Promise.withResolvers<JetStreamDelivery>();
+			const pulls = new ScriptedPulls([new StubArrivingPull(arrival.promise)]);
+			const subject = consumers.open({ topic: pulls });
+			await subject.activate();
+			await nextTurn();
+
+			const stopping = subject.stop();
+			arrival.reject(new TimeoutError());
+			await stopping;
+
+			expect(subject.lifetime.state.status).toBe("stopped");
+		});
+	});
+
+	describe("when the connection closed", () => {
+		it("ends the subscription as failed", async () => {
+			const subject = consumers.open({
+				topic: new ScriptedPulls([
+					new StubEndedPull(new ClosedConnectionError()),
+				]),
+			});
+
+			await subject.activate();
+
+			expect(await subject.lifetime.terminal).toEqual({
+				status: "terminal",
+				reason: "failed",
+				cause: expect.any(ClosedConnectionError),
+			});
+		});
+	});
+
+	describe("when the server denies another subscription's publish", () => {
+		it("keeps the subscription running", async () => {
+			const statuses = new FakeStatusFeed();
+			const subject = consumers.open({ statuses });
+			await subject.activate();
+
+			await statuses.push({
+				type: "error",
+				error: new PermissionViolationError(
+					"denied",
+					"publish",
+					"$JS.ACK.flume__orders.billing__charge.1.7.1.1700000000000000000.0",
+				),
+			});
+
+			expect(subject.lifetime.state.status).toBe("running");
+		});
 	});
 });

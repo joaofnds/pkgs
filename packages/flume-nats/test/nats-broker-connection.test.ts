@@ -75,22 +75,6 @@ describe(NatsBroker, () => {
 			expect(await billing.open()).toBe(1);
 		});
 
-		it("closes its connection when its user may not use JetStream", async () => {
-			const broker = brokers.create({ authenticator: asUser("nojs") });
-			const refused = await UserConnections.watch("nojs");
-
-			const failure = await rejectionOf(broker.connect(unbounded));
-
-			expect(failure).toEqual(
-				expect.objectContaining({
-					constructor: RequestError,
-					cause: expect.any(PermissionViolationError),
-				}),
-			);
-
-			await refused.untilOneClosed();
-		});
-
 		it("refuses a second connect without dialling again", async () => {
 			const broker = brokers.create({ authenticator: asUser("billing") });
 			await broker.connect(unbounded);
@@ -156,22 +140,6 @@ describe(NatsBroker, () => {
 			]);
 
 			expect(dials).toBe(2);
-		});
-
-		it("dials nothing when its signal has already aborted", async () => {
-			let dials = 0;
-			using proxy = await FaultProxy.start(brokerUrl(), () => {
-				dials += 1;
-			});
-			const broker = brokers.create({ servers: [proxy.url] });
-			const reason = new Error("gave up");
-
-			const rejection = await rejectionOf(
-				broker.connect(AbortSignal.abort(reason)),
-			);
-			await broker.close(unbounded);
-
-			expect({ rejection, dials }).toEqual({ rejection: reason, dials: 0 });
 		});
 
 		it("closes a connection that arrives after its signal aborted", async () => {
@@ -292,39 +260,6 @@ describe(NatsBroker, () => {
 			]);
 		});
 
-		it("never connects in the clear when given tls: servers", async () => {
-			let dials = 0;
-			using proxy = await FaultProxy.start(brokerUrl(), () => dials++);
-			const broker = brokers.create({
-				servers: [proxy.url.replace("nats:", "tls:")],
-			});
-			const deadline = new AbortController();
-			const reason = new Error("gave up");
-
-			const failure = rejectionOf(broker.connect(deadline.signal));
-			await pollUntil(
-				"the broker dials twice",
-				() => dials >= 2,
-				5_000,
-				systemClock,
-			);
-			deadline.abort(reason);
-
-			expect([await failure, broker.connected]).toEqual([reason, false]);
-		});
-
-		it("rejects at once when the server refuses its credentials", async () => {
-			const broker = brokers.create({
-				authenticator: usernamePasswordAuthenticator("billing", "wrong"),
-			});
-
-			const failure = await rejectionOf(broker.connect(unbounded));
-
-			expect(failure).toEqual(
-				expect.objectContaining({ constructor: AuthorizationError }),
-			);
-		});
-
 		it("keeps serving on its first connection after refusing a second", async () => {
 			const { topic, token } = uniqueTestTopic();
 			const broker = await brokers.connect();
@@ -335,6 +270,79 @@ describe(NatsBroker, () => {
 			expect(await record.entry(`flume_topology.topic.${token}`)).toEqual(
 				expect.objectContaining({ seq: expect.any(Number) }),
 			);
+		});
+
+		describe("when its user may not use JetStream", () => {
+			it("closes its connection", async () => {
+				const broker = brokers.create({ authenticator: asUser("nojs") });
+				const refused = await UserConnections.watch("nojs");
+
+				const failure = await rejectionOf(broker.connect(unbounded));
+
+				expect(failure).toEqual(
+					expect.objectContaining({
+						constructor: RequestError,
+						cause: expect.any(PermissionViolationError),
+					}),
+				);
+
+				await refused.untilOneClosed();
+			});
+		});
+
+		describe("when its signal has already aborted", () => {
+			it("dials nothing", async () => {
+				let dials = 0;
+				using proxy = await FaultProxy.start(brokerUrl(), () => {
+					dials += 1;
+				});
+				const broker = brokers.create({ servers: [proxy.url] });
+				const reason = new Error("gave up");
+
+				const rejection = await rejectionOf(
+					broker.connect(AbortSignal.abort(reason)),
+				);
+				await broker.close(unbounded);
+
+				expect({ rejection, dials }).toEqual({ rejection: reason, dials: 0 });
+			});
+		});
+
+		describe("when given tls: servers", () => {
+			it("never connects in the clear", async () => {
+				let dials = 0;
+				using proxy = await FaultProxy.start(brokerUrl(), () => dials++);
+				const broker = brokers.create({
+					servers: [proxy.url.replace("nats:", "tls:")],
+				});
+				const deadline = new AbortController();
+				const reason = new Error("gave up");
+
+				const failure = rejectionOf(broker.connect(deadline.signal));
+				await pollUntil(
+					"the broker dials twice",
+					() => dials >= 2,
+					5_000,
+					systemClock,
+				);
+				deadline.abort(reason);
+
+				expect([await failure, broker.connected]).toEqual([reason, false]);
+			});
+		});
+
+		describe("when the server refuses its credentials", () => {
+			it("rejects at once", async () => {
+				const broker = brokers.create({
+					authenticator: usernamePasswordAuthenticator("billing", "wrong"),
+				});
+
+				const failure = await rejectionOf(broker.connect(unbounded));
+
+				expect(failure).toEqual(
+					expect.objectContaining({ constructor: AuthorizationError }),
+				);
+			});
 		});
 	});
 
@@ -370,31 +378,6 @@ describe(NatsBroker, () => {
 	});
 
 	describe("close", () => {
-		it("rejects naming the connection still dialling when its signal aborts", async () => {
-			using proxy = await FaultProxy.start(brokerUrl());
-			proxy.holdNew();
-			const broker = brokers.create({
-				servers: [proxy.url],
-				probe: new RecordingBrokerProbe(),
-			});
-			const connecting = rejectionOf(broker.connect(unbounded));
-			await untilDialled(proxy);
-			const deadline = new AbortController();
-			const reason = new Error("close deadline");
-			const closing = rejectionOf(broker.close(deadline.signal));
-
-			deadline.abort(reason);
-
-			expect([await closing, await connecting]).toEqual([
-				expect.objectContaining({
-					constructor: CloseIncompleteError,
-					outstanding: [proxy.url],
-					cause: reason,
-				}),
-				expect.objectContaining({ constructor: BrokerClosedError }),
-			]);
-		});
-
 		it("ends a connection that stops answering without waiting on the server", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());
 			const { topic } = uniqueTestTopic();
@@ -420,6 +403,33 @@ describe(NatsBroker, () => {
 				expect.any(Error),
 				0,
 			]);
+		});
+
+		describe("when its signal aborts", () => {
+			it("rejects naming the connection still dialling", async () => {
+				using proxy = await FaultProxy.start(brokerUrl());
+				proxy.holdNew();
+				const broker = brokers.create({
+					servers: [proxy.url],
+					probe: new RecordingBrokerProbe(),
+				});
+				const connecting = rejectionOf(broker.connect(unbounded));
+				await untilDialled(proxy);
+				const deadline = new AbortController();
+				const reason = new Error("close deadline");
+				const closing = rejectionOf(broker.close(deadline.signal));
+
+				deadline.abort(reason);
+
+				expect([await closing, await connecting]).toEqual([
+					expect.objectContaining({
+						constructor: CloseIncompleteError,
+						outstanding: [proxy.url],
+						cause: reason,
+					}),
+					expect.objectContaining({ constructor: BrokerClosedError }),
+				]);
+			});
 		});
 	});
 

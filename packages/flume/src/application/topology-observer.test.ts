@@ -71,35 +71,37 @@ describe(TopologyObserver, () => {
 		});
 	});
 
-	it("reports the drift of the other entries when one is unreadable", async () => {
-		server.createEntry({ kind: "topic", topic: orders }, utf8Bytes("{"));
-		server.createEntry(
-			{ kind: "topic", topic: refunds },
-			TopicEntry.of(
-				new TopicDeclaration({
-					topic: refunds,
-					owner: "billing",
-					retention: Retention.window({ maxAgeMs: 60_000 }),
-				}),
-				0,
-			).encode(),
-		);
+	describe("when one is unreadable", () => {
+		it("reports the drift of the other entries", async () => {
+			server.createEntry({ kind: "topic", topic: orders }, utf8Bytes("{"));
+			server.createEntry(
+				{ kind: "topic", topic: refunds },
+				TopicEntry.of(
+					new TopicDeclaration({
+						topic: refunds,
+						owner: "billing",
+						retention: Retention.window({ maxAgeMs: 60_000 }),
+					}),
+					0,
+				).encode(),
+			);
 
-		const { drift } = await observer.observe(
-			{
-				topics: [
-					agedTopic(orders, ORDERS_AGE_MS),
-					agedTopic(refunds, REFUNDS_AGE_MS),
-				],
-				subscriptions: [],
-			},
-			[],
-		);
+			const { drift } = await observer.observe(
+				{
+					topics: [
+						agedTopic(orders, ORDERS_AGE_MS),
+						agedTopic(refunds, REFUNDS_AGE_MS),
+					],
+					subscriptions: [],
+				},
+				[],
+			);
 
-		expect(drift.map(({ topic, field }) => [topic, field])).toEqual([
-			["refunds", "strategy"],
-			["refunds", "maxAgeMs"],
-			["refunds", "deduplicationWindowMs"],
-		]);
+			expect(drift.map(({ topic, field }) => [topic, field])).toEqual([
+				["refunds", "strategy"],
+				["refunds", "maxAgeMs"],
+				["refunds", "deduplicationWindowMs"],
+			]);
+		});
 	});
 });

@@ -17,14 +17,6 @@ describe(RedisDeduplicationPool, () => {
 		expect(lent).toBe("open");
 	});
 
-	it("lends a reconnecting link when no open one is idle", async () => {
-		const pool = poolOf([new SpyLink({ name: "reconnecting", isOpen: false })]);
-
-		const lent = await pool.run(async (link) => link.name);
-
-		expect(lent).toBe("reconnecting");
-	});
-
 	it("clears the watch of a link whose section failed", async () => {
 		const link = new SpyLink({ name: "only", isOpen: true });
 		const pool = poolOf([link]);
@@ -98,6 +90,18 @@ describe(RedisDeduplicationPool, () => {
 			]);
 
 			expect(clock.pendingTimers).toBe(0);
+		});
+	});
+
+	describe("when no open one is idle", () => {
+		it("lends a reconnecting link", async () => {
+			const pool = poolOf([
+				new SpyLink({ name: "reconnecting", isOpen: false }),
+			]);
+
+			const lent = await pool.run(async (link) => link.name);
+
+			expect(lent).toBe("reconnecting");
 		});
 	});
 });

@@ -140,33 +140,6 @@ describe(RedisBroker, () => {
 			});
 		});
 
-		it("rejects as permission when its user may not append to the topic, storing nothing and leaving no marker", async () => {
-			const topic = uniqueTopic();
-			await brokers.declare({ topic });
-			await using user = await server.userWithout("xadd");
-			const broker = await brokers.connect({
-				url: user.url,
-				deduplication: true,
-			});
-			const eventId = new EventId({ producer: "billing", value: "e-1" });
-
-			const rejection = await rejectionOf(publishNamed(broker, topic, eventId));
-
-			expect({
-				rejection,
-				stored: await server.client.xLen(topicStreamKey(topic)),
-				marker: await server.client.exists(publishMarkerKey(topic, eventId)),
-			}).toEqual({
-				rejection: expect.objectContaining({
-					constructor: PublishRejectedError,
-					reason: "permission",
-					eventId,
-				}),
-				stored: 0,
-				marker: 0,
-			});
-		});
-
 		it("publishes over its deduplication connections in place of the publishing connection", async () => {
 			const instance = createFlumeInstance({ clock: systemClock, random });
 			await brokers.connect({
@@ -213,17 +186,6 @@ describe(RedisBroker, () => {
 				connections: new Set(pooled.map(({ connection }) => connection)).size,
 				overlapping: connectionsWatchingTwice(pooled),
 			}).toEqual({ emits: 32, connections: 16, overlapping: [] });
-		});
-
-		it("opens 16 deduplication connections when the options name no number", async () => {
-			const instance = createFlumeInstance({ clock: systemClock, random });
-			await brokers.connect({ instance, deduplication: true });
-
-			expect(
-				(await server.connections.namesOf(instance.id)).filter((name) =>
-					name.startsWith(`flume:${instance.id}:publish:`),
-				),
-			).toHaveLength(16);
 		});
 
 		it("refuses an emit as unavailable once it waited the longest publish deadline for a connection", async () => {
@@ -409,6 +371,50 @@ describe(RedisBroker, () => {
 				);
 
 				expect(await server.client.xLen(topicStreamKey(topic))).toBe(2);
+			});
+		});
+
+		describe("when its user may not append to the topic", () => {
+			it("rejects as permission, storing nothing and leaving no marker", async () => {
+				const topic = uniqueTopic();
+				await brokers.declare({ topic });
+				await using user = await server.userWithout("xadd");
+				const broker = await brokers.connect({
+					url: user.url,
+					deduplication: true,
+				});
+				const eventId = new EventId({ producer: "billing", value: "e-1" });
+
+				const rejection = await rejectionOf(
+					publishNamed(broker, topic, eventId),
+				);
+
+				expect({
+					rejection,
+					stored: await server.client.xLen(topicStreamKey(topic)),
+					marker: await server.client.exists(publishMarkerKey(topic, eventId)),
+				}).toEqual({
+					rejection: expect.objectContaining({
+						constructor: PublishRejectedError,
+						reason: "permission",
+						eventId,
+					}),
+					stored: 0,
+					marker: 0,
+				});
+			});
+		});
+
+		describe("when the options name no number", () => {
+			it("opens 16 deduplication connections", async () => {
+				const instance = createFlumeInstance({ clock: systemClock, random });
+				await brokers.connect({ instance, deduplication: true });
+
+				expect(
+					(await server.connections.namesOf(instance.id)).filter((name) =>
+						name.startsWith(`flume:${instance.id}:publish:`),
+					),
+				).toHaveLength(16);
 			});
 		});
 	});

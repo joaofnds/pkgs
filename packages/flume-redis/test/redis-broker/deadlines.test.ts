@@ -119,33 +119,6 @@ describe(RedisBroker, () => {
 			},
 		);
 
-		it.each(calls)(
-			"ends a $name with the caller's reason when the caller aborts mid-call, and closes every connection it opened",
-			async ({ call }) => {
-				using proxy = await FaultProxy.start(brokerUrl());
-				const topic = uniqueTopic();
-				const flume = instances.charging(topic.name, { url: proxy.url });
-				const held = proxy.stallOn(topic.name);
-				const caller = new AbortController();
-				const reason = new Error("deploy cancelled");
-				const ending = rejectionOf(
-					call(flume, topic, { signal: caller.signal }),
-				);
-				await held;
-
-				caller.abort(reason);
-
-				expect(await ending).toBe(reason);
-
-				await pollUntil(
-					"every connection it opened closes",
-					() => proxy.activeConnections === 0,
-					1_000,
-					systemClock,
-				);
-			},
-		);
-
 		it("ends a start at its deadline and closes every connection it opened", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());
 			const topic = uniqueTopic();
@@ -167,6 +140,35 @@ describe(RedisBroker, () => {
 				() => proxy.activeConnections === 0,
 				1_000,
 				systemClock,
+			);
+		});
+
+		describe("when the caller aborts mid-call", () => {
+			it.each(calls)(
+				"ends a $name with the caller's reason, and closes every connection it opened",
+				async ({ call }) => {
+					using proxy = await FaultProxy.start(brokerUrl());
+					const topic = uniqueTopic();
+					const flume = instances.charging(topic.name, { url: proxy.url });
+					const held = proxy.stallOn(topic.name);
+					const caller = new AbortController();
+					const reason = new Error("deploy cancelled");
+					const ending = rejectionOf(
+						call(flume, topic, { signal: caller.signal }),
+					);
+					await held;
+
+					caller.abort(reason);
+
+					expect(await ending).toBe(reason);
+
+					await pollUntil(
+						"every connection it opened closes",
+						() => proxy.activeConnections === 0,
+						1_000,
+						systemClock,
+					);
+				},
 			);
 		});
 	});
@@ -209,30 +211,6 @@ describe(RedisBroker, () => {
 						deadlineMs: 1_000,
 					}),
 				);
-			},
-		);
-
-		it.each(calls)(
-			"ends a $name with the caller's reason when the caller aborts mid-call",
-			async ({ call }) => {
-				using proxy = await FaultProxy.start(brokerUrl());
-				const topic = uniqueTopic();
-				await instances.declare(topic.name, ["charge"]);
-				const operator = await instances.operator({ url: proxy.url });
-				const held = proxy.stallOn(parkingStreamKey(chargeOf(topic)));
-				const caller = new AbortController();
-				const reason = new Error("redrive cancelled");
-				const ending = rejectionOf(
-					call(operator, topic, {
-						limit: 10,
-						signal: caller.signal,
-					}),
-				);
-				await held;
-
-				caller.abort(reason);
-
-				expect(await ending).toBe(reason);
 			},
 		);
 
@@ -283,6 +261,32 @@ describe(RedisBroker, () => {
 					redriven: ["order-1", "order-2", "order-3"],
 				},
 			});
+		});
+
+		describe("when the caller aborts mid-call", () => {
+			it.each(calls)(
+				"ends a $name with the caller's reason",
+				async ({ call }) => {
+					using proxy = await FaultProxy.start(brokerUrl());
+					const topic = uniqueTopic();
+					await instances.declare(topic.name, ["charge"]);
+					const operator = await instances.operator({ url: proxy.url });
+					const held = proxy.stallOn(parkingStreamKey(chargeOf(topic)));
+					const caller = new AbortController();
+					const reason = new Error("redrive cancelled");
+					const ending = rejectionOf(
+						call(operator, topic, {
+							limit: 10,
+							signal: caller.signal,
+						}),
+					);
+					await held;
+
+					caller.abort(reason);
+
+					expect(await ending).toBe(reason);
+				},
+			);
 		});
 	});
 });

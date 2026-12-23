@@ -28,7 +28,7 @@ describe(untilInFlight, () => {
 		["emits", { emits: 2, acknowledgements: 3 }],
 		["acknowledgements", { emits: 3, acknowledgements: 2 }],
 	])(
-		"rejects when too few %s ever wait on an answer",
+		"rejects with too few %s ever waiting on an answer",
 		async (_kind, requests) => {
 			const failure = await rejectionOf(
 				runOnClock(clock, untilInFlight(requests, clock)),

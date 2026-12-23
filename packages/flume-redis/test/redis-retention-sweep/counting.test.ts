@@ -79,28 +79,6 @@ describe(RedisRetentionSweep, () => {
 		expect(await harness.sweeps.totalsOf(chargeOf(topic))).toBeUndefined();
 	});
 
-	it("counts each subscription by its own position when one stands inside what was removed", async () => {
-		const topic = uniqueTopic();
-		await harness.topics.store(topic);
-		await harness.topics.subscribe(chargeOf(topic), {
-			read: 2,
-			acknowledged: 2,
-		});
-		await harness.topics.subscribe(billingSubscription(topic, "audit"));
-
-		await harness.sweeps.run(topic);
-
-		expect({
-			charge: await harness.sweeps.totalsOf(chargeOf(topic)),
-			audit: await harness.sweeps.totalsOf(billingSubscription(topic, "audit")),
-			remaining: (await harness.topics.ids(topic)).length,
-		}).toEqual({
-			charge: { ...NO_GAPS, neverDelivered: exact(1) },
-			audit: { ...NO_GAPS, neverDelivered: exact(3) },
-			remaining: 2,
-		});
-	});
-
 	it("adds what each broadcast instance had yet to receive to its subscription's totals, with no field of the instance's own", async () => {
 		const topic = uniqueTopic();
 		await harness.topics.store(topic);
@@ -112,23 +90,6 @@ describe(RedisRetentionSweep, () => {
 		expect(await harness.server.client.hGetAll(gapsKey(topic))).toEqual({
 			"billing:charge:never": "6",
 			"counted-deletion": "0-0",
-		});
-	});
-
-	it("counts each held message once when it removes them over several chunks", async () => {
-		const topic = uniqueTopic();
-		const held = Array.from({ length: 250 }, (_, index) => index + 1);
-		await harness.topics.store(topic, held);
-		await harness.topics.subscribe(chargeOf(topic), {
-			read: held.length,
-			acknowledged: 0,
-		});
-
-		await harness.sweeps.run(topic, { cutoffServerMs: held.length + 1 });
-
-		expect(await harness.sweeps.totalsOf(chargeOf(topic))).toEqual({
-			...NO_GAPS,
-			removedWhilePending: exact(held.length),
 		});
 	});
 
@@ -330,6 +291,51 @@ describe(RedisRetentionSweep, () => {
 			expect(await harness.sweeps.expiredOf(chargeOf(topic))).toEqual({
 				expired: 0,
 				unknown: 1,
+			});
+		});
+	});
+
+	describe("when one stands inside what was removed", () => {
+		it("counts each subscription by its own position", async () => {
+			const topic = uniqueTopic();
+			await harness.topics.store(topic);
+			await harness.topics.subscribe(chargeOf(topic), {
+				read: 2,
+				acknowledged: 2,
+			});
+			await harness.topics.subscribe(billingSubscription(topic, "audit"));
+
+			await harness.sweeps.run(topic);
+
+			expect({
+				charge: await harness.sweeps.totalsOf(chargeOf(topic)),
+				audit: await harness.sweeps.totalsOf(
+					billingSubscription(topic, "audit"),
+				),
+				remaining: (await harness.topics.ids(topic)).length,
+			}).toEqual({
+				charge: { ...NO_GAPS, neverDelivered: exact(1) },
+				audit: { ...NO_GAPS, neverDelivered: exact(3) },
+				remaining: 2,
+			});
+		});
+	});
+
+	describe("when it removes them over several chunks", () => {
+		it("counts each held message once", async () => {
+			const topic = uniqueTopic();
+			const held = Array.from({ length: 250 }, (_, index) => index + 1);
+			await harness.topics.store(topic, held);
+			await harness.topics.subscribe(chargeOf(topic), {
+				read: held.length,
+				acknowledged: 0,
+			});
+
+			await harness.sweeps.run(topic, { cutoffServerMs: held.length + 1 });
+
+			expect(await harness.sweeps.totalsOf(chargeOf(topic))).toEqual({
+				...NO_GAPS,
+				removedWhilePending: exact(held.length),
 			});
 		});
 	});

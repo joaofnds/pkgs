@@ -54,16 +54,6 @@ describe(PositionWatch, () => {
 		expect(watch.judged).toBe(false);
 	});
 
-	it("is not judged when its observations are less than a threshold apart", async () => {
-		await watch.observe(async () => observationOf([position]));
-		clock.advance(THRESHOLD_MS - 1);
-		await watch.observe(async () => observationOf([position]));
-
-		await watch.observe(async () => observationOf([position]));
-
-		expect(watch.judged).toBe(false);
-	});
-
 	it.each([
 		["another instance's position", { ...position, instanceId: "holder" }],
 		[
@@ -126,6 +116,18 @@ describe(PositionWatch, () => {
 			await watch.observe(async () => observationOf([]));
 
 			expect([failure, watch.judged]).toEqual([refused, false]);
+		});
+	});
+
+	describe("when its observations are less than a threshold apart", () => {
+		it("is not judged", async () => {
+			await watch.observe(async () => observationOf([position]));
+			clock.advance(THRESHOLD_MS - 1);
+			await watch.observe(async () => observationOf([position]));
+
+			await watch.observe(async () => observationOf([position]));
+
+			expect(watch.judged).toBe(false);
 		});
 	});
 });

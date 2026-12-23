@@ -48,22 +48,6 @@ describe(topologyRead, () => {
 		},
 	);
 
-	it("refuses the read as disconnected when its connection breaks before the reply", async () => {
-		const broke = new SocketClosedUnexpectedlyError();
-
-		const refusal = await rejectionOf(
-			topologyRead(DOWN, () => Promise.reject(broke)),
-		);
-
-		expect(refusal).toEqual(
-			expect.objectContaining({
-				constructor: TopologyReadRefusedError,
-				reason: "disconnected",
-				cause: broke,
-			}),
-		);
-	});
-
 	it("passes on the refusal of a write made within the read, though the connection is down", async () => {
 		const refused = new TopologyWriteRefusedError("unavailable");
 
@@ -82,6 +66,24 @@ describe(topologyRead, () => {
 		);
 
 		expect(failure).toBe(reply);
+	});
+
+	describe("when its connection breaks before the reply", () => {
+		it("refuses the read as disconnected", async () => {
+			const broke = new SocketClosedUnexpectedlyError();
+
+			const refusal = await rejectionOf(
+				topologyRead(DOWN, () => Promise.reject(broke)),
+			);
+
+			expect(refusal).toEqual(
+				expect.objectContaining({
+					constructor: TopologyReadRefusedError,
+					reason: "disconnected",
+					cause: broke,
+				}),
+			);
+		});
 	});
 });
 
@@ -113,22 +115,6 @@ describe(topologyWrite, () => {
 		},
 	);
 
-	it("refuses the write as unavailable when its connection breaks before the reply", async () => {
-		const broke = new SocketClosedUnexpectedlyError();
-
-		const refusal = await rejectionOf(
-			topologyWrite(DOWN, () => Promise.reject(broke)),
-		);
-
-		expect(refusal).toEqual(
-			expect.objectContaining({
-				constructor: TopologyWriteRefusedError,
-				reason: "unavailable",
-				cause: broke,
-			}),
-		);
-	});
-
 	it("passes on a reply no code it knows names, though the connection is down", async () => {
 		const reply = new ErrorReply("ERR an error no code names");
 
@@ -137,5 +123,23 @@ describe(topologyWrite, () => {
 		);
 
 		expect(failure).toBe(reply);
+	});
+
+	describe("when its connection breaks before the reply", () => {
+		it("refuses the write as unavailable", async () => {
+			const broke = new SocketClosedUnexpectedlyError();
+
+			const refusal = await rejectionOf(
+				topologyWrite(DOWN, () => Promise.reject(broke)),
+			);
+
+			expect(refusal).toEqual(
+				expect.objectContaining({
+					constructor: TopologyWriteRefusedError,
+					reason: "unavailable",
+					cause: broke,
+				}),
+			);
+		});
 	});
 });

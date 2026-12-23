@@ -115,31 +115,6 @@ describe(RedisBroker, () => {
 			});
 		});
 
-		it("rejects as lost when the redrive stream is gone, leaving the page parked", async () => {
-			const { broker, sub } = await brokers.declare();
-			await server.client.del(redriveStreamKey(sub));
-			await server.parking.park(sub, "1-0");
-
-			const refusal = await rejectionOf(redriving(broker, sub, { limit: 10 }));
-
-			expect({
-				refusal,
-				parked: await server.parking.parkedIds(sub),
-				redriven: await server.parking.redriven(sub),
-			}).toEqual({
-				refusal: expect.objectContaining({
-					constructor: TopologyLostError,
-					cause: expect.objectContaining({
-						constructor: UnexpectedRedisTypeError,
-						key: redriveStreamKey(sub),
-						type: "none",
-					}),
-				}),
-				parked: ["1-0"],
-				redriven: [],
-			});
-		});
-
 		it("checks its rules against the subscription's record entries as the server holds them", async () => {
 			const charge = await server.parking.redrivable("1-0");
 			await server.client.set(topicEntryKey(charge.topic), "topic entry");
@@ -164,32 +139,6 @@ describe(RedisBroker, () => {
 					subscription: { kind: "absent" },
 				},
 			]);
-		});
-
-		it("moves nothing when its rules refuse the entries, rejecting with their refusal", async () => {
-			const charge = await server.parking.redrivable("1-0", "2-0");
-			const broker = await brokers.connect();
-			const refused = new Error("retired");
-
-			const refusal = await rejectionOf(
-				redriving(
-					broker,
-					charge,
-					{ limit: 10 },
-					{
-						...frameMover,
-						admit: () => {
-							throw refused;
-						},
-					},
-				),
-			);
-
-			expect({
-				refusal,
-				redriven: await server.parking.redriven(charge),
-				parked: await server.parking.parkedIds(charge),
-			}).toEqual({ refusal: refused, redriven: [], parked: ["1-0", "2-0"] });
 		});
 
 		it("moves each entry once while brokers on other connections redrive the same parking", async () => {
@@ -333,48 +282,6 @@ describe(RedisBroker, () => {
 			});
 		});
 
-		it("rejects as lost when the redrive key holds another type, leaving the page parked", async () => {
-			const charge = chargeOf(uniqueTopic());
-			await server.parking.park(charge, "1-0");
-			await server.client.set(redriveStreamKey(charge), "not a stream");
-			const broker = await brokers.connect();
-
-			const refusal = await rejectionOf(
-				redriving(broker, charge, { limit: 10 }),
-			);
-
-			expect({
-				refusal,
-				parked: await server.parking.parkedIds(charge),
-			}).toEqual({
-				refusal: expect.objectContaining({
-					constructor: TopologyLostError,
-					cause: new UnexpectedRedisTypeError({
-						key: redriveStreamKey(charge),
-						type: "string",
-					}),
-				}),
-				parked: ["1-0"],
-			});
-		});
-
-		it("rejects as lost when the parking key holds another type, keeping the server's error", async () => {
-			const charge = chargeOf(uniqueTopic());
-			await server.client.set(parkingStreamKey(charge), "not a stream");
-			const broker = await brokers.connect();
-
-			const refusal = await rejectionOf(
-				redriving(broker, charge, { limit: 10 }),
-			);
-
-			expect(refusal).toEqual(
-				expect.objectContaining({
-					constructor: ParkingLostError,
-					cause: errorReply("WRONGTYPE"),
-				}),
-			);
-		});
-
 		it("refuses an after that is not a stream id", async () => {
 			const broker = await brokers.connect();
 
@@ -389,25 +296,6 @@ describe(RedisBroker, () => {
 				new InvalidFlumeConfigurationError({
 					field: "parked.after",
 					requirement: "a position a listing returned",
-				}),
-			);
-		});
-
-		it("refuses as permission when its user may not read the parking stream, keeping the server's error", async () => {
-			await using user = await server.userWithout("xrange");
-			const broker = await brokers.connect({ url: user.url });
-
-			const refusal = await rejectionOf(
-				redriving(broker, chargeOf(uniqueTopic()), {
-					limit: 10,
-				}),
-			);
-
-			expect(refusal).toEqual(
-				expect.objectContaining({
-					constructor: TopologyReadRefusedError,
-					reason: "permission",
-					cause: errorReply("NOPERM"),
 				}),
 			);
 		});
@@ -449,24 +337,6 @@ describe(RedisBroker, () => {
 			expect(rejection).toBe(reason);
 		});
 
-		it("refuses as unavailable when its connection breaks before the server answers the move", async () => {
-			using proxy = await FaultProxy.start(brokerUrl());
-			const charge = await server.parking.redrivable("1-0");
-			const broker = await brokers.connect({ url: proxy.url });
-			const committing = proxy.stallOn("EXEC");
-			const refusal = rejectionOf(redriving(broker, charge, { limit: 1 }));
-			await committing;
-
-			proxy.sever();
-
-			expect(await refusal).toEqual(
-				expect.objectContaining({
-					constructor: TopologyWriteRefusedError,
-					reason: "unavailable",
-				}),
-			);
-		});
-
 		it("refuses as disconnected while its transaction connection is down", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());
 			const instance = createFlumeInstance({ clock: systemClock, random });
@@ -500,6 +370,150 @@ describe(RedisBroker, () => {
 					reason: "disconnected",
 				}),
 			);
+		});
+
+		describe("when the redrive stream is gone", () => {
+			it("rejects as lost, leaving the page parked", async () => {
+				const { broker, sub } = await brokers.declare();
+				await server.client.del(redriveStreamKey(sub));
+				await server.parking.park(sub, "1-0");
+
+				const refusal = await rejectionOf(
+					redriving(broker, sub, { limit: 10 }),
+				);
+
+				expect({
+					refusal,
+					parked: await server.parking.parkedIds(sub),
+					redriven: await server.parking.redriven(sub),
+				}).toEqual({
+					refusal: expect.objectContaining({
+						constructor: TopologyLostError,
+						cause: expect.objectContaining({
+							constructor: UnexpectedRedisTypeError,
+							key: redriveStreamKey(sub),
+							type: "none",
+						}),
+					}),
+					parked: ["1-0"],
+					redriven: [],
+				});
+			});
+		});
+
+		describe("when its rules refuse the entries", () => {
+			it("moves nothing, rejecting with their refusal", async () => {
+				const charge = await server.parking.redrivable("1-0", "2-0");
+				const broker = await brokers.connect();
+				const refused = new Error("retired");
+
+				const refusal = await rejectionOf(
+					redriving(
+						broker,
+						charge,
+						{ limit: 10 },
+						{
+							...frameMover,
+							admit: () => {
+								throw refused;
+							},
+						},
+					),
+				);
+
+				expect({
+					refusal,
+					redriven: await server.parking.redriven(charge),
+					parked: await server.parking.parkedIds(charge),
+				}).toEqual({ refusal: refused, redriven: [], parked: ["1-0", "2-0"] });
+			});
+		});
+
+		describe("when the redrive key holds another type", () => {
+			it("rejects as lost, leaving the page parked", async () => {
+				const charge = chargeOf(uniqueTopic());
+				await server.parking.park(charge, "1-0");
+				await server.client.set(redriveStreamKey(charge), "not a stream");
+				const broker = await brokers.connect();
+
+				const refusal = await rejectionOf(
+					redriving(broker, charge, { limit: 10 }),
+				);
+
+				expect({
+					refusal,
+					parked: await server.parking.parkedIds(charge),
+				}).toEqual({
+					refusal: expect.objectContaining({
+						constructor: TopologyLostError,
+						cause: new UnexpectedRedisTypeError({
+							key: redriveStreamKey(charge),
+							type: "string",
+						}),
+					}),
+					parked: ["1-0"],
+				});
+			});
+		});
+
+		describe("when the parking key holds another type", () => {
+			it("rejects as lost, keeping the server's error", async () => {
+				const charge = chargeOf(uniqueTopic());
+				await server.client.set(parkingStreamKey(charge), "not a stream");
+				const broker = await brokers.connect();
+
+				const refusal = await rejectionOf(
+					redriving(broker, charge, { limit: 10 }),
+				);
+
+				expect(refusal).toEqual(
+					expect.objectContaining({
+						constructor: ParkingLostError,
+						cause: errorReply("WRONGTYPE"),
+					}),
+				);
+			});
+		});
+
+		describe("when its user may not read the parking stream", () => {
+			it("refuses as permission, keeping the server's error", async () => {
+				await using user = await server.userWithout("xrange");
+				const broker = await brokers.connect({ url: user.url });
+
+				const refusal = await rejectionOf(
+					redriving(broker, chargeOf(uniqueTopic()), {
+						limit: 10,
+					}),
+				);
+
+				expect(refusal).toEqual(
+					expect.objectContaining({
+						constructor: TopologyReadRefusedError,
+						reason: "permission",
+						cause: errorReply("NOPERM"),
+					}),
+				);
+			});
+		});
+
+		describe("when its connection breaks before the server answers the move", () => {
+			it("refuses as unavailable", async () => {
+				using proxy = await FaultProxy.start(brokerUrl());
+				const charge = await server.parking.redrivable("1-0");
+				const broker = await brokers.connect({ url: proxy.url });
+				const committing = proxy.stallOn("EXEC");
+				const refusal = rejectionOf(redriving(broker, charge, { limit: 1 }));
+				await committing;
+
+				proxy.sever();
+
+				expect(await refusal).toEqual(
+					expect.objectContaining({
+						constructor: TopologyWriteRefusedError,
+						reason: "unavailable",
+					}),
+				);
+			});
 		});
 	});
 });

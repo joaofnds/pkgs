@@ -147,31 +147,6 @@ describe(Worker, () => {
 	});
 
 	describe("attempt accounting", () => {
-		it("attempts the handler on a fresh delivery even when maxAttempts is 1", async () => {
-			const sub = sendEmail({ handler, maxAttempts: 1 });
-			await workers.running(sub);
-
-			await broker.deliverFresh(sub, {
-				id: "1",
-				body: jsonEnvelope({ x: 1 }),
-			});
-
-			expect(handler.events).toHaveLength(1);
-		});
-
-		it("acks a successful fresh delivery without parking it when maxAttempts is 1", async () => {
-			const sub = sendEmail({ handler, maxAttempts: 1 });
-			await workers.running(sub);
-
-			const msg = await broker.deliverFresh(sub, {
-				id: "1",
-				body: jsonEnvelope({ x: 1 }),
-			});
-
-			expect(msg.acked).toBe(true);
-			expect(broker.parkedBy(sub)).toHaveLength(0);
-		});
-
 		describe("when maxAttempts is 1 and the first attempt fails", () => {
 			let body: Bytes;
 			let sub: Subscription;
@@ -257,6 +232,33 @@ describe(Worker, () => {
 
 			it("acks the redelivery without parking it", () => {
 				expect(second.acked).toBe(true);
+				expect(broker.parkedBy(sub)).toHaveLength(0);
+			});
+		});
+
+		describe("when maxAttempts is 1", () => {
+			it("attempts the handler on a fresh delivery", async () => {
+				const sub = sendEmail({ handler, maxAttempts: 1 });
+				await workers.running(sub);
+
+				await broker.deliverFresh(sub, {
+					id: "1",
+					body: jsonEnvelope({ x: 1 }),
+				});
+
+				expect(handler.events).toHaveLength(1);
+			});
+
+			it("acks a successful fresh delivery without parking it", async () => {
+				const sub = sendEmail({ handler, maxAttempts: 1 });
+				await workers.running(sub);
+
+				const msg = await broker.deliverFresh(sub, {
+					id: "1",
+					body: jsonEnvelope({ x: 1 }),
+				});
+
+				expect(msg.acked).toBe(true);
 				expect(broker.parkedBy(sub)).toHaveLength(0);
 			});
 		});

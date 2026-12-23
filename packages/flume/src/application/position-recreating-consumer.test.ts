@@ -75,14 +75,6 @@ describe(PositionRecreatingConsumer, () => {
 		]);
 	});
 
-	it("ends as stopped when stopped while it reads", async () => {
-		const handle = await positions.consumeThrough(consumer, refreshCache);
-
-		await handle.stop();
-
-		expect(await handle.lifetime.terminal).toEqual({ status: "stopped" });
-	});
-
 	it("leaves a competing consumer's loss to end it", async () => {
 		const handle = await positions.consumeThrough(consumer, charge);
 
@@ -338,18 +330,30 @@ describe(PositionRecreatingConsumer, () => {
 			});
 		});
 
-		it("ends as stopped when stopped during the delay", async () => {
+		describe("when stopped during the delay", () => {
+			it("ends as stopped", async () => {
+				const handle = await positions.consumeThrough(consumer, refreshCache);
+				endAsLost(broker, refreshCache);
+				await nextTurn();
+
+				await handle.stop();
+				await elapse(clock, MAX_RECONNECT_DELAY_MS);
+
+				expect([await handle.lifetime.terminal, positions.created]).toEqual([
+					{ status: "stopped" },
+					[],
+				]);
+			});
+		});
+	});
+
+	describe("when stopped while it reads", () => {
+		it("ends as stopped", async () => {
 			const handle = await positions.consumeThrough(consumer, refreshCache);
-			endAsLost(broker, refreshCache);
-			await nextTurn();
 
 			await handle.stop();
-			await elapse(clock, MAX_RECONNECT_DELAY_MS);
 
-			expect([await handle.lifetime.terminal, positions.created]).toEqual([
-				{ status: "stopped" },
-				[],
-			]);
+			expect(await handle.lifetime.terminal).toEqual({ status: "stopped" });
 		});
 	});
 });

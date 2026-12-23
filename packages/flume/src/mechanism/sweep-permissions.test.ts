@@ -184,18 +184,6 @@ describe(SweepPermissions, () => {
 			expect(outcome).toEqual({ status: "refused" });
 		});
 
-		it("rests it once more when it is refused again", async () => {
-			await permissions.attempt(orders, (steps) =>
-				steps.run("topic", deniedStep),
-			);
-
-			const permitted = await permissions.attempt(orders, async (steps) =>
-				steps.permitted("topic"),
-			);
-
-			expect(permitted).toBe(false);
-		});
-
 		it("reports a refusal that comes after the step has run", async () => {
 			await permissions.attempt(orders, (steps) =>
 				steps.run("topic", async () => "swept"),
@@ -206,6 +194,20 @@ describe(SweepPermissions, () => {
 			);
 
 			expect(refusal).toBeInstanceOf(SweepRefusedError);
+		});
+
+		describe("when it is refused again", () => {
+			it("rests it once more", async () => {
+				await permissions.attempt(orders, (steps) =>
+					steps.run("topic", deniedStep),
+				);
+
+				const permitted = await permissions.attempt(orders, async (steps) =>
+					steps.permitted("topic"),
+				);
+
+				expect(permitted).toBe(false);
+			});
 		});
 	});
 

@@ -94,26 +94,6 @@ describe(NatsBroker, () => {
 			await brokers.close();
 		});
 
-		it("takes no delivery past its slots when the connection comes back with some of them taken", async () => {
-			using proxy = await FaultProxy.start(brokerUrl());
-			const broker = await brokers.connect({ servers: [proxy.url], probe });
-			await consumers.consume(broker, sub, deliveries.hold);
-			await publishedEach(publisher, sub.topic, [1, 2]);
-			await deliveries.held(2);
-
-			await cutWhilePulling({ proxy, position, probe });
-			await publishedEach(publisher, sub.topic, [3, 4, 5, 6, 7, 8]);
-			await deliveries.held(SLOTS);
-
-			const { num_ack_pending, num_pending } = await position.info();
-
-			expect({
-				held: deliveries.messages.length,
-				num_ack_pending,
-				num_pending,
-			}).toEqual({ held: SLOTS, num_ack_pending: SLOTS, num_pending: 4 });
-		});
-
 		it("still extends a delivery it held as its connection dropped once it is back", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());
 			const broker = await brokers.connect({ servers: [proxy.url], probe });
@@ -202,5 +182,27 @@ describe(NatsBroker, () => {
 				});
 			},
 		);
+
+		describe("when the connection comes back with some of them taken", () => {
+			it("takes no delivery past its slots", async () => {
+				using proxy = await FaultProxy.start(brokerUrl());
+				const broker = await brokers.connect({ servers: [proxy.url], probe });
+				await consumers.consume(broker, sub, deliveries.hold);
+				await publishedEach(publisher, sub.topic, [1, 2]);
+				await deliveries.held(2);
+
+				await cutWhilePulling({ proxy, position, probe });
+				await publishedEach(publisher, sub.topic, [3, 4, 5, 6, 7, 8]);
+				await deliveries.held(SLOTS);
+
+				const { num_ack_pending, num_pending } = await position.info();
+
+				expect({
+					held: deliveries.messages.length,
+					num_ack_pending,
+					num_pending,
+				}).toEqual({ held: SLOTS, num_ack_pending: SLOTS, num_pending: 4 });
+			});
+		});
 	});
 });

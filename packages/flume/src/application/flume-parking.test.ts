@@ -189,9 +189,24 @@ describe(Flume, () => {
 		});
 
 		describe("when the subscription's entries leave nothing to list", () => {
-			it.each(PARKING_REFUSALS)(
-				"refuses when %s",
-				async (_, change, reason) => {
+			it("refuses a subscription the record does not hold", async () => {
+				expect(
+					await rejectionOf(
+						flume.parked(
+							{ topic: "orders", subscription: "unknown" },
+							{ limit: 100 },
+						),
+					),
+				).toEqual(
+					expect.objectContaining({
+						constructor: ParkingRejectedError,
+						reason: "not-declared",
+					}),
+				);
+			});
+
+			describe.each(PARKING_REFUSALS)("when %s", (_, change, reason) => {
+				it("refuses", async () => {
 					change(server);
 
 					expect(
@@ -207,23 +222,7 @@ describe(Flume, () => {
 							reason,
 						}),
 					);
-				},
-			);
-
-			it("refuses a subscription the record does not hold", async () => {
-				expect(
-					await rejectionOf(
-						flume.parked(
-							{ topic: "orders", subscription: "unknown" },
-							{ limit: 100 },
-						),
-					),
-				).toEqual(
-					expect.objectContaining({
-						constructor: ParkingRejectedError,
-						reason: "not-declared",
-					}),
-				);
+				});
 			});
 		});
 
@@ -501,25 +500,42 @@ describe(Flume, () => {
 				]).toEqual([1, ["undecodable"], 3]);
 			});
 
-			it("moves the messages behind them when it starts after the last one it skipped", async () => {
-				const first = await flume.redrive(
-					{ topic: "orders", subscription: "charge" },
-					{ limit: 1 },
-				);
+			describe("when it starts after the last one it skipped", () => {
+				it("moves the messages behind them", async () => {
+					const first = await flume.redrive(
+						{ topic: "orders", subscription: "charge" },
+						{ limit: 1 },
+					);
 
-				const next = await flume.redrive(
-					{ topic: "orders", subscription: "charge" },
-					{ limit: 100, after: first.skipped[0].position },
-				);
+					const next = await flume.redrive(
+						{ topic: "orders", subscription: "charge" },
+						{ limit: 100, after: first.skipped[0].position },
+					);
 
-				expect([first.moved, next]).toEqual([0, { moved: 3, skipped: [] }]);
+					expect([first.moved, next]).toEqual([0, { moved: 3, skipped: [] }]);
+				});
 			});
 		});
 
 		describe("when the subscription's entries leave nothing to redrive", () => {
-			it.each(PARKING_REFUSALS)(
-				"refuses when %s, and moves nothing",
-				async (_, change, reason) => {
+			it("refuses a subscription the record does not hold", async () => {
+				const refusal = await rejectionOf(
+					flume.redrive(
+						{ topic: "orders", subscription: "unknown" },
+						{ limit: 100 },
+					),
+				);
+
+				expect(refusal).toEqual(
+					expect.objectContaining({
+						constructor: ParkingRejectedError,
+						reason: "not-declared",
+					}),
+				);
+			});
+
+			describe.each(PARKING_REFUSALS)("when %s", (_, change, reason) => {
+				it("refuses, and moves nothing", async () => {
 					change(server);
 
 					const refusal = await rejectionOf(
@@ -540,23 +556,7 @@ describe(Flume, () => {
 						}),
 						3,
 					]);
-				},
-			);
-
-			it("refuses a subscription the record does not hold", async () => {
-				const refusal = await rejectionOf(
-					flume.redrive(
-						{ topic: "orders", subscription: "unknown" },
-						{ limit: 100 },
-					),
-				);
-
-				expect(refusal).toEqual(
-					expect.objectContaining({
-						constructor: ParkingRejectedError,
-						reason: "not-declared",
-					}),
-				);
+				});
 			});
 		});
 

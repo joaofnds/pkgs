@@ -9,19 +9,6 @@ const DAY = 24 * 60 * MINUTE;
 
 describe(TopicDeclaration, () => {
 	describe("deduplicationWindowMs", () => {
-		it("is 2 minutes when the topic declares none", () => {
-			expect(
-				ordersCreatedDeclaration({ maxAgeMs: DAY }).deduplicationWindowMs,
-			).toBe(2 * MINUTE);
-		});
-
-		it("is the topic's age when it declares none and the age is under 2 minutes", () => {
-			expect(
-				ordersCreatedDeclaration({ maxAgeMs: 90 * SECOND })
-					.deduplicationWindowMs,
-			).toBe(90 * SECOND);
-		});
-
 		it.each([
 			["1 second", SECOND, DAY],
 			["1 day", DAY, DAY],
@@ -53,5 +40,22 @@ describe(TopicDeclaration, () => {
 				);
 			},
 		);
+
+		describe("when the topic declares none", () => {
+			it("is 2 minutes", () => {
+				expect(
+					ordersCreatedDeclaration({ maxAgeMs: DAY }).deduplicationWindowMs,
+				).toBe(2 * MINUTE);
+			});
+		});
+
+		describe("when it declares none and the age is under 2 minutes", () => {
+			it("is the topic's age", () => {
+				expect(
+					ordersCreatedDeclaration({ maxAgeMs: 90 * SECOND })
+						.deduplicationWindowMs,
+				).toBe(90 * SECOND);
+			});
+		});
 	});
 });

@@ -85,38 +85,42 @@ describe(TopologyEntry, () => {
 				expect(read.settings).toEqual(settings);
 			});
 
-			it("keeps them when it retires the entry", () => {
-				const retired = TopicEntry.decode(later).retire();
+			describe("when it retires the entry", () => {
+				it("keeps them", () => {
+					const retired = TopicEntry.decode(later).retire();
 
-				expect(decodedEntry(retired)).toEqual({
-					version: 1,
-					owner: "billing",
-					declaredAt: 1,
-					state: "retired",
-					note: "added by a later release",
-					settings: { ...settings, hint: 1 },
+					expect(decodedEntry(retired)).toEqual({
+						version: 1,
+						owner: "billing",
+						declaredAt: 1,
+						state: "retired",
+						note: "added by a later release",
+						settings: { ...settings, hint: 1 },
+					});
 				});
 			});
 
-			it("keeps them when it reconciles the entry to a declaration", () => {
-				const declared = TopicEntry.settingsOf(
-					ordersCreatedDeclaration({ maxAgeMs: 2 * MINUTE_MS }),
-				);
+			describe("when it reconciles the entry to a declaration", () => {
+				it("keeps them", () => {
+					const declared = TopicEntry.settingsOf(
+						ordersCreatedDeclaration({ maxAgeMs: 2 * MINUTE_MS }),
+					);
 
-				const reconciled = TopicEntry.decode(later).reconciledTo(declared);
+					const reconciled = TopicEntry.decode(later).reconciledTo(declared);
 
-				expect(decodedEntry(reconciled)).toEqual({
-					version: 1,
-					owner: "billing",
-					declaredAt: 1,
-					state: "active",
-					note: "added by a later release",
-					settings: {
-						strategy: "untilAcknowledged",
-						maxAgeMs: 2 * MINUTE_MS,
-						deduplicationWindowMs: 2 * MINUTE_MS,
-						hint: 1,
-					},
+					expect(decodedEntry(reconciled)).toEqual({
+						version: 1,
+						owner: "billing",
+						declaredAt: 1,
+						state: "active",
+						note: "added by a later release",
+						settings: {
+							strategy: "untilAcknowledged",
+							maxAgeMs: 2 * MINUTE_MS,
+							deduplicationWindowMs: 2 * MINUTE_MS,
+							hint: 1,
+						},
+					});
 				});
 			});
 		});

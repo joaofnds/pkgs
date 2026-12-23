@@ -129,42 +129,6 @@ describe(RedisBroker, () => {
 			);
 		});
 
-		it("rejects as lost when the parking key holds another type, keeping the server's error", async () => {
-			const charge = chargeOf(uniqueTopic());
-			await server.client.set(parkingStreamKey(charge), "not a stream");
-			const broker = await brokers.connect();
-
-			const refusal = await rejectionOf(
-				parkingListed(broker, charge, { limit: 10 }),
-			);
-
-			expect(refusal).toEqual(
-				expect.objectContaining({
-					constructor: ParkingLostError,
-					cause: errorReply("WRONGTYPE"),
-				}),
-			);
-		});
-
-		it("refuses as permission when its user may not read the parking stream, keeping the server's error", async () => {
-			await using user = await server.userWithout("xrange");
-			const broker = await brokers.connect({ url: user.url });
-
-			const refusal = await rejectionOf(
-				parkingListed(broker, chargeOf(uniqueTopic()), {
-					limit: 10,
-				}),
-			);
-
-			expect(refusal).toEqual(
-				expect.objectContaining({
-					constructor: TopologyReadRefusedError,
-					reason: "permission",
-					cause: errorReply("NOPERM"),
-				}),
-			);
-		});
-
 		it("refuses as disconnected while the server is unreachable", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());
 			const broker = await brokers.connect({ url: proxy.url });
@@ -182,6 +146,46 @@ describe(RedisBroker, () => {
 					reason: "disconnected",
 				}),
 			);
+		});
+
+		describe("when the parking key holds another type", () => {
+			it("rejects as lost, keeping the server's error", async () => {
+				const charge = chargeOf(uniqueTopic());
+				await server.client.set(parkingStreamKey(charge), "not a stream");
+				const broker = await brokers.connect();
+
+				const refusal = await rejectionOf(
+					parkingListed(broker, charge, { limit: 10 }),
+				);
+
+				expect(refusal).toEqual(
+					expect.objectContaining({
+						constructor: ParkingLostError,
+						cause: errorReply("WRONGTYPE"),
+					}),
+				);
+			});
+		});
+
+		describe("when its user may not read the parking stream", () => {
+			it("refuses as permission, keeping the server's error", async () => {
+				await using user = await server.userWithout("xrange");
+				const broker = await brokers.connect({ url: user.url });
+
+				const refusal = await rejectionOf(
+					parkingListed(broker, chargeOf(uniqueTopic()), {
+						limit: 10,
+					}),
+				);
+
+				expect(refusal).toEqual(
+					expect.objectContaining({
+						constructor: TopologyReadRefusedError,
+						reason: "permission",
+						cause: errorReply("NOPERM"),
+					}),
+				);
+			});
 		});
 	});
 

@@ -389,32 +389,34 @@ describe(Flume, () => {
 				);
 			});
 
-			it("rejects with the caller's reason when the caller aborts", async () => {
-				const caller = new AbortController();
-				const reason = new Error("deploy cancelled");
-				const retiring = rejectionOf(
-					flume.retire([charge], { signal: caller.signal }),
-				);
-				await nextTurn();
+			describe("when the caller aborts", () => {
+				it("rejects with the caller's reason", async () => {
+					const caller = new AbortController();
+					const reason = new Error("deploy cancelled");
+					const retiring = rejectionOf(
+						flume.retire([charge], { signal: caller.signal }),
+					);
+					await nextTurn();
 
-				caller.abort(reason);
+					caller.abort(reason);
 
-				expect(await retiring).toEqual(reason);
-			});
+					expect(await retiring).toEqual(reason);
+				});
 
-			it("closes the broker when the caller aborts", async () => {
-				const caller = new AbortController();
-				const reason = new Error("deploy cancelled");
-				const retiring = rejectionOf(
-					flume.retire([charge], { signal: caller.signal }),
-				);
-				await nextTurn();
+				it("closes the broker", async () => {
+					const caller = new AbortController();
+					const reason = new Error("deploy cancelled");
+					const retiring = rejectionOf(
+						flume.retire([charge], { signal: caller.signal }),
+					);
+					await nextTurn();
 
-				caller.abort(reason);
+					caller.abort(reason);
 
-				await retiring;
+					await retiring;
 
-				expect(broker.connected).toBe(false);
+					expect(broker.connected).toBe(false);
+				});
 			});
 		});
 

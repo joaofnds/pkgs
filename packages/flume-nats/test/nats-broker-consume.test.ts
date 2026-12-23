@@ -74,7 +74,7 @@ describe(NatsBroker, () => {
 	});
 
 	describe("consume", () => {
-		it("acknowledges a delivery on the server when it is acked", async () => {
+		it("acknowledges an acked delivery on the server", async () => {
 			const broker = await brokers.connect();
 			await using held = await HeldDelivery.through(broker);
 			const { topicPosition } = labelPrintStreams(inspector, held.token);

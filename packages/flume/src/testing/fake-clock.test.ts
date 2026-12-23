@@ -87,14 +87,6 @@ describe(FakeClock, () => {
 		expect({ firedEarly, fired }).toEqual({ firedEarly: false, fired: true });
 	});
 
-	it("moves time forward when no timer is due", () => {
-		const clock = new FakeClock(new Date(1_000));
-
-		clock.advance(25);
-
-		expect([clock.monotonicNow(), clock.now()]).toEqual([25, new Date(1_025)]);
-	});
-
 	it("moves wall time with the timers it fires", () => {
 		const clock = new FakeClock(new Date(1000));
 		const seen: number[] = [];
@@ -103,15 +95,6 @@ describe(FakeClock, () => {
 		clock.advance(30);
 
 		expect(seen).toEqual([1020]);
-	});
-
-	it("keeps time moving forward when a timer advances the clock further", () => {
-		const clock = new FakeClock();
-		clock.after(10, () => clock.advance(20));
-
-		clock.advance(10);
-
-		expect(clock.monotonicNow()).toBe(30);
 	});
 
 	it.each([
@@ -149,6 +132,30 @@ describe(FakeClock, () => {
 			clock.reset();
 
 			expect(clock.pendingTimers).toBe(0);
+		});
+	});
+
+	describe("when no timer is due", () => {
+		it("moves time forward", () => {
+			const clock = new FakeClock(new Date(1_000));
+
+			clock.advance(25);
+
+			expect([clock.monotonicNow(), clock.now()]).toEqual([
+				25,
+				new Date(1_025),
+			]);
+		});
+	});
+
+	describe("when a timer advances the clock further", () => {
+		it("keeps time moving forward", () => {
+			const clock = new FakeClock();
+			clock.after(10, () => clock.advance(20));
+
+			clock.advance(10);
+
+			expect(clock.monotonicNow()).toBe(30);
 		});
 	});
 });

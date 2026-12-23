@@ -96,7 +96,7 @@ describe(Flume, () => {
 		).toBe(true);
 	});
 
-	it("stops consuming when stopped", async () => {
+	it("stops consuming on its stop", async () => {
 		const handler = new RecordingHandler();
 		flume.topic("user.created");
 		flume.on({ topic: "user.created", subscription: "send-welcome" }, handler);
@@ -233,18 +233,6 @@ describe(Flume, () => {
 
 		afterEach(() => aged.deployment.stop());
 
-		it("parks it as retention-deadline when the server stored it too long ago for a retry", async () => {
-			await aged.declareAndStart();
-			aged.serverClock.set(new Date(startedAt.getTime() - nearAgeMs));
-
-			await aged.emitAndFail();
-
-			expect([aged.handler.events.length, aged.parkedCauses()]).toEqual([
-				1,
-				[{ cause: "retention-deadline" }],
-			]);
-		});
-
 		it("retries it while its next retry and lease fit inside its topic's age", async () => {
 			await aged.declareAndStart();
 
@@ -273,15 +261,6 @@ describe(Flume, () => {
 			]);
 		});
 
-		it("measures its time left by the server's clock when the instance's clock runs ahead", async () => {
-			aged.serverClock.set(new Date(startedAt.getTime() - nearAgeMs));
-			await aged.declareAndStart();
-
-			await aged.emitAndFail();
-
-			expect(aged.parkedCauses()).toEqual([]);
-		});
-
 		it("follows the server's clock on each sweep", async () => {
 			await aged.declareAndStart();
 			clock.advance(60_000);
@@ -305,6 +284,31 @@ describe(Flume, () => {
 			await aged.emitAndFail();
 
 			expect(aged.parkedCauses()).toEqual([{ cause: "retention-deadline" }]);
+		});
+
+		describe("when the server stored it too long ago for a retry", () => {
+			it("parks it as retention-deadline", async () => {
+				await aged.declareAndStart();
+				aged.serverClock.set(new Date(startedAt.getTime() - nearAgeMs));
+
+				await aged.emitAndFail();
+
+				expect([aged.handler.events.length, aged.parkedCauses()]).toEqual([
+					1,
+					[{ cause: "retention-deadline" }],
+				]);
+			});
+		});
+
+		describe("when the instance's clock runs ahead", () => {
+			it("measures its time left by the server's clock", async () => {
+				aged.serverClock.set(new Date(startedAt.getTime() - nearAgeMs));
+				await aged.declareAndStart();
+
+				await aged.emitAndFail();
+
+				expect(aged.parkedCauses()).toEqual([]);
+			});
 		});
 	});
 });

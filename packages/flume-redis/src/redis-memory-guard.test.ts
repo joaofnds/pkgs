@@ -107,31 +107,6 @@ describe(RedisMemoryGuard, () => {
 		},
 	);
 
-	it("warns once at start that memory is unbounded when the server has no maxmemory", async () => {
-		info.answer(infoMemory({ used: 100, max: 0 }));
-
-		await guard.start(new AbortController().signal);
-		await nextMemoryRead(clock);
-
-		expect(probe.memoryUnboundedCalls).toBe(1);
-	});
-
-	it("admits emits when the server has no maxmemory", async () => {
-		info.answer(infoMemory({ used: 100, max: 0 }));
-
-		await guard.start(new AbortController().signal);
-
-		expect(refusalOf(guard, eventId)).toBe("admitted");
-	});
-
-	it("shows its memory use as unbounded when the server has no maxmemory", async () => {
-		info.answer(infoMemory({ used: 100, max: 0 }));
-
-		await guard.start(new AbortController().signal);
-
-		expect(guard.memory).toEqual({ usedBytes: 100, maxBytes: "unbounded" });
-	});
-
 	it.each([
 		{
 			report: "lacks used_memory",
@@ -166,7 +141,7 @@ describe(RedisMemoryGuard, () => {
 				"# Memory\r\nused_memory:100\r\nmaxmemory:\r\nmaxmemory_policy:noeviction\r\n",
 		},
 	])(
-		"refuses to start when the server's memory report $report",
+		"refuses to start on a server whose memory report $report",
 		async ({ field, answer }) => {
 			info.answer(answer);
 
@@ -229,32 +204,6 @@ describe(RedisMemoryGuard, () => {
 		expect({ whileLoading, loaded: refusalOf(guard, eventId) }).toEqual({
 			whileLoading: refusedEmit("memory", eventId),
 			loaded: "admitted",
-		});
-	});
-
-	it("keeps the last reading when a read finds no readable memory figures", async () => {
-		info.answer(infoMemory({ used: 950, max: 1_000 }));
-		await guard.start(new AbortController().signal);
-
-		info.answer("# Memory\r\nmaxmemory_policy:noeviction\r\n");
-		await nextMemoryRead(clock);
-
-		expect(refusalOf(guard, eventId)).toEqual(refusedEmit("memory", eventId));
-	});
-
-	it("keeps the last reading when a read fails", async () => {
-		info.answer(infoMemory({ used: 950, max: 1_000 }));
-		await guard.start(new AbortController().signal);
-
-		info.refuse(new Error("connection lost"));
-		await nextMemoryRead(clock);
-		const afterFailure = refusalOf(guard, eventId);
-		info.answer(infoMemory({ used: 100, max: 1_000 }));
-		await nextMemoryRead(clock);
-
-		expect({ afterFailure, recovered: refusalOf(guard, eventId) }).toEqual({
-			afterFailure: refusedEmit("memory", eventId),
-			recovered: "admitted",
 		});
 	});
 
@@ -327,13 +276,72 @@ describe(RedisMemoryGuard, () => {
 		});
 	});
 
-	it("schedules no read when its start was aborted", async () => {
-		const aborting = new AbortController();
-		const starting = guard.start(aborting.signal);
+	describe("when the server has no maxmemory", () => {
+		it("warns once at start that memory is unbounded", async () => {
+			info.answer(infoMemory({ used: 100, max: 0 }));
 
-		aborting.abort();
-		await starting;
+			await guard.start(new AbortController().signal);
+			await nextMemoryRead(clock);
 
-		expect(clock.pendingTimers).toBe(0);
+			expect(probe.memoryUnboundedCalls).toBe(1);
+		});
+
+		it("admits emits", async () => {
+			info.answer(infoMemory({ used: 100, max: 0 }));
+
+			await guard.start(new AbortController().signal);
+
+			expect(refusalOf(guard, eventId)).toBe("admitted");
+		});
+
+		it("shows its memory use as unbounded", async () => {
+			info.answer(infoMemory({ used: 100, max: 0 }));
+
+			await guard.start(new AbortController().signal);
+
+			expect(guard.memory).toEqual({ usedBytes: 100, maxBytes: "unbounded" });
+		});
+	});
+
+	describe("when a read finds no readable memory figures", () => {
+		it("keeps the last reading", async () => {
+			info.answer(infoMemory({ used: 950, max: 1_000 }));
+			await guard.start(new AbortController().signal);
+
+			info.answer("# Memory\r\nmaxmemory_policy:noeviction\r\n");
+			await nextMemoryRead(clock);
+
+			expect(refusalOf(guard, eventId)).toEqual(refusedEmit("memory", eventId));
+		});
+	});
+
+	describe("when a read fails", () => {
+		it("keeps the last reading", async () => {
+			info.answer(infoMemory({ used: 950, max: 1_000 }));
+			await guard.start(new AbortController().signal);
+
+			info.refuse(new Error("connection lost"));
+			await nextMemoryRead(clock);
+			const afterFailure = refusalOf(guard, eventId);
+			info.answer(infoMemory({ used: 100, max: 1_000 }));
+			await nextMemoryRead(clock);
+
+			expect({ afterFailure, recovered: refusalOf(guard, eventId) }).toEqual({
+				afterFailure: refusedEmit("memory", eventId),
+				recovered: "admitted",
+			});
+		});
+	});
+
+	describe("when its start was aborted", () => {
+		it("schedules no read", async () => {
+			const aborting = new AbortController();
+			const starting = guard.start(aborting.signal);
+
+			aborting.abort();
+			await starting;
+
+			expect(clock.pendingTimers).toBe(0);
+		});
 	});
 });

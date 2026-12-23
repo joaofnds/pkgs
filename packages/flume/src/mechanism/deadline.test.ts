@@ -38,31 +38,35 @@ describe(Deadline, () => {
 		expect(woke).toBe(true);
 	});
 
-	it("never wakes before the deadline when time is fractional", () => {
-		const clock = new FakeClock();
-		const deadline = new Deadline(clock, 100);
-		clock.advance(0.5);
-		let woke = false;
+	describe("when time is fractional", () => {
+		it("never wakes before the deadline", () => {
+			const clock = new FakeClock();
+			const deadline = new Deadline(clock, 100);
+			clock.advance(0.5);
+			let woke = false;
 
-		deadline.onExpiry(() => {
-			woke = true;
+			deadline.onExpiry(() => {
+				woke = true;
+			});
+			clock.advance(99.4);
+
+			expect(woke).toBe(false);
 		});
-		clock.advance(99.4);
-
-		expect(woke).toBe(false);
 	});
 
-	it("wakes at once when the deadline has already passed", () => {
-		const clock = new FakeClock();
-		const deadline = new Deadline(clock, 100);
-		clock.advance(150);
-		let woke = false;
+	describe("when the deadline has already passed", () => {
+		it("wakes at once", () => {
+			const clock = new FakeClock();
+			const deadline = new Deadline(clock, 100);
+			clock.advance(150);
+			let woke = false;
 
-		deadline.onExpiry(() => {
-			woke = true;
+			deadline.onExpiry(() => {
+				woke = true;
+			});
+			clock.advance(0);
+
+			expect(woke).toBe(true);
 		});
-		clock.advance(0);
-
-		expect(woke).toBe(true);
 	});
 });

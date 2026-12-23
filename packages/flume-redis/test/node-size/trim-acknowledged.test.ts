@@ -24,15 +24,17 @@ describe(trimAcknowledged, () => {
 		await connections.close();
 	});
 
-	it("removes what every group acknowledged when one node holds the stream", async () => {
-		const stream = `flume-node-size-trim:${random.id()}`;
-		await storeInNodes(server.client, ONE_NODE, { stream, count: 10_100 });
-		await server.client.xGroupCreate(stream, "billing:charge", "10050-0");
+	describe("when one node holds the stream", () => {
+		it("removes what every group acknowledged", async () => {
+			const stream = `flume-node-size-trim:${random.id()}`;
+			await storeInNodes(server.client, ONE_NODE, { stream, count: 10_100 });
+			await server.client.xGroupCreate(stream, "billing:charge", "10050-0");
 
-		await trimAcknowledged(control, stream, "nothing", unlimited);
+			await trimAcknowledged(control, stream, "nothing", unlimited);
 
-		const [first] = await server.streams.ids(stream);
+			const [first] = await server.streams.ids(stream);
 
-		expect(first).toBe("10051-0");
+			expect(first).toBe("10051-0");
+		});
 	});
 });

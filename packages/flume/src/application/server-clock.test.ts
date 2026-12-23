@@ -24,13 +24,6 @@ describe(ServerClock, () => {
 		expect(serverClock.agoMs(0)).toBe(10_500);
 	});
 
-	it("keeps the server's time when the instance's clock is set back", async () => {
-		await serverClock.sample();
-		clock.set(new Date(1_000));
-
-		expect(serverClock.agoMs(0)).toBe(10_000);
-	});
-
 	it("takes the offset of a later sample in place of the earlier one", async () => {
 		await serverClock.sample();
 		serverMs = 3_000;
@@ -50,5 +43,14 @@ describe(ServerClock, () => {
 		await serverClock.sample();
 
 		expect(serverClock.remainingMs(12_500)).toBe(2_500);
+	});
+
+	describe("when the instance's clock is set back", () => {
+		it("keeps the server's time", async () => {
+			await serverClock.sample();
+			clock.set(new Date(1_000));
+
+			expect(serverClock.agoMs(0)).toBe(10_000);
+		});
 	});
 });

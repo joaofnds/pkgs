@@ -440,12 +440,14 @@ describe(Worker, () => {
 			});
 		});
 
-		it("reports nothing unconfirmed when the handler finishes after the drop", async () => {
-			held.release();
+		describe("when the handler finishes after the drop", () => {
+			it("reports nothing unconfirmed", async () => {
+				held.release();
 
-			await nextTurn();
+				await nextTurn();
 
-			expect(probe.ackFailedCalls).toEqual([]);
+				expect(probe.ackFailedCalls).toEqual([]);
+			});
 		});
 	});
 
@@ -550,22 +552,6 @@ describe(Worker, () => {
 		const first = new Error("first stop failed");
 		const third = new Error("third stop failed");
 
-		it("rejects when a single consumer fails to stop", async () => {
-			const consumer = new StopOverridingConsumer(
-				broker,
-				new Map([["first", () => Promise.reject(first)]]),
-			);
-			const w = await workers.running(sendEmail({ handler, name: "first" }), {
-				consumer,
-			});
-
-			const stopping = w.stop(AbortSignal.abort());
-
-			expect(await rejectionOf(stopping)).toMatchObject({
-				errors: [consumerStopFailure("first", first)],
-			});
-		});
-
 		it("stops the other consumers while one stop is still pending", async () => {
 			const held = Promise.withResolvers<void>();
 			const second = sendEmail({ handler, name: "second" });
@@ -624,6 +610,24 @@ describe(Worker, () => {
 				await rejectionOf(w.stop(AbortSignal.abort()));
 
 				expect(broker.isConsuming(second)).toBe(false);
+			});
+		});
+
+		describe("when a single consumer fails to stop", () => {
+			it("rejects", async () => {
+				const consumer = new StopOverridingConsumer(
+					broker,
+					new Map([["first", () => Promise.reject(first)]]),
+				);
+				const w = await workers.running(sendEmail({ handler, name: "first" }), {
+					consumer,
+				});
+
+				const stopping = w.stop(AbortSignal.abort());
+
+				expect(await rejectionOf(stopping)).toMatchObject({
+					errors: [consumerStopFailure("first", first)],
+				});
 			});
 		});
 	});

@@ -103,27 +103,6 @@ describe(Flume, () => {
 			expect(factory.built[0].random).toBe(random);
 		});
 
-		it("builds its broker for the system clock and random source when the host passes none", () => {
-			new Flume({ namespace: "billing", broker: factory.connect });
-
-			expect(factory.built[0].clock).toBeInstanceOf(SystemClock);
-			expect(factory.built[0].random).toBeInstanceOf(SystemRandom);
-		});
-
-		it("builds no broker when its configuration is invalid", () => {
-			expect(
-				() =>
-					new Flume({
-						namespace: "billing",
-						broker: factory.connect,
-						publishDeadlineMs: 99,
-					}),
-			).toThrow(
-				anError(InvalidFlumeConfigurationError, { field: "publishDeadlineMs" }),
-			);
-			expect(factory.built).toHaveLength(0);
-		});
-
 		it("refuses a random source that returns the wrong number of bytes", () => {
 			expect(
 				() =>
@@ -149,6 +128,33 @@ describe(Flume, () => {
 				anError(InvalidFlumeConfigurationError, { field: "random.bytes" }),
 			);
 			expect(factory.built).toHaveLength(0);
+		});
+
+		describe("when the host passes none", () => {
+			it("builds its broker for the system clock and random source", () => {
+				new Flume({ namespace: "billing", broker: factory.connect });
+
+				expect(factory.built[0].clock).toBeInstanceOf(SystemClock);
+				expect(factory.built[0].random).toBeInstanceOf(SystemRandom);
+			});
+		});
+
+		describe("when its configuration is invalid", () => {
+			it("builds no broker", () => {
+				expect(
+					() =>
+						new Flume({
+							namespace: "billing",
+							broker: factory.connect,
+							publishDeadlineMs: 99,
+						}),
+				).toThrow(
+					anError(InvalidFlumeConfigurationError, {
+						field: "publishDeadlineMs",
+					}),
+				);
+				expect(factory.built).toHaveLength(0);
+			});
 		});
 	});
 

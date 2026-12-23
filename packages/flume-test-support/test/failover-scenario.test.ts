@@ -83,17 +83,6 @@ describe(failoverScenario, () => {
 		expect(evidence.extensionsAfterFailover).toEqual(["fenced"]);
 	});
 
-	it("accepts the held event delivered again when the replica held it settled at another destination only", async () => {
-		const delivered: string[] = [];
-
-		const evidence = await drill.run({
-			...keepingHolderDeliveries(drill.controls, delivered),
-			settledOnReplica: settledAt("cache", () => delivered),
-		});
-
-		expect(evidence.held.deliveries).toBe(3);
-	});
-
 	it("reads stored events only once the failover is over", async () => {
 		const reads = new PhasedReads(
 			drill.controls.storedEvents,
@@ -483,6 +472,19 @@ describe(failoverScenario, () => {
 					}),
 				}),
 			);
+		});
+	});
+
+	describe("when the replica held the event settled at another destination only", () => {
+		it("accepts the held event delivered again", async () => {
+			const delivered: string[] = [];
+
+			const evidence = await drill.run({
+				...keepingHolderDeliveries(drill.controls, delivered),
+				settledOnReplica: settledAt("cache", () => delivered),
+			});
+
+			expect(evidence.held.deliveries).toBe(3);
 		});
 	});
 });

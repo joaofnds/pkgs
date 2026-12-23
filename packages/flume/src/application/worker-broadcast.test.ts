@@ -256,25 +256,6 @@ describe(Worker, () => {
 			}).toEqual({ attempts: 3, extensions: [1] });
 		});
 
-		it("extends its lease at once when its handler overran the deadline and a third of the lease", async () => {
-			const overran = Promise.withResolvers<void>();
-			const sub = sendEmail({
-				delivery: DeliveryMode.Broadcast,
-				leaseMs: 6_000,
-				handlerDeadlineMs: 1_000,
-				handler: { handle: () => overran.promise },
-			});
-			await workers.running(sub);
-			void broker.deliverFresh(sub, { id: "1", body: jsonEnvelope({}) });
-			await advanceInSteps(clock, { steps: 5, stepMs: 1_000 });
-
-			overran.resolve();
-			await nextTurn();
-			await elapse(clock, 0);
-
-			expect(broker.deliveries.map((msg) => msg.extensions)).toEqual([1]);
-		});
-
 		it("runs it no more once the worker stops during the retry delay", async () => {
 			const sub = sendEmail({
 				handler,
@@ -326,25 +307,6 @@ describe(Worker, () => {
 			});
 		});
 
-		it("lets go of it at once when its subscription ends during the retry delay", async () => {
-			const sub = sendEmail({
-				handler,
-				maxAttempts: 3,
-				delivery: DeliveryMode.Broadcast,
-			});
-			const w = await workers.running(sub);
-			handler.fail();
-			const delivering = rejectionOf(
-				broker.deliverFresh(sub, { id: "1", body: jsonEnvelope({}) }),
-			);
-			await nextTurn();
-
-			w.refuse(sub, new TopologyReadRefusedError("permission"));
-
-			expect(await settlesWithinATurn(delivering)).toBe(true);
-			expect(handler.events).toHaveLength(1);
-		});
-
 		it("drops it as exhausted once its last attempt in place fails", async () => {
 			const sub = sendEmail({
 				handler,
@@ -372,6 +334,48 @@ describe(Worker, () => {
 				settlement: { acked: true, nacked: false, parked: false },
 				dropped: ["exhausted"],
 				counted: [1],
+			});
+		});
+
+		describe("when its handler overran the deadline and a third of the lease", () => {
+			it("extends its lease at once", async () => {
+				const overran = Promise.withResolvers<void>();
+				const sub = sendEmail({
+					delivery: DeliveryMode.Broadcast,
+					leaseMs: 6_000,
+					handlerDeadlineMs: 1_000,
+					handler: { handle: () => overran.promise },
+				});
+				await workers.running(sub);
+				void broker.deliverFresh(sub, { id: "1", body: jsonEnvelope({}) });
+				await advanceInSteps(clock, { steps: 5, stepMs: 1_000 });
+
+				overran.resolve();
+				await nextTurn();
+				await elapse(clock, 0);
+
+				expect(broker.deliveries.map((msg) => msg.extensions)).toEqual([1]);
+			});
+		});
+
+		describe("when its subscription ends during the retry delay", () => {
+			it("lets go of it at once", async () => {
+				const sub = sendEmail({
+					handler,
+					maxAttempts: 3,
+					delivery: DeliveryMode.Broadcast,
+				});
+				const w = await workers.running(sub);
+				handler.fail();
+				const delivering = rejectionOf(
+					broker.deliverFresh(sub, { id: "1", body: jsonEnvelope({}) }),
+				);
+				await nextTurn();
+
+				w.refuse(sub, new TopologyReadRefusedError("permission"));
+
+				expect(await settlesWithinATurn(delivering)).toBe(true);
+				expect(handler.events).toHaveLength(1);
 			});
 		});
 	});
@@ -504,13 +508,15 @@ describe(Worker, () => {
 			]);
 		});
 
-		it("extends a copy found fenced no more when the handler runs again", async () => {
-			await elapse(clock, 1_666);
-			held.fail(new Error("cache unavailable"));
+		describe("when the handler runs again", () => {
+			it("extends a copy found fenced no more", async () => {
+				await elapse(clock, 1_666);
+				held.fail(new Error("cache unavailable"));
 
-			await advanceInSteps(clock, { steps: 6, stepMs: 1_666 });
+				await advanceInSteps(clock, { steps: 6, stepMs: 1_666 });
 
-			expect(delivered.fencedExtensions).toBe(1);
+				expect(delivered.fencedExtensions).toBe(1);
+			});
 		});
 	});
 });

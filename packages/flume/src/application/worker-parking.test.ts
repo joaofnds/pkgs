@@ -355,19 +355,21 @@ describe(Worker, () => {
 			});
 		});
 
-		it("acknowledges it when its handler succeeds", async () => {
-			handler.succeed();
+		describe("when its handler succeeds", () => {
+			it("acknowledges it", async () => {
+				handler.succeed();
 
-			const msg = await broker.deliverFresh(sub, {
-				id: "1",
-				body: jsonEnvelope({}),
-				storedAtServerMs: clock.now().getTime() - 55_000,
-			});
+				const msg = await broker.deliverFresh(sub, {
+					id: "1",
+					body: jsonEnvelope({}),
+					storedAtServerMs: clock.now().getTime() - 55_000,
+				});
 
-			expect(settlementOf(msg)).toEqual({
-				acked: true,
-				nacked: false,
-				parked: false,
+				expect(settlementOf(msg)).toEqual({
+					acked: true,
+					nacked: false,
+					parked: false,
+				});
 			});
 		});
 	});

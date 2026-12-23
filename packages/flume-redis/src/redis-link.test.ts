@@ -489,19 +489,6 @@ describe(RedisLink, () => {
 			]);
 		});
 
-		it("stays open when the end cut a close short", async () => {
-			await link.connect(unaborted);
-			client.fallSilent();
-			const closing = link.close();
-			await nextTurn();
-			void link.end();
-
-			await link.connect(unaborted);
-			await closing;
-
-			expect(client.isReady).toBe(true);
-		});
-
 		it("opens the connection again once a close still waiting for the server is done", async () => {
 			await link.connect(unaborted);
 			client.fallSilent();
@@ -540,6 +527,21 @@ describe(RedisLink, () => {
 				2,
 				true,
 			]);
+		});
+
+		describe("when the end cut a close short", () => {
+			it("stays open", async () => {
+				await link.connect(unaborted);
+				client.fallSilent();
+				const closing = link.close();
+				await nextTurn();
+				void link.end();
+
+				await link.connect(unaborted);
+				await closing;
+
+				expect(client.isReady).toBe(true);
+			});
 		});
 	});
 });

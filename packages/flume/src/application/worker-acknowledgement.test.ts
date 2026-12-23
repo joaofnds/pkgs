@@ -104,7 +104,7 @@ describe(Worker, () => {
 			{ fraction: 0, delayMs: 250 },
 			{ fraction: 0.5, delayMs: 375 },
 		])(
-			"waits $delayMs ms before it sends the acknowledgement again when chance picks $fraction",
+			"waits $delayMs ms before it sends the acknowledgement again on a draw of $fraction",
 			async ({ fraction, delayMs }) => {
 				const { pending, msg } = await unconfirmed.deliver({
 					random: new FakeRandom(fraction),
@@ -226,14 +226,16 @@ describe(Worker, () => {
 			expect(probe.ackFailedCalls).toHaveLength(1);
 		});
 
-		it("leaves the delivery unacknowledged when the probe throws too", async () => {
-			const { pending } = await unconfirmed.deliver({
-				probe: new ThrowingProbe(),
+		describe("when the probe throws too", () => {
+			it("leaves the delivery unacknowledged", async () => {
+				const { pending } = await unconfirmed.deliver({
+					probe: new ThrowingProbe(),
+				});
+
+				await advanceInSteps(clock, A_LEASE);
+
+				expect((await pending).acked).toBe(false);
 			});
-
-			await advanceInSteps(clock, A_LEASE);
-
-			expect((await pending).acked).toBe(false);
 		});
 	});
 });

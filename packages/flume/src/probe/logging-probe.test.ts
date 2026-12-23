@@ -233,30 +233,6 @@ describe(LoggingProbe, () => {
 		]);
 	});
 
-	it("logs an ended subscription without a cause when it ended without one", () => {
-		probe.subscriptionEnded({
-			reason: "retired",
-			topic: "orders",
-			namespace: "billing",
-			subscription: "charge",
-			delivery: DeliveryMode.Competing,
-		});
-
-		expect(logger.lines).toEqual([
-			{
-				level: "error",
-				event: "flume.subscription_ended",
-				fields: {
-					reason: "retired",
-					topic: "orders",
-					namespace: "billing",
-					subscription: "charge",
-					delivery: DeliveryMode.Competing,
-				},
-			},
-		]);
-	});
-
 	it("logs a failed topology re-read at error with the entry and the cause's message", () => {
 		probe.topologyRereadFailed({
 			topic: "orders",
@@ -440,5 +416,31 @@ describe(LoggingProbe, () => {
 				},
 			},
 		]);
+	});
+
+	describe("when it ended without one", () => {
+		it("logs an ended subscription without a cause", () => {
+			probe.subscriptionEnded({
+				reason: "retired",
+				topic: "orders",
+				namespace: "billing",
+				subscription: "charge",
+				delivery: DeliveryMode.Competing,
+			});
+
+			expect(logger.lines).toEqual([
+				{
+					level: "error",
+					event: "flume.subscription_ended",
+					fields: {
+						reason: "retired",
+						topic: "orders",
+						namespace: "billing",
+						subscription: "charge",
+						delivery: DeliveryMode.Competing,
+					},
+				},
+			]);
+		});
 	});
 });

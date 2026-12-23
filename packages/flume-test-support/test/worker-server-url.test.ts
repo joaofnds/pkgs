@@ -14,13 +14,7 @@ describe(workerServerUrl, () => {
 		).toBe("redis://127.0.0.1:5002");
 	});
 
-	it("names the first server when one process runs every file", () => {
-		expect(
-			workerServerUrl("redis", { WORKSPACE_TEST_BROKER_URLS: servers }),
-		).toBe("redis://127.0.0.1:5001");
-	});
-
-	it.each([
+	describe.each([
 		{
 			situation: "fewer servers started than workers",
 			env: { WORKSPACE_TEST_BROKER_URLS: servers, BUN_TEST_WORKER_ID: "3" },
@@ -36,13 +30,23 @@ describe(workerServerUrl, () => {
 			env: { WORKSPACE_TEST_BROKER_URLS: "nats://127.0.0.1:4222" },
 			worker: 1,
 		},
-	])("refuses to name one when $situation", ({ env, worker }) => {
-		expect(() => workerServerUrl("redis", env)).toThrow(
-			expect.objectContaining({
-				constructor: MissingTestServerError,
-				scheme: "redis",
-				worker,
-			}),
-		);
+	])("when $situation", ({ env, worker }) => {
+		it("refuses to name one", () => {
+			expect(() => workerServerUrl("redis", env)).toThrow(
+				expect.objectContaining({
+					constructor: MissingTestServerError,
+					scheme: "redis",
+					worker,
+				}),
+			);
+		});
+	});
+
+	describe("when one process runs every file", () => {
+		it("names the first server", () => {
+			expect(
+				workerServerUrl("redis", { WORKSPACE_TEST_BROKER_URLS: servers }),
+			).toBe("redis://127.0.0.1:5001");
+		});
 	});
 });

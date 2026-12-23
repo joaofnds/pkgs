@@ -38,22 +38,28 @@ describe(positionGaps, () => {
 		).toEqual({ neverDelivered: 5, removedWhilePending: 0 });
 	});
 
-	it("counts nothing when nothing lies below the purge", () => {
-		expect(
-			positionGaps(
-				{ delivered: 0, ackFloor: 0, pending: 0 },
-				{ first: 10, purgeBelow: 10 },
-			),
-		).toEqual({ neverDelivered: 0, removedWhilePending: 0 });
+	describe("when nothing lies below the purge", () => {
+		it("counts nothing", () => {
+			expect(
+				positionGaps(
+					{ delivered: 0, ackFloor: 0, pending: 0 },
+					{ first: 10, purgeBelow: 10 },
+				),
+			).toEqual({ neverDelivered: 0, removedWhilePending: 0 });
+		});
 	});
 });
 
 describe(removedOutside, () => {
-	it("finds none when the stream starts at the next message the consumer receives", () => {
-		expect(removedOutside({ delivered: 4 }, { first: 5 })).toBe(false);
+	describe("when the stream starts at the next message the consumer receives", () => {
+		it("finds none", () => {
+			expect(removedOutside({ delivered: 4 }, { first: 5 })).toBe(false);
+		});
 	});
 
-	it("finds one when the next message the consumer receives is gone from the stream", () => {
-		expect(removedOutside({ delivered: 4 }, { first: 6 })).toBe(true);
+	describe("when the next message the consumer receives is gone from the stream", () => {
+		it("finds one", () => {
+			expect(removedOutside({ delivered: 4 }, { first: 6 })).toBe(true);
+		});
 	});
 });

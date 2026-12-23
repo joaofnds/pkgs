@@ -123,34 +123,12 @@ describe(Dispatcher, () => {
 		expect(counting.heldByTheBroker).toEqual([1]);
 	});
 
-	it("resolves after a successful publish even when the probe throws", async () => {
-		const dispatched = new Dispatcher({
-			...options,
-			probe: new GuardedProbe(new ThrowingProbe()),
-		}).dispatch(topic, { userId: "123" });
-
-		expect(await dispatched).toBeUndefined();
-		expect(broker.published).toHaveLength(1);
-	});
-
 	it("publishes a frame that holds only its own bytes", async () => {
 		await new Dispatcher(options).dispatch(topic, 1);
 
 		const { body } = broker.published[0];
 
 		expect(body.buffer.byteLength).toBe(body.byteLength);
-	});
-
-	it("rejects as unknown with reason deadline when the publish outlasts its deadline", async () => {
-		broker.holdPublishes();
-		const emitted = rejectionOf(new Dispatcher(options).dispatch(topic, {}));
-		await broker.publishesHeld(1);
-
-		clock.advance(publishDeadlineMs);
-
-		expect(await emitted).toEqual(
-			anError(PublishUnknownError, { reason: "deadline" }),
-		);
 	});
 
 	it("resolves a publish the broker confirms in the last millisecond of its deadline", async () => {
@@ -174,7 +152,7 @@ describe(Dispatcher, () => {
 			expect(publishedEnvelope(broker).payload).toEqual(bytes);
 		});
 
-		it("publishes the payload as it was when the emit began, though the caller changes it while the publish waits", async () => {
+		it("publishes the payload the emit began with, though the caller changes it while the publish waits", async () => {
 			broker.holdPublishes();
 			const original = new Uint8Array(MAX_PAYLOAD_BYTES).fill(0xff);
 			const dispatched = new Dispatcher(options).dispatchEncoded(
@@ -260,17 +238,6 @@ describe(Dispatcher, () => {
 	});
 
 	describe("with a caller id", () => {
-		it("keeps the event key when the caller retries the id", async () => {
-			const billing = new Dispatcher({ ...options, producer: "billing" });
-			await billing.dispatch(topic, "order", { id: "request:42" });
-
-			await billing.dispatch(topic, "order", { id: "request:42" });
-
-			expect(publishedEnvelope(broker, 1).id.key()).toBe(
-				publishedEnvelope(broker, 0).id.key(),
-			);
-		});
-
 		it("scopes the id to its producer", async () => {
 			await new Dispatcher({ ...options, producer: "billing" }).dispatch(
 				topic,
@@ -291,6 +258,19 @@ describe(Dispatcher, () => {
 			expect(publishedEnvelope(broker, 1).id.key()).not.toBe(
 				publishedEnvelope(broker, 0).id.key(),
 			);
+		});
+
+		describe("when the caller retries the id", () => {
+			it("keeps the event key", async () => {
+				const billing = new Dispatcher({ ...options, producer: "billing" });
+				await billing.dispatch(topic, "order", { id: "request:42" });
+
+				await billing.dispatch(topic, "order", { id: "request:42" });
+
+				expect(publishedEnvelope(broker, 1).id.key()).toBe(
+					publishedEnvelope(broker, 0).id.key(),
+				);
+			});
 		});
 	});
 
@@ -380,16 +360,18 @@ describe(Dispatcher, () => {
 			]);
 		});
 
-		it("rejects with the outcome even when the probe throws", async () => {
-			const emitted = new Dispatcher({
-				...options,
-				publisher: new FailingPublisher(boom),
-				probe: new GuardedProbe(new ThrowingProbe()),
-			}).dispatch(topic, "order");
+		describe("when the probe throws", () => {
+			it("rejects with the outcome", async () => {
+				const emitted = new Dispatcher({
+					...options,
+					publisher: new FailingPublisher(boom),
+					probe: new GuardedProbe(new ThrowingProbe()),
+				}).dispatch(topic, "order");
 
-			expect(await rejectionOf(emitted)).toEqual(
-				anError(PublishUnknownError, { reason: "unclassified", cause: boom }),
-			);
+				expect(await rejectionOf(emitted)).toEqual(
+					anError(PublishUnknownError, { reason: "unclassified", cause: boom }),
+				);
+			});
 		});
 	});
 
@@ -517,6 +499,32 @@ describe(Dispatcher, () => {
 			expect(probe.publishFailedCalls).toMatchObject([
 				{ topic: { name: topic.name }, failure: { reason: "lost" } },
 			]);
+		});
+	});
+
+	describe("when the probe throws", () => {
+		it("resolves after a successful publish", async () => {
+			const dispatched = new Dispatcher({
+				...options,
+				probe: new GuardedProbe(new ThrowingProbe()),
+			}).dispatch(topic, { userId: "123" });
+
+			expect(await dispatched).toBeUndefined();
+			expect(broker.published).toHaveLength(1);
+		});
+	});
+
+	describe("when the publish outlasts its deadline", () => {
+		it("rejects as unknown with reason deadline", async () => {
+			broker.holdPublishes();
+			const emitted = rejectionOf(new Dispatcher(options).dispatch(topic, {}));
+			await broker.publishesHeld(1);
+
+			clock.advance(publishDeadlineMs);
+
+			expect(await emitted).toEqual(
+				anError(PublishUnknownError, { reason: "deadline" }),
+			);
 		});
 	});
 });

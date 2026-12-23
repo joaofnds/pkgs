@@ -42,23 +42,25 @@ describe(activateConsumer, () => {
 			expect(prepared.stopped).toBe(true);
 		});
 
-		it("names the activation failure and the rollback failure when the stop fails too", async () => {
-			const refused = new Error("activation refused");
-			const unclosed = new Error("close failed");
-			const prepared = new ScriptedConsumer({
-				activation: refused,
-				rollback: unclosed,
-			});
-
-			const failure = await rejectionOf(activateConsumer(prepared));
-
-			expect(failure).toEqual(
-				anError(RollbackFailedError, {
-					failure: refused,
+		describe("when the stop fails too", () => {
+			it("names the activation failure and the rollback failure", async () => {
+				const refused = new Error("activation refused");
+				const unclosed = new Error("close failed");
+				const prepared = new ScriptedConsumer({
+					activation: refused,
 					rollback: unclosed,
-					cause: refused,
-				}),
-			);
+				});
+
+				const failure = await rejectionOf(activateConsumer(prepared));
+
+				expect(failure).toEqual(
+					anError(RollbackFailedError, {
+						failure: refused,
+						rollback: unclosed,
+						cause: refused,
+					}),
+				);
+			});
 		});
 	});
 });

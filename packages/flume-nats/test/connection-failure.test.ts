@@ -273,34 +273,6 @@ describe(NatsBroker, () => {
 				expect(subscription.consumer.lifetime.state.status).toBe("stopped");
 			});
 
-			it("reports the server's failure to confirm the end of its pull when it stops", async () => {
-				using proxy = await FaultProxy.start(brokerUrl());
-				await using subscription = await ProxiedSubscription.through(proxy);
-				const failures = new ReadFailures(subscription.consumer);
-				const confirming = proxy.stallOn("PING");
-
-				const stopping = subscription.consumer.stop();
-				await confirming;
-				proxy.refuseNew();
-				proxy.sever();
-				await stopping;
-
-				expect(failures.causes).toEqual([expect.any(RequestError)]);
-			});
-
-			it("ends a stop still waiting for the end of its pull when the broker closes", async () => {
-				using proxy = await FaultProxy.start(brokerUrl());
-				await using subscription = await ProxiedSubscription.through(proxy);
-				const confirming = proxy.stallOn("PING");
-				const stopping = subscription.consumer.stop();
-				await confirming;
-
-				await subscription.broker.close(unbounded);
-				await stopping;
-
-				expect(subscription.consumer.lifetime.state.status).toBe("stopped");
-			});
-
 			it("delivers again after the connection drops once", async () => {
 				using proxy = await FaultProxy.start(brokerUrl());
 				await using subscription = await ProxiedSubscription.through(proxy);
@@ -326,6 +298,38 @@ describe(NatsBroker, () => {
 					subscription.consumer.lifetime.state.status,
 				]).toEqual([new Uint8Array([2]), "running"]);
 			}, 60_000);
+
+			describe("when the broker closes", () => {
+				it("ends a stop still waiting for the end of its pull", async () => {
+					using proxy = await FaultProxy.start(brokerUrl());
+					await using subscription = await ProxiedSubscription.through(proxy);
+					const confirming = proxy.stallOn("PING");
+					const stopping = subscription.consumer.stop();
+					await confirming;
+
+					await subscription.broker.close(unbounded);
+					await stopping;
+
+					expect(subscription.consumer.lifetime.state.status).toBe("stopped");
+				});
+			});
+
+			describe("when it stops", () => {
+				it("reports the server's failure to confirm the end of its pull", async () => {
+					using proxy = await FaultProxy.start(brokerUrl());
+					await using subscription = await ProxiedSubscription.through(proxy);
+					const failures = new ReadFailures(subscription.consumer);
+					const confirming = proxy.stallOn("PING");
+
+					const stopping = subscription.consumer.stop();
+					await confirming;
+					proxy.refuseNew();
+					proxy.sever();
+					await stopping;
+
+					expect(failures.causes).toEqual([expect.any(RequestError)]);
+				});
+			});
 		});
 	});
 });

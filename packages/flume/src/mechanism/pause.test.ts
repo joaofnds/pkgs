@@ -27,14 +27,6 @@ describe(pause, () => {
 		expect(clock.pendingTimers).toBe(0);
 	});
 
-	it("resolves at once when a signal has already aborted", async () => {
-		const clock = new FakeClock();
-
-		await pause(100, { clock, signals: [AbortSignal.abort()] });
-
-		expect(clock.pendingTimers).toBe(0);
-	});
-
 	it("leaves no listener on a signal that outlives it", async () => {
 		const clock = new FakeClock();
 		const { signal } = new AbortController();
@@ -44,5 +36,15 @@ describe(pause, () => {
 		await paused;
 
 		expect(getEventListeners(signal, "abort")).toHaveLength(0);
+	});
+
+	describe("when a signal has already aborted", () => {
+		it("resolves at once", async () => {
+			const clock = new FakeClock();
+
+			await pause(100, { clock, signals: [AbortSignal.abort()] });
+
+			expect(clock.pendingTimers).toBe(0);
+		});
 	});
 });

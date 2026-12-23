@@ -42,46 +42,48 @@ describe(Subscription, () => {
 			);
 		});
 
-		it("differs when the name differs", () => {
-			expect(billingSubscription({ topic: "t", name: "a" }).key()).not.toBe(
-				billingSubscription({ topic: "t", name: "b" }).key(),
-			);
-		});
-
-		it("differs when the topic differs", () => {
-			expect(billingSubscription({ topic: "a", name: "n" }).key()).not.toBe(
-				billingSubscription({ topic: "b", name: "n" }).key(),
-			);
-		});
-
 		it("does not collide across a separator-ambiguous boundary", () => {
 			expect(billingSubscription({ topic: "a", name: "b.c" }).key()).not.toBe(
 				billingSubscription({ topic: "a.b", name: "c" }).key(),
 			);
 		});
+
+		describe("when the name differs", () => {
+			it("differs", () => {
+				expect(billingSubscription({ topic: "t", name: "a" }).key()).not.toBe(
+					billingSubscription({ topic: "t", name: "b" }).key(),
+				);
+			});
+		});
+
+		describe("when the topic differs", () => {
+			it("differs", () => {
+				expect(billingSubscription({ topic: "a", name: "n" }).key()).not.toBe(
+					billingSubscription({ topic: "b", name: "n" }).key(),
+				);
+			});
+		});
 	});
 
 	describe("from", () => {
-		it("starts at new events when no start is given", () => {
-			expect(
-				billingSubscription({ topic: "audit", name: "archive" }).from,
-			).toBe("new");
-		});
-
 		it("keeps a retained start", () => {
 			expect(ordersSubscription("archive", { from: "retained" }).from).toBe(
 				"retained",
 			);
+		});
+
+		describe("when no start is given", () => {
+			it("starts at new events", () => {
+				expect(
+					billingSubscription({ topic: "audit", name: "archive" }).from,
+				).toBe("new");
+			});
 		});
 	});
 
 	describe("lease", () => {
 		it("holds a delivery for 30 seconds by default", () => {
 			expect(DEFAULT_LEASE_MS).toBe(30_000);
-		});
-
-		it("takes the default lease when none is declared", () => {
-			expect(ordersSubscription("charge").leaseMs).toBe(DEFAULT_LEASE_MS);
 		});
 
 		it.each([5_000, 300_000])("keeps a declared lease of %p ms", (leaseMs) => {
@@ -101,17 +103,17 @@ describe(Subscription, () => {
 				}),
 			);
 		});
+
+		describe("when none is declared", () => {
+			it("takes the default lease", () => {
+				expect(ordersSubscription("charge").leaseMs).toBe(DEFAULT_LEASE_MS);
+			});
+		});
 	});
 
 	describe("handler deadline", () => {
 		it("ends a handler at 5 minutes by default", () => {
 			expect(DEFAULT_HANDLER_DEADLINE_MS).toBe(300_000);
-		});
-
-		it("takes the default deadline when none is declared", () => {
-			expect(ordersSubscription("charge").handlerDeadlineMs).toBe(
-				DEFAULT_HANDLER_DEADLINE_MS,
-			);
 		});
 
 		it.each([1, 3_600_000])(
@@ -139,17 +141,19 @@ describe(Subscription, () => {
 				}),
 			);
 		});
+
+		describe("when none is declared", () => {
+			it("takes the default deadline", () => {
+				expect(ordersSubscription("charge").handlerDeadlineMs).toBe(
+					DEFAULT_HANDLER_DEADLINE_MS,
+				);
+			});
+		});
 	});
 
 	describe("parking age", () => {
 		it("keeps a parked message 14 days by default", () => {
 			expect(DEFAULT_PARKING_AGE_MS).toBe(14 * 24 * 3_600_000);
-		});
-
-		it("takes the default parking age when none is declared", () => {
-			expect(ordersSubscription("charge").parkingAgeMs).toBe(
-				DEFAULT_PARKING_AGE_MS,
-			);
 		});
 
 		it.each([3_600_000, 365 * 24 * 3_600_000])(
@@ -174,15 +178,17 @@ describe(Subscription, () => {
 				}),
 			);
 		});
+
+		describe("when none is declared", () => {
+			it("takes the default parking age", () => {
+				expect(ordersSubscription("charge").parkingAgeMs).toBe(
+					DEFAULT_PARKING_AGE_MS,
+				);
+			});
+		});
 	});
 
 	describe("slots", () => {
-		it("runs 4 handlers at once when none are given", () => {
-			expect(
-				billingSubscription({ topic: "orders", name: "charge" }).slots,
-			).toBe(4);
-		});
-
 		it("keeps a single slot", () => {
 			expect(
 				billingSubscription({ topic: "orders", name: "charge", slots: 1 })
@@ -203,6 +209,14 @@ describe(Subscription, () => {
 					field: "subscription.slots",
 				}),
 			);
+		});
+
+		describe("when none are given", () => {
+			it("runs 4 handlers at once", () => {
+				expect(
+					billingSubscription({ topic: "orders", name: "charge" }).slots,
+				).toBe(4);
+			});
 		});
 	});
 });

@@ -257,16 +257,18 @@ describe(Flume, () => {
 						);
 					});
 
-					it("creates no stream when it refuses", async () => {
-						await deployment.startedOwnerOf("orders");
-						server.deleteTopic(orders);
-						flume.topic("orders");
+					describe("when it refuses", () => {
+						it("creates no stream", async () => {
+							await deployment.startedOwnerOf("orders");
+							server.deleteTopic(orders);
+							flume.topic("orders");
 
-						await rejectionOf(
-							flume.declare({ recreate: [{ topic: "orders" }] }),
-						);
+							await rejectionOf(
+								flume.declare({ recreate: [{ topic: "orders" }] }),
+							);
 
-						expect(server.inspectTopic(orders)).toEqual({ kind: "absent" });
+							expect(server.inspectTopic(orders)).toEqual({ kind: "absent" });
+						});
 					});
 				});
 
@@ -287,18 +289,20 @@ describe(Flume, () => {
 						);
 					});
 
-					it("creates no stream when the strategy differs", async () => {
-						await deployment.declared(ordersWith(["charge"]));
-						server.deleteTopic(orders);
-						flume.topic("orders", {
-							retention: Retention.window({ maxAgeMs: 3_600_000 }),
+					describe("when the strategy differs", () => {
+						it("creates no stream", async () => {
+							await deployment.declared(ordersWith(["charge"]));
+							server.deleteTopic(orders);
+							flume.topic("orders", {
+								retention: Retention.window({ maxAgeMs: 3_600_000 }),
+							});
+
+							await rejectionOf(
+								flume.declare({ recreate: [{ topic: "orders" }] }),
+							);
+
+							expect(server.inspectTopic(orders)).toEqual({ kind: "absent" });
 						});
-
-						await rejectionOf(
-							flume.declare({ recreate: [{ topic: "orders" }] }),
-						);
-
-						expect(server.inspectTopic(orders)).toEqual({ kind: "absent" });
 					});
 				});
 

@@ -178,28 +178,6 @@ describe(NatsBroker, () => {
 			);
 		});
 
-		it("refuses as permission when its user may not read the parking stream, keeping the server's error", async () => {
-			const { topic } = uniqueTestTopic();
-			await new Declarer((await brokers.connect()).topology).declare(
-				declaration(topic),
-			);
-			const broker = await brokers.connect({
-				authenticator: asUser("noparking"),
-			});
-
-			const refusal = await rejectionOf(
-				broker.parking.list(labelPrintOf(topic), { limit: 10 }, unbounded),
-			);
-
-			expect(refusal).toEqual(
-				expect.objectContaining({
-					constructor: TopologyReadRefusedError,
-					reason: "permission",
-					cause: expect.any(Error),
-				}),
-			);
-		});
-
 		it("refuses as disconnected while the server is unreachable", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());
 			const broker = await brokers.connect({ servers: [proxy.url] });
@@ -219,6 +197,30 @@ describe(NatsBroker, () => {
 					reason: "disconnected",
 				}),
 			);
+		});
+
+		describe("when its user may not read the parking stream", () => {
+			it("refuses as permission, keeping the server's error", async () => {
+				const { topic } = uniqueTestTopic();
+				await new Declarer((await brokers.connect()).topology).declare(
+					declaration(topic),
+				);
+				const broker = await brokers.connect({
+					authenticator: asUser("noparking"),
+				});
+
+				const refusal = await rejectionOf(
+					broker.parking.list(labelPrintOf(topic), { limit: 10 }, unbounded),
+				);
+
+				expect(refusal).toEqual(
+					expect.objectContaining({
+						constructor: TopologyReadRefusedError,
+						reason: "permission",
+						cause: expect.any(Error),
+					}),
+				);
+			});
 		});
 	});
 
@@ -344,31 +346,6 @@ describe(NatsBroker, () => {
 					}),
 				},
 			]);
-		});
-
-		it("moves nothing when its rules refuse the entries, rejecting with their refusal", async () => {
-			await labelPrint.park("first");
-			const refused = new Error("retired");
-
-			const refusal = await rejectionOf(
-				broker.parking.redrive(
-					labelPrintOf(topic),
-					{ limit: 10 },
-					{
-						...frameMover,
-						admit: () => {
-							throw refused;
-						},
-					},
-					unbounded,
-				),
-			);
-
-			expect({
-				refusal,
-				redriven: await labelPrint.redriven(),
-				parked: await labelPrint.parked(),
-			}).toEqual({ refusal: refused, redriven: [], parked: ["first"] });
 		});
 
 		it("moves each entry once while other brokers redrive the same parking", async () => {
@@ -557,52 +534,6 @@ describe(NatsBroker, () => {
 			});
 		});
 
-		it("rejects as lost when the redrive stream was deleted outside flume, leaving the page parked", async () => {
-			await labelPrint.park("first");
-			await inspector.manager.streams.delete(`flume__${token}__redrive`);
-
-			const refusal = await rejectionOf(
-				broker.parking.redrive(
-					labelPrintOf(topic),
-					{ limit: 10 },
-					frameMover,
-					unbounded,
-				),
-			);
-
-			expect({ refusal, parked: await labelPrint.parked() }).toEqual({
-				refusal: expect.objectContaining({ constructor: TopologyLostError }),
-				parked: ["first"],
-			});
-		});
-
-		it("asks for the record entries no more once its signal aborts, when the server left the last read unanswered", async () => {
-			using proxy = await FaultProxy.start(brokerUrl());
-			const clock = new FakeClock();
-			const broker = await brokers.connect({ clock, servers: [proxy.url] });
-			const idle = clock.pendingTimers;
-			const caller = new AbortController();
-			const reason = new Error("the operator cancelled the redrive");
-			const reading = proxy.stallOn(TOPOLOGY_STREAM);
-			const refusal = rejectionOf(
-				broker.parking.redrive(
-					labelPrintOf(topic),
-					{ limit: 10 },
-					frameMover,
-					caller.signal,
-				),
-			);
-			await reading;
-			await untilWaitingPast(idle, clock);
-
-			caller.abort(reason);
-
-			expect({
-				refusal: await refusal,
-				waiting: clock.pendingTimers - idle,
-			}).toEqual({ refusal: reason, waiting: 0 });
-		});
-
 		it("rejects with its signal's reason once the signal aborts, moving nothing", async () => {
 			await labelPrint.park("first");
 			const reason = new Error("the operator cancelled the redrive");
@@ -642,29 +573,6 @@ describe(NatsBroker, () => {
 			);
 		});
 
-		it("refuses as permission when its user may not read the parking stream, keeping the server's error", async () => {
-			const broker = await brokers.connect({
-				authenticator: asUser("noparking"),
-			});
-
-			const refusal = await rejectionOf(
-				broker.parking.redrive(
-					labelPrintOf(topic),
-					{ limit: 10 },
-					frameMover,
-					unbounded,
-				),
-			);
-
-			expect(refusal).toEqual(
-				expect.objectContaining({
-					constructor: TopologyReadRefusedError,
-					reason: "permission",
-					cause: expect.any(Error),
-				}),
-			);
-		});
-
 		it("refuses as disconnected while the server is unreachable", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());
 			const broker = await brokers.connect({ servers: [proxy.url] });
@@ -685,6 +593,108 @@ describe(NatsBroker, () => {
 					reason: "disconnected",
 				}),
 			);
+		});
+
+		describe("when its rules refuse the entries", () => {
+			it("moves nothing, rejecting with their refusal", async () => {
+				await labelPrint.park("first");
+				const refused = new Error("retired");
+
+				const refusal = await rejectionOf(
+					broker.parking.redrive(
+						labelPrintOf(topic),
+						{ limit: 10 },
+						{
+							...frameMover,
+							admit: () => {
+								throw refused;
+							},
+						},
+						unbounded,
+					),
+				);
+
+				expect({
+					refusal,
+					redriven: await labelPrint.redriven(),
+					parked: await labelPrint.parked(),
+				}).toEqual({ refusal: refused, redriven: [], parked: ["first"] });
+			});
+		});
+
+		describe("when the redrive stream was deleted outside flume", () => {
+			it("rejects as lost, leaving the page parked", async () => {
+				await labelPrint.park("first");
+				await inspector.manager.streams.delete(`flume__${token}__redrive`);
+
+				const refusal = await rejectionOf(
+					broker.parking.redrive(
+						labelPrintOf(topic),
+						{ limit: 10 },
+						frameMover,
+						unbounded,
+					),
+				);
+
+				expect({ refusal, parked: await labelPrint.parked() }).toEqual({
+					refusal: expect.objectContaining({ constructor: TopologyLostError }),
+					parked: ["first"],
+				});
+			});
+		});
+
+		describe("when its user may not read the parking stream", () => {
+			it("refuses as permission, keeping the server's error", async () => {
+				const broker = await brokers.connect({
+					authenticator: asUser("noparking"),
+				});
+
+				const refusal = await rejectionOf(
+					broker.parking.redrive(
+						labelPrintOf(topic),
+						{ limit: 10 },
+						frameMover,
+						unbounded,
+					),
+				);
+
+				expect(refusal).toEqual(
+					expect.objectContaining({
+						constructor: TopologyReadRefusedError,
+						reason: "permission",
+						cause: expect.any(Error),
+					}),
+				);
+			});
+		});
+
+		describe("when the server left the last read unanswered", () => {
+			it("asks for the record entries no more once its signal aborts", async () => {
+				using proxy = await FaultProxy.start(brokerUrl());
+				const clock = new FakeClock();
+				const broker = await brokers.connect({ clock, servers: [proxy.url] });
+				const idle = clock.pendingTimers;
+				const caller = new AbortController();
+				const reason = new Error("the operator cancelled the redrive");
+				const reading = proxy.stallOn(TOPOLOGY_STREAM);
+				const refusal = rejectionOf(
+					broker.parking.redrive(
+						labelPrintOf(topic),
+						{ limit: 10 },
+						frameMover,
+						caller.signal,
+					),
+				);
+				await reading;
+				await untilWaitingPast(idle, clock);
+
+				caller.abort(reason);
+
+				expect({
+					refusal: await refusal,
+					waiting: clock.pendingTimers - idle,
+				}).toEqual({ refusal: reason, waiting: 0 });
+			});
 		});
 	});
 });

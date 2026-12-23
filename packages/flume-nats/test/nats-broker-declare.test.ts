@@ -286,26 +286,6 @@ describe(NatsBroker, () => {
 			]);
 		});
 
-		it("lifts a redelivery limit set outside flume when it reconciles the subscription", async () => {
-			const { topic, token } = uniqueTestTopic();
-			const broker = await brokers.connect();
-			const { topics, subscriptions } = declaration(topic);
-			await new Declarer(broker.topology).declare({ topics, subscriptions });
-			const consumer = {
-				stream: `flume__${token}`,
-				consumer: "shipping__label_print",
-			};
-			await inspector.manager.consumers.update(
-				consumer.stream,
-				consumer.consumer,
-				{ max_deliver: 3 },
-			);
-
-			await broker.topology.reconcilePosition(subscriptions[0]);
-
-			expect((await inspector.consumerConfig(consumer)).max_deliver).toBe(-1);
-		});
-
 		it("refuses to reconcile a subscription whose parked events are held in memory, since the server cannot move them to disk", async () => {
 			const { topic, token } = uniqueTestTopic();
 			const broker = await brokers.connect();
@@ -559,6 +539,28 @@ describe(NatsBroker, () => {
 				]).toEqual([144, StorageType.File, 1]);
 			});
 		});
+
+		describe("when it reconciles the subscription", () => {
+			it("lifts a redelivery limit set outside flume", async () => {
+				const { topic, token } = uniqueTestTopic();
+				const broker = await brokers.connect();
+				const { topics, subscriptions } = declaration(topic);
+				await new Declarer(broker.topology).declare({ topics, subscriptions });
+				const consumer = {
+					stream: `flume__${token}`,
+					consumer: "shipping__label_print",
+				};
+				await inspector.manager.consumers.update(
+					consumer.stream,
+					consumer.consumer,
+					{ max_deliver: 3 },
+				);
+
+				await broker.topology.reconcilePosition(subscriptions[0]);
+
+				expect((await inspector.consumerConfig(consumer)).max_deliver).toBe(-1);
+			});
+		});
 	});
 
 	describe("when a topic's parking stream was deleted outside flume", () => {
@@ -584,20 +586,6 @@ describe(NatsBroker, () => {
 			expect(position).toEqual({ kind: "absent", lost: ["parking"] });
 		});
 
-		it("finds both its messages and its parking lost when its consumer went too", async () => {
-			await inspector.manager.consumers.delete(
-				`flume__${token}`,
-				"shipping__label_print",
-			);
-
-			const position = await store.inspectPosition(sub);
-
-			expect(position).toEqual({
-				kind: "absent",
-				lost: ["messages", "parking"],
-			});
-		});
-
 		it("creates the parking stream again and keeps what the consumer has to deliver", async () => {
 			await inspector.client.publish(`flume.t.${token}`, new Uint8Array([1]));
 
@@ -612,6 +600,22 @@ describe(NatsBroker, () => {
 					)
 				).num_pending,
 			]).toEqual([[`flume.p.${token}.>`], 1]);
+		});
+
+		describe("when its consumer went too", () => {
+			it("finds both its messages and its parking lost", async () => {
+				await inspector.manager.consumers.delete(
+					`flume__${token}`,
+					"shipping__label_print",
+				);
+
+				const position = await store.inspectPosition(sub);
+
+				expect(position).toEqual({
+					kind: "absent",
+					lost: ["messages", "parking"],
+				});
+			});
 		});
 	});
 
@@ -629,25 +633,6 @@ describe(NatsBroker, () => {
 			store = broker.topology;
 			[sub] = declared.subscriptions;
 			await new Declarer(store).declare(declared);
-		});
-
-		it("finds the position absent when its consumer was deleted", async () => {
-			await inspector.manager.consumers.delete(
-				`flume__${token}__redrive`,
-				"shipping__label_print",
-			);
-
-			const position = await store.inspectPosition(sub);
-
-			expect(position).toEqual({ kind: "absent", lost: ["messages"] });
-		});
-
-		it("finds the position absent when its stream was deleted", async () => {
-			await inspector.manager.streams.delete(`flume__${token}__redrive`);
-
-			const position = await store.inspectPosition(sub);
-
-			expect(position).toEqual({ kind: "absent", lost: ["messages"] });
 		});
 
 		it("creates the consumer again with what the route held while it was missing", async () => {
@@ -670,6 +655,29 @@ describe(NatsBroker, () => {
 					)
 				).num_pending,
 			).toBe(1);
+		});
+
+		describe("when its consumer was deleted", () => {
+			it("finds the position absent", async () => {
+				await inspector.manager.consumers.delete(
+					`flume__${token}__redrive`,
+					"shipping__label_print",
+				);
+
+				const position = await store.inspectPosition(sub);
+
+				expect(position).toEqual({ kind: "absent", lost: ["messages"] });
+			});
+		});
+
+		describe("when its stream was deleted", () => {
+			it("finds the position absent", async () => {
+				await inspector.manager.streams.delete(`flume__${token}__redrive`);
+
+				const position = await store.inspectPosition(sub);
+
+				expect(position).toEqual({ kind: "absent", lost: ["messages"] });
+			});
 		});
 	});
 });

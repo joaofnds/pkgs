@@ -87,29 +87,6 @@ describe(DeadLetter, () => {
 		});
 	});
 
-	it("keeps its body when a driver writes over the buffer it was read from", () => {
-		const body = envelopeBytes(eventId);
-		const received = Buffer.from(
-			new DeadLetter({ body, details: parkingDetails(destination) }).toBytes(),
-		);
-
-		const parsed = DeadLetter.parse(received);
-		received.fill(0);
-
-		expect(parsed.body).toEqual(body);
-	});
-
-	it("keeps its frame when a reader writes to the bytes it was given", () => {
-		const letter = new DeadLetter({
-			body: envelopeBytes(eventId),
-			details: parkingDetails(destination),
-		});
-
-		letter.toBytes().fill(0);
-
-		expect(DeadLetter.parse(letter.toBytes()).eventId).toEqual(eventId);
-	});
-
 	it.each<[string, Uint8Array, abstract new (...args: never[]) => Error]>([
 		["an empty body", new Uint8Array(), InvalidEnvelopeError],
 		[
@@ -401,6 +378,36 @@ describe(DeadLetter, () => {
 
 			expect(parked.details).toEqual(written);
 			expect(parked.body).toEqual(body);
+		});
+	});
+
+	describe("when a driver writes over the buffer it was read from", () => {
+		it("keeps its body", () => {
+			const body = envelopeBytes(eventId);
+			const received = Buffer.from(
+				new DeadLetter({
+					body,
+					details: parkingDetails(destination),
+				}).toBytes(),
+			);
+
+			const parsed = DeadLetter.parse(received);
+			received.fill(0);
+
+			expect(parsed.body).toEqual(body);
+		});
+	});
+
+	describe("when a reader writes to the bytes it was given", () => {
+		it("keeps its frame", () => {
+			const letter = new DeadLetter({
+				body: envelopeBytes(eventId),
+				details: parkingDetails(destination),
+			});
+
+			letter.toBytes().fill(0);
+
+			expect(DeadLetter.parse(letter.toBytes()).eventId).toEqual(eventId);
 		});
 	});
 });

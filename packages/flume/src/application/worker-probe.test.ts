@@ -57,78 +57,6 @@ describe(Worker, () => {
 		});
 	});
 
-	it("keeps monotonic handler time when the producer-relative wall clock jumps back", async () => {
-		const sub = sendEmail({
-			handler: {
-				handle: async () => {
-					clock.advance(17);
-					clock.set(new Date(-300));
-				},
-			},
-		});
-		await workers.running(sub);
-
-		await broker.deliverFresh(sub, { id: "1", body: jsonEnvelope({}) });
-
-		expect(probe.handledCalls[0].timing).toEqual({
-			handlerDurationMs: 17,
-			endToEndLatencyMs: -300,
-		});
-	});
-
-	it("preserves the original dispatch timestamp when the handler modifies its event", async () => {
-		const sub = sendEmail({
-			handler: {
-				handle: async (event) => {
-					event.dispatchedAt.setTime(9000);
-				},
-			},
-		});
-		await workers.running(sub);
-		clock.set(new Date(1000));
-
-		await broker.deliverFresh(sub, { id: "1", body: jsonEnvelope({}) });
-
-		expect(probe.handledCalls[0].timing.endToEndLatencyMs).toBe(1000);
-	});
-
-	it("reports the handler's own duration when every probe call takes a second", async () => {
-		const slow = new SlowProbe(clock);
-		const sub = sendEmail({
-			handler: new SlowHandler(clock, 250),
-		});
-		await workers.running(sub, { probe: slow });
-
-		await broker.deliverFresh(sub, { id: "1", body: jsonEnvelope({}) });
-
-		expect(slow.recorded.handledCalls[0].timing.handlerDurationMs).toBe(250);
-	});
-
-	it("reports the handler's own duration when every probe call takes a second and the handler waits", async () => {
-		const slow = new SlowProbe(clock);
-		const held = new HeldHandler();
-		const waited = new SlowHandler(clock, 250);
-		const sub = sendEmail({
-			handler: {
-				handle: async (event, context) => {
-					await held.handle(event, context);
-					await waited.handle();
-				},
-			},
-		});
-		await workers.running(sub, { probe: slow });
-
-		const delivered = broker.deliverFresh(sub, {
-			id: "1",
-			body: jsonEnvelope({}),
-		});
-		await held.entered;
-		held.release();
-		await delivered;
-
-		expect(slow.recorded.handledCalls[0].timing.handlerDurationMs).toBe(250);
-	});
-
 	it("reports a sweep step its subscription's consumer failed", async () => {
 		const consumer = new LifetimeOverridingConsumer(broker);
 		await workers.running(sendEmail({ handler }), { consumer });
@@ -255,26 +183,6 @@ describe(Worker, () => {
 			]);
 		});
 
-		it("reports ackFailed without a nack when the ack fails", async () => {
-			const sub = sendEmail({ handler });
-			await workers.running(sub, {
-				probe: order,
-				consumer: order.observe(broker),
-			});
-			broker.failAcksWith(new Error("ack rejected"));
-
-			const pending = broker.deliverFresh(sub, {
-				id: "1",
-				body: jsonEnvelope({ x: 1 }),
-			});
-			await advanceInSteps(clock, { steps: 2, stepMs: DEFAULT_LEASE_MS });
-			await pending;
-
-			expect(order.calls).toEqual([
-				{ call: "ackFailed", acked: false, nacked: false },
-			]);
-		});
-
 		it("settles the park before reporting it", async () => {
 			handler.fail();
 			const sub = sendEmail({ handler, maxAttempts: 1 });
@@ -290,6 +198,108 @@ describe(Worker, () => {
 				{ call: "failed", acked: false, nacked: false },
 				{ call: "parked", acked: false, nacked: false, parked: true },
 			]);
+		});
+
+		describe("when the ack fails", () => {
+			it("reports ackFailed without a nack", async () => {
+				const sub = sendEmail({ handler });
+				await workers.running(sub, {
+					probe: order,
+					consumer: order.observe(broker),
+				});
+				broker.failAcksWith(new Error("ack rejected"));
+
+				const pending = broker.deliverFresh(sub, {
+					id: "1",
+					body: jsonEnvelope({ x: 1 }),
+				});
+				await advanceInSteps(clock, { steps: 2, stepMs: DEFAULT_LEASE_MS });
+				await pending;
+
+				expect(order.calls).toEqual([
+					{ call: "ackFailed", acked: false, nacked: false },
+				]);
+			});
+		});
+	});
+
+	describe("when the producer-relative wall clock jumps back", () => {
+		it("keeps monotonic handler time", async () => {
+			const sub = sendEmail({
+				handler: {
+					handle: async () => {
+						clock.advance(17);
+						clock.set(new Date(-300));
+					},
+				},
+			});
+			await workers.running(sub);
+
+			await broker.deliverFresh(sub, { id: "1", body: jsonEnvelope({}) });
+
+			expect(probe.handledCalls[0].timing).toEqual({
+				handlerDurationMs: 17,
+				endToEndLatencyMs: -300,
+			});
+		});
+	});
+
+	describe("when the handler modifies its event", () => {
+		it("preserves the original dispatch timestamp", async () => {
+			const sub = sendEmail({
+				handler: {
+					handle: async (event) => {
+						event.dispatchedAt.setTime(9000);
+					},
+				},
+			});
+			await workers.running(sub);
+			clock.set(new Date(1000));
+
+			await broker.deliverFresh(sub, { id: "1", body: jsonEnvelope({}) });
+
+			expect(probe.handledCalls[0].timing.endToEndLatencyMs).toBe(1000);
+		});
+	});
+
+	describe("when every probe call takes a second", () => {
+		it("reports the handler's own duration", async () => {
+			const slow = new SlowProbe(clock);
+			const sub = sendEmail({
+				handler: new SlowHandler(clock, 250),
+			});
+			await workers.running(sub, { probe: slow });
+
+			await broker.deliverFresh(sub, { id: "1", body: jsonEnvelope({}) });
+
+			expect(slow.recorded.handledCalls[0].timing.handlerDurationMs).toBe(250);
+		});
+	});
+
+	describe("when every probe call takes a second and the handler waits", () => {
+		it("reports the handler's own duration", async () => {
+			const slow = new SlowProbe(clock);
+			const held = new HeldHandler();
+			const waited = new SlowHandler(clock, 250);
+			const sub = sendEmail({
+				handler: {
+					handle: async (event, context) => {
+						await held.handle(event, context);
+						await waited.handle();
+					},
+				},
+			});
+			await workers.running(sub, { probe: slow });
+
+			const delivered = broker.deliverFresh(sub, {
+				id: "1",
+				body: jsonEnvelope({}),
+			});
+			await held.entered;
+			held.release();
+			await delivered;
+
+			expect(slow.recorded.handledCalls[0].timing.handlerDurationMs).toBe(250);
 		});
 	});
 });

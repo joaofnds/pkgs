@@ -58,18 +58,6 @@ describe(Flume, () => {
 			]);
 		});
 
-		it("hands an assigned id to the handler when the caller passes none", async () => {
-			const handler = new RecordingHandler();
-			flume.topic("orders");
-			flume.on({ topic: "orders", subscription: "charge" }, handler);
-			await flume.start();
-
-			await flume.emit("orders", "one");
-			await broker.idle();
-
-			expect(handler.events).toMatchObject([{ id: "fake-id-1" }]);
-		});
-
 		it.each([
 			["one character", "a"],
 			["128 characters", "a".repeat(128)],
@@ -97,6 +85,20 @@ describe(Flume, () => {
 					expect.objectContaining({ constructor: InvalidEventIdError, id }),
 				);
 				expect(broker.published).toHaveLength(0);
+			});
+		});
+
+		describe("when the caller passes none", () => {
+			it("hands an assigned id to the handler", async () => {
+				const handler = new RecordingHandler();
+				flume.topic("orders");
+				flume.on({ topic: "orders", subscription: "charge" }, handler);
+				await flume.start();
+
+				await flume.emit("orders", "one");
+				await broker.idle();
+
+				expect(handler.events).toMatchObject([{ id: "fake-id-1" }]);
 			});
 		});
 	});
@@ -195,19 +197,6 @@ describe(Flume, () => {
 				expect(broker.published).toHaveLength(0);
 			});
 
-			it("rejects the event as retired when it declared the topic too", async () => {
-				retireTopic(server, "orders");
-				flume.topic("orders");
-				await flume.start();
-
-				const emitted = flume.emit("orders", "one");
-
-				expect(await rejectionOf(emitted)).toEqual(
-					anError(PublishRejectedError, { reason: "retired" }),
-				);
-				expect(broker.published).toHaveLength(0);
-			});
-
 			it("rejects the event as retired once a re-read finds the topic retired while the server refuses to delete its stream", async () => {
 				server.failTopicDeletesWith(
 					new TopologyWriteRefusedError("permission"),
@@ -236,6 +225,21 @@ describe(Flume, () => {
 				expect(await rejectionOf(emitted)).toEqual(
 					anError(PublishRejectedError, { reason: "retired" }),
 				);
+			});
+
+			describe("when it declared the topic too", () => {
+				it("rejects the event as retired", async () => {
+					retireTopic(server, "orders");
+					flume.topic("orders");
+					await flume.start();
+
+					const emitted = flume.emit("orders", "one");
+
+					expect(await rejectionOf(emitted)).toEqual(
+						anError(PublishRejectedError, { reason: "retired" }),
+					);
+					expect(broker.published).toHaveLength(0);
+				});
 			});
 		});
 
@@ -283,7 +287,7 @@ describe(Flume, () => {
 					"unsupported-record-version",
 				],
 			] as const)(
-				"rejects the event when the entry %s without publishing it",
+				"rejects the event without publishing it, since the entry %s",
 				async (_, change, reason) => {
 					await deployment.startedOwnerOf("orders");
 					rewrittenEntry(server, topicAddress("orders"), change);

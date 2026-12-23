@@ -52,7 +52,7 @@ describe(TopologyRecord, () => {
 				reason: "unsupported-record-version",
 			},
 		] as const)(
-			"ends it with the entry's cause when its $entry entry is $state",
+			"ends it with the cause of a $entry entry that is $state",
 			async ({ address, bytes, reason }) => {
 				const server = new FakeServer();
 				server.createEntry(address, bytes);

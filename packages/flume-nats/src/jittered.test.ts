@@ -8,7 +8,7 @@ describe(jittered, () => {
 		{ fraction: 0.5, delayMs: 375 },
 		{ fraction: 0.75, delayMs: 437.5 },
 	])(
-		"waits $delayMs ms for a delay of 250 when $fraction is drawn",
+		"waits $delayMs ms for a delay of 250 on a draw of $fraction",
 		({ fraction, delayMs }) => {
 			expect(jittered(250, new FakeRandom(fraction))).toBe(delayMs);
 		},

@@ -4,10 +4,6 @@ import { anError } from "../test-support/an-error";
 import { publishDeadline } from "./publish-deadline";
 
 describe(publishDeadline, () => {
-	it("is 5 s when the host sets none", () => {
-		expect(publishDeadline(undefined)).toBe(5_000);
-	});
-
 	it.each([100, 10_000])("takes %p ms, at the edge of its range", (inputMs) => {
 		expect(publishDeadline(inputMs)).toBe(inputMs);
 	});
@@ -16,5 +12,11 @@ describe(publishDeadline, () => {
 		expect(() => publishDeadline(inputMs)).toThrow(
 			anError(InvalidFlumeConfigurationError, { field: "publishDeadlineMs" }),
 		);
+	});
+
+	describe("when the host sets none", () => {
+		it("is 5 s", () => {
+			expect(publishDeadline(undefined)).toBe(5_000);
+		});
 	});
 });

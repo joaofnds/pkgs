@@ -222,20 +222,22 @@ describe(ConsumerPulls, () => {
 			},
 		);
 
-		it("ends without a failure when stopped", async () => {
-			const pull = consumerPullsOver(inspector.connection, {
-				kind: "waiting",
-				subject: server.subject,
-				clock,
-			}).pull({ batch: 3, expiresMs: EXPIRES_MS });
-			await server.nextRequest();
-			const bodies = deliveredBodies(pull);
+		describe("when stopped", () => {
+			it("ends without a failure", async () => {
+				const pull = consumerPullsOver(inspector.connection, {
+					kind: "waiting",
+					subject: server.subject,
+					clock,
+				}).pull({ batch: 3, expiresMs: EXPIRES_MS });
+				await server.nextRequest();
+				const bodies = deliveredBodies(pull);
 
-			pull.stop();
+				pull.stop();
 
-			expect({ bodies: await bodies, timers: clock.pendingTimers }).toEqual({
-				bodies: [],
-				timers: 0,
+				expect({ bodies: await bodies, timers: clock.pendingTimers }).toEqual({
+					bodies: [],
+					timers: 0,
+				});
 			});
 		});
 	});

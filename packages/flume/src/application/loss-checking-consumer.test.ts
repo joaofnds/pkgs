@@ -45,31 +45,6 @@ describe(LossCheckingConsumer, () => {
 		});
 	});
 
-	it("ends as retired when the record says the subscription is retired", async () => {
-		const handle = await consume(consumer, charge, async () => {});
-		endAsLost(broker, charge);
-
-		ending.answers("retired");
-
-		expect(await handle.lifetime.terminal).toEqual({
-			status: "terminal",
-			reason: "retired",
-		});
-	});
-
-	it("ends as lost when the record says the subscription is active", async () => {
-		const handle = await consume(consumer, charge, async () => {});
-		endAsLost(broker, charge);
-
-		ending.answers("lost");
-
-		expect(await handle.lifetime.terminal).toEqual({
-			status: "terminal",
-			reason: "lost",
-			cause: expect.any(TopologyLostError),
-		});
-	});
-
 	it("shows the subscription running while it reads the record", async () => {
 		const handle = await consume(consumer, charge, async () => {});
 
@@ -248,6 +223,35 @@ describe(LossCheckingConsumer, () => {
 			expect({ failures, timers: clock.pendingTimers }).toEqual({
 				failures: [],
 				timers: 0,
+			});
+		});
+	});
+
+	describe("when the record says the subscription is retired", () => {
+		it("ends as retired", async () => {
+			const handle = await consume(consumer, charge, async () => {});
+			endAsLost(broker, charge);
+
+			ending.answers("retired");
+
+			expect(await handle.lifetime.terminal).toEqual({
+				status: "terminal",
+				reason: "retired",
+			});
+		});
+	});
+
+	describe("when the record says the subscription is active", () => {
+		it("ends as lost", async () => {
+			const handle = await consume(consumer, charge, async () => {});
+			endAsLost(broker, charge);
+
+			ending.answers("lost");
+
+			expect(await handle.lifetime.terminal).toEqual({
+				status: "terminal",
+				reason: "lost",
+				cause: expect.any(TopologyLostError),
 			});
 		});
 	});

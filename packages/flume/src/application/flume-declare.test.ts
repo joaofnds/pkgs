@@ -471,40 +471,48 @@ describe(Flume, () => {
 				);
 			});
 
-			it("rejects with the caller's reason when the caller aborts", async () => {
-				const caller = new AbortController();
-				const reason = new Error("deploy cancelled");
-				const declaring = rejectionOf(flume.declare({ signal: caller.signal }));
-				await nextTurn();
+			describe("when the caller aborts", () => {
+				it("rejects with the caller's reason", async () => {
+					const caller = new AbortController();
+					const reason = new Error("deploy cancelled");
+					const declaring = rejectionOf(
+						flume.declare({ signal: caller.signal }),
+					);
+					await nextTurn();
 
-				caller.abort(reason);
+					caller.abort(reason);
 
-				expect(await declaring).toEqual(reason);
+					expect(await declaring).toEqual(reason);
+				});
+
+				it("closes the broker", async () => {
+					const caller = new AbortController();
+					const reason = new Error("deploy cancelled");
+					const declaring = rejectionOf(
+						flume.declare({ signal: caller.signal }),
+					);
+					await nextTurn();
+
+					caller.abort(reason);
+
+					await declaring;
+
+					expect(broker.connected).toBe(false);
+				});
 			});
 
-			it("closes the broker when the caller aborts", async () => {
-				const caller = new AbortController();
-				const reason = new Error("deploy cancelled");
-				const declaring = rejectionOf(flume.declare({ signal: caller.signal }));
-				await nextTurn();
+			describe("when the close it forces ends incomplete", () => {
+				it("rejects with the deadline's error", async () => {
+					broker.holdCloses();
+					const declaring = rejectionOf(flume.declare());
+					await nextTurn();
 
-				caller.abort(reason);
+					clock.advance(30_000);
 
-				await declaring;
-
-				expect(broker.connected).toBe(false);
-			});
-
-			it("rejects with the deadline's error when the close it forces ends incomplete", async () => {
-				broker.holdCloses();
-				const declaring = rejectionOf(flume.declare());
-				await nextTurn();
-
-				clock.advance(30_000);
-
-				expect(await declaring).toEqual(
-					anError(DeadlineExceededError, { operation: "declare" }),
-				);
+					expect(await declaring).toEqual(
+						anError(DeadlineExceededError, { operation: "declare" }),
+					);
+				});
 			});
 		});
 

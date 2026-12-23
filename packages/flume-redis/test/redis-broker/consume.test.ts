@@ -73,7 +73,7 @@ describe(RedisBroker, () => {
 	afterAll(() => server.disconnect());
 
 	describe("consume", () => {
-		it("acknowledges a delivery on the server when it is acked", async () => {
+		it("acknowledges an acked delivery on the server", async () => {
 			const { sub, msg } = await brokers.hold();
 			const label = server.groupOf(sub);
 			const pendingBefore = await label.pendingCount();

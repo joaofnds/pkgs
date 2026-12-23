@@ -49,19 +49,6 @@ describe(RedisBroker, () => {
 			expect(position).toEqual({ kind: "absent", lost: ["parking"] });
 		});
 
-		it("finds both its messages and its parking lost when its group went too", async () => {
-			const { broker, sub } = await brokers.declare();
-			await server.client.del(parkingStreamKey(sub));
-			await server.groupOf(sub).destroy();
-
-			const position = await broker.topology.inspectPosition(sub);
-
-			expect(position).toEqual({
-				kind: "absent",
-				lost: ["messages", "parking"],
-			});
-		});
-
 		it("creates the parking stream again and keeps what the group has read", async () => {
 			const { topic, broker, sub } = await brokers.declare();
 			await server.client.del(parkingStreamKey(sub));
@@ -77,6 +64,21 @@ describe(RedisBroker, () => {
 				expect.objectContaining({ length: 0, "last-generated-id": "0-1" }),
 				[expect.objectContaining({ name: "shipping:label", lag: 1 })],
 			]);
+		});
+
+		describe("when its group went too", () => {
+			it("finds both its messages and its parking lost", async () => {
+				const { broker, sub } = await brokers.declare();
+				await server.client.del(parkingStreamKey(sub));
+				await server.groupOf(sub).destroy();
+
+				const position = await broker.topology.inspectPosition(sub);
+
+				expect(position).toEqual({
+					kind: "absent",
+					lost: ["messages", "parking"],
+				});
+			});
 		});
 	});
 
@@ -94,7 +96,7 @@ describe(RedisBroker, () => {
 			["topic", (sub: Subscription) => topicStreamKey(sub.topic)],
 			["redrive", (sub: Subscription) => redriveStreamKey(sub)],
 		])(
-			"finds the position absent when the %s stream goes",
+			"finds the position absent for want of the %s stream",
 			async (_, streamOf) => {
 				const { sub } = await brokers.declare();
 				const store = new RedisTopologyStore(
@@ -175,14 +177,6 @@ describe(RedisBroker, () => {
 			expect(await server.client.get(`flume:{${topic.name}}:starts`)).toBe("1");
 		});
 
-		it("raises the counter again when the group exists already", async () => {
-			const topic = uniqueTopic();
-
-			await startRetained(await brokers.connect(), topic, { starts: 2 });
-
-			expect(await server.client.get(`flume:{${topic.name}}:starts`)).toBe("2");
-		});
-
 		it("refuses a retained start on a missing topic stream as lost", async () => {
 			const broker = await brokers.connect();
 			const { subscriptions } = declaration(uniqueTopic());
@@ -192,6 +186,18 @@ describe(RedisBroker, () => {
 			);
 
 			expect(failure).toBeInstanceOf(TopologyLostError);
+		});
+
+		describe("when the group exists already", () => {
+			it("raises the counter again", async () => {
+				const topic = uniqueTopic();
+
+				await startRetained(await brokers.connect(), topic, { starts: 2 });
+
+				expect(await server.client.get(`flume:{${topic.name}}:starts`)).toBe(
+					"2",
+				);
+			});
 		});
 	});
 });

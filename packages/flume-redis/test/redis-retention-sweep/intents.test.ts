@@ -100,42 +100,6 @@ describe(RedisRetentionSweep, () => {
 			});
 		});
 
-		it("settles that sweep's intent with no gap when a retire deletes the topic stream as it settles", async () => {
-			const topic = uniqueTopic();
-			await harness.topics.store(topic);
-			await harness.topics.subscribe(chargeOf(topic));
-			await rejectionOf(
-				harness.sweeps.run(topic, {
-					by: harness.dyingSweep(),
-					periodMs: SHORT_PERIOD_MS,
-				}),
-			);
-			await harness.intents.untilDead(topic, SHORT_PERIOD_MS);
-			const retired = harness.sweepOver({
-				transaction: deletingBefore(
-					harness.transaction,
-					"xInfoGroups",
-					topicStreamKey(topic),
-				),
-			});
-
-			const ended = await harness.sweeps
-				.run(topic, {
-					by: retired,
-					periodMs: SHORT_PERIOD_MS,
-				})
-				.then(
-					() => "ended",
-					(failure) => failure,
-				);
-
-			expect({
-				ended,
-				charge: await harness.sweeps.totalsOf(chargeOf(topic)),
-				intents: await harness.intents.count(topic),
-			}).toEqual({ ended: "ended", charge: undefined, intents: 0 });
-		});
-
 		it("reports the gap of unknown size it settles for each subscription", async () => {
 			const topic = uniqueTopic();
 			await harness.topics.store(topic);
@@ -205,6 +169,44 @@ describe(RedisRetentionSweep, () => {
 			}).toEqual({
 				charge: { ...NO_GAPS, neverDelivered: exact(3) },
 				intents: 1,
+			});
+		});
+
+		describe("when a retire deletes the topic stream as it settles", () => {
+			it("settles that sweep's intent with no gap", async () => {
+				const topic = uniqueTopic();
+				await harness.topics.store(topic);
+				await harness.topics.subscribe(chargeOf(topic));
+				await rejectionOf(
+					harness.sweeps.run(topic, {
+						by: harness.dyingSweep(),
+						periodMs: SHORT_PERIOD_MS,
+					}),
+				);
+				await harness.intents.untilDead(topic, SHORT_PERIOD_MS);
+				const retired = harness.sweepOver({
+					transaction: deletingBefore(
+						harness.transaction,
+						"xInfoGroups",
+						topicStreamKey(topic),
+					),
+				});
+
+				const ended = await harness.sweeps
+					.run(topic, {
+						by: retired,
+						periodMs: SHORT_PERIOD_MS,
+					})
+					.then(
+						() => "ended",
+						(failure) => failure,
+					);
+
+				expect({
+					ended,
+					charge: await harness.sweeps.totalsOf(chargeOf(topic)),
+					intents: await harness.intents.count(topic),
+				}).toEqual({ ended: "ended", charge: undefined, intents: 0 });
 			});
 		});
 	});

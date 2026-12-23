@@ -28,24 +28,6 @@ describe(RedisRetentionSweep, () => {
 
 	afterAll(() => harness.teardown());
 
-	it("counts at most what a subscription did not hold when it reads into a chunk while the chunk runs", async () => {
-		const topic = uniqueTopic();
-		await harness.topics.store(topic);
-		await harness.topics.subscribe(chargeOf(topic));
-
-		await harness.chunks.whileHeld(
-			FIRST_CHUNK_THAT_TRIMS,
-			() => harness.topics.read(chargeOf(topic), { read: 2, acknowledged: 1 }),
-			() => harness.sweeps.run(topic, { by: harness.heldSweep }),
-		);
-
-		expect(await harness.sweeps.totalsOf(chargeOf(topic))).toEqual({
-			...NO_GAPS,
-			neverDelivered: atMost(2),
-			removedWhilePending: exact(1),
-		});
-	});
-
 	it("counts nothing for a subscription that reads past a chunk while the chunk runs", async () => {
 		const topic = uniqueTopic();
 		await harness.topics.store(topic);
@@ -230,7 +212,7 @@ describe(RedisRetentionSweep, () => {
 
 	describe("when a retire deletes the topic stream after a chunk finds it present", () => {
 		it.each(["xInfoStream", "xInfoGroups"])(
-			"ends the sweep without a failure when the stream goes before %s",
+			"ends the sweep without a failure though the stream goes before %s",
 			async (command) => {
 				const topic = uniqueTopic();
 				await harness.topics.store(topic);
@@ -323,6 +305,27 @@ describe(RedisRetentionSweep, () => {
 				charge: { ...NO_GAPS, neverDelivered: exact(3) },
 				audit: undefined,
 				remaining: 2,
+			});
+		});
+	});
+
+	describe("when a subscription reads into a chunk while the chunk runs", () => {
+		it("counts at most what it did not hold", async () => {
+			const topic = uniqueTopic();
+			await harness.topics.store(topic);
+			await harness.topics.subscribe(chargeOf(topic));
+
+			await harness.chunks.whileHeld(
+				FIRST_CHUNK_THAT_TRIMS,
+				() =>
+					harness.topics.read(chargeOf(topic), { read: 2, acknowledged: 1 }),
+				() => harness.sweeps.run(topic, { by: harness.heldSweep }),
+			);
+
+			expect(await harness.sweeps.totalsOf(chargeOf(topic))).toEqual({
+				...NO_GAPS,
+				neverDelivered: atMost(2),
+				removedWhilePending: exact(1),
 			});
 		});
 	});

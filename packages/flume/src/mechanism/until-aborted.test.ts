@@ -12,18 +12,6 @@ describe(untilAborted, () => {
 		);
 	});
 
-	it("rejects with the signal's reason when the signal aborts first", async () => {
-		const controller = new AbortController();
-		const reason = new Error("gave up");
-		const waiting = rejectionOf(
-			untilAborted(new Promise<never>(() => {}), controller.signal),
-		);
-
-		controller.abort(reason);
-
-		expect(await waiting).toBe(reason);
-	});
-
 	it("rejects at once with the reason of a signal already aborted", async () => {
 		const reason = new Error("gave up");
 
@@ -34,19 +22,6 @@ describe(untilAborted, () => {
 		).toBe(reason);
 	});
 
-	it("leaves no rejection unhandled when the work fails after a signal already aborted", async () => {
-		const work = Promise.withResolvers<void>();
-		const reason = new Error("gave up");
-		const waiting = rejectionOf(
-			untilAborted(work.promise, AbortSignal.abort(reason)),
-		);
-
-		work.reject(new Error("refused"));
-		await nextTurn();
-
-		expect(await waiting).toBe(reason);
-	});
-
 	it("rejects with the work's own failure", async () => {
 		const failure = new Error("refused");
 
@@ -55,5 +30,34 @@ describe(untilAborted, () => {
 				untilAborted(Promise.reject(failure), new AbortController().signal),
 			),
 		).toBe(failure);
+	});
+
+	describe("when the signal aborts first", () => {
+		it("rejects with the signal's reason", async () => {
+			const controller = new AbortController();
+			const reason = new Error("gave up");
+			const waiting = rejectionOf(
+				untilAborted(new Promise<never>(() => {}), controller.signal),
+			);
+
+			controller.abort(reason);
+
+			expect(await waiting).toBe(reason);
+		});
+	});
+
+	describe("when the work fails after a signal already aborted", () => {
+		it("leaves no rejection unhandled", async () => {
+			const work = Promise.withResolvers<void>();
+			const reason = new Error("gave up");
+			const waiting = rejectionOf(
+				untilAborted(work.promise, AbortSignal.abort(reason)),
+			);
+
+			work.reject(new Error("refused"));
+			await nextTurn();
+
+			expect(await waiting).toBe(reason);
+		});
 	});
 });

@@ -123,10 +123,6 @@ describe(DeliveryLedger, () => {
 			await first.broker.idle();
 		});
 
-		it("keeps the publish confirmed when the event is delivered again", () => {
-			expect(ledger.outcome({ topic: ORDERS, key: ORDER })).toBe("confirmed");
-		});
-
 		it("verifies the successor's receipt", async () => {
 			expect(await ledger.verifyNow()).toBeUndefined();
 		});
@@ -136,6 +132,12 @@ describe(DeliveryLedger, () => {
 				deliveries: 2,
 				effects: 1,
 				parking: 0,
+			});
+		});
+
+		describe("when the event is delivered again", () => {
+			it("keeps the publish confirmed", () => {
+				expect(ledger.outcome({ topic: ORDERS, key: ORDER })).toBe("confirmed");
 			});
 		});
 	});
@@ -326,16 +328,6 @@ describe(DeliveryLedger, () => {
 			expect(await ledger.verifyNow()).toBeUndefined();
 		});
 
-		it("reports a repeat of a delivery whose settlement went unconfirmed when the broker holds the event settled", async () => {
-			order.app.broker.failAcksWith(new Error("acknowledgement lost"));
-			await order.emit();
-			await ledger.duringFault({ holdsSettled: () => true }, async () => {});
-
-			await order.deliverAgain();
-
-			expect(await rejectionOf(ledger.verifyNow())).toEqual(order.repeat);
-		});
-
 		it("accepts one repeat after each of two faults that lost its settlement", async () => {
 			await order.emit();
 			await ledger.duringFault({ holdsSettled: () => false }, async () => {});
@@ -398,6 +390,18 @@ describe(DeliveryLedger, () => {
 			await order.deliverAgain();
 
 			expect(await rejectionOf(ledger.verifyNow())).toEqual(order.repeat);
+		});
+
+		describe("when the broker holds the event settled", () => {
+			it("reports a repeat of a delivery whose settlement went unconfirmed", async () => {
+				order.app.broker.failAcksWith(new Error("acknowledgement lost"));
+				await order.emit();
+				await ledger.duringFault({ holdsSettled: () => true }, async () => {});
+
+				await order.deliverAgain();
+
+				expect(await rejectionOf(ledger.verifyNow())).toEqual(order.repeat);
+			});
 		});
 	});
 

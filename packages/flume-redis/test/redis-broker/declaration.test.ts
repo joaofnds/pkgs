@@ -171,24 +171,30 @@ describe(RedisBroker, () => {
 			expect(subscriptionEntry.declaredAt).toBeWithin(before, after + 1);
 		});
 
-		it("changes nothing a first declaration made when declared again", async () => {
-			const topic = uniqueTopic();
-			const first = await brokers.connect();
-			await new Declarer(first.topology).declare(declaration(topic));
-			await first.publish(
-				topic,
-				new Uint8Array([1]),
-				new EventId({ producer: "billing", value: "e-1" }),
-			);
-			const firstEntry = await server.entries.at(`flume:{${topic.name}}:topic`);
-			const second = await brokers.connect();
+		describe("when declared again", () => {
+			it("changes nothing a first declaration made", async () => {
+				const topic = uniqueTopic();
+				const first = await brokers.connect();
+				await new Declarer(first.topology).declare(declaration(topic));
+				await first.publish(
+					topic,
+					new Uint8Array([1]),
+					new EventId({ producer: "billing", value: "e-1" }),
+				);
+				const firstEntry = await server.entries.at(
+					`flume:{${topic.name}}:topic`,
+				);
+				const second = await brokers.connect();
 
-			await new Declarer(second.topology).declare(declaration(topic));
+				await new Declarer(second.topology).declare(declaration(topic));
 
-			expect(await server.entries.at(`flume:{${topic.name}}:topic`)).toEqual(
-				firstEntry,
-			);
-			expect(await server.client.xLen(`flume:{${topic.name}}:stream`)).toBe(1);
+				expect(await server.entries.at(`flume:{${topic.name}}:topic`)).toEqual(
+					firstEntry,
+				);
+				expect(await server.client.xLen(`flume:{${topic.name}}:stream`)).toBe(
+					1,
+				);
+			});
 		});
 	});
 

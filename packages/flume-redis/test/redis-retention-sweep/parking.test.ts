@@ -196,20 +196,22 @@ describe(RedisRetentionSweep, () => {
 			});
 		});
 
-		it("removes nothing from the parking when its period has passed before it starts", async () => {
-			const topic = uniqueTopic();
-			const ids = await harness.topics.park(chargeOf(topic));
-			const ended = new AbortController();
-			ended.abort();
+		describe("when its period has passed before it starts", () => {
+			it("removes nothing from the parking", async () => {
+				const topic = uniqueTopic();
+				const ids = await harness.topics.park(chargeOf(topic));
+				const ended = new AbortController();
+				ended.abort();
 
-			await harness.sweeps.run(topic, {
-				signal: ended.signal,
-				parkings: [
-					{ subscription: chargeOf(topic), cutoffServerMs: CUTOFF_MS },
-				],
+				await harness.sweeps.run(topic, {
+					signal: ended.signal,
+					parkings: [
+						{ subscription: chargeOf(topic), cutoffServerMs: CUTOFF_MS },
+					],
+				});
+
+				expect(await harness.topics.parkedIds(chargeOf(topic))).toEqual(ids);
 			});
-
-			expect(await harness.topics.parkedIds(chargeOf(topic))).toEqual(ids);
 		});
 	});
 });

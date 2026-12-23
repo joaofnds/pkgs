@@ -68,19 +68,6 @@ describe(NatsRetentionSweep, () => {
 			});
 		});
 
-		it("counts every loss when several are recorded at once", async () => {
-			await Promise.all(
-				Array.from({ length: 5 }, () =>
-					retention.lost(charge.address, "messages"),
-				),
-			);
-
-			expect(await totalsOf(retention, charge.address)).toEqual({
-				...NOTHING,
-				unknown: 5,
-			});
-		});
-
 		it("keeps the losses beside the counts of a sweep", async () => {
 			const cutoffServerMs = await orders.store();
 			await charge.consume({ read: 0, acknowledged: [] });
@@ -95,63 +82,6 @@ describe(NatsRetentionSweep, () => {
 			});
 		});
 
-		it("waits before it writes a loss again when another instance wrote the record first", async () => {
-			const clock = new FakeClock();
-			const beaten = retentionSweepOver(
-				inspector.replacing({
-					client: writtenFirstByAnother(
-						inspector.client,
-						lossRecordSubject(topic),
-						{},
-					),
-				}),
-				clock,
-			);
-
-			const recorded = beaten.lost(charge.address, "messages");
-			await pollUntil(
-				"the loss waits",
-				() => clock.pendingTimers === 1,
-				2_000,
-				systemClock,
-			);
-			const beforeTheWait = await totalsOf(retention, charge.address);
-			clock.advance(2 * LOSS_RETRY_DELAY_MS);
-			await recorded;
-
-			expect({
-				beforeTheWait,
-				afterIt: await totalsOf(retention, charge.address),
-			}).toEqual({
-				beforeTheWait: undefined,
-				afterIt: { ...NOTHING, unknown: 1 },
-			});
-		});
-
-		it("gives up, counting nothing, when another instance writes the record first every time", async () => {
-			const contended = retentionSweepOver(
-				inspector.replacing({
-					client: alwaysWrittenFirstByAnother(
-						inspector.client,
-						lossRecordSubject(topic),
-					),
-				}),
-				systemClock,
-			);
-
-			const failure = await rejectionOf(
-				contended.lost(charge.address, "messages"),
-			);
-
-			expect({
-				failure,
-				totals: await totalsOf(retention, charge.address),
-			}).toEqual({
-				failure: new LossRecordContendedError(lossRecordSubject(topic)),
-				totals: undefined,
-			});
-		});
-
 		it("sweeps the topic as if no loss had been recorded", async () => {
 			const cutoffServerMs = await orders.store();
 			await retention.lost(charge.address, "messages");
@@ -159,6 +89,82 @@ describe(NatsRetentionSweep, () => {
 			await retention.sweep(topicSweep(topic, cutoffServerMs));
 
 			expect(await orders.remaining()).toEqual([4, 5]);
+		});
+
+		describe("when several are recorded at once", () => {
+			it("counts every loss", async () => {
+				await Promise.all(
+					Array.from({ length: 5 }, () =>
+						retention.lost(charge.address, "messages"),
+					),
+				);
+
+				expect(await totalsOf(retention, charge.address)).toEqual({
+					...NOTHING,
+					unknown: 5,
+				});
+			});
+		});
+
+		describe("when another instance wrote the record first", () => {
+			it("waits before it writes a loss again", async () => {
+				const clock = new FakeClock();
+				const beaten = retentionSweepOver(
+					inspector.replacing({
+						client: writtenFirstByAnother(
+							inspector.client,
+							lossRecordSubject(topic),
+							{},
+						),
+					}),
+					clock,
+				);
+
+				const recorded = beaten.lost(charge.address, "messages");
+				await pollUntil(
+					"the loss waits",
+					() => clock.pendingTimers === 1,
+					2_000,
+					systemClock,
+				);
+				const beforeTheWait = await totalsOf(retention, charge.address);
+				clock.advance(2 * LOSS_RETRY_DELAY_MS);
+				await recorded;
+
+				expect({
+					beforeTheWait,
+					afterIt: await totalsOf(retention, charge.address),
+				}).toEqual({
+					beforeTheWait: undefined,
+					afterIt: { ...NOTHING, unknown: 1 },
+				});
+			});
+		});
+
+		describe("when another instance writes the record first every time", () => {
+			it("gives up, counting nothing,", async () => {
+				const contended = retentionSweepOver(
+					inspector.replacing({
+						client: alwaysWrittenFirstByAnother(
+							inspector.client,
+							lossRecordSubject(topic),
+						),
+					}),
+					systemClock,
+				);
+
+				const failure = await rejectionOf(
+					contended.lost(charge.address, "messages"),
+				);
+
+				expect({
+					failure,
+					totals: await totalsOf(retention, charge.address),
+				}).toEqual({
+					failure: new LossRecordContendedError(lossRecordSubject(topic)),
+					totals: undefined,
+				});
+			});
 		});
 	});
 });

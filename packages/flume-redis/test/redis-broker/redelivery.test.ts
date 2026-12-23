@@ -105,21 +105,6 @@ describe(RedisBroker, () => {
 				expect(gate.deliveries.ids[1]).toBe(claimable);
 			});
 
-			it("claims it within a second or so when its topic holds no new entry", async () => {
-				const { topic, broker, sub } = await brokers.declare({ slots: 1 });
-				const group = server.groupOf(sub);
-				await publishEach(broker, topic, ["held"]);
-				const gate = new DeliveryGate();
-				await brokers.consume(broker, sub, gate.deliver);
-				await gate.deliveries.untilCount(1);
-				const claimable = await abandonDelivery(broker, topic, group);
-
-				gate.open();
-				await gate.deliveries.untilCount(2, CLAIMED_WITHIN_MS);
-
-				expect(gate.deliveries.ids[1]).toBe(claimable);
-			});
-
 			it("claims what it handed back within a second or so of the delay it asked for, though its topic holds no new entry", async () => {
 				const { topic, broker, sub } = await brokers.declare();
 				await publishEach(broker, topic, ["failing"]);
@@ -330,6 +315,23 @@ describe(RedisBroker, () => {
 					const hold = await first.extend();
 
 					expect(hold).toBe("fenced");
+				});
+			});
+
+			describe("when its topic holds no new entry", () => {
+				it("claims it within a second or so", async () => {
+					const { topic, broker, sub } = await brokers.declare({ slots: 1 });
+					const group = server.groupOf(sub);
+					await publishEach(broker, topic, ["held"]);
+					const gate = new DeliveryGate();
+					await brokers.consume(broker, sub, gate.deliver);
+					await gate.deliveries.untilCount(1);
+					const claimable = await abandonDelivery(broker, topic, group);
+
+					gate.open();
+					await gate.deliveries.untilCount(2, CLAIMED_WITHIN_MS);
+
+					expect(gate.deliveries.ids[1]).toBe(claimable);
 				});
 			});
 		});

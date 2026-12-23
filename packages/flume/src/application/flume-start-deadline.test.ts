@@ -84,44 +84,48 @@ describe(Flume, () => {
 				);
 			});
 
-			it("rejects with the caller's reason when the caller aborts", async () => {
-				const caller = new AbortController();
-				const reason = new Error("shutting down");
-				const starting = rejectionOf(flume.start({ signal: caller.signal }));
+			describe("when the caller aborts", () => {
+				it("rejects with the caller's reason", async () => {
+					const caller = new AbortController();
+					const reason = new Error("shutting down");
+					const starting = rejectionOf(flume.start({ signal: caller.signal }));
 
-				caller.abort(reason);
+					caller.abort(reason);
 
-				expect(await starting).toEqual(reason);
+					expect(await starting).toEqual(reason);
+				});
+
+				it("stops dialling the broker", async () => {
+					const caller = new AbortController();
+					const reason = new Error("shutting down");
+					const starting = rejectionOf(flume.start({ signal: caller.signal }));
+
+					caller.abort(reason);
+
+					await starting;
+
+					expect(broker.dialling).toBe(false);
+				});
 			});
 
-			it("stops dialling the broker when the caller aborts", async () => {
-				const caller = new AbortController();
-				const reason = new Error("shutting down");
-				const starting = rejectionOf(flume.start({ signal: caller.signal }));
+			describe("when stopped", () => {
+				it("rejects at once", async () => {
+					const starting = rejectionOf(flume.start());
 
-				caller.abort(reason);
+					await flume.stop();
 
-				await starting;
+					expect(await starting).toEqual(anError(FlumeStoppedError));
+				});
 
-				expect(broker.dialling).toBe(false);
-			});
+				it("stops dialling the broker", async () => {
+					const starting = rejectionOf(flume.start());
 
-			it("rejects at once when stopped", async () => {
-				const starting = rejectionOf(flume.start());
+					await flume.stop();
 
-				await flume.stop();
+					await starting;
 
-				expect(await starting).toEqual(anError(FlumeStoppedError));
-			});
-
-			it("stops dialling the broker when stopped", async () => {
-				const starting = rejectionOf(flume.start());
-
-				await flume.stop();
-
-				await starting;
-
-				expect(broker.dialling).toBe(false);
+					expect(broker.dialling).toBe(false);
+				});
 			});
 		});
 
@@ -200,7 +204,7 @@ describe(Flume, () => {
 				{ deadlineMs: 1_001, reserveBeginsAtMs: 501 },
 				{ deadlineMs: 30_000, reserveBeginsAtMs: 29_000 },
 			])(
-				"rejects with its deadline when the rollback reserve of a $deadlineMs ms deadline begins",
+				"rejects with its deadline at the start of the rollback reserve of a $deadlineMs ms deadline",
 				async ({ deadlineMs, reserveBeginsAtMs }) => {
 					const starting = rejectionOf(flume.start({ deadlineMs }));
 					await nextTurn();
@@ -235,24 +239,26 @@ describe(Flume, () => {
 				expect(broker.connected).toBe(false);
 			});
 
-			it("ends the start as stopped when stopped", async () => {
-				const starting = rejectionOf(flume.start());
-				await nextTurn();
+			describe("when stopped", () => {
+				it("ends the start as stopped", async () => {
+					const starting = rejectionOf(flume.start());
+					await nextTurn();
 
-				await flume.stop();
+					await flume.stop();
 
-				expect(await starting).toEqual(anError(FlumeStoppedError));
-			});
+					expect(await starting).toEqual(anError(FlumeStoppedError));
+				});
 
-			it("closes the broker when stopped", async () => {
-				const starting = rejectionOf(flume.start());
-				await nextTurn();
+				it("closes the broker", async () => {
+					const starting = rejectionOf(flume.start());
+					await nextTurn();
 
-				await flume.stop();
+					await flume.stop();
 
-				await starting;
+					await starting;
 
-				expect(broker.connected).toBe(false);
+					expect(broker.connected).toBe(false);
+				});
 			});
 		});
 
@@ -428,14 +434,6 @@ describe(Flume, () => {
 				expect(await settlesWithinATurn(starting)).toBe(false);
 			});
 
-			it("leaves the broker open when the start rejects at its deadline", async () => {
-				clock.advance(5_000);
-
-				await starting;
-
-				expect(overtaken.connected).toBe(true);
-			});
-
 			it("keeps the broker open until the stop's deadline", async () => {
 				clock.advance(5_000);
 				await starting;
@@ -457,6 +455,16 @@ describe(Flume, () => {
 				await stopping;
 
 				expect(overtaken.connected).toBe(false);
+			});
+
+			describe("when the start rejects at its deadline", () => {
+				it("leaves the broker open", async () => {
+					clock.advance(5_000);
+
+					await starting;
+
+					expect(overtaken.connected).toBe(true);
+				});
 			});
 		});
 

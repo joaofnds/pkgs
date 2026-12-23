@@ -98,32 +98,6 @@ describe(AcknowledgedTrim, () => {
 		expect(await server.streams.ids(stream)).toEqual(arrived);
 	});
 
-	it("trims to the groups that remain when a group is destroyed while it reads", async () => {
-		const topic = uniqueTopic();
-		const stream = topicStreamKey(topic);
-		const ids = await server.streams.append(stream, 4);
-		const charge = server.groupOf(chargeOf(topic));
-		const audit = server.groupOf(billingSubscription(topic, "audit"));
-		await charge.create();
-		await charge.acknowledge(...(await charge.read(2)));
-		await audit.create();
-		await audit.read(1);
-		const connection = afterGroupsRead(control, async () => {
-			await audit.destroy();
-		});
-
-		const { failures } = await trims.run({
-			control: connection,
-			topic,
-			stream,
-		});
-
-		expect({ remaining: await server.streams.ids(stream), failures }).toEqual({
-			remaining: ids.slice(2),
-			failures: [],
-		});
-	});
-
 	it("leaves a redrive stream no group reads as it is", async () => {
 		const topic = uniqueTopic();
 		const stream = topicStreamKey(topic);
@@ -193,27 +167,29 @@ describe(AcknowledgedTrim, () => {
 			}).toEqual({ ranWithinTheSecond: false, scheduled: 1, remaining: [] });
 		});
 
-		it("runs at the end of that second when the clock reads fractions of a millisecond", async () => {
-			const topic = uniqueTopic();
-			const stream = topicStreamKey(topic);
-			const { trim, clock } = trims.open({ control, topic, stream });
-			await server.streams.append(stream, 1);
-			trim.acknowledged();
-			await pollUntil(
-				"the first run empties the stream",
-				async () => (await server.streams.ids(stream)).length === 0,
-				5_000,
-				systemClock,
-			);
-			await control.del(acknowledgedTrimKey(topic, stream));
-			await server.streams.append(stream, 1);
-			clock.advance(0.5);
+		describe("when the clock reads fractions of a millisecond", () => {
+			it("runs at the end of that second", async () => {
+				const topic = uniqueTopic();
+				const stream = topicStreamKey(topic);
+				const { trim, clock } = trims.open({ control, topic, stream });
+				await server.streams.append(stream, 1);
+				trim.acknowledged();
+				await pollUntil(
+					"the first run empties the stream",
+					async () => (await server.streams.ids(stream)).length === 0,
+					5_000,
+					systemClock,
+				);
+				await control.del(acknowledgedTrimKey(topic, stream));
+				await server.streams.append(stream, 1);
+				clock.advance(0.5);
 
-			trim.acknowledged();
-			clock.advance(ACKNOWLEDGED_TRIM_PERIOD_MS);
-			await trim.stop();
+				trim.acknowledged();
+				clock.advance(ACKNOWLEDGED_TRIM_PERIOD_MS);
+				await trim.stop();
 
-			expect(await server.streams.ids(stream)).toEqual([]);
+				expect(await server.streams.ids(stream)).toEqual([]);
+			});
 		});
 	});
 
@@ -287,7 +263,7 @@ describe(AcknowledgedTrim, () => {
 
 	describe("when a retire has deleted the stream", () => {
 		it.each(["everything", "nothing"] as const)(
-			"reports no failure when a stream no group reads loses %s",
+			"reports no failure for a stream no group reads that loses %s",
 			async (withoutGroups) => {
 				const topic = uniqueTopic();
 				const stream = topicStreamKey(topic);
@@ -406,6 +382,36 @@ describe(AcknowledgedTrim, () => {
 			expect(failures).toEqual([
 				expect.objectContaining({ constructor: SweepRefusedError }),
 			]);
+		});
+	});
+
+	describe("when a group is destroyed while it reads", () => {
+		it("trims to the groups that remain", async () => {
+			const topic = uniqueTopic();
+			const stream = topicStreamKey(topic);
+			const ids = await server.streams.append(stream, 4);
+			const charge = server.groupOf(chargeOf(topic));
+			const audit = server.groupOf(billingSubscription(topic, "audit"));
+			await charge.create();
+			await charge.acknowledge(...(await charge.read(2)));
+			await audit.create();
+			await audit.read(1);
+			const connection = afterGroupsRead(control, async () => {
+				await audit.destroy();
+			});
+
+			const { failures } = await trims.run({
+				control: connection,
+				topic,
+				stream,
+			});
+
+			expect({ remaining: await server.streams.ids(stream), failures }).toEqual(
+				{
+					remaining: ids.slice(2),
+					failures: [],
+				},
+			);
 		});
 	});
 });

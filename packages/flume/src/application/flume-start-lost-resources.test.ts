@@ -278,19 +278,21 @@ describe(Flume, () => {
 					]);
 				});
 
-				it("adds both a gap and an expired parked count when the position went with it", async () => {
-					server.deletePosition(ordersSubscription("charge"));
+				describe("when the position went with it", () => {
+					it("adds both a gap and an expired parked count", async () => {
+						server.deletePosition(ordersSubscription("charge"));
 
-					await flume.start();
-					await nextTurn();
+						await flume.start();
+						await nextTurn();
 
-					expect(flume.status().gaps).toEqual([
-						expect.objectContaining({
-							subscription: "charge",
-							unknown: { count: 1, bound: "unknown" },
-							parkedUnknown: { count: 1, bound: "unknown" },
-						}),
-					]);
+						expect(flume.status().gaps).toEqual([
+							expect.objectContaining({
+								subscription: "charge",
+								unknown: { count: 1, bound: "unknown" },
+								parkedUnknown: { count: 1, bound: "unknown" },
+							}),
+						]);
+					});
 				});
 			});
 

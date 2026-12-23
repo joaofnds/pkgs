@@ -130,18 +130,6 @@ describe(NatsRetentionSweep, () => {
 		});
 	});
 
-	it("counts only what a subscription held when it acknowledged out of order", async () => {
-		const cutoffServerMs = await orders.store();
-		await charge.consume({ read: 3, acknowledged: [2] });
-
-		await retention.sweep(topicSweep(topic, cutoffServerMs));
-
-		expect(await totalsOf(retention, charge.address)).toEqual({
-			...NOTHING,
-			removedWhilePending: atMost(2),
-		});
-	});
-
 	it("counts nothing for a consumer flume did not create", async () => {
 		const cutoffServerMs = await orders.store();
 		await orders.addConsumer("inspector");
@@ -232,26 +220,6 @@ describe(NatsRetentionSweep, () => {
 				...atMost(1),
 			},
 		]);
-	});
-
-	it("reports nothing when the write of its counts fails", async () => {
-		const cutoffServerMs = await orders.store();
-		await charge.consume({ read: 0, acknowledged: [] });
-		const counted: SweptGap[] = [];
-
-		const failure = await rejectionOf(
-			disconnectedAfter(1, inspector).sweep(
-				topicSweep(topic, cutoffServerMs, {
-					counted: (gap) => counted.push(gap),
-				}),
-			),
-		);
-
-		expect({ failure, remaining: await orders.remaining(), counted }).toEqual({
-			failure: new Error("the sweep lost its connection"),
-			remaining: [4, 5],
-			counted: [],
-		});
 	});
 
 	it("sweeps a topic with no stream without failing", async () => {
@@ -524,6 +492,44 @@ describe(NatsRetentionSweep, () => {
 					`$JS.API.STREAM.MSG.GET.${parkingStreamName(topic)}`,
 				),
 			}).toEqual({ direct: [], topicLeader: true, parkingLeader: true });
+		});
+	});
+
+	describe("when the write of its counts fails", () => {
+		it("reports nothing", async () => {
+			const cutoffServerMs = await orders.store();
+			await charge.consume({ read: 0, acknowledged: [] });
+			const counted: SweptGap[] = [];
+
+			const failure = await rejectionOf(
+				disconnectedAfter(1, inspector).sweep(
+					topicSweep(topic, cutoffServerMs, {
+						counted: (gap) => counted.push(gap),
+					}),
+				),
+			);
+
+			expect({ failure, remaining: await orders.remaining(), counted }).toEqual(
+				{
+					failure: new Error("the sweep lost its connection"),
+					remaining: [4, 5],
+					counted: [],
+				},
+			);
+		});
+	});
+
+	describe("when a subscription acknowledged out of order", () => {
+		it("counts only what it held", async () => {
+			const cutoffServerMs = await orders.store();
+			await charge.consume({ read: 3, acknowledged: [2] });
+
+			await retention.sweep(topicSweep(topic, cutoffServerMs));
+
+			expect(await totalsOf(retention, charge.address)).toEqual({
+				...NOTHING,
+				removedWhilePending: atMost(2),
+			});
 		});
 	});
 });

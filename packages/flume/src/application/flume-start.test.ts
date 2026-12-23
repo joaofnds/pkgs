@@ -170,14 +170,6 @@ describe(Flume, () => {
 			expect(starting).toEqual(anError(FlumeStoppedError));
 		});
 
-		it("leaves the broker unconnected when it refuses a start after a stop", async () => {
-			await flume.stop();
-
-			await rejectionOf(flume.start());
-
-			expect(broker.connected).toBe(false);
-		});
-
 		it("refuses a topic declared after start", async () => {
 			await flume.start();
 
@@ -244,28 +236,6 @@ describe(Flume, () => {
 				expect(broker.connected).toBe(false);
 			});
 
-			it("rejects naming both errors when closing the broker fails too", async () => {
-				const closing = new Error("close failed");
-				broker.failClosesWith(closing);
-
-				expect(await rejectionOf(flume.start())).toEqual(
-					anError(RollbackFailedError, {
-						failure: refused,
-						rollback: closing,
-					}),
-				);
-			});
-
-			it("rejects with the broker's error when the close is still going at the deadline", async () => {
-				broker.holdCloses();
-				const starting = rejectionOf(flume.start());
-				await broker.untilCloseHeld();
-
-				clock.advance(30_000);
-
-				expect(await starting).toEqual(refused);
-			});
-
 			it("ends a close still going at the deadline", async () => {
 				broker.holdCloses();
 				const starting = rejectionOf(flume.start());
@@ -284,6 +254,32 @@ describe(Flume, () => {
 				expect(await rejectionOf(flume.start())).toEqual(
 					anError(FlumeAlreadyStartedError),
 				);
+			});
+
+			describe("when closing the broker fails too", () => {
+				it("rejects naming both errors", async () => {
+					const closing = new Error("close failed");
+					broker.failClosesWith(closing);
+
+					expect(await rejectionOf(flume.start())).toEqual(
+						anError(RollbackFailedError, {
+							failure: refused,
+							rollback: closing,
+						}),
+					);
+				});
+			});
+
+			describe("when the close is still going at the deadline", () => {
+				it("rejects with the broker's error", async () => {
+					broker.holdCloses();
+					const starting = rejectionOf(flume.start());
+					await broker.untilCloseHeld();
+
+					clock.advance(30_000);
+
+					expect(await starting).toEqual(refused);
+				});
 			});
 		});
 
@@ -329,6 +325,16 @@ describe(Flume, () => {
 				await flume.start();
 
 				expect(broker.connected).toBe(true);
+			});
+		});
+
+		describe("when it refuses a start after a stop", () => {
+			it("leaves the broker unconnected", async () => {
+				await flume.stop();
+
+				await rejectionOf(flume.start());
+
+				expect(broker.connected).toBe(false);
 			});
 		});
 	});
