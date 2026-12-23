@@ -1,5 +1,5 @@
 import net from "node:net";
-import { StringDecoder } from "node:string_decoder";
+import { type ProxiedPair, RequestMarker } from "./request-marker";
 
 /** Returns, for each chunk one connection carries, the bytes to forward. */
 export interface ConnectionFilter {
@@ -7,50 +7,16 @@ export interface ConnectionFilter {
 	reply(chunk: Buffer): Buffer;
 }
 
-interface Pair {
-	readonly client: net.Socket;
-	readonly upstream: net.Socket;
-}
-
-class RequestMarker {
-	private readonly streams = new WeakMap<
-		Pair,
-		{ decoder: StringDecoder; suffix: Buffer }
-	>();
-	private readonly needle: Buffer;
-
-	constructor(text: string) {
-		if (!text.length) throw new Error("request marker must be nonempty");
-		this.needle = Buffer.from(text.toUpperCase());
-	}
-
-	matches(pair: Pair, chunk: Buffer | string): boolean {
-		let stream = this.streams.get(pair);
-		if (!stream) {
-			stream = { decoder: new StringDecoder("utf8"), suffix: Buffer.alloc(0) };
-			this.streams.set(pair, stream);
-		}
-		// A read can end inside a UTF-8 code point. Fold only complete code
-		// points, then search their bytes with this socket's prior overlap.
-		const bytes = typeof chunk === "string" ? Buffer.from(chunk) : chunk;
-		const normalized = Buffer.from(stream.decoder.write(bytes).toUpperCase());
-		const request = Buffer.concat([stream.suffix, normalized]);
-		const offset = Math.max(0, request.length - this.needle.length + 1);
-		stream.suffix = Buffer.from(request.subarray(offset));
-		return request.includes(this.needle);
-	}
-}
-
 export class FaultProxy implements Disposable {
 	private readonly server: net.Server;
-	private readonly pairs = new Set<Pair>();
-	private readonly silenced = new WeakSet<Pair>();
+	private readonly pairs = new Set<ProxiedPair>();
+	private readonly silenced = new WeakSet<ProxiedPair>();
 	private readonly buffered: Array<() => void> = [];
 	private stallTrigger?: { marker: RequestMarker; held(): void };
 	private replyFault?: {
 		readonly marker: RequestMarker;
 		readonly dropped: () => void;
-		connection?: Pair;
+		connection?: ProxiedPair;
 	};
 	private stalled = false;
 	private refusing = false;
@@ -241,7 +207,7 @@ export class FaultProxy implements Disposable {
 		const filter = this.connectionFilter?.();
 		const upstream = net.connect(this.upstreamPort, this.upstreamHost);
 		upstream.on("error", () => {});
-		const pair: Pair = { client, upstream };
+		const pair: ProxiedPair = { client, upstream };
 		this.pairs.add(pair);
 
 		const drop = (): void => {
