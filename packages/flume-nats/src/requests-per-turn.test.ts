@@ -1,10 +1,9 @@
 import { describe, expect, it } from "bun:test";
 import { FakeClock } from "@joaofnds/flume/testing";
-import { rejectionOf } from "@joaofnds/flume-test-support";
+import { FakeTurns, rejectionOf } from "@joaofnds/flume-test-support";
 import { RequestError } from "@nats-io/transport-node";
 import { RequestsPerTurn } from "./requests-per-turn";
 import { FakeRequestWriter } from "./test-support/fake-request-writer";
-import { FakeTurns } from "./test-support/fake-turns";
 import { SpyRequests } from "./test-support/spy-requests";
 
 describe(RequestsPerTurn, () => {

@@ -1,37 +1,50 @@
-import { describe, expect, it } from "bun:test";
+import { beforeEach, describe, expect, it } from "bun:test";
+import { FakeTurns, nextTurn } from "@joaofnds/flume-test-support";
 import { AcknowledgementBatch } from "./acknowledgement-batch";
 import { acknowledgementOutcome } from "./test-support/acknowledgement-outcome";
 import { ScriptedServer } from "./test-support/scripted-server";
 
 describe(AcknowledgementBatch, () => {
-	it("sends the first acknowledgement at once", () => {
-		const server = new ScriptedServer();
-		const batch = new AcknowledgementBatch(server.send);
+	let server: ScriptedServer;
+	let turns: FakeTurns;
+	let batch: AcknowledgementBatch;
 
+	beforeEach(() => {
+		server = new ScriptedServer();
+		turns = new FakeTurns();
+		batch = new AcknowledgementBatch(server.send, turns);
+	});
+
+	it("sends the acknowledgements of a turn together once it ends", async () => {
 		void batch.acknowledge("1-0");
+		await nextTurn();
+		void batch.acknowledge("2-0");
+		const beforeItsEnd = [...server.sent];
 
-		expect(server.sent).toEqual([["1-0"]]);
+		turns.end();
+		await nextTurn();
+
+		expect([beforeItsEnd, server.sent]).toEqual([[], [["1-0", "2-0"]]]);
 	});
 
 	it("gathers the acknowledgements made while a batch is in flight into the next one", async () => {
-		const server = new ScriptedServer();
-		const batch = new AcknowledgementBatch(server.send);
-		const acknowledgements = ["1-0", "2-0", "3-0"].map((id) =>
-			batch.acknowledge(id),
-		);
+		const first = batch.acknowledge("1-0");
+		turns.end();
+		await nextTurn();
+		const later = [batch.acknowledge("2-0"), batch.acknowledge("3-0")];
 
 		server.answer();
-		await acknowledgements[0];
+		await first;
 		server.answer();
-		await Promise.all(acknowledgements);
+		await Promise.all(later);
 
 		expect(server.sent).toEqual([["1-0"], ["2-0", "3-0"]]);
 	});
 
 	it("settles each acknowledgement with the outcome of its own batch", async () => {
-		const server = new ScriptedServer();
-		const batch = new AcknowledgementBatch(server.send);
 		const first = acknowledgementOutcome(batch.acknowledge("1-0"));
+		turns.end();
+		await nextTurn();
 		const second = acknowledgementOutcome(batch.acknowledge("2-0"));
 
 		server.refuse(new Error("connection lost"));
@@ -44,14 +57,16 @@ describe(AcknowledgementBatch, () => {
 		]);
 	});
 
-	it("sends an acknowledgement made after the last batch settled at once", async () => {
-		const server = new ScriptedServer();
-		const batch = new AcknowledgementBatch(server.send);
+	it("sends an acknowledgement made after the last batch settled at the end of its own turn", async () => {
 		const first = batch.acknowledge("1-0");
+		turns.end();
+		await nextTurn();
 		server.answer();
 		await first;
-
 		void batch.acknowledge("2-0");
+
+		turns.end();
+		await nextTurn();
 
 		expect(server.sent).toEqual([["1-0"], ["2-0"]]);
 	});

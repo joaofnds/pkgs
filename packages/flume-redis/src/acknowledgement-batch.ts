@@ -1,3 +1,5 @@
+import { Clock } from "@joaofnds/flume";
+
 interface Waiting {
 	readonly id: string;
 	readonly settled: PromiseWithResolvers<void>;
@@ -9,6 +11,7 @@ export class AcknowledgementBatch {
 
 	constructor(
 		private readonly send: (ids: readonly string[]) => Promise<void>,
+		private readonly clock: Pick<Clock, "turnEnd">,
 	) {}
 
 	acknowledge(id: string): Promise<void> {
@@ -22,6 +25,7 @@ export class AcknowledgementBatch {
 
 	private async drain(): Promise<void> {
 		this.sending = true;
+		await this.clock.turnEnd();
 
 		while (this.waiting.length > 0) {
 			const batch = this.waiting;

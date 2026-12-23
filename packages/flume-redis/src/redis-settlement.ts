@@ -38,11 +38,14 @@ export interface RedisSettlementOptions {
 }
 
 export class RedisSettlement implements Settlement {
-	private readonly acknowledgements = new AcknowledgementBatch((ids) =>
-		this.acknowledgeAll(ids),
-	);
+	private readonly acknowledgements: AcknowledgementBatch;
 
-	constructor(private readonly options: RedisSettlementOptions) {}
+	constructor(private readonly options: RedisSettlementOptions) {
+		this.acknowledgements = new AcknowledgementBatch(
+			(ids) => this.acknowledgeAll(ids),
+			options.instance.clock,
+		);
+	}
 
 	acknowledge(id: string): Promise<void> {
 		return this.acknowledgements.acknowledge(id);

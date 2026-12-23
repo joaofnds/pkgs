@@ -9,6 +9,7 @@ export { elapsed } from "./elapsed";
 export { outcomeOf, tally } from "./emit-outcomes";
 export type { PendingDelivery } from "./failover-scenario";
 export { failoverScenario } from "./failover-scenario";
+export { FakeTurns } from "./fake-turns";
 export { FaultProxy } from "./fault-proxy";
 export type { FaultUnderLoadEvidence } from "./fault-under-load-scenario";
 export { faultUnderLoadScenario } from "./fault-under-load-scenario";
