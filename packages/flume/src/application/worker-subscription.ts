@@ -35,6 +35,8 @@ export interface SubscriptionHealth {
 	observeTerminal(listener: (outcome: SubscriptionOutcome) => void): () => void;
 }
 
+export type StartPulling = (until: AbortSignal) => void;
+
 export interface SubscriptionReports {
 	readonly failed: (failure: ConsumerFailure) => void;
 	readonly readFailed: (cause: unknown) => void;
@@ -131,7 +133,7 @@ export class WorkerSubscription {
 		terms: GoverningTerms,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
 		signal: AbortSignal,
-	): Promise<(until: AbortSignal) => void> {
+	): Promise<StartPulling> {
 		this.terms = terms;
 		this.preparing = Promise.resolve().then(() => {
 			signal.throwIfAborted();

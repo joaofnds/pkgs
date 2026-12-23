@@ -1,4 +1,4 @@
-export function meetsRetentionDeadline({
+export function expiresBeforeRetry({
 	remainingMs,
 	retryDelayMs,
 	leaseMs,

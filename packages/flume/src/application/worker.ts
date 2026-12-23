@@ -25,7 +25,11 @@ import { WorkerEndedError } from "./worker-ended-error";
 import { WorkerFailure, WorkerOutcome } from "./worker-outcome";
 import { WorkerRollbackFailedError } from "./worker-rollback-failed-error";
 import { WorkerStopFailedError } from "./worker-stop-failed-error";
-import { SubscriptionHealth, WorkerSubscription } from "./worker-subscription";
+import {
+	StartPulling,
+	SubscriptionHealth,
+	WorkerSubscription,
+} from "./worker-subscription";
 
 export interface WorkerOptions {
 	readonly consumer: Consumer;
@@ -179,7 +183,7 @@ export class Worker {
 
 	private async install(plan: StartPlan, cutoff: AbortSignal): Promise<void> {
 		const signal = AbortSignal.any([this.shutdown.signal, cutoff]);
-		const starts: ((until: AbortSignal) => void)[] = [];
+		const starts: StartPulling[] = [];
 
 		for (const binding of this.installedBy(plan)) {
 			try {
@@ -216,7 +220,7 @@ export class Worker {
 		binding: WorkerSubscription,
 		recorded: RecordedSettings,
 		signal: AbortSignal,
-	): Promise<(until: AbortSignal) => void> {
+	): Promise<StartPulling> {
 		const terms = new GoverningTerms(binding.sub, recorded);
 
 		return binding.prepare(

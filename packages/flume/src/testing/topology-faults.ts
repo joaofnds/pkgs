@@ -28,6 +28,10 @@ export class TopologyFaults implements TopologyGuards {
 		this.lengthReadError = error;
 	}
 
+	restoreLengthReads(): void {
+		this.lengthReadError = undefined;
+	}
+
 	failEntryReads(failure: EntryReadFailure): void {
 		this.entryReadFailure = failure;
 	}

@@ -45,7 +45,10 @@ export class TopologyRecord {
 		return readableEntry(ref, stored.bytes);
 	}
 
-	async write<E extends TopologyEntry>(ref: EntryRef<E>, own: E): Promise<E> {
+	async writeIfAbsent<E extends TopologyEntry>(
+		ref: EntryRef<E>,
+		own: E,
+	): Promise<E> {
 		await this.store.createEntry(ref.address, own.encode());
 
 		return (await this.entry(ref)) ?? own;

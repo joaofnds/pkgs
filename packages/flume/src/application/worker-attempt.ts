@@ -2,7 +2,7 @@ import { ParkingSource } from "../domain/dead-letter";
 import { DeliveryMode } from "../domain/delivery-mode";
 import { Envelope } from "../domain/envelope";
 import { InvalidDeliveryError } from "../domain/invalid-delivery-error";
-import { meetsRetentionDeadline } from "../domain/retention-deadline";
+import { expiresBeforeRetry } from "../domain/retention-deadline";
 import { retryDelayMs } from "../domain/retry-policy";
 import { UnsupportedEnvelopeVersionError } from "../domain/unsupported-envelope-version-error";
 import { pause } from "../mechanism/pause";
@@ -119,7 +119,7 @@ export class WorkerAttempt {
 			leaseMs: terms.leaseMs,
 			jitter: this.services.random.fraction(),
 		});
-		const expiresFirst = meetsRetentionDeadline({
+		const expiresFirst = expiresBeforeRetry({
 			remainingMs: this.remainingMs(),
 			retryDelayMs: delayMs,
 			leaseMs: terms.leaseMs,

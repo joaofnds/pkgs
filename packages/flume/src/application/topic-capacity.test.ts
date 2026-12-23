@@ -128,7 +128,7 @@ describe(TopicCapacity, () => {
 			const capacity = ordersCapacity({ maxEntries: 2, broker, clock });
 			broker.failLengthReadsWith(failure);
 			await rejectionOf(capacity.admit(topic, eventId));
-			broker.failLengthReadsWith(undefined);
+			broker.restoreLengthReads();
 
 			const refusal = await rejectionOf(capacity.admit(topic, eventId));
 

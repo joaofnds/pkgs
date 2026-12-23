@@ -206,6 +206,10 @@ export class FakeBroker implements Broker {
 		this.topologyFaults.failLengthReadsWith(error);
 	}
 
+	restoreLengthReads(): void {
+		this.topologyFaults.restoreLengthReads();
+	}
+
 	holdParking(): void {
 		this.parkingStore.hold();
 	}

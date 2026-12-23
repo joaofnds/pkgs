@@ -59,7 +59,7 @@ export class TopicDeclarer {
 
 		const resource =
 			inspected.kind === "absent" ? await this.created(declaration) : inspected;
-		const recorded = await this.record.write(ref, own);
+		const recorded = await this.record.writeIfAbsent(ref, own);
 
 		return declared(resource, { address: ref.address, recorded, own });
 	}

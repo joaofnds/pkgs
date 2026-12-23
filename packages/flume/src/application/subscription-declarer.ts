@@ -67,7 +67,7 @@ export class SubscriptionDeclarer {
 		if (position.kind === "ended" || position.kind === "position-refused")
 			return position;
 
-		const recorded = await this.record.write(ref, own);
+		const recorded = await this.record.writeIfAbsent(ref, own);
 
 		return declared(position, { address: ref.address, recorded, own });
 	}
