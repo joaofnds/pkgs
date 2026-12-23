@@ -1,0 +1,15 @@
+import { Subscription } from "@joaofnds/flume";
+import { FakeBroker } from "@joaofnds/flume/testing";
+import { route } from "./route";
+
+export function deliverPublished(
+	broker: FakeBroker,
+	options: { sub?: Subscription; from?: string; index?: number } = {},
+) {
+	const sub = options.sub ?? route();
+	const { body } = broker.publishedTo(options.from ?? sub.topic)[
+		options.index ?? 0
+	];
+
+	return broker.deliverFresh(sub, { id: `record-${options.index ?? 0}`, body });
+}

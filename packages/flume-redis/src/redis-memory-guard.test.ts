@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "bun:test";
-import { EventId, PublishRefusedError } from "@joaofnds/flume";
+import { EventId } from "@joaofnds/flume";
 import { FakeClock } from "@joaofnds/flume/testing";
 import { GuardedBrokerProbe } from "./guarded-broker-probe";
 import {
@@ -8,27 +8,12 @@ import {
 } from "./redis-memory-guard";
 import { infoMemory } from "./test-support/info-memory";
 import { RecordingBrokerProbe } from "./test-support/recording-broker-probe";
+import { refusalOf } from "./test-support/refusal-of";
+import { refusedEmit } from "./test-support/refused-emit";
 import { UnreadableMemoryInfoError } from "./unreadable-memory-info-error";
 import { UnsupportedEvictionPolicyError } from "./unsupported-eviction-policy-error";
 
 const eventId = new EventId({ producer: "billing", value: "e-1" });
-
-function refusalOf(guard: RedisMemoryGuard): unknown {
-	try {
-		guard.refuse(eventId);
-		return "admitted";
-	} catch (refusal) {
-		return refusal;
-	}
-}
-
-function refused(reason: string): unknown {
-	return expect.objectContaining({
-		constructor: PublishRefusedError,
-		reason,
-		eventId,
-	});
-}
 
 describe(RedisMemoryGuard, () => {
 	let clock: FakeClock;
@@ -63,7 +48,7 @@ describe(RedisMemoryGuard, () => {
 
 		await guard.start(new AbortController().signal);
 
-		expect(refusalOf(guard)).toBe("admitted");
+		expect(refusalOf(guard, eventId)).toBe("admitted");
 	});
 
 	it("refuses emits with reason memory from the read at start at 90% of maxmemory", async () => {
@@ -71,7 +56,7 @@ describe(RedisMemoryGuard, () => {
 
 		await guard.start(new AbortController().signal);
 
-		expect(refusalOf(guard)).toEqual(refused("memory"));
+		expect(refusalOf(guard, eventId)).toEqual(refusedEmit("memory", eventId));
 	});
 
 	it("refuses emits with reason memory from the first read after memory reaches 90%, and admits them again once it falls", async () => {
@@ -79,12 +64,12 @@ describe(RedisMemoryGuard, () => {
 
 		reply = infoMemory({ used: 950, max: 1_000 });
 		await tick();
-		const high = refusalOf(guard);
+		const high = refusalOf(guard, eventId);
 		reply = infoMemory({ used: 500, max: 1_000 });
 		await tick();
 
-		expect({ high, low: refusalOf(guard) }).toEqual({
-			high: refused("memory"),
+		expect({ high, low: refusalOf(guard, eventId) }).toEqual({
+			high: refusedEmit("memory", eventId),
 			low: "admitted",
 		});
 	});
@@ -95,7 +80,9 @@ describe(RedisMemoryGuard, () => {
 		reply = infoMemory({ used: 100, max: 1_000, policy: "allkeys-lru" });
 		await tick();
 
-		expect(refusalOf(guard)).toEqual(refused("eviction-policy"));
+		expect(refusalOf(guard, eventId)).toEqual(
+			refusedEmit("eviction-policy", eventId),
+		);
 	});
 
 	it.each(["allkeys-lru", "allkeys-lfu", "allkeys-random"])(
@@ -123,7 +110,7 @@ describe(RedisMemoryGuard, () => {
 
 			await guard.start(new AbortController().signal);
 
-			expect(refusalOf(guard)).toBe("admitted");
+			expect(refusalOf(guard, eventId)).toBe("admitted");
 		},
 	);
 
@@ -141,7 +128,7 @@ describe(RedisMemoryGuard, () => {
 
 		await guard.start(new AbortController().signal);
 
-		expect(refusalOf(guard)).toBe("admitted");
+		expect(refusalOf(guard, eventId)).toBe("admitted");
 	});
 
 	it("shows its memory use as unbounded when the server has no maxmemory", async () => {
@@ -236,12 +223,12 @@ describe(RedisMemoryGuard, () => {
 			loading: 1,
 		});
 		await tick();
-		const whileLoading = refusalOf(guard);
+		const whileLoading = refusalOf(guard, eventId);
 		reply = infoMemory({ used: 100, max: 1_000 });
 		await tick();
 
-		expect({ whileLoading, loaded: refusalOf(guard) }).toEqual({
-			whileLoading: refused("memory"),
+		expect({ whileLoading, loaded: refusalOf(guard, eventId) }).toEqual({
+			whileLoading: refusedEmit("memory", eventId),
 			loaded: "admitted",
 		});
 	});
@@ -253,7 +240,7 @@ describe(RedisMemoryGuard, () => {
 		reply = "# Memory\r\nmaxmemory_policy:noeviction\r\n";
 		await tick();
 
-		expect(refusalOf(guard)).toEqual(refused("memory"));
+		expect(refusalOf(guard, eventId)).toEqual(refusedEmit("memory", eventId));
 	});
 
 	it("keeps the last reading when a read fails", async () => {
@@ -262,12 +249,12 @@ describe(RedisMemoryGuard, () => {
 
 		reply = new Error("connection lost");
 		await tick();
-		const afterFailure = refusalOf(guard);
+		const afterFailure = refusalOf(guard, eventId);
 		reply = infoMemory({ used: 100, max: 1_000 });
 		await tick();
 
-		expect({ afterFailure, recovered: refusalOf(guard) }).toEqual({
-			afterFailure: refused("memory"),
+		expect({ afterFailure, recovered: refusalOf(guard, eventId) }).toEqual({
+			afterFailure: refusedEmit("memory", eventId),
 			recovered: "admitted",
 		});
 	});

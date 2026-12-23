@@ -11,8 +11,10 @@ import {
 } from "../index";
 import { anError } from "../test-support/an-error";
 import { deadLetterFrame } from "../test-support/dead-letter-frame";
+import { envelopeBytes } from "../test-support/envelope-bytes";
+import { parkingDetails } from "../test-support/parking-details";
+import { unreadableMetadata } from "../test-support/unreadable-metadata";
 import { DeadLetter, MAX_METADATA_BYTES, ParkingDetails } from "./dead-letter";
-import { Envelope } from "./envelope";
 import { MAX_LIVE_FRAME_BYTES, MAX_PARKING_FRAME_BYTES } from "./frame-limits";
 
 const eventId = new EventId({ producer: "billing", value: "order-42" });
@@ -27,35 +29,6 @@ const storedDestination = {
 	subscription: "charge",
 };
 
-function envelopeBytes(payload = Uint8Array.of(1, 2, 3)): Uint8Array {
-	return new Envelope({
-		id: eventId,
-		dispatchedAt: new Date(7),
-		payload,
-	}).toBytes();
-}
-
-function details(overrides: Partial<ParkingDetails> = {}): ParkingDetails {
-	return {
-		source: { cause: "exhausted" },
-		destination,
-		deliveryCount: 2,
-		parkedAt: new Date(42),
-		...overrides,
-	};
-}
-
-function unreadable(overrides: Record<string, unknown> = {}): unknown {
-	return {
-		cause: "invalid-envelope",
-		brokerId: "7",
-		destination: storedDestination,
-		deliveryCount: 1,
-		parkedAt: 42,
-		...overrides,
-	};
-}
-
 describe(DeadLetter, () => {
 	it.each([
 		"exhausted",
@@ -65,8 +38,8 @@ describe(DeadLetter, () => {
 	] as const)(
 		"round-trips a %s dead letter with the event id of its envelope",
 		(cause) => {
-			const body = envelopeBytes();
-			const written = details({ source: { cause } });
+			const body = envelopeBytes(eventId);
+			const written = parkingDetails(destination, { source: { cause } });
 
 			const parsed = DeadLetter.parse(
 				new DeadLetter({ body, details: written }).toBytes(),
@@ -81,7 +54,9 @@ describe(DeadLetter, () => {
 	it.each(["invalid-envelope", "unsupported-envelope-version"] as const)(
 		"round-trips an unreadable frame parked as %s with its broker id and no event id",
 		(cause) => {
-			const written = details({ source: { cause, brokerId: "1718-0" } });
+			const written = parkingDetails(destination, {
+				source: { cause, brokerId: "1718-0" },
+			});
 
 			const parsed = DeadLetter.parse(
 				new DeadLetter({ body: Uint8Array.of(2), details: written }).toBytes(),
@@ -95,8 +70,8 @@ describe(DeadLetter, () => {
 
 	it("stores the destination as its names, not as an in-memory key", () => {
 		const bytes = new DeadLetter({
-			body: envelopeBytes(),
-			details: details(),
+			body: envelopeBytes(eventId),
+			details: parkingDetails(destination),
 		}).toBytes();
 		const length = new DataView(bytes.buffer).getUint16(1);
 
@@ -116,7 +91,7 @@ describe(DeadLetter, () => {
 		["an empty body", new Uint8Array(), InvalidEnvelopeError],
 		[
 			"a truncated envelope",
-			envelopeBytes().subarray(0, 20),
+			envelopeBytes(eventId).subarray(0, 20),
 			InvalidEnvelopeError,
 		],
 		[
@@ -127,7 +102,8 @@ describe(DeadLetter, () => {
 	])(
 		"refuses a readable dead letter holding %s, naming its body",
 		(_, body, cause) => {
-			const construct = () => new DeadLetter({ body, details: details() });
+			const construct = () =>
+				new DeadLetter({ body, details: parkingDetails(destination) });
 
 			expect(construct).toThrow(
 				anError(InvalidDeadLetterError, {
@@ -174,7 +150,10 @@ describe(DeadLetter, () => {
 		const construct = () =>
 			new DeadLetter({
 				body: Uint8Array.of(2),
-				details: { ...details(), ...invalid } as ParkingDetails,
+				details: {
+					...parkingDetails(destination),
+					...invalid,
+				} as ParkingDetails,
 			});
 
 		expect(construct).toThrow(anError(InvalidDeadLetterError, { field }));
@@ -184,7 +163,7 @@ describe(DeadLetter, () => {
 		const construct = () =>
 			new DeadLetter({
 				body: new Uint8Array(),
-				details: details({
+				details: parkingDetails(destination, {
 					source: {
 						cause: "invalid-envelope",
 						brokerId: "7".repeat(MAX_METADATA_BYTES),
@@ -202,7 +181,7 @@ describe(DeadLetter, () => {
 
 		const parked = new DeadLetter({
 			body,
-			details: details({
+			details: parkingDetails(destination, {
 				source: { cause: "invalid-envelope", brokerId: "7" },
 			}),
 		});
@@ -214,7 +193,7 @@ describe(DeadLetter, () => {
 		function quarantined(body: Uint8Array): DeadLetter {
 			return new DeadLetter({
 				body,
-				details: details({
+				details: parkingDetails(destination, {
 					source: {
 						cause: "invalid-envelope",
 						brokerId: "7",
@@ -246,7 +225,7 @@ describe(DeadLetter, () => {
 		});
 		const position = String(Number.MAX_SAFE_INTEGER);
 		const body = new Uint8Array(MAX_LIVE_FRAME_BYTES + 512).fill(0xfe);
-		const written = details({
+		const written = parkingDetails(destination, {
 			source: {
 				cause: "invalid-envelope",
 				brokerId: position,
@@ -277,7 +256,7 @@ describe(DeadLetter, () => {
 		const parsed = DeadLetter.parse(
 			new DeadLetter({
 				body,
-				details: details({
+				details: parkingDetails(destination, {
 					source: { cause: "invalid-envelope", brokerId: "7" },
 				}),
 			}).toBytes(),
@@ -287,7 +266,11 @@ describe(DeadLetter, () => {
 	});
 
 	it.each([
-		["a version 3 frame", deadLetterFrame(3, unreadable()), "version"],
+		[
+			"a version 3 frame",
+			deadLetterFrame(3, unreadableMetadata(storedDestination)),
+			"version",
+		],
 		[
 			"metadata that is not an object",
 			deadLetterFrame(4, ["invalid-envelope"]),
@@ -296,48 +279,75 @@ describe(DeadLetter, () => {
 		["metadata that is null", deadLetterFrame(4, null), "metadata"],
 		[
 			"a delivery count that is not a number",
-			deadLetterFrame(4, unreadable({ deliveryCount: "1" })),
+			deadLetterFrame(
+				4,
+				unreadableMetadata(storedDestination, { deliveryCount: "1" }),
+			),
 			"metadata",
 		],
 		[
 			"a parked time that is not a number",
-			deadLetterFrame(4, unreadable({ parkedAt: "42" })),
+			deadLetterFrame(
+				4,
+				unreadableMetadata(storedDestination, { parkedAt: "42" }),
+			),
 			"metadata",
 		],
 		[
 			"a fractional parked time",
-			deadLetterFrame(4, unreadable({ parkedAt: 42.5 })),
+			deadLetterFrame(
+				4,
+				unreadableMetadata(storedDestination, { parkedAt: 42.5 }),
+			),
 			"metadata",
 		],
 		[
 			"a parked time past the date range",
-			deadLetterFrame(4, unreadable({ parkedAt: 8.64e15 + 1 })),
+			deadLetterFrame(
+				4,
+				unreadableMetadata(storedDestination, { parkedAt: 8.64e15 + 1 }),
+			),
 			"parked at",
 		],
 		[
 			"an unknown cause",
-			deadLetterFrame(4, unreadable({ cause: "expired" })),
+			deadLetterFrame(
+				4,
+				unreadableMetadata(storedDestination, { cause: "expired" }),
+			),
 			"source",
 		],
 		[
 			"a broker id on a readable record",
-			deadLetterFrame(4, unreadable({ cause: "exhausted" }), envelopeBytes()),
+			deadLetterFrame(
+				4,
+				unreadableMetadata(storedDestination, { cause: "exhausted" }),
+				envelopeBytes(eventId),
+			),
 			"source",
 		],
 		[
 			"a broker id that is not text",
-			deadLetterFrame(4, unreadable({ brokerId: 7 })),
+			deadLetterFrame(
+				4,
+				unreadableMetadata(storedDestination, { brokerId: 7 }),
+			),
 			"metadata",
 		],
 		[
 			"a destination that is not an object",
-			deadLetterFrame(4, unreadable({ destination: "orders parking" })),
+			deadLetterFrame(
+				4,
+				unreadableMetadata(storedDestination, {
+					destination: "orders parking",
+				}),
+			),
 			"destination",
 		],
 		[
 			"a readable record whose body is not an envelope",
 			deadLetterFrame(4, {
-				...(unreadable() as object),
+				...(unreadableMetadata(storedDestination) as object),
 				cause: "exhausted",
 				brokerId: undefined,
 			}),
@@ -352,7 +362,7 @@ describe(DeadLetter, () => {
 	it("reads a destination parked with the delivery mode and instance its address once carried", () => {
 		const bytes = deadLetterFrame(
 			4,
-			unreadable({
+			unreadableMetadata(storedDestination, {
 				destination: {
 					...storedDestination,
 					delivery: "broadcast",
@@ -367,7 +377,7 @@ describe(DeadLetter, () => {
 	it("refuses a destination whose names break the name rule, with the name error as cause", () => {
 		const bytes = deadLetterFrame(
 			4,
-			unreadable({
+			unreadableMetadata(storedDestination, {
 				destination: { ...storedDestination, namespace: "Billing" },
 			}),
 		);

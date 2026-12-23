@@ -5,6 +5,7 @@ import {
 } from "../src/redis-reply-hold";
 import { heldReads } from "./held-reads";
 import { redisRequest } from "./redis-request";
+import { repliesAfter } from "./replies-after";
 import { repliesHeldFrom } from "./replies-held-from";
 
 const READ_HELD = redisRequest(
@@ -16,12 +17,6 @@ const READ_HELD = redisRequest(
 	"held",
 );
 const REPLY = Buffer.from("+OK\r\n");
-
-function repliesAfter(...requests: Buffer[]): string {
-	const filter = heldReads();
-	for (const request of requests) filter.request(request);
-	return filter.reply(REPLY).toString();
-}
 
 describe(holdRedisRepliesAfter, () => {
 	it("forwards every command it is sent", () => {

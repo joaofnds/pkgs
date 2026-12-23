@@ -5,13 +5,10 @@ import { TopicSettings } from "../domain/topology-entry";
 import {
 	type Consumer,
 	ConsumerLifetime,
-	DeliveryMode,
 	EventId,
 	JsonCodec,
 	type PreparedConsumer,
 	type Probe,
-	RetryPolicy,
-	Subscription,
 	type SubscriptionHealth,
 	Topic,
 	TopologyLostError,
@@ -24,35 +21,24 @@ import { anError } from "../test-support/an-error";
 import { caught } from "../test-support/caught";
 import { consumerBySubscription } from "../test-support/consumer-by-subscription";
 import { nextTurn, settlesWithinATurn } from "../test-support/event-loop-turn";
+import { jobsSubscription } from "../test-support/jobs-subscription";
 import { LateCleanup } from "../test-support/late-cleanup";
 import { preparedHandle } from "../test-support/prepared-handle";
 import { rejectionOf } from "../test-support/rejection-of";
+import { termsOf } from "../test-support/terms-of";
 import {
 	FakeClock,
 	FakeDeliveredMessage,
 	FakeProbe,
 	FakeRandom,
-	RecordingHandler,
 } from "../testing";
 import { ConsumerStopFailedError } from "./consumer-stop-failed-error";
-import { SubscriptionTerms } from "./governing-terms";
 import { ServerClock } from "./server-clock";
 import { Worker } from "./worker";
 
 const utf8 = new TextEncoder();
 
 const topic = new Topic("jobs");
-
-function subscription(name: string) {
-	return new Subscription({
-		topic,
-		namespace: "billing",
-		name,
-		handler: new RecordingHandler(),
-		retry: new RetryPolicy({ maxAttempts: 2 }),
-		delivery: DeliveryMode.Competing,
-	});
-}
 
 const RETENTIONS: ReadonlyMap<string, TopicSettings> = new Map([
 	[
@@ -64,18 +50,6 @@ const RETENTIONS: ReadonlyMap<string, TopicSettings> = new Map([
 		},
 	],
 ]);
-
-function termsOf(...names: string[]): ReadonlyMap<string, SubscriptionTerms> {
-	return new Map(
-		names.map((name) => {
-			const sub = subscription(name);
-			return [
-				sub.key(),
-				{ leaseMs: sub.leaseMs, maxAttempts: sub.retry.maxAttempts },
-			];
-		}),
-	);
-}
 
 describe(Worker, () => {
 	describe("lifetime", () => {
@@ -109,7 +83,7 @@ describe(Worker, () => {
 		it("shows a subscription registered before the start as starting", () => {
 			const run = worker(consumerBySubscription({}));
 
-			const health = run.register(subscription("first"));
+			const health = run.register(jobsSubscription("first"));
 
 			expect(health.state).toEqual({ status: "starting" });
 		});
@@ -140,8 +114,8 @@ describe(Worker, () => {
 					},
 					probe,
 				);
-				first = run.register(subscription("first"));
-				second = run.register(subscription("second"));
+				first = run.register(jobsSubscription("first"));
+				second = run.register(jobsSubscription("second"));
 				started = caught(run.start());
 				await entered.promise;
 			});
@@ -287,8 +261,8 @@ describe(Worker, () => {
 						},
 					}),
 				);
-				run.register(subscription("first"));
-				refused = run.register(subscription("second"));
+				run.register(jobsSubscription("first"));
+				refused = run.register(jobsSubscription("second"));
 				started = caught(run.start());
 				await preparingSecond.promise;
 			});
@@ -351,7 +325,7 @@ describe(Worker, () => {
 
 			beforeEach(async () => {
 				probe = new FakeProbe();
-				const waiting = subscription("waiting");
+				const waiting = jobsSubscription("waiting");
 				const run = worker(
 					consumerBySubscription({
 						sibling: () => preparedHandle(),
@@ -361,17 +335,17 @@ describe(Worker, () => {
 					}),
 					probe,
 				);
-				sibling = run.register(subscription("sibling"));
+				sibling = run.register(jobsSubscription("sibling"));
 				failed = run.register(waiting);
 				await run.start({
 					waiting: [waiting],
 					ended: [],
-					terms: termsOf("sibling"),
+					terms: termsOf(jobsSubscription("sibling")),
 					retentions: RETENTIONS,
 				});
 
 				admission = await caught(
-					run.admit(waiting, termsOf("waiting"), RETENTIONS),
+					run.admit(waiting, termsOf(jobsSubscription("waiting")), RETENTIONS),
 				);
 			});
 
@@ -405,17 +379,17 @@ describe(Worker, () => {
 
 			beforeEach(async () => {
 				probe = new FakeProbe();
-				const waiting = subscription("waiting");
+				const waiting = jobsSubscription("waiting");
 				const run = worker(
 					consumerBySubscription({ sibling: () => preparedHandle() }),
 					probe,
 				);
-				sibling = run.register(subscription("sibling"));
+				sibling = run.register(jobsSubscription("sibling"));
 				lost = run.register(waiting);
 				await run.start({
 					waiting: [waiting],
 					ended: [],
-					terms: termsOf("sibling"),
+					terms: termsOf(jobsSubscription("sibling")),
 					retentions: RETENTIONS,
 				});
 
@@ -444,13 +418,13 @@ describe(Worker, () => {
 		describe("when a waiting subscription is lost during stop", () => {
 			it("leaves it stopped without reporting an end", async () => {
 				const probe = new FakeProbe();
-				const waiting = subscription("waiting");
+				const waiting = jobsSubscription("waiting");
 				const run = worker(consumerBySubscription({}), probe);
 				const health = run.register(waiting);
 				await run.start({
 					waiting: [waiting],
 					ended: [],
-					terms: termsOf("sibling"),
+					terms: termsOf(jobsSubscription("sibling")),
 					retentions: RETENTIONS,
 				});
 				const stopped = run.stop(AbortSignal.abort());
@@ -468,13 +442,13 @@ describe(Worker, () => {
 		describe("when a waiting subscription is refused during stop", () => {
 			it("leaves it stopped without reporting an end", async () => {
 				const probe = new FakeProbe();
-				const waiting = subscription("waiting");
+				const waiting = jobsSubscription("waiting");
 				const run = worker(consumerBySubscription({}), probe);
 				const health = run.register(waiting);
 				await run.start({
 					waiting: [waiting],
 					ended: [],
-					terms: termsOf("sibling"),
+					terms: termsOf(jobsSubscription("sibling")),
 					retentions: RETENTIONS,
 				});
 				const stopped = run.stop(AbortSignal.abort());
@@ -497,7 +471,7 @@ describe(Worker, () => {
 				const probe = new FakeProbe();
 				const entered = Promise.withResolvers<void>();
 				const preparing = Promise.withResolvers<PreparedConsumer>();
-				const waiting = subscription("waiting");
+				const waiting = jobsSubscription("waiting");
 				const run = worker(
 					consumerBySubscription({
 						waiting: () => {
@@ -511,10 +485,14 @@ describe(Worker, () => {
 				await run.start({
 					waiting: [waiting],
 					ended: [],
-					terms: termsOf("sibling"),
+					terms: termsOf(jobsSubscription("sibling")),
 					retentions: RETENTIONS,
 				});
-				const admission = run.admit(waiting, termsOf("waiting"), RETENTIONS);
+				const admission = run.admit(
+					waiting,
+					termsOf(jobsSubscription("waiting")),
+					RETENTIONS,
+				);
 				await entered.promise;
 
 				const stopped = run.stop(AbortSignal.abort());
@@ -554,8 +532,8 @@ describe(Worker, () => {
 						},
 					}),
 				);
-				run.register(subscription("first"));
-				run.register(subscription("second"));
+				run.register(jobsSubscription("first"));
+				run.register(jobsSubscription("second"));
 				started = caught(run.start());
 				await installing.promise;
 			});
@@ -620,8 +598,8 @@ describe(Worker, () => {
 						second: () => held.handle(),
 					}),
 				);
-				run.register(subscription("first"));
-				run.register(subscription("second"));
+				run.register(jobsSubscription("first"));
+				run.register(jobsSubscription("second"));
 				await run.start();
 			});
 
@@ -691,8 +669,8 @@ describe(Worker, () => {
 				a = preparedHandle();
 				b = preparedHandle();
 				run = worker(consumerBySubscription({ a: () => a, b: () => b }));
-				first = run.register(subscription("a"));
-				sibling = run.register(subscription("b"));
+				first = run.register(jobsSubscription("a"));
+				sibling = run.register(jobsSubscription("b"));
 				await run.start();
 			});
 
@@ -723,8 +701,8 @@ describe(Worker, () => {
 					refused: () => refusedReader,
 				}),
 			);
-			run.register(subscription("running"));
-			const refused = run.register(subscription("refused"));
+			run.register(jobsSubscription("running"));
+			const refused = run.register(jobsSubscription("refused"));
 			await run.start();
 
 			refusedReader.lifetime.fail("refused", refusal);
@@ -767,8 +745,8 @@ describe(Worker, () => {
 					}),
 				}),
 			);
-			run.register(subscription("first"));
-			const isolated = run.register(subscription("second"));
+			run.register(jobsSubscription("first"));
+			const isolated = run.register(jobsSubscription("second"));
 
 			await run.start();
 			await isolated.terminal;
@@ -796,8 +774,8 @@ describe(Worker, () => {
 						},
 					}),
 				);
-				run.register(subscription("first"));
-				failed = run.register(subscription("second"));
+				run.register(jobsSubscription("first"));
+				failed = run.register(jobsSubscription("second"));
 
 				start = rejectionOf(run.start());
 			});
@@ -867,8 +845,8 @@ describe(Worker, () => {
 						},
 					}),
 				);
-				first = run.register(subscription("first"));
-				failed = run.register(subscription("second"));
+				first = run.register(jobsSubscription("first"));
+				failed = run.register(jobsSubscription("second"));
 				start = run.start();
 				await prepared.promise;
 			});
@@ -967,7 +945,7 @@ describe(Worker, () => {
 					};
 				},
 			});
-			run.register(subscription("billing"));
+			run.register(jobsSubscription("billing"));
 
 			await run.start();
 			await delivered.promise;
@@ -996,7 +974,7 @@ describe(Worker, () => {
 						};
 					},
 				});
-				run.register(subscription("billing"));
+				run.register(jobsSubscription("billing"));
 				await run.start();
 				await entered.promise;
 			});
@@ -1040,7 +1018,7 @@ describe(Worker, () => {
 						};
 					},
 				});
-				sub = run.register(subscription("billing"));
+				sub = run.register(jobsSubscription("billing"));
 				sub.observeTerminal((outcome) => {
 					notifications.push(outcome);
 					void run.stop(AbortSignal.abort());
@@ -1077,7 +1055,7 @@ describe(Worker, () => {
 						return local;
 					},
 				});
-				const sub = run.register(subscription("billing"));
+				const sub = run.register(jobsSubscription("billing"));
 				sub.observeTerminal(() => run.stop(AbortSignal.abort()));
 				await run.start();
 			});
@@ -1115,8 +1093,8 @@ describe(Worker, () => {
 						};
 					},
 				});
-				run.register(subscription("a"));
-				run.register(subscription("b"));
+				run.register(jobsSubscription("a"));
+				run.register(jobsSubscription("b"));
 				await run.start();
 			});
 

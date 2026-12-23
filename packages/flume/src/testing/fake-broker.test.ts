@@ -11,16 +11,15 @@ import {
 	PublishRefusedError,
 	PublishRejectedError,
 	Retention,
-	RetryPolicy,
 	SettlementUnconfirmedError,
 	Subscription,
 	Topic,
-	TopicDeclaration,
 	TopologyLostError,
 } from "../index";
-import { type Declaration } from "../ports/declaration";
 import { anError } from "../test-support/an-error";
 import { nextTurn, settlesWithinATurn } from "../test-support/event-loop-turn";
+import { ordersOwnedBy } from "../test-support/orders-owned-by";
+import { ordersSubscription } from "../test-support/orders-subscription";
 import { rejectionOf } from "../test-support/rejection-of";
 import { consume } from "./consume";
 import { FakeBroker } from "./fake-broker";
@@ -29,49 +28,14 @@ import { FakeClock } from "./fake-clock";
 import { FakeDeliveredMessage } from "./fake-delivered-message";
 import { FakeRandom } from "./fake-random";
 import { FakeServer } from "./fake-server";
-import { RecordingHandler } from "./recording-handler";
 
 const unbounded = new AbortController().signal;
 const INSTANCE = "0000000000000001";
 const SECOND_INSTANCE = "0000000000000002";
 const orders = new Topic("orders");
 
-function subscription(
-	name: string,
-	options: {
-		topic?: Topic;
-		delivery?: DeliveryMode;
-		slots?: number;
-		leaseMs?: number;
-	} = {},
-): Subscription {
-	return new Subscription({
-		topic: options.topic ?? orders,
-		namespace: "billing",
-		name,
-		handler: new RecordingHandler(),
-		retry: new RetryPolicy({ maxAttempts: 1 }),
-		delivery: options.delivery ?? DeliveryMode.Competing,
-		slots: options.slots,
-		leaseMs: options.leaseMs,
-	});
-}
-
-function topicDeclaration(owner: string, maxAgeMs: number): Declaration {
-	return {
-		topics: [
-			new TopicDeclaration({
-				topic: orders,
-				owner,
-				retention: Retention.untilAcknowledged({ maxAgeMs }),
-			}),
-		],
-		subscriptions: [],
-	};
-}
-
 describe(FakeBroker, () => {
-	const sub = subscription("send-email", {
+	const sub = ordersSubscription("send-email", {
 		topic: new Topic("user.created"),
 	});
 	const eventId = new EventId({ producer: "billing", value: "order-42" });
@@ -112,7 +76,7 @@ describe(FakeBroker, () => {
 	});
 
 	it("reports a stopped consumer as no longer consuming", async () => {
-		const audit = subscription("audit");
+		const audit = ordersSubscription("audit");
 		const running = await consume(broker, audit, async () => {});
 
 		await running.stop();
@@ -182,7 +146,7 @@ describe(FakeBroker, () => {
 	});
 
 	it("refuses to deliver to a subscription with no consumer", async () => {
-		const other = subscription("other");
+		const other = ordersSubscription("other");
 
 		expect(
 			await rejectionOf(
@@ -209,7 +173,7 @@ describe(FakeBroker, () => {
 	});
 
 	it("refuses to deliver to a stopped consumer", async () => {
-		const audit = subscription("audit");
+		const audit = ordersSubscription("audit");
 		const running = await consume(broker, audit, async () => {});
 		await running.stop();
 
@@ -343,7 +307,7 @@ describe(FakeBroker, () => {
 		});
 
 		it("keeps for a position what is published before its first consumer joins", async () => {
-			const audit = subscription("audit");
+			const audit = ordersSubscription("audit");
 			broker.server.createPosition(audit, "new");
 			await publish(1);
 
@@ -354,7 +318,7 @@ describe(FakeBroker, () => {
 		});
 
 		it("keeps what a redrive moves while the subscription's position is lost, and delivers it as attempt 1 once a create makes the position again", async () => {
-			const audit = subscription("audit");
+			const audit = ordersSubscription("audit");
 			broker.server.createPosition(audit, "new");
 			broker.server.record(audit.parkingAddress(), Uint8Array.of(5));
 			broker.server.deletePosition(audit);
@@ -379,8 +343,8 @@ describe(FakeBroker, () => {
 		});
 
 		it("delivers every message to each subscription of the topic", async () => {
-			const charge = await member(subscription("charge"), ack);
-			const audit = await member(subscription("audit"), ack);
+			const charge = await member(ordersSubscription("charge"), ack);
+			const audit = await member(ordersSubscription("audit"), ack);
 
 			await publish(1, 2);
 			await broker.idle();
@@ -396,8 +360,8 @@ describe(FakeBroker, () => {
 		});
 
 		it("records each routed delivery in the order it was made", async () => {
-			await member(subscription("charge"), ack);
-			await member(subscription("audit"), ack);
+			await member(ordersSubscription("charge"), ack);
+			await member(ordersSubscription("audit"), ack);
 
 			await publish(1);
 			await broker.idle();
@@ -408,18 +372,18 @@ describe(FakeBroker, () => {
 		it("leaves undelivered what was published before the subscription's first consumer", async () => {
 			await publish(1);
 
-			const charge = await member(subscription("charge"), ack);
+			const charge = await member(ordersSubscription("charge"), ack);
 			await broker.idle();
 
 			expect(charge.seen).toEqual([]);
 		});
 
 		it("keeps what is published while the subscription has no consumer for its next one", async () => {
-			const first = await member(subscription("charge"), ack);
+			const first = await member(ordersSubscription("charge"), ack);
 			await first.running.stop();
 			await publish(1);
 
-			const next = await member(subscription("charge"), ack);
+			const next = await member(ordersSubscription("charge"), ack);
 			await broker.idle();
 
 			expect(first.seen).toEqual([]);
@@ -427,8 +391,8 @@ describe(FakeBroker, () => {
 		});
 
 		it("passes over a member holding a delivery for an idle member", async () => {
-			const holding = await member(subscription("charge"), hold);
-			const idle = await member(subscription("charge"), ack);
+			const holding = await member(ordersSubscription("charge"), hold);
+			const idle = await member(ordersSubscription("charge"), ack);
 
 			await publish(1, 2);
 			await broker.idle();
@@ -440,7 +404,7 @@ describe(FakeBroker, () => {
 		it("holds a message back until a running callback frees one of its member's slots", async () => {
 			const callback = Promise.withResolvers<void>();
 			const busy = await member(
-				subscription("charge", { slots: 1 }),
+				ordersSubscription("charge", { slots: 1 }),
 				() => callback.promise,
 			);
 			await publish(1, 2);
@@ -459,14 +423,14 @@ describe(FakeBroker, () => {
 
 		it("bounds each member by its own subscription's slots", async () => {
 			const one = await member(
-				subscription("charge", { slots: 1 }),
+				ordersSubscription("charge", { slots: 1 }),
 				() => held.promise,
 			);
 			await publish(1, 2, 3, 4);
 			await nextTurn();
 
 			const three = await member(
-				subscription("charge", { slots: 3 }),
+				ordersSubscription("charge", { slots: 3 }),
 				() => held.promise,
 			);
 			await nextTurn();
@@ -481,12 +445,15 @@ describe(FakeBroker, () => {
 
 		it("redelivers past its lease to another member a delivery whose callback still fills its holder's slots", async () => {
 			const busy = await member(
-				subscription("charge", { slots: 1 }),
+				ordersSubscription("charge", { slots: 1 }),
 				() => held.promise,
 			);
 			await publish(1);
 			await nextTurn();
-			const other = await member(subscription("charge", { slots: 1 }), ack);
+			const other = await member(
+				ordersSubscription("charge", { slots: 1 }),
+				ack,
+			);
 
 			clock.advance(DEFAULT_LEASE_MS);
 			await nextTurn();
@@ -496,7 +463,7 @@ describe(FakeBroker, () => {
 		});
 
 		it("redelivers a nacked message as the next attempt", async () => {
-			const charge = await member(subscription("charge"), async (msg) => {
+			const charge = await member(ordersSubscription("charge"), async (msg) => {
 				if (msg.deliveryCount === 1) await msg.nack();
 				else await msg.ack();
 			});
@@ -511,8 +478,8 @@ describe(FakeBroker, () => {
 		});
 
 		describe("when every subscription settles what a topic holds", () => {
-			const charge = subscription("charge");
-			const audit = subscription("audit");
+			const charge = ordersSubscription("charge");
+			const audit = ordersSubscription("audit");
 
 			function topicRetaining(retention: Retention): void {
 				broker.server.createTopic(orders, retention);
@@ -549,11 +516,14 @@ describe(FakeBroker, () => {
 
 		describe("when a sweep removes a message a member holds", () => {
 			it("redelivers it no more once the member hands it back", async () => {
-				const charge = await member(subscription("charge"), async (msg) => {
-					await held.promise;
-					if (msg.deliveryCount === 1) await msg.nack();
-					else await msg.ack();
-				});
+				const charge = await member(
+					ordersSubscription("charge"),
+					async (msg) => {
+						await held.promise;
+						if (msg.deliveryCount === 1) await msg.nack();
+						else await msg.ack();
+					},
+				);
 				await publish(1);
 
 				await broker.retention.sweep({
@@ -577,10 +547,13 @@ describe(FakeBroker, () => {
 			const RETRY_DELAY_MS = 1_000;
 
 			async function nackedOnce() {
-				const charge = await member(subscription("charge"), async (msg) => {
-					if (msg.deliveryCount === 1) await msg.nack(RETRY_DELAY_MS);
-					else await msg.ack();
-				});
+				const charge = await member(
+					ordersSubscription("charge"),
+					async (msg) => {
+						if (msg.deliveryCount === 1) await msg.nack(RETRY_DELAY_MS);
+						else await msg.ack();
+					},
+				);
 				await publish(1);
 				await broker.idle();
 				return charge;
@@ -596,9 +569,12 @@ describe(FakeBroker, () => {
 			});
 
 			it("redelivers it no more once a fenced holder acknowledges it before its delay passes", async () => {
-				const charge = await member(subscription("charge"), async (msg) => {
-					if (msg.deliveryCount === 2) await msg.nack(RETRY_DELAY_MS);
-				});
+				const charge = await member(
+					ordersSubscription("charge"),
+					async (msg) => {
+						if (msg.deliveryCount === 2) await msg.nack(RETRY_DELAY_MS);
+					},
+				);
 				await publish(1);
 				await broker.idle();
 				clock.advance(DEFAULT_LEASE_MS);
@@ -628,7 +604,7 @@ describe(FakeBroker, () => {
 		});
 
 		it("redelivers a message whose delivery callback rejects as the next attempt once its lease ends", async () => {
-			const charge = await member(subscription("charge"), async (msg) => {
+			const charge = await member(ordersSubscription("charge"), async (msg) => {
 				if (msg.deliveryCount === 1) throw new Error("handler crashed");
 
 				await msg.ack();
@@ -646,7 +622,7 @@ describe(FakeBroker, () => {
 		});
 
 		it("keeps a message whose delivery callback rejects until its lease ends", async () => {
-			const charge = await member(subscription("charge"), async () => {
+			const charge = await member(ordersSubscription("charge"), async () => {
 				throw new Error("handler crashed");
 			});
 			await publish(1);
@@ -659,7 +635,7 @@ describe(FakeBroker, () => {
 		});
 
 		it("keeps an extended delivery a full lease past its extension", async () => {
-			const charge = await member(subscription("charge"), async () => {
+			const charge = await member(ordersSubscription("charge"), async () => {
 				throw new Error("handler crashed");
 			});
 			await publish(1);
@@ -681,7 +657,7 @@ describe(FakeBroker, () => {
 		});
 
 		it("delivers an acknowledged delivery no more once it is extended", async () => {
-			const charge = await member(subscription("charge"), ack);
+			const charge = await member(ordersSubscription("charge"), ack);
 			await publish(1);
 			await broker.idle();
 
@@ -693,7 +669,7 @@ describe(FakeBroker, () => {
 		});
 
 		it("accepts settlement of a delivery whose callback rejected while its lease runs", async () => {
-			const charge = await member(subscription("charge"), async () => {
+			const charge = await member(ordersSubscription("charge"), async () => {
 				throw new Error("handler crashed");
 			});
 			await publish(1);
@@ -707,7 +683,7 @@ describe(FakeBroker, () => {
 		});
 
 		it("redelivers a delivery held past its lease as the next attempt", async () => {
-			const charge = await member(subscription("charge"), hold);
+			const charge = await member(ordersSubscription("charge"), hold);
 			await publish(1);
 			await broker.idle();
 
@@ -722,9 +698,9 @@ describe(FakeBroker, () => {
 
 		describe("when a reconcile changed the subscription's lease", () => {
 			it("redelivers a delivery held past the new lease", async () => {
-				const charge = await member(subscription("charge"), hold);
+				const charge = await member(ordersSubscription("charge"), hold);
 				await broker.topology.reconcilePosition(
-					subscription("charge", { leaseMs: MIN_LEASE_MS }),
+					ordersSubscription("charge", { leaseMs: MIN_LEASE_MS }),
 				);
 				await publish(1);
 				await broker.idle();
@@ -741,7 +717,7 @@ describe(FakeBroker, () => {
 
 		describe("when the next delivery is lost in transit", () => {
 			it("hands the delivery to no member", async () => {
-				const charge = await member(subscription("charge"), ack);
+				const charge = await member(ordersSubscription("charge"), ack);
 				broker.loseNextDelivery();
 				await publish(1);
 				await broker.idle();
@@ -750,7 +726,10 @@ describe(FakeBroker, () => {
 			});
 
 			it("keeps the member's slot free for the next delivery", async () => {
-				const charge = await member(subscription("charge", { slots: 1 }), hold);
+				const charge = await member(
+					ordersSubscription("charge", { slots: 1 }),
+					hold,
+				);
 				broker.loseNextDelivery();
 				await publish(1, 2);
 				await broker.idle();
@@ -759,7 +738,7 @@ describe(FakeBroker, () => {
 			});
 
 			it("delivers it as the next attempt once its lease ends", async () => {
-				const charge = await member(subscription("charge"), ack);
+				const charge = await member(ordersSubscription("charge"), ack);
 				broker.loseNextDelivery();
 				await publish(1);
 				await broker.idle();
@@ -772,7 +751,7 @@ describe(FakeBroker, () => {
 		});
 
 		it("keeps a held delivery with its holder until its lease ends", async () => {
-			const charge = await member(subscription("charge"), hold);
+			const charge = await member(ordersSubscription("charge"), hold);
 			await publish(1);
 			await broker.idle();
 
@@ -783,7 +762,7 @@ describe(FakeBroker, () => {
 		});
 
 		it("never redelivers an acknowledged delivery once its lease ends", async () => {
-			const charge = await member(subscription("charge"), ack);
+			const charge = await member(ordersSubscription("charge"), ack);
 			await publish(1);
 			await broker.idle();
 
@@ -794,9 +773,9 @@ describe(FakeBroker, () => {
 		});
 
 		it("never redelivers a parked delivery once its lease ends", async () => {
-			const charge = await member(subscription("charge"), async (msg) => {
+			const charge = await member(ordersSubscription("charge"), async (msg) => {
 				await msg.park(
-					subscription("charge").parkingAddress(),
+					ordersSubscription("charge").parkingAddress(),
 					msg.body,
 					unbounded,
 				);
@@ -811,7 +790,7 @@ describe(FakeBroker, () => {
 		});
 
 		it("redelivers a delivery whose parking write the server refused once its lease ends", async () => {
-			const charge = subscription("charge");
+			const charge = ordersSubscription("charge");
 			const refused = new Error("parking refused");
 			const allow = server.refuseParkingWith(charge, refused);
 			const parks: unknown[] = [];
@@ -844,7 +823,7 @@ describe(FakeBroker, () => {
 		});
 
 		it("redelivers a delivery whose park the server stored without acknowledging, and holds it parked once however often it parks again", async () => {
-			const charge = subscription("charge");
+			const charge = ordersSubscription("charge");
 			const refused = new Error("acknowledgement refused");
 			broker.failParkAcknowledgementsWith(refused);
 			const parks: unknown[] = [];
@@ -876,7 +855,7 @@ describe(FakeBroker, () => {
 		});
 
 		it("keeps a delivery pending whose park's acknowledgement is lost, and fails the park only once its signal aborts", async () => {
-			const charge = subscription("charge");
+			const charge = ordersSubscription("charge");
 			broker.loseParkAcknowledgements();
 			const settling = new AbortController();
 			const charging = await member(charge, async () => {});
@@ -905,7 +884,7 @@ describe(FakeBroker, () => {
 
 		describe("when the subscription's parking was deleted", () => {
 			it("fails a park with TopologyLostError, ends its consumer as lost and redelivers the delivery once its lease ends", async () => {
-				const charge = subscription("charge");
+				const charge = ordersSubscription("charge");
 				const parks: unknown[] = [];
 				const parking = await consume(broker, charge, async (msg) => {
 					parks.push(
@@ -934,7 +913,7 @@ describe(FakeBroker, () => {
 			});
 
 			it("reads the position as absent until a create makes the parking again, without what it held", async () => {
-				const charge = subscription("charge");
+				const charge = ordersSubscription("charge");
 				server.createPosition(charge, "new");
 				await member(charge, async (msg) => {
 					await msg.park(charge.parkingAddress(), msg.body, unbounded);
@@ -960,7 +939,7 @@ describe(FakeBroker, () => {
 
 		describe("when flume deletes a position", () => {
 			it("deletes the subscription's parked messages", async () => {
-				const charge = subscription("charge");
+				const charge = ordersSubscription("charge");
 				await member(charge, async (msg) => {
 					await msg.park(charge.parkingAddress(), msg.body, unbounded);
 				});
@@ -980,7 +959,7 @@ describe(FakeBroker, () => {
 		});
 
 		async function expiredDelivery(): Promise<DeliveredMessage> {
-			const charge = await member(subscription("charge"), hold);
+			const charge = await member(ordersSubscription("charge"), hold);
 			await publish(1);
 			await broker.idle();
 			clock.advance(DEFAULT_LEASE_MS);
@@ -995,7 +974,7 @@ describe(FakeBroker, () => {
 				"park",
 				(msg: DeliveredMessage) =>
 					msg.park(
-						subscription("charge").parkingAddress(),
+						ordersSubscription("charge").parkingAddress(),
 						new Uint8Array(),
 						unbounded,
 					),
@@ -1019,7 +998,7 @@ describe(FakeBroker, () => {
 			await expired.extend();
 			await expired.nack();
 			await expired.park(
-				subscription("charge").parkingAddress(),
+				ordersSubscription("charge").parkingAddress(),
 				new Uint8Array(),
 				unbounded,
 			);
@@ -1036,7 +1015,7 @@ describe(FakeBroker, () => {
 			let charge: Awaited<ReturnType<typeof member>>;
 
 			beforeEach(async () => {
-				charge = await member(subscription("charge"), hold);
+				charge = await member(ordersSubscription("charge"), hold);
 				await publish(1);
 				await broker.idle();
 				clock.advance(DEFAULT_LEASE_MS - 1);
@@ -1093,7 +1072,7 @@ describe(FakeBroker, () => {
 		});
 
 		it("fails an extend whose connection drops before the reply as unconfirmed", async () => {
-			await member(subscription("charge"), hold);
+			await member(ordersSubscription("charge"), hold);
 			await publish(1);
 			await broker.idle();
 			const [delivery] = broker.deliveries;
@@ -1107,7 +1086,7 @@ describe(FakeBroker, () => {
 		});
 
 		it("stores no dead letter for a park whose connection drops before the write", async () => {
-			const charge = subscription("charge");
+			const charge = ordersSubscription("charge");
 			const write = broker.holdParks();
 			const holding = await member(charge, hold);
 			await publish(1);
@@ -1128,7 +1107,7 @@ describe(FakeBroker, () => {
 		});
 
 		it("settles the message for every holder when a fenced holder acknowledges it", async () => {
-			const charge = await member(subscription("charge"), hold);
+			const charge = await member(ordersSubscription("charge"), hold);
 			await publish(1);
 			await broker.idle();
 			clock.advance(DEFAULT_LEASE_MS);
@@ -1147,7 +1126,10 @@ describe(FakeBroker, () => {
 		});
 
 		it("ends a member's stop only once the deliveries it holds return", async () => {
-			const holding = await member(subscription("charge"), () => held.promise);
+			const holding = await member(
+				ordersSubscription("charge"),
+				() => held.promise,
+			);
 			await publish(1);
 
 			const stopping = holding.running.stop();
@@ -1156,7 +1138,10 @@ describe(FakeBroker, () => {
 		});
 
 		it("hands a stopping member nothing more", async () => {
-			const holding = await member(subscription("charge"), () => held.promise);
+			const holding = await member(
+				ordersSubscription("charge"),
+				() => held.promise,
+			);
 			await publish(1);
 			void holding.running.stop();
 
@@ -1167,9 +1152,9 @@ describe(FakeBroker, () => {
 		});
 
 		it("hands a stopped member's unsettled delivery to another member once its lease ends", async () => {
-			const holding = await member(subscription("charge"), hold);
+			const holding = await member(ordersSubscription("charge"), hold);
 			await publish(1);
-			const surviving = await member(subscription("charge"), ack);
+			const surviving = await member(ordersSubscription("charge"), ack);
 			await holding.running.stop();
 
 			clock.advance(DEFAULT_LEASE_MS - 1);
@@ -1185,19 +1170,19 @@ describe(FakeBroker, () => {
 		});
 
 		it("delivers no more a message its stopped holder acknowledged before another member joined", async () => {
-			const holding = await member(subscription("charge"), hold);
+			const holding = await member(ordersSubscription("charge"), hold);
 			await publish(1);
 			await holding.running.stop();
 
 			await holding.seen[0].ack();
-			const joining = await member(subscription("charge"), ack);
+			const joining = await member(ordersSubscription("charge"), ack);
 			await broker.idle();
 
 			expect(attempts(joining.seen)).toEqual([]);
 		});
 
 		it("finds an acknowledged delivery fenced", async () => {
-			const charge = await member(subscription("charge"), ack);
+			const charge = await member(ordersSubscription("charge"), ack);
 			await publish(1);
 			await broker.idle();
 
@@ -1208,7 +1193,7 @@ describe(FakeBroker, () => {
 		});
 
 		it("parks a routed delivery on its subscription's parking address", async () => {
-			const charge = subscription("charge");
+			const charge = ordersSubscription("charge");
 			await member(charge, async (msg) => {
 				await msg.park(charge.parkingAddress(), msg.body, unbounded);
 				await msg.ack();
@@ -1225,7 +1210,7 @@ describe(FakeBroker, () => {
 		it("resolves idle only once every delivery callback has finished", async () => {
 			const gate = Promise.withResolvers<void>();
 			let finished = false;
-			await member(subscription("charge"), async (msg) => {
+			await member(ordersSubscription("charge"), async (msg) => {
 				await gate.promise;
 				await msg.ack();
 				finished = true;
@@ -1242,7 +1227,7 @@ describe(FakeBroker, () => {
 
 	describe("when connected for an instance", () => {
 		it("delivers a broadcast message with the instance id", async () => {
-			const fanout = subscription("evict", {
+			const fanout = ordersSubscription("evict", {
 				delivery: DeliveryMode.Broadcast,
 			});
 			const seen: DeliveredMessage[] = [];
@@ -1393,7 +1378,7 @@ describe(FakeBroker, () => {
 
 		it("prepares a consumer the predicate leaves out", async () => {
 			const preparing = held.prepare(
-				subscription("audit"),
+				ordersSubscription("audit"),
 				terms,
 				async () => {},
 			);
@@ -1404,7 +1389,7 @@ describe(FakeBroker, () => {
 	});
 
 	describe("when a broadcast consumer stops after the broker closed", () => {
-		const broadcast = subscription("refresh-cache", {
+		const broadcast = ordersSubscription("refresh-cache", {
 			delivery: DeliveryMode.Broadcast,
 		});
 		let closed: FakeServer;
@@ -1540,12 +1525,12 @@ describe(FakeBroker, () => {
 
 		it("keeps the topic entry the first instance declared", async () => {
 			await new Declarer(broker.topology).declare(
-				topicDeclaration("billing", 60_000),
+				ordersOwnedBy("billing", 60_000),
 			);
 			clock.advance(1_000);
 
 			await new Declarer(second.topology).declare(
-				topicDeclaration("shipping", 120_000),
+				ordersOwnedBy("shipping", 120_000),
 			);
 
 			expect(broker.server.topicEntry("orders")).toEqual({
@@ -1593,7 +1578,7 @@ describe(FakeBroker, () => {
 		});
 
 		it("hands each message of a competing subscription to one instance", async () => {
-			const competing = subscription("charge", {
+			const competing = ordersSubscription("charge", {
 				delivery: DeliveryMode.Competing,
 			});
 			const atFirst = await consumeOn(broker, competing);
@@ -1610,7 +1595,7 @@ describe(FakeBroker, () => {
 
 		describe("when an instance's connection is dropped", () => {
 			it("hands the messages of a competing subscription to the instance still connected", async () => {
-				const charge = subscription("charge");
+				const charge = ordersSubscription("charge");
 				const atFirst = await consumeOn(broker, charge);
 				const atSecond = await consumeOn(second, charge);
 				broker.dropConnection();
@@ -1626,7 +1611,7 @@ describe(FakeBroker, () => {
 			it("keeps a broadcast message for the instance until its connection is restored", async () => {
 				const atFirst = await consumeOn(
 					broker,
-					subscription("charge", { delivery: DeliveryMode.Broadcast }),
+					ordersSubscription("charge", { delivery: DeliveryMode.Broadcast }),
 				);
 				broker.dropConnection();
 				await second.publish(orders, Uint8Array.of(1), eventId);
@@ -1643,7 +1628,7 @@ describe(FakeBroker, () => {
 			});
 
 			it("keeps the broadcast position of a consumer stopped since, and fails the stop", async () => {
-				const cache = subscription("cache", {
+				const cache = ordersSubscription("cache", {
 					delivery: DeliveryMode.Broadcast,
 				});
 				const consumer = await consume(broker, cache, async () => {});
@@ -1662,7 +1647,7 @@ describe(FakeBroker, () => {
 
 			it("hands a consumer started since nothing until the connection is restored", async () => {
 				broker.dropConnection();
-				const atFirst = await consumeOn(broker, subscription("charge"));
+				const atFirst = await consumeOn(broker, ordersSubscription("charge"));
 				await second.publish(orders, Uint8Array.of(1), eventId);
 				await broker.idle();
 				const whileDropped = atFirst.length;
@@ -1675,7 +1660,7 @@ describe(FakeBroker, () => {
 			});
 
 			it("ends its consumer of a deleted position as lost only once the connection is restored", async () => {
-				const charge = subscription("charge");
+				const charge = ordersSubscription("charge");
 				const { lifetime } = await consume(broker, charge, async () => {});
 				broker.dropConnection();
 				second.server.deletePosition(charge);
@@ -1695,7 +1680,7 @@ describe(FakeBroker, () => {
 		});
 
 		it("delivers every message of a broadcast subscription to each instance under its id", async () => {
-			const broadcast = subscription("charge", {
+			const broadcast = ordersSubscription("charge", {
 				delivery: DeliveryMode.Broadcast,
 			});
 			const atFirst = await consumeOn(broker, broadcast);
@@ -1713,7 +1698,7 @@ describe(FakeBroker, () => {
 		});
 
 		it("starts a restarted broadcast consumer at new messages", async () => {
-			const broadcast = subscription("charge", {
+			const broadcast = ordersSubscription("charge", {
 				delivery: DeliveryMode.Broadcast,
 			});
 			const first = await consume(broker, broadcast, (msg) => msg.ack());
@@ -1728,7 +1713,7 @@ describe(FakeBroker, () => {
 		});
 
 		it("drops a stopped broadcast consumer's unsettled delivery", async () => {
-			const broadcast = subscription("charge", {
+			const broadcast = ordersSubscription("charge", {
 				delivery: DeliveryMode.Broadcast,
 			});
 			const first = await consume(broker, broadcast, async () => {});
@@ -1743,8 +1728,8 @@ describe(FakeBroker, () => {
 		});
 
 		describe("when counting the deliveries the server holds pending", () => {
-			const competing = subscription("charge", { slots: 1 });
-			const broadcast = subscription("refresh-cache", {
+			const competing = ordersSubscription("charge", { slots: 1 });
+			const broadcast = ordersSubscription("refresh-cache", {
 				delivery: DeliveryMode.Broadcast,
 			});
 
@@ -1797,7 +1782,7 @@ describe(FakeBroker, () => {
 		});
 
 		describe("when observing the broadcast positions of a topic", () => {
-			const broadcast = subscription("refresh-cache", {
+			const broadcast = ordersSubscription("refresh-cache", {
 				delivery: DeliveryMode.Broadcast,
 				slots: 1,
 			});
@@ -1898,7 +1883,7 @@ describe(FakeBroker, () => {
 			});
 
 			it("shows no competing position", async () => {
-				await consumeOn(broker, subscription("charge"));
+				await consumeOn(broker, ordersSubscription("charge"));
 
 				expect(await observed(second)).toEqual([]);
 			});
@@ -1983,7 +1968,7 @@ describe(FakeBroker, () => {
 
 	describe("when flume deletes a topic", () => {
 		it("keeps no gap totals of its subscriptions", async () => {
-			const charge = subscription("charge");
+			const charge = ordersSubscription("charge");
 			broker.server.createTopic(orders);
 			broker.server.createPosition(charge, "new");
 			await broker.publish(orders, Uint8Array.of(1), eventId);
@@ -2014,7 +1999,7 @@ describe(FakeBroker, () => {
 		it("ends each consumer of a deleted topic as lost", async () => {
 			const sibling = await consume(
 				broker,
-				subscription("audit", { topic: sub.topic }),
+				ordersSubscription("audit", { topic: sub.topic }),
 				async () => {},
 			);
 
@@ -2026,7 +2011,7 @@ describe(FakeBroker, () => {
 		it("leaves the consumers of another topic running", async () => {
 			const other = await consume(
 				broker,
-				subscription("charge"),
+				ordersSubscription("charge"),
 				async () => {},
 			);
 
@@ -2097,12 +2082,12 @@ describe(FakeBroker, () => {
 		it("ends the consumers of a deleted position as lost", async () => {
 			const lostConsumer = await consume(
 				broker,
-				subscription("charge", { topic: sub.topic }),
+				ordersSubscription("charge", { topic: sub.topic }),
 				async () => {},
 			);
 
 			broker.server.deletePosition(
-				subscription("charge", { topic: sub.topic }),
+				ordersSubscription("charge", { topic: sub.topic }),
 			);
 
 			expect(lostConsumer.lifetime.state).toEqual(lost);
@@ -2111,17 +2096,17 @@ describe(FakeBroker, () => {
 		it("leaves the consumers of a deleted position's siblings running", async () => {
 			const sibling = await consume(
 				broker,
-				subscription("audit", { topic: sub.topic }),
+				ordersSubscription("audit", { topic: sub.topic }),
 				async () => {},
 			);
 			await consume(
 				broker,
-				subscription("charge", { topic: sub.topic }),
+				ordersSubscription("charge", { topic: sub.topic }),
 				async () => {},
 			);
 
 			broker.server.deletePosition(
-				subscription("charge", { topic: sub.topic }),
+				ordersSubscription("charge", { topic: sub.topic }),
 			);
 
 			expect(sibling.lifetime.state).toEqual({ status: "running" });
@@ -2134,7 +2119,7 @@ describe(FakeBroker, () => {
 		});
 
 		it("starts a recreated position without what the deleted one held", async () => {
-			const charge = subscription("charge", { topic: sub.topic });
+			const charge = ordersSubscription("charge", { topic: sub.topic });
 			const first = await consume(broker, charge, async () => {});
 			await first.stop();
 			await broker.publish(sub.topic, Uint8Array.of(1), eventId);
@@ -2149,7 +2134,7 @@ describe(FakeBroker, () => {
 		});
 
 		describe("when a position starts from what its topic retains", () => {
-			const charge = () => subscription("charge", { topic: sub.topic });
+			const charge = () => ordersSubscription("charge", { topic: sub.topic });
 
 			async function bodiesSeenByRetainedStart(): Promise<number[][]> {
 				broker.server.createPosition(charge(), "retained");

@@ -6,7 +6,7 @@ import { Subscription } from "../domain/subscription";
 import { SubscriptionAddress } from "../domain/subscription-address";
 import { Topic } from "../domain/topic";
 import { TopicDeclaration } from "../domain/topic-declaration";
-import { TopicSettings, TopologyEntry } from "../domain/topology-entry";
+import { TopologyEntry } from "../domain/topology-entry";
 import { Bytes } from "../ports/codec";
 import {
 	GapTotals,
@@ -19,6 +19,7 @@ import { SweepRefusedError } from "../ports/sweep-refused-error";
 import { nextTurn, settlesWithinATurn } from "../test-support/event-loop-turn";
 import { RecordingRetentionSweep } from "../test-support/recording-retention-sweep";
 import { rejectionOf } from "../test-support/rejection-of";
+import { windowSettings } from "../test-support/window-settings";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeRandom } from "../testing/fake-random";
 import { FakeServer } from "../testing/fake-server";
@@ -54,18 +55,6 @@ const charge = new SubscriptionAddress({
 	namespace: "billing",
 	name: "charge",
 });
-
-function window(
-	maxAgeMs: number,
-	topics: readonly Topic[] = [orders],
-): ReadonlyMap<string, TopicSettings> {
-	return new Map(
-		topics.map((topic) => [
-			topic.key(),
-			{ strategy: "window", maxAgeMs, deduplicationWindowMs: 60_000 },
-		]),
-	);
-}
 
 describe(RetentionSweeper, () => {
 	let clock: FakeClock;
@@ -136,7 +125,7 @@ describe(RetentionSweeper, () => {
 
 	it("sweeps a topic it uses once its period passes, at its age before server time", async () => {
 		const started = sweeper();
-		started.govern(window(10 * MINUTE_MS));
+		started.govern(windowSettings(10 * MINUTE_MS));
 		started.start();
 
 		await elapse(54_000);
@@ -164,7 +153,7 @@ describe(RetentionSweeper, () => {
 				TopologyEntry.forSubscription(subscription, 0).encode(),
 			);
 		const started = sweeper(0);
-		started.govern(window(MINUTE_MS));
+		started.govern(windowSettings(MINUTE_MS));
 		started.start();
 
 		await elapse(4_800);
@@ -203,7 +192,7 @@ describe(RetentionSweeper, () => {
 		const charge = declared("charge");
 		recorded(address(charge), entry(charge));
 		const started = sweeper(0);
-		started.govern(window(MINUTE_MS));
+		started.govern(windowSettings(MINUTE_MS));
 		started.start();
 
 		await elapse(4_800);
@@ -214,7 +203,7 @@ describe(RetentionSweeper, () => {
 	it("sweeps no parking of a subscription the index lists with no entry", async () => {
 		server.seedIndexMember(charge);
 		const started = sweeper(0);
-		started.govern(window(MINUTE_MS));
+		started.govern(windowSettings(MINUTE_MS));
 		started.start();
 
 		await elapse(4_800);
@@ -229,7 +218,7 @@ describe(RetentionSweeper, () => {
 		];
 		store.expireOnSweep(expiries);
 		const started = sweeper(0);
-		started.govern(window(MINUTE_MS));
+		started.govern(windowSettings(MINUTE_MS));
 		started.start();
 
 		await elapse(4_800);
@@ -270,7 +259,7 @@ describe(RetentionSweeper, () => {
 		"draws each period from 80%% to 100%% of $share, here $draw",
 		async ({ maxAgeMs, fraction, periodMs }) => {
 			const started = sweeper(fraction);
-			started.govern(window(maxAgeMs));
+			started.govern(windowSettings(maxAgeMs));
 			started.start();
 
 			await elapse(periodMs - 1);
@@ -286,7 +275,7 @@ describe(RetentionSweeper, () => {
 
 	it("sweeps again each period", async () => {
 		const started = sweeper(0);
-		started.govern(window(MINUTE_MS));
+		started.govern(windowSettings(MINUTE_MS));
 		started.start();
 
 		await elapse(4_800);
@@ -302,7 +291,7 @@ describe(RetentionSweeper, () => {
 			unknown: 0,
 		};
 		const started = sweeper(0);
-		started.govern(window(MINUTE_MS));
+		started.govern(windowSettings(MINUTE_MS));
 		started.start();
 		await nextTurn();
 		store.holdGaps([{ subscription: charge, totals, parked: NONE_EXPIRED }]);
@@ -319,7 +308,7 @@ describe(RetentionSweeper, () => {
 			{ subscription: charge, lag: 4, parked: 2 },
 		];
 		const started = sweeper(0);
-		started.govern(window(MINUTE_MS));
+		started.govern(windowSettings(MINUTE_MS));
 		started.start();
 		await nextTurn();
 		store.holdBacklog(backlog);
@@ -337,7 +326,7 @@ describe(RetentionSweeper, () => {
 		store.holdGaps(gaps);
 		store.holdBacklog(backlog);
 		const topics = sweeper();
-		topics.govern(window(HOUR_MS));
+		topics.govern(windowSettings(HOUR_MS));
 
 		topics.start();
 		await nextTurn();
@@ -358,7 +347,7 @@ describe(RetentionSweeper, () => {
 		store.holdBacklog(backlog);
 		const topics = sweeper();
 		topics.start();
-		topics.govern(window(HOUR_MS, [refunds]));
+		topics.govern(windowSettings(HOUR_MS, [refunds]));
 
 		topics.track(refunds);
 		await nextTurn();
@@ -369,10 +358,10 @@ describe(RetentionSweeper, () => {
 	it("reads what the broker holds for a topic once however often it reads its retention", async () => {
 		const topics = sweeper();
 		topics.start();
-		topics.govern(window(HOUR_MS));
+		topics.govern(windowSettings(HOUR_MS));
 		await nextTurn();
 
-		topics.govern(window(HOUR_MS));
+		topics.govern(windowSettings(HOUR_MS));
 		await nextTurn();
 
 		expect(store.totalReads).toBe(1);
@@ -390,7 +379,7 @@ describe(RetentionSweeper, () => {
 		];
 		store.countOnSweep(swept);
 		const started = sweeper(0);
-		started.govern(window(MINUTE_MS));
+		started.govern(windowSettings(MINUTE_MS));
 		started.start();
 
 		await elapse(4_800);
@@ -402,7 +391,7 @@ describe(RetentionSweeper, () => {
 		const release = Promise.withResolvers<void>();
 		store.holdUntil(release.promise);
 		const started = sweeper(0);
-		started.govern(window(MINUTE_MS));
+		started.govern(windowSettings(MINUTE_MS));
 		started.start();
 		await elapse(4_800);
 		const [running] = store.sweeps;
@@ -419,10 +408,10 @@ describe(RetentionSweeper, () => {
 
 	it("sweeps a topic once a period however often it reads its retention", async () => {
 		const started = sweeper(0);
-		started.govern(window(MINUTE_MS));
+		started.govern(windowSettings(MINUTE_MS));
 		started.start();
 
-		started.govern(window(MINUTE_MS));
+		started.govern(windowSettings(MINUTE_MS));
 		await elapse(4_800);
 
 		expect(store.sweeps).toHaveLength(1);
@@ -431,7 +420,7 @@ describe(RetentionSweeper, () => {
 	it("sweeps a topic it starts using after reading its retention", async () => {
 		const started = sweeper(0);
 		started.start();
-		started.govern(window(MINUTE_MS, [orders, refunds]));
+		started.govern(windowSettings(MINUTE_MS, [orders, refunds]));
 		await elapse(4_800);
 
 		started.track(refunds);
@@ -467,7 +456,7 @@ describe(RetentionSweeper, () => {
 		it("deletes the subscription's position within one period", async () => {
 			const charge = retiredWithPosition("charge");
 			const started = sweeper(0);
-			started.govern(window(MINUTE_MS));
+			started.govern(windowSettings(MINUTE_MS));
 			started.start();
 
 			await elapse(4_800);
@@ -481,7 +470,7 @@ describe(RetentionSweeper, () => {
 		it("still sweeps the topic", async () => {
 			retiredWithPosition("charge");
 			const started = sweeper(0);
-			started.govern(window(MINUTE_MS));
+			started.govern(windowSettings(MINUTE_MS));
 			started.start();
 
 			await elapse(4_800);
@@ -495,7 +484,7 @@ describe(RetentionSweeper, () => {
 				retiredWithPosition("charge");
 				server.failPositionDeletesWith(refused);
 				const started = sweeper(0);
-				started.govern(window(MINUTE_MS));
+				started.govern(windowSettings(MINUTE_MS));
 				started.start();
 
 				await elapse(4_800);
@@ -552,7 +541,7 @@ describe(RetentionSweeper, () => {
 			}));
 			const started = sweeper(0);
 			for (const topic of alsoTracking) started.track(topic);
-			started.govern(window(MINUTE_MS, [orders, ...alsoTracking]));
+			started.govern(windowSettings(MINUTE_MS, [orders, ...alsoTracking]));
 			started.start();
 		}
 
@@ -777,7 +766,7 @@ describe(RetentionSweeper, () => {
 			);
 			retiredTopic();
 			const started = sweeper(0);
-			started.govern(window(MINUTE_MS));
+			started.govern(windowSettings(MINUTE_MS));
 			started.start();
 
 			await elapse(4_800);
@@ -798,7 +787,7 @@ describe(RetentionSweeper, () => {
 		it("sweeps nothing of it", async () => {
 			retiredTopic();
 			const started = sweeper(0);
-			started.govern(window(MINUTE_MS));
+			started.govern(windowSettings(MINUTE_MS));
 			started.start();
 
 			await elapse(4_800);
@@ -813,7 +802,7 @@ describe(RetentionSweeper, () => {
 				server.createTopic(orders);
 				server.failTopicDeletesWith(refused);
 				const started = sweeper(0);
-				started.govern(window(MINUTE_MS));
+				started.govern(windowSettings(MINUTE_MS));
 				started.start();
 
 				await elapse(4_800);
@@ -864,7 +853,7 @@ describe(RetentionSweeper, () => {
 			unreadableTopicEntry();
 			const started = sweeper(0);
 			started.track(refunds);
-			started.govern(window(MINUTE_MS, [orders, refunds]));
+			started.govern(windowSettings(MINUTE_MS, [orders, refunds]));
 			started.start();
 
 			await elapse(4_800);
@@ -886,7 +875,7 @@ describe(RetentionSweeper, () => {
 				},
 			};
 			const started = sweeper(0);
-			started.govern(window(MINUTE_MS));
+			started.govern(windowSettings(MINUTE_MS));
 			started.start();
 
 			await elapse(4_800);
@@ -900,7 +889,7 @@ describe(RetentionSweeper, () => {
 
 	describe("when not started", () => {
 		it("sweeps nothing", async () => {
-			sweeper(0).govern(window(MINUTE_MS));
+			sweeper(0).govern(windowSettings(MINUTE_MS));
 
 			await elapse(MINUTE_MS);
 
@@ -908,7 +897,7 @@ describe(RetentionSweeper, () => {
 		});
 
 		it("reads nothing", async () => {
-			sweeper(0).govern(window(MINUTE_MS));
+			sweeper(0).govern(windowSettings(MINUTE_MS));
 
 			await nextTurn();
 
@@ -920,7 +909,7 @@ describe(RetentionSweeper, () => {
 		it("reports the failure", async () => {
 			const refused = new Error("refused");
 			const started = sweeper(0);
-			started.govern(window(MINUTE_MS));
+			started.govern(windowSettings(MINUTE_MS));
 			started.start();
 			await nextTurn();
 			store.failGapsWith(refused);
@@ -940,7 +929,7 @@ describe(RetentionSweeper, () => {
 			};
 			store.failWith(new Error("refused"));
 			const started = sweeper(0);
-			started.govern(window(MINUTE_MS));
+			started.govern(windowSettings(MINUTE_MS));
 			started.start();
 			await nextTurn();
 			store.holdGaps([{ subscription: charge, totals, parked: NONE_EXPIRED }]);
@@ -956,7 +945,7 @@ describe(RetentionSweeper, () => {
 			const refused = new Error("refused");
 			store.failWith(refused);
 			const started = sweeper(0);
-			started.govern(window(MINUTE_MS));
+			started.govern(windowSettings(MINUTE_MS));
 			started.start();
 
 			await elapse(4_800);
@@ -977,7 +966,7 @@ describe(RetentionSweeper, () => {
 			const refused = new SweepRefusedError("permission");
 			store.failWith(refused);
 			const started = sweeper(0);
-			started.govern(window(MINUTE_MS));
+			started.govern(windowSettings(MINUTE_MS));
 			started.start();
 
 			await elapse(4_800);
@@ -1000,7 +989,7 @@ describe(RetentionSweeper, () => {
 			};
 			store.failWith(new SweepRefusedError("permission"));
 			const started = sweeper(0);
-			started.govern(window(MINUTE_MS));
+			started.govern(windowSettings(MINUTE_MS));
 			started.start();
 			await elapse(4_800);
 
@@ -1016,7 +1005,7 @@ describe(RetentionSweeper, () => {
 			store.failOn(orders, new SweepRefusedError("permission"));
 			const started = sweeper(0);
 			started.track(refunds);
-			started.govern(window(MINUTE_MS, [orders, refunds]));
+			started.govern(windowSettings(MINUTE_MS, [orders, refunds]));
 			started.start();
 
 			await elapse(4_800);
@@ -1036,7 +1025,7 @@ describe(RetentionSweeper, () => {
 			const refused = new SweepRefusedError("memory");
 			store.failWith(refused);
 			const started = sweeper(0);
-			started.govern(window(MINUTE_MS));
+			started.govern(windowSettings(MINUTE_MS));
 			started.start();
 
 			await elapse(4_800);
@@ -1103,7 +1092,7 @@ describe(RetentionSweeper, () => {
 			it("records the loss at the topic's next turn and reports it then", async () => {
 				store.failLossesWith(refused);
 				const started = sweeper(0);
-				started.govern(window(MINUTE_MS));
+				started.govern(windowSettings(MINUTE_MS));
 				started.start();
 				await started.lost(charge, "messages");
 				store.failLossesWith(undefined);
@@ -1126,7 +1115,7 @@ describe(RetentionSweeper, () => {
 			it("records it once however many turns it takes", async () => {
 				store.failLossesWith(refused);
 				const started = sweeper(0);
-				started.govern(window(MINUTE_MS));
+				started.govern(windowSettings(MINUTE_MS));
 				started.start();
 				await started.lost(charge, "messages");
 				await elapse(4_800);
@@ -1152,7 +1141,7 @@ describe(RetentionSweeper, () => {
 			store.holdUntil(release.promise);
 			store.failWith(new Error("closed"));
 			const started = sweeper(0);
-			started.govern(window(MINUTE_MS));
+			started.govern(windowSettings(MINUTE_MS));
 			started.start();
 			await elapse(4_800);
 
@@ -1170,7 +1159,7 @@ describe(RetentionSweeper, () => {
 			const release = Promise.withResolvers<void>();
 			store.holdUntil(release.promise);
 			const started = sweeper(0);
-			started.govern(window(MINUTE_MS));
+			started.govern(windowSettings(MINUTE_MS));
 			started.start();
 			await elapse(4_800);
 
@@ -1201,7 +1190,7 @@ describe(RetentionSweeper, () => {
 		it("rejects with its signal's reason once the signal aborts while a sweep is in progress", async () => {
 			store.holdUntil(new Promise<void>(() => {}));
 			const started = sweeper(0);
-			started.govern(window(MINUTE_MS));
+			started.govern(windowSettings(MINUTE_MS));
 			started.start();
 			await elapse(4_800);
 			const deadline = new AbortController();
@@ -1226,7 +1215,7 @@ describe(RetentionSweeper, () => {
 
 		it("leaves no timer behind", async () => {
 			const started = sweeper(0);
-			started.govern(window(MINUTE_MS));
+			started.govern(windowSettings(MINUTE_MS));
 			started.start();
 			await elapse(4_800);
 
@@ -1239,7 +1228,7 @@ describe(RetentionSweeper, () => {
 			const release = Promise.withResolvers<void>();
 			store.holdUntil(release.promise);
 			const started = sweeper(0);
-			started.govern(window(MINUTE_MS));
+			started.govern(windowSettings(MINUTE_MS));
 			started.start();
 			await elapse(4_800);
 
@@ -1252,7 +1241,7 @@ describe(RetentionSweeper, () => {
 
 		it("sweeps no more", async () => {
 			const started = sweeper(0);
-			started.govern(window(MINUTE_MS));
+			started.govern(windowSettings(MINUTE_MS));
 			started.start();
 
 			started.stop();

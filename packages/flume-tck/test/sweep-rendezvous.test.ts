@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "bun:test";
-import { Broker, SystemClock, Topic, TopicSweep } from "@joaofnds/flume";
+import { Broker, SystemClock, Topic } from "@joaofnds/flume";
 import { FakeRandom, FakeServer } from "@joaofnds/flume/testing";
 import { AlteredSweep } from "../src/altered-sweep";
 import { Collector } from "../src/collector";
@@ -7,21 +7,9 @@ import { RetentionAlteredBroker } from "../src/retention-altered-broker";
 import { SweepRendezvous } from "../src/sweep-rendezvous";
 import { ConditionWait } from "../src/wait";
 import { nextTurn } from "./next-turn";
+import { windowSweep } from "./window-sweep";
 
 const orders = new Topic("orders");
-
-function sweepOf(signal = new AbortController().signal): TopicSweep {
-	return {
-		topic: orders,
-		strategy: "window",
-		cutoffMs: 0,
-		periodMs: 1_000,
-		signal,
-		counted: () => {},
-		parkings: [],
-		expired: () => {},
-	};
-}
 
 describe("SweepRendezvous", () => {
 	let server: FakeServer;
@@ -59,10 +47,13 @@ describe("SweepRendezvous", () => {
 	it("holds a sweep until every instance reaches one, then runs them together", async () => {
 		const [first, second] = [await instance("a"), await instance("b")];
 
-		const firstSweep = first.retention.sweep(sweepOf());
+		const firstSweep = first.retention.sweep(windowSweep(orders));
 		await nextTurn();
 		const alone = [...started];
-		await Promise.all([firstSweep, second.retention.sweep(sweepOf())]);
+		await Promise.all([
+			firstSweep,
+			second.retention.sweep(windowSweep(orders)),
+		]);
 
 		expect({
 			alone,
@@ -78,14 +69,17 @@ describe("SweepRendezvous", () => {
 	it("lets a sweep whose period passes while it waits leave without sweeping, and counts it out of the round", async () => {
 		const [first, second] = [await instance("a"), await instance("b")];
 		const period = new AbortController();
-		const leaving = first.retention.sweep(sweepOf(period.signal));
+		const leaving = first.retention.sweep(windowSweep(orders, period.signal));
 
 		period.abort();
 		await leaving;
-		const secondSweep = second.retention.sweep(sweepOf());
+		const secondSweep = second.retention.sweep(windowSweep(orders));
 		await nextTurn();
 		const waiting = [...started];
-		await Promise.all([secondSweep, first.retention.sweep(sweepOf())]);
+		await Promise.all([
+			secondSweep,
+			first.retention.sweep(windowSweep(orders)),
+		]);
 
 		expect({
 			waiting,

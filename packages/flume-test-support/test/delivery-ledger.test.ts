@@ -11,8 +11,6 @@ import {
 	PublishRejectedError,
 	PublishUnknownError,
 	RetryPolicy,
-	Subscription,
-	Topic,
 } from "@joaofnds/flume";
 import {
 	DEFAULT_LEASE_MS,
@@ -36,6 +34,8 @@ import { UnresolvedEnrollmentError } from "../src/unresolved-enrollment-error";
 import { UnwatchedTopicError } from "../src/unwatched-topic-error";
 import { AckOnReceiptBroker } from "./ack-on-receipt-broker";
 import { anError } from "./an-error";
+import { committed } from "./committed";
+import { deliverPublished } from "./deliver-published";
 import { emitPastDeadline } from "./emit-past-deadline";
 import { ForgettingBroker } from "./forgetting-broker";
 import { HeldBroker } from "./held-broker";
@@ -45,11 +45,13 @@ import { ledgerRecordCodec } from "./ledger-record-codec";
 import { microtasksDrained } from "./microtasks-drained";
 import { microtasksPassed } from "./microtasks-passed";
 import { missingAt } from "./missing-at";
+import { parked } from "./parked";
 import { parkedPayload } from "./parked-payload";
 import { RefusingBroker } from "./refusing-broker";
 import { rejectionOf } from "./rejection-of";
 import { RelabellingBroker } from "./relabelling-broker";
 import { ReplyLosingBroker } from "./reply-losing-broker";
+import { route } from "./route";
 import { runOnClock } from "./run-on-clock";
 import { ServerStoredEvents } from "./server-stored-events";
 import { StoringReplyLosingBroker } from "./storing-reply-losing-broker";
@@ -64,50 +66,8 @@ const ORDER = "order-1";
 const SECOND_ORDER = "order-2";
 const codec = new JsonCodec();
 
-function route(
-	topic = ORDERS,
-	name = CHARGE,
-	delivery: DeliveryMode = DeliveryMode.Competing,
-): Subscription {
-	return new Subscription({
-		topic: new Topic(topic),
-		namespace: "ns",
-		name,
-		handler: { async handle() {} },
-		retry: new RetryPolicy({ maxAttempts: 1 }),
-		delivery,
-	});
-}
-
-function committed(
-	destination: LedgerDestination,
-	key = ORDER,
-	recordId = "commit-1",
-): LedgerObservation {
-	return { kind: "effect", destination, key, recordId };
-}
-
-function parked(
-	destination: LedgerDestination,
-	recordId = "parked-1",
-): LedgerObservation {
-	return { kind: "parking", destination, key: ORDER, recordId };
-}
-
 interface TestInstance extends LedgerInstance {
 	readonly broker: FakeBroker;
-}
-
-function deliverPublished(
-	broker: FakeBroker,
-	options: { sub?: Subscription; from?: string; index?: number } = {},
-) {
-	const sub = options.sub ?? route();
-	const { body } = broker.publishedTo(options.from ?? sub.topic)[
-		options.index ?? 0
-	];
-
-	return broker.deliverFresh(sub, { id: `record-${options.index ?? 0}`, body });
 }
 
 const CHARGE_LABEL = '"charge" on "orders" in "ns"';

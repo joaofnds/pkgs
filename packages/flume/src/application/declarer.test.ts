@@ -2,30 +2,17 @@ import { describe, expect, it } from "bun:test";
 import { defaultDeduplicationWindow } from "../domain/deduplication-window";
 import { DeliveryMode } from "../domain/delivery-mode";
 import { Retention } from "../domain/retention";
-import { RetryPolicy } from "../domain/retry-policy";
-import { Subscription } from "../domain/subscription";
 import { Topic } from "../domain/topic";
 import { TopicDeclaration } from "../domain/topic-declaration";
 import { TopicSettings, TopologyEntry } from "../domain/topology-entry";
+import { ordersSubscription } from "../test-support/orders-subscription";
 import { RacedTopologyStore } from "../test-support/raced-topology-store";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeServer } from "../testing/fake-server";
 import { FakeTopologyStore, UNGUARDED } from "../testing/fake-topology-store";
-import { RecordingHandler } from "../testing/recording-handler";
 import { Declarer } from "./declarer";
 
 const topic = new Topic("orders");
-
-function charge(delivery: DeliveryMode): Subscription {
-	return new Subscription({
-		topic,
-		namespace: "billing",
-		name: "charge",
-		handler: new RecordingHandler(),
-		retry: new RetryPolicy({ maxAttempts: 3 }),
-		delivery,
-	});
-}
 
 const orders = new TopicDeclaration({
 	topic,
@@ -49,7 +36,12 @@ describe(Declarer, () => {
 		it("reports each setting the other writer's resources hold differently as drift on a declare", async () => {
 			const outcome = await new Declarer(racedStore()).declare({
 				topics: [orders],
-				subscriptions: [charge(DeliveryMode.Competing)],
+				subscriptions: [
+					ordersSubscription("charge", {
+						delivery: DeliveryMode.Competing,
+						maxAttempts: 3,
+					}),
+				],
 			});
 
 			expect(outcome.drift).toEqual([
@@ -73,13 +65,28 @@ describe(Declarer, () => {
 			});
 			await new Declarer(store).declare({
 				topics: [],
-				subscriptions: [charge(DeliveryMode.Broadcast)],
+				subscriptions: [
+					ordersSubscription("charge", {
+						delivery: DeliveryMode.Broadcast,
+						maxAttempts: 3,
+					}),
+				],
 			});
-			await store.deletePosition(charge(DeliveryMode.Broadcast));
+			await store.deletePosition(
+				ordersSubscription("charge", {
+					delivery: DeliveryMode.Broadcast,
+					maxAttempts: 3,
+				}),
+			);
 
 			const outcome = await new Declarer(store).verify({
 				topics: [],
-				subscriptions: [charge(DeliveryMode.Broadcast)],
+				subscriptions: [
+					ordersSubscription("charge", {
+						delivery: DeliveryMode.Broadcast,
+						maxAttempts: 3,
+					}),
+				],
 			});
 
 			expect(outcome.drift).toEqual([
@@ -96,7 +103,10 @@ describe(Declarer, () => {
 	});
 
 	describe("when a subscription's position is gone", () => {
-		const subscription = charge(DeliveryMode.Competing);
+		const subscription = ordersSubscription("charge", {
+			delivery: DeliveryMode.Competing,
+			maxAttempts: 3,
+		});
 		const unreadable = new TextEncoder().encode("{");
 		const newer = new TextEncoder().encode(JSON.stringify({ version: 2 }));
 
@@ -189,7 +199,12 @@ describe(Declarer, () => {
 
 			const { retentions } = await new Declarer(topology).declare({
 				topics: [],
-				subscriptions: [charge(DeliveryMode.Competing)],
+				subscriptions: [
+					ordersSubscription("charge", {
+						delivery: DeliveryMode.Competing,
+						maxAttempts: 3,
+					}),
+				],
 			});
 
 			expect(retentions).toEqual(
@@ -201,12 +216,22 @@ describe(Declarer, () => {
 			const topology = store();
 			await new Declarer(topology).declare({
 				topics: [aged(topic, RECORDED_AGE_MS)],
-				subscriptions: [charge(DeliveryMode.Competing)],
+				subscriptions: [
+					ordersSubscription("charge", {
+						delivery: DeliveryMode.Competing,
+						maxAttempts: 3,
+					}),
+				],
 			});
 
 			const { retentions } = await new Declarer(topology).verify({
 				topics: [],
-				subscriptions: [charge(DeliveryMode.Competing)],
+				subscriptions: [
+					ordersSubscription("charge", {
+						delivery: DeliveryMode.Competing,
+						maxAttempts: 3,
+					}),
+				],
 			});
 
 			expect(retentions).toEqual(
@@ -218,13 +243,23 @@ describe(Declarer, () => {
 			const topology = store();
 			await new Declarer(topology).declare({
 				topics: [aged(topic, RECORDED_AGE_MS), aged(refunds, REFUNDS_AGE_MS)],
-				subscriptions: [charge(DeliveryMode.Competing)],
+				subscriptions: [
+					ordersSubscription("charge", {
+						delivery: DeliveryMode.Competing,
+						maxAttempts: 3,
+					}),
+				],
 			});
 
 			const { retentions } = await new Declarer(topology).observe(
 				{
 					topics: [aged(refunds, REFUNDS_AGE_MS)],
-					subscriptions: [charge(DeliveryMode.Competing)],
+					subscriptions: [
+						ordersSubscription("charge", {
+							delivery: DeliveryMode.Competing,
+							maxAttempts: 3,
+						}),
+					],
 				},
 				[],
 			);
@@ -239,7 +274,10 @@ describe(Declarer, () => {
 
 		it("reports a subscription's topic whose entry it cannot reread as unread", async () => {
 			const server = new FakeServer();
-			const subscription = charge(DeliveryMode.Competing);
+			const subscription = ordersSubscription("charge", {
+				delivery: DeliveryMode.Competing,
+				maxAttempts: 3,
+			});
 			server.createEntry(
 				{ kind: "topic", topic },
 				new TextEncoder().encode("{"),

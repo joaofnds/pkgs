@@ -1,16 +1,13 @@
 import { beforeEach, describe, expect, it } from "bun:test";
-import { DeliveryMode } from "../domain/delivery-mode";
 import { Retention } from "../domain/retention";
-import { RetryPolicy } from "../domain/retry-policy";
-import { Subscription } from "../domain/subscription";
 import { Topic } from "../domain/topic";
 import { TopicDeclaration } from "../domain/topic-declaration";
 import { nextTurn } from "../test-support/event-loop-turn";
 import { GatedTopologyStore } from "../test-support/gated-topology-store";
+import { ordersSubscription } from "../test-support/orders-subscription";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeServer } from "../testing/fake-server";
 import { UNGUARDED } from "../testing/fake-topology-store";
-import { RecordingHandler } from "../testing/recording-handler";
 import { Declarer } from "./declarer";
 import { EntryReread } from "./entry-reread";
 import { ServerClock } from "./server-clock";
@@ -25,17 +22,6 @@ const maxAttemptsDrift = {
 	declared: 7,
 	actual: 3,
 };
-
-function charge(maxAttempts: number): Subscription {
-	return new Subscription({
-		topic,
-		namespace: "billing",
-		name: "charge",
-		handler: new RecordingHandler(),
-		retry: new RetryPolicy({ maxAttempts }),
-		delivery: DeliveryMode.Competing,
-	});
-}
 
 describe(EntryReread, () => {
 	let clock: FakeClock;
@@ -56,7 +42,7 @@ describe(EntryReread, () => {
 					retention: Retention.DEFAULT,
 				}),
 			],
-			subscriptions: [charge(3)],
+			subscriptions: [ordersSubscription("charge", { maxAttempts: 3 })],
 		});
 		reads = [];
 		failures = [];
@@ -64,7 +50,10 @@ describe(EntryReread, () => {
 			clock,
 			serverClock: new ServerClock(store, clock),
 			declarer: new Declarer(store),
-			declaration: () => ({ topics: [], subscriptions: [charge(7)] }),
+			declaration: () => ({
+				topics: [],
+				subscriptions: [ordersSubscription("charge", { maxAttempts: 7 })],
+			}),
 			emitted: () => [],
 			read: (observation) => {
 				reads.push(observation);

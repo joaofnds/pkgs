@@ -2,19 +2,16 @@ import { describe, expect, it } from "bun:test";
 import { rejectionOf } from "../test/rejection-of";
 import { ConsumerListIncompleteError } from "./consumer-list-incomplete-error";
 import { listedConsumers } from "./listed-consumers";
+import { namesListedBy } from "./test-support/names-listed-by";
 import { PagedConsumerList } from "./test-support/paged-consumer-list";
 
 const STREAM = "flume__orders";
-
-async function namesListedBy(server: PagedConsumerList): Promise<string[]> {
-	return (await listedConsumers(server, STREAM)).map(({ name }) => name);
-}
 
 describe(listedConsumers, () => {
 	it("lists no consumer of a stream that has none", async () => {
 		const server = new PagedConsumerList({ names: [], pageSize: 2 });
 
-		expect(await namesListedBy(server)).toEqual([]);
+		expect(await namesListedBy(server, STREAM)).toEqual([]);
 	});
 
 	it("lists every page once, each request starting at the last consumer of the page before", async () => {
@@ -22,7 +19,7 @@ describe(listedConsumers, () => {
 		const server = new PagedConsumerList({ names, pageSize: 3 });
 
 		expect({
-			listed: await namesListedBy(server),
+			listed: await namesListedBy(server, STREAM),
 			offsets: server.offsets,
 		}).toEqual({ listed: names, offsets: [0, 2, 4] });
 	});
@@ -70,6 +67,12 @@ describe(listedConsumers, () => {
 			changes: [{ before: 2, change: (names) => names.push("e") }],
 		});
 
-		expect(await namesListedBy(server)).toEqual(["a", "b", "c", "d", "e"]);
+		expect(await namesListedBy(server, STREAM)).toEqual([
+			"a",
+			"b",
+			"c",
+			"d",
+			"e",
+		]);
 	});
 });

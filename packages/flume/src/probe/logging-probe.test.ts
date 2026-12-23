@@ -2,11 +2,11 @@ import { beforeEach, describe, expect, it } from "bun:test";
 import { DeliveryMode } from "../domain/delivery-mode";
 import { Topic } from "../domain/topic";
 import {
-	DeliveryObservation,
 	GapObservation,
 	ParkedExpiryObservation,
 	SubscriptionObservation,
 } from "../ports/probe";
+import { deliveryObservation } from "../test-support/delivery-observation";
 import { RecordingLogger } from "../test-support/recording-logger";
 import { LoggingProbe } from "./logging-probe";
 
@@ -17,10 +17,6 @@ const sub: SubscriptionObservation = {
 	name: "send-email",
 	delivery: DeliveryMode.Competing,
 };
-
-function message(deliveryCount = 1): DeliveryObservation {
-	return { topic: topic.name, id: "1718-0", deliveryCount };
-}
 
 describe(LoggingProbe, () => {
 	let logger: RecordingLogger;
@@ -35,7 +31,7 @@ describe(LoggingProbe, () => {
 		const unconfirmedFor = (instanceId: string) =>
 			probe.ackFailed(
 				{ ...sub, delivery: DeliveryMode.Broadcast },
-				{ ...message(), instanceId, stage: "nack" },
+				{ ...deliveryObservation(), instanceId, stage: "nack" },
 				{ name: "TimeoutError", message: "reply lost" },
 			);
 
@@ -82,7 +78,7 @@ describe(LoggingProbe, () => {
 	});
 
 	it("logs a handled message at info with subscription, delivery, and timing context", () => {
-		probe.handled(sub, message(2), {
+		probe.handled(sub, deliveryObservation(2), {
 			handlerDurationMs: 8,
 			endToEndLatencyMs: 42,
 		});
@@ -105,7 +101,7 @@ describe(LoggingProbe, () => {
 	});
 
 	it("logs a failure at warn with the error message and where it was thrown", () => {
-		probe.failed(sub, message(), {
+		probe.failed(sub, deliveryObservation(), {
 			name: "TypeError",
 			message: "handler blew up",
 			stack: "TypeError: handler blew up\n    at charge (charge.ts:12:9)",
@@ -131,7 +127,7 @@ describe(LoggingProbe, () => {
 	it("logs the stage of a failure the handler never reached", () => {
 		probe.failed(
 			sub,
-			{ ...message(), stage: "envelope", handlerInvoked: false },
+			{ ...deliveryObservation(), stage: "envelope", handlerInvoked: false },
 			{ name: "InvalidEnvelopeError", message: "malformed frame" },
 		);
 
@@ -154,7 +150,11 @@ describe(LoggingProbe, () => {
 	});
 
 	it("logs an ack failure at warn with the error message", () => {
-		probe.ackFailed(sub, message(2), new Error("write client is closed"));
+		probe.ackFailed(
+			sub,
+			deliveryObservation(2),
+			new Error("write client is closed"),
+		);
 
 		expect(logger.lines).toEqual([
 			{
@@ -353,7 +353,7 @@ describe(LoggingProbe, () => {
 	});
 
 	it("logs a parking at error with its cause", () => {
-		probe.parked(sub, message(4), "exhausted");
+		probe.parked(sub, deliveryObservation(4), "exhausted");
 
 		expect(logger.lines).toEqual([
 			{
@@ -372,7 +372,7 @@ describe(LoggingProbe, () => {
 	});
 
 	it("logs a dropped broadcast delivery at error with its cause", () => {
-		probe.dropped(sub, message(4), "exhausted");
+		probe.dropped(sub, deliveryObservation(4), "exhausted");
 
 		expect(logger.lines).toEqual([
 			{
@@ -391,7 +391,11 @@ describe(LoggingProbe, () => {
 	});
 
 	it("logs a failed parking at error with its error", () => {
-		probe.parkFailed(sub, message(4), new Error("parking stream is full"));
+		probe.parkFailed(
+			sub,
+			deliveryObservation(4),
+			new Error("parking stream is full"),
+		);
 
 		expect(logger.lines).toEqual([
 			{
