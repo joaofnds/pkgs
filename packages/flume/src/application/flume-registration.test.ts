@@ -1,0 +1,206 @@
+import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import {
+	DeliveryMode,
+	DuplicateSubscriptionError,
+	Flume,
+	InvalidDeclarationError,
+	InvalidFlumeConfigurationError,
+	InvalidNameError,
+	Retention,
+} from "../index";
+import { anError } from "../test-support/an-error";
+import { Deployment } from "../test-support/deployment";
+import { nextTurn } from "../test-support/event-loop-turn";
+import { HeldHandler } from "../test-support/held-handler";
+import { FakeBroker } from "../testing/fake-broker";
+import { FakeClock } from "../testing/fake-clock";
+import { FakeProbe } from "../testing/fake-probe";
+import { FakeRandom } from "../testing/fake-random";
+import { FakeServer } from "../testing/fake-server";
+import { RecordingHandler } from "../testing/recording-handler";
+
+describe(Flume, () => {
+	const lowestJitter = 0;
+	let server: FakeServer;
+	let clock: FakeClock;
+	let broker: FakeBroker;
+	let probe: FakeProbe;
+	let flume: Flume;
+	let deployment: Deployment;
+
+	beforeEach(() => {
+		server = new FakeServer();
+		deployment = new Deployment(server);
+		clock = new FakeClock();
+		probe = new FakeProbe();
+		flume = deployment.instance({
+			clock,
+			random: new FakeRandom(lowestJitter),
+			probe,
+		});
+		broker = server.broker(flume.instanceId);
+	});
+
+	afterEach(() => deployment.stop());
+
+	describe("topic", () => {
+		it("refuses a second declaration of the same topic", () => {
+			flume.topic("orders");
+
+			expect(() => flume.topic("orders")).toThrow(
+				anError(InvalidDeclarationError, { field: "topic" }),
+			);
+		});
+
+		it("refuses an ill-formed topic name", () => {
+			expect(() => flume.topic("Orders")).toThrow(
+				anError(InvalidNameError, { kind: "topic", value: "Orders" }),
+			);
+		});
+
+		it("records the deduplication window it declares in the topic's entry", async () => {
+			flume.topic("orders", { deduplicationWindowMs: 300_000 });
+
+			await flume.declare();
+
+			expect(server.topicEntry("orders")).toMatchObject({
+				settings: { deduplicationWindowMs: 300_000 },
+			});
+		});
+
+		it("refuses a deduplication window longer than the topic's age", () => {
+			expect(() =>
+				flume.topic("orders", {
+					retention: Retention.window({ maxAgeMs: 60_000 }),
+					deduplicationWindowMs: 60_001,
+				}),
+			).toThrow(
+				anError(InvalidDeclarationError, { field: "deduplicationWindowMs" }),
+			);
+		});
+
+		describe("when the broker cannot cap a topic's bytes", () => {
+			const retention = Retention.window({ maxAgeMs: 3_600_000, maxBytes: 1 });
+
+			it("refuses a topic declared with maxBytes", () => {
+				const uncapped = new Flume({
+					namespace: "billing",
+					broker: new FakeServer({ capsTopicBytes: false }).connect,
+					probe: new FakeProbe(),
+				});
+
+				expect(() => uncapped.topic("orders", { retention })).toThrow(
+					anError(InvalidDeclarationError, { field: "retention.maxBytes" }),
+				);
+			});
+		});
+	});
+
+	describe("when registering", () => {
+		it("takes its delivery mode and its attempts as plain values", async () => {
+			const handler = new RecordingHandler();
+			handler.shouldFail = true;
+			flume.topic("orders");
+			flume.on("orders", "charge", handler, {
+				delivery: "competing",
+				retry: { maxAttempts: 1 },
+			});
+			await flume.start();
+
+			await flume.emit("orders", { orderId: "o-1" });
+			await broker.idle();
+
+			expect(probe.parkedCalls.map((call) => call.cause)).toEqual([
+				"exhausted",
+			]);
+		});
+
+		it("refuses a retry option it does not know", () => {
+			const retry = { maxAttempts: 5, delayMs: 100 };
+
+			expect(() =>
+				flume.on("orders", "charge", new RecordingHandler(), { retry }),
+			).toThrow(
+				anError(InvalidFlumeConfigurationError, {
+					field: "subscription.retry.delayMs",
+				}),
+			);
+		});
+
+		it("rejects a second subscription with the same identity, naming it", () => {
+			flume.on("user.created", "send-welcome", new RecordingHandler());
+
+			expect(() =>
+				flume.on("user.created", "send-welcome", new RecordingHandler()),
+			).toThrow(
+				anError(DuplicateSubscriptionError, {
+					topic: "user.created",
+					namespace: "billing",
+					subscription: "send-welcome",
+				}),
+			);
+		});
+
+		it("rejects a second subscription with the same identity and another delivery mode", () => {
+			flume.on("user.created", "send-welcome", new RecordingHandler());
+
+			expect(() =>
+				flume.on("user.created", "send-welcome", new RecordingHandler(), {
+					delivery: DeliveryMode.Broadcast,
+				}),
+			).toThrow(
+				anError(DuplicateSubscriptionError, {
+					topic: "user.created",
+					namespace: "billing",
+					subscription: "send-welcome",
+				}),
+			);
+		});
+
+		it("refuses a slot count below 1", () => {
+			expect(() =>
+				flume.on("user.created", "send-welcome", new RecordingHandler(), {
+					slots: 0,
+				}),
+			).toThrow(
+				anError(InvalidFlumeConfigurationError, {
+					field: "subscription.slots",
+					requirement: "an integer of at least 1",
+				}),
+			);
+		});
+
+		it("runs each instance in one process up to its own slots of one subscription", async () => {
+			const oneSlot = new HeldHandler();
+			const threeSlots = new HeldHandler();
+			flume.topic("orders");
+			flume.on("orders", "charge", oneSlot, { slots: 1 });
+			await flume.start();
+			const other = deployment.instance();
+			other.on("orders", "charge", threeSlots, { slots: 3 });
+			await other.start();
+
+			await Promise.all(
+				[1, 2, 3, 4, 5].map((order) => flume.emit("orders", order)),
+			);
+			await nextTurn();
+			const running = [oneSlot.runs, threeSlots.runs];
+			oneSlot.release();
+			threeSlots.release();
+
+			expect(running).toEqual([1, 3]);
+		});
+
+		it("refuses a function where a handler object is required", () => {
+			const callable = Object.assign(async () => {}, {
+				handle: async () => {},
+			});
+
+			expect(() => flume.on("user.created", "send-welcome", callable)).toThrow(
+				anError(InvalidFlumeConfigurationError, {
+					field: "subscription.handler",
+				}),
+			);
+		});
+	});
+});

@@ -45,29 +45,26 @@ describe(Flume, () => {
 				"subscription.execuiton",
 			],
 		])("refuses %s, naming it", (_, options, field) => {
-			const register = () =>
-				flume.on("jobs", "work", new RecordingHandler(), options);
-
-			expect(register).toThrow(
-				anError(InvalidFlumeConfigurationError, { field }),
-			);
+			expect(() =>
+				flume.on("jobs", "work", new RecordingHandler(), options),
+			).toThrow(anError(InvalidFlumeConfigurationError, { field }));
 		});
 
 		it.each([null, false, "5000"])(
 			"refuses %p as its publish deadline",
 			(publishDeadlineMs) => {
-				const construct = () =>
-					new Flume({
-						namespace: "billing",
-						broker: new FakeServer().connect,
-						codec: new JsonCodec(),
-						clock: new FakeClock(),
-						random: new FakeRandom(),
-						probe: new FakeProbe(),
-						publishDeadlineMs,
-					});
-
-				expect(construct).toThrow(
+				expect(
+					() =>
+						new Flume({
+							namespace: "billing",
+							broker: new FakeServer().connect,
+							codec: new JsonCodec(),
+							clock: new FakeClock(),
+							random: new FakeRandom(),
+							probe: new FakeProbe(),
+							publishDeadlineMs,
+						}),
+				).toThrow(
 					anError(InvalidFlumeConfigurationError, {
 						field: "publishDeadlineMs",
 					}),
@@ -99,18 +96,16 @@ describe(Flume, () => {
 				"retention",
 			],
 		])("refuses a topic with %s, naming it", (_, options, field) => {
-			const declare = () => flume.topic("orders", options);
-
-			expect(declare).toThrow(anError(InvalidDeclarationError, { field }));
+			expect(() => flume.topic("orders", options)).toThrow(
+				anError(InvalidDeclarationError, { field }),
+			);
 		});
 
 		it.each([
 			["a broker in place of a broker factory", new FakeServer()],
 			["no broker factory", undefined],
 		])("refuses %s, naming it", (_, broker) => {
-			const construct = () => new Flume({ namespace: "billing", broker });
-
-			expect(construct).toThrow(
+			expect(() => new Flume({ namespace: "billing", broker })).toThrow(
 				anError(InvalidFlumeConfigurationError, { field: "broker" }),
 			);
 		});
@@ -138,16 +133,14 @@ describe(Flume, () => {
 				"onConsumerEnded",
 			],
 		])("refuses %s, naming it", (_, options, field) => {
-			const construct = () =>
-				new Flume({
-					namespace: "billing",
-					broker: new FakeServer().connect,
-					...options,
-				});
-
-			expect(construct).toThrow(
-				anError(InvalidFlumeConfigurationError, { field }),
-			);
+			expect(
+				() =>
+					new Flume({
+						namespace: "billing",
+						broker: new FakeServer().connect,
+						...options,
+					}),
+			).toThrow(anError(InvalidFlumeConfigurationError, { field }));
 		});
 	});
 });

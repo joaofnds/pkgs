@@ -1,0 +1,14 @@
+import { SubscribeOptions } from "../application/flume";
+import { Flume } from "../index";
+import { RecordingHandler } from "../testing/recording-handler";
+
+export function ordersWith(
+	subscriptions: readonly string[],
+	options: SubscribeOptions = {},
+): (instance: Flume) => void {
+	return (instance) => {
+		instance.topic("orders");
+		for (const name of subscriptions)
+			instance.on("orders", name, new RecordingHandler(), options);
+	};
+}

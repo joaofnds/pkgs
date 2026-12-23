@@ -1,0 +1,180 @@
+import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { DeliveryMode, Flume, TopologyWriteRefusedError } from "../index";
+import { MAX_RECONNECT_DELAY_MS } from "../mechanism/reconnect-delay";
+import { advanceInSteps } from "../test-support/clock-steps";
+import { Deployment } from "../test-support/deployment";
+import { elapse } from "../test-support/elapse";
+import { rejectionOf } from "../test-support/rejection-of";
+import { startOverMemory } from "../test-support/start-over-memory";
+import { FakeBroker } from "../testing/fake-broker";
+import { FakeClock } from "../testing/fake-clock";
+import { FakeRandom } from "../testing/fake-random";
+import { FakeServer } from "../testing/fake-server";
+import { RecordingHandler } from "../testing/recording-handler";
+import { DECLARATION_REREAD_PERIOD_MS } from "./declaration-reread-period";
+
+describe(Flume, () => {
+	const lowestJitter = 0;
+	let server: FakeServer;
+	let clock: FakeClock;
+	let broker: FakeBroker;
+	let flume: Flume;
+	let deployment: Deployment;
+
+	beforeEach(() => {
+		server = new FakeServer();
+		deployment = new Deployment(server);
+		clock = new FakeClock();
+		flume = deployment.instance({
+			clock,
+			random: new FakeRandom(lowestJitter),
+		});
+		broker = server.broker(flume.instanceId);
+	});
+
+	afterEach(() => deployment.stop());
+
+	describe("start", () => {
+		describe("when creating a subscription's position fails", () => {
+			it("rejects with the broker's error", async () => {
+				const refused = new Error("position refused");
+				await deployment.startedOwnerOf("orders");
+				server.failPositionCreatesWith(refused);
+				flume.on("orders", "charge", new RecordingHandler());
+
+				const rejection = await rejectionOf(flume.start());
+
+				expect(rejection).toEqual(refused);
+			});
+
+			it("closes the broker", async () => {
+				const refused = new Error("position refused");
+				await deployment.startedOwnerOf("orders");
+				server.failPositionCreatesWith(refused);
+				flume.on("orders", "charge", new RecordingHandler());
+
+				await rejectionOf(flume.start());
+
+				expect(broker.connected).toBe(false);
+			});
+		});
+
+		describe("when the server refuses a broadcast position for memory", () => {
+			const memory = new TopologyWriteRefusedError("memory");
+
+			it("resolves with the broadcast subscription waiting in starting, and runs the others", async () => {
+				const { charge, refresh } = await startOverMemory({
+					server,
+					deployment,
+					flume,
+				});
+
+				expect([charge.state, refresh.state]).toEqual([
+					{ status: "running" },
+					{ status: "starting" },
+				]);
+			});
+
+			it("creates the position and runs the subscription at the first retry after memory falls", async () => {
+				const { refresh, memoryFalls } = await startOverMemory({
+					server,
+					deployment,
+					flume,
+				});
+				await elapse(clock, 0);
+
+				memoryFalls();
+				await elapse(clock, 0);
+
+				expect(refresh.state).toEqual({ status: "running" });
+			});
+
+			it("retries at the first reconnect delay, 125 ms at a mid-range draw", async () => {
+				server = new FakeServer();
+				deployment = new Deployment(server);
+				flume = deployment.instance({ clock, random: new FakeRandom(0.5) });
+				const { refresh, memoryFalls } = await startOverMemory({
+					server,
+					deployment,
+					flume,
+				});
+				memoryFalls();
+
+				await elapse(clock, 124);
+				const early = refresh.state;
+				await elapse(clock, 1);
+
+				expect([early, refresh.state]).toEqual([
+					{ status: "starting" },
+					{ status: "running" },
+				]);
+			});
+
+			it("keeps the subscription starting while the server refuses", async () => {
+				const { refresh } = await startOverMemory({
+					server,
+					deployment,
+					flume,
+				});
+
+				await advanceInSteps(clock, { steps: 3, stepMs: 10_000 });
+
+				expect(refresh.state).toEqual({ status: "starting" });
+			});
+
+			it("retries at the reconnect delay a position refused once its waiting topic is declared", async () => {
+				const memoryFalls = server.failPositionCreatesWith(memory);
+				const refresh = flume.on(
+					"orders",
+					"refresh-cache",
+					new RecordingHandler(),
+					{ delivery: DeliveryMode.Broadcast },
+				);
+				await flume.start();
+				await deployment.startedOwnerOf("orders");
+				await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
+
+				memoryFalls();
+				await elapse(clock, MAX_RECONNECT_DELAY_MS);
+
+				expect(refresh.state).toEqual({ status: "running" });
+			});
+
+			it("leaves no retry pending once stopped", async () => {
+				await startOverMemory({ server, deployment, flume });
+
+				await flume.stop();
+
+				expect(clock.pendingTimers).toBe(0);
+			});
+
+			it("rejects with the refusal when the refused position is a competing subscription's", async () => {
+				await deployment.startedOwnerOf("orders");
+				server.failPositionCreatesWith(memory);
+				flume.on("orders", "charge", new RecordingHandler());
+
+				const rejection = await rejectionOf(flume.start());
+
+				expect(rejection).toBe(memory);
+			});
+
+			it("lets a declaration through, since it creates no broadcast position", async () => {
+				await deployment.startedOwnerOf("orders");
+				server.failPositionCreatesWith(memory);
+				flume.on("orders", "refresh-cache", new RecordingHandler(), {
+					delivery: DeliveryMode.Broadcast,
+				});
+
+				await flume.declare();
+
+				expect(
+					server.subscriptionEntry({
+						topic: "orders",
+						namespace: "billing",
+						name: "refresh-cache",
+					}),
+				).toMatchObject({ state: "active" });
+			});
+		});
+	});
+});
