@@ -29,6 +29,9 @@ export interface Losses {
 	readonly parkedUnknown: number;
 }
 
+/** What the reader needs of a stored message. */
+export type RecordMessage = Pick<StoredMsg, "subject" | "json">;
+
 export type LossRecord = Readonly<Record<string, Losses>>;
 
 /**
@@ -37,7 +40,7 @@ export type LossRecord = Readonly<Record<string, Losses>>;
  * not know stay on the value returned, since a sweep that rewrote the record
  * without them would erase what a newer version keeps there.
  */
-export function gapRecordOf(message: StoredMsg): GapRecord {
+export function gapRecordOf(message: RecordMessage): GapRecord {
 	const value = jsonOf(message);
 	if (!isObject(value)) throw new GapRecordInvalidError(message.subject);
 
@@ -53,7 +56,7 @@ export function gapRecordOf(message: StoredMsg): GapRecord {
 	return { ...value, totals, parked, intent, sweptAtMs };
 }
 
-export function lossRecordOf(message: StoredMsg): LossRecord {
+export function lossRecordOf(message: RecordMessage): LossRecord {
 	const value = jsonOf(message);
 	if (!recordOf(value, isLosses))
 		throw new GapRecordInvalidError(message.subject);
@@ -61,11 +64,11 @@ export function lossRecordOf(message: StoredMsg): LossRecord {
 	return value;
 }
 
-function jsonOf(message: StoredMsg): unknown {
+function jsonOf(message: RecordMessage): unknown {
 	try {
 		return message.json<unknown>();
-	} catch {
-		throw new GapRecordInvalidError(message.subject);
+	} catch (cause) {
+		throw new GapRecordInvalidError(message.subject, cause);
 	}
 }
 
