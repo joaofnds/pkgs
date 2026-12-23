@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from "bun:test";
 import { BrokerClosedError, SystemClock } from "@joaofnds/flume";
 import { FakeClock, FakeRandom } from "@joaofnds/flume/testing";
 import { elapsed } from "@joaofnds/flume-test-support";
+import { LASTING_MS } from "./redial-delay";
 import { RedisLink } from "./redis-link";
 import { PING_INTERVAL_MS } from "./redis-liveness";
 import { ServerUnresponsiveError } from "./server-unresponsive-error";
@@ -113,15 +114,36 @@ describe(RedisLink, () => {
 
 			expect(client.pings).toBe(0);
 		});
+	});
 
-		it("dials again after every later break", async () => {
+	describe("when each connection breaks soon after it opened", () => {
+		beforeEach(async () => {
+			clock.advance(LASTING_MS);
+			await link.connect();
 			client.drop(reset);
 			await turn();
+		});
+
+		it("waits before it dials again", async () => {
+			client.drop(reset);
+			await pass(FIRST_DELAY_MS - 1);
+			const dialsWhileWaiting = client.dials;
+
+			await pass(1);
+
+			expect([dialsWhileWaiting, client.dials, client.isReady]).toEqual([
+				2,
+				3,
+				true,
+			]);
+		});
+
+		it("dials no more once the link ends", async () => {
 			client.drop(reset);
 
-			await turn();
+			await link.end();
 
-			expect([client.isReady, client.dials]).toEqual([true, 3]);
+			expect([client.dials, clock.pendingTimers]).toEqual([2, 0]);
 		});
 	});
 

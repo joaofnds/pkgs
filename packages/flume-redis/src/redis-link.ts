@@ -2,8 +2,10 @@ import {
 	BrokerClosedError,
 	Clock,
 	dialUntilConnected,
+	pause,
 	Random,
 } from "@joaofnds/flume";
+import { RedialDelay } from "./redial-delay";
 import { RedisLiveness } from "./redis-liveness";
 import { ServerUnresponsiveError } from "./server-unresponsive-error";
 
@@ -49,6 +51,7 @@ export class RedisLink<Connection extends LinkedConnection = LinkedConnection> {
 	private readonly random: Random;
 	private readonly isPermanent: (cause: unknown) => boolean;
 	private readonly liveness: RedisLiveness;
+	private readonly redialDelay: RedialDelay;
 	private readonly observers: LinkObserver[] = [];
 	private closing = new AbortController();
 	/** The dial or close in progress, which the next dial waits for. */
@@ -61,6 +64,7 @@ export class RedisLink<Connection extends LinkedConnection = LinkedConnection> {
 		this.clock = options.clock;
 		this.random = options.random;
 		this.isPermanent = options.isPermanent;
+		this.redialDelay = new RedialDelay(options.clock, options.random);
 		this.liveness = new RedisLiveness({
 			connection: options.connection,
 			clock: options.clock,
@@ -82,7 +86,7 @@ export class RedisLink<Connection extends LinkedConnection = LinkedConnection> {
 	/** Rejects with a permanent failure, and with `BrokerClosedError` once the link ends. */
 	connect(): Promise<void> {
 		this.closing = new AbortController();
-		return this.dialUntilReady(this.isPermanent);
+		return this.dialUntilReady({ isPermanent: this.isPermanent, afterMs: 0 });
 	}
 
 	/** Ends the link once the server has answered everything sent before. */
@@ -112,6 +116,7 @@ export class RedisLink<Connection extends LinkedConnection = LinkedConnection> {
 
 	private establish(): void {
 		this.established = true;
+		this.redialDelay.opened();
 		this.liveness.start();
 		for (const observer of this.observers) observer.ready?.();
 	}
@@ -123,24 +128,37 @@ export class RedisLink<Connection extends LinkedConnection = LinkedConnection> {
 		this.established = false;
 		this.liveness.stop();
 		for (const observer of this.observers) observer.lost?.(cause);
-		void this.dialUntilReady(() => false);
+		void this.dialUntilReady({
+			isPermanent: () => false,
+			afterMs: this.redialDelay.afterLoss(),
+		});
 	}
 
-	private dialUntilReady(
-		isPermanent: (cause: unknown) => boolean,
-	): Promise<void> {
+	private dialUntilReady({
+		isPermanent,
+		afterMs,
+	}: {
+		readonly isPermanent: (cause: unknown) => boolean;
+		readonly afterMs: number;
+	}): Promise<void> {
+		const { clock } = this;
 		const { signal } = this.closing;
-		const earlier = this.settling;
+		const waited =
+			afterMs === 0
+				? Promise.resolve()
+				: pause(afterMs, { clock, signals: [signal] });
+		const due = Promise.all([this.settling, waited]);
 		const connected = dialUntilConnected({
 			dial: async () => {
-				await earlier;
+				await due;
+				signal.throwIfAborted();
 				await this.dial(signal);
 			},
 			isPermanent,
 			failed: (cause) => {
 				for (const observer of this.observers) observer.dialFailed?.(cause);
 			},
-			clock: this.clock,
+			clock,
 			random: this.random,
 			signal,
 		});

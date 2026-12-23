@@ -119,6 +119,7 @@ export {
 	dialUntilConnected,
 } from "./mechanism/dial-until-connected";
 export { observeSafely } from "./mechanism/observe-safely";
+export { pause } from "./mechanism/pause";
 export { PermittedSteps } from "./mechanism/permitted-steps";
 export { reconnectDelayMs } from "./mechanism/reconnect-delay";
 export { SweepPermissions } from "./mechanism/sweep-permissions";
