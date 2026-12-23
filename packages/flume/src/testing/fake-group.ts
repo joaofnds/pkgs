@@ -78,7 +78,7 @@ export class FakeGroup {
 	}
 
 	idleMs(nowMs: number): number {
-		const reading = this.members.some((member) => this.reads(member));
+		const reading = this.members.some((member) => this.canTake(member));
 		if (reading || this.activeAtMs === undefined) return 0;
 
 		return nowMs - this.activeAtMs;
@@ -137,7 +137,7 @@ export class FakeGroup {
 	}
 
 	disconnect(member: GroupMember): void {
-		if (this.reads(member)) this.activeAtMs = member.clock.monotonicNow();
+		if (this.canTake(member)) this.activeAtMs = member.clock.monotonicNow();
 
 		member.connected = false;
 	}
@@ -180,7 +180,7 @@ export class FakeGroup {
 	}
 
 	private idlest(): GroupMember | undefined {
-		const free = this.members.filter((member) => this.reads(member));
+		const free = this.members.filter((member) => this.canTake(member));
 		if (free.length === 0) return undefined;
 
 		return free.reduce((idlest, member) =>
@@ -188,7 +188,7 @@ export class FakeGroup {
 		);
 	}
 
-	private reads(member: GroupMember): boolean {
+	private canTake(member: GroupMember): boolean {
 		return member.connected && member.inFlight < member.slots;
 	}
 

@@ -77,7 +77,8 @@ export class HandlerCall {
 
 		if (ending.status === "cut") return { ...ending, handling };
 
-		if (run.pastDeadline) return { status: "failed", cause: run.pastDeadline };
+		if (run.deadlineError)
+			return { status: "failed", cause: run.deadlineError };
 
 		if (ending.status !== "returned") return ending;
 

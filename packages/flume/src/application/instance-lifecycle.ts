@@ -1,7 +1,7 @@
 import { rejections } from "../mechanism/rejections";
 import { untilAborted } from "../mechanism/until-aborted";
 import { Broker } from "../ports/consumer";
-import { closeAfter } from "./broker-connection";
+import { throwAfterClosing } from "./broker-connection";
 import { DeclarationMode } from "./declaration-mode";
 import { DeclarationOutcome } from "./declaration-outcome";
 import { DeclarationSettler } from "./declaration-settler";
@@ -91,7 +91,7 @@ export class InstanceLifecycle {
 		} catch (failure) {
 			if (work.stopped) throw failure;
 
-			await closeAfter(failure, broker, signal);
+			await throwAfterClosing(failure, broker, signal);
 		}
 	}
 

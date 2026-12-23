@@ -34,7 +34,7 @@ export class HandlerRun {
 		extension.hold();
 	}
 
-	get pastDeadline(): DeadlineExceededError | undefined {
+	get deadlineError(): DeadlineExceededError | undefined {
 		return this.exceeded;
 	}
 

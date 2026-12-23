@@ -21,37 +21,31 @@ export class TopicDeclaration {
 		retention: Retention;
 		deduplicationWindowMs?: number;
 	}) {
-		validateName(props.owner, "namespace");
+		const { topic, owner, retention } = props;
 
-		if (!(props.retention instanceof Retention))
+		validateName(owner, "namespace");
+
+		if (!(retention instanceof Retention))
 			throw new InvalidDeclarationError({
 				field: "retention",
 				requirement:
 					"a Retention built by Retention.untilAcknowledged or Retention.window",
 			});
 
-		this.topic = props.topic;
-		this.owner = props.owner;
-		this.retention = props.retention;
-		this.deduplicationWindowMs = deduplicationWindow(
-			props.deduplicationWindowMs,
-			props.retention.maxAgeMs,
-		);
+		const { maxAgeMs } = retention;
+		const { deduplicationWindowMs = defaultDeduplicationWindow(maxAgeMs) } =
+			props;
+
+		if (!isDeduplicationWindow(deduplicationWindowMs, { maxAgeMs }))
+			throw new InvalidDeclarationError({
+				field: "deduplicationWindowMs",
+				requirement: `an integer from ${MIN_DEDUPLICATION_WINDOW_MS} through ${MAX_DEDUPLICATION_WINDOW_MS} ms and at most the topic's retention.maxAgeMs`,
+			});
+
+		this.topic = topic;
+		this.owner = owner;
+		this.retention = retention;
+		this.deduplicationWindowMs = deduplicationWindowMs;
 		Object.freeze(this);
 	}
-}
-
-function deduplicationWindow(
-	declared: number | undefined,
-	maxAgeMs: number,
-): number {
-	if (declared === undefined) return defaultDeduplicationWindow(maxAgeMs);
-
-	if (!isDeduplicationWindow(declared, { maxAgeMs }))
-		throw new InvalidDeclarationError({
-			field: "deduplicationWindowMs",
-			requirement: `an integer from ${MIN_DEDUPLICATION_WINDOW_MS} through ${MAX_DEDUPLICATION_WINDOW_MS} ms and at most the topic's retention.maxAgeMs`,
-		});
-
-	return declared;
 }

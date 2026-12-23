@@ -12,13 +12,13 @@ export async function whileConnected(
 		await broker.connect(signal);
 		await untilAborted(work(), signal);
 	} catch (failure) {
-		await closeAfter(failure, broker, signal);
+		await throwAfterClosing(failure, broker, signal);
 	}
 
 	await broker.close(signal);
 }
 
-export async function closeAfter(
+export async function throwAfterClosing(
 	failure: unknown,
 	broker: Broker,
 	signal: AbortSignal,
