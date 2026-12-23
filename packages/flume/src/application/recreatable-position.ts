@@ -1,6 +1,6 @@
 import { Subscription } from "../domain/subscription";
 import { activateConsumer } from "../mechanism/activate-consumer";
-import { ConsumerLifetime } from "../mechanism/consumer-lifetime";
+import { ConsumerLifetime, hasEnded } from "../mechanism/consumer-lifetime";
 import { retryUntilAborted } from "../mechanism/retry-until-aborted";
 import { Clock } from "../ports/clock";
 import {
@@ -33,7 +33,7 @@ export interface PositionRecreation {
 }
 
 export class RecreatablePosition implements PreparedConsumer {
-	private readonly owner = new ConsumerLifetime();
+	private readonly owner = new ConsumerLifetime("running");
 	private readonly stopping = new AbortController();
 	private recovery: Promise<void> = Promise.resolve();
 	private current: RunningConsumer;
@@ -51,10 +51,8 @@ export class RecreatablePosition implements PreparedConsumer {
 		this.lifetime = Object.freeze({
 			get state() {
 				const current = position.current.lifetime.state;
-				const recovering =
-					current.status === "stopped" || current.status === "terminal";
 
-				return owner.state.status === "running" && !recovering
+				return owner.state.status === "running" && !hasEnded(current)
 					? current
 					: owner.state;
 			},

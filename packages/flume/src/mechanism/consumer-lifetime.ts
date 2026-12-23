@@ -6,7 +6,7 @@ import {
 } from "../ports/consumer-observation";
 import { observeSafely } from "./observe-safely";
 
-function hasEnded(state: ConsumerState): state is ConsumerOutcome {
+export function hasEnded(state: ConsumerState): state is ConsumerOutcome {
 	return state.status === "stopped" || state.status === "terminal";
 }
 
@@ -19,7 +19,7 @@ export class ConsumerLifetime implements ConsumerObservation {
 	readonly terminal = this.completion.promise;
 	readonly observation: ConsumerObservation;
 
-	constructor(initial: "starting" | "running" = "running") {
+	constructor(initial: "starting" | "running") {
 		this.current = Object.freeze({ status: initial });
 
 		const owner = this;

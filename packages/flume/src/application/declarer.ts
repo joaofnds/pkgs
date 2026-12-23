@@ -5,13 +5,13 @@ import { DeclarationMode } from "./declaration-mode";
 import { DeclarationOutcome } from "./declaration-outcome";
 import { NOT_DECLARED, WAITING } from "./declaration-settlement";
 import { DeclarationSettler } from "./declaration-settler";
-import { InstancePosition } from "./instance-position";
+import { InstancePositionSource } from "./instance-position-source";
 import { Recreation } from "./recreation";
-import { SharedPosition } from "./shared-position";
+import { SharedPositionSource } from "./shared-position-source";
 import { SubscriptionDeclarer } from "./subscription-declarer";
 import { TopicDeclarer } from "./topic-declarer";
 import { TopologyRecord } from "./topology-record";
-import { UnreadPosition } from "./unread-position";
+import { UnreadPositionSource } from "./unread-position-source";
 
 export class Declarer {
 	private readonly record: TopologyRecord;
@@ -20,17 +20,17 @@ export class Declarer {
 	private readonly deploying: SubscriptionDeclarer;
 
 	constructor(store: TopologyStore) {
-		const shared = new SharedPosition(store);
+		const shared = new SharedPositionSource(store);
 
 		this.record = new TopologyRecord(store);
 		this.topics = new TopicDeclarer(store, this.record);
 		this.starting = new SubscriptionDeclarer(this.record, {
 			[DeliveryMode.Competing]: shared,
-			[DeliveryMode.Broadcast]: new InstancePosition(store),
+			[DeliveryMode.Broadcast]: new InstancePositionSource(store),
 		});
 		this.deploying = new SubscriptionDeclarer(this.record, {
 			[DeliveryMode.Competing]: shared,
-			[DeliveryMode.Broadcast]: new UnreadPosition(),
+			[DeliveryMode.Broadcast]: new UnreadPositionSource(),
 		});
 	}
 

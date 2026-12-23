@@ -8,7 +8,7 @@ import {
 } from "../index";
 
 export class LifetimeOverridingConsumer implements Consumer {
-	readonly lifetime = new ConsumerLifetime();
+	readonly lifetime = new ConsumerLifetime("running");
 
 	constructor(private readonly inner: Consumer) {}
 

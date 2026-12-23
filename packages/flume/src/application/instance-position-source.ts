@@ -4,7 +4,7 @@ import { TopologyWriteRefusedError } from "../ports/topology-write-refused-error
 import { foundOrCreated } from "./found-or-created";
 import { PositionReading, PositionSource } from "./position-source";
 
-export class InstancePosition implements PositionSource {
+export class InstancePositionSource implements PositionSource {
 	constructor(private readonly store: TopologyStore) {}
 
 	recorded(subscription: Subscription): Promise<PositionReading> {

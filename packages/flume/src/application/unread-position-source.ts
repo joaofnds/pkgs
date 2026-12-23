@@ -4,7 +4,7 @@ import {
 	UNREAD_POSITION,
 } from "./position-source";
 
-export class UnreadPosition implements PositionSource {
+export class UnreadPositionSource implements PositionSource {
 	async recorded(): Promise<PresentPosition> {
 		return UNREAD_POSITION;
 	}

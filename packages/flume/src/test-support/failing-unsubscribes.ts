@@ -19,7 +19,7 @@ export class FailingUnsubscribes implements Consumer {
 				},
 			}),
 			lifetime: {
-				...new ConsumerLifetime().observation,
+				...new ConsumerLifetime("running").observation,
 				observeTerminal: () => () => {
 					throw this.fault;
 				},

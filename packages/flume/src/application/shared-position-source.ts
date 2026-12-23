@@ -5,7 +5,7 @@ import { endedWithout } from "./declaration-settlement";
 import { foundOrCreated } from "./found-or-created";
 import { PositionReading, PositionSource } from "./position-source";
 
-export class SharedPosition implements PositionSource {
+export class SharedPositionSource implements PositionSource {
 	constructor(private readonly store: TopologyStore) {}
 
 	async recorded(subscription: Subscription): Promise<PositionReading> {
