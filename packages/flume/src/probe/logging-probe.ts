@@ -1,8 +1,8 @@
 import { ParkingCause } from "../domain/dead-letter";
 import { DropCause } from "../domain/drop-cause";
+import { FailureObservation } from "../ports/failure-observation";
 import {
 	DeliveryObservation,
-	FailureObservation,
 	GapObservation,
 	ParkedExpiryObservation,
 	Probe,

@@ -1,7 +1,8 @@
 import { describe, expect, it } from "bun:test";
 import { InvalidNameError } from "../index";
 import { anError } from "../test-support/an-error";
-import { NameKind, validateName } from "./name";
+import { validateName } from "./name";
+import { NameKind } from "./name-kind";
 
 describe(validateName, () => {
 	it.each<[NameKind, string]>([

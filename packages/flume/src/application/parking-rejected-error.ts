@@ -1,4 +1,4 @@
-import { withCause } from "../ports/observe-failure";
+import { CausedError } from "../ports/caused-error";
 
 export type ParkingRejectedReason =
 	| "not-declared"
@@ -8,15 +8,12 @@ export type ParkingRejectedReason =
 	| "invalid-record";
 
 /** The subscription's record entries leave its parked messages nothing a call can act on. */
-export class ParkingRejectedError extends Error {
+export class ParkingRejectedError extends CausedError {
 	constructor(
 		readonly reason: ParkingRejectedReason,
 		cause?: unknown,
 	) {
-		super(
-			withCause(`parking rejected: ${reason}`, cause),
-			cause === undefined ? undefined : { cause },
-		);
+		super(`parking rejected: ${reason}`, cause);
 		this.name = "ParkingRejectedError";
 	}
 }

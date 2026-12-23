@@ -1,4 +1,4 @@
-import { FailureObservation } from "./probe";
+import { FailureObservation } from "./failure-observation";
 
 export function observeFailure(error: unknown): FailureObservation {
 	if (Error.isError(error)) return observeError(error);
@@ -32,12 +32,4 @@ function messageOf(error: Error): string {
 
 function thrownValue(message: string): FailureObservation {
 	return Object.freeze({ name: "ThrownValue", message });
-}
-
-export function withCause(text: string, cause: unknown): string {
-	if (cause === undefined) return text;
-
-	const failure = observeFailure(cause);
-
-	return `${text} (${failure.name}: ${failure.message})`;
 }

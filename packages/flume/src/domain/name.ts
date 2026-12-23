@@ -1,6 +1,5 @@
 import { InvalidNameError } from "./invalid-name-error";
-
-export type NameKind = "topic" | "namespace" | "subscription";
+import { NameKind } from "./name-kind";
 
 const NAME = /^[a-z0-9-]+(?:\.[a-z0-9-]+)*$/;
 export const MAX_NAME_LENGTH: Readonly<Record<NameKind, number>> = {

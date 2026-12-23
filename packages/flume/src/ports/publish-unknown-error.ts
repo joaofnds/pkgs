@@ -1,9 +1,9 @@
 import { EventId } from "../domain/event-id";
-import { withCause } from "./observe-failure";
+import { CausedError } from "./caused-error";
 
 export type PublishUnknownReason = "deadline" | "unclassified";
 
-export class PublishUnknownError extends Error {
+export class PublishUnknownError extends CausedError {
 	constructor(reason: "deadline", eventId: EventId);
 	constructor(reason: "unclassified", eventId: EventId, cause: unknown);
 	constructor(
@@ -11,10 +11,7 @@ export class PublishUnknownError extends Error {
 		readonly eventId: EventId,
 		cause?: unknown,
 	) {
-		super(
-			withCause(`publish outcome unknown: ${reason}`, cause),
-			cause === undefined ? undefined : { cause },
-		);
+		super(`publish outcome unknown: ${reason}`, cause);
 		this.name = "PublishUnknownError";
 	}
 }

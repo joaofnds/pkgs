@@ -1,16 +1,13 @@
-import { withCause } from "./observe-failure";
+import { CausedError } from "./caused-error";
 
 export type TopologyReadRefusedReason = "disconnected" | "permission";
 
-export class TopologyReadRefusedError extends Error {
+export class TopologyReadRefusedError extends CausedError {
 	constructor(
 		readonly reason: TopologyReadRefusedReason,
 		cause?: unknown,
 	) {
-		super(
-			withCause(`topology read refused: ${reason}`, cause),
-			cause === undefined ? undefined : { cause },
-		);
+		super(`topology read refused: ${reason}`, cause);
 		this.name = "TopologyReadRefusedError";
 	}
 }

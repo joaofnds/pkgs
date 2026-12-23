@@ -2,6 +2,7 @@ import { ParkingCause } from "../domain/dead-letter";
 import { DeliveryMode } from "../domain/delivery-mode";
 import { DropCause } from "../domain/drop-cause";
 import { ConsumerFailure } from "./consumer-observation";
+import { FailureObservation } from "./failure-observation";
 import { ProcessingTiming } from "./processing-timing";
 import { PublishRefusedReason } from "./publish-refused-error";
 import { PublishRejectedReason } from "./publish-rejected-error";
@@ -40,12 +41,6 @@ export interface DeliveryObservation {
 	readonly stage?: DeliveryStage;
 	readonly handlerInvoked?: boolean;
 	readonly instanceId?: string;
-}
-
-export interface FailureObservation {
-	readonly name: string;
-	readonly message: string;
-	readonly stack?: string;
 }
 
 export interface PublishFailureObservation extends FailureObservation {

@@ -89,7 +89,7 @@ export { InvalidFlumeConfigurationError } from "./domain/invalid-flume-configura
 export { InvalidNameError } from "./domain/invalid-name-error";
 export { InvalidRecordEntryError } from "./domain/invalid-record-entry-error";
 export { extensionIntervalMs } from "./domain/lease-extension";
-export type { NameKind } from "./domain/name";
+export type { NameKind } from "./domain/name-kind";
 export { ParkingAddress } from "./domain/parking-address";
 export { PermanentFailure } from "./domain/permanent-failure";
 export { refuseUnsupportedOptions } from "./domain/refuse-unsupported-options";
@@ -148,6 +148,7 @@ export type {
 	ConsumerState,
 } from "./ports/consumer-observation";
 export { ConsumerRollbackFailedError } from "./ports/consumer-rollback-failed-error";
+export type { FailureObservation } from "./ports/failure-observation";
 export type { FlumeInstance } from "./ports/flume-instance";
 export { InvalidTimerDelayError } from "./ports/invalid-timer-delay-error";
 export { observeFailure } from "./ports/observe-failure";
@@ -165,7 +166,6 @@ export { unlistedPosition } from "./ports/parking-store";
 export type {
 	DeliveryObservation,
 	DeliveryStage,
-	FailureObservation,
 	GapObservation,
 	ParkedExpiryObservation,
 	Probe,

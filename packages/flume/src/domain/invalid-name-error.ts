@@ -1,4 +1,4 @@
-import { NameKind } from "./name";
+import { NameKind } from "./name-kind";
 
 export class InvalidNameError extends Error {
 	constructor(
