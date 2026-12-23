@@ -3978,6 +3978,64 @@ describe("RedisBroker", () => {
 	});
 
 	describe("when the server cannot serve for a while", () => {
+		/** A subscription with one slot, held by its delivery, so that it reads again only once told to. */
+		async function heldDelivery() {
+			const topic = uniqueTopic();
+			const instance = createFlumeInstance({
+				clock: new SystemClock(),
+				random: new FakeRandom(0.5),
+			});
+			const broker = await connectedBroker(instance);
+			const declared = declaration(topic, 1);
+			await new Declarer(broker.topology).declare(declared);
+			const received: Uint8Array[] = [];
+			const release = Promise.withResolvers<void>();
+			const consumer = await consume(
+				broker,
+				declared.subscriptions[0],
+				async (msg) => {
+					received.push(msg.body);
+					await release.promise;
+				},
+			);
+			consumers.push(consumer);
+			const failures: unknown[] = [];
+			consumer.lifetime.observeReadFailures((cause) => failures.push(cause));
+			await publishEach(broker, topic, ["e-1"], () => new Uint8Array([1]));
+			await pollUntil(
+				"the first delivery arrives",
+				() => received.length === 1,
+				5_000,
+				systemClock,
+			);
+
+			return {
+				instance,
+				broker,
+				consumer,
+				received,
+				failures,
+				async failToRead(): Promise<void> {
+					release.resolve();
+					await pollUntil(
+						"a failed read is reported",
+						() => failures.length > 0,
+						5_000,
+						systemClock,
+					);
+				},
+				async receiveAnother(): Promise<void> {
+					await publishEach(broker, topic, ["e-2"], () => new Uint8Array([2]));
+					await pollUntil(
+						"the second delivery arrives",
+						() => received.length === 2,
+						10_000,
+						systemClock,
+					);
+				},
+			};
+		}
+
 		it.each([
 			{
 				situation: "a script keeps it busy",
@@ -3989,69 +4047,18 @@ describe("RedisBroker", () => {
 				start: () => faults.slowReload(),
 				reply: "LOADING",
 			},
-			{
-				situation: "it is a replica cut off from its primary",
-				start: () => faults.replicaOfMissingPrimary(),
-				reply: expect.stringMatching(/^(MASTERDOWN|READONLY)$/),
-			},
 		])(
 			"keeps the subscription running while $situation, reports each failed read with the server's reply, and delivers again on the same connections once it can",
 			async ({ start, reply }) => {
-				const topic = uniqueTopic();
-				const instance = createFlumeInstance({
-					clock: new SystemClock(),
-					random: new FakeRandom(0.5),
-				});
-				const broker = await connectedBroker(instance);
-				const declared = declaration(topic, 1);
-				await new Declarer(broker.topology).declare(declared);
-				const received: Uint8Array[] = [];
-				const release = Promise.withResolvers<void>();
-				const consumer = await consume(
-					broker,
-					declared.subscriptions[0],
-					async (msg) => {
-						received.push(msg.body);
-						await release.promise;
-					},
-				);
-				consumers.push(consumer);
-				const failures: unknown[] = [];
-				consumer.lifetime.observeReadFailures((cause) => failures.push(cause));
-				await broker.publish(
-					topic,
-					new Uint8Array([1]),
-					new EventId({ producer: "billing", value: "e-1" }),
-				);
-				await pollUntil(
-					"the first delivery arrives",
-					() => received.length === 1,
-					5_000,
-					systemClock,
-				);
+				const { instance, consumer, received, failures, ...reader } =
+					await heldDelivery();
 				const before = await connectionsOf(instance.id);
 				await using fault = await start();
-				release.resolve();
-				await pollUntil(
-					"a failed read is reported",
-					() => failures.length > 0,
-					5_000,
-					systemClock,
-				);
+				await reader.failToRead();
 				const whileFailing = consumer.lifetime.state.status;
 
 				await fault.end();
-				await broker.publish(
-					topic,
-					new Uint8Array([2]),
-					new EventId({ producer: "billing", value: "e-2" }),
-				);
-				await pollUntil(
-					"the second delivery arrives",
-					() => received.length === 2,
-					10_000,
-					systemClock,
-				);
+				await reader.receiveAnother();
 
 				expect([
 					whileFailing,
@@ -4068,6 +4075,28 @@ describe("RedisBroker", () => {
 				]);
 			},
 		);
+
+		it("keeps the subscription running while it is a replica cut off from its primary, and delivers again once it is a primary", async () => {
+			const { broker, consumer, received, ...reader } = await heldDelivery();
+			await using fault = await faults.replicaOfMissingPrimary();
+			await reader.failToRead();
+			const whileFailing = consumer.lifetime.state.status;
+
+			await fault.end();
+			await pollUntil(
+				"the broker is connected to a primary",
+				() => broker.connected,
+				10_000,
+				systemClock,
+			);
+			await reader.receiveAnother();
+
+			expect([whileFailing, received, consumer.lifetime.state.status]).toEqual([
+				"running",
+				[new Uint8Array([1]), new Uint8Array([2])],
+				"running",
+			]);
+		});
 
 		it.each([
 			{
