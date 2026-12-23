@@ -17,14 +17,14 @@ interface WaitingPublish {
 export class PublishWindow {
 	private count = 0;
 	private bytes = 0;
-	private readonly waiting: WaitingPublish[] = [];
+	private readonly waiting = new Set<WaitingPublish>();
 
 	admit(
 		bytes: number,
 		eventId: EventId,
 		deadline: Deadline,
 	): Promise<PublishReservation> {
-		if (this.waiting.length === 0 && this.fits(bytes))
+		if (this.waiting.size === 0 && this.fits(bytes))
 			return Promise.resolve(this.charge(bytes));
 
 		return new Promise((resolve, reject) => {
@@ -36,9 +36,9 @@ export class PublishWindow {
 				},
 			};
 
-			this.waiting.push(publish);
+			this.waiting.add(publish);
 			const cancelTimer = deadline.onExpiry(() => {
-				this.waiting.splice(this.waiting.indexOf(publish), 1);
+				this.waiting.delete(publish);
 				reject(new PublishRefusedError("window-full", eventId));
 				this.admitWaiting();
 			});
@@ -66,9 +66,11 @@ export class PublishWindow {
 	}
 
 	private admitWaiting(): void {
-		while (this.waiting.length > 0 && this.fits(this.waiting[0].bytes)) {
-			const [next] = this.waiting.splice(0, 1);
-			next.admit();
+		for (const publish of this.waiting) {
+			if (!this.fits(publish.bytes)) return;
+
+			this.waiting.delete(publish);
+			publish.admit();
 		}
 	}
 }
