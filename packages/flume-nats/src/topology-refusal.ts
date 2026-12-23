@@ -5,22 +5,11 @@ import {
 import { ConsumerListIncompleteError } from "./consumer-list-incomplete-error";
 import { isApiError } from "./is-api-error";
 import { wentUnanswered } from "./jetstream-answers";
-import { deniedPermission } from "./publish-failure";
+import { deniedPermission, reachedServerLimit } from "./publish-failure";
 import { PublishUndecidedError } from "./publish-undecided-error";
 
-const INSUFFICIENT_MEMORY = 10028;
-
-const ACCOUNT_LIMITS_EXCEEDED = 10002;
-const INSUFFICIENT_RESOURCES = 10023;
 const CONSUMER_LIMIT_REACHED = 10026;
-const INSUFFICIENT_STORAGE = 10047;
-
-const AT_A_LIMIT = [
-	ACCOUNT_LIMITS_EXCEEDED,
-	INSUFFICIENT_RESOURCES,
-	CONSUMER_LIMIT_REACHED,
-	INSUFFICIENT_STORAGE,
-];
+const INSUFFICIENT_MEMORY = 10028;
 
 interface AskedConnection {
 	readonly connected: boolean;
@@ -81,6 +70,7 @@ function clearsByItself(cause: unknown): boolean {
 		wentUnanswered(cause) ||
 		cause instanceof PublishUndecidedError ||
 		cause instanceof ConsumerListIncompleteError ||
-		AT_A_LIMIT.some((code) => isApiError(cause, code))
+		reachedServerLimit(cause) ||
+		isApiError(cause, CONSUMER_LIMIT_REACHED)
 	);
 }

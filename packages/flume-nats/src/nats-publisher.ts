@@ -12,6 +12,7 @@ import { topicStreamName, topicSubject } from "./nats-names";
 import {
 	deniedPermission,
 	foundNoStream,
+	reachedServerLimit,
 	reachedStreamLimit,
 } from "./publish-failure";
 import { StreamPublisher } from "./stream-publisher";
@@ -67,7 +68,7 @@ async function publishFailure(
 	if (deniedPermission(cause))
 		return new PublishRejectedError("permission", eventId, cause);
 
-	if (reachedStreamLimit(cause))
+	if (reachedStreamLimit(cause) || reachedServerLimit(cause))
 		return new PublishRefusedError("full", eventId, cause);
 
 	if (foundNoStream(cause))
