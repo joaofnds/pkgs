@@ -1,4 +1,5 @@
 import {
+	Clock,
 	DeliveryMode,
 	Flume,
 	RedriveResult,
@@ -84,7 +85,7 @@ export class TopicInUse {
 	}
 
 	private registered(flumes: OpenedFlumes, probe: FakeProbe): Flume {
-		const flume = open(flumes, probe, new FakeClock());
+		const flume = open(flumes, probe, systemClock);
 
 		flume.topic(this.topic.name, {
 			retention: RETENTION,
@@ -146,7 +147,7 @@ export class TopicInUse {
 	}
 }
 
-function open(flumes: OpenedFlumes, probe: FakeProbe, clock: FakeClock): Flume {
+function open(flumes: OpenedFlumes, probe: FakeProbe, clock: Clock): Flume {
 	return flumes.open({
 		broker: { deduplication: true },
 		probe,
