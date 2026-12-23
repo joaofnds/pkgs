@@ -330,9 +330,8 @@ describe(RedisRetentionSweep, () => {
 				),
 			});
 
-			const failure = await harness.sweeps.run(topic, { by: contended }).then(
-				() => undefined,
-				(error: unknown) => error,
+			const failure = await rejectionOf(
+				harness.sweeps.run(topic, { by: contended }),
 			);
 
 			expect({ failure, attempts }).toEqual({

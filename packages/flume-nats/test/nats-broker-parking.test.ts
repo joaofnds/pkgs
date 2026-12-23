@@ -11,6 +11,7 @@ import {
 	Broker,
 	InvalidFlumeConfigurationError,
 	RedrivenEntries,
+	SystemClock,
 	Topic,
 	TopologyLostError,
 	TopologyReadRefusedError,
@@ -18,6 +19,7 @@ import {
 } from "@joaofnds/flume";
 import { Declarer, FakeClock } from "@joaofnds/flume/testing";
 import {
+	cutOff,
 	FaultProxy,
 	frameMover,
 	rejectionOf,
@@ -30,7 +32,6 @@ import {
 } from "../src/repeated-while-in-process";
 import { brokerUrl } from "./broker-url";
 import { asUser } from "./support/as-user";
-import { cutOff } from "./support/cut-off";
 import { declaration } from "./support/declaration";
 import { inProcessAnswers } from "./support/in-process-answers";
 import { JetStreamInspector } from "./support/jetstream-inspector";
@@ -45,6 +46,7 @@ import { uniqueTestTopic } from "./support/unique-test-topic";
 import { untilWaitingPast } from "./support/until-waiting-past";
 
 const unbounded = new AbortController().signal;
+const systemClock = new SystemClock();
 
 describe(NatsBroker, () => {
 	const brokers = new OpenedBrokers();
@@ -199,7 +201,7 @@ describe(NatsBroker, () => {
 		it("refuses as disconnected while the server is unreachable", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());
 			const broker = await brokers.connect({ servers: [proxy.url] });
-			await cutOff(broker, proxy);
+			await cutOff(proxy, () => broker.connected, systemClock);
 
 			const refusal = await rejectionOf(
 				broker.parking.list(
@@ -664,7 +666,7 @@ describe(NatsBroker, () => {
 		it("refuses as disconnected while the server is unreachable", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());
 			const broker = await brokers.connect({ servers: [proxy.url] });
-			await cutOff(broker, proxy);
+			await cutOff(proxy, () => broker.connected, systemClock);
 
 			const refusal = await rejectionOf(
 				broker.parking.redrive(

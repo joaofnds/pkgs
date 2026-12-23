@@ -17,8 +17,9 @@ import {
 } from "@joaofnds/flume";
 import { RecordingHandler } from "@joaofnds/flume/testing";
 import {
+	cutOff,
 	FaultProxy,
-	pollUntil,
+	reconnected,
 	rejectionOf,
 } from "@joaofnds/flume-test-support";
 import { NatsBroker } from "../src/nats-broker";
@@ -232,22 +233,9 @@ describe(NatsBroker, () => {
 				parked: await ordersParked(observer, topic),
 				redriven: await ordersRedriven(charge),
 			};
-			proxy.refuseNew();
-			proxy.sever();
+			await cutOff(proxy, () => operator.status().connected, systemClock);
 			proxy.resume();
-			await pollUntil(
-				"the operator reads disconnected",
-				() => !operator.status().connected,
-				5_000,
-				systemClock,
-			);
-			proxy.acceptNew();
-			await pollUntil(
-				"the operator reconnects",
-				() => operator.status().connected,
-				10_000,
-				systemClock,
-			);
+			await reconnected(proxy, () => operator.status().connected, systemClock);
 			await operator.redrive(
 				{ topic: topic.name, subscription: "charge" },
 				{ limit: 2 },

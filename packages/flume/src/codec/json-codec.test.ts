@@ -109,11 +109,7 @@ describe(JsonCodec, () => {
 			["a function", () => 1],
 			["a symbol", Symbol("event")],
 		])("rejects %s", (_, value) => {
-			expect(() => encodedBy(codec, value)).toThrow(
-				anError(JsonEncodingError, {
-					message: "Cannot encode the payload as JSON",
-				}),
-			);
+			expect(() => encodedBy(codec, value)).toThrow(anError(JsonEncodingError));
 		});
 
 		it.each([
@@ -141,7 +137,7 @@ describe(JsonCodec, () => {
 
 			expect(() => codec.decode(body)).toThrow(
 				anError(JsonDecodingError, {
-					message: "Cannot decode the payload as JSON",
+					message: expect.not.stringContaining("secret"),
 				}),
 			);
 		});

@@ -3,19 +3,21 @@ import {
 	InvalidDeadLetterError,
 	InvalidFlumeConfigurationError,
 	ParkingLostError,
+	SystemClock,
 	TopologyReadRefusedError,
 } from "@joaofnds/flume";
-import { FaultProxy, rejectionOf } from "@joaofnds/flume-test-support";
+import { cutOff, FaultProxy, rejectionOf } from "@joaofnds/flume-test-support";
 import { RedisBroker } from "../../src/redis-broker";
 import { DEAD_LETTER_FIELD, parkingStreamKey } from "../../src/redis-keys";
 import { brokerUrl } from "../broker-url";
 import { chargeOf } from "../support/charge-of";
-import { cutOff } from "../support/cut-off";
 import { errorReply } from "../support/error-reply";
 import { InspectedServer } from "../support/inspected-server";
 import { OpenedBrokers } from "../support/opened-brokers";
 import { parkingListed } from "../support/parking-listed";
 import { uniqueTopic } from "../support/unique-topic";
+
+const systemClock = new SystemClock();
 
 describe(RedisBroker, () => {
 	let server: InspectedServer;
@@ -164,7 +166,7 @@ describe(RedisBroker, () => {
 		it("refuses as disconnected while the server is unreachable", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());
 			const broker = await brokers.connect({ url: proxy.url });
-			await cutOff(proxy, broker);
+			await cutOff(proxy, () => broker.connected, systemClock);
 
 			const refusal = await rejectionOf(
 				parkingListed(broker, chargeOf(uniqueTopic()), {

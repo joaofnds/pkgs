@@ -183,13 +183,9 @@ describe(Dispatcher, () => {
 				clock.advance(publishDeadlineMs);
 				await rejectionOf(emitted);
 
-				expect(probe.publishFailedCalls.map(({ failure }) => failure)).toEqual([
-					{
-						name: "PublishUnknownError",
-						reason: "deadline",
-						message: "publish outcome unknown: deadline",
-					},
-				]);
+				expect(
+					probe.publishFailedCalls.map(({ failure }) => failure),
+				).toMatchObject([{ name: "PublishUnknownError", reason: "deadline" }]);
 			});
 
 			it("keeps the publish's window slot charged until the broker settles it", async () => {

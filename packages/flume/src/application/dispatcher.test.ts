@@ -62,6 +62,7 @@ describe(Dispatcher, () => {
 		const payloads = broker.published.map(({ body }) =>
 			codec.decode(Envelope.parse(body).payload),
 		);
+
 		expect(payloads).toEqual([{ userId: "123" }]);
 	});
 
@@ -153,20 +154,14 @@ describe(Dispatcher, () => {
 
 	it("resolves a publish the broker confirms in the last millisecond of its deadline", async () => {
 		broker.holdPublishes();
-		const emitted = new Dispatcher(options).dispatch(topic, {}).then(
-			() => "confirmed",
-			(error: unknown) => error,
-		);
+		const emitted = new Dispatcher(options).dispatch(topic, {});
 		await broker.publishesHeld(1);
 		clock.advance(publishDeadlineMs - 1);
 
 		broker.heldPublishes[0].confirm();
-		const outcome = await emitted;
+		await emitted;
 
-		expect({ outcome, unknown: probe.publishFailedCalls }).toEqual({
-			outcome: "confirmed",
-			unknown: [],
-		});
+		expect(probe.publishFailedCalls).toEqual([]);
 	});
 
 	describe("dispatchEncoded", () => {

@@ -309,15 +309,14 @@ describe(GuardedProbe, () => {
 	});
 
 	it("observes a publish failure as its class, cause and message", () => {
-		probe.publishFailed(
-			topic,
-			new PublishRefusedError("disconnected", eventId),
-		);
+		const refusal = new PublishRefusedError("disconnected", eventId);
+
+		probe.publishFailed(topic, refusal);
 
 		expect(delegate.publishFailedCalls[0].failure).toEqual({
 			name: "PublishRefusedError",
 			reason: "disconnected",
-			message: "publish refused: disconnected",
+			message: refusal.message,
 		});
 	});
 

@@ -6,9 +6,11 @@ import {
 	sweepPeriodMs,
 } from "@joaofnds/flume/testing";
 import {
+	cutOff,
 	FaultProxy,
 	HeldHandler,
 	pollUntil,
+	reconnected,
 } from "@joaofnds/flume-test-support";
 import { RedisBroker, redisBroker } from "../src/redis-broker";
 import { brokerUrl } from "./broker-url";
@@ -129,27 +131,14 @@ describe(RedisBroker, () => {
 					systemClock,
 				);
 
-				proxy.refuseNew();
-				proxy.sever();
-				await pollUntil(
-					"the busy instance reads disconnected",
-					() => !busy.status().connected,
-					5_000,
-					systemClock,
-				);
+				await cutOff(proxy, () => busy.status().connected, systemClock);
 				await pollUntil(
 					"an extension is refused while disconnected",
 					() => probes[0].leaseExtensionFailedCalls.length > 0,
 					5_000,
 					systemClock,
 				);
-				proxy.acceptNew();
-				await pollUntil(
-					"the busy instance reads connected again",
-					() => busy.status().connected,
-					10_000,
-					systemClock,
-				);
+				await reconnected(proxy, () => busy.status().connected, systemClock);
 				const gone = await groups.leaveRead(topic, GONE_INSTANCE);
 
 				await pollUntil(

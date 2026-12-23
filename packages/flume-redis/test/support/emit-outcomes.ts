@@ -1,9 +1,9 @@
 import { Flume } from "@joaofnds/flume";
-import { refusal } from "./emit-refusal";
+import { outcomeOf } from "@joaofnds/flume-test-support";
 import { RedisClient } from "./redis-client";
 
 export class EmitOutcomes {
-	readonly outcomes = new Set<unknown>();
+	readonly outcomes = new Set<string>();
 
 	constructor(
 		private readonly flume: Flume,
@@ -11,7 +11,7 @@ export class EmitOutcomes {
 	) {}
 
 	async emit(): Promise<void> {
-		this.outcomes.add(await refusal(this.flume.emit(this.topic, 1)));
+		this.outcomes.add(await outcomeOf(this.flume.emit(this.topic, 1)));
 	}
 
 	async emitWhileLoading(client: RedisClient): Promise<void> {

@@ -2,6 +2,7 @@ export { allocateGarbage } from "./allocate-garbage";
 export type { BroadcastPositions } from "./broadcast-positions";
 export { ComposeProject } from "./compose-project";
 export { ConditionUnmetError } from "./condition-unmet-error";
+export { cutOff } from "./cut-off";
 export { deletedTopologyScenario } from "./deleted-topology-scenario";
 export { deliveryEvidenceScenario } from "./delivery-evidence-scenario";
 export { DeliveryLedger } from "./delivery-ledger";
@@ -36,6 +37,7 @@ export {
 export { pausedHolderScenario } from "./paused-holder-scenario";
 export type { PendingDeliveries } from "./pending-deliveries";
 export { pollUntil } from "./poll-until";
+export { reconnected } from "./reconnected";
 export { RecordingProbeLogger } from "./recording-probe-logger";
 export { RedisReplication } from "./redis-replication";
 export {
@@ -51,5 +53,6 @@ export { runThenCleanUp } from "./run-then-clean-up";
 export { severInFlight } from "./sever-in-flight";
 export { shortestSweepDelayMs } from "./shortest-sweep-delay-ms";
 export type { StoredEvents } from "./stored-events";
+export { untilStored } from "./until-stored";
 export { withinDeadline } from "./within-deadline";
 export { workerServerUrl } from "./worker-server-url";

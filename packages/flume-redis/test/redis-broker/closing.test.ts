@@ -59,16 +59,13 @@ describe(RedisBroker, () => {
 			using proxy = await FaultProxy.start(brokerUrl());
 			const publishSent = holdPublishReplies(proxy);
 			const { topic, broker } = await brokers.declare({ url: proxy.url });
-			const publishing = broker
-				.publish(
+			const publishing = rejectionOf(
+				broker.publish(
 					topic,
 					new Uint8Array([1]),
 					new EventId({ producer: "billing", value: "e-1" }),
-				)
-				.then(
-					() => "published",
-					() => "rejected",
-				);
+				),
+			);
 			await publishSent;
 			const closing = broker.close(new AbortController().signal);
 			await pollUntil(
@@ -80,10 +77,9 @@ describe(RedisBroker, () => {
 
 			proxy.sever();
 
-			expect([await closing, await publishing]).toEqual([
-				undefined,
-				"rejected",
-			]);
+			await closing;
+
+			expect(await publishing).toBeInstanceOf(Error);
 		});
 	});
 
@@ -96,24 +92,18 @@ describe(RedisBroker, () => {
 				instance,
 				url: proxy.url,
 			});
-			const publishing = broker
-				.publish(
+			const publishing = rejectionOf(
+				broker.publish(
 					topic,
 					new Uint8Array([1]),
 					new EventId({ producer: "billing", value: "e-1" }),
-				)
-				.then(
-					() => "published",
-					() => "rejected",
-				);
+				),
+			);
 			await publishSent;
 			const deadline = new AbortController();
 			const reason = new Error("the stop deadline passed");
 
-			const closing = broker.close(deadline.signal).then(
-				() => undefined,
-				(error: unknown) => error,
-			);
+			const closing = rejectionOf(broker.close(deadline.signal));
 			await pollUntil(
 				"only the publishing connection is still closing",
 				() => proxy.activeConnections === 1,
@@ -135,7 +125,7 @@ describe(RedisBroker, () => {
 					outstanding: [`flume:${instance.id}:publish`],
 					cause: reason,
 				}),
-				"rejected",
+				expect.any(Error),
 			]);
 		});
 	});

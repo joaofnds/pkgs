@@ -1,20 +1,20 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
 import { SystemClock, SystemRandom } from "@joaofnds/flume";
 import { FakeProbe } from "@joaofnds/flume/testing";
-import { pollUntil, rejectionOf } from "@joaofnds/flume-test-support";
+import {
+	outcomeOf,
+	pollUntil,
+	rejectionOf,
+} from "@joaofnds/flume-test-support";
 import { RedisBroker } from "../src/redis-broker";
 import { RecordingBrokerProbe } from "../src/test-support/recording-broker-probe";
 import { UnsupportedEvictionPolicyError } from "../src/unsupported-eviction-policy-error";
 import { BillingInstances } from "./support/billing-instances";
 import { EmitOutcomes } from "./support/emit-outcomes";
-import {
-	REFUSAL_WITHIN_MS,
-	refusal,
-	refusedWithin,
-} from "./support/emit-refusal";
 import { GatedParkingHandler } from "./support/gated-parking-handler";
 import { InspectedServer } from "./support/inspected-server";
 import { memoryNearMaxmemory } from "./support/memory-near-maxmemory";
+import { REFUSAL_WITHIN_MS, refusedWithin } from "./support/refused-within";
 import { serverConfig } from "./support/server-config";
 
 const systemClock = new SystemClock();
@@ -77,7 +77,7 @@ describe(RedisBroker, () => {
 			const restarted = instances.onTopic(topic);
 			await restarted.start();
 
-			const refused = await refusal(restarted.emit(topic, 1));
+			const refused = await outcomeOf(restarted.emit(topic, 1));
 
 			expect(refused).toBe("memory");
 		});
@@ -99,7 +99,7 @@ describe(RedisBroker, () => {
 
 			expect({
 				whileLoading: whileLoading.outcomes,
-				loaded: await refusal(flume.emit(topic, 1)),
+				loaded: await outcomeOf(flume.emit(topic, 1)),
 			}).toEqual({ whileLoading: new Set(["memory"]), loaded: "memory" });
 		});
 

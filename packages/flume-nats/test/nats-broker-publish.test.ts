@@ -6,7 +6,12 @@ import {
 	SystemClock,
 } from "@joaofnds/flume";
 import { Declarer, FakeClock } from "@joaofnds/flume/testing";
-import { elapsed, FaultProxy, rejectionOf } from "@joaofnds/flume-test-support";
+import {
+	cutOff,
+	elapsed,
+	FaultProxy,
+	rejectionOf,
+} from "@joaofnds/flume-test-support";
 import { TimeoutError } from "@nats-io/transport-node";
 import { NatsBroker } from "../src/nats-broker";
 import { topicSubject } from "../src/nats-names";
@@ -17,7 +22,6 @@ import {
 import { undecided } from "../src/test-support/undecided";
 import { brokerUrl } from "./broker-url";
 import { asUser } from "./support/as-user";
-import { cutOff } from "./support/cut-off";
 import { declaration } from "./support/declaration";
 import { inProcessAnswers } from "./support/in-process-answers";
 import { JetStreamInspector } from "./support/jetstream-inspector";
@@ -129,7 +133,7 @@ describe(NatsBroker, () => {
 				broker.publish(topic, new Uint8Array([1]), eventId),
 			);
 			await untilWaitingPast(idle, clock);
-			await cutOff(broker, proxy);
+			await cutOff(proxy, () => broker.connected, systemClock);
 
 			clock.advance(2 * IN_PROCESS_RETRY_DELAY_MS);
 
@@ -141,7 +145,7 @@ describe(NatsBroker, () => {
 			const { topic } = uniqueTestTopic();
 			const broker = await brokers.connect({ servers: [proxy.url] });
 			await new Declarer(broker.topology).declare(declaration(topic));
-			await cutOff(broker, proxy);
+			await cutOff(proxy, () => broker.connected, systemClock);
 			const eventId = new EventId({ producer: "billing", value: "e-1" });
 
 			const refusal = await Promise.race([

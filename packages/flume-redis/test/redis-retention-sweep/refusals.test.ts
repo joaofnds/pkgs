@@ -2,7 +2,6 @@ import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { SweepRefusedError } from "@joaofnds/flume";
 import { FakeClock } from "@joaofnds/flume/testing";
 import { rejectionOf } from "@joaofnds/flume-test-support";
-import { SimpleError } from "redis";
 import {
 	parkingStreamKey,
 	sweepLockKey,
@@ -12,6 +11,7 @@ import { RedisRetentionSweep } from "../../src/redis-retention-sweep";
 import { beforeFirst } from "../support/before-first";
 import { chargeOf } from "../support/charge-of";
 import { denialsLogged } from "../support/denials-logged";
+import { errorReply } from "../support/error-reply";
 import { readsIntentsOnly } from "../support/reads-intents-only";
 import { SweepHarness } from "../support/sweep-harness";
 import { CUTOFF_MS } from "../support/sweep-runs";
@@ -43,9 +43,8 @@ describe(RedisRetentionSweep, () => {
 				"-xtrim",
 			]);
 
-			const refusal = await harness.sweeps.run(topic, { by: user.sweep }).then(
-				() => "swept",
-				(error: unknown) => error,
+			const refusal = await rejectionOf(
+				harness.sweeps.run(topic, { by: user.sweep }),
 			);
 
 			expect({
@@ -57,10 +56,7 @@ describe(RedisRetentionSweep, () => {
 				refusal: expect.objectContaining({
 					constructor: SweepRefusedError,
 					reason: "permission",
-					cause: expect.objectContaining({
-						constructor: SimpleError,
-						message: expect.stringMatching(/^NOPERM /),
-					}),
+					cause: errorReply("NOPERM"),
 				}),
 				remaining: ids,
 				gaps: [],
@@ -92,17 +88,14 @@ describe(RedisRetentionSweep, () => {
 				trimOnly(parkingStreamKey(chargeOf(topic))),
 			);
 
-			const refusal = await harness.sweeps
-				.run(topic, {
+			const refusal = await rejectionOf(
+				harness.sweeps.run(topic, {
 					by: user.sweep,
 					parkings: [
 						{ subscription: chargeOf(topic), cutoffServerMs: CUTOFF_MS },
 					],
-				})
-				.then(
-					() => "swept",
-					(error: unknown) => error,
-				);
+				}),
+			);
 
 			expect({
 				refusal,
@@ -127,18 +120,14 @@ describe(RedisRetentionSweep, () => {
 			);
 			await rejectionOf(harness.sweeps.run(topic, { by: user.sweep }));
 
-			const later = await harness.sweeps.run(topic, { by: user.sweep }).then(
-				() => "swept",
-				(error: unknown) => error,
-			);
+			await harness.sweeps.run(topic, { by: user.sweep });
 
-			expect({
-				later,
-				refusedTrims: await denialsLogged(harness.server.client, {
+			expect(
+				await denialsLogged(harness.server.client, {
 					user: user.name,
 					keyOrCommand: topicStreamKey(topic),
 				}),
-			}).toEqual({ later: "swept", refusedTrims: 1 });
+			).toBe(1);
 		});
 
 		it("leaves the topic's sweep lock to another instance on its later sweeps", async () => {
@@ -215,17 +204,14 @@ describe(RedisRetentionSweep, () => {
 				trimOnly(topicStreamKey(topic)),
 			);
 
-			const refusal = await harness.sweeps
-				.run(topic, {
+			const refusal = await rejectionOf(
+				harness.sweeps.run(topic, {
 					by: user.sweep,
 					parkings: [
 						{ subscription: chargeOf(topic), cutoffServerMs: CUTOFF_MS },
 					],
-				})
-				.then(
-					() => "swept",
-					(error: unknown) => error,
-				);
+				}),
+			);
 
 			expect({
 				refusal,
@@ -298,21 +284,16 @@ describe(RedisRetentionSweep, () => {
 			const refusal = await rejectionOf(
 				user.sweep.deleteInstancePosition(position),
 			);
-			const later = await user.sweep.deleteInstancePosition(position).then(
-				() => "skipped",
-				(error: unknown) => error,
-			);
+			await user.sweep.deleteInstancePosition(position);
 
 			expect({
 				refusal,
-				later,
 				groups: await harness.topics.groupNames(topic),
 			}).toEqual({
 				refusal: expect.objectContaining({
 					constructor: SweepRefusedError,
 					reason: "permission",
 				}),
-				later: "skipped",
 				groups: [group],
 			});
 		});
@@ -324,12 +305,10 @@ describe(RedisRetentionSweep, () => {
 			await harness.server.client.set(topicStreamKey(topic), "not a stream");
 
 			expect(await rejectionOf(harness.sweeps.run(topic))).toEqual(
-				expect.objectContaining({
-					constructor: SimpleError,
-					message: expect.stringMatching(/^WRONGTYPE /),
-				}),
+				errorReply("WRONGTYPE"),
 			);
 		});
+
 		it("leaves the topic's sweep lock to another instance", async () => {
 			const topic = uniqueTopic();
 			await harness.server.client.set(topicStreamKey(topic), "not a stream");

@@ -11,13 +11,17 @@ import {
 	TopologyWriteRefusedError,
 } from "@joaofnds/flume";
 import { FakeClock, RecordingHandler } from "@joaofnds/flume/testing";
-import { pollUntil, rejectionOf } from "@joaofnds/flume-test-support";
-import { SimpleError } from "redis";
+import {
+	pollUntil,
+	rejectionOf,
+	untilStored,
+} from "@joaofnds/flume-test-support";
 import { RedisBroker } from "../../src/redis-broker";
 import { sweepIntentKey, topicStreamKey } from "../../src/redis-keys";
 import { BillingInstances } from "../support/billing-instances";
 import { chargeOf } from "../support/charge-of";
 import { claimAndRunReplied } from "../support/claim-and-run-replied";
+import { errorReply } from "../support/error-reply";
 import { flumeInstance } from "../support/flume-instance";
 import { HeldFirstOrder } from "../support/held-first-order";
 import { InspectedServer } from "../support/inspected-server";
@@ -26,7 +30,6 @@ import { OpenedConnections } from "../support/opened-connections";
 import { OpenedSweep } from "../support/opened-sweep";
 import { OpenedTrims } from "../support/opened-trims";
 import { ParkedOrders } from "../support/parked-orders";
-import { refusedForMemory } from "../support/refused-for-memory";
 import { storedUnder } from "../support/stored-under";
 import { uniqueTopic } from "../support/unique-topic";
 import { writeRefusal } from "../support/write-refusal";
@@ -129,12 +132,7 @@ describe(RedisBroker, () => {
 				10_000,
 				systemClock,
 			);
-			await pollUntil(
-				"an emit is stored once the memory guard reads memory fallen",
-				() => app.emit(topic, 1).then(() => true, refusedForMemory),
-				5_000,
-				systemClock,
-			);
+			await untilStored(() => app.emit(topic, 1), 5_000, systemClock);
 			await pollUntil(
 				"the broadcast subscription handles the event",
 				() => refreshed.events.length > 0,
@@ -181,9 +179,7 @@ describe(RedisBroker, () => {
 				expect.objectContaining({
 					constructor: TopologyWriteRefusedError,
 					reason: "memory",
-					cause: expect.objectContaining({
-						message: expect.stringMatching(/^OOM /),
-					}),
+					cause: errorReply("OOM"),
 				}),
 			);
 		});
@@ -429,12 +425,12 @@ describe(RedisBroker, () => {
 			await using sweep = await OpenedSweep.open("sweep-over-maxmemory");
 
 			await using _ = await server.faults.overMaxmemory();
-			const refusal = await sweep.runs
-				.run(topic, { strategy: "window", cutoffServerMs: LONG_AGO_MS })
-				.then(
-					() => "swept",
-					(error: unknown) => error,
-				);
+			const refusal = await rejectionOf(
+				sweep.runs.run(topic, {
+					strategy: "window",
+					cutoffServerMs: LONG_AGO_MS,
+				}),
+			);
 
 			expect({
 				refusal,
@@ -445,10 +441,7 @@ describe(RedisBroker, () => {
 				refusal: expect.objectContaining({
 					constructor: SweepRefusedError,
 					reason: "memory",
-					cause: expect.objectContaining({
-						constructor: SimpleError,
-						message: expect.stringMatching(/^OOM /),
-					}),
+					cause: errorReply("OOM"),
 				}),
 				stored: 3,
 				gaps: [],

@@ -6,6 +6,7 @@ import { RedisRetentionSweep } from "../../src/redis-retention-sweep";
 import { monitored } from "../monitored-commands";
 import { billingSubscription } from "../support/billing-subscription";
 import { chargeOf } from "../support/charge-of";
+import { errorReply } from "../support/error-reply";
 import { NO_GAPS } from "../support/no-gaps";
 import { SweepHarness } from "../support/sweep-harness";
 import { CUTOFF_MS } from "../support/sweep-runs";
@@ -190,9 +191,7 @@ describe(RedisRetentionSweep, () => {
 				cause,
 				intents: await harness.intents.count(topic),
 			}).toEqual({
-				cause: expect.objectContaining({
-					message: expect.stringMatching(/^WRONGTYPE /),
-				}),
+				cause: errorReply("WRONGTYPE"),
 				intents: 0,
 			});
 		});

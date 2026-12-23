@@ -1,3 +1,5 @@
+import { MissingTestServerError } from "./missing-test-server-error";
+
 export function workerServerUrl(
 	scheme: "redis" | "nats",
 	env: Readonly<Record<string, string | undefined>>,
@@ -6,9 +8,7 @@ export function workerServerUrl(
 	const worker = Number(env.BUN_TEST_WORKER_ID ?? 1);
 	const url = servers[worker - 1];
 	if (!url?.startsWith(`${scheme}://`))
-		throw new Error(
-			`no ${scheme} server was started for test worker ${worker}`,
-		);
+		throw new MissingTestServerError({ scheme, worker });
 
 	return url;
 }

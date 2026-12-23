@@ -21,7 +21,6 @@ import {
 	revokedSubscriptionScenario,
 	severInFlight,
 } from "@joaofnds/flume-test-support";
-import { SimpleError } from "redis";
 import { RedisBroker, redisBroker } from "../src/redis-broker";
 import {
 	READ_SOCKET_TIMEOUT_MS,
@@ -31,6 +30,7 @@ import { topicStreamKey } from "../src/redis-keys";
 import { CHECK_INTERVAL_MS } from "../src/redis-liveness";
 import { RecordingBrokerProbe } from "../src/test-support/recording-broker-probe";
 import { brokerUrl } from "./broker-url";
+import { errorReply } from "./support/error-reply";
 import { InspectedServer } from "./support/inspected-server";
 import { pendingIn, positionsIn, storedEventsIn } from "./support/redis-reads";
 import { SlowEmits } from "./support/slow-emits";
@@ -359,10 +359,7 @@ describe(RedisBroker, () => {
 					state: {
 						status: "terminal",
 						reason: "failed",
-						cause: expect.objectContaining({
-							constructor: SimpleError,
-							message: expect.stringMatching(/^NOPERM /),
-						}),
+						cause: errorReply("NOPERM"),
 					},
 					before: { deliveries: 1, effects: 1, parking: 0 },
 				},

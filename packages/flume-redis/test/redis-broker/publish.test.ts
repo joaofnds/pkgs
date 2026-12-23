@@ -4,16 +4,16 @@ import {
 	PublishRefusedError,
 	PublishRejectedError,
 	Retention,
+	SystemClock,
 } from "@joaofnds/flume";
 import { Declarer, MAX_PAYLOAD_BYTES } from "@joaofnds/flume/testing";
-import { FaultProxy, rejectionOf } from "@joaofnds/flume-test-support";
+import { cutOff, FaultProxy, rejectionOf } from "@joaofnds/flume-test-support";
 import { RedisBroker } from "../../src/redis-broker";
 import { connectionName } from "../../src/redis-connection-names";
 import { topicStreamKey } from "../../src/redis-keys";
 import { brokerUrl } from "../broker-url";
 import { monitored } from "../monitored-commands";
 import { BillingInstances } from "../support/billing-instances";
-import { cutOff } from "../support/cut-off";
 import { declaration } from "../support/declaration";
 import { errorReply } from "../support/error-reply";
 import { flumeInstance } from "../support/flume-instance";
@@ -22,6 +22,7 @@ import { OpenedBrokers } from "../support/opened-brokers";
 import { uniqueTopic } from "../support/unique-topic";
 
 const HOUR_MS = 60 * 60 * 1000;
+const systemClock = new SystemClock();
 
 describe(RedisBroker, () => {
 	let server: InspectedServer;
@@ -116,12 +117,9 @@ describe(RedisBroker, () => {
 			const broker = await brokers.connect({ url: user.url });
 			const eventId = new EventId({ producer: "billing", value: "e-1" });
 
-			const rejection = await broker
-				.publish(topic, new Uint8Array([1]), eventId)
-				.then(
-					() => "published",
-					(error: unknown) => error,
-				);
+			const rejection = await rejectionOf(
+				broker.publish(topic, new Uint8Array([1]), eventId),
+			);
 
 			expect({
 				rejection,
@@ -170,15 +168,12 @@ describe(RedisBroker, () => {
 		it("refuses as disconnected while the server is unreachable, so nothing queues", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());
 			const { topic, broker } = await brokers.declare({ url: proxy.url });
-			await cutOff(proxy, broker);
+			await cutOff(proxy, () => broker.connected, systemClock);
 			const eventId = new EventId({ producer: "billing", value: "e-1" });
 
-			const refusal = await broker
-				.publish(topic, new Uint8Array([1]), eventId)
-				.then(
-					() => "published",
-					(error: unknown) => error,
-				);
+			const refusal = await rejectionOf(
+				broker.publish(topic, new Uint8Array([1]), eventId),
+			);
 
 			expect(refusal).toEqual(
 				expect.objectContaining({

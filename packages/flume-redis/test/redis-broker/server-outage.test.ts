@@ -15,9 +15,12 @@ import {
 	PUBLISH_WINDOW_MAX_COUNT,
 } from "@joaofnds/flume/testing";
 import {
+	cutOff,
 	FaultProxy,
 	HeldHandler,
 	pollUntil,
+	reconnected,
+	rejectionOf,
 	tally,
 } from "@joaofnds/flume-test-support";
 import { RedisBroker } from "../../src/redis-broker";
@@ -25,14 +28,13 @@ import { topicStreamKey } from "../../src/redis-keys";
 import { RecordingBrokerProbe } from "../../src/test-support/recording-broker-probe";
 import { brokerUrl } from "../broker-url";
 import { BillingInstances } from "../support/billing-instances";
-import { cutOff } from "../support/cut-off";
 import { emitEachSecond } from "../support/emit-each-second";
 import { errorReply } from "../support/error-reply";
 import { flumeInstance } from "../support/flume-instance";
 import { GatedSubscription } from "../support/gated-subscription";
 import { InspectedServer } from "../support/inspected-server";
 import { OpenedBrokers } from "../support/opened-brokers";
-import { publishOutcome } from "../support/publish-outcome";
+import { publishNamed } from "../support/publish-named";
 import { RecordingDeliveries } from "../support/recording-deliveries";
 import { replyCodesOf } from "../support/reply-codes-of";
 import { uniqueTopic } from "../support/unique-topic";
@@ -160,7 +162,7 @@ describe(RedisBroker, () => {
 				const eventId = new EventId({ producer: "billing", value: "e-1" });
 				const fault = await start();
 
-				const refusal = await publishOutcome(broker, topic, eventId);
+				const refusal = await rejectionOf(publishNamed(broker, topic, eventId));
 
 				await fault.end();
 
@@ -304,7 +306,7 @@ describe(RedisBroker, () => {
 				});
 				await using busy = await subscription.readFromBusyServer(server.faults);
 				await busy.end();
-				await cutOff(proxy, subscription.broker);
+				await cutOff(proxy, () => subscription.broker.connected, systemClock);
 
 				proxy.acceptNew();
 
@@ -371,27 +373,14 @@ describe(RedisBroker, () => {
 				systemClock,
 			);
 
-			proxy.refuseNew();
-			proxy.sever();
-			await pollUntil(
-				"the broker reads disconnected",
-				() => !flume.status().connected,
-				5_000,
-				systemClock,
-			);
+			await cutOff(proxy, () => flume.status().connected, systemClock);
 			const outcomes = await emitEachSecond({
 				flume,
 				topic,
 				clock,
 				seconds: OUTAGE_SECONDS,
 			});
-			proxy.acceptNew();
-			await pollUntil(
-				"the broker reads connected",
-				() => flume.status().connected,
-				10_000,
-				systemClock,
-			);
+			await reconnected(proxy, () => flume.status().connected, systemClock);
 			const stored = await server.client.xLen(topicStreamKey(topic));
 			handler.release();
 			await flume.stop();

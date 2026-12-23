@@ -1,5 +1,5 @@
 import { SystemClock } from "@joaofnds/flume";
-import { FaultProxy, pollUntil } from "@joaofnds/flume-test-support";
+import { cutOff, FaultProxy, reconnected } from "@joaofnds/flume-test-support";
 import { RedisConnection } from "../../src/redis-connection";
 import { RedisRetentionSweep } from "../../src/redis-retention-sweep";
 import { RedisTopologyStore } from "../../src/redis-topology-store";
@@ -15,7 +15,8 @@ import { SweptTopics } from "./swept-topics";
 
 export const SWEEP_INSTANCE_ID = "sweep-test-instance";
 
-const SWEEPING_INSTANCE = { id: SWEEP_INSTANCE_ID, clock: new SystemClock() };
+const systemClock = new SystemClock();
+const SWEEPING_INSTANCE = { id: SWEEP_INSTANCE_ID, clock: systemClock };
 
 export class SweepHarness {
 	readonly server: InspectedServer;
@@ -101,25 +102,12 @@ export class SweepHarness {
 		);
 	}
 
-	async dropProxied(): Promise<void> {
-		this.proxy.refuseNew();
-		this.proxy.sever();
-		await pollUntil(
-			"the proxied connection is down",
-			() => !this.proxied.isReady,
-			10_000,
-			new SystemClock(),
-		);
+	dropProxied(): Promise<void> {
+		return cutOff(this.proxy, () => this.proxied.isReady, systemClock);
 	}
 
-	async restoreProxied(): Promise<void> {
-		this.proxy.acceptNew();
-		await pollUntil(
-			"the proxied connection is ready",
-			() => this.proxied.isReady,
-			10_000,
-			new SystemClock(),
-		);
+	restoreProxied(): Promise<void> {
+		return reconnected(this.proxy, () => this.proxied.isReady, systemClock);
 	}
 
 	async teardown(): Promise<void> {

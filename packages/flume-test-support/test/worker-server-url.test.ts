@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+import { MissingTestServerError } from "../src/missing-test-server-error";
 import { workerServerUrl } from "../src/worker-server-url";
 
 describe(workerServerUrl, () => {
@@ -23,19 +24,25 @@ describe(workerServerUrl, () => {
 		{
 			situation: "fewer servers started than workers",
 			env: { WORKSPACE_TEST_BROKER_URLS: servers, BUN_TEST_WORKER_ID: "3" },
-			message: "no redis server was started for test worker 3",
+			worker: 3,
 		},
 		{
 			situation: "the suite runs without its servers",
 			env: {},
-			message: "no redis server was started for test worker 1",
+			worker: 1,
 		},
 		{
 			situation: "the servers started speak another protocol",
 			env: { WORKSPACE_TEST_BROKER_URLS: "nats://127.0.0.1:4222" },
-			message: "no redis server was started for test worker 1",
+			worker: 1,
 		},
-	])("refuses to name one when $situation", ({ env, message }) => {
-		expect(() => workerServerUrl("redis", env)).toThrow(message);
+	])("refuses to name one when $situation", ({ env, worker }) => {
+		expect(() => workerServerUrl("redis", env)).toThrow(
+			expect.objectContaining({
+				constructor: MissingTestServerError,
+				scheme: "redis",
+				worker,
+			}),
+		);
 	});
 });

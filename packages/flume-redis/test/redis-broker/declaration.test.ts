@@ -6,7 +6,9 @@ import {
 	Declarer,
 	FakeClock,
 } from "@joaofnds/flume/testing";
+import { rejectionOf } from "@joaofnds/flume-test-support";
 import { RedisBroker } from "../../src/redis-broker";
+import { UnexpectedRedisTypeError } from "../../src/unexpected-redis-type-error";
 import { declaration } from "../support/declaration";
 import { flumeInstance } from "../support/flume-instance";
 import { InspectedServer } from "../support/inspected-server";
@@ -111,16 +113,13 @@ describe(RedisBroker, () => {
 			const broker = await brokers.connect();
 			await server.client.set(key, "kept");
 
-			const failure = await new Declarer(broker.topology)
-				.declare(declaration(topic))
-				.then(
-					() => undefined,
-					(error: unknown) => error,
-				);
+			const failure = await rejectionOf(
+				new Declarer(broker.topology).declare(declaration(topic)),
+			);
 
 			expect([failure, await server.client.get(key)]).toEqual([
 				expect.objectContaining({
-					name: "UnexpectedRedisTypeError",
+					constructor: UnexpectedRedisTypeError,
 					key,
 					type: "string",
 				}),

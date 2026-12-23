@@ -8,9 +8,8 @@ import {
 } from "@joaofnds/flume";
 import {
 	FaultProxy,
-	outcomeOf,
-	pollUntil,
 	rejectionOf,
+	untilStored,
 } from "@joaofnds/flume-test-support";
 import { RedisBroker } from "../src/redis-broker";
 import { topicStreamKey } from "../src/redis-keys";
@@ -54,11 +53,8 @@ describe(RedisBroker, () => {
 				topicStreamKey(new Topic(topic)),
 			);
 			proxy.sever();
-			await pollUntil(
-				"a retry after the reconnect is stored",
-				async () =>
-					(await outcomeOf(flume.emit(topic, 1, { id: "order-1" }))) ===
-					"stored",
+			await untilStored(
+				() => flume.emit(topic, 1, { id: "order-1" }),
 				10_000,
 				systemClock,
 			);

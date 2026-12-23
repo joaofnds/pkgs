@@ -354,9 +354,7 @@ describe(NatsBroker, () => {
 					pending: await labelPrint.topicPosition.ackPending(),
 				}).toEqual({
 					failure: expect.objectContaining({
-						cause: expect.objectContaining({
-							message: expect.stringContaining("Permissions Violation"),
-						}),
+						cause: expect.any(PermissionViolationError),
 					}),
 					parked: [],
 					pending: 1,

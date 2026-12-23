@@ -14,8 +14,10 @@ import {
 	ThrowingProbe,
 } from "@joaofnds/flume/testing";
 import {
+	cutOff,
 	FaultProxy,
 	pollUntil,
+	reconnected,
 	rejectionOf,
 } from "@joaofnds/flume-test-support";
 import {
@@ -28,7 +30,6 @@ import { RecordingBrokerProbe } from "../src/test-support/recording-broker-probe
 import { ThrowingBrokerProbe } from "../src/test-support/throwing-broker-probe";
 import { brokerUrl } from "./broker-url";
 import { asUser } from "./support/as-user";
-import { cutOff } from "./support/cut-off";
 import { declaration } from "./support/declaration";
 import { dialFailingToClose } from "./support/dial-failing-to-close";
 import { JetStreamInspector } from "./support/jetstream-inspector";
@@ -154,16 +155,12 @@ describe(NatsBroker, () => {
 			const broker = brokers.create({ servers: [proxy.url] });
 			const reason = new Error("gave up");
 
-			const connecting = await rejectionOf(
+			const rejection = await rejectionOf(
 				broker.connect(AbortSignal.abort(reason)),
 			);
+			await broker.close(AbortSignal.abort());
 
-			const closing = await broker.close(AbortSignal.abort()).then(
-				() => "closed",
-				(error: unknown) => error,
-			);
-
-			expect([connecting, closing]).toEqual([reason, "closed"]);
+			expect(rejection).toBe(reason);
 		});
 
 		it("closes a connection that arrives after its signal aborted", async () => {
@@ -393,16 +390,13 @@ describe(NatsBroker, () => {
 			const broker = await brokers.connect({ servers: [proxy.url] });
 			await new Declarer(broker.topology).declare(declaration(topic));
 			proxy.silence();
-			const publishing = broker
-				.publish(
+			const publishing = rejectionOf(
+				broker.publish(
 					topic,
 					new Uint8Array([1]),
 					new EventId({ producer: "billing", value: "e-1" }),
-				)
-				.then(
-					() => "published",
-					() => "rejected",
-				);
+				),
+			);
 			let closed = false;
 
 			void broker.close(unbounded).then(() => {
@@ -412,7 +406,7 @@ describe(NatsBroker, () => {
 			await pollUntil("the close resolves", () => closed, 1_000, systemClock);
 
 			expect([await publishing, proxy.activeConnections]).toEqual([
-				"rejected",
+				expect.any(Error),
 				0,
 			]);
 		});
@@ -459,16 +453,9 @@ describe(NatsBroker, () => {
 		it("reads disconnected while the server is unreachable and connected once it returns", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());
 			const broker = await brokers.connect({ servers: [proxy.url] });
-			await cutOff(broker, proxy);
+			await cutOff(proxy, () => broker.connected, systemClock);
 
-			proxy.acceptNew();
-
-			await pollUntil(
-				"the broker reads connected",
-				() => broker.connected,
-				15_000,
-				systemClock,
-			);
+			await reconnected(proxy, () => broker.connected, systemClock);
 		});
 	});
 

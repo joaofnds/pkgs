@@ -13,6 +13,7 @@ import { billingSubscription } from "./support/billing-subscription";
 import { chargeOf } from "./support/charge-of";
 import { claimAndRunReplied } from "./support/claim-and-run-replied";
 import { connectionWithout } from "./support/connection-without";
+import { errorReply } from "./support/error-reply";
 import { heldAtGroupsRead } from "./support/held-at-groups-read";
 import { InspectedServer } from "./support/inspected-server";
 import { OpenedConnections } from "./support/opened-connections";
@@ -311,11 +312,7 @@ describe(AcknowledgedTrim, () => {
 
 			const { failures } = await trims.run({ control, topic, stream });
 
-			expect(failures).toEqual([
-				expect.objectContaining({
-					message: expect.stringMatching(/^WRONGTYPE /),
-				}),
-			]);
+			expect(failures).toEqual([errorReply("WRONGTYPE")]);
 		});
 	});
 
@@ -352,9 +349,7 @@ describe(AcknowledgedTrim, () => {
 					expect.objectContaining({
 						constructor: SweepRefusedError,
 						reason: "permission",
-						cause: expect.objectContaining({
-							message: expect.stringMatching(/^NOPERM /),
-						}),
+						cause: errorReply("NOPERM"),
 					}),
 				],
 				ranAgain: false,

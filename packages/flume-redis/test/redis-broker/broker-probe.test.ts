@@ -3,6 +3,7 @@ import { SystemClock } from "@joaofnds/flume";
 import {
 	FaultProxy,
 	pollUntil,
+	reconnected,
 	rejectionOf,
 } from "@joaofnds/flume-test-support";
 import { RedisBroker } from "../../src/redis-broker";
@@ -31,14 +32,7 @@ describe(RedisBroker, () => {
 				systemClock,
 			);
 
-			proxy.acceptNew();
-
-			await pollUntil(
-				"the broker reads connected",
-				() => broker.connected,
-				15_000,
-				systemClock,
-			);
+			await reconnected(proxy, () => broker.connected, systemClock);
 
 			expect(probe.connectionEvents).toEqual([
 				"connected",

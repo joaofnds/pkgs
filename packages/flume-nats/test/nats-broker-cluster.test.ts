@@ -332,9 +332,7 @@ describe(NatsBroker, () => {
 			});
 		});
 	});
-});
 
-describe(NatsBroker, () => {
 	describe("on a three-server cluster whose server holding a topic's only replica stops", () => {
 		const flumes = new OpenedFlumes();
 		let cluster: NatsCluster;

@@ -24,7 +24,7 @@ import { errorReply } from "../support/error-reply";
 import { flumeInstance } from "../support/flume-instance";
 import { InspectedServer } from "../support/inspected-server";
 import { OpenedBrokers } from "../support/opened-brokers";
-import { publishOutcome } from "../support/publish-outcome";
+import { publishNamed } from "../support/publish-named";
 import { uniqueTopic } from "../support/unique-topic";
 
 describe(RedisBroker, () => {
@@ -84,11 +84,13 @@ describe(RedisBroker, () => {
 			await broker.publish(topic, new Uint8Array([1]), eventId);
 			await server.client.del(topicStreamKey(topic));
 
-			const retry = await publishOutcome(broker, topic, eventId);
-			const fresh = await publishOutcome(
-				broker,
-				topic,
-				new EventId({ producer: "billing", value: "e-2" }),
+			const retry = await rejectionOf(publishNamed(broker, topic, eventId));
+			const fresh = await rejectionOf(
+				publishNamed(
+					broker,
+					topic,
+					new EventId({ producer: "billing", value: "e-2" }),
+				),
 			);
 
 			expect({ retry, fresh }).toEqual({
@@ -109,7 +111,7 @@ describe(RedisBroker, () => {
 			await server.entries.retire(topicEntryKey(topic));
 			const eventId = new EventId({ producer: "billing", value: "e-1" });
 
-			const rejection = await publishOutcome(broker, topic, eventId);
+			const rejection = await rejectionOf(publishNamed(broker, topic, eventId));
 
 			expect({
 				rejection,
@@ -134,7 +136,7 @@ describe(RedisBroker, () => {
 			});
 			const eventId = new EventId({ producer: "billing", value: "e-1" });
 
-			const rejection = await publishOutcome(broker, topic, eventId);
+			const rejection = await rejectionOf(publishNamed(broker, topic, eventId));
 
 			expect({
 				rejection,
@@ -222,17 +224,21 @@ describe(RedisBroker, () => {
 			});
 			await new Declarer(broker.topology).declare(declaration(topic));
 			const held = proxy.stallOn("EXEC");
-			void publishOutcome(
-				broker,
-				topic,
-				new EventId({ producer: "billing", value: "e-1" }),
+			void rejectionOf(
+				publishNamed(
+					broker,
+					topic,
+					new EventId({ producer: "billing", value: "e-1" }),
+				),
 			);
 			await held;
 
-			const waiting = publishOutcome(
-				broker,
-				topic,
-				new EventId({ producer: "billing", value: "e-2" }),
+			const waiting = rejectionOf(
+				publishNamed(
+					broker,
+					topic,
+					new EventId({ producer: "billing", value: "e-2" }),
+				),
 			);
 			clock.advance(MAX_PUBLISH_DEADLINE_MS);
 
@@ -256,16 +262,18 @@ describe(RedisBroker, () => {
 			});
 			await new Declarer(broker.topology).declare(declaration(topic));
 			const held = proxy.stallOn("EXEC");
-			const holding = publishOutcome(
+			const holding = publishNamed(
 				broker,
 				topic,
 				new EventId({ producer: "billing", value: "e-1" }),
 			);
 			await held;
-			const waiting = publishOutcome(
-				broker,
-				topic,
-				new EventId({ producer: "billing", value: "e-2" }),
+			const waiting = rejectionOf(
+				publishNamed(
+					broker,
+					topic,
+					new EventId({ producer: "billing", value: "e-2" }),
+				),
 			);
 			clock.advance(MAX_PUBLISH_DEADLINE_MS - 1);
 			proxy.resume();
@@ -328,7 +336,7 @@ describe(RedisBroker, () => {
 				const stream = topicStreamKey(topic);
 				const eventId = new EventId({ producer: "billing", value: "e-1" });
 				const committing = proxy.stallOn("EXEC");
-				const publishing = publishOutcome(broker, topic, eventId);
+				const publishing = rejectionOf(publishNamed(broker, topic, eventId));
 				await committing;
 				await server.client.set(stream, "not a stream");
 				proxy.resume();
@@ -336,11 +344,10 @@ describe(RedisBroker, () => {
 				await server.client.del(stream);
 				await broker.topology.createTopic(declaration(topic).topics[0]);
 
-				const retried = await publishOutcome(broker, topic, eventId);
+				await publishNamed(broker, topic, eventId);
 
 				expect({
 					refusal,
-					retried,
 					stored: await server.client.xLen(stream),
 				}).toEqual({
 					refusal: expect.objectContaining({
@@ -348,7 +355,6 @@ describe(RedisBroker, () => {
 						reason: "lost",
 						cause: errorReply("WRONGTYPE"),
 					}),
-					retried: "published",
 					stored: 1,
 				});
 			});
@@ -365,18 +371,16 @@ describe(RedisBroker, () => {
 					.stallOn("EXEC")
 					.then(() => server.entries.rewriteUnchanged(topicEntryKey(topic)));
 
-				const publishing = publishOutcome(
+				const publishing = publishNamed(
 					broker,
 					topic,
 					new EventId({ producer: "billing", value: "e-1" }),
 				);
 				await rewritten;
 				proxy.resume();
+				await publishing;
 
-				expect([
-					await publishing,
-					await server.client.xLen(topicStreamKey(topic)),
-				]).toEqual(["published", 1]);
+				expect(await server.client.xLen(topicStreamKey(topic))).toBe(1);
 			});
 
 			it("rejects it as unknown once its attempts outlast the longest publish deadline, storing nothing", async () => {
@@ -393,10 +397,12 @@ describe(RedisBroker, () => {
 					.stallOn("EXEC")
 					.then(() => server.entries.rewriteUnchanged(topicEntryKey(topic)));
 
-				const publishing = publishOutcome(
-					broker,
-					topic,
-					new EventId({ producer: "billing", value: "e-1" }),
+				const publishing = rejectionOf(
+					publishNamed(
+						broker,
+						topic,
+						new EventId({ producer: "billing", value: "e-1" }),
+					),
 				);
 				await rewritten;
 				clock.advance(MAX_PUBLISH_DEADLINE_MS);

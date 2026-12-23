@@ -11,6 +11,7 @@ import {
 	TopologyWriteRefusedError,
 } from "@joaofnds/flume";
 import {
+	cutOff,
 	FaultProxy,
 	frameMover,
 	pollUntil,
@@ -26,7 +27,6 @@ import {
 import { UnexpectedRedisTypeError } from "../../src/unexpected-redis-type-error";
 import { brokerUrl } from "../broker-url";
 import { chargeOf } from "../support/charge-of";
-import { cutOff } from "../support/cut-off";
 import { errorReply } from "../support/error-reply";
 import { flumeInstance } from "../support/flume-instance";
 import { InspectedServer } from "../support/inspected-server";
@@ -125,7 +125,9 @@ describe(RedisBroker, () => {
 				refusal: expect.objectContaining({
 					constructor: TopologyLostError,
 					cause: expect.objectContaining({
-						message: `${redriveStreamKey(sub)} holds nothing where flume keeps a stream`,
+						constructor: UnexpectedRedisTypeError,
+						key: redriveStreamKey(sub),
+						type: "none",
 					}),
 				}),
 				parked: ["1-0"],
@@ -371,7 +373,7 @@ describe(RedisBroker, () => {
 		it("refuses as disconnected while the server is unreachable", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());
 			const broker = await brokers.connect({ url: proxy.url });
-			await cutOff(proxy, broker);
+			await cutOff(proxy, () => broker.connected, systemClock);
 
 			const refusal = await rejectionOf(
 				redriving(broker, chargeOf(uniqueTopic()), {

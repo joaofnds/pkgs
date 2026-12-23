@@ -1,12 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { Flume, SystemClock, SystemRandom, Topic } from "@joaofnds/flume";
 import { FakeProbe } from "@joaofnds/flume/testing";
-import { FaultProxy, pollUntil } from "@joaofnds/flume-test-support";
+import { FaultProxy, outcomeOf, pollUntil } from "@joaofnds/flume-test-support";
 import { RedisBroker, redisBroker } from "../src/redis-broker";
 import { topicStreamKey } from "../src/redis-keys";
 import { RecordingBrokerProbe } from "../src/test-support/recording-broker-probe";
 import { EmitOutcomes } from "./support/emit-outcomes";
-import { refusal } from "./support/emit-refusal";
 import { keepMemoryNearMaxmemory } from "./support/keep-memory-near-maxmemory";
 import { RestartableRedis } from "./support/restartable-redis";
 
@@ -40,7 +39,7 @@ describe(RedisBroker, () => {
 			await keepMemoryNearMaxmemory(server);
 			await pollUntil(
 				"an emit refuses with reason memory",
-				async () => (await refusal(flume.emit(topic, 1))) === "memory",
+				async () => (await outcomeOf(flume.emit(topic, 1))) === "memory",
 				5_000,
 				systemClock,
 			);

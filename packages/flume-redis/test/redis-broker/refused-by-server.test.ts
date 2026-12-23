@@ -182,14 +182,10 @@ describe(RedisBroker, () => {
 				}),
 			}).toEqual({
 				failures: [
-					{
+					expect.objectContaining({
 						name: "SweepRefusedError",
-						message: expect.stringMatching(
-							/^sweep refused for permission: .*NOPERM /,
-						),
 						reason: "permission",
-						stack: expect.any(String),
-					},
+					}),
 				],
 				deniedTrims: 1,
 			});

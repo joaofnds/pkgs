@@ -10,12 +10,13 @@ import {
 import {
 	Broker,
 	DeliveryMode,
+	SystemClock,
 	Topic,
 	TopologyLostError,
 	TopologyReadRefusedError,
 } from "@joaofnds/flume";
 import { Declarer, Retirer } from "@joaofnds/flume/testing";
-import { FaultProxy, rejectionOf } from "@joaofnds/flume-test-support";
+import { cutOff, FaultProxy, rejectionOf } from "@joaofnds/flume-test-support";
 import {
 	AckPolicy,
 	DeliverPolicy,
@@ -34,7 +35,6 @@ import {
 import { labelPrintSubscription } from "../src/test-support/label-print-subscription";
 import { brokerUrl } from "./broker-url";
 import { asUser } from "./support/as-user";
-import { cutOff } from "./support/cut-off";
 import { declaration } from "./support/declaration";
 import { JetStreamInspector } from "./support/jetstream-inspector";
 import { labelPrintOf } from "./support/label-print-of";
@@ -47,6 +47,7 @@ import { uniqueTestTopic } from "./support/unique-test-topic";
 
 const REPLICAS_NOT_SUPPORTED = 10074;
 const HOUR_MS = 60 * 60 * 1000;
+const systemClock = new SystemClock();
 
 describe(NatsBroker, () => {
 	const brokers = new OpenedBrokers();
@@ -206,7 +207,7 @@ describe(NatsBroker, () => {
 		it("refuses as disconnected while the server is unreachable", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());
 			const broker = await brokers.connect({ servers: [proxy.url] });
-			await cutOff(broker, proxy);
+			await cutOff(proxy, () => broker.connected, systemClock);
 
 			const refusal = await rejectionOf(
 				broker.topology.readEntry({

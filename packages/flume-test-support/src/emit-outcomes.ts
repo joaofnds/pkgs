@@ -1,11 +1,17 @@
-import { PublishRefusedError } from "@joaofnds/flume";
+import { PublishRefusedError, PublishUnknownError } from "@joaofnds/flume";
 
-export function outcomeOf(emit: Promise<void>): Promise<string> {
-	return emit.then(
-		() => "stored",
-		(error: unknown) =>
-			error instanceof PublishRefusedError ? error.reason : String(error),
-	);
+export async function outcomeOf(emit: Promise<void>): Promise<string> {
+	try {
+		await emit;
+
+		return "stored";
+	} catch (error) {
+		if (error instanceof PublishRefusedError) return error.reason;
+
+		if (error instanceof PublishUnknownError) return `unknown ${error.reason}`;
+
+		throw error;
+	}
 }
 
 export function tally(

@@ -15,6 +15,7 @@ import { CONFIRMATION_TIMEOUT_MS } from "../src/write-confirmation";
 import { monitored } from "./monitored-commands";
 import { BillingInstances } from "./support/billing-instances";
 import { confirmingInstance } from "./support/confirming-instance";
+import { errorReply } from "./support/error-reply";
 import { InspectedServer } from "./support/inspected-server";
 import { OpenedBrokers } from "./support/opened-brokers";
 import { ReplicatedServer } from "./support/replicated-server";
@@ -203,11 +204,7 @@ describe(RedisBroker, () => {
 						broker.connect(new AbortController().signal),
 					);
 
-					expect(refusal).toEqual(
-						expect.objectContaining({
-							message: expect.stringMatching(/^NOPERM /),
-						}),
-					);
+					expect(refusal).toEqual(errorReply("NOPERM"));
 				},
 			);
 

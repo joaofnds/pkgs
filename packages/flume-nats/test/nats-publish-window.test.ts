@@ -2,15 +2,15 @@ import { describe, expect, it } from "bun:test";
 import { Retention, SystemClock, SystemRandom, Topic } from "@joaofnds/flume";
 import {
 	FaultProxy,
-	pollUntil,
+	outcomeOf,
 	rejectionOf,
+	untilStored,
 } from "@joaofnds/flume-test-support";
 import { TimeoutError } from "@nats-io/transport-node";
 import { NatsBroker } from "../src/nats-broker";
 import { topicSubject } from "../src/nats-names";
 import { PUBLISH_REQUEST_TIMEOUT_MS } from "../src/repeated-while-in-process";
 import { brokerUrl } from "./broker-url";
-import { emitOutcome } from "./support/emit-outcome";
 import { JetStreamInspector } from "./support/jetstream-inspector";
 import { OpenedFlumes } from "./support/opened-flumes";
 import { windowHeldPastItsDeadline } from "./support/window-held-past-its-deadline";
@@ -38,7 +38,7 @@ describe(NatsBroker, () => {
 			});
 			const stalled = proxy.stallOn(topicSubject(new Topic(topic)));
 
-			const emit = emitOutcome(flume.emit(topic, 1));
+			const emit = outcomeOf(flume.emit(topic, 1));
 			await stalled;
 			const underTheDefault = await rejectionOf(
 				witness.client.publish(topicSubject(new Topic(topic)), "witness"),
@@ -73,15 +73,9 @@ describe(NatsBroker, () => {
 				}),
 			);
 
-			const whileStalled = await emitOutcome(flume.emit(topic, "late"));
+			const whileStalled = await outcomeOf(flume.emit(topic, "late"));
 			proxy.resume();
-			await pollUntil(
-				"an emit is admitted once the flush round trip completes",
-				async () =>
-					(await emitOutcome(flume.emit(topic, "after"))) === "stored",
-				5_000,
-				systemClock,
-			);
+			await untilStored(() => flume.emit(topic, "after"), 5_000, systemClock);
 
 			expect({
 				unknown: new Set(unknown),
@@ -115,17 +109,11 @@ describe(NatsBroker, () => {
 					timeout: PUBLISH_REQUEST_TIMEOUT_MS,
 				}),
 			);
-			const whileStalled = await emitOutcome(flume.emit(topic, "late"));
+			const whileStalled = await outcomeOf(flume.emit(topic, "late"));
 
 			proxy.sever();
 			proxy.resume();
-			await pollUntil(
-				"an emit is admitted once the client dials again",
-				async () =>
-					(await emitOutcome(flume.emit(topic, "after"))) === "stored",
-				10_000,
-				systemClock,
-			);
+			await untilStored(() => flume.emit(topic, "after"), 10_000, systemClock);
 
 			expect({ pastTheRequests, whileStalled }).toEqual({
 				pastTheRequests: expect.any(TimeoutError),

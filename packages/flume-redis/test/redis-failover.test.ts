@@ -1,20 +1,20 @@
 import { describe, expect, it } from "bun:test";
 import { SystemClock, SystemRandom } from "@joaofnds/flume";
 import { FakeProbe, RecordingHandler } from "@joaofnds/flume/testing";
-import { failoverScenario, pollUntil } from "@joaofnds/flume-test-support";
+import {
+	failoverScenario,
+	pollUntil,
+	untilStored,
+} from "@joaofnds/flume-test-support";
 import { RedisBroker, redisBroker } from "../src/redis-broker";
 import { CHECK_INTERVAL_MS } from "../src/redis-liveness";
 import { MEMORY_READ_INTERVAL_MS } from "../src/redis-memory-guard";
 import { BillingInstances } from "./support/billing-instances";
 import { EmitOutcomes } from "./support/emit-outcomes";
-import {
-	REFUSAL_WITHIN_MS,
-	refusal,
-	refusedWithin,
-} from "./support/emit-refusal";
 import { FailoverServers } from "./support/failover-servers";
 import { GatedParkingHandler } from "./support/gated-parking-handler";
 import { pendingIn, positionsIn, storedEventsIn } from "./support/redis-reads";
+import { REFUSAL_WITHIN_MS, refusedWithin } from "./support/refused-within";
 import { deliveryCountIn, settledIn } from "./support/replica-reads";
 
 const LEASE_MS = 5_000;
@@ -85,9 +85,8 @@ describe(RedisBroker, () => {
 			await flume.start();
 			await servers.switchOver();
 
-			await pollUntil(
-				"an emit is stored",
-				async () => (await refusal(flume.emit(topic, 1))) === "stored",
+			await untilStored(
+				() => flume.emit(topic, 1),
 				MOVES_WITHIN_MS,
 				systemClock,
 			);
@@ -133,9 +132,8 @@ describe(RedisBroker, () => {
 			const storedWhileRefused =
 				(await servers.storedOnReplica(topic)) - storedBefore;
 			await servers.freeMemory();
-			await pollUntil(
-				"an emit is stored",
-				async () => (await refusal(flume.emit(topic, 1))) === "stored",
+			await untilStored(
+				() => flume.emit(topic, 1),
 				REFUSAL_WITHIN_MS,
 				systemClock,
 			);

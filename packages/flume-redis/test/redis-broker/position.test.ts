@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
 import { Subscription, TopologyLostError } from "@joaofnds/flume";
+import { rejectionOf } from "@joaofnds/flume-test-support";
 import { RedisBroker } from "../../src/redis-broker";
 import { RedisConnection } from "../../src/redis-connection";
 import {
@@ -174,12 +175,9 @@ describe(RedisBroker, () => {
 			const broker = await brokers.connect();
 			const { subscriptions } = declaration(uniqueTopic());
 
-			const failure = await broker.topology
-				.createPosition(subscriptions[0], "retained")
-				.then(
-					() => undefined,
-					(error: unknown) => error,
-				);
+			const failure = await rejectionOf(
+				broker.topology.createPosition(subscriptions[0], "retained"),
+			);
 
 			expect(failure).toBeInstanceOf(TopologyLostError);
 		});

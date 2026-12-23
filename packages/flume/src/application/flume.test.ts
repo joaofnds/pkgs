@@ -52,6 +52,7 @@ describe(Flume, () => {
 		const payloads = broker.published.map(({ body }) =>
 			new JsonCodec().decode(Envelope.parse(body).payload),
 		);
+
 		expect(payloads).toEqual([{ userId: "1" }]);
 	});
 

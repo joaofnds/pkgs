@@ -8,9 +8,8 @@ import {
 } from "@joaofnds/flume";
 import {
 	FaultProxy,
-	outcomeOf,
-	pollUntil,
 	rejectionOf,
+	untilStored,
 } from "@joaofnds/flume-test-support";
 import { NatsBroker } from "../src/nats-broker";
 import { topicStreamName, topicSubject } from "../src/nats-names";
@@ -46,11 +45,8 @@ describe(NatsBroker, () => {
 			await repliesDropped;
 			const beforeRetry = await inspector.manager.streams.info(stream);
 			proxy.sever();
-			await pollUntil(
-				"a retry after the reconnect is stored",
-				async () =>
-					(await outcomeOf(flume.emit(topic, 1, { id: "order-1" }))) ===
-					"stored",
+			await untilStored(
+				() => flume.emit(topic, 1, { id: "order-1" }),
 				10_000,
 				systemClock,
 			);

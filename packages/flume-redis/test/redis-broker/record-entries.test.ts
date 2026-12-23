@@ -6,6 +6,7 @@ import {
 } from "@joaofnds/flume";
 import { RecordingHandler } from "@joaofnds/flume/testing";
 import {
+	cutOff,
 	FaultProxy,
 	pollUntil,
 	rejectionOf,
@@ -13,7 +14,6 @@ import {
 import { RedisBroker } from "../../src/redis-broker";
 import { brokerUrl } from "../broker-url";
 import { BillingInstances } from "../support/billing-instances";
-import { cutOff } from "../support/cut-off";
 import { errorReply } from "../support/error-reply";
 import { InspectedServer } from "../support/inspected-server";
 import { OpenedBrokers } from "../support/opened-brokers";
@@ -43,12 +43,9 @@ describe(RedisBroker, () => {
 			await using user = await server.userWithout("get");
 			const broker = await brokers.connect({ url: user.url });
 
-			const refusal = await broker.topology
-				.readEntry({ kind: "topic", topic: uniqueTopic() })
-				.then(
-					() => "read",
-					(error: unknown) => error,
-				);
+			const refusal = await rejectionOf(
+				broker.topology.readEntry({ kind: "topic", topic: uniqueTopic() }),
+			);
 
 			expect(refusal).toEqual(
 				expect.objectContaining({
@@ -62,14 +59,11 @@ describe(RedisBroker, () => {
 		it("refuses as disconnected while the server is unreachable", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());
 			const broker = await brokers.connect({ url: proxy.url });
-			await cutOff(proxy, broker);
+			await cutOff(proxy, () => broker.connected, systemClock);
 
-			const refusal = await broker.topology
-				.readEntry({ kind: "topic", topic: uniqueTopic() })
-				.then(
-					() => "read",
-					(error: unknown) => error,
-				);
+			const refusal = await rejectionOf(
+				broker.topology.readEntry({ kind: "topic", topic: uniqueTopic() }),
+			);
 
 			expect(refusal).toEqual(
 				expect.objectContaining({
@@ -162,9 +156,8 @@ describe(RedisBroker, () => {
 			await using user = await server.userWithout("xlen");
 			const broker = await brokers.connect({ url: user.url });
 
-			const refusal = await broker.topology.topicLength(uniqueTopic()).then(
-				() => "read",
-				(error: unknown) => error,
+			const refusal = await rejectionOf(
+				broker.topology.topicLength(uniqueTopic()),
 			);
 
 			expect(refusal).toEqual(
@@ -179,11 +172,10 @@ describe(RedisBroker, () => {
 		it("refuses as disconnected while the server is unreachable", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());
 			const broker = await brokers.connect({ url: proxy.url });
-			await cutOff(proxy, broker);
+			await cutOff(proxy, () => broker.connected, systemClock);
 
-			const refusal = await broker.topology.topicLength(uniqueTopic()).then(
-				() => "read",
-				(error: unknown) => error,
+			const refusal = await rejectionOf(
+				broker.topology.topicLength(uniqueTopic()),
 			);
 
 			expect(refusal).toEqual(
@@ -293,15 +285,12 @@ describe(RedisBroker, () => {
 				new TextEncoder().encode(text),
 			);
 			await server.client.hSet(`flume:{${unreadable.name}}:topic`, "f", "v");
-			const failed = await broker.topology
-				.replaceEntry(
+			await rejectionOf(
+				broker.topology.replaceEntry(
 					{ kind: "topic", topic: unreadable },
 					{ current: one, next: two },
-				)
-				.then(
-					() => "resolved",
-					() => "rejected",
-				);
+				),
+			);
 			await broker.topology.createEntry(
 				{ kind: "topic", topic: other },
 				() => one,
@@ -313,10 +302,7 @@ describe(RedisBroker, () => {
 				{ current: one, next: two },
 			);
 
-			expect({ failed, replaced }).toEqual({
-				failed: "rejected",
-				replaced: true,
-			});
+			expect(replaced).toBe(true);
 		});
 	});
 });
