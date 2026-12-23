@@ -87,6 +87,35 @@ describe(longOutageScenario, () => {
 		expect(await firstRedelivered.promise).toBe(SECOND_ID);
 	});
 
+	describe("when the run fails during the outage", () => {
+		it("gives the broker back", async () => {
+			const controls = serverLongOutageControls(server, clock);
+			let cut = false;
+
+			await rejectionOf(
+				runOnClock(
+					clock,
+					longOutageScenario({
+						...controls,
+						cut: () => {
+							cut = true;
+							controls.cut();
+						},
+						restore: () => {
+							cut = false;
+							controls.restore();
+						},
+						heapAfterCollection: () => {
+							throw new Error("the heap cannot be read");
+						},
+					}),
+				),
+			);
+
+			expect(cut).toBe(false);
+		});
+	});
+
 	describe("when the outage is shorter than three sample periods", () => {
 		it("refuses to run", async () => {
 			const controls = serverLongOutageControls(server, clock);

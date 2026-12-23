@@ -14,6 +14,14 @@ export class RunningInstances {
 	}
 
 	async stopAll(): Promise<void> {
-		for (const app of this.running) await this.stop(app);
+		const stops = await Promise.allSettled(
+			[...this.running].map((app) => this.stop(app)),
+		);
+		const failures = stops.flatMap((stop) =>
+			stop.status === "rejected" ? [stop.reason] : [],
+		);
+
+		if (failures.length > 0)
+			throw new AggregateError(failures, "instances failed to stop");
 	}
 }

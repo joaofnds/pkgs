@@ -106,6 +106,25 @@ describe(FaultProxy, () => {
 				]);
 			},
 		);
+
+		describe("when traffic is already held", () => {
+			it("holds what a connection sends before the marker too", async () => {
+				const client = await clients.connect(proxy.url);
+				const control = await clients.connect(upstream.url);
+				const firstHeld = proxy.stallOn("first");
+				client.send("first");
+				await firstHeld;
+				const before = upstream.received();
+
+				const lastHeld = proxy.stallOn("last");
+				client.send("next");
+				client.send("last");
+				await lastHeld;
+				await roundTrip(control);
+
+				expect(upstream.received() - before).toBe(ROUND_TRIP_BYTES);
+			});
+		});
 	});
 
 	describe("stall", () => {

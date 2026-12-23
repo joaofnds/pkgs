@@ -147,18 +147,8 @@ class LongOutageRun {
 	}
 
 	private async outage(): Promise<LongOutageEvidence> {
-		this.controls.cut();
-		await pollUntil(
-			"the instance reads disconnected",
-			() => !this.app.flume.status().connected,
-			this.controls.settleWithinMs,
-			this.controls.clock,
-		);
+		const evidence = await this.whileCut();
 
-		const emitted = await this.emitWhileCut();
-		const heldSlots = this.held;
-
-		this.controls.restore();
 		await pollUntil(
 			"the instance reads connected",
 			() => this.app.flume.status().connected,
@@ -166,7 +156,23 @@ class LongOutageRun {
 			this.controls.clock,
 		);
 
-		return { ...emitted, heldSlots };
+		return evidence;
+	}
+
+	private async whileCut(): Promise<LongOutageEvidence> {
+		this.controls.cut();
+		try {
+			await pollUntil(
+				"the instance reads disconnected",
+				() => !this.app.flume.status().connected,
+				this.controls.settleWithinMs,
+				this.controls.clock,
+			);
+
+			return { ...(await this.emitWhileCut()), heldSlots: this.held };
+		} finally {
+			this.controls.restore();
+		}
 	}
 
 	private async emitWhileCut(): Promise<Omit<LongOutageEvidence, "heldSlots">> {

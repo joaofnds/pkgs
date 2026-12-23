@@ -81,7 +81,6 @@ export class FaultProxy implements Disposable {
 			marker: new RequestMarker(pattern),
 			held: held.resolve,
 		};
-		this.stalled = false;
 
 		return held.promise;
 	}
@@ -227,7 +226,7 @@ export class FaultProxy implements Disposable {
 		if (fault && !fault.connection && fault.marker.matches(pair, chunk))
 			fault.connection = pair;
 
-		if (!this.stalled && this.stallTrigger?.marker.matches(pair, chunk)) {
+		if (this.stallTrigger?.marker.matches(pair, chunk)) {
 			this.stalled = true;
 			this.stallTrigger.held();
 		}
