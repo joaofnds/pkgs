@@ -9,7 +9,7 @@ export interface RequestsInFlight {
 
 /** How many requests of each kind a fault must catch for the run to have been under load. */
 export const REQUESTS_CAUGHT = 3;
-const CAUGHT_WITHIN_MS = 10_000;
+export const CAUGHT_WITHIN_MS = 10_000;
 
 /** Waits until several emits and several acknowledgements wait on an answer, which a fault does once it has stopped the answers and before it breaks the connections. */
 export function untilInFlight(

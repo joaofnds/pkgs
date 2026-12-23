@@ -13,7 +13,10 @@ export async function severInFlight({
 	readonly clock: Clock;
 }): Promise<void> {
 	proxy.stall();
-	await untilInFlight(requests, clock);
-	proxy.sever();
-	proxy.resume();
+	try {
+		await untilInFlight(requests, clock);
+		proxy.sever();
+	} finally {
+		proxy.resume();
+	}
 }
