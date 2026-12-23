@@ -1,6 +1,7 @@
 const PREFIX = "$JS.ACK.";
 const TOKENS_WITHOUT_DOMAIN = 9;
 const TOKENS_WITH_DOMAIN = 11;
+const WHOLE_NUMBER = /^\d+$/;
 
 export interface AckSubject {
 	readonly stream: string;
@@ -22,6 +23,8 @@ export function parseAckSubject(subject: string): AckSubject | undefined {
 		_consumerSequence,
 		timestampNanos,
 	] = fields;
+	if (![deliveryCount, streamSequence, timestampNanos].every(isWholeNumber))
+		return undefined;
 
 	return {
 		stream,
@@ -30,6 +33,10 @@ export function parseAckSubject(subject: string): AckSubject | undefined {
 		streamSequence: Number(streamSequence),
 		timestampNanos: BigInt(timestampNanos),
 	};
+}
+
+function isWholeNumber(token: string): boolean {
+	return WHOLE_NUMBER.test(token);
 }
 
 function fieldsOf(subject: string): readonly string[] | undefined {

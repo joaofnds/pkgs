@@ -113,14 +113,18 @@ describe(ReplyDelivery, () => {
 	});
 
 	describe("when its reply is not an acknowledgement subject", () => {
-		it.each([undefined, "_INBOX.abc", "$JS.ACK.too.short"])(
-			"refuses the reply %p",
-			(reply) => {
-				expect(
-					() => new ReplyDelivery(new StubReply(reply), new SpyRequests()),
-				).toThrow(NotAJetStreamDeliveryError);
-			},
-		);
+		it.each([
+			undefined,
+			"_INBOX.abc",
+			"$JS.ACK.too.short",
+			"$JS.ACK.flume__orders.shipping.often.42.7.1700000000123456789.0",
+			"$JS.ACK.flume__orders.shipping.3.first.7.1700000000123456789.0",
+			"$JS.ACK.flume__orders.shipping.3.42.7.yesterday.0",
+		])("refuses the reply %p", (reply) => {
+			expect(
+				() => new ReplyDelivery(new StubReply(reply), new SpyRequests()),
+			).toThrow(NotAJetStreamDeliveryError);
+		});
 	});
 });
 

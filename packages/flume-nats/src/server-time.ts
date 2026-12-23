@@ -1,8 +1,13 @@
-import { StreamInfo } from "@nats-io/jetstream";
 import { ServerTimeMissingError } from "./server-time-missing-error";
 
-export function serverTimeMs(info: StreamInfo): number {
-	if (info.ts === undefined) throw new ServerTimeMissingError(info.config.name);
+interface TimedStreamInfo {
+	readonly ts?: string;
+	readonly config: { readonly name: string };
+}
 
-	return Date.parse(info.ts);
+export function serverTimeMs({ ts = "", config }: TimedStreamInfo): number {
+	const timeMs = Date.parse(ts);
+	if (Number.isNaN(timeMs)) throw new ServerTimeMissingError(config.name);
+
+	return timeMs;
 }
