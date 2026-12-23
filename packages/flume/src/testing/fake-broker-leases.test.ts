@@ -236,27 +236,55 @@ describe(FakeBroker, () => {
 			]);
 		});
 
-		describe("when a reconcile changed the subscription's lease", () => {
-			it("redelivers a delivery held past the new lease", async () => {
-				const charge = await RecordingMember.join(
-					broker,
-					ordersSubscription("charge"),
-					holds,
-				);
-				await broker.topology.reconcilePosition(
-					ordersSubscription("charge", { leaseMs: MIN_LEASE_MS }),
-				);
-				await publishOrders(broker, 1);
-				await broker.idle();
+		it("holds each delivery for the lease its consumer's terms give when it is made", async () => {
+			const terms = { leaseMs: DEFAULT_LEASE_MS, removesAcknowledged: false };
+			const charge = await RecordingMember.join(
+				broker,
+				ordersSubscription("charge"),
+				holds,
+				terms,
+			);
+			terms.leaseMs = MIN_LEASE_MS;
+			await publishOrders(broker, 1);
+			await broker.idle();
 
-				clock.advance(MIN_LEASE_MS);
-				await broker.idle();
+			clock.advance(MIN_LEASE_MS);
+			await broker.idle();
 
-				expect(charge.attempts()).toEqual([
-					[1, 1],
-					[1, 2],
-				]);
-			});
+			expect(charge.attempts()).toEqual([
+				[1, 1],
+				[1, 2],
+			]);
+		});
+
+		it("keeps the delivery with its new holder when a held park of the last one reaches the server late", async () => {
+			const release = broker.holdParks();
+			await RecordingMember.join(broker, ordersSubscription("charge"), holds);
+			await publishOrders(broker, 1);
+			await broker.idle();
+			const parking = broker.deliveries[0].park(new Uint8Array(), unbounded);
+			clock.advance(DEFAULT_LEASE_MS);
+			await broker.idle();
+
+			release();
+
+			expect([await parking, await broker.deliveries[1].extend()]).toEqual([
+				"fenced",
+				"held",
+			]);
+		});
+
+		it("finds the delivery fenced when a held extension reaches the server after its lease ended", async () => {
+			await RecordingMember.join(broker, ordersSubscription("charge"), holds);
+			await publishOrders(broker, 1);
+			await broker.idle();
+			const release = broker.deliveries[0].holdExtensions();
+			const extending = broker.deliveries[0].extend();
+			clock.advance(DEFAULT_LEASE_MS);
+
+			release();
+
+			expect(await extending).toBe("fenced");
 		});
 
 		it("keeps a held delivery with its holder until its lease ends", async () => {
@@ -299,15 +327,13 @@ describe(FakeBroker, () => {
 			},
 		);
 
-		it("records nothing a holder asks after its lease ended", async () => {
+		it("records no hand-back and no park a holder asks for after its lease ended", async () => {
 			const expired = await expiredOrder(broker, clock);
 
-			await expired.extend();
 			await expired.nack();
 			await expired.park(new Uint8Array(), unbounded);
 
 			expect(expired).toMatchObject({
-				extensions: 0,
 				nacked: false,
 				parked: undefined,
 			});
@@ -378,16 +404,16 @@ describe(FakeBroker, () => {
 			);
 		});
 
-		it("fails an extend whose connection drops before the reply as unconfirmed", async () => {
+		it("fails a held extension as unconfirmed when the connection drops before it reaches the server", async () => {
 			await RecordingMember.join(broker, ordersSubscription("charge"), holds);
 			await publishOrders(broker, 1);
 			await broker.idle();
 			const [delivery] = broker.deliveries;
-			const reply = delivery.holdExtensionReplies();
+			const release = delivery.holdExtensions();
 			const extending = rejectionOf(delivery.extend());
 
 			broker.dropConnection();
-			reply();
+			release();
 
 			expect(await extending).toEqual(anError(SettlementUnconfirmedError));
 		});

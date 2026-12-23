@@ -2,6 +2,7 @@ import { EventId } from "../domain/event-id";
 import { Subscription } from "../domain/subscription";
 import { SubscriptionAddress } from "../domain/subscription-address";
 import { Topic } from "../domain/topic";
+import { Clock } from "../ports/clock";
 import { Bytes } from "../ports/codec";
 import {
 	Broker,
@@ -62,6 +63,7 @@ export class FakeBroker implements Broker {
 	readonly deliveries: FakeDeliveredMessage[] = [];
 	readonly topology: TopologyStore;
 	memory?: MemoryUse;
+	private readonly clock: Clock;
 	private readonly connection: FakeConnection;
 	private readonly topologyFaults: TopologyFaults;
 	private readonly parkingStore: FakeParkingStore;
@@ -81,11 +83,17 @@ export class FakeBroker implements Broker {
 		readonly instance: FlumeInstance,
 		readonly server: FakeServerState,
 	) {
-		const { id, clock } = instance;
+		const { id } = instance;
+		const clock = server.clockFrom(instance.clock);
 
+		this.clock = clock;
 		this.connection = new FakeConnection(id);
 		this.topologyFaults = new TopologyFaults(id, this.connection);
-		this.topology = new FakeTopologyStore(server, clock, this.topologyFaults);
+		this.topology = new FakeTopologyStore(
+			server,
+			instance,
+			this.topologyFaults,
+		);
 		this.parkingStore = new FakeParkingStore(server, this.connection, clock);
 		this.retentionSweep = new FakeRetentionSweep(
 			server,
@@ -146,7 +154,7 @@ export class FakeBroker implements Broker {
 	async connect(signal: AbortSignal): Promise<void> {
 		await this.connection.dialled(signal);
 
-		this.restoreConnection();
+		this.consumers.reconnect();
 	}
 
 	async close(signal: AbortSignal): Promise<void> {
@@ -277,16 +285,16 @@ export class FakeBroker implements Broker {
 
 		if (this.publishFailure) throw this.publishFailure(eventId);
 
-		if (this.server.isLost(topic))
-			throw new PublishRejectedError("lost", eventId);
-
 		if (this.holdingPublishes)
 			await this.held.hold(new HeldPublish(topic, body));
+
+		if (this.server.isLost(topic))
+			throw new PublishRejectedError("lost", eventId);
 
 		if (this.server.isFull(topic, body))
 			throw new PublishRefusedError("full", eventId);
 
-		const nowMs = this.server.nowMs(this.instance.clock);
+		const nowMs = this.clock.now().getTime();
 
 		if (!this.deduplicating) {
 			this.server.append(topic, body, nowMs);
@@ -322,25 +330,32 @@ export class FakeBroker implements Broker {
 
 	async prepare(
 		sub: Subscription,
-		_terms: ConsumerTerms,
+		terms: ConsumerTerms,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
 		signal: AbortSignal,
 	): Promise<PreparedConsumer> {
+		signal.throwIfAborted();
+
 		if (this.prepareHold?.(sub)) await this.closedOrAborted(signal);
 
 		if (this.prepareFailure?.affected(sub)) throw this.prepareFailure.cause;
 
-		return new FakeConsumer({
+		const consumer = new FakeConsumer({
 			sub,
+			terms,
 			deliver,
-			instance: this.instance,
+			instanceId: this.instance.id,
+			clock: this.clock,
 			server: this.server,
 			connection: this.connection,
 			deliveries: this.line,
 			stops: this.stops,
-			joined: (consumer) => this.consumers.add(consumer),
 			delivered: (msg) => this.deliveries.push(msg),
 		});
+
+		this.consumers.add(consumer);
+
+		return consumer;
 	}
 
 	lose(
@@ -394,8 +409,7 @@ export class FakeBroker implements Broker {
 				entry: {
 					id,
 					body,
-					storedAtServerMs:
-						storedAtServerMs ?? this.server.nowMs(this.instance.clock),
+					storedAtServerMs: storedAtServerMs ?? this.clock.now().getTime(),
 					route: "topic",
 				},
 				deliveryCount: count,

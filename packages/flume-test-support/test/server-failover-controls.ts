@@ -66,7 +66,7 @@ export function serverFailoverControls(
 			failedOver ? 0 : (holderCounts.get(messageId) ?? 0),
 		settledOnReplica: async () => [],
 		stallHolder: async () => {
-			for (const message of held) releases.push(message.holdExtensionReplies());
+			for (const message of held) releases.push(message.holdExtensions());
 		},
 		resumeHolder: async () => {
 			for (const release of releases.splice(0)) release();

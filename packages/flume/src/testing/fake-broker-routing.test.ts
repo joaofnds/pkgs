@@ -1,6 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { DEFAULT_LEASE_MS } from "../domain/subscription";
-import { type DeliveredMessage, EventId, Retention, Topic } from "../index";
+import {
+	type DeliveredMessage,
+	DeliveryMode,
+	EventId,
+	Retention,
+	Topic,
+} from "../index";
 import { acks } from "../test-support/acks";
 import { billingSubscription } from "../test-support/billing-subscription";
 import { connectedBroker } from "../test-support/connected-broker";
@@ -62,6 +68,19 @@ describe(FakeBroker, () => {
 			await publishOrders(broker, 1);
 
 			const late = await RecordingMember.join(broker, audit);
+			await broker.idle();
+
+			expect(late.attempts()).toEqual([[1, 1]]);
+		});
+
+		it("keeps for a broadcast position what is published before its consumer joins", async () => {
+			const broadcast = ordersSubscription("refresh-cache", {
+				delivery: DeliveryMode.Broadcast,
+			});
+			await broker.topology.createPosition(broadcast, "new");
+			await publishOrders(broker, 1);
+
+			const late = await RecordingMember.join(broker, broadcast);
 			await broker.idle();
 
 			expect(late.attempts()).toEqual([[1, 1]]);

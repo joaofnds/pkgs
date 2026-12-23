@@ -53,15 +53,21 @@ export class FakeConnection {
 	async dialled(signal: AbortSignal): Promise<void> {
 		signal.throwIfAborted();
 
-		if (!this.holdingDials) return;
+		const dial = new AbortController();
+		const cut = AbortSignal.any([signal, dial.signal]);
 
-		this.dial = new AbortController();
-		await pendingUntil(AbortSignal.any([signal, this.dial.signal]));
+		this.dial = dial;
+
+		await (this.holdingDials ? pendingUntil(cut) : Promise.resolve());
+
+		cut.throwIfAborted();
+		this.establish();
 	}
 
 	establish(): void {
 		if (this.closed.signal.aborted) this.closed = new AbortController();
 
+		this.dial = undefined;
 		this.isConnected = true;
 		this.connections += 1;
 	}
@@ -102,6 +108,7 @@ export class FakeConnection {
 		} catch (cause) {
 			closing.resolve();
 			this.closing = undefined;
+
 			throw new CloseIncompleteError({
 				outstanding: ["fake connection"],
 				cause,

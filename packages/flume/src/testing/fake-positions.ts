@@ -7,104 +7,102 @@ import { BrokerResource, BrokerSetting } from "../ports/topology-store";
 import { FakeGroup, GroupEntry } from "./fake-group";
 
 interface Position {
-	readonly subscription: Subscription;
+	readonly group: FakeGroup;
 	readonly settings: readonly BrokerSetting[];
+}
+
+export interface PositionAddress {
+	readonly subscription: Subscription;
+	readonly instanceId?: string;
 }
 
 export class FakePositions {
 	private readonly positions = new Map<string, Position>();
-	private readonly groups = new Map<string, FakeGroup>();
-	private readonly removedGroups = new Set<string>();
+	private readonly removed = new Set<string>();
 	private readonly redriven = new Map<string, readonly GroupEntry[]>();
 
 	constructor(
 		private readonly acknowledged: (topic: Topic, entry: GroupEntry) => void,
 	) {}
 
-	inspect(subscription: Subscription): BrokerResource {
-		const position = this.positions.get(subscription.key());
+	inspect(address: PositionAddress): BrokerResource {
+		const position = this.positions.get(positionKey(address));
 		if (position === undefined) return { kind: "absent" };
 
 		return { kind: "present", settings: position.settings };
 	}
 
-	has(subscription: Subscription): boolean {
-		return this.positions.has(subscription.key());
+	has(address: PositionAddress): boolean {
+		return this.positions.has(positionKey(address));
 	}
 
-	seed(subscription: Subscription, settings: readonly BrokerSetting[]): void {
-		this.positions.set(subscription.key(), { subscription, settings });
+	seed(address: PositionAddress, settings: readonly BrokerSetting[]): void {
+		this.positions.set(positionKey(address), {
+			group: this.group(address),
+			settings,
+		});
 	}
 
-	create(subscription: Subscription): void {
-		this.seed(subscription, []);
+	create(address: PositionAddress, owed: readonly GroupEntry[]): void {
+		const group = this.group(address);
+		const key = address.subscription.key();
+		const waiting =
+			group.instanceId === undefined ? this.waitingRedriven(key) : [];
 
-		if (subscription.delivery !== DeliveryMode.Competing) return;
-
-		const key = subscription.key();
-		const group = this.groupAt(key, subscription);
-		const waiting = this.redriven.get(key) ?? [];
-
-		this.redriven.delete(key);
-
-		for (const entry of waiting) group.offer(entry);
+		for (const entry of [...waiting, ...owed]) group.offer(entry);
 	}
 
-	offer(subscription: Subscription, entries: readonly GroupEntry[]): void {
-		const group = this.groupAt(subscription.key(), subscription);
+	reconcile(address: PositionAddress): void {
+		const position = this.positions.get(positionKey(address));
+		if (position === undefined) return;
 
-		for (const entry of entries) group.offer(entry);
-	}
-
-	reconcile(subscription: Subscription): void {
-		const key = subscription.key();
-		const position = this.positions.get(key);
-
-		this.groups.get(key)?.reconcileLease(subscription.leaseMs);
-		if (position)
-			this.seed(
-				position.subscription,
-				position.settings.map((setting) => ({
-					...setting,
-					actual: setting.declared,
-				})),
-			);
+		this.seed(
+			address,
+			position.settings.map((setting) => ({
+				...setting,
+				actual: setting.declared,
+			})),
+		);
 	}
 
 	delete(affected: (sub: Subscription) => boolean): void {
-		for (const [key, position] of this.positions)
-			if (affected(position.subscription)) this.positions.delete(key);
-		for (const [key, group] of this.groups)
-			if (affected(group.sub)) this.removeGroup(key);
+		for (const [key, { group }] of this.positions)
+			if (affected(group.sub)) this.remove(key);
+	}
+
+	forgetRedriven(subscription: SubscriptionAddress): void {
+		this.redriven.delete(subscription.key());
 	}
 
 	routeRedriven(subscription: SubscriptionAddress, entry: GroupEntry): void {
 		const key = subscription.key();
-		const group = this.groups.get(key);
-		if (group) {
-			group.offer(entry);
-
-			return;
-		}
-
-		this.redriven.set(key, [...(this.redriven.get(key) ?? []), entry]);
+		const position = this.positions.get(key);
+		if (position === undefined)
+			this.redriven.set(key, [...(this.redriven.get(key) ?? []), entry]);
+		else position.group.offer(entry);
 	}
 
-	group(sub: Subscription, instanceId: string): FakeGroup {
-		if (sub.delivery !== DeliveryMode.Broadcast)
-			return this.groupAt(sub.key(), sub);
+	group(address: PositionAddress): FakeGroup {
+		const key = positionKey(address);
+		const existing = this.positions.get(key);
+		if (existing) return existing.group;
 
-		return this.groupAt(
-			instanceKey({ subscription: sub, instanceId }),
-			sub,
-			instanceId,
-		);
+		const { subscription, instanceId } = address;
+		const group = new FakeGroup({
+			sub: subscription,
+			instanceId: isBroadcast(subscription) ? instanceId : undefined,
+			acknowledged: (entry) => this.acknowledged(subscription.topic, entry),
+		});
+
+		this.positions.set(key, { group, settings: [] });
+
+		return group;
 	}
 
 	groupsOf(topic: Topic): readonly FakeGroup[] {
-		return [...this.groups.values()].filter((group) =>
-			group.sub.topic.equals(topic),
-		);
+		return [...this.positions.values()]
+			.map(({ group }) => group)
+			.filter(({ sub }) => sub.topic.equals(topic));
 	}
 
 	observed(topic: Topic, nowMs: number): readonly ObservedPosition[] {
@@ -125,44 +123,43 @@ export class FakePositions {
 				? subscription.key()
 				: instanceKey({ subscription, instanceId });
 
-		return this.groups.get(key)?.pending ?? 0;
+		return this.positions.get(key)?.group.pending ?? 0;
 	}
 
 	leave(position: InstancePosition): void {
-		this.groups.delete(instanceKey(position));
+		this.positions.delete(instanceKey(position));
 	}
 
 	deleteInstance(position: InstancePosition): void {
-		this.removeGroup(instanceKey(position));
+		this.remove(instanceKey(position));
 	}
 
 	wasRemoved(position: InstancePosition): boolean {
-		return this.removedGroups.has(instanceKey(position));
+		return this.removed.has(instanceKey(position));
 	}
 
-	private groupAt(
-		key: string,
-		sub: Subscription,
-		instanceId?: string,
-	): FakeGroup {
-		const existing = this.groups.get(key);
-		if (existing) return existing;
+	private waitingRedriven(key: string): readonly GroupEntry[] {
+		const waiting = this.redriven.get(key) ?? [];
 
-		const group = new FakeGroup({
-			sub,
-			instanceId,
-			acknowledged: (entry) => this.acknowledged(sub.topic, entry),
-		});
+		this.redriven.delete(key);
 
-		this.groups.set(key, group);
-
-		return group;
+		return waiting;
 	}
 
-	private removeGroup(key: string): void {
-		this.groups.delete(key);
-		this.removedGroups.add(key);
+	private remove(key: string): void {
+		this.positions.delete(key);
+		this.removed.add(key);
 	}
+}
+
+function isBroadcast(subscription: Subscription): boolean {
+	return subscription.delivery === DeliveryMode.Broadcast;
+}
+
+function positionKey({ subscription, instanceId }: PositionAddress): string {
+	if (!isBroadcast(subscription)) return subscription.key();
+
+	return JSON.stringify([subscription.key(), instanceId]);
 }
 
 function instanceKey({ subscription, instanceId }: InstancePosition): string {

@@ -38,7 +38,7 @@ export function serverPausedHolderControls(
 			});
 		},
 		pause: async () => {
-			for (const message of held) releases.push(message.holdExtensionReplies());
+			for (const message of held) releases.push(message.holdExtensions());
 		},
 		resume: async () => {
 			for (const release of releases.splice(0)) release();

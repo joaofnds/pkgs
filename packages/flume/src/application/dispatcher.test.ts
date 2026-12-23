@@ -17,6 +17,7 @@ import { connectedBroker } from "../test-support/connected-broker";
 import { dispatcherOptions } from "../test-support/dispatcher-options";
 import { nextTurn } from "../test-support/event-loop-turn";
 import { FailingPublisher } from "../test-support/failing-publisher";
+import { fakeInstance } from "../test-support/fake-instance";
 import { GatedTopologyStore } from "../test-support/gated-topology-store";
 import { MiscountingCodec } from "../test-support/miscounting-codec";
 import { PublishCountingProbe } from "../test-support/publish-counting-probe";
@@ -398,7 +399,10 @@ describe(Dispatcher, () => {
 
 	describe("when the topic's entry read outlasts the publish deadline", () => {
 		it("refuses the event as record-unavailable and never publishes it", async () => {
-			const store = new GatedTopologyStore(new FakeServer(), clock, UNGUARDED);
+			const store = new GatedTopologyStore(
+				new FakeServer(),
+				fakeInstance(clock),
+			);
 			await new Declarer(store).declare({
 				topics: [agedTopic(topic, DEFAULT_RETENTION_AGE_MS)],
 				subscriptions: [],
@@ -426,7 +430,7 @@ describe(Dispatcher, () => {
 			const lengthRead = Promise.withResolvers<void>();
 			const store = new FakeTopologyStore(
 				new FakeServer({ capsTopicEntries: false }),
-				clock,
+				fakeInstance(clock),
 				{ ...UNGUARDED, lengthRead: () => lengthRead.promise },
 			);
 			const topics = new DeclaredTopics(store, clock, UNSWEPT_TOPICS);
@@ -463,7 +467,10 @@ describe(Dispatcher, () => {
 
 	describe("when the broker finds no stream for a topic that has no entry yet", () => {
 		it("rejects the event as not declared", async () => {
-			const store = new FakeTopologyStore(new FakeServer(), clock, UNGUARDED);
+			const store = new FakeTopologyStore(
+				new FakeServer(),
+				fakeInstance(clock),
+			);
 			const topics = new DeclaredTopics(store, clock, UNSWEPT_TOPICS);
 			topics.add(topic);
 			broker.rejectPublishes("lost");
@@ -480,7 +487,10 @@ describe(Dispatcher, () => {
 
 	describe("when the topic's entry read after a lost publish outlasts the publish deadline", () => {
 		it("rejects the event as lost", async () => {
-			const store = new GatedTopologyStore(new FakeServer(), clock, UNGUARDED);
+			const store = new GatedTopologyStore(
+				new FakeServer(),
+				fakeInstance(clock),
+			);
 			const topics = new DeclaredTopics(store, clock, UNSWEPT_TOPICS);
 			topics.add(topic);
 			broker.rejectPublishes("lost");

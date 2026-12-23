@@ -10,6 +10,7 @@ import {
 	TopologyGuards,
 	UNGUARDED,
 } from "../testing/fake-topology-store";
+import { fakeInstance } from "./fake-instance";
 import { RecordingRetentionSweep } from "./recording-retention-sweep";
 import { windowSettings } from "./window-settings";
 
@@ -47,7 +48,7 @@ export class SweepingInstance {
 				},
 				clock,
 			),
-			topology: new FakeTopologyStore(server, clock, this.guards),
+			topology: new FakeTopologyStore(server, fakeInstance(clock), this.guards),
 			failed: (topic, cause) => this.failures.push({ topic, cause }),
 			counted: (gap) => this.counted.push(gap),
 			expired: (expiry) => this.expired.push(expiry),

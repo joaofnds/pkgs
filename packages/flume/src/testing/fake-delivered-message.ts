@@ -46,7 +46,7 @@ export class FakeDeliveredMessage implements DeliveredMessage {
 	private parkAcknowledgementError: unknown;
 	private losesParkAcknowledgements = false;
 	private extensionError: unknown;
-	private extensionReply: Promise<void> = Promise.resolve();
+	private extensionRelease: Promise<void> = Promise.resolve();
 	private parkRelease: Promise<void> = Promise.resolve();
 	private claimedElsewhere = false;
 
@@ -66,9 +66,9 @@ export class FakeDeliveredMessage implements DeliveredMessage {
 	}
 
 	async park(frame: Bytes, signal: AbortSignal): Promise<Hold> {
-		if (this.fenced()) return "fenced";
-
 		await this.parkRelease;
+
+		if (this.fenced()) return "fenced";
 
 		if (this.parkError !== undefined) throw this.parkError;
 
@@ -85,12 +85,12 @@ export class FakeDeliveredMessage implements DeliveredMessage {
 		return "held";
 	}
 
-	holdExtensionReplies(): () => void {
-		const reply = Promise.withResolvers<void>();
+	holdExtensions(): () => void {
+		const released = Promise.withResolvers<void>();
 
-		this.extensionReply = reply.promise;
+		this.extensionRelease = released.promise;
 
-		return () => reply.resolve();
+		return () => released.resolve();
 	}
 
 	holdParksUntil(released: Promise<void>): void {
@@ -135,14 +135,15 @@ export class FakeDeliveredMessage implements DeliveredMessage {
 	}
 
 	async extend(): Promise<Hold> {
+		this.extensions += 1;
+
+		await this.extensionRelease;
+
 		if (this.fenced()) {
 			this.fencedExtensions += 1;
 
 			return "fenced";
 		}
-
-		this.extensions += 1;
-		await this.extensionReply;
 
 		if (this.extensionError !== undefined) throw this.extensionError;
 

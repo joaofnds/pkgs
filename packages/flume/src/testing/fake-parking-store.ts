@@ -27,8 +27,9 @@ export class FakeParkingStore implements ParkingStore {
 	async list(
 		subscription: SubscriptionAddress,
 		page: ParkingPage,
+		signal: AbortSignal,
 	): Promise<readonly ParkedEntry[]> {
-		await this.answered();
+		await this.answered(signal);
 
 		return this.server.parkedEntries(subscription, page);
 	}
@@ -37,20 +38,25 @@ export class FakeParkingStore implements ParkingStore {
 		subscription: SubscriptionAddress,
 		page: ParkingPage,
 		rules: RedriveRules,
+		signal: AbortSignal,
 	): Promise<RedriveOutcome> {
-		await this.answered();
+		await this.answered(signal);
 
 		return this.server.redrive(
 			subscription,
 			page,
 			rules,
-			this.server.nowMs(this.clock),
+			this.clock.now().getTime(),
 		);
 	}
 
-	private async answered(): Promise<void> {
+	private async answered(signal: AbortSignal): Promise<void> {
+		signal.throwIfAborted();
 		this.connection.requireReadable();
 
-		if (this.holding) await pendingUntil(this.connection.untilClosed);
+		if (this.holding)
+			await pendingUntil(
+				AbortSignal.any([this.connection.untilClosed, signal]),
+			);
 	}
 }

@@ -1,4 +1,5 @@
 import {
+	type ConsumerTerms,
 	type DeliveredMessage,
 	type RunningConsumer,
 	Subscription,
@@ -17,12 +18,18 @@ export class RecordingMember {
 		broker: FakeBroker,
 		sub: Subscription,
 		settle: (msg: DeliveredMessage) => Promise<void> = acks,
+		terms?: ConsumerTerms,
 	): Promise<RecordingMember> {
 		const seen: DeliveredMessage[] = [];
-		const running = await consume(broker, sub, async (msg) => {
-			seen.push(msg);
-			await settle(msg);
-		});
+		const running = await consume(
+			broker,
+			sub,
+			async (msg) => {
+				seen.push(msg);
+				await settle(msg);
+			},
+			terms,
+		);
 
 		return new RecordingMember(running, seen);
 	}

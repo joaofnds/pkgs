@@ -2,13 +2,13 @@ import { beforeEach, describe, expect, it } from "bun:test";
 import { DEFAULT_RETENTION_AGE_MS } from "../domain/retention";
 import { elapse } from "../test-support/elapse";
 import { nextTurn } from "../test-support/event-loop-turn";
+import { fakeInstance } from "../test-support/fake-instance";
 import { GatedTopologyStore } from "../test-support/gated-topology-store";
 import { ordersOwnedBy } from "../test-support/orders-owned-by";
 import { ordersSubscription } from "../test-support/orders-subscription";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeRandom } from "../testing/fake-random";
 import { FakeServer } from "../testing/fake-server";
-import { UNGUARDED } from "../testing/fake-topology-store";
 import { DECLARATION_REREAD_PERIOD_MS } from "./declaration-reread-period";
 import { Declarer } from "./declarer";
 import { EntryReread } from "./entry-reread";
@@ -35,7 +35,7 @@ describe(EntryReread, () => {
 
 		const server = new FakeServer();
 
-		store = new GatedTopologyStore(server, clock, UNGUARDED);
+		store = new GatedTopologyStore(server, fakeInstance(clock));
 		await new Declarer(store).declare({
 			...ordersOwnedBy("billing", DEFAULT_RETENTION_AGE_MS),
 			subscriptions: [ordersSubscription("charge", { maxAttempts: 3 })],

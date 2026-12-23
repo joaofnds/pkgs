@@ -24,10 +24,9 @@ export class FakeTopics {
 	create(topic: Topic, retention: Retention): void {
 		this.lost.delete(topic.name);
 
-		if (this.settings.has(topic.name)) return;
-
-		this.settings.set(topic.name, []);
-		this.retentions.set(topic.name, retention);
+		if (!this.settings.has(topic.name)) this.settings.set(topic.name, []);
+		if (!this.retentions.has(topic.name))
+			this.retentions.set(topic.name, retention);
 	}
 
 	seed(topic: Topic, settings: readonly BrokerSetting[]): void {
@@ -35,6 +34,13 @@ export class FakeTopics {
 	}
 
 	reconcile(topic: Topic, retention: Retention): void {
+		const settings = this.settings.get(topic.name);
+		if (settings === undefined) return;
+
+		this.settings.set(
+			topic.name,
+			settings.map((setting) => ({ ...setting, actual: setting.declared })),
+		);
 		this.retentions.set(topic.name, retention);
 	}
 

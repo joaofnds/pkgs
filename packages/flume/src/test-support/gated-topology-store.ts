@@ -17,7 +17,9 @@ export class GatedTopologyStore extends FakeTopologyStore {
 		this.failure = error;
 	}
 
-	async readEntry(address: TopologyEntryAddress): Promise<StoredEntry> {
+	override async readEntry(
+		address: TopologyEntryAddress,
+	): Promise<StoredEntry> {
 		await this.gate?.promise;
 
 		const failure = this.failure;

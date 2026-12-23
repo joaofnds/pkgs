@@ -74,7 +74,7 @@ describe(Worker, () => {
 		});
 
 		it("sends no extension while the previous one is unanswered", async () => {
-			const answer = delivered.holdExtensionReplies();
+			const answer = delivered.holdExtensions();
 			await advanceInSteps(clock, { steps: 3, stepMs: 1_666 });
 			const whileUnanswered = delivered.extensions;
 

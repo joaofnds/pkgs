@@ -1,0 +1,30 @@
+import {
+	Broker,
+	ConsumerTerms,
+	PreparedConsumer,
+	Subscription,
+} from "@joaofnds/flume";
+import { BrokerDecorator, Deliver } from "../../src/broker-decorator";
+
+export class EnforcesItsOwnLease extends BrokerDecorator {
+	constructor(
+		inner: Broker,
+		private readonly leaseMs: number,
+	) {
+		super(inner);
+	}
+
+	override prepare(
+		sub: Subscription,
+		{ removesAcknowledged }: ConsumerTerms,
+		deliver: Deliver,
+		signal: AbortSignal,
+	): Promise<PreparedConsumer> {
+		return this.inner.prepare(
+			sub,
+			{ leaseMs: this.leaseMs, removesAcknowledged },
+			deliver,
+			signal,
+		);
+	}
+}

@@ -54,7 +54,7 @@ export class FakeServerState {
 	readonly published: PublishedMessage[] = [];
 	readonly capsTopicBytes: boolean;
 	readonly capsTopicEntries: boolean;
-	private readonly clock?: Clock;
+	private clock?: Clock;
 	private readonly topics: FakeTopics;
 	private readonly topologyRecord = new FakeRecord();
 	private readonly parkings = new FakeParkings(this.published);
@@ -75,8 +75,10 @@ export class FakeServerState {
 		this.topics = new FakeTopics({ capsEntries: this.capsTopicEntries });
 	}
 
-	nowMs(instanceClock: Clock): number {
-		return (this.clock ?? instanceClock).now().getTime();
+	clockFrom(instanceClock: Clock): Clock {
+		this.clock ??= instanceClock;
+
+		return this.clock;
 	}
 
 	observeLosses(listener: (lost: LostPositions) => void): void {
@@ -268,8 +270,11 @@ export class FakeServerState {
 			}));
 	}
 
-	inspectPosition(subscription: Subscription): PositionResource {
-		const position = this.positions.inspect(subscription);
+	inspectPosition(
+		subscription: Subscription,
+		instanceId?: string,
+	): PositionResource {
+		const position = this.positions.inspect({ subscription, instanceId });
 		const parkingLost = this.parkings.isLost(subscription);
 
 		if (position.kind === "absent")
@@ -292,8 +297,13 @@ export class FakeServerState {
 		};
 	}
 
-	createPosition(subscription: Subscription, start: SubscriptionStart): void {
-		const { topic } = subscription;
+	createPosition(
+		subscription: Subscription,
+		start: SubscriptionStart,
+		instanceId?: string,
+	): void {
+		const { topic, delivery } = subscription;
+		const position = { subscription, instanceId };
 
 		if (this.positionCreateError !== undefined) throw this.positionCreateError;
 
@@ -301,22 +311,27 @@ export class FakeServerState {
 
 		this.parkings.restore(subscription);
 
-		if (this.positions.has(subscription)) return;
+		if (this.positions.has(position)) return;
 
-		this.positions.create(subscription);
-		if (start === "retained")
-			this.positions.offer(subscription, this.topics.messages(topic));
+		const owesRetained =
+			start === "retained" && delivery === DeliveryMode.Competing;
+
+		this.positions.create(
+			position,
+			owesRetained ? this.topics.messages(topic) : [],
+		);
 	}
 
 	seedPosition(
 		subscription: Subscription,
 		settings: readonly BrokerSetting[],
+		instanceId?: string,
 	): void {
-		this.positions.seed(subscription, settings);
+		this.positions.seed({ subscription, instanceId }, settings);
 	}
 
-	reconcilePosition(subscription: Subscription): void {
-		this.positions.reconcile(subscription);
+	reconcilePosition(subscription: Subscription, instanceId?: string): void {
+		this.positions.reconcile({ subscription, instanceId });
 	}
 
 	deletePosition(subscription: SubscriptionAddress): void {
@@ -331,11 +346,12 @@ export class FakeServerState {
 		if (this.positionDeleteError !== undefined) throw this.positionDeleteError;
 
 		this.parkings.empty(subscription);
+		this.positions.forgetRedriven(subscription);
 		this.deletePosition(subscription);
 	}
 
-	group(sub: Subscription, instanceId: string): FakeGroup {
-		return this.positions.group(sub, instanceId);
+	group(subscription: Subscription, instanceId: string): FakeGroup {
+		return this.positions.group({ subscription, instanceId });
 	}
 
 	leavePosition(position: InstancePosition): void {

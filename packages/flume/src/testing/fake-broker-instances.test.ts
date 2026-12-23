@@ -409,6 +409,27 @@ describe(FakeBroker, () => {
 				expect(next.connection).not.toBe(first.connection);
 			});
 
+			it("counts idle time on the server's clock, whatever each instance's own reads", async () => {
+				const ahead = new FakeClock();
+				ahead.advance(1_000);
+				const third = await connectedBroker(server, {
+					clock: ahead,
+					id: "0000000000000003",
+				});
+				await consume(third, broadcast, neverReturns);
+				await publishOrders(broker, 1);
+
+				clock.advance(5_000);
+
+				expect(await observedPositions(broker, orders)).toEqual([
+					[
+						broadcast.key(),
+						"0000000000000003",
+						{ kind: "idle", idleMs: 5_000 },
+					],
+				]);
+			});
+
 			it("shows no competing position", async () => {
 				await RecordingMember.join(broker, ordersSubscription("charge"));
 
@@ -481,6 +502,47 @@ describe(FakeBroker, () => {
 						}),
 					),
 				).toEqual([true, true]);
+			});
+		});
+
+		describe("when only the other instance created its broadcast position", () => {
+			const broadcast = ordersSubscription("refresh-cache", {
+				delivery: DeliveryMode.Broadcast,
+			});
+
+			beforeEach(() => broker.topology.createPosition(broadcast, "new"));
+
+			it("reads its own position as absent", async () => {
+				expect(await second.topology.inspectPosition(broadcast)).toEqual({
+					kind: "absent",
+					lost: ["messages"],
+				});
+			});
+
+			it("reads its own position as present once it creates it", async () => {
+				await second.topology.createPosition(broadcast, "new");
+
+				expect(await second.topology.inspectPosition(broadcast)).toEqual({
+					kind: "present",
+					settings: [],
+				});
+			});
+		});
+
+		it("reads a broadcast position deleted for its instance as absent", async () => {
+			const broadcast = ordersSubscription("refresh-cache", {
+				delivery: DeliveryMode.Broadcast,
+			});
+			await broker.topology.createPosition(broadcast, "new");
+
+			await second.retention.deleteInstancePosition({
+				subscription: broadcast,
+				instanceId: INSTANCE,
+			});
+
+			expect(await broker.topology.inspectPosition(broadcast)).toEqual({
+				kind: "absent",
+				lost: ["messages"],
 			});
 		});
 

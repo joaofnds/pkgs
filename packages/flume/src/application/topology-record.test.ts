@@ -1,11 +1,12 @@
 import { describe, expect, it } from "bun:test";
 import { Topic } from "../domain/topic";
+import { fakeInstance } from "../test-support/fake-instance";
 import { jsonBytes } from "../test-support/json-bytes";
 import { ordersSubscription } from "../test-support/orders-subscription";
 import { utf8Bytes } from "../test-support/utf8-bytes";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeServer } from "../testing/fake-server";
-import { FakeTopologyStore, UNGUARDED } from "../testing/fake-topology-store";
+import { FakeTopologyStore } from "../testing/fake-topology-store";
 import { TopologyRecord } from "./topology-record";
 
 const topic = new Topic("orders");
@@ -55,7 +56,10 @@ describe(TopologyRecord, () => {
 			async ({ address, bytes, reason }) => {
 				const server = new FakeServer();
 				server.createEntry(address, bytes);
-				const store = new FakeTopologyStore(server, new FakeClock(), UNGUARDED);
+				const store = new FakeTopologyStore(
+					server,
+					fakeInstance(new FakeClock()),
+				);
 
 				const ending = await new TopologyRecord(store).endingOf(charge);
 

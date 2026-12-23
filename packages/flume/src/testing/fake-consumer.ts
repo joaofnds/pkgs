@@ -1,8 +1,12 @@
 import { DeliveryMode } from "../domain/delivery-mode";
 import { Subscription } from "../domain/subscription";
 import { ConsumerLifetime } from "../mechanism/consumer-lifetime";
-import { DeliveredMessage, PreparedConsumer } from "../ports/consumer";
-import { FlumeInstance } from "../ports/flume-instance";
+import { Clock } from "../ports/clock";
+import {
+	ConsumerTerms,
+	DeliveredMessage,
+	PreparedConsumer,
+} from "../ports/consumer";
 import { TopologyLostError } from "../ports/topology-lost-error";
 import { FakeConnection } from "./fake-connection";
 import { FakeDeliveredMessage } from "./fake-delivered-message";
@@ -13,13 +17,14 @@ import { StopFaults } from "./stop-faults";
 
 export interface FakeConsumerOptions {
 	readonly sub: Subscription;
+	readonly terms: ConsumerTerms;
 	readonly deliver: (msg: DeliveredMessage) => Promise<void>;
-	readonly instance: FlumeInstance;
+	readonly instanceId: string;
+	readonly clock: Clock;
 	readonly server: FakeServerState;
 	readonly connection: FakeConnection;
 	readonly deliveries: FakeDeliveries;
 	readonly stops: StopFaults;
-	readonly joined: (consumer: FakeConsumer) => void;
 	readonly delivered: (msg: FakeDeliveredMessage) => void;
 }
 
@@ -33,7 +38,7 @@ export class FakeConsumer implements PreparedConsumer {
 
 	constructor(private readonly options: FakeConsumerOptions) {
 		this.sub = options.sub;
-		this.group = options.server.group(options.sub, options.instance.id);
+		this.group = options.server.group(options.sub, options.instanceId);
 	}
 
 	get reading(): GroupMember | undefined {
@@ -44,7 +49,7 @@ export class FakeConsumer implements PreparedConsumer {
 		if (this.lifetime.state.status !== "starting")
 			throw new Error("consumer cannot activate");
 
-		const { sub, instance, connection, deliveries } = this.options;
+		const { sub, terms, clock, connection, deliveries } = this.options;
 
 		this.member = this.group.join({
 			deliver: (msg, finished) => this.run(msg, finished),
@@ -55,12 +60,14 @@ export class FakeConsumer implements PreparedConsumer {
 
 				return msg;
 			},
-			clock: instance.clock,
+			clock,
+			terms,
 			slots: sub.slots,
 			connected: connection.connected,
 		});
-		this.options.joined(this);
 		this.lifetime.run();
+
+		if (connection.connected) this.endIfLost();
 	}
 
 	async stop(): Promise<void> {
@@ -98,7 +105,7 @@ export class FakeConsumer implements PreparedConsumer {
 	}
 
 	endIfLost(): void {
-		if (this.lost === undefined) return;
+		if (this.member === undefined || this.lost === undefined) return;
 
 		this.leaveGroup();
 		this.lifetime.fail("lost", this.lost);
@@ -116,13 +123,13 @@ export class FakeConsumer implements PreparedConsumer {
 	}
 
 	private leavePosition(): void {
-		const { sub, server, instance, connection } = this.options;
+		const { sub, server, instanceId, connection } = this.options;
 		if (sub.delivery !== DeliveryMode.Broadcast) return;
 
 		if (!connection.connected)
 			throw new Error("the connection is down, so the position remains");
 
-		server.leavePosition({ subscription: sub, instanceId: instance.id });
+		server.leavePosition({ subscription: sub, instanceId });
 	}
 
 	private leaveGroup(): void {

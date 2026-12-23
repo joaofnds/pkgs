@@ -5,11 +5,12 @@ import { TopicDeclaration } from "../domain/topic-declaration";
 import { TopicEntry } from "../domain/topic-entry";
 import { agedSettings } from "../test-support/aged-settings";
 import { agedTopic } from "../test-support/aged-topic";
+import { fakeInstance } from "../test-support/fake-instance";
 import { ordersSubscription } from "../test-support/orders-subscription";
 import { utf8Bytes } from "../test-support/utf8-bytes";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeServer } from "../testing/fake-server";
-import { FakeTopologyStore, UNGUARDED } from "../testing/fake-topology-store";
+import { FakeTopologyStore } from "../testing/fake-topology-store";
 import { Declarer } from "./declarer";
 import { TopologyObserver } from "./topology-observer";
 
@@ -27,7 +28,7 @@ describe(TopologyObserver, () => {
 
 	beforeEach(() => {
 		server = new FakeServer();
-		store = new FakeTopologyStore(server, new FakeClock(), UNGUARDED);
+		store = new FakeTopologyStore(server, fakeInstance(new FakeClock()));
 		observer = new TopologyObserver(store);
 	});
 

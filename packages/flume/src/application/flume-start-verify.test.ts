@@ -146,7 +146,9 @@ describe(Flume, () => {
 				});
 
 				it("creates it", () => {
-					expect(server.inspectPosition(notify).kind).toBe("present");
+					expect(server.inspectPosition(notify, flume.instanceId).kind).toBe(
+						"present",
+					);
 				});
 
 				it("starts the subscription", () => {

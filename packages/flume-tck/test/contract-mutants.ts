@@ -1,5 +1,5 @@
-import { SystemClock } from "@joaofnds/flume";
-import { FakeServer } from "@joaofnds/flume/testing";
+import { MAX_LEASE_MS, SystemClock } from "@joaofnds/flume";
+import { FakeServer, MIN_LEASE_MS } from "@joaofnds/flume/testing";
 import { Deliver } from "../src/broker-decorator";
 import { ContractCaseName } from "../src/contract-cases";
 import { CONTROL_REMOVED } from "../src/setups/prompt-reader";
@@ -35,6 +35,7 @@ import { DropsAcksOfRedeliveries } from "./mutants/drops-acks-of-redeliveries";
 import { DropsAcksOnceStopping } from "./mutants/drops-acks-once-stopping";
 import { DropsPublishes } from "./mutants/drops-publishes";
 import { DropsRepeatedIds } from "./mutants/drops-repeated-ids";
+import { EnforcesItsOwnLease } from "./mutants/enforces-its-own-lease";
 import { ExtendsNothing } from "./mutants/extends-nothing";
 import { FirstSubscriptionOnly } from "./mutants/first-subscription-only";
 import { FleetSeats } from "./mutants/fleet-seats";
@@ -60,7 +61,6 @@ import { PublishesUnderFreshIds } from "./mutants/publishes-under-fresh-ids";
 import { ReadsEveryEntryAsAbsent } from "./mutants/reads-every-entry-as-absent";
 import { ReadsEveryRouteAsTopic } from "./mutants/reads-every-route-as-topic";
 import { ReadsEveryTopicEntryAsPresent } from "./mutants/reads-every-topic-entry-as-present";
-import { ReconcilesNoPositions } from "./mutants/reconciles-no-positions";
 import { ReconcilesNoTopics } from "./mutants/reconciles-no-topics";
 import { RecordsNoLosses } from "./mutants/records-no-losses";
 import { RecreatesExistingTopics } from "./mutants/recreates-existing-topics";
@@ -348,8 +348,13 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 	},
 	"holds a delivery for the lease its record holds, whatever lease the holder declares":
 		{
-			decorator: () =>
-				topologyMutant((store) => new ReportsTheDeclaredLease(store)),
+			decorator: () => (healthy) =>
+				new EnforcesItsOwnLease(
+					topologyMutant((store) => new ReportsTheDeclaredLease(store))(
+						healthy,
+					),
+					MIN_LEASE_MS,
+				),
 			failsOn:
 				"the event runs once, as attempt 1, through four of the recorded leases",
 		},
@@ -384,8 +389,8 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 	},
 	"hands a paused holder's delivery over once the lease a reconcile shortened ends":
 		{
-			decorator: () =>
-				topologyMutant((store) => new ReconcilesNoPositions(store)),
+			decorator: () => (healthy) =>
+				new EnforcesItsOwnLease(healthy, MAX_LEASE_MS),
 			failsOn: "another instance claims the delivery once its lease ends",
 		},
 	"acknowledges what a holder paused past its lease finished": {

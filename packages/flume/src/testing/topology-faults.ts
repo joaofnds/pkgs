@@ -69,10 +69,16 @@ export class TopologyFaults implements TopologyGuards {
 	async timeRead(): Promise<void> {
 		if (this.timeReadError !== undefined) throw this.timeReadError;
 
-		await this.everyOtherCall();
+		await this.read();
 	}
 
-	async everyOtherCall(): Promise<void> {
+	async read(): Promise<void> {
+		this.connection.requireReadable();
+
+		await this.call();
+	}
+
+	async write(): Promise<void> {
 		if (!this.connection.connected)
 			throw new FakeBrokerMisuseError(
 				"declared-while-disconnected",

@@ -130,7 +130,7 @@ export class FakeDeliveries {
 		try {
 			server.park(sub, frame, {
 				delivery: `${route}:${id}`,
-				parkedAtMs: server.nowMs(instance.clock),
+				parkedAtMs: server.clockFrom(instance.clock).now().getTime(),
 			});
 		} catch (cause) {
 			if (cause instanceof TopologyLostError) lost(sub, cause);

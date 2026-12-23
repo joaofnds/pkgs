@@ -1,7 +1,11 @@
 import { Subscription } from "../domain/subscription";
 import { CancelTimer, Clock } from "../ports/clock";
 import { Bytes } from "../ports/codec";
-import { DeliveredMessage, DeliveryRoute } from "../ports/consumer";
+import {
+	ConsumerTerms,
+	DeliveredMessage,
+	DeliveryRoute,
+} from "../ports/consumer";
 import {
 	DeliverySession,
 	FakeDeliveredMessage,
@@ -17,6 +21,7 @@ export interface MemberConnection {
 		session: DeliverySession,
 	) => FakeDeliveredMessage;
 	readonly clock: Clock;
+	readonly terms: ConsumerTerms;
 	readonly slots: number;
 	readonly connected: boolean;
 }
@@ -65,17 +70,11 @@ export class FakeGroup {
 	readonly sub: Subscription;
 	readonly instanceId?: string;
 	private activeAtMs?: number;
-	private leaseMs: number;
 
 	constructor({ sub, instanceId, acknowledged }: FakeGroupOptions) {
 		this.sub = sub;
 		this.instanceId = instanceId;
 		this.acknowledged = acknowledged;
-		this.leaseMs = sub.leaseMs;
-	}
-
-	reconcileLease(leaseMs: number): void {
-		this.leaseMs = leaseMs;
 	}
 
 	idleMs(nowMs: number): number {
@@ -195,7 +194,7 @@ export class FakeGroup {
 
 	private dispatch(member: GroupMember, delivery: ReadyDelivery): void {
 		const lease = () =>
-			member.clock.after(this.leaseMs, () => this.expire(msg, held));
+			member.clock.after(member.terms.leaseMs, () => this.expire(msg, held));
 		const held: HeldDelivery = { ...delivery, member, cancelLease: lease() };
 		const msg = member.message(delivery, {
 			isCurrent: () => this.held.has(msg),

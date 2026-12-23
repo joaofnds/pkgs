@@ -5,11 +5,12 @@ import { Topic } from "../domain/topic";
 import { TopicDeclaration } from "../domain/topic-declaration";
 import { agedSettings } from "../test-support/aged-settings";
 import { agedTopic } from "../test-support/aged-topic";
+import { fakeInstance } from "../test-support/fake-instance";
 import { ordersSubscription } from "../test-support/orders-subscription";
 import { RacedTopologyStore } from "../test-support/raced-topology-store";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeServer } from "../testing/fake-server";
-import { FakeTopologyStore, UNGUARDED } from "../testing/fake-topology-store";
+import { FakeTopologyStore } from "../testing/fake-topology-store";
 import { Declarer } from "./declarer";
 
 const topic = new Topic("orders");
@@ -31,7 +32,10 @@ describe(Declarer, () => {
 		let store: RacedTopologyStore;
 
 		beforeEach(() => {
-			store = new RacedTopologyStore(new FakeServer(), new FakeClock());
+			store = new RacedTopologyStore(
+				new FakeServer(),
+				fakeInstance(new FakeClock()),
+			);
 			store.loseTopicCreatesTo([
 				{ field: "max_msgs", declared: -1, actual: 1_000 },
 			]);
@@ -93,7 +97,10 @@ describe(Declarer, () => {
 	describe("when a declared topic's stream was deleted", () => {
 		it("ends the topic as lost on a verify", async () => {
 			const server = new FakeServer();
-			const store = new FakeTopologyStore(server, new FakeClock(), UNGUARDED);
+			const store = new FakeTopologyStore(
+				server,
+				fakeInstance(new FakeClock()),
+			);
 			await new Declarer(store).declare({
 				topics: [orders],
 				subscriptions: [],
@@ -117,8 +124,7 @@ describe(Declarer, () => {
 		beforeEach(() => {
 			topology = new FakeTopologyStore(
 				new FakeServer(),
-				new FakeClock(),
-				UNGUARDED,
+				fakeInstance(new FakeClock()),
 			);
 		});
 

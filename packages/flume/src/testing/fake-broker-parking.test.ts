@@ -213,6 +213,26 @@ describe(FakeBroker, () => {
 		});
 
 		describe("when flume deletes a position", () => {
+			it("deletes what a redrive moved and no consumer read", async () => {
+				const audit = ordersSubscription("audit");
+				broker.server.createPosition(audit, "new");
+				broker.server.recordParked(audit, Uint8Array.of(5));
+				broker.server.deletePosition(audit);
+				await broker.parking.redrive(
+					audit,
+					{ limit: 10 },
+					MOVE_EVERY_FRAME,
+					new AbortController().signal,
+				);
+
+				await broker.topology.deletePosition(audit);
+				broker.server.createPosition(audit, "new");
+				const late = await RecordingMember.join(broker, audit);
+				await broker.idle();
+
+				expect(late.attempts()).toEqual([]);
+			});
+
 			it("deletes the subscription's parked messages", async () => {
 				const charge = ordersSubscription("charge");
 				await RecordingMember.join(broker, charge, async (msg) => {

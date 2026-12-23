@@ -6,39 +6,39 @@ import { FakeConsumer } from "./fake-consumer";
 import { GroupMember } from "./fake-group";
 
 export class FakeConsumers {
-	private readonly joined: FakeConsumer[] = [];
+	private readonly prepared: FakeConsumer[] = [];
 
 	constructor(private readonly connection: FakeConnection) {}
 
 	get running(): boolean {
-		return this.joined.some(({ reading }) => reading !== undefined);
+		return this.prepared.some(({ reading }) => reading !== undefined);
 	}
 
 	add(consumer: FakeConsumer): void {
-		this.joined.push(consumer);
+		this.prepared.push(consumer);
 	}
 
 	disconnect(): void {
-		for (const consumer of this.joined) consumer.disconnect();
+		for (const consumer of this.prepared) consumer.disconnect();
 	}
 
 	reconnect(): void {
 		this.endLost();
-		for (const consumer of this.joined) consumer.reconnect();
+		for (const consumer of this.prepared) consumer.reconnect();
 	}
 
 	lose(
 		affected: (sub: Subscription) => boolean,
 		cause: TopologyLostError,
 	): void {
-		for (const consumer of this.joined)
+		for (const consumer of this.prepared)
 			if (affected(consumer.sub)) consumer.markLost(cause);
 
 		if (this.connection.connected) this.endLost();
 	}
 
 	failReads(affected: (sub: Subscription) => boolean, cause: unknown): void {
-		for (const consumer of this.joined)
+		for (const consumer of this.prepared)
 			if (affected(consumer.sub)) consumer.readFailed(cause);
 	}
 
@@ -47,7 +47,7 @@ export class FakeConsumers {
 	}
 
 	receiving(sub: Subscription): GroupMember {
-		if (!this.joined.some((consumer) => consumer.sub.key() === sub.key()))
+		if (!this.prepared.some((consumer) => consumer.sub.key() === sub.key()))
 			throw new FakeBrokerMisuseError("unregistered-consumer", sub.key());
 
 		const member = this.latest(sub);
@@ -63,13 +63,13 @@ export class FakeConsumers {
 	}
 
 	private latest(sub: Subscription): GroupMember | undefined {
-		return this.joined.findLast(
+		return this.prepared.findLast(
 			(consumer) =>
 				consumer.sub.key() === sub.key() && consumer.reading !== undefined,
 		)?.reading;
 	}
 
 	private endLost(): void {
-		for (const consumer of this.joined) consumer.endIfLost();
+		for (const consumer of this.prepared) consumer.endIfLost();
 	}
 }

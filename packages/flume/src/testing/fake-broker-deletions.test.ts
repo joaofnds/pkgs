@@ -1,11 +1,15 @@
 import { beforeEach, describe, expect, it } from "bun:test";
+import { DEFAULT_LEASE_MS } from "../domain/subscription";
 import {
+	DeliveryMode,
 	EventId,
 	PublishRejectedError,
+	Retention,
 	Topic,
 	TopologyLostError,
 } from "../index";
 import { billingSubscription } from "../test-support/billing-subscription";
+import { confirmHeld } from "../test-support/confirm-held";
 import { connectedBroker } from "../test-support/connected-broker";
 import { holds } from "../test-support/holds";
 import { ordersSubscription } from "../test-support/orders-subscription";
@@ -176,6 +180,35 @@ describe(FakeBroker, () => {
 			expect(sibling.lifetime.state).toEqual({ status: "running" });
 		});
 
+		it("ends a consumer as lost once it activates when its position was deleted since it was prepared", async () => {
+			const prepared = await broker.prepare(
+				ordersSubscription("charge"),
+				{ leaseMs: DEFAULT_LEASE_MS, removesAcknowledged: false },
+				async () => {},
+				new AbortController().signal,
+			);
+			broker.server.deletePosition(ordersSubscription("charge"));
+
+			await prepared.activate();
+
+			expect(prepared.lifetime.state).toEqual(lost);
+		});
+
+		it("rejects a held publish as lost once its topic is deleted", async () => {
+			broker.holdPublishes();
+			const publishing = rejectionOf(
+				broker.publish(orders, Uint8Array.of(1), eventId),
+			);
+			await broker.publishesHeld(1);
+			broker.server.deleteTopic(orders);
+
+			confirmHeld(broker);
+
+			expect(await publishing).toEqual(
+				new PublishRejectedError("lost", eventId),
+			);
+		});
+
 		it("no longer consumes a deleted position", () => {
 			broker.server.deletePosition(sub);
 
@@ -211,6 +244,26 @@ describe(FakeBroker, () => {
 				const late = await RecordingMember.join(broker, charge, holds);
 
 				expect(late.attempts()).toEqual([[1, 1]]);
+			});
+
+			it("owes a broadcast position nothing the topic holds", async () => {
+				const broadcast = ordersSubscription("refresh-cache", {
+					delivery: DeliveryMode.Broadcast,
+				});
+				broker.server.createTopic(
+					orders,
+					Retention.window({ maxAgeMs: 60_000 }),
+				);
+				await publishOrders(broker, 1);
+				await broker.topology.createPosition(broadcast, "retained");
+
+				await broker.retention.sweep(
+					windowSweep(orders, clock.now().getTime() + 1),
+				);
+
+				expect(await broker.retention.gaps(orders)).toMatchObject([
+					{ totals: { neverDelivered: { count: 0 } } },
+				]);
 			});
 
 			it("offers nothing a deleted topic held once it is created again", async () => {

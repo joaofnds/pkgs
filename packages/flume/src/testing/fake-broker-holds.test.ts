@@ -5,15 +5,19 @@ import {
 	CloseIncompleteError,
 	DeliveryMode,
 	EventId,
+	Retention,
 	Topic,
+	TopologyReadRefusedError,
 } from "../index";
 import { anError } from "../test-support/an-error";
 import { billingSubscription } from "../test-support/billing-subscription";
 import { confirmHeld } from "../test-support/confirm-held";
 import { connectedBroker } from "../test-support/connected-broker";
 import { settlesWithinATurn } from "../test-support/event-loop-turn";
+import { MOVE_EVERY_FRAME } from "../test-support/move-every-frame";
 import { ordersSubscription } from "../test-support/orders-subscription";
 import { rejectionOf } from "../test-support/rejection-of";
+import { windowSweep } from "../test-support/window-sweep";
 import { consume } from "./consume";
 import { FakeBroker } from "./fake-broker";
 import { FakeBrokerMisuseError } from "./fake-broker-misuse-error";
@@ -258,6 +262,109 @@ describe(FakeBroker, () => {
 				anError(BrokerClosedError),
 				false,
 			]);
+		});
+	});
+
+	it("rejects a connect a close overtook before the broker answered it", async () => {
+		const dialled = new FakeServer().connect({
+			id: INSTANCE,
+			clock,
+			random: new FakeRandom(),
+		});
+		const connecting = rejectionOf(
+			dialled.connect(new AbortController().signal),
+		);
+
+		await dialled.close(new AbortController().signal);
+
+		expect([await connecting, dialled.connected]).toEqual([
+			anError(BrokerClosedError),
+			false,
+		]);
+	});
+
+	describe("when a caller gives up", () => {
+		const reason = new Error("gave up");
+		const givenUp = AbortSignal.abort(reason);
+
+		it("rejects a preparation with the signal's reason", async () => {
+			const preparing = broker.prepare(
+				sub,
+				{ leaseMs: DEFAULT_LEASE_MS, removesAcknowledged: false },
+				async () => {},
+				givenUp,
+			);
+
+			expect(await rejectionOf(preparing)).toBe(reason);
+		});
+
+		it("rejects a listing with the signal's reason", async () => {
+			const listing = broker.parking.list(sub, { limit: 1 }, givenUp);
+
+			expect(await rejectionOf(listing)).toBe(reason);
+		});
+
+		it("rejects a held listing with the signal's reason", async () => {
+			const giving = new AbortController();
+			broker.holdParking();
+			const listing = rejectionOf(
+				broker.parking.list(sub, { limit: 1 }, giving.signal),
+			);
+
+			giving.abort(reason);
+
+			expect(await listing).toBe(reason);
+		});
+
+		it("rejects a held redrive with the signal's reason", async () => {
+			const giving = new AbortController();
+			broker.holdParking();
+			const redriving = rejectionOf(
+				broker.parking.redrive(
+					sub,
+					{ limit: 1 },
+					MOVE_EVERY_FRAME,
+					giving.signal,
+				),
+			);
+
+			giving.abort(reason);
+
+			expect(await redriving).toBe(reason);
+		});
+
+		it("removes nothing more once the signal of a held sweep aborts", async () => {
+			const giving = new AbortController();
+			const release = broker.holdSweeps();
+			server.createTopic(sub.topic, Retention.window({ maxAgeMs: 60_000 }));
+			await broker.publish(sub.topic, new Uint8Array([1]), eventId);
+			const sweeping = broker.retention.sweep({
+				...windowSweep(sub.topic, clock.now().getTime() + 1),
+				signal: giving.signal,
+			});
+
+			giving.abort(reason);
+			release();
+			await sweeping;
+
+			expect(server.topicLength(sub.topic)).toBe(1);
+		});
+	});
+
+	describe("when its connection is dropped", () => {
+		beforeEach(() => broker.dropConnection());
+
+		it.each([
+			["the server's time", () => broker.topology.serverTime()],
+			[
+				"a topic's subscriptions",
+				() => broker.topology.listSubscriptions(sub.topic),
+			],
+			["a position", () => broker.topology.inspectPosition(sub)],
+		])("refuses a read of %s as disconnected", async (_, read) => {
+			expect(await rejectionOf(read())).toEqual(
+				new TopologyReadRefusedError("disconnected"),
+			);
 		});
 	});
 

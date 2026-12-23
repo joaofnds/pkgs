@@ -6,6 +6,7 @@ import { TopologyReadRefusedError } from "../ports/topology-read-refused-error";
 import { TopologyWriteRefusedError } from "../ports/topology-write-refused-error";
 import { elapse } from "../test-support/elapse";
 import { nextTurn } from "../test-support/event-loop-turn";
+import { fakeInstance } from "../test-support/fake-instance";
 import { GatedTopologyStore } from "../test-support/gated-topology-store";
 import { ordersOwnedBy } from "../test-support/orders-owned-by";
 import { ordersSubscription } from "../test-support/orders-subscription";
@@ -13,7 +14,6 @@ import { RecordedWait } from "../test-support/recorded-wait";
 import { rejectionOf } from "../test-support/rejection-of";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeServer } from "../testing/fake-server";
-import { UNGUARDED } from "../testing/fake-topology-store";
 import { DECLARATION_REREAD_PERIOD_MS } from "./declaration-reread-period";
 import { DeclarationWait, SubscriptionSettler } from "./declaration-wait";
 import { Declarer } from "./declarer";
@@ -33,7 +33,7 @@ describe(DeclarationWait, () => {
 	beforeEach(() => {
 		clock = new FakeClock();
 		server = new FakeServer();
-		store = new GatedTopologyStore(server, clock, UNGUARDED);
+		store = new GatedTopologyStore(server, fakeInstance(clock));
 		owner = new Declarer(store);
 		creating = owner.settlerToStart("create");
 		settled = new RecordedWait();

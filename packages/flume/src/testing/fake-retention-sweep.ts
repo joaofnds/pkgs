@@ -16,7 +16,7 @@ import { FakeServerState } from "./fake-server-state";
 export class FakeRetentionSweep implements RetentionSweep {
 	private started = 0;
 	private sweepError: unknown;
-	private release?: Promise<void>;
+	private released: Promise<void> = Promise.resolve();
 
 	constructor(
 		private readonly server: FakeServerState,
@@ -35,7 +35,7 @@ export class FakeRetentionSweep implements RetentionSweep {
 	holdSweeps(): () => void {
 		const released = Promise.withResolvers<void>();
 
-		this.release = released.promise;
+		this.released = released.promise;
 
 		return () => released.resolve();
 	}
@@ -43,16 +43,19 @@ export class FakeRetentionSweep implements RetentionSweep {
 	async sweep({
 		topic,
 		cutoffServerMs,
+		signal,
 		counted,
 		parkings,
 		expired,
 	}: TopicSweep): Promise<void> {
 		this.connection.requireReadable();
 		this.started += 1;
-		await this.release;
+		await this.released;
 		this.connection.requireReadable();
 
 		if (this.sweepError !== undefined) throw this.sweepError;
+
+		if (signal.aborted) return;
 
 		for (const gap of this.server.sweep(topic, cutoffServerMs)) counted(gap);
 
