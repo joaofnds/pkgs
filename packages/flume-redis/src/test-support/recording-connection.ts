@@ -1,4 +1,6 @@
-export class RecordingConnection {
+import { WatchingConnection } from "../watching-connection";
+
+export class RecordingConnection implements WatchingConnection {
 	readonly isReady = true;
 	private readonly refusals: Error[] = [];
 

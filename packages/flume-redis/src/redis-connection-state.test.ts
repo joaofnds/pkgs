@@ -12,20 +12,20 @@ import { startedWith } from "./test-support/started-with";
 const LONGEST_DELAY_MS = 10_000;
 
 describe(RedisConnectionState, () => {
+	const control = new FakeRedisClient();
+	const publish = new FakeRedisClient();
 	const refused = new Error("connect ECONNREFUSED");
 	const loading = new Error("LOADING");
 	const reset = new Error("read ECONNRESET");
 	let clock: FakeClock;
-	let control: FakeRedisClient;
-	let publish: FakeRedisClient;
 	let probe: RecordingBrokerProbe;
 	let links: readonly RedisLink[];
 	let state: RedisConnectionState;
 
 	beforeEach(() => {
 		clock = new FakeClock();
-		control = new FakeRedisClient();
-		publish = new FakeRedisClient();
+		control.reset();
+		publish.reset();
 		probe = new RecordingBrokerProbe();
 		links = [linkOver(control, clock), linkOver(publish, clock)];
 		state = new RedisConnectionState(links, new GuardedBrokerProbe(probe));

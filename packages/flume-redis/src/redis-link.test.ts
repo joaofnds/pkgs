@@ -16,18 +16,18 @@ const FIRST_DELAY_MS = 125;
 const unaborted = new AbortController().signal;
 
 describe(RedisLink, () => {
+	const client = new FakeRedisClient();
 	const refused = new Error("connect ECONNREFUSED");
 	const reset = new Error("read ECONNRESET");
 	const wrongPassword = new Error("WRONGPASS");
 	const middleJitter = 0.5;
 	let clock: FakeClock;
-	let client: FakeRedisClient;
 	let observer: RecordingLinkObserver;
 	let link: RedisLink;
 
 	beforeEach(() => {
 		clock = new FakeClock();
-		client = new FakeRedisClient();
+		client.reset();
 		link = new RedisLink({
 			connection: client,
 			name: "flume:control",

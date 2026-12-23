@@ -22,6 +22,23 @@ export class FakeRedisClient extends EventEmitter implements LinkedConnection {
 	private replication = PRIMARY;
 	private readonly unanswered: PromiseWithResolvers<void>[] = [];
 
+	reset(): void {
+		this.removeAllListeners();
+		this.isReady = false;
+		this.dials = 0;
+		this.pings = 0;
+		this.checks = 0;
+		this.socketOpen = false;
+		this.isOpen = false;
+		this.refusals.length = 0;
+		this.held = undefined;
+		this.answer = "reply";
+		this.answerOnceOpen = "reply";
+		this.handshake = "reply";
+		this.replication = PRIMARY;
+		this.unanswered.length = 0;
+	}
+
 	async connect(): Promise<void> {
 		if (this.isOpen) throw new Error("Socket already opened");
 

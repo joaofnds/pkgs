@@ -10,14 +10,14 @@ import { passPeriods } from "./test-support/pass-periods";
 const ANSWER_WITHIN_MS = 10_000;
 
 describe(RedisLiveness, () => {
+	const client = new FakeRedisClient();
 	let clock: FakeClock;
-	let client: FakeRedisClient;
 	let liveness: RedisLiveness;
 	let failures: Error[];
 
 	beforeEach(async () => {
 		clock = new FakeClock();
-		client = new FakeRedisClient();
+		client.reset();
 		failures = [];
 		liveness = new RedisLiveness({
 			connection: client,
