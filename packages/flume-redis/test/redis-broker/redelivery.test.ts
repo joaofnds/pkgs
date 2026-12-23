@@ -248,6 +248,16 @@ describe(RedisBroker, () => {
 					expect(hold).toBe("fenced");
 				});
 
+				it("finds a delivery fenced once its entry left the stream", async () => {
+					const delivery = await ClaimedDelivery.start({ server, brokers });
+					const msg = await delivery.first();
+					await server.client.xDel(topicStreamKey(msg.topic), delivery.id);
+
+					const hold = await msg.extend();
+
+					expect(hold).toBe("fenced");
+				});
+
 				it("counts the claims other instances made after it listed the entry, and finds its own held", async () => {
 					using proxy = await FaultProxy.start(brokerUrl());
 					const claiming = proxy.stallOn("XCLAIM");

@@ -113,7 +113,7 @@ export class RedisSettlement implements Settlement {
 			if (hold === "fenced") return hold;
 		}
 
-		await control.xClaimJustId(
+		const claimed = await control.xClaimJustId(
 			stream,
 			position.group,
 			position.consumer,
@@ -122,7 +122,7 @@ export class RedisSettlement implements Settlement {
 			{ IDLE: idleMs },
 		);
 
-		return "held";
+		return claimed.length === 0 ? "fenced" : "held";
 	}
 
 	private async parkHeld(
