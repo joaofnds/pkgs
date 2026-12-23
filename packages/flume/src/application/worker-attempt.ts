@@ -169,7 +169,7 @@ export class WorkerAttempt {
 
 		return this.giveUp(cause, stage, {
 			cause: unsupported ? "unsupported-envelope-version" : "invalid-envelope",
-			brokerId: this.delivery.msg.id,
+			messageId: this.delivery.msg.id,
 		});
 	}
 }

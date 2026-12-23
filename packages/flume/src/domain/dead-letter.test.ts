@@ -52,10 +52,10 @@ describe(DeadLetter, () => {
 	);
 
 	it.each(["invalid-envelope", "unsupported-envelope-version"] as const)(
-		"round-trips an unreadable frame parked as %s with its broker id and no event id",
+		"round-trips an unreadable frame parked as %s with its message id and no event id",
 		(cause) => {
 			const written = parkingDetails(destination, {
-				source: { cause, brokerId: "1718-0" },
+				source: { cause, messageId: "1718-0" },
 			});
 
 			const parsed = DeadLetter.parse(
@@ -138,14 +138,16 @@ describe(DeadLetter, () => {
 
 	it.each<[string, Partial<ParkingDetails>, string]>([
 		[
-			"an empty broker id",
-			{ source: { cause: "invalid-envelope", brokerId: "" } },
-			"broker id",
+			"an empty message id",
+			{ source: { cause: "invalid-envelope", messageId: "" } },
+			"message id",
 		],
 		[
-			"an ill-formed broker id",
-			{ source: { cause: "unsupported-envelope-version", brokerId: "\udc00" } },
-			"broker id",
+			"an ill-formed message id",
+			{
+				source: { cause: "unsupported-envelope-version", messageId: "\udc00" },
+			},
+			"message id",
 		],
 		["a delivery count of 0", { deliveryCount: 0 }, "delivery count"],
 		["a fractional delivery count", { deliveryCount: 1.5 }, "delivery count"],
@@ -169,7 +171,7 @@ describe(DeadLetter, () => {
 		const details = parkingDetails(destination, {
 			source: {
 				cause: "invalid-envelope",
-				brokerId: "7".repeat(MAX_METADATA_BYTES),
+				messageId: "7".repeat(MAX_METADATA_BYTES),
 			},
 		});
 
@@ -184,7 +186,7 @@ describe(DeadLetter, () => {
 		const parked = new DeadLetter({
 			body,
 			details: parkingDetails(destination, {
-				source: { cause: "invalid-envelope", brokerId: "7" },
+				source: { cause: "invalid-envelope", messageId: "7" },
 			}),
 		});
 
@@ -198,7 +200,7 @@ describe(DeadLetter, () => {
 			new DeadLetter({
 				body,
 				details: parkingDetails(destination, {
-					source: { cause: "invalid-envelope", brokerId: "7" },
+					source: { cause: "invalid-envelope", messageId: "7" },
 				}),
 			}).toBytes(),
 		);
@@ -259,7 +261,7 @@ describe(DeadLetter, () => {
 			"source",
 		],
 		[
-			"a broker id on a readable record",
+			"a message id on a readable record",
 			deadLetterFrame(
 				4,
 				unreadableMetadata(storedDestination, { cause: "exhausted" }),
@@ -268,12 +270,12 @@ describe(DeadLetter, () => {
 			"source",
 		],
 		[
-			"a broker id that is not text",
+			"a message id that is not text",
 			deadLetterFrame(
 				4,
-				unreadableMetadata(storedDestination, { brokerId: 7 }),
+				unreadableMetadata(storedDestination, { messageId: 7 }),
 			),
-			"broker id",
+			"message id",
 		],
 		[
 			"a destination that is not an object",
@@ -290,7 +292,7 @@ describe(DeadLetter, () => {
 			deadLetterFrame(4, {
 				...unreadableMetadata(storedDestination),
 				cause: "exhausted",
-				brokerId: undefined,
+				messageId: undefined,
 			}),
 			"body",
 		],
@@ -347,7 +349,7 @@ describe(DeadLetter, () => {
 
 	describe("for an unreadable record", () => {
 		const details = parkingDetails(destination, {
-			source: { cause: "invalid-envelope", brokerId: "7" },
+			source: { cause: "invalid-envelope", messageId: "7" },
 		});
 		const fill =
 			MAX_PARKING_FRAME_BYTES -
@@ -380,7 +382,7 @@ describe(DeadLetter, () => {
 		const written = parkingDetails(destination, {
 			source: {
 				cause: "invalid-envelope",
-				brokerId: position,
+				messageId: position,
 			},
 			destination: member,
 			deliveryCount: 1,

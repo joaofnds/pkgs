@@ -39,7 +39,7 @@ export interface ReadableSource {
 
 export interface UnreadableSource {
 	readonly cause: (typeof UNREADABLE_CAUSES)[number];
-	readonly brokerId: string;
+	readonly messageId: string;
 }
 
 export type ParkingSource = ReadableSource | UnreadableSource;
@@ -67,9 +67,9 @@ function validateDetails(details: ParkingDetails): void {
 	const { source, deliveryCount, parkedAt } = details;
 	if (
 		!readable(source) &&
-		(source.brokerId === "" || !source.brokerId.isWellFormed())
+		(source.messageId === "" || !source.messageId.isWellFormed())
 	)
-		throw new InvalidDeadLetterError("broker id");
+		throw new InvalidDeadLetterError("message id");
 
 	if (!isDeliveryCount(deliveryCount))
 		throw new InvalidDeadLetterError("delivery count");
@@ -91,7 +91,7 @@ function writeMetadata(details: ParkingDetails): Record<string, unknown> {
 
 	return {
 		cause: source.cause,
-		...(readable(source) ? {} : { brokerId: source.brokerId }),
+		...(readable(source) ? {} : { messageId: source.messageId }),
 		destination: {
 			topic: destination.topic.name,
 			namespace: destination.namespace,
@@ -103,9 +103,9 @@ function writeMetadata(details: ParkingDetails): Record<string, unknown> {
 }
 
 function readSource(metadata: Record<string, unknown>): ParkingSource {
-	const { cause, brokerId } = metadata;
+	const { cause, messageId } = metadata;
 	if (isOneOf(READABLE_CAUSES, cause)) {
-		if (brokerId !== undefined) throw new InvalidDeadLetterError("source");
+		if (messageId !== undefined) throw new InvalidDeadLetterError("source");
 
 		return { cause };
 	}
@@ -113,10 +113,10 @@ function readSource(metadata: Record<string, unknown>): ParkingSource {
 	if (!isOneOf(UNREADABLE_CAUSES, cause))
 		throw new InvalidDeadLetterError("source");
 
-	if (typeof brokerId !== "string")
-		throw new InvalidDeadLetterError("broker id");
+	if (typeof messageId !== "string")
+		throw new InvalidDeadLetterError("message id");
 
-	return { cause, brokerId };
+	return { cause, messageId };
 }
 
 function readDestination(destination: unknown): SubscriptionAddress {

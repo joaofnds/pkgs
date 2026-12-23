@@ -107,13 +107,13 @@ describe(Worker, () => {
 			redelivered = await broker.redeliver(sub, { id: "7", body, count: 2 });
 		});
 
-		it("parks it with its broker id and no logical ID", () => {
+		it("parks it with its message id and no logical ID", () => {
 			const parked = parkedRecord(broker, sub);
 
 			expect(parked.eventId).toBeUndefined();
 			expect(parked.details.source).toEqual({
 				cause: "invalid-envelope",
-				brokerId: "7",
+				messageId: "7",
 			});
 			expect(parked.body).toEqual(body);
 		});
@@ -147,7 +147,7 @@ describe(Worker, () => {
 			});
 		});
 
-		it("parks its native bytes under its broker id", () => {
+		it("parks its native bytes under its message id", () => {
 			const parked = parkedRecord(broker, sub);
 
 			expect(parked.body).toEqual(body);
@@ -155,7 +155,7 @@ describe(Worker, () => {
 			expect(parked.details).toMatchObject({
 				source: {
 					cause: "invalid-envelope",
-					brokerId: "619",
+					messageId: "619",
 				},
 				destination: new SubscriptionAddress(sub),
 				deliveryCount: 1,
@@ -208,7 +208,7 @@ describe(Worker, () => {
 
 			expect(settlementOf(delivery)).toEqual(PARKED);
 			expect(parkedRecord(broker, sub).details).toEqual({
-				source: { cause: "invalid-envelope", brokerId: "1" },
+				source: { cause: "invalid-envelope", messageId: "1" },
 				destination: new SubscriptionAddress(sub),
 				deliveryCount: 1,
 				parkedAt: clock.now(),
@@ -241,12 +241,12 @@ describe(Worker, () => {
 			]);
 		});
 
-		it("parks a fresh delivery at once with its cause and broker id", async () => {
+		it("parks a fresh delivery at once with its cause and message id", async () => {
 			const delivery = await broker.deliverFresh(sub, { id: "1", body });
 
 			expect(settlementOf(delivery)).toEqual(PARKED);
 			expect(parkedRecord(broker, sub).details).toEqual({
-				source: { cause, brokerId: "1" },
+				source: { cause, messageId: "1" },
 				destination: new SubscriptionAddress(sub),
 				deliveryCount: 1,
 				parkedAt: clock.now(),

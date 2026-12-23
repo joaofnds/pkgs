@@ -436,7 +436,7 @@ describe(Flume, () => {
 					new DeadLetter({
 						body: Uint8Array.of(1),
 						details: {
-							source: { cause: "invalid-envelope", brokerId: "7" },
+							source: { cause: "invalid-envelope", messageId: "7" },
 							destination: new SubscriptionAddress(
 								ordersSubscription("charge"),
 							),
