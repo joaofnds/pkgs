@@ -1,6 +1,5 @@
-import { randomUUID } from "node:crypto";
 import { ComposeServices } from "./compose-services.ts";
-import { LabelledContainers } from "./labelled-containers.ts";
+import { LabelledLeftovers, Sleep } from "./labelled-leftovers.ts";
 import { RunOptions } from "./options.ts";
 
 const SIGNAL_EXIT_CODES = { SIGINT: 130, SIGTERM: 143 } as const;
@@ -10,23 +9,26 @@ export type Interruption = keyof typeof SIGNAL_EXIT_CODES;
 export class ServiceRun {
 	private readonly env: NodeJS.ProcessEnv;
 	private readonly services: ComposeServices;
-	private readonly containers: LabelledContainers;
+	private readonly leftovers: LabelledLeftovers;
 	private child?: Bun.Subprocess;
 	private interruption?: Interruption;
 
-	constructor(private readonly options: RunOptions) {
+	constructor(
+		private readonly options: RunOptions,
+		{ id, sleep }: { readonly id: string; readonly sleep: Sleep },
+	) {
 		const { isolated } = options;
-		const label = `pkgs.test-run=${randomUUID()}`;
+		const label = `pkgs.test-run=${id}`;
 
 		this.env = {
 			...process.env,
 			WORKSPACE_TEST_LABEL: label,
 			...(isolated && {
-				COMPOSE_PROJECT_NAME: `pkgs-test-${isolated.service}-${randomUUID()}`,
+				COMPOSE_PROJECT_NAME: `pkgs-test-${isolated.service}-${id}`,
 			}),
 		};
 		this.services = new ComposeServices(this.env, isolated);
-		this.containers = new LabelledContainers(label);
+		this.leftovers = new LabelledLeftovers(label, sleep);
 	}
 
 	async run(): Promise<number> {
@@ -35,7 +37,7 @@ export class ServiceRun {
 		try {
 			codes.push(await this.runCommand());
 		} finally {
-			codes.push(await this.removeContainers());
+			codes.push(await this.removeLeftovers());
 			codes.push(await this.services.down().exited);
 		}
 
@@ -87,10 +89,9 @@ export class ServiceRun {
 		return { WORKSPACE_TEST_BROKER_URLS: urls };
 	}
 
-	/** A failure here still lets the services stop. */
-	private async removeContainers(): Promise<number> {
+	private async removeLeftovers(): Promise<number> {
 		try {
-			return await this.containers.remove();
+			return await this.leftovers.remove();
 		} catch (error) {
 			console.error(error);
 

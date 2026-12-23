@@ -24,3 +24,8 @@ services:
     <<: *server
     environment:
       SERVER_NAME: n3
+
+networks:
+  default:
+    labels:
+      - ${WORKSPACE_TEST_LABEL:-pkgs.test-run=unlabelled}

@@ -14,3 +14,8 @@ services:
     depends_on: [primary]
     labels:
       - ${WORKSPACE_TEST_LABEL:-pkgs.test-run=unlabelled}
+
+networks:
+  default:
+    labels:
+      - ${WORKSPACE_TEST_LABEL:-pkgs.test-run=unlabelled}

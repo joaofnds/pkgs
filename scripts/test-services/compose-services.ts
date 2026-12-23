@@ -23,7 +23,6 @@ export class ComposeServices {
 		);
 	}
 
-	/** Isolated servers leave no volume behind, since only their run could read it. */
 	down(): Bun.Subprocess {
 		return this.compose(
 			["down", ...(this.isolated ? ["--volumes"] : [])],

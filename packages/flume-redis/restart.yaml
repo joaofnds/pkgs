@@ -10,3 +10,8 @@ services:
         exec $$(command -v valkey-server || command -v redis-server) /data/flume.conf
     labels:
       - ${WORKSPACE_TEST_LABEL:-pkgs.test-run=unlabelled}
+
+networks:
+  default:
+    labels:
+      - ${WORKSPACE_TEST_LABEL:-pkgs.test-run=unlabelled}
