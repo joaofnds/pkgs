@@ -1,0 +1,83 @@
+# Operating Flume
+
+The server holds each topic's and subscription's settings, so changing them in code
+changes nothing until a deploy step applies them. Events that ran out of attempts wait
+on the server until you act on them. Alert on every `error` line Flume writes.
+
+## A change in code needs a deploy step
+
+The first `start()` that names a topic or a subscription writes its settings to a
+record on the server. From then on that record decides, so every instance applies the
+same values during a rolling deploy. A difference with your code is reported as drift
+and changes nothing. `slots` and `handlerDeadlineMs` are not recorded, so each instance
+takes those from its own code.
+
+```ts
+const deploy = new Flume({
+  namespace: "billing",
+  broker: redisBroker({ url: "redis://localhost:6379" }),
+});
+const target = { topic: "order.placed", subscription: "charge-card" };
+
+deploy.topic("order.placed");
+deploy.on(target, new ChargeCard(), { retry: { maxAttempts: 8 } });
+
+await deploy.declare({ reconcile: true });
+await deploy.retire([{ topic: "order.placed", subscription: "send-receipt" }]);
+await deploy.stop();
+```
+
+- `declare()` creates what is missing and starts nothing.
+- `declare({ reconcile: true })` writes your settings over the recorded ones. Running
+  instances apply them within a minute. A topic's strategy and a subscription's
+  delivery mode never change, so use a new name for those.
+- `declare({ recreate: [target] })` creates again, empty, something that was deleted
+  from the server by other means. Until then its subscription ends as `lost`.
+- `retire([target])` ends a subscription your code no longer registers and deletes its
+  position. Leave `subscription` out to retire a topic you own, once each of its
+  subscriptions is retired. A `subscription` that is undefined is refused, and so is a
+  name that was never declared. A subscription nobody retires holds events until their
+  age.
+
+All of them run on an instance that has not started.
+
+A service can also start with `flume.start({ declare: "verify" })`, after a deploy step ran
+`declare()`. It then creates no topic and no shared subscription, and ends one that was
+never declared as `not-declared`. It still creates the position of its own instance on a
+broadcast subscription, so its credentials need that right.
+
+## Parked events wait for you
+
+```ts
+for (const message of await flume.parked(target, { limit: 100 })) {
+  if (message.kind === "undecodable") console.log(message.error);
+  else console.log(message.cause, message.deliveryCount, message.eventId?.value);
+}
+
+const { moved, skipped } = await flume.redrive(target, { limit: 100 });
+console.log(moved, skipped.length);
+```
+
+`redrive` hands parked events back to the subscription that parked them, with their
+original ids. One call looks at up to `limit` messages, 100 at most, and leaves parked any
+it cannot read. To move the ones behind those, pass the last skipped `position` as
+`after`. `parked` takes the last `position` you saw as `after` to read the next page. Both
+need a started instance.
+
+## What to watch
+
+`flume.status()` answers from memory with `connected`, the state and drop count of each
+subscription, its unread and parked counts, its gaps, and any drift. `on()` returns the
+health of one subscription, whose `terminal` promise resolves with the reason it ended.
+
+The default probe writes one JSON line per event to the console. Each adapter adds the
+lines its own guide lists.
+
+| Level | `event` | Response |
+| --- | --- | --- |
+| `error` | `flume.publish_failed`, `flume.parked`, `flume.dropped`, `flume.park_failed`, `flume.gap`, `flume.parked_expired`, `flume.subscription_ended`, `flume.topology_drift`, `flume.topology_reread_failed`, `flume.read_failed`, `flume.sweep_failed` | Act now. |
+| `warn` | `flume.failed`, `flume.ack_failed`, `flume.hand_back_failed`, `flume.lease_extension_failed` | Flume is handling it. An `error` follows if it cannot. |
+| `info` | `flume.published`, `flume.handled` | None. |
+
+A worker whose only job is handling events should report itself unready while
+`connected` is false. A web service should not.

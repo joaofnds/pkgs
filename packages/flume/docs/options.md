@@ -1,0 +1,69 @@
+# Options and their defaults
+
+Every option has a default that suits a service with a few handlers. The one worth
+choosing on purpose is a topic's retention, because it decides how long events stay on
+the server. A value outside its range is refused when you pass it.
+
+## One instance
+
+`new Flume()` takes these besides `namespace` and `broker`.
+
+| Option | Default | Range | What it sets |
+| --- | --- | --- | --- |
+| `publishDeadlineMs` | 5 s | 100 ms to 10 s | how long `emit` waits for its outcome |
+| `stopDeadlineMs` | 30 s | 1 ms to 24 days | how long `stop()` may take |
+| `codec`, `probe`, `clock`, `random` | built in | | see [Replacing a part](testing.md#replacing-a-part) |
+
+`stop()` keeps the last second of its deadline for handing events back, or half of a
+deadline shorter than 2 seconds.
+
+## A topic
+
+These go in the second argument of `topic()`. Register every topic and subscription before
+`start()`, since both calls throw after it.
+
+| Option | Default | Range | What it sets |
+| --- | --- | --- | --- |
+| `retention` | until acknowledged, at most 7 days | 1 minute to 365 days | when events are removed |
+| `deduplicationWindowMs` | 2 minutes, or the topic's age when that is shorter | 1 s to 1 day, at most the topic's age | how long an event id is remembered, on a broker built with `deduplication: true` |
+
+`Retention.untilAcknowledged` removes an event once every subscription has it, or at
+the age. `Retention.window` keeps every event for the whole age, so a subscription
+added later can start from what is still there with `from: "retained"`. With
+`maxEntries`, and `maxBytes` on NATS, a full topic refuses new events and never drops
+old ones.
+
+## A subscription
+
+These go in the third argument of `on()`.
+
+| Option | Default | Range | What it sets |
+| --- | --- | --- | --- |
+| `slots` | 4 | 1 or more | handlers running at once in each instance |
+| `retry.maxAttempts` | 5 | 1 to 20 | deliveries before the event is parked |
+| `handlerDeadlineMs` | 5 minutes | 1 ms to 1 hour | how long one run may take |
+| `leaseMs` | 30 s | 5 s to 5 minutes | how soon a crashed instance's events go to another |
+| `parkingAgeMs` | 14 days | 1 hour to 365 days | how long a parked event is kept |
+| `delivery` | competing | competing, broadcast | whether instances share events or each see all |
+| `from` | `"new"` | `"new"`, `"retained"` | where a new subscription starts |
+
+## Broadcast gives every instance every event
+
+```ts
+import { DeliveryMode, Retention } from "@joaofnds/flume";
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+flume.topic("price.changed", {
+  retention: Retention.window({ maxAgeMs: 3 * DAY_MS, maxEntries: 1_000_000 }),
+});
+flume.on(
+  { topic: "price.changed", subscription: "refresh-cache" },
+  { handle: async () => {} },
+  { delivery: DeliveryMode.Broadcast },
+);
+```
+
+Each instance starts at the events sent after it started. A failing event waits for its
+retries in its slot, so with one slot it holds up the events behind it. After the last
+attempt it is dropped and reported, never parked.

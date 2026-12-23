@@ -2,7 +2,7 @@ const { readFileSync } = require("node:fs");
 const { join } = require("node:path");
 const ts = require("typescript");
 
-const { options } = ts.getParsedCommandLineOfConfigFile(
+const { options, errors } = ts.getParsedCommandLineOfConfigFile(
 	join(__dirname, "tsconfig.json"),
 	{},
 	{
@@ -13,12 +13,9 @@ const { options } = ts.getParsedCommandLineOfConfigFile(
 	},
 );
 
-exports.typeErrorsIn = function typeErrorsIn(readme) {
+exports.typeErrorsIn = function typeErrorsIn(guides) {
 	const program = join(__dirname, "program.ts");
-	const examples = readFileSync(readme, "utf8").matchAll(
-		/^```ts\n(.*?)^```$/gms,
-	);
-	const source = Array.from(examples, ([, example]) => example).join("\n");
+	const source = guides.flatMap(examplesIn).join("\n");
 	const host = ts.createCompilerHost(options);
 	const { readFile, fileExists } = host;
 
@@ -27,9 +24,17 @@ exports.typeErrorsIn = function typeErrorsIn(readme) {
 	host.getSourceFile = (file, target) =>
 		ts.createSourceFile(file, host.readFile(file) ?? "", target);
 
-	return ts
-		.getPreEmitDiagnostics(ts.createProgram([program], options, host))
-		.map(({ messageText }) =>
-			ts.flattenDiagnosticMessageText(messageText, "\n"),
-		);
+	const examples = ts.createProgram([program], options, host);
+
+	return [...errors, ...ts.getPreEmitDiagnostics(examples)].map(
+		({ messageText }) => ts.flattenDiagnosticMessageText(messageText, "\n"),
+	);
 };
+
+function examplesIn(guide) {
+	const examples = readFileSync(guide, "utf8").matchAll(
+		/^```ts\n(.*?)^```$/gms,
+	);
+
+	return Array.from(examples, ([, example]) => example);
+}

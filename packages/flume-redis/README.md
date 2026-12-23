@@ -50,7 +50,9 @@ A resolved `emit` survives a crash only as far as the server's settings make it.
 - `"disk"` waits until the primary has synced its append-only file. `start()` refuses a
   server without one.
 - `{ replicas: n }` waits until `n` replicas have received the event. While fewer are
-  connected, every emit ends as unknown at its deadline.
+  connected, every emit ends as unknown.
+
+Either wait ends after 5 seconds, or at the emit's deadline when that comes first.
 
 Flume needs a server that keeps its data. Nothing can report what a server lost when
 it restarted empty.
@@ -127,7 +129,8 @@ removed.
 
 ## Server events
 
-The default probe logs these to the console. To use your own logger, pass
+The default probe logs these to the console, each name after `flume.broker.`, as in
+`flume.broker.disconnected`. To use your own logger, pass
 `new LoggingBrokerProbe(logger)`.
 
 | Level | Events |

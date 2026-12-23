@@ -1,4 +1,5 @@
 {
+	"files": ["program.ts"],
 	"compilerOptions": {
 		"strict": true,
 		"noEmit": true,

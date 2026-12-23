@@ -5,17 +5,24 @@ const { typeErrorsIn } = require("./readme-examples/type-errors-in.cjs");
 
 const packagesRoot = resolve(__dirname, "../packages");
 
-describe("README examples", () => {
-	for (const library of [
-		"flume",
-		"flume-redis",
-		"flume-nats",
-		"flume-tck",
-		"flume-test-support",
-	]) {
+const guides = {
+	flume: [
+		"README.md",
+		"docs/options.md",
+		"docs/operating.md",
+		"docs/testing.md",
+	],
+	"flume-redis": ["README.md"],
+	"flume-nats": ["README.md"],
+	"flume-tck": ["README.md"],
+	"flume-test-support": ["README.md"],
+};
+
+describe("guide examples", () => {
+	for (const [library, files] of Object.entries(guides)) {
 		test(`read together, ${library}'s compile as one program`, () => {
 			assert.deepEqual(
-				typeErrorsIn(join(packagesRoot, library, "README.md")),
+				typeErrorsIn(files.map((file) => join(packagesRoot, library, file))),
 				[],
 			);
 		});

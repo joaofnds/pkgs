@@ -27,13 +27,15 @@ It prints one JSON line. Each figure has three samples and the range of their
 - `timed.core`, in microseconds: one event from emit to acknowledgement over a
   broker held in memory, so what is left is flume's own time.
 - `timed.redis` and `timed.nats`, in microseconds: one append or publish at each
-  size, and reading back what a consumer holds.
+  size. Redis also reads a page of the deliveries a consumer holds, and NATS fetches
+  one message that waits.
 
 The brokers are replicated. Both Redis nodes run on tmpfs behind a shim that
 makes every fsync take 1 ms, so a disk's variance stays out of the figures, and
 the run stops if any node stores its data another way. `identity` records the
-machine, the versions and a hash of the built packages and of the harness. Compare
-two lines only when those agree. The Compose files are
+machine, the versions and a hash of the built packages and of the harness. To
+measure a change to the packages, compare two lines that differ in the packages'
+hash alone. The Compose files are
 `qualification/workload-compose.yaml` and
 `qualification/workload-storage-compose.yaml`.
 

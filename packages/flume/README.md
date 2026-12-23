@@ -73,111 +73,45 @@ name has at most 128 characters, a namespace or a subscription name at most 64.
 - **Every event reaches every subscription at least once.** A handler can see the
   same event twice, for example when the acknowledgement of a finished one is lost.
   Use `event.producer` and `event.id` together as the idempotency key.
-- **A handler never blocks another.** A failing one retries by itself.
+- **A failing event retries by itself**, and the events behind it keep running.
 - **There is no order.** Handlers run side by side and retries come back later.
 - **A resolved `emit` is stored**, as durably as the server's settings make it.
 - **Nothing is lost quietly.** An event that leaves a topic before its subscription
-  confirmed it is counted and reported as a gap.
+  confirmed it is counted and reported as a gap. Removing data from the server by
+  other means voids that count.
 - **An outage never ends the process.** Flume reconnects for as long as it takes,
   and `emit` refuses at once while the connection is down.
 
-Removing data from the server by other means voids those counts.
+A [broadcast subscription](docs/options.md#broadcast-gives-every-instance-every-event)
+trades some of this away. An instance misses the events sent while it is not running,
+and an event that keeps failing is dropped and reported.
 
-## Options
-
-`new Flume()` takes these besides `namespace` and `broker`.
-
-| Option | Default | Range | What it sets |
-| --- | --- | --- | --- |
-| `publishDeadlineMs` | 5 s | 100 ms to 10 s | how long `emit` waits for its outcome |
-| `stopDeadlineMs` | 30 s | 1 ms or more | how long `stop()` may take |
-| `codec`, `probe`, `clock`, `random` | built in | | see [Replacing a part](#replacing-a-part) |
-
-Register every topic and subscription before `start()`, since both calls throw after it.
-A topic takes its options as the second argument of `topic()`.
-
-| Option | Default | Range | What it sets |
-| --- | --- | --- | --- |
-| `retention` | until acknowledged, at most 7 days | 1 minute to 365 days | when events are removed |
-| `deduplicationWindowMs` | 2 minutes | 1 s to 1 day, at most the topic's age | how long an event id is remembered, on a broker built with `deduplication: true` |
-
-A subscription takes its options as the third argument of `on()`.
-
-| Option | Default | Range | What it sets |
-| --- | --- | --- | --- |
-| `slots` | 4 | 1 or more | handlers running at once in each instance |
-| `retry.maxAttempts` | 5 | 1 to 20 | deliveries before the event is parked |
-| `handlerDeadlineMs` | 5 minutes | 1 ms to 1 hour | how long one run may take |
-| `leaseMs` | 30 s | 5 s to 5 minutes | how soon a crashed instance's events go to another |
-| `parkingAgeMs` | 14 days | 1 hour to 365 days | how long a parked event is kept |
-| `delivery` | competing | competing, broadcast | whether instances share events or each see all |
-| `from` | `"new"` | `"new"`, `"retained"` | where a new subscription starts |
-
-```ts
-import { DeliveryMode, Retention } from "@joaofnds/flume";
-
-const DAY_MS = 24 * 60 * 60 * 1000;
-
-flume.topic("price.changed", {
-  retention: Retention.window({ maxAgeMs: 3 * DAY_MS, maxEntries: 1_000_000 }),
-});
-flume.on(
-  { topic: "price.changed", subscription: "refresh-cache" },
-  { handle: async () => {} },
-  { delivery: DeliveryMode.Broadcast, slots: 1 },
-);
-```
-
-`Retention.untilAcknowledged` removes an event once every subscription has it, or at
-the age. `Retention.window` keeps every event for the whole age, so a subscription
-added later can start from what is still there with `from: "retained"`. With
-`maxEntries`, and `maxBytes` on NATS, a full topic refuses new events and never drops
-old ones.
-
-## When a handler fails
+## A handler that fails runs again
 
 A handler that throws, or passes its deadline, runs again after 1 second, then 2, then
-4, up to the lease, each time with random jitter. After the last attempt the event is
-parked, which stores it apart from the topic until you act on it. Throw
-`PermanentFailure` to park it at once. An event its topic would remove before the next
-attempt is parked too.
+4, up to the lease, each time with random jitter. After the fifth attempt the event is
+parked, which stores it apart from the topic until you
+[list it or hand it back](docs/operating.md#parked-events-wait-for-you). Throw
+`PermanentFailure` to park it at once. An event is also parked when its topic would
+remove it before the next attempt, and when Flume cannot read it.
 
 `signal` aborts at the handler's deadline, when the subscription ends, and when `stop()`
 runs out of time. A handler that ignores it keeps its slot until it returns.
 
 An attempt is a delivery by the server. One that is lost with its connection counts,
-so an event can be parked after fewer runs than `maxAttempts`.
+so an event can be parked after fewer runs than its maximum.
 
-```ts
-const target = { topic: "order.placed", subscription: "charge-card" };
-
-for (const message of await flume.parked(target, { limit: 100 })) {
-  if (message.kind === "undecodable") console.log(message.error);
-  else console.log(message.cause, message.deliveryCount, message.eventId?.value);
-}
-
-const { moved, skipped } = await flume.redrive(target, { limit: 100 });
-console.log(moved, skipped.length);
-```
-
-`redrive` hands parked events back to the subscription that parked them, with their
-original ids. One call looks at up to `limit` messages and leaves parked any it cannot
-read. To move the ones behind those, pass the last skipped `position` as `after`.
-`parked` takes the last `position` you saw as `after` to read the next page. Both need
-a started instance.
-
-Broadcast events are never parked. After the last attempt they are dropped and
-reported.
-
-## When an emit fails
-
-`emit` rejects with one of three errors. Each carries a `reason` and the `eventId`.
+## An emit that fails says whether the event was stored
 
 | Error | Stored? | What to do |
 | --- | --- | --- |
 | `PublishRefusedError` | no | Retry later. The server is away, full or busy, or too many emits are waiting. |
 | `PublishRejectedError` | no | Fix the cause. The topic is missing or retired, the event is over 60 KiB, or the credentials lack permission. |
 | `PublishUnknownError` | maybe | Retry with the same id, and expect a duplicate. |
+
+Each carries a `reason` and the `eventId`. Anything else `emit` throws is a mistake in the
+call, such as a name or an id that is not allowed or a payload that JSON cannot hold, and
+nothing was sent.
 
 ```ts
 import { isPublishFailure } from "@joaofnds/flume";
@@ -191,132 +125,33 @@ try {
 }
 ```
 
-Pass your own `id`, 1 to 128 printable ASCII characters, when you may emit the same
-event again. If an event must never be lost, write it to a table in the transaction
-that caused it, and emit it from there with the row's id.
+Pass your own `id` when you may emit the same event again. It has 1 to 128 ASCII letters,
+digits and symbols, and no spaces. If an event must never be lost, write it to a table in
+the transaction that caused it, and emit it from there with the row's id.
 
 Up to 1,024 emits or 2 MiB can be sent and unanswered at once. Later ones wait for room
 until their deadline. Nothing limits how many wait, so await your emits when a producer
 can outpace the server. A payload type is never checked, so validate it in the handler.
 
-## Changing what is already declared
-
-The first `start()` that names a topic or a subscription writes its settings to a
-record on the server. From then on that record decides, so every instance applies the
-same values during a rolling deploy. A difference with your code is reported as drift
-and changes nothing.
-
-```ts
-const deploy = new Flume({
-  namespace: "billing",
-  broker: redisBroker({ url: "redis://localhost:6379" }),
-});
-
-deploy.topic("order.placed");
-deploy.on(target, new ChargeCard(), { retry: { maxAttempts: 8 } });
-
-await deploy.declare({ reconcile: true });
-await deploy.retire([{ topic: "order.placed", subscription: "send-receipt" }]);
-await deploy.stop();
-```
-
-- `declare()` creates what is missing and starts nothing.
-- `declare({ reconcile: true })` writes your settings over the recorded ones. Running
-  instances apply them within a minute. A topic's strategy and a subscription's
-  delivery mode never change, so use a new name for those.
-- `declare({ recreate: [target] })` creates again, empty, something that was deleted
-  from the server by other means. Until then its subscription ends as `lost`.
-- `retire([target])` ends a subscription your code no longer registers and deletes its
-  position. Leave `subscription` out to retire a topic you own, once each of its
-  subscriptions is retired. A `subscription` that is undefined is refused, and so is a
-  name that was never declared. A subscription nobody retires holds events until their
-  age.
-
-All of them run on an instance that has not started. To keep creation rights out of
-your services, run `declare()` from a deploy step and start them with
-`flume.start({ declare: "verify" })`, which creates nothing.
-
 ## Starting and stopping
 
-`start()` resolves once every subscription is running or waiting for its topic, and
-rejects at its deadline, 30 seconds unless `deadlineMs` says otherwise. A subscription
-whose topic or position was retired or deleted ends alone and leaves the others
-working. After any other failure to set one up, `start()` rejects and undoes what it
-began.
+`start()` resolves once every subscription is running, waiting or ended, and rejects at
+its deadline, 30 seconds unless `deadlineMs` says otherwise. A subscription waits when its
+topic has no owner yet, or when the server is out of memory for a broadcast position. It
+ends alone when what the server holds for it was retired, deleted or cannot be read. After
+any other failure `start()` rejects and undoes what it began. Read
+[`status()`](docs/operating.md#what-to-watch) to see which are running.
 
 `stop()` takes no new events and waits for the running handlers. One second before its
 deadline it aborts those that are left and hands their events to other instances. An
 instance runs once, so build another to start again.
 
-## What to watch
+## Read next
 
-`flume.status()` answers from memory with `connected`, the state and drop count of each
-subscription, its unread and parked counts, its gaps, and any drift. `on()` returns the
-health of one subscription, whose `terminal` promise resolves with the reason it ended.
-
-The default probe writes one JSON line per event to the console.
-
-| Level | Events | Response |
-| --- | --- | --- |
-| `error` | `publish_failed`, `parked`, `dropped`, `park_failed`, `gap`, `parked_expired`, `subscription_ended`, `topology_drift`, `topology_reread_failed`, `read_failed`, `sweep_failed` | Act now. |
-| `warn` | `failed`, `ack_failed`, `hand_back_failed`, `lease_extension_failed` | Flume is handling it. An `error` follows if it cannot. |
-| `info` | `published`, `handled` | None. |
-
-A worker whose only job is handling events should report itself unready while
-`connected` is false. A web service should not.
-
-## Replacing a part
-
-Each part is an interface you can implement and pass to `new Flume()`.
-
-- `Codec` turns a payload into bytes and back. The default is JSON.
-- `Probe` hears every event in the table above. To keep the default events and send
-  them to your own logger, pass `new LoggingProbe(logger)` with a `ProbeLogger`.
-- `Clock` and `Random` give time, timers, jitter and ids.
-
-An error thrown by a probe never reaches your events.
-
-## Testing
-
-`@joaofnds/flume/testing` runs a whole instance in memory, with no server and no real
-time.
-
-```ts
-import assert from "node:assert/strict";
-import {
-  FakeClock,
-  FakeProbe,
-  FakeRandom,
-  FakeServer,
-  RecordingHandler,
-} from "@joaofnds/flume/testing";
-
-const server = new FakeServer();
-const handler = new RecordingHandler();
-const testing = new Flume({
-  namespace: "test",
-  broker: server.connect,
-  clock: new FakeClock(),
-  random: new FakeRandom(),
-  probe: new FakeProbe(),
-});
-
-testing.topic("order.placed");
-testing.on(target, handler);
-await testing.start();
-
-await testing.emit("order.placed", { cents: 4200 });
-await server.broker(testing.instanceId).idle();
-
-assert.deepEqual(handler.payloads(), [{ cents: 4200 }]);
-```
-
-`FakeClock` moves only when a test calls `advance`, so a retry or a deadline is a call
-away.
-
-Instances that share a `FakeServer` share one `FakeRandom` too, because it hands out
-their ids. `handler.fail()` makes a handler throw until `handler.succeed()`. Each of
-these fakes has a `reset()`, which makes it as new for the next test.
+- [Options and their defaults](docs/options.md)
+- [Changing settings, parked events and what to watch](docs/operating.md)
+- [Testing, and replacing the codec, probe or clock](docs/testing.md)
+- [Why Flume is built this way](PRD.md)
 
 ## License
 

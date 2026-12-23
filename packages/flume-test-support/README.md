@@ -4,7 +4,8 @@ Breaks a real broker on purpose and proves that Flume kept its promises. The
 adapters' suites and the contract kit share it.
 
 - `FaultProxy` cuts, stalls and drops traffic between a client and a server.
-- `NatsCluster` and `RedisReplication` run several servers that a test can kill.
+- `NatsCluster` runs three servers that a test can kill or pause, and
+  `RedisReplication` a primary and a replica that it can pause.
 - `DeliveryLedger` checks every confirmed emit against what its handlers did.
 - The scenarios put the three together and run one fault from start to end.
 
@@ -26,7 +27,7 @@ const broker = redisBroker({ url: proxy.url });
 | `stall()`, `stallOn(pattern)` | forwards nothing, from now or once a client sends the pattern |
 | `resume()` | sends on what was held |
 | `silence()` | drops traffic on the open connections, as a dead network path does |
-| `dropRepliesAfter(pattern)` | forwards the matching request and drops its reply |
+| `dropRepliesAfter(pattern)` | forwards the matching request and drops every reply on its connection from then on |
 | `sever()` | closes the open connections |
 | `refuseNew()`, `holdNew()`, `acceptNew()` | what a new connection gets |
 | `retarget(url)` | sends new connections to another server |
@@ -80,14 +81,15 @@ async function checkOneCharge(storedEvents: StoredEvents, chargeId: string) {
 
 The ledger watches every delivery itself. A test adds what only it can see, a committed
 effect or a parked record, through `observe`. `verify` waits until every confirmed emit
-has one, then checks for `quietFor` that nothing else arrives.
+has one, then goes on checking for `quietFor`. What arrives in that time fails the run
+when it breaks a rule, and changes nothing otherwise.
 
 It judges by these rules.
 
 - A confirmed emit must take effect once, or be parked once, at each subscription that
   existed before it. Each broadcast instance counts as its own subscription.
-- An emit with an unknown outcome is owed only if `storedEvents`, which reads the broker
-  without Flume, finds its event.
+- An emit with an unknown outcome is owed once a handler receives its event, or once
+  `storedEvents`, which reads the broker without Flume, finds it.
 - A repeated delivery fails the run unless the broker held the event unsettled during a
   fault. Run each fault inside `ledger.duringFault(fault, run)`.
 - `losesUnconfirmed: true` marks a fault that may lose events nobody confirmed, such as
@@ -115,8 +117,8 @@ input must do.
 | `failoverScenario` | a replica that takes over holds every confirmed emit and delivers what was running |
 | `longOutageScenario` | an instance keeps no memory of the emits it refuses while the broker is away |
 
-`leaseMs` bounds the rest. A settle time must exceed it, since an interrupted event comes
-back only after it ends. A broker drops a silent broadcast position after three leases,
+Where a fault interrupts a handler, the settle time must exceed `leaseMs`, since that
+event comes back only after its lease ends. A broker drops a silent broadcast position after three leases,
 so a fault that must keep one has to end sooner.
 
 `faultUnderLoadScenario` hands its fault the emits and acknowledgements that await an
