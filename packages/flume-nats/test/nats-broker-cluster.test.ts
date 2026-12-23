@@ -348,7 +348,10 @@ describe("NatsBroker on a three-server cluster", () => {
 			const leaders = await leadersOf(stream, running);
 			const manager = await jetstreamManager(running);
 			const session = sessionThrough(running, manager);
-			const retention = new NatsRetentionSweep(() => session);
+			const retention = new NatsRetentionSweep(() => session, {
+				clock: systemClock,
+				random,
+			});
 			await using _ = await pausing(paused);
 
 			const failure = await rejectionOf(retention.sweep(everythingOn(topic)));

@@ -1,4 +1,5 @@
 import {
+	FlumeInstance,
 	GapCount,
 	GapTotals,
 	InstancePosition,
@@ -8,6 +9,7 @@ import {
 	ParkingSweep,
 	PermittedSteps,
 	PositionObservation,
+	pause,
 	RetentionSweep,
 	SubscriptionAddress,
 	SubscriptionBacklog,
@@ -41,6 +43,7 @@ import {
 	meetsAnotherWrite,
 	unlessMissing,
 } from "./jetstream-answers";
+import { jittered } from "./jittered";
 import { listedConsumers } from "./listed-consumers";
 import { LossRecordContendedError } from "./loss-record-contended-error";
 import {
@@ -71,6 +74,9 @@ const PURGE_STEP = 10_000;
 
 /** The most writes one loss makes to a record other instances keep changing; the sweeper makes the loss again at the topic's next turn. */
 const LOSS_RECORD_WRITES = 10;
+
+/** The shortest wait before a loss is written again to a record another instance changed first. */
+export const LOSS_RETRY_DELAY_MS = 20;
 
 const NOTHING_EXPIRED: ParkedExpiryTotals = { expired: 0, unknown: 0 };
 
@@ -116,7 +122,10 @@ const SERVER_JUDGED = "server-judged";
 export class NatsRetentionSweep implements RetentionSweep {
 	private readonly permissions = new SweepPermissions(deniedPermission);
 
-	constructor(private readonly session: () => JetStreamSession) {}
+	constructor(
+		private readonly session: () => JetStreamSession,
+		private readonly instance: Pick<FlumeInstance, "clock" | "random">,
+	) {}
 
 	/**
 	 * Observes no position, since the server judges them: each broadcast
@@ -321,7 +330,7 @@ export class NatsRetentionSweep implements RetentionSweep {
 	): Promise<void> {
 		const subject = lossRecordSubject(subscription.topic);
 		const consumer = consumerName(subscription);
-		for (let attempt = 1; attempt <= LOSS_RECORD_WRITES; attempt += 1) {
+		for (let attempt = 1; ; attempt += 1) {
 			const stored = await this.latest(subject);
 			const record = stored === undefined ? {} : lossRecordOf(stored);
 			const current = record[consumer] ?? NO_LOSSES;
@@ -338,10 +347,15 @@ export class NatsRetentionSweep implements RetentionSweep {
 				return;
 			} catch (cause) {
 				if (!meetsAnotherWrite(cause)) throw cause;
+				if (attempt === LOSS_RECORD_WRITES)
+					throw new LossRecordContendedError(subject);
 			}
-		}
 
-		throw new LossRecordContendedError(subject);
+			await pause(jittered(LOSS_RETRY_DELAY_MS, this.instance.random), {
+				clock: this.instance.clock,
+				signals: [],
+			});
+		}
 	}
 
 	/** Looks up each declared subscription's competing consumer by name, so the backlog lists none of the topic's broadcast consumers. */

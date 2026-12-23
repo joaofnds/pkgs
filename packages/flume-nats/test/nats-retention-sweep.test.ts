@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import {
+	Clock,
 	GapCount,
 	GapTotals,
 	ParkedExpiry,
@@ -12,6 +13,7 @@ import {
 	Topic,
 	TopicSweep,
 } from "@joaofnds/flume";
+import { FakeClock } from "@joaofnds/flume/testing";
 import { pollUntil } from "@joaofnds/flume-test-support";
 import {
 	AckPolicy,
@@ -46,7 +48,10 @@ import {
 	topicStreamName,
 	topicSubject,
 } from "../src/nats-names";
-import { NatsRetentionSweep } from "../src/nats-retention-sweep";
+import {
+	LOSS_RETRY_DELAY_MS,
+	NatsRetentionSweep,
+} from "../src/nats-retention-sweep";
 import {
 	JetStreamSession,
 	NatsTopologyStore,
@@ -108,10 +113,11 @@ function writesRefusedAfter(
 	});
 }
 
-/** Lets another sweep write `subject` just before the first write through this client, as an instance sweeping at once would. */
+/** Lets another instance write `record` to `subject` just before the first write through this client. */
 function writtenFirstByAnother(
 	client: JetStreamClient,
 	subject: string,
+	record: object,
 ): JetStreamClient {
 	let writes = 0;
 	return new Proxy(client, {
@@ -120,7 +126,7 @@ function writtenFirstByAnother(
 				return async (...args: Parameters<JetStreamClient["publish"]>) => {
 					writes += 1;
 					if (writes === 1)
-						await target.publish(subject, JSON.stringify({ totals: {} }));
+						await target.publish(subject, JSON.stringify(record));
 					return target.publish(...args);
 				};
 			const value = Reflect.get(target, property, target);
@@ -218,10 +224,17 @@ describe(NatsRetentionSweep, () => {
 		});
 		// Reading server time creates the topology stream the sweeps write their records to.
 		await topology.serverTime();
-		retention = new NatsRetentionSweep(() => session);
+		retention = retentionOver(session);
 	});
 
 	afterAll(() => connection.close());
+
+	function retentionOver(
+		session: JetStreamSession,
+		clock: Clock = systemClock,
+	): NatsRetentionSweep {
+		return new NatsRetentionSweep(() => session, { clock, random });
+	}
 
 	function uniqueTopic(): Topic {
 		return new Topic(`orders.${random.id()}`);
@@ -258,12 +271,12 @@ describe(NatsRetentionSweep, () => {
 	}
 
 	function recordingPurges(purges: (PurgeOpts | undefined)[]) {
-		return new NatsRetentionSweep(() => ({
+		return retentionOver({
 			connection,
 			manager: purgesRecorded(manager, purges),
 			client,
 			state: { connected: true },
-		}));
+		});
 	}
 
 	function storedAt(topic: Topic, seq: number): Promise<number> {
@@ -528,7 +541,7 @@ describe(NatsRetentionSweep, () => {
 			await consumer(topic, "charge", { read: 0, acknowledged: [] });
 			const period = new AbortController();
 			const purges: (PurgeOpts | undefined)[] = [];
-			const cutShort = new NatsRetentionSweep(() => ({
+			const cutShort = retentionOver({
 				connection,
 				manager: purgedBy(manager, (stream, options) => {
 					purges.push(options);
@@ -537,7 +550,7 @@ describe(NatsRetentionSweep, () => {
 				}),
 				client,
 				state: { connected: true },
-			}));
+			});
 			await sweepOf(topic, cutoffMs, { by: cutShort, signal: period.signal });
 			const countedByThen = await totalsOf(topic, "charge");
 			await recordOlderThan(topic, LIVE_INTENT_MS);
@@ -563,7 +576,7 @@ describe(NatsRetentionSweep, () => {
 			const topic = uniqueTopic();
 			const cutoffMs = await stored(topic);
 			await consumer(topic, "charge", { read: 0, acknowledged: [] });
-			const partial = new NatsRetentionSweep(() => ({
+			const partial = retentionOver({
 				connection: {
 					request: async () =>
 						replyOf({ total: 1, missing: ["billing__charge"] }),
@@ -571,7 +584,7 @@ describe(NatsRetentionSweep, () => {
 				manager,
 				client,
 				state: { connected: true },
-			}));
+			});
 
 			const failure = await rejectionOf(
 				sweepOf(topic, cutoffMs, { by: partial }),
@@ -758,7 +771,7 @@ describe(NatsRetentionSweep, () => {
 			client: writesRefusedAfter(client, allowed),
 			state: { connected: true },
 		};
-		return new NatsRetentionSweep(() => session);
+		return retentionOver(session);
 	}
 
 	it("reports nothing when the write of its counts fails", async () => {
@@ -1028,12 +1041,12 @@ describe(NatsRetentionSweep, () => {
 
 	describe("when an earlier sweep died between recording its intent and its purge", () => {
 		const died = () =>
-			new NatsRetentionSweep(() => ({
+			retentionOver({
 				connection,
 				manager: purgeRefused(manager),
 				client,
 				state: { connected: true },
-			}));
+			});
 
 		it("completes that sweep's purge and count once twice the period has passed", async () => {
 			const topic = uniqueTopic();
@@ -1267,7 +1280,7 @@ describe(NatsRetentionSweep, () => {
 			await stored(topic);
 			await sweepOf(topic, 0);
 			const requests: string[] = [];
-			const recording = new NatsRetentionSweep(() => ({
+			const recording = retentionOver({
 				connection: {
 					request: (subject, payload, options) => {
 						requests.push(subject);
@@ -1277,7 +1290,7 @@ describe(NatsRetentionSweep, () => {
 				manager,
 				client,
 				state: { connected: true },
-			}));
+			});
 
 			await sweepOf(topic, 0, { by: recording });
 
@@ -1489,12 +1502,12 @@ describe(NatsRetentionSweep, () => {
 			await stored(topic);
 			const sequences = await parked(charge(topic));
 			const cutoffMs = await parkedAtMs(topic, sequences[3] ?? 0);
-			const died = new NatsRetentionSweep(() => ({
+			const died = retentionOver({
 				connection,
 				manager: purgeRefused(manager),
 				client,
 				state: { connected: true },
-			}));
+			});
 			await rejectionOf(
 				sweepOf(topic, 0, {
 					by: died,
@@ -1533,12 +1546,12 @@ describe(NatsRetentionSweep, () => {
 			const sequences = await parked(charge(topic));
 			const cutoffMs = await parkedAtMs(topic, sequences[3] ?? 0);
 			const parkings = [{ subscription: charge(topic), cutoffMs }];
-			const died = new NatsRetentionSweep(() => ({
+			const died = retentionOver({
 				connection,
 				manager: purgeRefused(manager),
 				client,
 				state: { connected: true },
-			}));
+			});
 			await rejectionOf(sweepOf(topic, 0, { by: died, parkings }));
 			await recordOlderThan(topic, LIVE_INTENT_MS);
 			const expired: ParkedExpiry[] = [];
@@ -1569,12 +1582,12 @@ describe(NatsRetentionSweep, () => {
 				await stored(topic);
 				const sequences = await parked(charge(topic));
 				const cutoffMs = await parkedAtMs(topic, sequences[3] ?? 0);
-				const died = new NatsRetentionSweep(() => ({
+				const died = retentionOver({
 					connection,
 					manager: purgeRefused(manager),
 					client,
 					state: { connected: true },
-				}));
+				});
 				await rejectionOf(
 					sweepOf(topic, 0, {
 						by: died,
@@ -1609,12 +1622,14 @@ describe(NatsRetentionSweep, () => {
 		it("ends without failing and removes nothing", async () => {
 			const topic = uniqueTopic();
 			const cutoffMs = await stored(topic);
-			const raced = new NatsRetentionSweep(() => ({
+			const raced = retentionOver({
 				connection,
 				manager,
-				client: writtenFirstByAnother(client, gapRecordSubject(topic)),
+				client: writtenFirstByAnother(client, gapRecordSubject(topic), {
+					totals: {},
+				}),
 				state: { connected: true },
-			}));
+			});
 
 			await sweepOf(topic, cutoffMs, { by: raced });
 
@@ -1627,12 +1642,12 @@ describe(NatsRetentionSweep, () => {
 			const topic = uniqueTopic();
 			const cutoffMs = await stored(topic);
 			const stop = new Error("the sweep stopped");
-			const stopped = new NatsRetentionSweep(() => ({
+			const stopped = retentionOver({
 				connection,
 				manager: purgeRefused(manager, stop),
 				client,
 				state: { connected: true },
-			}));
+			});
 
 			const failure = await rejectionOf(
 				sweepOf(topic, cutoffMs, { by: stopped }),
@@ -1658,7 +1673,7 @@ describe(NatsRetentionSweep, () => {
 				client: jetstream(refusedConnection),
 				state: { connected: true },
 			};
-			refused = new NatsRetentionSweep(() => session);
+			refused = retentionOver(session);
 		});
 
 		afterAll(() => refusedConnection.close());
@@ -1725,7 +1740,7 @@ describe(NatsRetentionSweep, () => {
 				client: jetstream(refusedConnection),
 				state: { connected: true },
 			};
-			refused = new NatsRetentionSweep(() => session);
+			refused = retentionOver(session);
 		});
 
 		afterAll(() => refusedConnection.close());
@@ -1936,14 +1951,47 @@ describe(NatsRetentionSweep, () => {
 			});
 		});
 
+		it("waits before it writes a loss again when another instance wrote the record first", async () => {
+			const topic = uniqueTopic();
+			const clock = new FakeClock();
+			const beaten = retentionOver(
+				{
+					connection,
+					manager,
+					client: writtenFirstByAnother(client, lossRecordSubject(topic), {}),
+					state: { connected: true },
+				},
+				clock,
+			);
+
+			const recorded = beaten.lost(charge(topic), "messages");
+			await pollUntil(
+				"the loss waits",
+				() => clock.pendingTimers === 1,
+				2_000,
+				systemClock,
+			);
+			const beforeTheWait = await totalsOf(topic, "charge");
+			clock.advance(2 * LOSS_RETRY_DELAY_MS);
+			await recorded;
+
+			expect({
+				beforeTheWait,
+				afterIt: await totalsOf(topic, "charge"),
+			}).toEqual({
+				beforeTheWait: undefined,
+				afterIt: { ...NOTHING, unknown: 1 },
+			});
+		});
+
 		it("gives up, counting nothing, when another instance writes the record first every time", async () => {
 			const topic = uniqueTopic();
-			const contended = new NatsRetentionSweep(() => ({
+			const contended = retentionOver({
 				connection,
 				manager,
 				client: alwaysWrittenFirstByAnother(client, lossRecordSubject(topic)),
 				state: { connected: true },
-			}));
+			});
 
 			const failure = await rejectionOf(
 				contended.lost(charge(topic), "messages"),

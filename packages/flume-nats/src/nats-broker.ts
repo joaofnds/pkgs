@@ -108,7 +108,7 @@ export class NatsBroker implements Broker {
 			instance,
 		});
 		this.parking = new NatsParkingStore(() => this.open(), instance);
-		this.retention = new NatsRetentionSweep(() => this.open());
+		this.retention = new NatsRetentionSweep(() => this.open(), instance);
 		this.probe = new GuardedBrokerProbe(
 			options.probe ?? new LoggingBrokerProbe(),
 		);
