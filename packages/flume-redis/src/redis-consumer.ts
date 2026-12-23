@@ -135,6 +135,8 @@ export class RedisConsumer implements PreparedConsumer {
 	}
 
 	private async recover(cause: unknown): Promise<void> {
+		if (this.stopping) return;
+
 		if (isErrorCode(cause, "NOGROUP"))
 			return this.end(
 				"lost",
@@ -143,13 +145,12 @@ export class RedisConsumer implements PreparedConsumer {
 
 		if (isPermanentReply(cause)) return this.end("failed", cause);
 
+		this.owner.readFailed(cause);
 		if (!this.reading.isOpen) return;
 
 		const delayMs = reconnectDelayMs(this.instance.random, this.failedReads);
 
 		this.failedReads += 1;
-		this.owner.readFailed(cause);
-
 		await this.pause(delayMs);
 	}
 

@@ -59,7 +59,6 @@ describe(RedisBroker, () => {
 					asUser({ name: user.name, server: proxy.url }),
 				);
 				const refusals: unknown[] = [];
-				consumer.lifetime.observeReadFailures((cause) => refusals.push(cause));
 				const [reader = 0] =
 					await server.connections.waitingReaderIdsOf(instance);
 				proxy.holdNew();
@@ -70,6 +69,7 @@ describe(RedisBroker, () => {
 					5_000,
 					systemClock,
 				);
+				consumer.lifetime.observeReadFailures((cause) => refusals.push(cause));
 
 				await consumer.stop();
 

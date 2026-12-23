@@ -7,7 +7,7 @@ import {
 	pollUntil,
 	rejectionOf,
 } from "@joaofnds/flume-test-support";
-import { ClientOfflineError } from "redis";
+import { ClientOfflineError, SocketClosedUnexpectedlyError } from "redis";
 import { RedisBroker } from "../src/redis-broker";
 import { READ_SOCKET_TIMEOUT_MS } from "../src/redis-connection";
 import { readingConnectionName } from "../src/redis-connection-names";
@@ -21,6 +21,7 @@ import { ProxiedSubscription } from "./support/proxied-subscription";
 import { publishEach } from "./support/publish-each";
 import { refreshingCache } from "./support/refreshing-cache";
 import { uniqueTopic } from "./support/unique-topic";
+import { waitingRead } from "./support/waiting-read";
 
 const systemClock = new SystemClock();
 
@@ -84,6 +85,23 @@ describe(RedisBroker, () => {
 				status: "stopped",
 				cleanupErrors: [],
 			});
+		});
+
+		it("reports a read failure when only the subscription's own connection drops", async () => {
+			await using brokers = new OpenedBrokers();
+			const { instance, consumer } = await waitingRead(
+				server,
+				brokers,
+				brokerUrl(),
+			);
+			const failures: unknown[] = [];
+			consumer.lifetime.observeReadFailures((cause) => failures.push(cause));
+			const [reader = 0] = await server.connections.waitingReaderIdsOf(instance);
+
+			await server.connections.kill(reader);
+			await server.connections.untilReadWaits(instance, [reader]);
+
+			expect(failures).toEqual([new SocketClosedUnexpectedlyError()]);
 		});
 
 		it("rejects an acknowledgement at once while its connection dials, so nothing queues", async () => {
