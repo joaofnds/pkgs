@@ -38,6 +38,22 @@ export class OrderProbe implements Probe {
 
 	publishFailed(): void {}
 
+	subscriptionEnded(): void {}
+
+	topologyDrift(): void {}
+
+	topologyRereadFailed(): void {}
+
+	readFailed(): void {}
+
+	sweepFailed(): void {}
+
+	gap(): void {}
+
+	parkedExpired(): void {}
+
+	dropped(): void {}
+
 	handled(): void {
 		this.record("handled");
 	}

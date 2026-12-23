@@ -4,7 +4,6 @@ import { DEFAULT_RETENTION_AGE_MS } from "../domain/retention";
 import {
 	EventId,
 	InvalidEnvelopeError,
-	InvalidFlumeConfigurationError,
 	JsonCodec,
 	PublishRefusedError,
 	PublishRejectedError,
@@ -131,14 +130,10 @@ describe(Dispatcher, () => {
 	});
 
 	describe("dispatchEncoded", () => {
-		it("publishes pre-encoded bytes with a decode-only codec", async () => {
-			const service = new Dispatcher({
-				...options,
-				codec: { decode: (bytes) => bytes },
-			});
+		it("publishes the bytes it is given", async () => {
 			const bytes = Uint8Array.of(0xff, 0, 0xfe);
 
-			await service.dispatchEncoded(topic, bytes);
+			await new Dispatcher(options).dispatchEncoded(topic, bytes);
 
 			expect(publishedEnvelope(broker).payload).toEqual(bytes);
 		});
@@ -367,21 +362,6 @@ describe(Dispatcher, () => {
 
 			expect(await rejectionOf(emitted)).toEqual(
 				anError(PublishUnknownError, { reason: "unclassified", cause: boom }),
-			);
-		});
-	});
-
-	describe("when the codec only decodes", () => {
-		it("refuses to encode a payload", async () => {
-			const service = new Dispatcher({
-				...options,
-				codec: { decode: (bytes) => bytes },
-			});
-
-			const dispatched = service.dispatch(topic, Uint8Array.of(0xff));
-
-			expect(await rejectionOf(dispatched)).toEqual(
-				anError(InvalidFlumeConfigurationError, { field: "codec.encodeInto" }),
 			);
 		});
 	});

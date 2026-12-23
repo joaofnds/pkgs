@@ -46,7 +46,7 @@ export class GuardedProbe {
 
 	subscriptionEnded(sub: Subscription, failure: ConsumerFailure): void {
 		observeSafely(() =>
-			this.delegate.subscriptionEnded?.(
+			this.delegate.subscriptionEnded(
 				Object.freeze({
 					reason: failure.reason,
 					topic: sub.topic.name,
@@ -63,7 +63,7 @@ export class GuardedProbe {
 
 	topologyDrift(drift: TopologyDriftObservation): void {
 		observeSafely(() =>
-			this.delegate.topologyDrift?.(Object.freeze({ ...drift })),
+			this.delegate.topologyDrift(Object.freeze({ ...drift })),
 		);
 	}
 
@@ -72,7 +72,7 @@ export class GuardedProbe {
 		cause: unknown,
 	): void {
 		observeSafely(() =>
-			this.delegate.topologyRereadFailed?.(
+			this.delegate.topologyRereadFailed(
 				Object.freeze({ ...entry, cause: observeFailure(cause) }),
 			),
 		);
@@ -80,16 +80,13 @@ export class GuardedProbe {
 
 	readFailed(sub: Subscription, cause: unknown): void {
 		observeSafely(() =>
-			this.delegate.readFailed?.(
-				observeSubscription(sub),
-				observeFailure(cause),
-			),
+			this.delegate.readFailed(observeSubscription(sub), observeFailure(cause)),
 		);
 	}
 
 	sweepFailed(topic: Topic, cause: unknown): void {
 		observeSafely(() =>
-			this.delegate.sweepFailed?.(
+			this.delegate.sweepFailed(
 				Object.freeze({ name: topic.name }),
 				observeSweepFailure(cause),
 			),
@@ -98,7 +95,7 @@ export class GuardedProbe {
 
 	gap({ subscription, cause, count, bound }: SweptGap): void {
 		observeSafely(() =>
-			this.delegate.gap?.(
+			this.delegate.gap(
 				Object.freeze({
 					topic: subscription.topic.name,
 					namespace: subscription.namespace,
@@ -113,7 +110,7 @@ export class GuardedProbe {
 
 	parkedExpired({ subscription, count, bound }: ParkedExpiry): void {
 		observeSafely(() =>
-			this.delegate.parkedExpired?.(
+			this.delegate.parkedExpired(
 				Object.freeze({
 					topic: subscription.topic.name,
 					namespace: subscription.namespace,

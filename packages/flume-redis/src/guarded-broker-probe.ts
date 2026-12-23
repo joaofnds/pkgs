@@ -5,21 +5,21 @@ export class GuardedBrokerProbe implements BrokerProbe<unknown> {
 	constructor(private readonly delegate: BrokerProbe) {}
 
 	nodeSizeUnknown(cause: unknown): void {
-		observeSafely(() => this.delegate.nodeSizeUnknown?.(observeFailure(cause)));
+		observeSafely(() => this.delegate.nodeSizeUnknown(observeFailure(cause)));
 	}
 
 	confirmUnreachable(unreachable: RedisUnreachableConfirmation): void {
 		observeSafely(() =>
-			this.delegate.confirmUnreachable?.(Object.freeze({ ...unreachable })),
+			this.delegate.confirmUnreachable(Object.freeze({ ...unreachable })),
 		);
 	}
 
 	memoryUnbounded(): void {
-		observeSafely(() => this.delegate.memoryUnbounded?.());
+		observeSafely(() => this.delegate.memoryUnbounded());
 	}
 
 	memoryUnknown(cause: unknown): void {
-		observeSafely(() => this.delegate.memoryUnknown?.(observeFailure(cause)));
+		observeSafely(() => this.delegate.memoryUnknown(observeFailure(cause)));
 	}
 
 	connected(): void {

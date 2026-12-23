@@ -6,10 +6,10 @@ export interface RedisUnreachableConfirmation {
 }
 
 export interface BrokerProbe<Failure = FailureObservation> {
-	nodeSizeUnknown?(cause: Failure): void;
-	confirmUnreachable?(unreachable: RedisUnreachableConfirmation): void;
-	memoryUnbounded?(): void;
-	memoryUnknown?(cause: Failure): void;
+	nodeSizeUnknown(cause: Failure): void;
+	confirmUnreachable(unreachable: RedisUnreachableConfirmation): void;
+	memoryUnbounded(): void;
+	memoryUnknown(cause: Failure): void;
 	connected(): void;
 	disconnected(cause: Failure): void;
 	reconnected(): void;

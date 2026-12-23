@@ -4,7 +4,7 @@ import { FakeProbe } from "../testing/fake-probe";
 
 export const SLOW_PROBE_CALL_MS = 1_000;
 
-export class SlowProbe implements Required<Probe> {
+export class SlowProbe implements Probe {
 	readonly recorded = new FakeProbe();
 
 	constructor(private readonly clock: FakeClock) {}

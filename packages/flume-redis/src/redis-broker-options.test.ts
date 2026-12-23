@@ -8,7 +8,6 @@ import {
 import { redisBroker } from "./redis-broker";
 import { RedisBrokerOptions } from "./redis-broker-options";
 import { RecordingBrokerProbe } from "./test-support/recording-broker-probe";
-import { RequiredOnlyBrokerProbe } from "./test-support/required-only-broker-probe";
 
 describe(redisBroker, () => {
 	const instance = createFlumeInstance({
@@ -21,14 +20,7 @@ describe(redisBroker, () => {
 		["a TLS URL", { url: "rediss://cache.internal:6380/2" }],
 		["a unix socket URL", { url: "unix:///var/run/redis.sock" }],
 		[
-			"a probe that implements only the required members",
-			{
-				url: "redis://127.0.0.1:6379",
-				probe: new RequiredOnlyBrokerProbe(),
-			},
-		],
-		[
-			"a probe that implements every member",
+			"a probe",
 			{ url: "redis://127.0.0.1:6379", probe: new RecordingBrokerProbe() },
 		],
 		[

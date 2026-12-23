@@ -87,12 +87,10 @@ export class RedisConsumer implements PreparedConsumer {
 			this.redrive = new RedisRoute("redrive", context);
 		this.routes = this.redrive ? [this.redrive, this.topic] : [this.topic];
 
-		reading.observe({
-			ready: () => {
-				this.readerId = undefined;
-				this.reopened.resolve();
-				this.reopened = Promise.withResolvers<void>();
-			},
+		reading.onReady(() => {
+			this.readerId = undefined;
+			this.reopened.resolve();
+			this.reopened = Promise.withResolvers<void>();
 		});
 	}
 

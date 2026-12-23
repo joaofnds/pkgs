@@ -85,7 +85,7 @@ export class DeliveryProbe {
 
 	dropped(cause: DropCause): void {
 		observeSafely(() =>
-			this.delegate.dropped?.(
+			this.delegate.dropped(
 				observeSubscription(this.sub),
 				this.observed("drop"),
 				cause,

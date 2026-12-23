@@ -3,6 +3,7 @@ import { PermanentFailure } from "../domain/permanent-failure";
 import {
 	type Bytes,
 	type EventHandler,
+	JsonCodec,
 	SettlementUnconfirmedError,
 	Subscription,
 	Topic,
@@ -10,6 +11,7 @@ import {
 } from "../index";
 import { AlteringDeliveries } from "../test-support/altering-deliveries";
 import { connectedBroker } from "../test-support/connected-broker";
+import { DecodingCodec } from "../test-support/decoding-codec";
 import { envelopeBytes } from "../test-support/envelope-bytes";
 import { nextTurn, settlesWithinATurn } from "../test-support/event-loop-turn";
 import { FailingHandler } from "../test-support/failing-handler";
@@ -128,24 +130,26 @@ describe(Worker, () => {
 	});
 
 	describe.each([
-		["a payload that is not UTF-8", undefined, Uint8Array.of(0x22, 0xff, 0x22)],
+		[
+			"a payload that is not UTF-8",
+			new JsonCodec(),
+			Uint8Array.of(0x22, 0xff, 0x22),
+		],
 		[
 			"a decoder throwing PermanentFailure",
-			{
-				decode: () => {
-					throw new PermanentFailure("codec failed");
-				},
-			},
+			new DecodingCodec(() => {
+				throw new PermanentFailure("codec failed");
+			}),
 			Uint8Array.of(0x7b, 0x7d),
 		],
-	])("with %s", (_, decoder, payload) => {
+	])("with %s", (_, codec, payload) => {
 		let sub: Subscription;
 		let body: Bytes;
 
 		beforeEach(async () => {
 			sub = sendEmail({ handler });
 			body = envelopeBytes(JSON_EVENT_ID, payload);
-			await workers.running(sub, decoder && { codec: decoder });
+			await workers.running(sub, { codec });
 		});
 
 		it("attributes the failure to decoding before the handler", async () => {

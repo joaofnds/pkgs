@@ -118,8 +118,8 @@ describe(Flume, () => {
 			["a misspelled option", { stopDeadline: 5_000 }, "stopDeadline"],
 			["a codec without decode", { codec: {} }, "codec.decode"],
 			[
-				"a codec whose encodeInto is not a function",
-				{ codec: { decode: () => null, encodeInto: true } },
+				"a codec without encodeInto",
+				{ codec: { decode: () => null } },
 				"codec.encodeInto",
 			],
 			["a clock without now", { clock: {} }, "clock.now"],
@@ -127,9 +127,9 @@ describe(Flume, () => {
 			["a null probe", { probe: null }, "probe"],
 			["a probe without published", { probe: {} }, "probe.published"],
 			[
-				"a probe whose optional member is not a function",
-				{ probe: Object.assign(new FakeProbe(), { subscriptionEnded: "log" }) },
-				"probe.subscriptionEnded",
+				"a probe that leaves out an event",
+				{ probe: Object.assign(new FakeProbe(), { gap: undefined }) },
+				"probe.gap",
 			],
 			[
 				"a consumer end policy, which it no longer takes",

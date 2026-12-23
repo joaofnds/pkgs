@@ -18,12 +18,6 @@ export interface LinkedConnection extends CheckedConnection {
 	off(event: "connect", listener: () => void): unknown;
 }
 
-export interface LinkObserver {
-	ready?(): void;
-	lost?(cause: unknown): void;
-	dialFailed?(cause: unknown): void;
-}
-
 export interface RedisLinkOptions<Connection> {
 	/** A client of the driver that never dials again on its own. */
 	readonly connection: Connection;
@@ -44,7 +38,9 @@ export class RedisLink<Connection extends LinkedConnection = LinkedConnection> {
 	private readonly isPermanent: (cause: unknown) => boolean;
 	private readonly liveness: RedisLiveness;
 	private readonly redialDelay: RedialDelay;
-	private readonly observers: LinkObserver[] = [];
+	private readonly readied: (() => void)[] = [];
+	private readonly losses: ((cause: unknown) => void)[] = [];
+	private readonly failedDials: ((cause: unknown) => void)[] = [];
 	private closing = new AbortController();
 	private settling: Promise<unknown> = Promise.resolve();
 	private established = false;
@@ -74,8 +70,16 @@ export class RedisLink<Connection extends LinkedConnection = LinkedConnection> {
 		return this.established && this.connection.isReady;
 	}
 
-	observe(observer: LinkObserver): void {
-		this.observers.push(observer);
+	onReady(listener: () => void): void {
+		this.readied.push(listener);
+	}
+
+	onLost(listener: (cause: unknown) => void): void {
+		this.losses.push(listener);
+	}
+
+	onDialFailed(listener: (cause: unknown) => void): void {
+		this.failedDials.push(listener);
 	}
 
 	async connect(signal: AbortSignal): Promise<void> {
@@ -126,7 +130,7 @@ export class RedisLink<Connection extends LinkedConnection = LinkedConnection> {
 		this.redialDelay.opened();
 		this.liveness.start();
 
-		for (const observer of this.observers) observer.ready?.();
+		for (const ready of this.readied) ready();
 	}
 
 	/** The driver reports a failed dial and an error of a ready connection as the same event, and neither is a loss. */
@@ -136,7 +140,7 @@ export class RedisLink<Connection extends LinkedConnection = LinkedConnection> {
 		this.established = false;
 		this.liveness.stop();
 
-		for (const observer of this.observers) observer.lost?.(cause);
+		for (const lost of this.losses) lost(cause);
 
 		void this.dialUntilReady({
 			isPermanent: () => false,
@@ -168,7 +172,7 @@ export class RedisLink<Connection extends LinkedConnection = LinkedConnection> {
 			},
 			isPermanent,
 			failed: (cause) => {
-				for (const observer of this.observers) observer.dialFailed?.(cause);
+				for (const dialFailed of this.failedDials) dialFailed(cause);
 			},
 			clock,
 			random: this.random,

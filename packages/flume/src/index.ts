@@ -49,7 +49,7 @@ export type {
 export type { SubscriptionTarget } from "./application/subscription-target";
 export type { TopicOptions } from "./application/topic-options";
 export type { TopologyEndReason } from "./application/topology-end";
-export type { PortContract, PortMembers } from "./application/validate-port";
+export type { PortContract } from "./application/validate-port";
 export { validatePort } from "./application/validate-port";
 export { WorkerAlreadyStartedError } from "./application/worker-already-started-error";
 export { WorkerEndedError } from "./application/worker-ended-error";

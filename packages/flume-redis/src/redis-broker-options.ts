@@ -23,14 +23,14 @@ export const DEFAULT_DEDUPLICATION_CONNECTIONS = 16;
 const PROBE_PORT: PortContract<BrokerProbe> = {
 	name: "BrokerProbe",
 	members: {
-		connected: "required",
-		disconnected: "required",
-		reconnected: "required",
-		dialFailed: "required",
-		nodeSizeUnknown: "optional",
-		confirmUnreachable: "optional",
-		memoryUnbounded: "optional",
-		memoryUnknown: "optional",
+		connected: "function",
+		disconnected: "function",
+		reconnected: "function",
+		dialFailed: "function",
+		nodeSizeUnknown: "function",
+		confirmUnreachable: "function",
+		memoryUnbounded: "function",
+		memoryUnknown: "function",
 	},
 };
 

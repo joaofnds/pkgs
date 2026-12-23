@@ -1,19 +1,13 @@
-import { LinkObserver } from "../redis-link";
+import { RedisLink } from "../redis-link";
 
 type LinkEvent = readonly ["ready"] | readonly ["lost" | "dialFailed", unknown];
 
-export class RecordingLinkObserver implements LinkObserver {
+export class RecordingLinkObserver {
 	readonly events: LinkEvent[] = [];
 
-	ready(): void {
-		this.events.push(["ready"]);
-	}
-
-	lost(cause: unknown): void {
-		this.events.push(["lost", cause]);
-	}
-
-	dialFailed(cause: unknown): void {
-		this.events.push(["dialFailed", cause]);
+	constructor(link: RedisLink) {
+		link.onReady(() => this.events.push(["ready"]));
+		link.onLost((cause) => this.events.push(["lost", cause]));
+		link.onDialFailed((cause) => this.events.push(["dialFailed", cause]));
 	}
 }

@@ -12,10 +12,8 @@ export class RedisConnectionState {
 		private readonly probe: GuardedBrokerProbe,
 	) {
 		for (const link of links) {
-			link.observe({
-				ready: () => this.opened(),
-				lost: (cause) => this.lost(cause),
-			});
+			link.onReady(() => this.opened());
+			link.onLost((cause) => this.lost(cause));
 			this.reportDials(link);
 		}
 	}
@@ -35,15 +33,13 @@ export class RedisConnectionState {
 	}
 
 	reportDials(link: RedisLink): void {
-		link.observe({
-			ready: () => this.dialFailuresReported.clear(),
-			dialFailed: (cause) => {
-				const { message } = observeFailure(cause);
-				if (this.dialFailuresReported.has(message)) return;
+		link.onReady(() => this.dialFailuresReported.clear());
+		link.onDialFailed((cause) => {
+			const { message } = observeFailure(cause);
+			if (this.dialFailuresReported.has(message)) return;
 
-				this.dialFailuresReported.add(message);
-				this.probe.dialFailed(cause);
-			},
+			this.dialFailuresReported.add(message);
+			this.probe.dialFailed(cause);
 		});
 	}
 

@@ -15,6 +15,7 @@ import { caught } from "../test-support/caught";
 import { connectedBroker } from "../test-support/connected-broker";
 import { consumerStopFailure } from "../test-support/consumer-stop-failure";
 import { DeclaredWorker } from "../test-support/declared-worker";
+import { DecodingCodec } from "../test-support/decoding-codec";
 import { nextTurn, settlesWithinATurn } from "../test-support/event-loop-turn";
 import { HeldHandler } from "../test-support/held-handler";
 import { jsonEnvelope } from "../test-support/json-envelope";
@@ -65,12 +66,10 @@ describe(Worker, () => {
 			consumer = new CapturingConsumer(broker);
 			w = workers.create({
 				consumer,
-				codec: {
-					decode: () => {
-						void w.stop(AbortSignal.abort());
-						return "decoded";
-					},
-				},
+				codec: new DecodingCodec(() => {
+					void w.stop(AbortSignal.abort());
+					return "decoded";
+				}),
 			});
 			w.register(sub);
 			await w.startDeclared();
@@ -135,12 +134,10 @@ describe(Worker, () => {
 
 			await workers.running(sub, {
 				consumer,
-				codec: {
-					decode: () => {
-						consumer.lifetime.stop();
-						return "decoded";
-					},
-				},
+				codec: new DecodingCodec(() => {
+					consumer.lifetime.stop();
+					return "decoded";
+				}),
 			});
 		});
 

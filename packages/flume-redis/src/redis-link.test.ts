@@ -28,7 +28,6 @@ describe(RedisLink, () => {
 	beforeEach(() => {
 		clock = new FakeClock();
 		client = new FakeRedisClient();
-		observer = new RecordingLinkObserver();
 		link = new RedisLink({
 			connection: client,
 			name: "flume:control",
@@ -37,7 +36,7 @@ describe(RedisLink, () => {
 			answerWithinMs: ANSWER_WITHIN_MS,
 			isPermanent: (cause) => cause === wrongPassword,
 		});
-		link.observe(observer);
+		observer = new RecordingLinkObserver(link);
 	});
 
 	describe("connect", () => {
@@ -107,7 +106,7 @@ describe(RedisLink, () => {
 
 		describe("that aborts as the connection opens", () => {
 			it("rejects with its reason and closes the connection", async () => {
-				link.observe({ ready: () => starting.abort(reason) });
+				link.onReady(() => starting.abort(reason));
 
 				const rejection = await rejectionOf(link.connect(starting.signal));
 

@@ -31,47 +31,47 @@ export interface FlumeOptions {
 const CODEC_PORT: PortContract<Codec> = {
 	name: "Codec",
 	members: {
-		decode: "required",
-		encodeInto: "optional",
+		decode: "function",
+		encodeInto: "function",
 	},
 };
 
 const CLOCK_PORT: PortContract<Clock> = {
 	name: "Clock",
 	members: {
-		now: "required",
-		monotonicNow: "required",
-		after: "required",
+		now: "function",
+		monotonicNow: "function",
+		after: "function",
 	},
 };
 
 const RANDOM_PORT: PortContract<Random> = {
 	name: "Random",
 	members: {
-		fraction: "required",
-		id: "required",
-		bytes: "required",
+		fraction: "function",
+		id: "function",
+		bytes: "function",
 	},
 };
 
 const PROBE_PORT: PortContract<Probe> = {
 	name: "Probe",
 	members: {
-		published: "required",
-		publishFailed: "required",
-		handled: "required",
-		failed: "required",
-		ackFailed: "required",
-		parked: "required",
-		parkFailed: "required",
-		subscriptionEnded: "optional",
-		topologyDrift: "optional",
-		topologyRereadFailed: "optional",
-		readFailed: "optional",
-		sweepFailed: "optional",
-		gap: "optional",
-		parkedExpired: "optional",
-		dropped: "optional",
+		published: "function",
+		publishFailed: "function",
+		handled: "function",
+		failed: "function",
+		ackFailed: "function",
+		parked: "function",
+		parkFailed: "function",
+		subscriptionEnded: "function",
+		topologyDrift: "function",
+		topologyRereadFailed: "function",
+		readFailed: "function",
+		sweepFailed: "function",
+		gap: "function",
+		parkedExpired: "function",
+		dropped: "function",
 	},
 };
 

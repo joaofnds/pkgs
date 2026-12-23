@@ -4,7 +4,6 @@ import { EventId } from "../domain/event-id";
 import { MAX_PAYLOAD_BYTES } from "../domain/frame-limits";
 import { FrameTooLargeError } from "../domain/frame-too-large-error";
 import { InvalidEnvelopeError } from "../domain/invalid-envelope-error";
-import { InvalidFlumeConfigurationError } from "../domain/invalid-flume-configuration-error";
 import { Topic } from "../domain/topic";
 import { Clock } from "../ports/clock";
 import { Bytes, Codec } from "../ports/codec";
@@ -48,7 +47,7 @@ export class Dispatcher {
 	private readonly random: Random;
 	private readonly probe: GuardedProbe;
 	private readonly producer: string;
-	private readonly encodePayload?: Codec["encodeInto"];
+	private readonly codec: Codec;
 	private readonly publishDeadlineMs: number;
 	private readonly window = new PublishWindow();
 	private readonly payloadBuffer = new Uint8Array(MAX_PAYLOAD_BYTES);
@@ -61,7 +60,7 @@ export class Dispatcher {
 		this.producer = props.producer;
 		this.probe = props.probe;
 		this.publishDeadlineMs = props.publishDeadlineMs;
-		this.encodePayload = props.codec.encodeInto?.bind(props.codec);
+		this.codec = props.codec;
 	}
 
 	async dispatch(
@@ -69,16 +68,8 @@ export class Dispatcher {
 		payload: unknown,
 		options: PublishOptions = {},
 	): Promise<void> {
-		const encode = this.encodePayload;
-		if (encode === undefined)
-			throw new InvalidFlumeConfigurationError({
-				field: "codec.encodeInto",
-				requirement:
-					"provided for emit; use emitEncoded with a decode-only codec",
-			});
-
 		return this.publish(topic, options, () => {
-			const written = encode(payload, this.payloadBuffer);
+			const written = this.codec.encodeInto(payload, this.payloadBuffer);
 			if (
 				!Number.isSafeInteger(written) ||
 				written < 0 ||

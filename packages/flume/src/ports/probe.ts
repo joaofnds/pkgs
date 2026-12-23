@@ -96,13 +96,13 @@ export interface ParkedExpiryObservation {
 }
 
 export interface Probe {
-	subscriptionEnded?(event: SubscriptionEndObservation): void;
-	topologyDrift?(drift: TopologyDriftObservation): void;
-	topologyRereadFailed?(failure: TopologyRereadFailureObservation): void;
-	readFailed?(sub: SubscriptionObservation, error: FailureObservation): void;
-	sweepFailed?(topic: TopicObservation, error: SweepFailureObservation): void;
-	gap?(gap: GapObservation): void;
-	parkedExpired?(expiry: ParkedExpiryObservation): void;
+	subscriptionEnded(event: SubscriptionEndObservation): void;
+	topologyDrift(drift: TopologyDriftObservation): void;
+	topologyRereadFailed(failure: TopologyRereadFailureObservation): void;
+	readFailed(sub: SubscriptionObservation, error: FailureObservation): void;
+	sweepFailed(topic: TopicObservation, error: SweepFailureObservation): void;
+	gap(gap: GapObservation): void;
+	parkedExpired(expiry: ParkedExpiryObservation): void;
 	published(topic: TopicObservation): void;
 	publishFailed(
 		topic: TopicObservation,
@@ -129,7 +129,7 @@ export interface Probe {
 		msg: DeliveryObservation,
 		cause: ParkingCause,
 	): void;
-	dropped?(
+	dropped(
 		sub: SubscriptionObservation,
 		msg: DeliveryObservation,
 		cause: DropCause,

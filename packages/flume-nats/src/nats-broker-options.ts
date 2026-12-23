@@ -22,12 +22,12 @@ export const TLS_PROTOCOL = "tls:";
 const PROBE_PORT: PortContract<BrokerProbe> = {
 	name: "BrokerProbe",
 	members: {
-		connected: "required",
-		disconnected: "required",
-		reconnected: "required",
-		dialFailed: "required",
-		statusWatchFailed: "required",
-		abandonedConnectionFailed: "required",
+		connected: "function",
+		disconnected: "function",
+		reconnected: "function",
+		dialFailed: "function",
+		statusWatchFailed: "function",
+		abandonedConnectionFailed: "function",
 	},
 };
 

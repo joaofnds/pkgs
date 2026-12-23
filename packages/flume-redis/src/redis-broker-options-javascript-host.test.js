@@ -22,13 +22,8 @@ describe(redisBroker, () => {
 			["a probe that is not an object", { url, probe: true }, "probe"],
 			["a null probe", { url, probe: null }, "probe"],
 			[
-				"a probe missing a required member",
-				{ url, probe: probeWith({ reconnected: undefined }) },
-				"probe.reconnected",
-			],
-			[
-				"a probe whose optional member is not a function",
-				{ url, probe: probeWith({ memoryUnbounded: 1 }) },
+				"a probe that leaves out an event",
+				{ url, probe: probeWith({ memoryUnbounded: undefined }) },
 				"probe.memoryUnbounded",
 			],
 			[

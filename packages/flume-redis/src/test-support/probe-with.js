@@ -5,6 +5,10 @@ export function probeWith(members) {
 		disconnected: ignore,
 		reconnected: ignore,
 		dialFailed: ignore,
+		nodeSizeUnknown: ignore,
+		confirmUnreachable: ignore,
+		memoryUnbounded: ignore,
+		memoryUnknown: ignore,
 		...members,
 	};
 }

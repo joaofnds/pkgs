@@ -1,6 +1,6 @@
 import { Probe } from "../ports/probe";
 
-export class ThrowingProbe implements Required<Probe> {
+export class ThrowingProbe implements Probe {
 	subscriptionEnded(): void {
 		throw new Error("probe boom");
 	}
