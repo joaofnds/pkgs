@@ -172,6 +172,30 @@ describe(Worker, () => {
 			});
 		});
 
+		it("reports each attempt with its own count", async () => {
+			const sub = sendEmail({
+				handler,
+				maxAttempts: 3,
+				delivery: DeliveryMode.Broadcast,
+			});
+			await workers.running(sub);
+			handler.fail();
+			const delivering = broker.deliverFresh(sub, {
+				id: "1",
+				body: jsonEnvelope({}),
+			});
+			await nextTurn();
+			handler.succeed();
+
+			await elapse(clock, FIRST_DELAY_MS);
+			await delivering;
+
+			expect({
+				failed: probe.failedCalls.map((call) => call.msg.deliveryCount),
+				handled: probe.handledCalls.map((call) => call.msg.deliveryCount),
+			}).toEqual({ failed: [1], handled: [2] });
+		});
+
 		it("waits the whole retry delay before running it again", async () => {
 			const sub = sendEmail({
 				handler,

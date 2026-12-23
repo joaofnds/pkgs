@@ -16,6 +16,7 @@ export interface ObservedDelivery {
 export class DeliveryProbe {
 	private readonly sub: Subscription;
 	private readonly msg: DeliveredMessage;
+	private attempt: number;
 	private invoked = false;
 
 	constructor(
@@ -24,9 +25,11 @@ export class DeliveryProbe {
 	) {
 		this.sub = sub;
 		this.msg = msg;
+		this.attempt = msg.deliveryCount;
 	}
 
-	handlerInvoked(): void {
+	handlerInvoked(attempt: number): void {
+		this.attempt = attempt;
 		this.invoked = true;
 	}
 
@@ -119,7 +122,7 @@ export class DeliveryProbe {
 		return Object.freeze({
 			topic: msg.topic.name,
 			id: msg.id,
-			deliveryCount: msg.deliveryCount,
+			deliveryCount: this.attempt,
 			stage,
 			handlerInvoked: this.invoked,
 			instanceId: msg.instanceId,

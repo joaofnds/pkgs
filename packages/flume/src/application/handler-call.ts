@@ -69,7 +69,7 @@ export class HandlerCall {
 		const startMs = clock.monotonicNow();
 		const run = new HandlerRun(this.delivery, clock, this.extension);
 
-		this.probe.handlerInvoked();
+		this.probe.handlerInvoked(event.deliveryCount);
 
 		const handling = this.handle(event, run.signal);
 		const ending = await Promise.race([handling, run.cut]);
