@@ -4,7 +4,6 @@ import { ContractFixture } from "../contract-fixture";
 
 const HOUR_MS = 60 * 60 * 1000;
 
-/** What a broker that never removes an acknowledged message fails on first, before any claim about the case's own topic. */
 export const CONTROL_REMOVED =
 	"a control topic removes the event its only subscription acknowledged";
 
@@ -46,7 +45,6 @@ export class PromptReader {
 		);
 	}
 
-	/** Returns once the control topic has removed an event acknowledged after every earlier one, so any removal those acknowledgements cause has run. */
 	async passRemovals(): Promise<void> {
 		await this.app.emit(this.control, 1);
 		await this.fixture.poll(

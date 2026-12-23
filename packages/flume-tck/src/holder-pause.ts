@@ -3,12 +3,6 @@ import { altered } from "./altered";
 import { Collector } from "./collector";
 import { PausedBroker } from "./paused-broker";
 
-/**
- * Holds back every lease extension of one instance until `resume()`, the way
- * a host that pauses the process lets none out, and records the delivery
- * count of each delivery the instance receives and what the broker answers
- * to each extension, hand-back and park.
- */
 export class HolderPause {
 	readonly extensions: Collector<Hold>;
 	readonly handBacks: Collector<Hold>;

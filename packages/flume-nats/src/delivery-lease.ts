@@ -17,7 +17,7 @@ interface RepeatTerms {
 	readonly signals: readonly AbortSignal[];
 }
 
-/** The lease of a delivery the server gives to another instance once it ends, held by time since JetStream has no fencing token. */
+/** JetStream has no fencing token, so the lease is held by time. */
 export class DeliveryLease implements Lease {
 	private anchoredAtMs: number;
 	private handedBack = false;
@@ -42,11 +42,7 @@ export class DeliveryLease implements Lease {
 		return unrenewedMs > terms.leaseMs - extensionIntervalMs(terms.leaseMs);
 	}
 
-	/**
-	 * Sends the extension until the server confirms it, or the lease can no
-	 * longer be counted on. A hand-back ends it, since an extension that lands
-	 * after one takes the delivery again for a whole lease.
-	 */
+	/** A hand-back ends it, since an extension that lands after one takes the delivery again for a whole lease. */
 	async renew(extend: () => Promise<void>): Promise<void> {
 		const { clock } = this.props;
 		await this.untilConfirmed(
@@ -62,7 +58,6 @@ export class DeliveryLease implements Lease {
 		);
 	}
 
-	/** Sends the acknowledgement until the server confirms it, for as long as a lease and never again once the signal aborts. */
 	async acknowledge(
 		send: () => Promise<void>,
 		signal: AbortSignal,

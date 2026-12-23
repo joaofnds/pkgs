@@ -63,7 +63,7 @@ export class EmissionRecord implements LedgerEmission {
 		this.mayBeLost = true;
 	}
 
-	/** Settles an emit whose publish came back unknown by whether the broker stored its event. A delivery shows that it did, and settles the emit unless the broker may have lost the event since. The write may still land after a read that finds nothing, so such a read stands only when no delivery came while it ran. */
+	/** The write may still land after a read that finds nothing, so such a read stands only when no delivery came while it ran. */
 	async settleBy(stored: StoredEvents): Promise<void> {
 		let deliveredBefore: number;
 		do {

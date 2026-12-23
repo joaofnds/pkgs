@@ -21,7 +21,6 @@ function relabel<T extends ConsumerState | ConsumerOutcome>(state: T): T {
 	return { ...state, cause: new TopologyLostError(state.cause.cause) };
 }
 
-/** Ends a subscription whose park found its parking deleted with the error of a lost stream or position, so the loss counts as a gap of its messages. */
 export class ReportsParkingLossAsTopologyLoss extends BrokerDecorator {
 	override async prepare(
 		sub: Subscription,

@@ -2,7 +2,7 @@ import { RedisConnection } from "./redis-connection";
 
 export type StreamGroups = Awaited<ReturnType<RedisConnection["xInfoGroups"]>>;
 
-/** Tells a read of a deleted stream from one that failed, since the server's reply to it carries no code of its own. */
+/** The server's reply to a read of a deleted stream carries no code of its own. */
 export async function streamDeleted(
 	connection: RedisConnection,
 	stream: string,
@@ -10,7 +10,6 @@ export async function streamDeleted(
 	return (await connection.exists(stream)) === 0;
 }
 
-/** The groups of `stream`, none once a retire has deleted it. */
 export async function groupsOf(
 	connection: RedisConnection,
 	stream: string,

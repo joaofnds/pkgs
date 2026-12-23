@@ -23,7 +23,6 @@ export interface Park {
 	readonly parkedAtMs: number;
 }
 
-/** The parkings a fake server holds, each message at its index among everything the server had published to it. */
 export class FakeParkings {
 	private readonly refusals = new Map<string, { readonly error: unknown }>();
 	private readonly lost = new Set<string>();
@@ -34,7 +33,7 @@ export class FakeParkings {
 
 	constructor(private readonly published: PublishedMessage[]) {}
 
-	/** Stores the dead letter of `delivery` once: a park of a delivery the parking already holds stores nothing, as a broker that deduplicates parks by message ID does. */
+	/** A park of a delivery the parking already holds stores nothing, as a broker that deduplicates parks by message id does. */
 	park(
 		destination: ParkingAddress,
 		frame: Bytes,
@@ -51,7 +50,6 @@ export class FakeParkings {
 		this.published.push(new PublishedMessage(destination, frame));
 	}
 
-	/** Refuses a write to a parking that is lost, or whose writes a test refuses. */
 	admit(destination: ParkingAddress): void {
 		const key = parkingKey(destination);
 		if (this.lost.has(key)) throw new ParkingLostError();
@@ -71,7 +69,6 @@ export class FakeParkings {
 		};
 	}
 
-	/** Deletes what the parking holds, and leaves it lost until `restore`. */
 	lose(subscription: SubscriptionIdentity): void {
 		this.lost.add(subscriptionKey(subscription));
 		this.empty(subscription);
@@ -122,7 +119,6 @@ export class FakeParkings {
 		this.removed.add(Number(entry.position));
 	}
 
-	/** Removes the subscription's messages parked before the cutoff, and returns how many it removed. */
 	expire(subscription: SubscriptionIdentity, cutoffMs: number): number {
 		const expired = this.entries(subscription, { limit: Infinity }).filter(
 			({ position }) =>

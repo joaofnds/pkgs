@@ -6,12 +6,7 @@ const PRIMARY = "# Replication\r\nrole:master\r\n";
 const REPLICA = "# Replication\r\nrole:slave\r\nslave_read_only:1\r\n";
 const WRITABLE_REPLICA = "# Replication\r\nrole:slave\r\nslave_read_only:0\r\n";
 
-/**
- * A driver client that never dials again on its own, connected to a server
- * that answers each dial, ping and check of its role as told. As the driver does, it refuses to
- * dial while it is open, and a dial whose socket opens after `destroy()`
- * becomes ready all the same.
- */
+/** As the driver does, it refuses to dial while it is open, and a dial whose socket opens after `destroy()` becomes ready all the same. */
 export class FakeRedisClient extends EventEmitter implements LinkedConnection {
 	isReady = false;
 	dials = 0;

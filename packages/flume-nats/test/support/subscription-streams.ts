@@ -14,7 +14,7 @@ export interface StoredDeadLetter {
 	readonly data: Uint8Array;
 }
 
-/** What the server holds for one subscription, under the stream, consumer and subject names flume promises, spelled out here so a changed name fails its tests. */
+/** The names flume promises are spelled out here, so a changed name fails its tests. */
 export class SubscriptionStreams {
 	readonly topicPosition: PositionInspector;
 	readonly redrivePosition: PositionInspector;

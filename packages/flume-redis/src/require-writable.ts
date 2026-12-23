@@ -7,11 +7,7 @@ export interface CheckedConnection {
 	info(section: string): Promise<{ toString(): string }>;
 }
 
-/**
- * Rejects with `ReadOnlyServerError` when the server refuses writes as a
- * replica. A failover can leave a connection open to the primary it demoted,
- * which would refuse every write from then on.
- */
+/** A failover can leave a connection open to the primary it demoted, which would refuse every write from then on. */
 export async function requireWritable(
 	connection: CheckedConnection,
 ): Promise<void> {
@@ -24,11 +20,7 @@ export async function requireWritable(
 		throw new ReadOnlyServerError();
 }
 
-/**
- * Rejects with `ServerUnresponsiveError` too, once the server has left the
- * question unanswered for `answerWithinMs`. The driver sets no such limit on
- * a connection the service writes to, since it counts each write as life.
- */
+/** The driver sets no such limit on a connection the service writes to, since it counts each write as life. */
 export async function requireWritableWithin(
 	answerWithinMs: number,
 	{

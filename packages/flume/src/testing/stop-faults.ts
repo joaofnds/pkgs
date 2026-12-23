@@ -3,7 +3,6 @@ import { BrokerClosedError } from "../ports/broker-closed-error";
 import { FakeConnection } from "./fake-connection";
 import { pendingUntil } from "./pending-until";
 
-/** What a test makes of each consumer stop: held until the broker closes, failed, or reporting a read whose end the broker refused. */
 export class StopFaults {
 	private holding = false;
 	private stopError: unknown;

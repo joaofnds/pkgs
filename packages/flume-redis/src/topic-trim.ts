@@ -16,9 +16,8 @@ import { CHUNK_ENTRIES, PENDING_LISTED } from "./sweep-chunk";
 import { SweepIntents } from "./sweep-intents";
 import { runUntilCommitted, SweepTransactions } from "./sweep-transactions";
 
-/** The field of a topic's gaps hash holding the deletion mark its sweeps last counted, which no subscription's field can be, as each holds a colon. */
+/** No subscription's field can be this one, as each holds a colon. */
 const COUNTED_DELETION = "counted-deletion";
-/** Redis's `max-deleted-entry-id` of a stream no `XDEL` has touched. */
 const NOTHING_DELETED = "0-0";
 
 type PendingReply = readonly { readonly id: unknown }[];
@@ -45,7 +44,6 @@ interface TrimmedChunk {
 	readonly gaps: readonly SweptGap[];
 }
 
-/** Removes a topic's entries stored before a cutoff in chunks, and counts each removed entry a subscription had not acknowledged into its gap totals. */
 export class TopicTrim {
 	constructor(
 		private readonly control: RedisConnection,
@@ -96,7 +94,7 @@ export class TopicTrim {
 	}
 }
 
-/** What the next chunk trims, nothing once the stream is gone or holds no entry past its age. A retained start or another sweep's intent written after this read aborts the chunk's transaction. */
+/** A retained start or another sweep's intent written after this read aborts the chunk's transaction. */
 async function planChunk(
 	connection: RedisConnection,
 	topic: Topic,

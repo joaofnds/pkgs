@@ -1,6 +1,6 @@
 export const SIZES = [1024, 4096, 61440];
 
-/** Measures each payload size in turn, never two at once, since one would slow the other. */
+/** Never two at once, since one would slow the other. */
 export async function bySize<T>(
 	measure: (size: number) => T | Promise<T>,
 ): Promise<Record<number, T>> {

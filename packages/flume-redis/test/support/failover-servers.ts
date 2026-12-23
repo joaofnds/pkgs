@@ -111,7 +111,7 @@ export class FailoverServers implements AsyncDisposable {
 		}
 	}
 
-	/** Fills memory on the primary, which the replica replicates, and sets a maxmemory on each server that puts it above the guard's threshold. Returns the replica's maxmemory, one byte more than the primary's, so the figure a guard shows says which server it read. */
+	/** The replica's maxmemory is one byte more than the primary's, so the figure a guard shows says which server it read. */
 	async fillMemory(): Promise<number> {
 		const primary: RedisClient = createClient({ url: this.primaryUrl });
 

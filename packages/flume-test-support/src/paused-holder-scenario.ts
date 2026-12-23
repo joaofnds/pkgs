@@ -33,7 +33,7 @@ export interface PausedHolderControls {
 	readonly random: Random;
 	readonly topic: string;
 	readonly leaseMs: number;
-	/** How long each step may take. It must exceed the lease, since the other instance takes the event only once the paused one's lease ends. */
+	/** It must exceed the lease, since the other instance takes the event only once the paused one's lease ends. */
 	readonly settleWithinMs: number;
 	readonly storedEvents: StoredEvents;
 	readonly pending: PendingDeliveries;

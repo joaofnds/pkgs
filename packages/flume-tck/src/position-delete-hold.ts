@@ -3,11 +3,6 @@ import { Collector } from "./collector";
 import { HeldPositionDeletes } from "./held-position-deletes";
 import { TopologyAlteredBroker } from "./topology-altered-broker";
 
-/**
- * Holds back every position delete of one instance until `release()`, the
- * way a sweep that read a retired entry can reach its delete late, and
- * records the name of each subscription whose delete it holds.
- */
 export class PositionDeleteHold {
 	private readonly released = Promise.withResolvers<void>();
 

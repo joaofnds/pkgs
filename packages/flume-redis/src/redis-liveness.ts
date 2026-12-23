@@ -13,11 +13,7 @@ export interface RedisLivenessOptions {
 	readonly failed: (failure: Error) => void;
 }
 
-/**
- * Tells when the server of a connection stops answering or stops taking
- * writes. The driver's own socket timeout counts each write as life, so on its
- * own it never closes a dead connection the service keeps writing to.
- */
+/** The driver's own socket timeout counts each write as life, so on its own it never closes a dead connection the service keeps writing to. */
 export class RedisLiveness {
 	private readonly connection: CheckedConnection;
 	private readonly clock: Clock;

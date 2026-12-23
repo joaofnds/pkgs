@@ -16,7 +16,6 @@ export function topicEntryKey(topic: Topic): string {
 	return `flume:{${topic.name}}:topic`;
 }
 
-/** Held for the topic's deduplication window by the deduplicated emit that stored the event. */
 export function publishMarkerKey(topic: Topic, eventId: EventId): string {
 	return `flume:{${topic.name}}:emit:${eventId.producer}:${eventId.value}`;
 }
@@ -49,7 +48,6 @@ export function redriveStreamKey(sub: SubscriptionAddress): string {
 	return `flume:{${sub.topic.name}}:redrive:${groupName(sub)}`;
 }
 
-/** Held for a second by the instance running the acknowledged trim on `stream`. */
 export function acknowledgedTrimKey(topic: Topic, stream: string): string {
 	return `flume:{${topic.name}}:acktrim:${stream}`;
 }
@@ -66,7 +64,6 @@ export function gapsKey(topic: Topic): string {
 	return `flume:{${topic.name}}:gaps`;
 }
 
-/** Held for a sweep period by the instance sweeping `topic`. */
 export function sweepLockKey(topic: Topic): string {
 	return `flume:{${topic.name}}:sweep`;
 }

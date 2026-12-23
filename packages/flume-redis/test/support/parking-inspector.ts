@@ -17,7 +17,6 @@ export class ParkingInspector {
 		private readonly streams: StreamInspector,
 	) {}
 
-	/** Parks a dead letter `frame <id>` at each stream id. */
 	async park(
 		subscription: SubscriptionAddress,
 		...ids: string[]

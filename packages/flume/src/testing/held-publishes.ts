@@ -5,7 +5,6 @@ interface CountWaiter {
 	readonly reached: () => void;
 }
 
-/** The publishes a test holds before the server stores them. */
 export class HeldPublishes {
 	readonly all: HeldPublish[] = [];
 	private readonly waiters: CountWaiter[] = [];

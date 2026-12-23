@@ -21,14 +21,7 @@ interface MemoryReading {
 	readonly loading: boolean;
 }
 
-/**
- * Reads the server's memory once a second, so emits refuse while it holds
- * 90% of maxmemory or more, or runs an `allkeys-*` policy. A failed read,
- * or one whose memory figures do not parse, keeps the last reading, since the
- * server's own OOM refusal still stands behind it. So does a read taken while
- * the server loads its dataset, whose memory climbs from near nothing until
- * the load ends.
- */
+/** A read taken while the server loads its dataset keeps the last reading, since its memory climbs from near nothing until the load ends. */
 export class RedisMemoryGuard {
 	private refusal?: PublishRefusedReason;
 	private use?: MemoryUse;

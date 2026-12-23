@@ -3,12 +3,7 @@ import { Collector } from "./collector";
 import { RecordedBacklogReads } from "./recorded-backlog-reads";
 import { RetentionAlteredBroker } from "./retention-altered-broker";
 
-/**
- * Records the topic of each sweep turn one instance ends. Every turn ends
- * by reading its topic's backlog, whether it swept anything or left the
- * topic whole, and a loss record is the only other read, so in a case that
- * loses nothing the second turn it sees end began after the first ended.
- */
+/** Every turn ends by reading its topic's backlog, whether it swept anything or left the topic whole. */
 export class SweepTurns {
 	constructor(readonly ended: Collector<string>) {}
 

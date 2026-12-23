@@ -5,7 +5,6 @@ import { FakeConnection } from "./fake-connection";
 import { FakeConsumer } from "./fake-consumer";
 import { GroupMember } from "./fake-group";
 
-/** Every consumer a fake broker activated, stopped ones included. */
 export class FakeConsumers {
 	private readonly joined: FakeConsumer[] = [];
 
@@ -47,7 +46,6 @@ export class FakeConsumers {
 		return this.latest(sub) !== undefined;
 	}
 
-	/** The member the subscription's newest consumer reads through, or the misuse of delivering where none can take a delivery. */
 	receiving(sub: Subscription): GroupMember {
 		if (!this.joined.some((consumer) => consumer.sub.key() === sub.key()))
 			throw new FakeBrokerMisuseError("unregistered-consumer", sub.key());

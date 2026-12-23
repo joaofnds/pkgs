@@ -10,7 +10,6 @@ import { serverFaultUnderLoadControls } from "./server-fault-under-load-controls
 
 type Fault = FaultUnderLoadControls["fault"];
 
-/** The fault-under-load scenario on a fake server, with whether its fault began and whether it is under way. */
 export class FaultUnderLoadDrill {
 	readonly controls: FaultUnderLoadControls;
 	faults = 0;

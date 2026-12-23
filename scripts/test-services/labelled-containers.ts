@@ -3,7 +3,6 @@ const REMOVE_TIMEOUT_MS = 30_000;
 const LOOKS = 60;
 const LOOK_AGAIN_AFTER_MS = 250;
 
-/** The containers a run's tests started, which carry its label. */
 export class LabelledContainers {
 	constructor(private readonly label: string) {}
 

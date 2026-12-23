@@ -42,7 +42,6 @@ import { SettlementFaults } from "./settlement-faults";
 import { StopFaults } from "./stop-faults";
 import { TopologyFaults } from "./topology-faults";
 
-/** A message handed straight to a consumer, past its group. */
 export interface FreshMessage {
 	readonly id: string;
 	readonly body: Bytes;
@@ -59,11 +58,9 @@ interface PrepareFailure {
 	readonly cause: unknown;
 }
 
-/** One instance's broker on a fake server, whose every failure and delay a test decides. */
 export class FakeBroker implements Broker {
 	readonly deliveries: FakeDeliveredMessage[] = [];
 	readonly topology: TopologyStore;
-	/** The memory use the fake reports as last read; unset, it reports none. */
 	memory?: MemoryUse;
 	private readonly connection: FakeConnection;
 	private readonly topologyFaults: TopologyFaults;
@@ -126,7 +123,6 @@ export class FakeBroker implements Broker {
 		return this.retentionSweep;
 	}
 
-	/** How many sweeps the broker has started. */
 	get sweeps(): number {
 		return this.retentionSweep.sweeps;
 	}
@@ -179,7 +175,6 @@ export class FakeBroker implements Broker {
 		this.connection.holdCloses();
 	}
 
-	/** Resolves once a close is held open, waiting on its signal. */
 	untilCloseHeld(): Promise<void> {
 		return this.connection.untilCloseHeld();
 	}
@@ -188,7 +183,6 @@ export class FakeBroker implements Broker {
 		this.connection.failClosesWith(error);
 	}
 
-	/** Holds every topology call until the broker closes. */
 	holdTopology(): void {
 		this.topologyFaults.hold();
 	}
@@ -197,7 +191,6 @@ export class FakeBroker implements Broker {
 		this.topologyFaults.failCallsWith(error);
 	}
 
-	/** Fails each read of the topic's entry, or of the subscription's entry when one is named. */
 	failEntryReadsWith(
 		error: unknown,
 		entry: { readonly topic: string; readonly subscription?: string },
@@ -205,22 +198,18 @@ export class FakeBroker implements Broker {
 		this.topologyFaults.failEntryReads(new EntryReadFailure(error, entry));
 	}
 
-	/** Lets entry reads that `failEntryReadsWith` failed succeed again. */
 	restoreEntryReads(): void {
 		this.topologyFaults.restoreEntryReads();
 	}
 
-	/** Fails each read of a topic's length with `error`, until called with `undefined`. */
 	failLengthReadsWith(error: unknown): void {
 		this.topologyFaults.failLengthReadsWith(error);
 	}
 
-	/** Holds every parking listing and redrive until the broker closes. */
 	holdParking(): void {
 		this.parkingStore.hold();
 	}
 
-	/** Holds each sweep from now on until the returned function runs. */
 	holdSweeps(): () => void {
 		return this.retentionSweep.holdSweeps();
 	}
@@ -237,17 +226,14 @@ export class FakeBroker implements Broker {
 		this.settlements.failParksWith(error);
 	}
 
-	/** Each park from now on stores its dead letter and then fails with `error`, leaving the delivery pending. */
 	failParkAcknowledgementsWith(error: unknown): void {
 		this.settlements.failParkAcknowledgementsWith(error);
 	}
 
-	/** Each park from now on stores its dead letter and then acknowledges its delivery over and over, unconfirmed, until the park's signal aborts. */
 	loseParkAcknowledgements(): void {
 		this.settlements.loseParkAcknowledgements();
 	}
 
-	/** Holds each park from now on until the returned release is called, the way a slow parking write keeps its delivery waiting. */
 	holdParks(): () => void {
 		return this.settlements.holdParks();
 	}
@@ -268,7 +254,6 @@ export class FakeBroker implements Broker {
 		return this.held.reached(count);
 	}
 
-	/** Stores an event published again with one id inside its topic's deduplication window once, as an adapter with publish deduplication on does. */
 	deduplicatePublishes(): void {
 		this.deduplicating = true;
 	}
@@ -300,17 +285,14 @@ export class FakeBroker implements Broker {
 		this.server.markStored(topic, eventId, nowMs);
 	}
 
-	/** Holds each consumer preparation from now on that `affected` selects until its signal aborts or the broker closes. */
 	holdPrepares(affected: (sub: Subscription) => boolean): void {
 		this.prepareHold = affected;
 	}
 
-	/** Fails each consumer preparation from now on that `affected` selects with `cause`. */
 	failPrepares(affected: (sub: Subscription) => boolean, cause: unknown): void {
 		this.prepareFailure = { affected, cause };
 	}
 
-	/** Holds every consumer stop until the broker closes, as a stop waiting on a server that never answers does. */
 	holdConsumerStops(): void {
 		this.stops.hold();
 	}
@@ -319,7 +301,6 @@ export class FakeBroker implements Broker {
 		this.stops.failWith(error);
 	}
 
-	/** Each consumer stop from now on reports `cause` as a read whose end the broker refused. */
 	refuseReadEndsWith(cause: unknown): void {
 		this.stops.refuseReadEndsWith(cause);
 	}
@@ -347,7 +328,6 @@ export class FakeBroker implements Broker {
 		});
 	}
 
-	/** Ends each consumer `affected` selects as lost, which one on a dropped connection learns only once it is restored. */
 	lose(
 		affected: (sub: Subscription) => boolean,
 		cause: TopologyLostError = new TopologyLostError(),
@@ -355,7 +335,6 @@ export class FakeBroker implements Broker {
 		this.consumers.lose(affected, cause);
 	}
 
-	/** Reports `cause` as a read that failed for each running consumer `affected` selects. */
 	failReads(affected: (sub: Subscription) => boolean, cause: unknown): void {
 		this.consumers.failReads(affected, cause);
 	}
@@ -364,12 +343,10 @@ export class FakeBroker implements Broker {
 		return this.consumers.isReading(sub);
 	}
 
-	/** Counts the next delivery to this broker's consumers without handing it over, as a reply lost in transit would, so it returns only once its lease ends. */
 	loseNextDelivery(): void {
 		this.line.loseNext();
 	}
 
-	/** Resolves once no handler of this broker's consumers runs. */
 	idle(): Promise<void> {
 		return this.line.idle();
 	}

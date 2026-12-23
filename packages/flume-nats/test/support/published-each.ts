@@ -1,6 +1,5 @@
 import { Broker, EventId, Topic } from "@joaofnds/flume";
 
-/** Publishes one message per value, in order, holding the value under the event id `e-<value>`. */
 export async function publishedEach(
 	broker: Broker,
 	topic: Topic,

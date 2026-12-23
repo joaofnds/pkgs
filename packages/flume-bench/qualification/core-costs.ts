@@ -4,7 +4,6 @@ import { bySize } from "./by-size";
 import { SilentProbeLogger } from "./silent-probe-logger";
 import { awaitedMicros, Spread } from "./timing";
 
-/** Times one event from emit to acknowledgement through flume alone, over a broker that keeps everything in memory. */
 export function coreCosts(): Promise<Record<number, Spread>> {
 	return bySize(async (size) => {
 		const server = new FakeServer();

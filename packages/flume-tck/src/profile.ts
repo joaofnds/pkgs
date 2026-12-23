@@ -16,7 +16,6 @@ export interface LosingADelivery<B extends Broker = Broker> {
 
 export interface BrokerServer<B extends Broker = Broker> {
 	broker(instance: FlumeInstance): B;
-	/** Returns brokers with the adapter's publish deduplication on. */
 	deduplicating(instance: FlumeInstance): B;
 	/**
 	 * Returns brokers through which the server refuses every acknowledgement,
@@ -30,9 +29,7 @@ export interface BrokerServer<B extends Broker = Broker> {
 	 */
 	createDriftedTopic(topic: Topic): Promise<readonly BrokerSetting[]>;
 	losingADelivery(subscription: Subscription): Promise<LosingADelivery<B>>;
-	/** Deletes the topic's stream outside flume, as an operator would. */
 	deleteTopic(topic: Topic): Promise<void>;
-	/** Deletes a competing subscription's position outside flume. */
 	deletePosition(subscription: Subscription): Promise<void>;
 	/** Deletes one instance's position on a broadcast subscription outside flume, as the instances that observe it dead do. Deleting one that is gone succeeds, as a retire may delete it first. */
 	deleteInstancePosition(
@@ -44,9 +41,7 @@ export interface BrokerServer<B extends Broker = Broker> {
 		subscription: Subscription,
 		instanceId: string,
 	): Promise<boolean>;
-	/** How many deliveries of a competing subscription the broker holds unacknowledged. */
 	pendingDeliveries(subscription: Subscription): Promise<number>;
-	/** Deletes the stream that holds a competing subscription's parked messages outside flume, with what it holds. */
 	deleteParking(subscription: Subscription): Promise<void>;
 	/**
 	 * Makes the broker refuse writes to the subscription's parking stream
@@ -54,7 +49,6 @@ export interface BrokerServer<B extends Broker = Broker> {
 	 * would, and returns a function that lets them through again.
 	 */
 	refuseParkingWrites(subscription: Subscription): Promise<() => Promise<void>>;
-	/** Stores `record` among a competing subscription's parked messages outside flume, as a foreign writer would. */
 	storeParkedRecord(
 		subscription: Subscription,
 		record: Uint8Array,

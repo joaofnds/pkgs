@@ -46,14 +46,11 @@ export interface FakeServerOptions {
 	readonly capsTopicEntries?: boolean;
 }
 
-/** Positions deleted from under the consumers reading them. */
 export interface LostPositions {
 	readonly affects: (sub: Subscription) => boolean;
-	/** The one instance that lost its position, where the others kept theirs. */
 	readonly instanceId?: string;
 }
 
-/** Everything a fake server holds, and what its brokers and a test do to it. */
 export class FakeServerState {
 	readonly published: PublishedMessage[] = [];
 	readonly capsTopicBytes: boolean;
@@ -99,19 +96,17 @@ export class FakeServerState {
 		for (const group of groups) group.offer(entry);
 	}
 
-	/** Records `body` at the destination. A parking record written here has no parking time, so no parking age removes it. */
+	/** A parking record written here has no parking time, so no parking age removes it. */
 	record(destination: Topic | ParkingAddress, body: Bytes): void {
 		if (destination instanceof ParkingAddress) this.parkings.admit(destination);
 
 		this.published.push(new PublishedMessage(destination, body));
 	}
 
-	/** Stores the dead letter of a delivery once, however often it is parked. */
 	park(destination: ParkingAddress, frame: Bytes, park: Park): void {
 		this.parkings.park(destination, frame, park);
 	}
 
-	/** Refuses every parking write of the subscription with `error`, as a server out of memory would, until the returned function lets them through again. */
 	refuseParkingWith(
 		subscription: Pick<SubscriptionAddress, "topic" | "namespace" | "name">,
 		error: unknown,
@@ -119,7 +114,7 @@ export class FakeServerState {
 		return this.parkings.refuseWith(subscription, error);
 	}
 
-	/** Deletes the subscription's parking outside flume, with what it holds: a park fails with `ParkingLostError` and ends its consumer as lost, and the position reads as absent until a create of the position makes the parking again. */
+	/** The position reads as absent until a create of it makes the parking again. */
 	deleteParking(subscription: SubscriptionAddress): void {
 		this.parkings.lose(subscription);
 	}
@@ -187,7 +182,6 @@ export class FakeServerState {
 		return this.topics.messages(topic).length;
 	}
 
-	/** Deletes the topic outside flume, and ends each consumer reading it as lost. */
 	deleteTopic(topic: Topic): void {
 		this.topics.delete(topic);
 		this.losePositions((sub) => sub.topic.equals(topic));
@@ -209,7 +203,6 @@ export class FakeServerState {
 		return this.topics.storedWithinWindow(topic, eventId, nowMs);
 	}
 
-	/** Remembers `eventId` as stored on `topic` for the deduplication window its record entry holds. */
 	markStored(topic: Topic, eventId: EventId, nowMs: number): void {
 		const stored = this.readEntry({ kind: "topic", topic });
 		if (stored.kind === "absent") return;
@@ -223,7 +216,6 @@ export class FakeServerState {
 		);
 	}
 
-	/** Removes what the topic holds from before the cutoff, and adds each removal a subscription owed to its gap totals. */
 	sweep(topic: Topic, cutoffMs: number): readonly SweptGap[] {
 		const removed = new Set(
 			this.topics
@@ -244,7 +236,6 @@ export class FakeServerState {
 		return swept;
 	}
 
-	/** Removes the subscription's messages parked before the cutoff, adds them to its expired parked totals, and returns how many it removed. */
 	expireParked(subscription: SubscriptionAddress, cutoffMs: number): number {
 		const expired = this.parkings.expire(subscription, cutoffMs);
 
@@ -287,7 +278,6 @@ export class FakeServerState {
 		return position;
 	}
 
-	/** Fails every create of a position with `error`, until the returned function lets them through again. */
 	failPositionCreatesWith(error: unknown): () => void {
 		this.positionCreateError = error;
 
@@ -322,7 +312,6 @@ export class FakeServerState {
 		this.positions.reconcile(subscription);
 	}
 
-	/** Deletes the position outside flume, and ends each consumer reading it as lost. */
 	deletePosition(subscription: SubscriptionAddress): void {
 		this.losePositions((sub) => sub.key() === subscription.key());
 	}
@@ -342,7 +331,6 @@ export class FakeServerState {
 		return this.positions.group(sub, instanceId);
 	}
 
-	/** Forgets the broadcast position an instance deletes as its own consumer stops. */
 	leavePosition(position: InstancePosition): void {
 		this.positions.leave(position);
 	}
@@ -351,7 +339,6 @@ export class FakeServerState {
 		return this.positions.observed(topic, nowMs);
 	}
 
-	/** Deletes one instance's broadcast position, and ends the consumer reading it as lost. */
 	deleteInstancePosition(position: InstancePosition): void {
 		const { subscription, instanceId } = position;
 
@@ -362,7 +349,6 @@ export class FakeServerState {
 		});
 	}
 
-	/** Whether the instance's broadcast position was ever removed, by flume or by another instance that found it dead, though the instance may have created it again since. */
 	instancePositionRemoved(position: InstancePosition): boolean {
 		return this.positions.wasRemoved(position);
 	}
@@ -374,7 +360,6 @@ export class FakeServerState {
 		return this.positions.pending(subscription, instanceId);
 	}
 
-	/** Moves the page's parked entries that `rules` choose to the subscription's group as new entries. */
 	redrive(
 		subscription: SubscriptionAddress,
 		page: ParkingPage,
@@ -409,7 +394,6 @@ export class FakeServerState {
 		};
 	}
 
-	/** Lists the subscription's parking records, each at its index among everything published. */
 	parkedEntries(
 		subscription: SubscriptionAddress,
 		page: ParkingPage,

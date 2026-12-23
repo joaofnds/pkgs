@@ -3,7 +3,6 @@ import { FailoverControls } from "../src/failover-scenario";
 import { tappedBroker } from "../src/tapped-broker";
 import { FailoverDrill } from "./failover-drill";
 
-/** Passes each observation of positions the holder makes once the failover is over through `observe`. */
 export function tappingHolderObservations(
 	drill: FailoverDrill,
 	observe: (

@@ -3,11 +3,6 @@ import { altered } from "./altered";
 import { Collector } from "./collector";
 import { PausedBroker } from "./paused-broker";
 
-/**
- * Holds back every park of one instance until `release()`, the way a slow
- * parking write keeps its delivery's slot busy, and records the id of each
- * delivery whose park it holds.
- */
 export class ParkHold {
 	private readonly released = Promise.withResolvers<void>();
 

@@ -2,7 +2,6 @@ export const SERVICES = ["redis", "nats"] as const;
 
 export type Service = (typeof SERVICES)[number];
 
-/** Servers of one service that no other run shares. */
 export interface IsolatedServers {
 	readonly service: Service;
 	readonly count: number;

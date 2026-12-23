@@ -5,13 +5,7 @@ export interface PooledLink {
 	readonly connection: Pick<WatchingConnection, "unwatch">;
 }
 
-/**
- * Lends each deduplicated emit a link of its own, in the order the
- * emits asked, since Redis keeps a `WATCH` per connection and any `EXEC` or
- * `UNWATCH` on it clears every key it watches. An open link is lent
- * ahead of one that is reconnecting, so one dropped socket does not refuse
- * every emit while the others are idle.
- */
+/** Redis keeps a `WATCH` per connection, and any `EXEC` or `UNWATCH` on it clears every key it watches, so no two emits share a link at once. */
 export class RedisDeduplicationPool<Link extends PooledLink> {
 	private readonly idle: Link[];
 	private readonly waiting: ((link: Link) => void)[] = [];

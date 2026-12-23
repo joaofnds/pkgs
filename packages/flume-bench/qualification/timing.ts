@@ -44,7 +44,7 @@ export async function awaitedMicros(
 	return spread(samples);
 }
 
-/** Times `operation` a batch at a time, since one run is shorter than the clock can tell, and folds its results into a value it reads, since the engine drops work whose result nothing reads. */
+/** One run is shorter than the clock can tell, so it times a batch, and folds the results into a value it reads, since the engine drops work whose result nothing reads. */
 export function batchedNanos(operation: () => number): Spread {
 	const samples: LatencySummary[] = [];
 	let folded = 0;

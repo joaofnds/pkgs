@@ -10,7 +10,7 @@ import {
 } from "./nats-connection";
 import { NatsConnectionState } from "./nats-connection-state";
 
-/** Dials one session at a time. The driver gives no way to end a dial, so one abandoned while it is in flight closes on arrival. */
+/** The driver gives no way to end a dial, so one abandoned while it is in flight closes on arrival. */
 export class NatsDialler {
 	private readonly abandoned = new Set<Promise<void>>();
 
@@ -32,7 +32,6 @@ export class NatsDialler {
 		}
 	}
 
-	/** Rejects with `CloseIncompleteError` once the signal aborts with an abandoned dial still in flight. */
 	async untilAbandonedClosed(signal: AbortSignal): Promise<void> {
 		if (this.abandoned.size === 0) return;
 

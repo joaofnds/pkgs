@@ -19,7 +19,6 @@ import {
 import { repeatedWhileInProcess } from "./repeated-while-in-process";
 
 export interface NatsPublisherOptions {
-	/** The session open now, or `undefined` while the broker has none. */
 	readonly session: () => NatsSession | undefined;
 	readonly deduplication: boolean;
 	readonly instance: Pick<FlumeInstance, "clock" | "random">;
@@ -59,7 +58,7 @@ function messageId({ producer, value }: EventId): string {
 	return `${producer}:${value}`;
 }
 
-/** The error a publish that failed with `cause` rejects with, once what it sent has left the client or was discarded with its connection. */
+/** An unexplained failure rejects only once what it sent has left the client or was discarded with its connection. */
 async function publishFailure(
 	{ connection, manager }: NatsSession,
 	{ stream, eventId }: { readonly stream: string; readonly eventId: EventId },

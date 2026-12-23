@@ -1,7 +1,6 @@
 import { RedisTransactions } from "../../src/redis-transactions";
 import { intercepting } from "../intercepting";
 
-/** Lets the sweep's first transaction run, and fails every later one as a sweep that died would. */
 export function diesAfterFirstTrim(
 	transactions: RedisTransactions,
 ): RedisTransactions {

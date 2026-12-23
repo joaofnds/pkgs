@@ -42,7 +42,6 @@ const DELIVER_POLICY: Readonly<Record<SubscriptionStart, DeliverPolicy>> = {
 	retained: DeliverPolicy.All,
 };
 
-/** The position each competing subscription's instances share, its parking and its redrive route. */
 export class CompetingPositions {
 	constructor(
 		private readonly session: () => JetStreamSession,
@@ -113,7 +112,7 @@ export class CompetingPositions {
 		await this.replicas.raise(redriveStreamName(topic));
 	}
 
-	/** Empties the subscription's parking and deletes its redrive route, whose streams its siblings share. */
+	/** The subscription's siblings share the parking and redrive streams, so neither stream is deleted. */
 	async deleteMoved(subscription: SubscriptionAddress): Promise<void> {
 		const { consumers, streams } = this.session().manager;
 		const redriveStream = redriveStreamName(subscription.topic);

@@ -16,20 +16,17 @@ export interface GapRecord {
 	readonly sweptAtMs: number | undefined;
 }
 
-/** What a sweep records before it purges, so a sweep that finds it dead can complete it. */
 export interface Intent {
 	readonly purgeBelow: number;
 	readonly counts: Readonly<Record<string, Totals>>;
 	readonly parkings?: Readonly<Record<string, number>>;
 }
 
-/** What each subscription lost with a stream, a position or a parking deleted outside flume. */
 export interface Losses {
 	readonly unknown: number;
 	readonly parkedUnknown: number;
 }
 
-/** What the reader needs of a stored message. */
 export type RecordMessage = Pick<StoredMsg, "subject" | "json">;
 
 export type LossRecord = Readonly<Record<string, Losses>>;

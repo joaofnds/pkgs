@@ -7,7 +7,6 @@ export interface Archive extends Manifest {
 	readonly digest: string;
 }
 
-/** What CI records about the archives it qualified for release. */
 export interface Qualification {
 	readonly revision: string;
 	readonly run: string;

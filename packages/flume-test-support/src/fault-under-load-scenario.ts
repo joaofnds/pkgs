@@ -32,7 +32,7 @@ export interface FaultUnderLoadControls {
 	readonly random: Random;
 	readonly topic: string;
 	readonly leaseMs: number;
-	/** How long a confirmed emit may take to reach its effect. It must exceed the lease, since a delivery in flight at the fault comes again only once its lease ends. */
+	/** It must exceed the lease, since a delivery in flight at the fault comes again only once its lease ends. */
 	readonly deliverWithinMs: number;
 	readonly confirmAgainWithinMs: number;
 	readonly broker: BrokerFactory;

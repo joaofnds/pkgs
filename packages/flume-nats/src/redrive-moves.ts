@@ -24,18 +24,15 @@ import { repeatedWhileInProcess } from "./repeated-while-in-process";
 export interface RedriveMove {
 	readonly subscription: SubscriptionAddress;
 	readonly envelope: Bytes;
-	/** Where the parked message is stored. */
 	readonly source: StoredPosition;
 }
 
-/** Moves parked messages to the stream their subscription receives again. */
 export class RedriveMoves {
 	constructor(
 		private readonly session: () => JetStreamSession,
 		private readonly instance: Pick<FlumeInstance, "clock" | "random">,
 	) {}
 
-	/** Resolves whether this move stored the envelope, rather than finding it stored by an earlier one. */
 	async run(move: RedriveMove): Promise<boolean> {
 		const { streams } = this.session().manager;
 		const { stream, sequence } = move.source;

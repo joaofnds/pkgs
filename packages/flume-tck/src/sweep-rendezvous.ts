@@ -3,12 +3,6 @@ import { AlteredSweep } from "./altered-sweep";
 import { Collector } from "./collector";
 import { RetentionAlteredBroker } from "./retention-altered-broker";
 
-/**
- * Holds each sweep of the instances it wraps until every one of them has
- * reached a sweep, then lets them run together, and records each round once
- * every sweep it released has ended. A sweep whose period passes while it
- * waits leaves without sweeping.
- */
 export class SweepRendezvous {
 	private waiting = Promise.withResolvers<number>();
 	private arrived = 0;
@@ -20,7 +14,6 @@ export class SweepRendezvous {
 		readonly finished: Collector<number>,
 	) {}
 
-	/** How many rounds it has released. */
 	get rounds(): number {
 		return this.released;
 	}

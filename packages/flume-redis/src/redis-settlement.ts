@@ -39,7 +39,6 @@ export interface RedisSettlementOptions {
 	readonly refused: (cause: unknown) => void;
 }
 
-/** Settles the deliveries a subscription's group holds on one stream. */
 export class RedisSettlement implements Settlement {
 	private readonly acknowledgements = new AcknowledgementBatch((ids) =>
 		this.acknowledgeAll(ids),

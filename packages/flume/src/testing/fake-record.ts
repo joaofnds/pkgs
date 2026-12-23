@@ -13,7 +13,6 @@ export interface SubscriptionNames {
 	readonly name: string;
 }
 
-/** The topology record a fake server holds: each entry's bytes, and the index of each topic's subscriptions. */
 export class FakeRecord {
 	private readonly entries = new Map<string, Bytes>();
 	private readonly indexes = new Map<

@@ -15,7 +15,6 @@ import {
 } from "./position-config";
 import { TopicConsumers } from "./topic-consumers";
 
-/** This instance's position of each broadcast subscription, a consumer no other instance reads. */
 export class BroadcastPositions {
 	constructor(
 		private readonly session: () => JetStreamSession,

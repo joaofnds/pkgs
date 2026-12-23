@@ -6,7 +6,6 @@ import { isErrorCode } from "./reply-codes";
 const BINARY_REPLIES = { [RESP_TYPES.BLOB_STRING]: Buffer };
 const KEY_OF_ANOTHER_TYPE = Buffer.alloc(0);
 
-/** Reads a record entry key, a key of another type as an entry that does not decode. */
 export async function readStoredEntry(
 	connection: RedisConnection,
 	key: string,

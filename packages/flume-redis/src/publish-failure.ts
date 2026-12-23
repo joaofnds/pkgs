@@ -5,7 +5,6 @@ import {
 } from "@joaofnds/flume";
 import { isErrorCode } from "./reply-codes";
 
-/** Replies a server gives to a write it did not run because of its own state, which can change without anything about the topic changing. */
 const UNAVAILABLE_REPLIES = [
 	"LOADING",
 	"BUSY",
@@ -15,7 +14,6 @@ const UNAVAILABLE_REPLIES = [
 	"MISCONF",
 ];
 
-/** The publish error a server's error reply to an emit's write stands for, or the reply itself when it stands for none. */
 export function publishFailureOf(cause: unknown, eventId: EventId): unknown {
 	if (isErrorCode(cause, "NOPERM"))
 		return new PublishRejectedError("permission", eventId, cause);

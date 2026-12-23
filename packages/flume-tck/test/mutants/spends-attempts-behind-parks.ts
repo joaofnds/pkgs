@@ -2,7 +2,6 @@ import { ConsumerTerms, PreparedConsumer, Subscription } from "@joaofnds/flume";
 import { altered } from "../../src/altered";
 import { BrokerDecorator, Deliver } from "../../src/broker-decorator";
 
-/** Delivers the first message after each park with the subscription's attempts spent, as one held back while parking was busy. */
 export class SpendsAttemptsBehindParks extends BrokerDecorator {
 	private parkedSinceLastDelivery = false;
 

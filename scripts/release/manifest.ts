@@ -1,6 +1,5 @@
 import { text } from "./record-fields.ts";
 
-/** The part of a package's `package.json` a release compares. */
 export interface Manifest {
 	readonly name: string;
 	readonly version: string;

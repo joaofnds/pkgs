@@ -115,7 +115,7 @@ export class DeliveryLedger {
 		);
 	}
 
-	/** Runs `run` while `fault` is under way. An event the broker holds unsettled at any moment of it may be delivered again, and once more after it. */
+	/** An event the broker holds unsettled at any moment of the fault may be delivered again, and once more after it. */
 	async duringFault<T>(fault: LedgerFault, run: () => Promise<T>): Promise<T> {
 		this.fault = fault;
 		this.interruptEveryUnsettled(fault);
@@ -142,7 +142,7 @@ export class DeliveryLedger {
 		return watch?.counts(key) ?? NO_EVIDENCE;
 	}
 
-	/** Resolves once every stored event is complete at each destination owed it, within `within` ms. It first reads the broker again about each emit still unknown, except with `within` 0, which judges the evidence as it stands. */
+	/** With `within` 0 it judges the evidence as it stands, without reading the broker again about an emit still unknown. */
 	async verify(options: {
 		readonly within: number;
 		readonly quietFor?: number;
@@ -277,7 +277,7 @@ export class DeliveryLedger {
 		}
 	}
 
-	/** Settles again an emit an earlier read did not find, since its write may have landed after that read. A read that fails counts against `destination`, which the event is owed to. */
+	/** An emit's write may land after the read that did not find it. */
 	private async settleAgain(
 		emission: EmissionRecord,
 		destination: LedgerDestination,

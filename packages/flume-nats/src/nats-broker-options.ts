@@ -17,7 +17,6 @@ export interface NatsBrokerOptions {
 
 const MAX_REPLICAS = 5;
 
-/** The protocol of servers the connection requires TLS of. */
 export const TLS_PROTOCOL = "tls:";
 
 const PROBE_PORT: PortContract<BrokerProbe> = {

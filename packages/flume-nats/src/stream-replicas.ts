@@ -3,7 +3,7 @@ import { StreamInfo } from "@nats-io/jetstream";
 import { AnsweredRequests } from "./answered-requests";
 import { JetStreamSession } from "./jetstream-session";
 
-/** The replica count of the streams several services share, which each service may declare differently. */
+/** Several services share these streams, and each may declare another count. */
 export class StreamReplicas {
 	constructor(
 		private readonly session: () => JetStreamSession,
@@ -22,7 +22,7 @@ export class StreamReplicas {
 		);
 	}
 
-	/** The replicas the stream is short of, as a setting that drifted. A stream with more is no drift. */
+	/** A stream with more is no drift. */
 	missing(
 		stream: "record" | "parking" | "redrive",
 		{ config }: StreamInfo,

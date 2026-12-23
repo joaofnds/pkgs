@@ -13,7 +13,6 @@ import { ENVELOPE_FIELD, topicStreamKey } from "./redis-keys";
 import { RedisLink } from "./redis-link";
 import { Confirmation } from "./write-confirmation";
 
-/** Stores every emit, on one connection all of them share. */
 export class PlainPublisher implements Publisher {
 	constructor(
 		private readonly link: RedisLink<RedisConnection>,

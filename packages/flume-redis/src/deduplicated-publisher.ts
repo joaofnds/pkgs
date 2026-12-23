@@ -42,12 +42,6 @@ export interface DeduplicatedPublisherOptions {
 	readonly clock: Clock;
 }
 
-/**
- * Stores an event once per namespace and event id within its topic's
- * deduplication window, on a connection no other `WATCH` shares. An emit
- * whose `EXEC` another write aborted starts again from the `WATCH`, until
- * the longest publish deadline has passed since its first attempt.
- */
 export class DeduplicatedPublisher implements Publisher {
 	private readonly pool: RedisDeduplicationPool<RedisLink<RedisConnection>>;
 	private readonly confirm: RedisConfirmation;

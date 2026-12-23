@@ -10,7 +10,7 @@ export const NODE_SIZE_SETTINGS: readonly NodeSizeSetting[] = [
 
 const MAX_ENTRIES = 10_000;
 
-/** Refuses a node size under which one exact trim, which removes the rest of a node, is unbounded. */
+/** One exact trim removes the rest of a node, so an unbounded node size leaves it unbounded. */
 export function requireBoundedNodeSize(
 	settings: Readonly<Record<string, string>>,
 ): void {

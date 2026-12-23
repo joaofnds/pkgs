@@ -40,7 +40,6 @@ export interface TopicUse {
 	readonly timesParked: number;
 }
 
-/** Uses a topic every way that leaves something on the server: a sweep that counts a gap, a repeated emit, a park, a redrive and a second park. */
 export class TopicInUse {
 	private readonly topic: Topic;
 	private readonly token: string;

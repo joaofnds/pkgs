@@ -1,6 +1,5 @@
 import { Broker, EventId, Topic } from "@joaofnds/flume";
 
-/** Publishes one event per value, in order, each with the producer billing. */
 export async function publishEach(
 	broker: Pick<Broker, "publish">,
 	topic: Topic,

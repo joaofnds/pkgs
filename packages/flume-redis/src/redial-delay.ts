@@ -2,12 +2,7 @@ import { Clock, Random, reconnectDelayMs } from "@joaofnds/flume";
 
 export const LASTING_MS = 10_000;
 
-/**
- * How long a link waits to dial again once its connection is lost: nothing at
- * first, and longer after each connection in a row that did not last. A server
- * that accepts a connection and then closes it fails no dial, so the delay
- * between failed dials alone would leave it dialled without pause.
- */
+/** A server that accepts a connection and then closes it fails no dial, so the delay between failed dials alone would leave the link dialling without pause. */
 export class RedialDelay {
 	private openedAtMs = 0;
 	private lostEarly = 0;

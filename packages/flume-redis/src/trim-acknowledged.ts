@@ -5,15 +5,7 @@ import { StreamId } from "./stream-id";
 
 const TRIM_STEP = 10_000;
 
-/**
- * Removes the prefix of `stream` every group of it has acknowledged. A stream
- * no group reads loses everything or nothing, as `withoutGroups` says. The
- * last id is read before the groups, so a group created between the two reads
- * starts at or after that id and loses nothing to the trim. A group destroyed
- * between the read of the groups and the read of its pending entries bounds
- * nothing, and when every group is destroyed so, nothing is trimmed. Once a
- * signal aborts it starts no further step, and a later run removes the rest.
- */
+/** The last id is read before the groups, so a group created between the two reads starts at or after that id and loses nothing to the trim. */
 export async function trimAcknowledged(
 	control: RedisConnection,
 	stream: string,
@@ -62,7 +54,6 @@ async function acknowledgedBound(
 	return least;
 }
 
-/** The first id `group` has yet to acknowledge, none once the group is destroyed, since a destroyed group is owed nothing. */
 async function groupBound(
 	control: RedisConnection,
 	stream: string,
@@ -84,7 +75,6 @@ async function groupBound(
 	}
 }
 
-/** The id of the last entry ever added to `stream`, none once a retire has deleted it. */
 async function lastGeneratedId(
 	control: RedisConnection,
 	stream: string,

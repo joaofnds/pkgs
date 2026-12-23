@@ -23,7 +23,6 @@ export interface FakeConsumerOptions {
 	readonly delivered: (msg: FakeDeliveredMessage) => void;
 }
 
-/** One instance's consumer of a subscription, reading as a member of the subscription's group. */
 export class FakeConsumer implements PreparedConsumer {
 	readonly lifetime = new ConsumerLifetime("starting");
 	readonly sub: Subscription;
@@ -37,7 +36,6 @@ export class FakeConsumer implements PreparedConsumer {
 		this.group = options.server.group(options.sub, options.instance.id);
 	}
 
-	/** The group member it reads through, until it starts to stop. */
 	get reading(): GroupMember | undefined {
 		return this.member?.stopping ? undefined : this.member;
 	}
@@ -95,7 +93,7 @@ export class FakeConsumer implements PreparedConsumer {
 		if (this.member?.stopped === false) this.lifetime.readFailed(cause);
 	}
 
-	/** Remembers that its position is gone, which a consumer on a dropped connection learns only once it is restored. */
+	/** A consumer on a dropped connection learns that its position is gone only once it is restored. */
 	markLost(cause: TopologyLostError): void {
 		this.lost = cause;
 	}

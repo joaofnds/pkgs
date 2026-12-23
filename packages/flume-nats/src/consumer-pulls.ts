@@ -7,12 +7,7 @@ const ANSWER_LATENESS_MS = 2_000;
 
 export type PullKind = "waiting" | "ready";
 
-/**
- * Pulls from one consumer, each pull one request on an inbox of its own.
- * `@nats-io/jetstream`'s fetch asks again for its whole batch when the
- * connection comes back, so a caller with some of the batch in hand gets
- * more than it asked for.
- */
+/** `@nats-io/jetstream`'s fetch asks again for its whole batch when the connection comes back, so a caller with some of the batch in hand gets more than it asked for. */
 export class ConsumerPulls implements PullSource {
 	constructor(
 		private readonly props: {

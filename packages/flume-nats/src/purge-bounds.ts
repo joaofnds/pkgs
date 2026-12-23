@@ -5,15 +5,12 @@ import { consumerName, parkingStreamName, parkingSubject } from "./nats-names";
 import { StreamPurge } from "./position-gaps";
 import { firstOnSubject, firstStoredSince } from "./stream-lookups";
 
-/** Each competing consumer's parking sequence, below which a purge of its parking removes messages. */
 export type ParkingBounds = Readonly<Record<string, number>>;
 
-/** The furthest a sweep may purge, whatever a record written to the topic says. */
 export interface PurgeBounds extends StreamPurge {
 	readonly parkings: ParkingBounds;
 }
 
-/** What the sweep's cutoffs allow, with nothing to purge of a topic stream that does not exist. */
 export async function purgeBounds(
 	manager: JetStreamManager,
 	{ topic, cutoffMs, parkings }: TopicSweep,
@@ -33,7 +30,6 @@ export async function purgeBounds(
 	};
 }
 
-/** Each parking `recorded` names, lowered to what `allowed` lets a purge remove, and none that `allowed` lacks. */
 export function parkingsWithin({
 	recorded,
 	allowed,
@@ -51,12 +47,6 @@ export function parkingsWithin({
 	return kept;
 }
 
-/**
- * The first sequence the parking stream stored at or after each parking's
- * cutoff, for each parking that holds anything below it. A purge filtered to
- * the subscription's subject below that sequence removes exactly its messages
- * stored before the cutoff.
- */
 async function boundsOfParkings(
 	manager: JetStreamManager,
 	topic: Topic,
@@ -82,7 +72,6 @@ async function boundsOfParkings(
 	return bounds;
 }
 
-/** The first sequence stored at or after `cutoffMs`, or the next one the stream stores. */
 async function sequenceAt(
 	manager: JetStreamManager,
 	info: StreamInfo,

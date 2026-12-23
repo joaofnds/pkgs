@@ -14,7 +14,6 @@ import {
 	topicStreamName,
 } from "./nats-names";
 
-/** Looks up each declared subscription's competing consumer by name, so the backlog lists none of the topic's broadcast consumers. */
 export async function topicBacklog(
 	manager: JetStreamManager,
 	topic: Topic,

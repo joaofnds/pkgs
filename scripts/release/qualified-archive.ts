@@ -15,7 +15,6 @@ export interface QualifiedArchive extends Manifest {
 	readonly bytes: Buffer;
 }
 
-/** The qualification CI recorded for this run of the release at this revision. */
 export async function readQualification(
 	directory: string,
 ): Promise<Qualification> {
@@ -52,7 +51,6 @@ export async function readQualification(
 	return qualification;
 }
 
-/** The library's archive, once the qualification shows it is the one every gate passed. */
 export async function readQualifiedArchive(
 	directory: string,
 	library: Library,

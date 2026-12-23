@@ -1,6 +1,5 @@
 import { JetStreamClient } from "@nats-io/jetstream";
 
-/** Lets the first `allowed` writes through, and refuses every later one as a sweep that lost its connection would. */
 export function writesRefusedAfter(
 	client: JetStreamClient,
 	allowed: number,

@@ -6,7 +6,6 @@ import { Topic } from "../domain/topic";
 import { LostResource, SubscriptionGaps } from "../ports/retention-sweep";
 import { RemovedCount } from "./fake-group";
 
-/** The gap and expired parked totals a fake server keeps for each subscription that lost something. */
 export class FakeGapTotals {
 	private readonly totals = new Map<string, SubscriptionGaps>();
 
@@ -46,7 +45,6 @@ export class FakeGapTotals {
 		});
 	}
 
-	/** Adds one count of unknown size to the subscription's gap totals, or, for its parking, to its expired parked totals. */
 	lost(subscription: SubscriptionAddress, resource: LostResource): void {
 		const current = this.current(subscription);
 		const { totals, parked } = current;

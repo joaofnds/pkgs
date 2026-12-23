@@ -28,7 +28,6 @@ export function destinationLabel({
 		: `${owner} at instance ${JSON.stringify(instanceId)}`;
 }
 
-/** The destination a delivery to `instanceId` counts for: that instance's own on a broadcast subscription, and the one every instance shares otherwise. */
 export function destinationOn(
 	{ topic, namespace, subscription }: LedgerDestination,
 	{

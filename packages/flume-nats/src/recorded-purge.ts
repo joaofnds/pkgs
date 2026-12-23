@@ -27,26 +27,18 @@ import {
 	SweepClock,
 } from "./sweep-timing";
 
-/** What a sweep reads of the topic before it decides what to purge. */
 interface SweepState {
 	readonly stored: StoredGapRecord;
 	readonly info: StreamInfo | undefined;
 	readonly now: SweepClock;
 }
 
-/** What a sweep is about to purge, within its cutoffs and its permissions, and what the topic purge takes from each subscription. */
 interface PurgePlan extends PurgeBounds {
 	readonly purgesTopic: boolean;
 	readonly counts: TotalsByConsumer;
 }
 
-/**
- * Purges a topic's messages stored before the sweep's cutoff, then each
- * subscription's parked messages stored before its parking's cutoff, and
- * counts what they took into the topic's gap record. Each write to the record
- * fails once another sweep has written it, which leaves the topic to that
- * sweep.
- */
+/** Each write to the record fails once another sweep has written it, which leaves the topic to that sweep. */
 export class RecordedPurge {
 	constructor(
 		private readonly session: () => JetStreamSession,
@@ -98,7 +90,7 @@ export class RecordedPurge {
 		return { stored, info, now: { nowMs: serverTimeMs(timed), periodMs } };
 	}
 
-	/** Runs the purges a dead sweep's intent names and adds its counts. Its counts hold only once every purge has run, so an instance that may not run one of them leaves the intent held for an instance that may. */
+	/** Its counts hold only once every purge has run, so an instance that may not run one of them leaves the intent held for an instance that may. */
 	private async completeDeadSweep(
 		sweep: TopicSweep,
 		steps: PermittedSteps,

@@ -131,7 +131,6 @@ export class NatsTopologyStore implements TopologyStore {
 		await this.competing.deleteMoved(subscription);
 	}
 
-	/** Deletes this instance's own position of a broadcast subscription, which no other instance reads. */
 	deleteOwnPosition(subscription: Subscription): Promise<void> {
 		return this.broadcast.delete(subscription);
 	}

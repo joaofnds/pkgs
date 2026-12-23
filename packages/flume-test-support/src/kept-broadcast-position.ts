@@ -18,7 +18,7 @@ export function positionOf(
 	};
 }
 
-/** Requires a live instance to have kept its broadcast position through the run: the broker still holds it, and the instance reported no loss on it, as it does whenever it recreates a removed one. The subscription's gaps cannot tell, since they sum every instance's losses. */
+/** The subscription's gaps cannot tell whether this instance kept its position, since they sum every instance's losses. */
 export async function requireBroadcastPositionKept(
 	positions: BroadcastPositions,
 	app: LedgerInstance,

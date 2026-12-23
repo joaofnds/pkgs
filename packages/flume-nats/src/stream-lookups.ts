@@ -6,7 +6,6 @@ import {
 	StoredMsg,
 } from "@nats-io/jetstream";
 
-/** The last message on `subject`. */
 export function lastOnSubject(
 	manager: JetStreamManager,
 	{ stream, subject }: { readonly stream: string; readonly subject: string },
@@ -14,7 +13,6 @@ export function lastOnSubject(
 	return lookup(manager, stream, { last_by_subj: subject });
 }
 
-/** The first message on `subject` at or after the sequence `from`. */
 export function firstOnSubject(
 	manager: JetStreamManager,
 	{
@@ -30,7 +28,6 @@ export function firstOnSubject(
 	return lookup(manager, stream, { seq: from, next_by_subj: subject });
 }
 
-/** The first message stored at or after `timeMs`. */
 export function firstStoredSince(
 	manager: JetStreamManager,
 	stream: string,

@@ -97,7 +97,6 @@ export class FakeDeliveredMessage implements DeliveredMessage {
 		return () => reply.resolve();
 	}
 
-	/** Holds each park until `released` settles, the way a slow parking write keeps its delivery waiting. */
 	holdParksUntil(released: Promise<void>): void {
 		this.parkRelease = released;
 	}
@@ -110,7 +109,6 @@ export class FakeDeliveredMessage implements DeliveredMessage {
 		this.parkError = error;
 	}
 
-	/** Stores each park and then fails it with `error` before acknowledging the delivery, as a broker that parks in two steps does when the second fails. */
 	failParkAcknowledgementWith(error: unknown): void {
 		this.parkAcknowledgementError = error;
 	}

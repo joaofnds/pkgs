@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 
-/** Runs the command to its end and returns its exit code. An operator's interrupt reaches the command, which ends as it would on its own. */
+/** An operator's interrupt reaches the command, which ends as it would on its own. */
 export async function runUntilInterrupted(
 	[command, ...args]: readonly string[],
 	{

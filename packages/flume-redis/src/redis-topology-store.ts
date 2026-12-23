@@ -179,7 +179,6 @@ export class RedisTopologyStore implements TopologyStore {
 		return { kind: "absent", lost: ["messages"] };
 	}
 
-	/** Whether the subscription's groups on its topic stream and its redrive stream both exist. */
 	private async readingPresent(subscription: Subscription): Promise<boolean> {
 		const stream = topicStreamKey(subscription.topic);
 		if (!(await this.streamPresent(stream))) return false;
@@ -337,7 +336,6 @@ export class RedisTopologyStore implements TopologyStore {
 		await this.control.sAdd(index, member);
 	}
 
-	/** The subscription's competing group and the broadcast group of each instance that reads it, whether or not that instance still runs. */
 	private async positionGroups(
 		subscription: SubscriptionAddress,
 	): Promise<string[]> {

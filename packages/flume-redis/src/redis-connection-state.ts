@@ -34,7 +34,6 @@ export class RedisConnectionState {
 		this.following = false;
 	}
 
-	/** Reports each message once until a connection opens, since every connection meets the same outage and dials on its own. */
 	reportDials(link: RedisLink): void {
 		link.observe({
 			ready: () => this.dialFailuresReported.clear(),

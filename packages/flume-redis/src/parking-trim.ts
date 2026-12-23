@@ -25,14 +25,13 @@ interface ParkingChunk {
 	readonly intent: string;
 }
 
-/** Removes a subscription's parked messages stored before its parking's cutoff, and counts them into its expired parked messages. */
 export class ParkingTrim {
 	constructor(
 		private readonly transactions: SweepTransactions,
 		private readonly intents: SweepIntents,
 	) {}
 
-	/** Trims approximately until a chunk removes nothing, then once exactly, since an approximate trim keeps a message until its node fills. */
+	/** An approximate trim keeps a message until its node fills, so once a chunk removes nothing, one exact trim takes the rest. */
 	async trim(
 		{ subscription, cutoffMs }: ParkingSweep,
 		{ signal, expired }: TopicSweep,

@@ -21,18 +21,14 @@ export interface ChunkRemoval {
 	readonly removedUntil: StreamId;
 	readonly cutoff: StreamId;
 	readonly removed: number;
-	/** A deletion outside flume that no sweep has counted yet. */
 	readonly deletedUncounted: boolean;
 }
 
 export interface TrimmedGroup {
-	/** The group's position in the transaction that trimmed. */
 	readonly position: GroupPosition;
-	/** The entries the group had pending in the chunk's range, up to `PENDING_LISTED` of them. */
 	readonly pending: readonly StreamId[];
 }
 
-/** What one trim took from each group: entries it never delivered, entries it removed while pending, and one gap of unknown size where the pending list came back truncated or a deletion outside flume is still uncounted. */
 export function chunkGaps(
 	topic: Topic,
 	groups: readonly TrimmedGroup[],

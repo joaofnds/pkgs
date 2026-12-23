@@ -1,4 +1,3 @@
-/** Aborts when the operator interrupts the process, so a run still reaches its cleanup. */
 export function interruption(): AbortSignal {
 	const interrupted = new AbortController();
 

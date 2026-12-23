@@ -6,17 +6,10 @@ import { RedisConnection } from "./redis-connection";
 export const CONFIRMATION_TIMEOUT_MS = 5_000;
 
 export interface Confirmation {
-	/** Resolves once every write this connection had answered before the call is confirmed. */
 	confirmed(eventId: EventId): Promise<void>;
 }
 
-/**
- * Waits until a connection's writes have the confirmation emits ask for.
- * `WAIT` and `WAITAOF` confirm every write their connection sent before
- * them, so the emits whose writes were answered while one is outstanding share
- * the next. The connection sends one at a time, since each holds up everything
- * sent after it, the check of its liveness included.
- */
+/** `WAIT` and `WAITAOF` confirm every write their connection sent before them, so the emits whose writes were answered while one is outstanding share the next. The connection sends one at a time, since each holds up everything sent after it, the check of its liveness included. */
 export class WriteConfirmation implements Confirmation {
 	private asked?: Promise<boolean>;
 	private next?: Promise<boolean>;

@@ -14,7 +14,6 @@ function replySubject(frame: NatsFrame): string | undefined {
 	return frame.args[2];
 }
 
-/** Drops each MSG and HMSG frame the NATS server sends whose reply subject starts with `replyPrefix` while `dropping` answers true, passing every other frame whole, the way a delivery lost in transit never reaches its consumer. */
 export function dropNatsDeliveries(
 	replyPrefix: string,
 	dropping: () => boolean = () => true,

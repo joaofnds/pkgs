@@ -3,7 +3,6 @@ import { FakeBroker } from "./fake-broker";
 import { FakeBrokerMisuseError } from "./fake-broker-misuse-error";
 import { FakeServerState } from "./fake-server-state";
 
-/** A broker server in memory, which each instance connects to through a broker of its own. */
 export class FakeServer extends FakeServerState {
 	private readonly brokers = new Map<string, FakeBroker>();
 

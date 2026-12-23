@@ -14,7 +14,6 @@ import { RedisPosition } from "./redis-position";
 import { RedisSettlement } from "./redis-settlement";
 import { RedisTransactions } from "./redis-transactions";
 
-/** What every route of one subscription reads and settles with. */
 export interface RouteContext {
 	readonly sub: Subscription;
 	readonly position: RedisPosition;
@@ -28,10 +27,6 @@ export interface RouteContext {
 	readonly sweepFailed: (cause: unknown) => void;
 }
 
-/**
- * One stream a subscription reads through its group, the topic stream or a
- * competing subscription's redrive stream.
- */
 export class RedisRoute {
 	private readonly stream: string;
 	private readonly group: string;

@@ -42,7 +42,6 @@ export interface ReadyDelivery {
 
 export interface FakeGroupOptions {
 	readonly sub: Subscription;
-	/** The one instance that reads through the group, for a broadcast. */
 	readonly instanceId?: string;
 	readonly acknowledged: (entry: GroupEntry) => void;
 }
@@ -94,12 +93,11 @@ export class FakeGroup {
 		return this.owed.size - this.undelivered;
 	}
 
-	/** Whether the group has yet to acknowledge the entry it was offered. */
 	owes(entryId: string): boolean {
 		return this.owed.has(entryId);
 	}
 
-	/** Drops the entries the topic no longer holds, and counts each the group owed by whether it had received it. A delivery in progress still settles, and is not redelivered. */
+	/** A delivery in progress still settles, and is not redelivered. */
 	remove(entryIds: ReadonlySet<string>): RemovedCount {
 		let neverDelivered = 0;
 		let removedWhilePending = 0;

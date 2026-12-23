@@ -50,7 +50,6 @@ const RETENTION_POLICY: Readonly<Record<RetentionStrategy, RetentionPolicy>> = {
 	window: RetentionPolicy.Limits,
 };
 
-/** Each topic's stream, and what a retire deletes with it. */
 export class TopicStreams {
 	constructor(
 		private readonly session: () => JetStreamSession,

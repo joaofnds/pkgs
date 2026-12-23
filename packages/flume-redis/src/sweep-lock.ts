@@ -6,7 +6,7 @@ import { SweepTransactions } from "./sweep-transactions";
 
 export type SweepClaim = "claimed" | "held" | "refused";
 
-/** Keeps the instances of a topic from sweeping it twice in one period. It saves duplicate work alone, since every step of a sweep is correct without it. */
+/** It saves duplicate work alone, since every step of a sweep is correct without it. */
 export class SweepLock {
 	constructor(
 		private readonly control: RedisConnection,
@@ -37,7 +37,6 @@ export class SweepLock {
 		}
 	}
 
-	/** Frees the topic for another instance to sweep this period. */
 	async release(topic: Topic): Promise<void> {
 		const lock = sweepLockKey(topic);
 		try {

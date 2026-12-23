@@ -23,7 +23,6 @@ interface StorageRecord {
 	readonly dataFilesystem: string;
 }
 
-/** Reads how each broker of the run stores its data, and fails unless every one of them stores it as the published figures assume. */
 export async function qualifiedStorage(): Promise<
 	Record<string, StorageRecord>
 > {

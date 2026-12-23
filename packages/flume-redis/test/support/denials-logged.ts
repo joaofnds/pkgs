@@ -1,6 +1,6 @@
 import { RedisClient } from "./redis-client";
 
-/** How often the server refused `user` the object, which its log names by the key where the user may not touch the key and by the command elsewhere. */
+/** The log names the key where the user may not touch it, and the command elsewhere. */
 export async function denialsLogged(
 	client: RedisClient,
 	{ user, object }: { readonly user: string; readonly object: string },

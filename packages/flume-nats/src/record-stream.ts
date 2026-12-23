@@ -17,7 +17,6 @@ import {
 import { readStoredEntry } from "./read-stored-entry";
 import { lastOnSubject } from "./stream-lookups";
 
-/** The stream that holds the record entry of each topic and subscription, one message for each. */
 export class RecordStream {
 	constructor(
 		private readonly session: () => JetStreamSession,
@@ -25,7 +24,6 @@ export class RecordStream {
 		private readonly replicas: number,
 	) {}
 
-	/** Creates the stream when it does not exist. */
 	async info(): Promise<StreamInfo> {
 		const { streams } = this.session().manager;
 		const existing = await this.requests.unlessMissing(() =>
@@ -76,7 +74,6 @@ export class RecordStream {
 		return this.write(address, next, { over: stored.seq });
 	}
 
-	/** Resolves whether the entry was written, rather than another writer's kept, which it is unless `over` is still the subject's last sequence. */
 	private async write(
 		address: TopologyEntryAddress,
 		entry: Bytes,

@@ -14,7 +14,6 @@ import {
 	StreamPurge,
 } from "./position-gaps";
 
-/** What the purge takes from each subscription that has not read it, summed over each instance's position of a broadcast subscription, and each removal outside flume it has yet to count. */
 export async function purgeGaps(
 	connection: JetStreamSession["connection"],
 	topic: Topic,

@@ -34,11 +34,7 @@ export interface RedisLinkOptions<Connection> {
 	readonly isPermanent: (cause: unknown) => boolean;
 }
 
-/**
- * One connection to a server that takes writes, dialled again each time it is
- * lost until the link ends. The driver's own redial loop can neither be ended nor awaited: a
- * client destroyed while it dials connects all the same.
- */
+/** The driver's own redial loop can neither be ended nor awaited: a client destroyed while it dials connects all the same. */
 export class RedisLink<Connection extends LinkedConnection = LinkedConnection> {
 	readonly name: string;
 	readonly connection: Connection;
@@ -96,11 +92,6 @@ export class RedisLink<Connection extends LinkedConnection = LinkedConnection> {
 		}
 	}
 
-	/**
-	 * Ends the link once the server has answered everything sent before. A link that is not open
-	 * waits for no answer, only for a dial in flight to close, which takes its connect timeout when
-	 * nothing answers the dial.
-	 */
 	async close(): Promise<void> {
 		if (!this.isOpen) return this.end();
 

@@ -2,7 +2,6 @@ import net from "node:net";
 import { ConnectionPair } from "./connection-pair";
 import { RequestMarker } from "./request-marker";
 
-/** Returns, for each chunk one connection carries, the bytes to forward. */
 export interface ConnectionFilter {
 	request(chunk: Buffer): Buffer;
 	reply(chunk: Buffer): Buffer;
@@ -123,7 +122,7 @@ export class FaultProxy implements Disposable {
 		for (const pair of this.pairs) pair.silenced = true;
 	}
 
-	/** Closes each new connection on arrival and keeps listening, since closing the listener would free the port for anything else to bind. */
+	/** Closing the listener would free the port for anything else to bind. */
 	refuseNew(): void {
 		this.arrival = "refuse";
 	}
@@ -140,7 +139,7 @@ export class FaultProxy implements Disposable {
 		this.filterFor = create;
 	}
 
-	/** Keeps each connection's upstream open after its client closes, until `close()`, the way a server that has not yet seen a client leave still serves what that client was waiting on. */
+	/** A server that has not yet seen a client leave still serves what that client was waiting on. */
 	lingerUpstreams(): void {
 		this.lingering = true;
 	}

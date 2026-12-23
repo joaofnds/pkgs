@@ -31,7 +31,6 @@ export function nothingPending({
 	);
 }
 
-/** Waits until every event the broker stored took effect or was parked, then until the broker holds none of the destinations' deliveries pending, then through a quiet window in which a repeat still fails the run. */
 export async function everythingSettled({
 	ledger,
 	...wait

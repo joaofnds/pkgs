@@ -74,7 +74,7 @@ function builtTreeHash(root: string): string {
 	]);
 }
 
-/** Hashes what produced the figures: `bundle`, which holds every local import of the entry, and the files the run's brokers started from. */
+/** `bundle` holds every local import of the entry. */
 function harnessHash(bundle: string): string {
 	const source = process.cwd();
 

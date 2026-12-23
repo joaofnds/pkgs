@@ -22,7 +22,7 @@ import {
 } from "./nats-names";
 import { lastOnSubject } from "./stream-lookups";
 
-/** The most writes one loss makes to a record other instances keep changing; the sweeper makes the loss again at the topic's next turn. */
+/** Past this many, the sweeper records the loss again at the topic's next turn. */
 const LOSS_RECORD_WRITES = 10;
 
 export const LOSS_RETRY_DELAY_MS = 20;
@@ -40,7 +40,7 @@ export interface StoredGapRecord {
 	readonly writtenAtMs: number;
 }
 
-/** Each topic's gap record, which its sweeps write, and its loss record, which the losses found outside a sweep write. Every write is a compare-and-set on the record's last sequence. */
+/** Every write is a compare-and-set on the record's last sequence. */
 export class GapRecordStore {
 	constructor(
 		private readonly session: () => JetStreamSession,
@@ -59,7 +59,6 @@ export class GapRecordStore {
 		};
 	}
 
-	/** Writes over the record at `sequence`, keeping what `record` holds and `written` does not name, and resolves with the new sequence. */
 	async write(
 		topic: Topic,
 		{ sequence, record }: StoredGapRecord,
@@ -103,7 +102,6 @@ export class GapRecordStore {
 		);
 	}
 
-	/** Resolves whether the loss was written, rather than beaten by another write. */
 	private async addLoss(
 		subscription: SubscriptionAddress,
 		resource: LostResource,

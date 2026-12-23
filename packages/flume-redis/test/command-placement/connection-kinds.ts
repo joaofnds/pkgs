@@ -37,7 +37,7 @@ const UPKEEP: CommandKind = {
 
 const CONFIRMATION = ["WAIT", "WAITAOF"];
 
-/** The command kinds each connection runs. `MONITOR` shows no admin command, so a run never checks `CONFIG GET` or `CLIENT UNBLOCK`. A signature two connections share, such as `TIME`, `MULTI`, `UNWATCH`, `WAIT` or `WAITAOF`, passes on either, so a run cannot tell which kind sent it. */
+/** `MONITOR` shows no admin command, so a run never checks `CONFIG GET` or `CLIENT UNBLOCK`. A signature two connections share, such as `TIME` or `WAIT`, passes on either. */
 const COMMAND_KINDS: Record<ConnectionKind, readonly CommandKind[]> = {
 	reading: [
 		{

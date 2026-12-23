@@ -5,7 +5,6 @@ import { FakeConnection } from "./fake-connection";
 import { TopologyGuards } from "./fake-topology-store";
 import { pendingUntil } from "./pending-until";
 
-/** What a test makes of a fake broker's topology calls: held until the broker closes, or failed. */
 export class TopologyFaults implements TopologyGuards {
 	private holding = false;
 	private callError: unknown;

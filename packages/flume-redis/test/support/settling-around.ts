@@ -1,10 +1,6 @@
 import { RedisConnection } from "../../src/redis-connection";
 import { intercepting } from "../intercepting";
 
-/**
- * Removes every intent of the topic around one command of each count, as a
- * sweep that settles them would.
- */
 export function settlingAround(
 	connection: RedisConnection,
 	settle: () => Promise<unknown>,

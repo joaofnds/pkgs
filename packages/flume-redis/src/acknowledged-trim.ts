@@ -20,13 +20,6 @@ export interface AcknowledgedTrimOptions {
 	readonly failed: (cause: unknown) => void;
 }
 
-/**
- * Removes the prefix of a stream every group of it has acknowledged, at most
- * once a second per stream across every instance, and once more at the end
- * of a second in which an acknowledgement arrived after the last run or
- * another instance held the stream's trim key. A trim the server refuses
- * for permission is reported once, and the stream is not trimmed again.
- */
 export class AcknowledgedTrim {
 	private lastRunAtMs?: number;
 	private trailing?: CancelTimer;

@@ -4,7 +4,6 @@ import { Subscription } from "../index";
 import { declaredSettings } from "./declared-settings";
 import { unboundedStart } from "./unbounded-start";
 
-/** A worker that starts as if each subscription it registered had been declared with the settings it was registered with. */
 export class DeclaredWorker extends Worker {
 	private readonly registered: Subscription[] = [];
 

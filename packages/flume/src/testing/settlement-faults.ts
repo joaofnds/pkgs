@@ -1,6 +1,5 @@
 import { FakeDeliveredMessage } from "./fake-delivered-message";
 
-/** What a test makes of how a fake broker's deliveries settle, applied to each delivery as it is made. */
 export class SettlementFaults {
 	private ackError: unknown;
 	private parkError: unknown;

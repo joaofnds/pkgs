@@ -24,12 +24,7 @@ export function positionOf(consumer: ConsumerInfo): ConsumerPosition {
 	};
 }
 
-/**
- * Counts what a purge below `purgeBelow` takes from a consumer, from its
- * stream sequences read before the purge. Both counts are upper bounds: a
- * delivery after the read leaves a counted message lost, and the pending count
- * assumes every pending message lies below the purge.
- */
+/** Both counts are upper bounds: a delivery after the read leaves a counted message lost, and the pending count assumes every pending message lies below the purge. */
 export function positionGaps(
 	{ delivered, ackFloor, pending }: ConsumerPosition,
 	{ first, purgeBelow }: StreamPurge,

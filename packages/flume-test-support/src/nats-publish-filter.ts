@@ -4,7 +4,6 @@ import { natsFrameAt } from "./nats-frame";
 
 const PUBLISHES: ReadonlySet<string> = new Set(["PUB", "HPUB"]);
 
-/** Drops each PUB and HPUB frame a NATS client sends to `subject` while `dropping` answers true, passing every other frame whole. */
 export function dropNatsPublishes(
 	subject: string,
 	dropping: () => boolean = () => true,

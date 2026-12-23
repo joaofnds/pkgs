@@ -114,7 +114,6 @@ export class ReplicatedJetStream implements AsyncDisposable {
 		assert.equal(message?.string(), value);
 	}
 
-	/** The sequences the stream holds after `seq`, each of which must carry `value`. */
 	async storedAfter(seq: number, value: string): Promise<number[]> {
 		const { state } = await this.stream();
 		const later = Array.from(

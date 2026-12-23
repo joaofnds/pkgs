@@ -23,7 +23,6 @@ import { deniedPermission } from "./publish-failure";
 import { RecordedPurge } from "./recorded-purge";
 import { topicBacklog } from "./topic-backlog";
 
-/** The connection of an observation that reads nothing from the server. */
 const SERVER_JUDGED = "server-judged";
 
 export class NatsRetentionSweep implements RetentionSweep {
@@ -39,17 +38,11 @@ export class NatsRetentionSweep implements RetentionSweep {
 		this.purge = new RecordedPurge(session, this.records);
 	}
 
-	/**
-	 * Observes no position, since the server judges them: each broadcast
-	 * consumer's `inactive_threshold` is the broadcast threshold, and the
-	 * server removes a dead instance's consumer once that threshold passes
-	 * with no pull, after the ack wait of any delivery it still held.
-	 */
+	/** The server judges positions itself: each broadcast consumer's `inactive_threshold` is the broadcast threshold. */
 	async observePositions(): Promise<PositionObservation> {
 		return { connection: SERVER_JUDGED, positions: [] };
 	}
 
-	/** Deleting a consumer the server or another instance removed first, or one on a stream a retire deleted, succeeds. */
 	async deleteInstancePosition(position: InstancePosition): Promise<void> {
 		const { manager } = this.session();
 		try {
@@ -62,7 +55,6 @@ export class NatsRetentionSweep implements RetentionSweep {
 		}
 	}
 
-	/** A refusal for permission that no purge step holds back refuses the whole sweep of the topic. */
 	async sweep(sweep: TopicSweep): Promise<void> {
 		const steps = this.permissions.steps(sweep.topic);
 

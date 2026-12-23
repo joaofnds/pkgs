@@ -13,7 +13,6 @@ export interface LastCount {
 	readonly gaps: readonly SweptGap[];
 }
 
-/** Counts again, on a sweep that removed nothing, what another instance's sweep of the topic counted, as two sweepers that each count the same removal. */
 export class CountsAnotherSweepsRemovals extends RetentionSweepDecorator {
 	constructor(
 		inner: RetentionSweep,

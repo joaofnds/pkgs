@@ -1,4 +1,3 @@
-/** A probe that hears nothing, but for the members given. */
 export function probeWith(members) {
 	const ignore = () => {};
 	return {

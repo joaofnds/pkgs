@@ -74,7 +74,6 @@ export function consumerName(sub: SubscriptionAddress): string {
 	return `${mapped(sub.namespace)}__${mapped(sub.name)}`;
 }
 
-/** The consumer a subscription reads its topic stream through in one instance. */
 export function positionName(sub: Subscription, instanceId: string): string {
 	if (sub.delivery === DeliveryMode.Broadcast)
 		return instancePositionName({ subscription: sub, instanceId });
@@ -142,7 +141,6 @@ export function subscriptionOfConsumer(
 	return addressOf({ topic, namespace, name });
 }
 
-/** The subscription a consumer of the topic's stream is a position of: its one competing consumer, or one instance's broadcast consumer. */
 export function subscriptionOfPosition(
 	topic: Topic,
 	consumer: string,

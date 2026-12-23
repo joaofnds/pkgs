@@ -1,6 +1,5 @@
 import { JetStreamClient } from "@nats-io/jetstream";
 
-/** Lets another instance write `subject` just before every write through this client, so each write finds the record changed. */
 export function alwaysWrittenFirstByAnother(
 	client: JetStreamClient,
 	subject: string,

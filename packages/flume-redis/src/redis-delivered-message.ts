@@ -9,7 +9,6 @@ import {
 import { InvalidRedisEntryError } from "./invalid-redis-entry-error";
 import { ENVELOPE_FIELD } from "./redis-keys";
 
-/** A held delivery's id, and its delivery count as this holder claimed it. */
 export interface HeldEntry {
 	readonly id: string;
 	readonly deliveryCount: number;

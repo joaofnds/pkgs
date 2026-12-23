@@ -33,11 +33,6 @@ import { SweepTransactions } from "./sweep-transactions";
 import { TopicTrim } from "./topic-trim";
 import { trimAcknowledged } from "./trim-acknowledged";
 
-/**
- * Removes what every subscription acknowledged from an untilAcknowledged
- * topic's stream and from each subscription's redrive stream, then the topic's
- * entries and each subscription's parked messages stored before their cutoffs.
- */
 export class RedisRetentionSweep implements RetentionSweep {
 	private readonly permissions = new SweepPermissions((cause) =>
 		isErrorCode(cause, "NOPERM"),
@@ -123,7 +118,6 @@ export class RedisRetentionSweep implements RetentionSweep {
 		);
 	}
 
-	/** A sweep that failed saves no other instance any work, so it frees the topic. */
 	private async runClaimed(
 		steps: PermittedSteps,
 		sweep: TopicSweep,

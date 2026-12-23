@@ -6,7 +6,6 @@ const UP_TIMEOUT_MS = 120_000;
 const DOWN_TIMEOUT_MS = 30_000;
 const LOOKUP_TIMEOUT_MS = 5_000;
 
-/** The repository's Docker Compose services, as one run sees them. */
 export class ComposeServices {
 	constructor(
 		private readonly env: NodeJS.ProcessEnv,

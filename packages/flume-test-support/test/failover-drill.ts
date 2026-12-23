@@ -8,7 +8,6 @@ import { rejectionOf } from "./rejection-of";
 import { runOnClock } from "./run-on-clock";
 import { serverFailoverControls } from "./server-failover-controls";
 
-/** The failover scenario on a fake server, with a count of each step a run took. */
 export class FailoverDrill {
 	readonly controls: FailoverControls;
 	replicationStops = 0;

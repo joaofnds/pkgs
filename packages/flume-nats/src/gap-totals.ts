@@ -78,7 +78,6 @@ export function unknownExpiries(
 	});
 }
 
-/** What a write of the counts adds to each subscription's totals, each an upper bound as `upperBounds` says. */
 export function sweptGaps(
 	topic: Topic,
 	counts: TotalsByConsumer,
@@ -112,7 +111,6 @@ export function sweptGaps(
 	});
 }
 
-/** The totals of each subscription the topic's gap record or its loss record names. */
 export function subscriptionGaps(
 	topic: Topic,
 	{ totals, parked = {} }: GapRecord,

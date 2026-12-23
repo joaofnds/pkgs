@@ -3,7 +3,7 @@ import { ContractFixture } from "../contract-fixture";
 import { LONGEST_SWEEP_PERIOD_MS } from "../sweep-period";
 import { emitNumbered } from "./emit-numbered";
 
-/** Emits `count` events to a topic no subscription reads, from an instance on `clock`. Returns a wait that ends once a sweep of the topic that began after the emits has ended. */
+/** Returns a wait that ends once a sweep that began after the emits has ended. */
 export async function emittedUnread(
 	fixture: ContractFixture,
 	{

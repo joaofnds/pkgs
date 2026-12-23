@@ -13,7 +13,6 @@ export class ConditionWait {
 		for (const recheck of [...this.rechecks]) recheck();
 	}
 
-	/** Waits the delivery timeout, plus `afterMs` for a case that must first let that much time pass. */
 	until(
 		condition: string,
 		met: () => boolean,

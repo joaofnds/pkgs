@@ -10,7 +10,6 @@ import {
 	TopicSweep,
 } from "@joaofnds/flume";
 
-/** Passes every call to the sweep it wraps, so a wrapper overrides only the calls it alters. */
 export class RetentionSweepDecorator implements RetentionSweep {
 	constructor(protected readonly inner: RetentionSweep) {}
 

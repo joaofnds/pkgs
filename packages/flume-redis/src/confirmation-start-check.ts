@@ -3,22 +3,12 @@ import { GuardedBrokerProbe } from "./guarded-broker-probe";
 import { InfoReply } from "./info-reply";
 import { RedisConfirmation } from "./redis-broker-options";
 
-/** What the check uses of the control connection. */
 export interface ControlConnection {
 	info(section: string): Promise<string>;
 	sendCommand(args: string[]): Promise<unknown>;
 }
 
-/**
- * Refuses `"disk"` on a server without an append-only file, where no
- * `WAITAOF` ever confirms, and warns when fewer replicas follow the primary
- * than `{ replicas }` asks for, where every emit waits out its timeout. A
- * replica still on its first sync is listed as connected, yet `WAIT` does not
- * count it until it is online. Each mode also runs its confirmation command
- * once with nothing to wait for, so a server that denies it to these
- * credentials refuses the start rather than every confirmed emit after its
- * write is stored.
- */
+/** A replica still on its first sync is listed as connected, yet `WAIT` does not count it until it is online. Each mode also runs its confirmation command once with nothing to wait for, so a server that denies it to these credentials refuses the start rather than every confirmed emit after its write is stored. */
 export async function checkConfirmation(
 	control: ControlConnection,
 	confirm: RedisConfirmation,

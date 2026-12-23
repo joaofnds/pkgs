@@ -3,14 +3,7 @@ import { WatchingConnection } from "./watching-connection";
 
 type Start = () => Promise<void>;
 
-/**
- * Runs `WATCH` sections on the transaction connection one at a time. Redis
- * keeps a `WATCH` per connection, so each section starts by clearing what an
- * earlier one left. The driver also remembers a watch across a lost
- * connection, and would refuse the next section's `EXEC` as a conflict. Queued
- * sweep work starts only once no other section is queued, so a park or a
- * record write waits at most for the section in progress.
- */
+/** Redis keeps a `WATCH` per connection, so sections run one at a time and each starts by clearing what an earlier one left. The driver also remembers a watch across a lost connection, and would refuse the next section's `EXEC` as a conflict. */
 export class RedisTransactions<C extends WatchingConnection = RedisConnection> {
 	private readonly queuedAheadOfSweepWork: Start[] = [];
 	private readonly queuedSweepWork: Start[] = [];
@@ -34,7 +27,6 @@ export class RedisTransactions<C extends WatchingConnection = RedisConnection> {
 		return this.enqueue(this.queuedAheadOfSweepWork, section, waitLimit);
 	}
 
-	/** Runs a section of the retention sweep after every section `run` queued, whenever it was queued. */
 	runSweepWork<T>(section: (connection: C) => Promise<T>): Promise<T> {
 		return this.enqueue(this.queuedSweepWork, section);
 	}

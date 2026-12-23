@@ -1,4 +1,4 @@
-/** The server listed only part of a stream's consumers. `missing` names each one whose server did not answer, and is empty when the list changed between two of its pages. */
+/** `missing` is empty when the list changed between two of its pages. */
 export class ConsumerListIncompleteError extends Error {
 	readonly stream: string;
 	readonly missing: readonly string[];

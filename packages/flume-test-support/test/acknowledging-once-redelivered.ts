@@ -2,7 +2,6 @@ import { BrokerFactory } from "@joaofnds/flume";
 import { overridingSettlements } from "../src/overriding-settlements";
 import { tappedBroker } from "../src/tapped-broker";
 
-/** Keeps the acknowledgement of one message from the broker until it delivers a message of the same subscription again, whose id settles `redelivered`. */
 export function acknowledgingOnceRedelivered(
 	factory: BrokerFactory,
 	{

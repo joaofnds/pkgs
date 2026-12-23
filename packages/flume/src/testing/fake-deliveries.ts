@@ -22,18 +22,15 @@ export interface FakeDeliveriesOptions {
 	readonly server: FakeServerState;
 	readonly connection: FakeConnection;
 	readonly settlements: SettlementFaults;
-	/** Told when a park finds the subscription's topology gone. */
 	readonly lost: (sub: Subscription, cause: TopologyLostError) => void;
 }
 
-/** One call of a consumer's handler with a delivery. */
 export interface DeliveryRun {
 	readonly deliver: (msg: DeliveredMessage) => Promise<void>;
 	readonly msg: DeliveredMessage;
 	readonly finished: () => void;
 }
 
-/** Makes a fake broker's deliveries, and runs each through its consumer. */
 export class FakeDeliveries {
 	private readonly idleWaiters: (() => void)[] = [];
 	private running = 0;

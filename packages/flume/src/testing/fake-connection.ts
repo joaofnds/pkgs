@@ -5,7 +5,6 @@ import { SettlementUnconfirmedError } from "../ports/settlement-unconfirmed-erro
 import { TopologyReadRefusedError } from "../ports/topology-read-refused-error";
 import { pendingUntil } from "./pending-until";
 
-/** A fake broker's connection to its server, which a test can drop, hold while it opens or closes, or fail to close. */
 export class FakeConnection {
 	private isConnected = false;
 	private connections = 0;
@@ -27,12 +26,10 @@ export class FakeConnection {
 		return this.dial !== undefined;
 	}
 
-	/** Differs each time the connection is made again. */
 	get name(): string {
 		return `${this.instanceId}:${this.connections}`;
 	}
 
-	/** Aborts with `BrokerClosedError` once the broker closes. */
 	get untilClosed(): AbortSignal {
 		return this.closed.signal;
 	}
@@ -53,7 +50,6 @@ export class FakeConnection {
 		this.closeError = error;
 	}
 
-	/** Resolves once the server would answer the dial. */
 	async dialled(signal: AbortSignal): Promise<void> {
 		signal.throwIfAborted();
 

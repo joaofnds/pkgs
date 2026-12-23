@@ -10,19 +10,11 @@ import { BrokerProbe } from "./broker-probe";
 export interface RedisBrokerOptions {
 	readonly url: string;
 	readonly probe?: BrokerProbe;
-	/** Stores an event emitted again inside its topic's deduplication window once. */
 	readonly deduplication?: boolean;
-	/** How many deduplicated emits run at once, each on its own connection. */
 	readonly deduplicationConnections?: number;
-	/** What an emit waits for before it resolves, the primary's reply unless set. */
 	readonly confirm?: RedisConfirmation;
 }
 
-/**
- * `"primary"` waits for the primary's reply, `"disk"` for the primary's
- * append-only file to sync the write, and `{ replicas: n }` for n replicas to
- * receive it.
- */
 export type RedisConfirmation =
 	"primary" | "disk" | { readonly replicas: number };
 
@@ -83,7 +75,7 @@ export function validateRedisBrokerOptions(options: RedisBrokerOptions): void {
 		});
 }
 
-/** The confirmation a broker keeps, a copy no later change to the caller's options reaches. */
+/** A copy, so no later change to the caller's options reaches the broker. */
 export function confirmationSetting(
 	confirm: RedisConfirmation | undefined,
 ): RedisConfirmation {

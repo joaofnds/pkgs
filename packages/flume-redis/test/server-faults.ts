@@ -46,7 +46,6 @@ export class ServerFaults {
 		});
 	}
 
-	/** `filled` runs once the dataset holds the keys the reload loads slowly, and before the reload starts. */
 	async slowReload(
 		filled: () => Promise<void> = async () => {},
 	): Promise<ServerFault> {

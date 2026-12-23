@@ -14,7 +14,6 @@ import {
 	topicStreamName,
 } from "./nats-names";
 
-/** The consumers on a topic's stream, one for each competing subscription and one for each instance of a broadcast one. */
 export class TopicConsumers {
 	constructor(
 		private readonly session: () => JetStreamSession,
@@ -40,7 +39,6 @@ export class TopicConsumers {
 		}
 	}
 
-	/** Deletes the subscription's competing consumer and the broadcast consumer of each instance that reads it, whether or not that instance still runs. */
 	async deleteAll(subscription: SubscriptionAddress): Promise<void> {
 		const { consumers } = this.session().manager;
 		const stream = topicStreamName(subscription.topic);

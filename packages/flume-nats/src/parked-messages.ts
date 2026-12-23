@@ -11,12 +11,10 @@ import { deniedPermission } from "./publish-failure";
 import { firstOnSubject } from "./stream-lookups";
 
 export interface ParkedRange {
-	/** The first stream sequence to read. */
 	readonly from: number;
 	readonly limit: number;
 }
 
-/** The messages parked for a subscription, which its topic's other subscriptions park beside. */
 export class ParkedMessages {
 	constructor(
 		private readonly session: () => JetStreamSession,

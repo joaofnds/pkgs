@@ -1,9 +1,5 @@
 import { MonitoredCommand } from "../monitored-commands";
 
-/**
- * Each claim of the trim key a full trim followed on the same connection,
- * which is a claim the server granted.
- */
 export function claimsThatTrimmed(
 	commands: readonly MonitoredCommand[],
 	{ key, stream }: { readonly key: string; readonly stream: string },

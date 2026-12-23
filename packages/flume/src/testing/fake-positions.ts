@@ -11,7 +11,6 @@ interface Position {
 	readonly settings: readonly BrokerSetting[];
 }
 
-/** The positions a fake server holds, and the group each one's members read through. */
 export class FakePositions {
 	private readonly positions = new Map<string, Position>();
 	private readonly groups = new Map<string, FakeGroup>();
@@ -70,7 +69,6 @@ export class FakePositions {
 			);
 	}
 
-	/** Deletes each position `affected` selects, and its groups. */
 	delete(affected: (sub: Subscription) => boolean): void {
 		for (const [key, position] of this.positions)
 			if (affected(position.subscription)) this.positions.delete(key);
@@ -78,7 +76,6 @@ export class FakePositions {
 			if (affected(group.sub)) this.removeGroup(key);
 	}
 
-	/** Gives the entry to the subscription's group, or keeps it on the redrive route until a group exists. */
 	routeRedriven(subscription: SubscriptionAddress, entry: GroupEntry): void {
 		const key = subscription.key();
 		const group = this.groups.get(key);
@@ -91,7 +88,6 @@ export class FakePositions {
 		this.redriven.set(key, [...(this.redriven.get(key) ?? []), entry]);
 	}
 
-	/** The group the instance reads the subscription through: its own for a broadcast, and the one every instance shares otherwise. */
 	group(sub: Subscription, instanceId: string): FakeGroup {
 		if (sub.delivery !== DeliveryMode.Broadcast)
 			return this.groupAt(sub.key(), sub);
@@ -109,7 +105,6 @@ export class FakePositions {
 		);
 	}
 
-	/** Each instance's broadcast position of the topic, idle for as long as its group shows no read or extension. */
 	observed(topic: Topic, nowMs: number): readonly ObservedPosition[] {
 		return this.groupsOf(topic).flatMap((group) =>
 			group.instanceId === undefined
@@ -131,7 +126,6 @@ export class FakePositions {
 		return this.groups.get(key)?.pending ?? 0;
 	}
 
-	/** Forgets the instance's position when its own consumer stops, which leaves no trace of a removal. */
 	leave(position: InstancePosition): void {
 		this.groups.delete(instanceKey(position));
 	}

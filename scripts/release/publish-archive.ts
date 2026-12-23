@@ -21,7 +21,6 @@ interface Destination {
 	readonly credentials: Readonly<Record<string, string>>;
 }
 
-/** Publishes the archive from a directory that holds nothing of the repository's. */
 export async function publishArchive(
 	archive: QualifiedArchive,
 	mode: PublishMode,

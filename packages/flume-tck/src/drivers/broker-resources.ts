@@ -129,7 +129,6 @@ export class BrokerResources {
 		);
 	}
 
-	/** Resolves once the broker holds none of the competing subscription's deliveries unacknowledged, which an instance's own report of an acknowledgement cannot show. */
 	nothingPending(name: string): Promise<void> {
 		return this.wait.poll(
 			`the broker holds no delivery of ${name} pending`,

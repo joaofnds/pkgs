@@ -7,7 +7,6 @@ const SIGNAL_EXIT_CODES = { SIGINT: 130, SIGTERM: 143 } as const;
 
 export type Interruption = keyof typeof SIGNAL_EXIT_CODES;
 
-/** Runs one command between starting the services it needs and removing them. */
 export class ServiceRun {
 	private readonly env: NodeJS.ProcessEnv;
 	private readonly services: ComposeServices;
@@ -30,7 +29,6 @@ export class ServiceRun {
 		this.containers = new LabelledContainers(label);
 	}
 
-	/** Resolves the first exit code that is not zero, or that of the signal that interrupted the run. */
 	async run(): Promise<number> {
 		const codes: number[] = [];
 

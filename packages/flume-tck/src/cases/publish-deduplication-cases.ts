@@ -8,7 +8,6 @@ const HOUR_MS = 60 * 60 * 1000;
 const SHORT_WINDOW_MS = 1_000;
 const EVENT_ID = "x";
 const RETENTION = Retention.window({ maxAgeMs: HOUR_MS });
-/** A window two emits always finish inside. */
 const LONG_WINDOW: TopicOptions = {
 	retention: RETENTION,
 	deduplicationWindowMs: HOUR_MS,

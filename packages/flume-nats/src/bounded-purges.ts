@@ -9,18 +9,11 @@ import {
 import { StreamPurge } from "./position-gaps";
 import { ParkingBounds } from "./purge-bounds";
 
-/** The most messages one purge of a topic stream removes. */
 const PURGE_STEP = 10_000;
 
-/** Whether the purge reached its bound or the signal stopped it before. */
 export type PurgeEnd = "finished" | "stopped";
 
-/**
- * Purges the topic stream below `purgeBelow` in steps of at most `PURGE_STEP`
- * messages, from its first sequence. It purges at least once, since a purge
- * that removes nothing still moves each consumer's delivered sequence up to
- * the first message, so a removal outside flume is counted once.
- */
+/** It purges at least once, since a purge that removes nothing still moves each consumer's delivered sequence up to the first message, so a removal outside flume is counted once. */
 export async function purgeTopic(
 	manager: JetStreamManager,
 	topic: Topic,
@@ -40,7 +33,6 @@ export async function purgeTopic(
 	return "finished";
 }
 
-/** Purges each subscription's parking below its bound, and resolves with what each purge removed. */
 export async function purgeParkings(
 	manager: JetStreamManager,
 	topic: Topic,

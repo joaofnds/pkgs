@@ -7,7 +7,6 @@ const UNSET = "unset";
 /** The server caps a consumer created without this at 1000 unacknowledged deliveries across every instance. */
 const UNLIMITED_ACK_PENDING = -1;
 
-/** The settings a reconcile changes in place. */
 interface ReconciledConfig {
 	readonly ack_wait: number;
 	readonly max_ack_pending: number;
@@ -49,7 +48,6 @@ export function positionSettings(
 	];
 }
 
-/** A position whose lease is the shortest ack wait of its consumers, and none when no consumer reports one. */
 export function presentPosition(
 	settings: readonly BrokerSetting[],
 	consumers: readonly ConsumerInfo[],

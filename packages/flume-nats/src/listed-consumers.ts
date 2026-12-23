@@ -12,13 +12,7 @@ interface ConsumerPage {
 	readonly error?: ApiError;
 }
 
-/**
- * Every consumer of the stream. Rejects with `ConsumerListIncompleteError`
- * rather than list some of them, which `@nats-io/jetstream`'s own listing does
- * without saying so when a consumer's server does not answer. Each page
- * starts at the last consumer of the page before, so a consumer deleted
- * between the two, which moves every later one up, shows.
- */
+/** `@nats-io/jetstream`'s own listing leaves out the consumers whose server does not answer without saying so. Each page starts at the last consumer of the page before, so a consumer deleted between the two, which moves every later one up, shows. */
 export async function listedConsumers(
 	connection: Pick<NatsConnection, "request">,
 	stream: string,

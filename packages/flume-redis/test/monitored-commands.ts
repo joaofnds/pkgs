@@ -29,7 +29,6 @@ export function parseMonitorLine(line: string): MonitorLine {
 	};
 }
 
-/** The commands the server ran while `act` ran, each named by the connection that sent it. */
 export async function monitored(
 	inspector: ReturnType<typeof createClient>,
 	act: () => Promise<void>,

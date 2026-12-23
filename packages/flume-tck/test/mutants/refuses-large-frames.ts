@@ -8,7 +8,6 @@ import {
 import { MAX_PAYLOAD_BYTES } from "@joaofnds/flume/testing";
 import { BrokerDecorator } from "../../src/broker-decorator";
 
-/** Refuses every frame longer than the payload bound, so a frame carrying a payload at the bound never reaches the topic. */
 export class RefusesLargeFrames extends BrokerDecorator {
 	constructor(inner: Broker) {
 		super(inner);

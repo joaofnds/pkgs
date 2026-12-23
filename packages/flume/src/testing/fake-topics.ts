@@ -5,7 +5,6 @@ import { Bytes } from "../ports/codec";
 import { BrokerResource, BrokerSetting } from "../ports/topology-store";
 import { GroupEntry } from "./fake-group";
 
-/** The topics a fake server holds, each with its retention, its messages and the ids it deduplicates. */
 export class FakeTopics {
 	private readonly settings = new Map<string, readonly BrokerSetting[]>();
 	private readonly retentions = new Map<string, Retention>();
@@ -53,7 +52,6 @@ export class FakeTopics {
 		return this.retentions.get(topic.name)?.strategy === "untilAcknowledged";
 	}
 
-	/** Whether storing `body` would take the topic past the limits it caps, as a server that discards new messages at its limits refuses them. */
 	isFull(topic: Topic, body: Bytes): boolean {
 		const retention = this.retentions.get(topic.name);
 		const held = this.messages(topic);
@@ -83,7 +81,6 @@ export class FakeTopics {
 		);
 	}
 
-	/** Whether a deduplicating publish stored `eventId` on `topic` less than its deduplication window before `nowMs`. */
 	storedWithinWindow(topic: Topic, eventId: EventId, nowMs: number): boolean {
 		const expiresAt = this.emitMarkers.get(emitKey(topic, eventId));
 

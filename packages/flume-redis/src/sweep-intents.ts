@@ -24,7 +24,6 @@ import { runUntilCommitted, SweepTransactions } from "./sweep-transactions";
 
 const INTENTS_SETTLED = 100;
 
-/** A trim whose removals the totals have yet to count. */
 export interface SweepIntent {
 	readonly topic: Topic;
 	readonly id: string;
@@ -51,7 +50,7 @@ export class SweepIntents {
 		private readonly transactions: SweepTransactions,
 	) {}
 
-	/** Adds the losses to the totals and removes the intent in one transaction, and returns none once another sweep settled the intent. A write to the intent stream after the watch aborts the section, which then reads the intent again, so another sweep's intent costs no count. */
+	/** A write to the intent stream after the watch aborts the section, which then reads the intent again, so another sweep's intent costs no count. */
 	settle<Loss>(
 		{ topic, id }: SweepIntent,
 		{ find, increment }: IntentLosses<Loss>,
@@ -75,7 +74,7 @@ export class SweepIntents {
 		});
 	}
 
-	/** An intent older than twice the period belongs to a sweep that died between its trim and its count. Its id carries the server time it was written at. */
+	/** An intent older than twice the period belongs to a sweep that died between its trim and its count. */
 	async settleDead(sweep: TopicSweep): Promise<void> {
 		const { topic, periodMs, signal } = sweep;
 		const now = await serverTimeMs(this.control);
@@ -139,7 +138,6 @@ function unknownExpiries(topic: Topic, group: string): readonly ParkedExpiry[] {
 		: [{ subscription, count: 1, bound: "unknown" }];
 }
 
-/** One gap of unknown size for each subscription that reads the topic. */
 async function unknownGaps(
 	connection: RedisConnection,
 	topic: Topic,

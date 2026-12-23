@@ -6,7 +6,6 @@ interface StreamIdParts {
 	readonly seq: bigint;
 }
 
-/** A Redis stream entry id, `<ms>-<seq>`, ordered as the server orders them. */
 export class StreamId {
 	private readonly ms: bigint;
 	private readonly seq: bigint;
@@ -27,7 +26,6 @@ export class StreamId {
 		return new StreamId(parts);
 	}
 
-	/** The first id an entry added at or after `timeMs` can have. */
 	static firstAt(timeMs: number): StreamId {
 		return new StreamId({ ms: BigInt(Math.ceil(timeMs)), seq: 0n });
 	}

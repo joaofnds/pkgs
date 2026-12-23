@@ -21,7 +21,6 @@ export interface JetStreamDelivery {
 	acknowledge(): Promise<void>;
 }
 
-/** Stores a dead letter on its parking subject and resolves once the server confirmed it stored. */
 export interface ParkingPublisher {
 	publish(
 		destination: ParkingAddress,

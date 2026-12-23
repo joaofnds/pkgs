@@ -1,6 +1,5 @@
 const PREFIX = "$JS.ACK.";
 
-/** What JetStream writes in the reply subject of a message it delivers. */
 export interface AckSubject {
 	readonly stream: string;
 	readonly consumer: string;
@@ -9,7 +8,6 @@ export interface AckSubject {
 	readonly timestampNanos: bigint;
 }
 
-/** Returns `undefined` for a subject JetStream did not write. */
 export function parseAckSubject(subject: string): AckSubject | undefined {
 	const fields = fieldsOf(subject);
 	if (fields === undefined) return undefined;

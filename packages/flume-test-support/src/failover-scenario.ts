@@ -50,7 +50,7 @@ export interface FailoverControls {
 	readonly random: Random;
 	readonly topic: string;
 	readonly leaseMs: number;
-	/** How long each step may take. It must exceed the lease, since the claimant takes the held event only once the holder's lease ends. */
+	/** It must exceed the lease, since the claimant takes the held event only once the holder's lease ends. */
 	readonly settleWithinMs: number;
 	readonly storedEvents: StoredEvents;
 	readonly pending: PendingDeliveries;
@@ -173,7 +173,6 @@ class FailoverRun {
 		};
 	}
 
-	/** Fails over to a replica that stopped replicating, so it holds settled only what had reached it by then, and returns how often the held event was delivered before. */
 	private async loseUnreplicated(
 		receipt: LedgerDestination,
 		cache: LedgerDestination,

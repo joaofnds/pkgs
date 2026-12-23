@@ -29,7 +29,7 @@ export interface DeliveryEvidenceControls {
 	readonly random: Random;
 	readonly topic: string;
 	readonly leaseMs: number;
-	/** How long an event may take to take effect or be parked. When the run interrupts a handler, it must exceed the lease, since the interrupted event comes again only once its lease ends. */
+	/** When the run interrupts a handler, this must exceed the lease, since the interrupted event comes again only once its lease ends. */
 	readonly settleWithinMs: number;
 	readonly interruptBeforeAck: boolean;
 	readonly storedEvents: StoredEvents;

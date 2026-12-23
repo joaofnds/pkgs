@@ -31,13 +31,11 @@ const NOTHING_LOST: GapCounts = {
 	parkedUnknown: 0,
 };
 
-/** An addition to one field of a topic's gaps hash. */
 export interface GapIncrement {
 	readonly field: string;
 	readonly count: number;
 }
 
-/** What each subscription of a topic lost, in one hash of the topic with a field for each cause. */
 export class GapTotalsStore {
 	constructor(private readonly control: RedisConnection) {}
 

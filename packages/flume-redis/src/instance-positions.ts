@@ -15,12 +15,10 @@ import {
 import { isErrorCode } from "./reply-codes";
 import { groupsOf, streamDeleted } from "./stream-groups";
 
-/** The mark of a broadcast group with no consumer, which stays the same for as long as no instance reads the group. */
 const NO_READER = "no-reader";
 
 type GroupConsumers = Awaited<ReturnType<RedisConnection["xInfoConsumers"]>>;
 
-/** The broadcast groups the instances of a topic read, one for each instance of a subscription. */
 export class InstancePositions {
 	private readonly permissions = new SweepPermissions((cause) =>
 		isErrorCode(cause, "NOPERM"),
@@ -34,7 +32,7 @@ export class InstancePositions {
 		});
 	}
 
-	/** A group's idle time counts from its instance's last read or extension, and a group no instance reads shows no reader. A refusal for permission is reported once, and later observations of the topic show no position. */
+	/** A group's idle time counts from its instance's last read or extension. */
 	async observe(topic: Topic): Promise<PositionObservation> {
 		const connection = String(this.connects);
 		const steps = this.permissions.steps(topic);
@@ -45,7 +43,6 @@ export class InstancePositions {
 		return { connection, positions: positions ?? [] };
 	}
 
-	/** Destroying a group another instance destroyed first, or one on a stream a retire deleted, succeeds. A refusal for permission is reported once, and later deletes on the topic are skipped. */
 	async delete(position: InstancePosition): Promise<void> {
 		const steps = this.permissions.steps(position.subscription.topic);
 
@@ -74,7 +71,6 @@ export class InstancePositions {
 		return positions;
 	}
 
-	/** None at all for a group destroyed since the listing. */
 	private async consumersOf({
 		stream,
 		group,

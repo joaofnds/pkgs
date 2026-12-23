@@ -8,7 +8,6 @@ import { RecordStream } from "./record-stream";
 import { storedAtMs } from "./stored-at-ms";
 import { uniqueTestTopic } from "./unique-test-topic";
 
-/** How many messages `store` stores, of which its cutoff keeps the last two. */
 export const STORED = 5;
 const KEPT_FROM = 4;
 const PUBLISH_BATCH = 1_000;
@@ -29,7 +28,6 @@ export class SweptTopic {
 		this.record = new RecordStream(inspector.manager);
 	}
 
-	/** Stores each message in a millisecond of its own and returns when the kept ones begin. */
 	async store(): Promise<number> {
 		await this.create();
 

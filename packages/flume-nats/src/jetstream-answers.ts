@@ -13,15 +13,7 @@ const LONGEST_RESEND_DELAY_MS = 250;
 
 const SYSTEM_TEMPORARILY_UNAVAILABLE = 10008;
 
-/**
- * Sends a request again while the cluster has no answer to it. A cluster
- * answers none about a stream it is still creating, so the instances that
- * start together on a new topic each lose some, and refuses at once while it
- * elects a leader or has yet to decide on another write of the same subject.
- * Each request given here must be one that may run twice.
- * Rejects with the signal's reason as soon as it aborts, and sends the request
- * no more.
- */
+/** A cluster answers no request about a stream it is still creating, and refuses at once while it elects a leader, so each is sent again. Each request given here must be one that may run twice. */
 export async function untilAnswered<T>(
 	request: () => Promise<T>,
 	{
