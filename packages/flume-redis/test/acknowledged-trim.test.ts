@@ -13,11 +13,11 @@ import {
 } from "../src/acknowledged-trim";
 import { RedisConnection } from "../src/redis-connection";
 import { acknowledgedTrimKey, topicStreamKey } from "../src/redis-keys";
-import { brokerUrl } from "./broker-url";
 import { afterGroupsRead } from "./support/after-groups-read";
 import { claimAndRunReplied } from "./support/claim-and-run-replied";
 import { heldAtGroupsRead } from "./support/held-at-groups-read";
 import { OpenedConnections } from "./support/opened-connections";
+import { serverUser } from "./support/server-user";
 
 const systemClock = new SystemClock();
 const random = new SystemRandom();
@@ -347,24 +347,13 @@ describe("AcknowledgedTrim", () => {
 		async function connectionDeniedTrim(): Promise<
 			AsyncDisposable & { readonly connection: RedisConnection }
 		> {
-			const name = `flume-${random.id()}`;
-			await control.aclSetUser(name, [
-				"on",
-				`>${name}`,
-				"~*",
-				"&*",
-				"+@all",
-				"-xtrim",
-			]);
-			const url = new URL(brokerUrl());
-			url.username = name;
-			url.password = name;
+			const user = await serverUser(control, ["~*", "&*", "+@all", "-xtrim"]);
 			const denied = new OpenedConnections();
 			return {
-				connection: await denied.open("acktrim-denied", url.toString()),
+				connection: await denied.open("acktrim-denied", user.url),
 				[Symbol.asyncDispose]: async () => {
 					await denied.close();
-					await control.aclDelUser(name);
+					await user[Symbol.asyncDispose]();
 				},
 			};
 		}

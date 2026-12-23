@@ -58,6 +58,7 @@ import { diesAfterFirstTrim } from "./support/dies-after-first-trim";
 import { exact } from "./support/exact";
 import { onCall } from "./support/on-call";
 import { OpenedConnections } from "./support/opened-connections";
+import { serverUser } from "./support/server-user";
 import { settlingAround } from "./support/settling-around";
 
 const systemClock = new SystemClock();
@@ -1402,24 +1403,19 @@ describe(RedisRetentionSweep, () => {
 			readonly name: string;
 		}
 	> {
-		const name = `sweep-test-${random.id()}`;
-		await control.aclSetUser(name, ["on", `>${name}`, ...rules]);
-		const url = new URL(brokerUrl());
-		url.username = name;
-		url.password = name;
+		const user = await serverUser(control, rules);
+		const { name, url } = user;
 		const own = new OpenedConnections();
 		return {
 			by: new RedisRetentionSweep(
-				await own.open(`${name}-control`, url.toString()),
-				new RedisTransactions(
-					await own.open(`${name}-transaction`, url.toString()),
-				),
+				await own.open(`${name}-control`, url),
+				new RedisTransactions(await own.open(`${name}-transaction`, url)),
 				INSTANCE_ID,
 			),
 			name,
 			[Symbol.asyncDispose]: async () => {
 				await own.close();
-				await control.aclDelUser(name);
+				await user[Symbol.asyncDispose]();
 			},
 		};
 	}

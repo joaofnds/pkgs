@@ -30,6 +30,7 @@ import { RecordingBrokerProbe } from "../src/test-support/recording-broker-probe
 import { brokerUrl } from "./broker-url";
 import { connectionIdsNamed } from "./support/connection-ids-named";
 import { pendingIn, positionsIn, storedEventsIn } from "./support/redis-reads";
+import { serverUser } from "./support/server-user";
 import { SlowEmits } from "./support/slow-emits";
 
 const systemClock = new SystemClock();
@@ -335,55 +336,47 @@ describe("RedisBroker under the fault scenarios", () => {
 	}, 120_000);
 
 	it("ends only the subscription whose topic's keys its user lost the rights to, with the server's refusal, and the other keeps taking events", async () => {
-		const user = `flume-${random.id()}`;
+		await using user = await serverUser(inspector, ["~*", "&*", "+@all"]);
 		const topics = {
 			revoked: `orders.${random.id()}`,
 			kept: `invoices.${random.id()}`,
 		};
-		await inspector.aclSetUser(user, ["on", `>${user}`, "~*", "&*", "+@all"]);
-		const url = new URL(brokerUrl());
-		url.username = user;
-		url.password = user;
 
-		try {
-			const evidence = await revokedSubscriptionScenario({
-				clock: systemClock,
-				random,
-				topics,
-				settleWithinMs: 15_000,
-				storedEvents,
-				pending,
-				broker: redisBroker({ url: url.toString() }),
-				/** Every key of a topic carries its name in braces, so this pattern keeps the kept topic's keys and no other. */
-				revoke: async () => {
-					await inspector.aclSetUser(user, [
-						"resetkeys",
-						`~flume:{${topics.kept}}:*`,
-					]);
-				},
-			});
+		const evidence = await revokedSubscriptionScenario({
+			clock: systemClock,
+			random,
+			topics,
+			settleWithinMs: 15_000,
+			storedEvents,
+			pending,
+			broker: redisBroker({ url: user.url }),
+			/** Every key of a topic carries its name in braces, so this pattern keeps the kept topic's keys and no other. */
+			revoke: async () => {
+				await inspector.aclSetUser(user.name, [
+					"resetkeys",
+					`~flume:{${topics.kept}}:*`,
+				]);
+			},
+		});
 
-			expect(evidence).toEqual({
-				revoked: {
-					state: {
-						status: "terminal",
-						reason: "failed",
-						cause: expect.objectContaining({
-							constructor: SimpleError,
-							message: expect.stringMatching(/^NOPERM /),
-						}),
-					},
-					before: { deliveries: 1, effects: 1, parking: 0 },
+		expect(evidence).toEqual({
+			revoked: {
+				state: {
+					status: "terminal",
+					reason: "failed",
+					cause: expect.objectContaining({
+						constructor: SimpleError,
+						message: expect.stringMatching(/^NOPERM /),
+					}),
 				},
-				kept: {
-					state: { status: "running" },
-					before: { deliveries: 1, effects: 1, parking: 0 },
-					after: { deliveries: 1, effects: 1, parking: 0 },
-				},
-			});
-		} finally {
-			await inspector.aclDelUser(user);
-		}
+				before: { deliveries: 1, effects: 1, parking: 0 },
+			},
+			kept: {
+				state: { status: "running" },
+				before: { deliveries: 1, effects: 1, parking: 0 },
+				after: { deliveries: 1, effects: 1, parking: 0 },
+			},
+		});
 	}, 60_000);
 
 	it("ends the subscription as lost with a gap of unknown size once its topic's stream and group are deleted outside flume", async () => {

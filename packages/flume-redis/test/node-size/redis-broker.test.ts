@@ -6,6 +6,7 @@ import { RedisBroker } from "../../src/redis-broker";
 import { RecordingBrokerProbe } from "../../src/test-support/recording-broker-probe";
 import { UnsupportedNodeSizeError } from "../../src/unsupported-node-size-error";
 import { brokerUrl } from "../broker-url";
+import { serverUser } from "../support/server-user";
 
 const random = new SystemRandom();
 
@@ -52,29 +53,6 @@ describe(RedisBroker, () => {
 		};
 	}
 
-	async function userWithoutConfig(): Promise<
-		AsyncDisposable & { readonly url: string }
-	> {
-		const name = `flume-${random.id()}`;
-		await inspector.aclSetUser(name, [
-			"on",
-			`>${name}`,
-			"~*",
-			"&*",
-			"+@all",
-			"-config",
-		]);
-		const url = new URL(brokerUrl());
-		url.username = name;
-		url.password = name;
-		return {
-			url: url.toString(),
-			[Symbol.asyncDispose]: async () => {
-				await inspector.aclDelUser(name);
-			},
-		};
-	}
-
 	it("starts silently on a server whose stream nodes are bounded", async () => {
 		const probe = new RecordingBrokerProbe();
 		const broker = brokerAt(brokerUrl(), probe);
@@ -107,7 +85,12 @@ describe(RedisBroker, () => {
 	describe("when its credentials cannot read the server's configuration", () => {
 		it("starts and warns once that the stream node size is unknown", async () => {
 			await using _ = await maxEntries("0");
-			await using user = await userWithoutConfig();
+			await using user = await serverUser(inspector, [
+				"~*",
+				"&*",
+				"+@all",
+				"-config",
+			]);
 			const probe = new RecordingBrokerProbe();
 			const broker = brokerAt(user.url, probe);
 

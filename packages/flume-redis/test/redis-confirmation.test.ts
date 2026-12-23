@@ -29,6 +29,7 @@ import { rejectionOf } from "../src/test-support/rejection-of";
 import { CONFIRMATION_TIMEOUT_MS } from "../src/write-confirmation";
 import { brokerUrl } from "./broker-url";
 import { monitored } from "./monitored-commands";
+import { serverUser } from "./support/server-user";
 
 const REPLICATION_FILE = join(__dirname, "..", "replication.yaml");
 const HOUR_MS = 60 * 60 * 1000;
@@ -146,25 +147,6 @@ describe("RedisBroker confirmation", () => {
 		};
 	}
 
-	async function aclUser(
-		rules: string[],
-	): Promise<AsyncDisposable & { readonly url: string }> {
-		const name = `flume-${random.id()}`;
-		const server = createClient({ url: brokerUrl() });
-		await server.connect();
-		await server.aclSetUser(name, ["on", `>${name}`, ...rules]);
-		const url = new URL(brokerUrl());
-		url.username = name;
-		url.password = name;
-		return {
-			url: url.toString(),
-			[Symbol.asyncDispose]: async () => {
-				await server.aclDelUser(name);
-				server.destroy();
-			},
-		};
-	}
-
 	function settled(emit: Promise<void>): () => boolean {
 		let done = false;
 		emit.then(
@@ -268,6 +250,17 @@ describe("RedisBroker confirmation", () => {
 	});
 
 	describe("when it starts", () => {
+		let server: ReturnType<typeof createClient>;
+
+		beforeAll(async () => {
+			server = createClient({ url: brokerUrl() });
+			await server.connect();
+		});
+
+		afterAll(() => {
+			server.destroy();
+		});
+
 		it("refuses to start under confirmation by the disk on a server without an append-only file", async () => {
 			await using _ = await serverConfig(brokerUrl(), { appendonly: "no" });
 			const broker = brokerAt(brokerUrl(), "disk", new RecordingBrokerProbe());
@@ -286,7 +279,12 @@ describe("RedisBroker confirmation", () => {
 			"refuses to start under confirmation %p when the server denies its credentials %s",
 			async (confirm, command) => {
 				await using _ = await serverConfig(brokerUrl(), { appendonly: "yes" });
-				await using user = await aclUser(["~*", "&*", "+@all", `-${command}`]);
+				await using user = await serverUser(server, [
+					"~*",
+					"&*",
+					"+@all",
+					`-${command}`,
+				]);
 				const broker = brokerAt(user.url, confirm, new RecordingBrokerProbe());
 
 				const refusal = await rejectionOf(

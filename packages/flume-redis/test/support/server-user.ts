@@ -1,0 +1,30 @@
+import { SystemRandom } from "@joaofnds/flume";
+import { brokerUrl } from "../broker-url";
+import { asUser } from "./as-user";
+
+export interface ServerUser extends AsyncDisposable {
+	readonly name: string;
+	readonly url: string;
+}
+
+interface AccessControl {
+	aclSetUser(name: string, rules: string[]): Promise<unknown>;
+	aclDelUser(name: string): Promise<unknown>;
+}
+
+/** Creates a user the server holds to the ACL `rules`, and deletes it once disposed. */
+export async function serverUser(
+	server: AccessControl,
+	rules: readonly string[],
+): Promise<ServerUser> {
+	const name = `flume-${new SystemRandom().id()}`;
+	await server.aclSetUser(name, ["on", `>${name}`, ...rules]);
+
+	return {
+		name,
+		url: asUser(name, brokerUrl()),
+		[Symbol.asyncDispose]: async () => {
+			await server.aclDelUser(name);
+		},
+	};
+}

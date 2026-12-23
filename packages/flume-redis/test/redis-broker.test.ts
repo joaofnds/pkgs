@@ -113,6 +113,7 @@ import { brokerUrl } from "./broker-url";
 import { intercepting } from "./intercepting";
 import { MonitoredCommand, monitored } from "./monitored-commands";
 import { ServerFaults } from "./server-faults";
+import { asUser } from "./support/as-user";
 import { chargeOf } from "./support/charge-of";
 import { claimsThatTrimmed } from "./support/claims-that-trimmed";
 import { connectionIdsNamed } from "./support/connection-ids-named";
@@ -121,6 +122,7 @@ import { declaration } from "./support/declaration";
 import { OpenedConnections } from "./support/opened-connections";
 import { publishEach } from "./support/publish-each";
 import { replyCodesOf } from "./support/reply-codes-of";
+import { serverUser } from "./support/server-user";
 import { shortestGapMs } from "./support/shortest-gap-ms";
 import { uniqueTopic } from "./support/unique-topic";
 
@@ -188,29 +190,6 @@ describe("RedisBroker", () => {
 
 		await broker.connect(new AbortController().signal);
 		return broker;
-	}
-
-	function asUser(name: string, server: string): string {
-		const url = new URL(server);
-		url.username = name;
-		url.password = name;
-		return url.toString();
-	}
-
-	async function aclUser(
-		rules: string[],
-	): Promise<
-		AsyncDisposable & { readonly name: string; readonly url: string }
-	> {
-		const name = `flume-${random.id()}`;
-		await inspector.aclSetUser(name, ["on", `>${name}`, ...rules]);
-		return {
-			name,
-			url: asUser(name, brokerUrl()),
-			[Symbol.asyncDispose]: async () => {
-				await inspector.aclDelUser(name);
-			},
-		};
 	}
 
 	function errorReply(code: string) {
@@ -1135,7 +1114,12 @@ describe("RedisBroker", () => {
 			await new Declarer((await connectedBroker()).topology).declare(
 				declaration(topic),
 			);
-			await using user = await aclUser(["~*", "&*", "+@all", "-xadd"]);
+			await using user = await serverUser(inspector, [
+				"~*",
+				"&*",
+				"+@all",
+				"-xadd",
+			]);
 			const broker = await connectedBroker(flumeInstance(), user.url);
 			const eventId = new EventId({ producer: "billing", value: "e-1" });
 
@@ -1383,7 +1367,12 @@ describe("RedisBroker", () => {
 		it("rejects as permission when its user may not append to the topic, storing nothing and leaving no marker", async () => {
 			const topic = uniqueTopic();
 			await declaredWithWindow(await connectedBroker(), topic);
-			await using user = await aclUser(["~*", "&*", "+@all", "-xadd"]);
+			await using user = await serverUser(inspector, [
+				"~*",
+				"&*",
+				"+@all",
+				"-xadd",
+			]);
 			const broker = await deduplicating({ url: user.url });
 			const eventId = new EventId({ producer: "billing", value: "e-1" });
 
@@ -1569,7 +1558,12 @@ describe("RedisBroker", () => {
 
 	describe("entry read", () => {
 		it("refuses as permission when its user may not read the entry, keeping the server's error", async () => {
-			await using user = await aclUser(["~*", "&*", "+@all", "-get"]);
+			await using user = await serverUser(inspector, [
+				"~*",
+				"&*",
+				"+@all",
+				"-get",
+			]);
 			const broker = await connectedBroker(flumeInstance(), user.url);
 
 			const refusal = await broker.topology
@@ -1629,7 +1623,12 @@ describe("RedisBroker", () => {
 		});
 
 		it("refuses as permission when its user may not read the stream's length, keeping the server's error", async () => {
-			await using user = await aclUser(["~*", "&*", "+@all", "-xlen"]);
+			await using user = await serverUser(inspector, [
+				"~*",
+				"&*",
+				"+@all",
+				"-xlen",
+			]);
 			const broker = await connectedBroker(flumeInstance(), user.url);
 
 			const refusal = await broker.topology.topicLength(uniqueTopic()).then(
@@ -1789,7 +1788,12 @@ describe("RedisBroker", () => {
 		});
 
 		it("refuses as permission when its user may not read the parking stream, keeping the server's error", async () => {
-			await using user = await aclUser(["~*", "&*", "+@all", "-xrange"]);
+			await using user = await serverUser(inspector, [
+				"~*",
+				"&*",
+				"+@all",
+				"-xrange",
+			]);
 			const broker = await connectedBroker(flumeInstance(), user.url);
 
 			const refusal = await listing(broker, chargeOf(uniqueTopic()), {
@@ -2208,7 +2212,12 @@ describe("RedisBroker", () => {
 		});
 
 		it("refuses as permission when its user may not read the parking stream, keeping the server's error", async () => {
-			await using user = await aclUser(["~*", "&*", "+@all", "-xrange"]);
+			await using user = await serverUser(inspector, [
+				"~*",
+				"&*",
+				"+@all",
+				"-xrange",
+			]);
 			const broker = await connectedBroker(flumeInstance(), user.url);
 
 			const refusal = await redriving(broker, chargeOf(uniqueTopic()), {
@@ -2530,7 +2539,12 @@ describe("RedisBroker", () => {
 			});
 
 			it("reports a trim the server refused for permission to the consumer's lifetime", async () => {
-				await using user = await aclUser(["~*", "&*", "+@all", "-xtrim"]);
+				await using user = await serverUser(inspector, [
+					"~*",
+					"&*",
+					"+@all",
+					"-xtrim",
+				]);
 				const broker = await connectedBroker(flumeInstance(), user.url);
 				const failures: unknown[] = [];
 
@@ -3738,7 +3752,7 @@ describe("RedisBroker", () => {
 			});
 
 			it("reports the server's refusal to end the waiting read", async () => {
-				await using user = await aclUser([
+				await using user = await serverUser(inspector, [
 					"~*",
 					"&*",
 					"+@all",
@@ -3754,7 +3768,7 @@ describe("RedisBroker", () => {
 			});
 
 			it("asks the server to end no read once its reading connection is lost", async () => {
-				await using user = await aclUser([
+				await using user = await serverUser(inspector, [
 					"~*",
 					"&*",
 					"+@all",
@@ -4479,7 +4493,7 @@ describe("RedisBroker", () => {
 		});
 
 		it("ends only the subscription whose key permission was revoked", async () => {
-			await using user = await aclUser(["~*", "&*", "+@all"]);
+			await using user = await serverUser(inspector, ["~*", "&*", "+@all"]);
 			const { refused, healthyKeys, healthyReceives } = await twoSubscriptions(
 				user.url,
 			);
@@ -4496,7 +4510,7 @@ describe("RedisBroker", () => {
 		});
 
 		it("ends only the subscription that may no longer acknowledge", async () => {
-			await using user = await aclUser(["~*", "&*", "+@all"]);
+			await using user = await serverUser(inspector, ["~*", "&*", "+@all"]);
 			const { refused, healthyKeys, healthyReceives } = await twoSubscriptions(
 				user.url,
 			);
@@ -4549,7 +4563,12 @@ describe("RedisBroker", () => {
 		}
 
 		it("reports the refusal once and trims no more, while the other instance sweeps the topic", async () => {
-			await using user = await aclUser(["~*", "&*", "+@all", "-xtrim"]);
+			await using user = await serverUser(inspector, [
+				"~*",
+				"&*",
+				"+@all",
+				"-xtrim",
+			]);
 			const topic = uniqueTopic();
 			const retention = Retention.window({ maxAgeMs: MAX_AGE_MS });
 			const refusedClock = new FakeClock();
@@ -5198,7 +5217,12 @@ describe("RedisBroker", () => {
 
 	describe("when the server's release cannot be read", () => {
 		it("refuses to connect", async () => {
-			await using user = await aclUser(["~*", "&*", "+@all", "-info"]);
+			await using user = await serverUser(inspector, [
+				"~*",
+				"&*",
+				"+@all",
+				"-info",
+			]);
 			const broker = redisBroker({ url: user.url })(flumeInstance());
 			brokers.push(broker);
 
@@ -5215,7 +5239,12 @@ describe("RedisBroker", () => {
 		"when the server denies its credentials the %s command",
 		(denied) => {
 			it("refuses to connect", async () => {
-				await using user = await aclUser(["~*", "&*", "+@all", `-${denied}`]);
+				await using user = await serverUser(inspector, [
+					"~*",
+					"&*",
+					"+@all",
+					`-${denied}`,
+				]);
 				const broker = redisBroker({ url: user.url })(flumeInstance());
 				brokers.push(broker);
 
@@ -5251,7 +5280,7 @@ describe("RedisBroker", () => {
 		});
 
 		it("refuses at once a subscription whose reading connection it refuses", async () => {
-			await using user = await aclUser(["~*", "&*", "+@all"]);
+			await using user = await serverUser(inspector, ["~*", "&*", "+@all"]);
 			const broker = await connectedBroker(flumeInstance(), user.url);
 			const declared = declaration(uniqueTopic());
 			await new Declarer(broker.topology).declare(declared);
