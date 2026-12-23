@@ -1,8 +1,8 @@
 import { SystemClock } from "@joaofnds/flume";
 import { FakeServer } from "@joaofnds/flume/testing";
 import { Deliver } from "../src/broker-decorator";
-import { CONTROL_REMOVED } from "../src/cases/retention-strategy-cases";
 import { ContractCaseName } from "../src/contract-cases";
+import { CONTROL_REMOVED } from "../src/setups/prompt-reader";
 import { Mutant } from "./mutant";
 import { AckSettlesNothing } from "./mutants/ack-settles-nothing";
 import { AcknowledgesRedeliveredParks } from "./mutants/acknowledges-redelivered-parks";

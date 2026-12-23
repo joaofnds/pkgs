@@ -1,42 +1,15 @@
-import {
-	DeclarationIncompleteError,
-	Flume,
-	PublishRejectedError,
-	Retention,
-} from "@joaofnds/flume";
-import { FakeProbe, MIN_RETENTION_AGE_MS } from "@joaofnds/flume/testing";
+import { FakeProbe } from "@joaofnds/flume/testing";
 import { assertClaim } from "../assert-claim";
 import { ContractFixture } from "../contract-fixture";
-import { ending } from "../ending";
-import { outcomeOf } from "../outcome";
+import { ending } from "../readings/ending";
+import { outcomeOf } from "../readings/outcome-of";
+import { reportedGaps } from "../readings/reported-gaps";
+import { unknownGapsOf } from "../readings/unknown-gaps-of";
+import { declared } from "../setups/declared";
+import { startedOwner } from "../setups/started-owner";
+import { SHORTEST_WINDOW } from "../shortest-retention";
 
 const LOST = { reason: "lost", cause: "TopologyLostError" };
-
-function rejectionReason(error: unknown): unknown {
-	return error instanceof PublishRejectedError ? error.reason : error;
-}
-
-function undeclared(error: unknown): unknown {
-	return error instanceof DeclarationIncompleteError ? error.targets : error;
-}
-
-/** The count of the subscription's gaps of unknown size in `status()`. */
-function unknownGapsOf(app: Flume, subscription: string): number {
-	return (
-		app.status().gaps.find((gap) => gap.subscription === subscription)?.unknown
-			.count ?? 0
-	);
-}
-
-function reportedGaps(probe: FakeProbe): unknown[] {
-	return probe.gapCalls.map(({ subscription, cause, count, bound }) => ({
-		subscription,
-		cause,
-		count,
-		bound,
-	}));
-}
-
 const UNKNOWN_GAP = { cause: "unknown", count: 1, bound: "unknown" };
 
 export const topologyLossCases = {
@@ -50,7 +23,7 @@ export const topologyLossCases = {
 			app.on(fixture.topic, "audit", auditHandler);
 			await app.start();
 
-			await fixture.deletePosition("charge");
+			await fixture.resources.deletePosition("charge");
 			await fixture.poll(
 				"the subscription whose position was deleted ends",
 				() => charge.state.status === "terminal",
@@ -76,7 +49,7 @@ export const topologyLossCases = {
 							cause: cause?.name,
 						}),
 					),
-					audit: auditHandler.events.items.map((event) => event.id),
+					audit: auditHandler.ids,
 				},
 				expected: {
 					status: [
@@ -103,7 +76,7 @@ export const topologyLossCases = {
 			const audit = app.on(fixture.topic, "audit", fixture.handler());
 			await app.start();
 
-			await fixture.deleteTopic();
+			await fixture.resources.deleteTopic();
 			await fixture.poll(
 				"both subscriptions of the deleted topic end",
 				() =>
@@ -129,10 +102,10 @@ export const topologyLossCases = {
 			app.on(fixture.topic, "audit", auditHandler);
 			await app.start();
 
-			await fixture.deletePosition("charge");
+			await fixture.resources.deletePosition("charge");
 			await fixture.poll(
 				"the subscription whose position was deleted reports its gap",
-				() => probe.gapCalls.length > 0 && unknownGapsOf(app, "charge") > 0,
+				() => probe.gapCalls.length > 0 && unknownGapsOf(app).length > 0,
 			);
 			await app.emit(fixture.topic, "after", { id: "after-1" });
 			await fixture.until(
@@ -144,14 +117,11 @@ export const topologyLossCases = {
 				claim:
 					"status() and the probe carry one gap of unknown size for the subscription whose position was deleted, and none for its sibling",
 				actual: {
-					status: {
-						charge: unknownGapsOf(app, "charge"),
-						audit: unknownGapsOf(app, "audit"),
-					},
+					status: unknownGapsOf(app),
 					reported: reportedGaps(probe),
 				},
 				expected: {
-					status: { charge: 1, audit: 0 },
+					status: [{ subscription: "charge", count: 1 }],
 					reported: [{ subscription: "charge", ...UNKNOWN_GAP }],
 				},
 			});
@@ -166,29 +136,24 @@ export const topologyLossCases = {
 			app.on(fixture.topic, "audit", fixture.handler());
 			await app.start();
 
-			await fixture.deleteTopic();
+			await fixture.resources.deleteTopic();
 			await fixture.poll(
 				"both subscriptions of the deleted topic report their gaps",
-				() =>
-					probe.gapCalls.length === 2 &&
-					unknownGapsOf(app, "charge") > 0 &&
-					unknownGapsOf(app, "audit") > 0,
+				() => probe.gapCalls.length === 2 && unknownGapsOf(app).length === 2,
 			);
 
 			assertClaim({
 				claim:
 					"status() and the probe carry one gap of unknown size for each subscription of the deleted topic",
 				actual: {
-					status: {
-						charge: unknownGapsOf(app, "charge"),
-						audit: unknownGapsOf(app, "audit"),
-					},
-					reported: reportedGaps(probe).toSorted((a, b) =>
-						JSON.stringify(a).localeCompare(JSON.stringify(b)),
-					),
+					status: unknownGapsOf(app),
+					reported: reportedGaps(probe),
 				},
 				expected: {
-					status: { charge: 1, audit: 1 },
+					status: [
+						{ subscription: "audit", count: 1 },
+						{ subscription: "charge", count: 1 },
+					],
 					reported: [
 						{ subscription: "audit", ...UNKNOWN_GAP },
 						{ subscription: "charge", ...UNKNOWN_GAP },
@@ -200,14 +165,10 @@ export const topologyLossCases = {
 	"rejects an emit to a topic whose stream was deleted as lost": async (
 		fixture: ContractFixture,
 	) => {
-		const app = fixture.instance();
-		app.topic(fixture.topic);
-		await app.start();
-		await fixture.deleteTopic();
+		const app = await startedOwner(fixture, {});
+		await fixture.resources.deleteTopic();
 
-		const outcome = await app
-			.emit(fixture.topic, "after")
-			.then(() => "stored", rejectionReason);
+		const outcome = await outcomeOf(app.emit(fixture.topic, "after"));
 
 		assertClaim({
 			claim: "the emit is rejected with reason lost",
@@ -219,16 +180,14 @@ export const topologyLossCases = {
 	"reads the length of a topic whose stream was deleted as zero": async (
 		fixture: ContractFixture,
 	) => {
-		const app = fixture.instance();
-		app.topic(fixture.topic, {
-			retention: Retention.window({ maxAgeMs: MIN_RETENTION_AGE_MS }),
-		});
-		await app.start();
+		const app = await startedOwner(fixture, { retention: SHORTEST_WINDOW });
 		await app.emit(fixture.topic, "before");
-		const before = await fixture.topicLength();
-		await fixture.deleteTopic();
+		const before = await fixture.resources.topicLength();
+		await fixture.resources.deleteTopic();
 
-		const after = await fixture.topicLength().catch((error: unknown) => error);
+		const after = await fixture.resources
+			.topicLength()
+			.catch((error: unknown) => error);
 
 		assertClaim({
 			claim:
@@ -241,11 +200,8 @@ export const topologyLossCases = {
 	"ends a subscription new to a topic whose stream was deleted as lost": async (
 		fixture: ContractFixture,
 	) => {
-		const owner = fixture.instance();
-		owner.topic(fixture.topic);
-		await owner.start();
-		await owner.stop();
-		await fixture.deleteTopic();
+		await declared(fixture);
+		await fixture.resources.deleteTopic();
 		const app = fixture.instance();
 		const charge = app.on(fixture.topic, "charge", fixture.handler());
 
@@ -266,7 +222,7 @@ export const topologyLossCases = {
 			earlier.on(fixture.topic, "charge", fixture.handler());
 			await earlier.start();
 			await earlier.stop();
-			await fixture.deletePosition("charge");
+			await fixture.resources.deletePosition("charge");
 			const later = fixture.instance();
 			later.topic(fixture.topic);
 			const charge = later.on(fixture.topic, "charge", fixture.handler());
@@ -283,23 +239,20 @@ export const topologyLossCases = {
 
 	"rejects a declare naming a subscription whose position was deleted as lost, and leaves it deleted":
 		async (fixture: ContractFixture) => {
-			const earlier = fixture.instance();
-			earlier.topic(fixture.topic);
-			earlier.on(fixture.topic, "charge", fixture.handler());
-			await earlier.declare();
-			await fixture.deletePosition("charge");
+			await declared(fixture, { subscriptions: ["charge"] });
+			await fixture.resources.deletePosition("charge");
 			const later = fixture.instance();
 			later.topic(fixture.topic);
 			later.on(fixture.topic, "charge", fixture.handler());
 
-			const refusal = undeclared(await outcomeOf(later.declare()));
+			const refusal = await outcomeOf(later.declare());
 
 			assertClaim({
 				claim:
 					"the declare rejects naming the subscription as lost and creates no position for it",
 				actual: {
 					refusal,
-					position: await fixture.positionPresent("charge"),
+					position: await fixture.resources.positionPresent("charge"),
 				},
 				expected: {
 					refusal: [
@@ -312,11 +265,8 @@ export const topologyLossCases = {
 
 	"recreates a topic whose stream was deleted, and a subscription recreated beside it handles new events":
 		async (fixture: ContractFixture) => {
-			const earlier = fixture.instance();
-			earlier.topic(fixture.topic);
-			earlier.on(fixture.topic, "charge", fixture.handler());
-			await earlier.declare();
-			await fixture.deleteTopic();
+			await declared(fixture, { subscriptions: ["charge"] });
+			await fixture.resources.deleteTopic();
 			const recreating = fixture.instance();
 			recreating.topic(fixture.topic);
 			recreating.on(fixture.topic, "charge", fixture.handler());
@@ -332,7 +282,7 @@ export const topologyLossCases = {
 
 			assertClaim({
 				claim: "the recreate of the topic and its subscription resolves",
-				actual: undeclared(recreated),
+				actual: recreated,
 				expected: "resolved",
 			});
 
@@ -350,7 +300,7 @@ export const topologyLossCases = {
 			assertClaim({
 				claim:
 					"the recreated subscription handles only the event emitted after the recreate",
-				actual: charge.events.items.map((event) => event.id),
+				actual: charge.ids,
 				expected: ["fresh-1"],
 			});
 		},

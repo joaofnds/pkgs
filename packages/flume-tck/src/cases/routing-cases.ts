@@ -1,11 +1,13 @@
 import { assertClaim } from "../assert-claim";
 import { ContractFixture } from "../contract-fixture";
+import { emitNumbered } from "../setups/emit-numbered";
+import { startedProducer } from "../setups/started-producer";
 
 export const routingCases = {
 	"splits the work of one subscription across its competing consumers": async (
 		fixture: ContractFixture,
 	) => {
-		const holding = fixture.gate();
+		const holding = fixture.holds.gate();
 		const consumers = [
 			fixture.handler(() => holding.passed),
 			fixture.handler(() => holding.passed),
@@ -21,22 +23,16 @@ export const routingCases = {
 			}),
 		);
 
-		const producer = fixture.instance();
-		await producer.start();
+		const producer = await startedProducer(fixture);
 
-		await producer.emit(fixture.topic, 1);
-		await producer.emit(fixture.topic, 2);
+		await emitNumbered(producer, fixture.topic, 2);
 		await fixture.until("each consumer holds one event", () =>
 			consumers.every((handler) => handler.events.items.length === 1),
 		);
 
 		assertClaim({
 			claim: "the consumers hold different events",
-			actual: consumers
-				.flatMap((handler) =>
-					handler.events.items.map((event) => event.payload),
-				)
-				.toSorted(),
+			actual: consumers.flatMap((handler) => handler.payloads).toSorted(),
 			expected: [1, 2],
 		});
 	},
@@ -55,17 +51,14 @@ export const routingCases = {
 		});
 		await app.start();
 
-		await app.emit(fixture.topic, 1);
-		await app.emit(fixture.topic, 2);
+		await emitNumbered(app, fixture.topic, 2);
 		await fixture.until("each subscription handles both events", () =>
 			subscriptions.every((handler) => handler.events.items.length >= 2),
 		);
 
 		assertClaim({
 			claim: "each subscription handles each event once",
-			actual: subscriptions.map((handler) =>
-				handler.events.items.map((event) => event.payload),
-			),
+			actual: subscriptions.map((handler) => handler.payloads),
 			expected: [
 				[1, 2],
 				[1, 2],

@@ -2,6 +2,8 @@ import { DeliveredMessage } from "@joaofnds/flume";
 import { MIN_LEASE_MS } from "@joaofnds/flume/testing";
 import { assertClaim } from "../assert-claim";
 import { ContractFixture } from "../contract-fixture";
+import { fails } from "../handlers/fails";
+import { failsFirstAttempt } from "../handlers/fails-first-attempt";
 import { latestRetryStartMs } from "../retry-curve";
 
 export const redeliveryCases = {
@@ -9,9 +11,7 @@ export const redeliveryCases = {
 		fixture: ContractFixture,
 	) => {
 		const app = fixture.instance();
-		const handler = fixture.handler(async (event) => {
-			if (event.deliveryCount === 1) throw new Error("first attempt fails");
-		});
+		const handler = fixture.handler(failsFirstAttempt);
 		app.topic(fixture.topic);
 		app.on(fixture.topic, "charge", handler);
 		await app.start();
@@ -30,7 +30,7 @@ export const redeliveryCases = {
 
 		assertClaim({
 			claim: "the redelivery counts as attempt 2",
-			actual: handler.events.items.map((event) => event.deliveryCount),
+			actual: handler.deliveryCounts,
 			expected: [1, 2],
 		});
 	},
@@ -43,14 +43,13 @@ export const redeliveryCases = {
 			"charge",
 			async (msg) => {
 				received.add(msg);
-				if (msg.deliveryCount === 1) throw new Error("callback rejects");
-
+				await failsFirstAttempt(msg);
 				await msg.ack();
 			},
 			{ leaseMs: MIN_LEASE_MS },
 		);
 
-		await fixture.publish(new Uint8Array([1]));
+		await fixture.resources.publish(new Uint8Array([1]));
 		await fixture.until(
 			"the message is redelivered",
 			() => received.items.length === 2,
@@ -68,9 +67,7 @@ export const redeliveryCases = {
 		fixture: ContractFixture,
 	) => {
 		const app = fixture.instance();
-		const failing = fixture.handler(async () => {
-			throw new Error("handler fails");
-		});
+		const failing = fixture.handler(fails);
 		const independent = fixture.handler();
 		app.topic(fixture.topic);
 		app.on(fixture.topic, "charge", failing);
@@ -90,12 +87,12 @@ export const redeliveryCases = {
 
 		await app.emit(fixture.topic, 2);
 		await fixture.until("the independent handler handles the later event", () =>
-			independent.events.items.some((event) => event.payload === 2),
+			independent.payloads.includes(2),
 		);
 
 		assertClaim({
 			claim: "the independent subscription handles each event once",
-			actual: independent.events.items.map((event) => event.payload),
+			actual: independent.payloads,
 			expected: [1, 2],
 		});
 	},

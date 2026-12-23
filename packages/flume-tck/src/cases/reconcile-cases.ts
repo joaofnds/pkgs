@@ -1,10 +1,4 @@
-import {
-	DeclarationIncompleteError,
-	DeliveryMode,
-	Retention,
-	RetryPolicy,
-	TopologyMismatchError,
-} from "@joaofnds/flume";
+import { DeliveryMode, Retention, RetryPolicy } from "@joaofnds/flume";
 import {
 	DEFAULT_DEDUPLICATION_WINDOW_MS,
 	DEFAULT_PARKING_AGE_MS,
@@ -13,7 +7,8 @@ import {
 import { assertClaim } from "../assert-claim";
 import { ContractFixture } from "../contract-fixture";
 import { DECLARATION_REREAD_PERIOD_MS } from "../declaration-reread-period";
-import { settingsOf } from "../record-entry";
+import { outcomeOf } from "../readings/outcome-of";
+import { settingsOf } from "../readings/settings-of";
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 86_400_000;
@@ -24,16 +19,6 @@ const HOURLY_UNTIL_ACKNOWLEDGED = {
 	deduplicationWindowMs: DEFAULT_DEDUPLICATION_WINDOW_MS,
 };
 
-function outcomeOf(declared: Promise<void>): Promise<unknown> {
-	return declared.then(
-		() => "resolved",
-		(error: unknown) =>
-			error instanceof TopologyMismatchError
-				? { refused: error.name, field: error.field }
-				: error,
-	);
-}
-
 export const reconcileCases = {
 	"writes an owned topic's reconciled settings to its entry, keeping its owner and first declaration time":
 		async (fixture: ContractFixture) => {
@@ -42,7 +27,7 @@ export const reconcileCases = {
 				retention: Retention.untilAcknowledged({ maxAgeMs: HOUR_MS }),
 			});
 			await earlier.declare();
-			const first = await fixture.topicEntry();
+			const first = await fixture.records.presentTopic();
 			const later = fixture.instance();
 			later.topic(fixture.topic, {
 				retention: Retention.untilAcknowledged({ maxAgeMs: DAY_MS }),
@@ -53,7 +38,7 @@ export const reconcileCases = {
 			assertClaim({
 				claim:
 					"the reconciled entry holds the declared settings with the owner, first-declared time and state it had",
-				actual: await fixture.topicEntry(),
+				actual: await fixture.records.presentTopic(),
 				expected: {
 					...first,
 					settings: {
@@ -82,7 +67,10 @@ export const reconcileCases = {
 			assertClaim({
 				claim:
 					"the reconcile is refused naming the strategy, and the entry keeps the strategy it recorded",
-				actual: { outcome, settings: settingsOf(await fixture.topicRecord()) },
+				actual: {
+					outcome,
+					settings: settingsOf(await fixture.records.topic()),
+				},
 				expected: {
 					outcome: { refused: "TopologyMismatchError", field: "strategy" },
 					settings: HOURLY_UNTIL_ACKNOWLEDGED,
@@ -108,7 +96,7 @@ export const reconcileCases = {
 				claim:
 					"the entry keeps its owner's settings, and the reconcile reports each setting it holds differently as drift",
 				actual: {
-					settings: settingsOf(await fixture.topicRecord()),
+					settings: settingsOf(await fixture.records.topic()),
 					drift: other.status().drift,
 				},
 				expected: {
@@ -131,7 +119,7 @@ export const reconcileCases = {
 			earlier.topic(fixture.topic);
 			earlier.on(fixture.topic, "charge", fixture.handler());
 			await earlier.declare();
-			const [, first] = await fixture.entries("charge");
+			const [, first] = await fixture.records.topicAnd("charge");
 			const later = fixture.instance();
 			later.topic(fixture.topic);
 			later.on(fixture.topic, "charge", fixture.handler(), {
@@ -140,7 +128,7 @@ export const reconcileCases = {
 
 			await later.declare({ reconcile: true });
 
-			const [, reconciled] = await fixture.entries("charge");
+			const [, reconciled] = await fixture.records.topicAnd("charge");
 
 			assertClaim({
 				claim:
@@ -205,7 +193,7 @@ export const reconcileCases = {
 				{ topic: fixture.topic, subscription: "charge" },
 				{ topic: fixture.topic },
 			]);
-			const tombstones = await fixture.entries("charge");
+			const tombstones = await fixture.records.topicAnd("charge");
 			const later = fixture.instance();
 			later.topic(fixture.topic, {
 				retention: Retention.untilAcknowledged({ maxAgeMs: HOUR_MS }),
@@ -214,19 +202,15 @@ export const reconcileCases = {
 				retry: new RetryPolicy({ maxAttempts: 8 }),
 			});
 
-			const outcome = await later.declare({ reconcile: true }).then(
-				() => "resolved",
-				(error: unknown) =>
-					error instanceof DeclarationIncompleteError ? error.targets : error,
-			);
+			const outcome = await outcomeOf(later.declare({ reconcile: true }));
 
 			assertClaim({
 				claim:
 					"the reconcile names the topic and the subscription retired, leaves both tombstones as they were, and creates no stream",
 				actual: {
 					outcome,
-					entries: await fixture.entries("charge"),
-					stream: await fixture.topicPresent(),
+					entries: await fixture.records.topicAnd("charge"),
+					stream: await fixture.resources.topicPresent(),
 				},
 				expected: {
 					outcome: [
@@ -248,8 +232,8 @@ export const reconcileCases = {
 			earlier.on(fixture.topic, "charge", fixture.handler());
 			earlier.topic(kept);
 			await earlier.declare();
-			await fixture.deleteTopic();
-			const recorded = await fixture.entries("charge");
+			await fixture.resources.deleteTopic();
+			const recorded = await fixture.records.topicAnd("charge");
 			const later = fixture.instance();
 			later.topic(fixture.topic, { retention });
 			later.on(fixture.topic, "charge", fixture.handler(), {
@@ -257,11 +241,7 @@ export const reconcileCases = {
 			});
 			later.topic(kept, { retention });
 
-			const outcome = await later.declare({ reconcile: true }).then(
-				() => "resolved",
-				(error: unknown) =>
-					error instanceof DeclarationIncompleteError ? error.targets : error,
-			);
+			const outcome = await outcomeOf(later.declare({ reconcile: true }));
 
 			const reading = fixture.instance();
 			reading.topic(kept, { retention });
@@ -272,7 +252,7 @@ export const reconcileCases = {
 					"the reconcile names the topic and the subscription lost, leaves both their entries as they were, and brings the other topic in line",
 				actual: {
 					outcome,
-					entries: await fixture.entries("charge"),
+					entries: await fixture.records.topicAnd("charge"),
 					keptDrift: reading.status().drift,
 				},
 				expected: {
@@ -300,7 +280,7 @@ export const reconcileCases = {
 
 			const outcome = await outcomeOf(later.declare({ reconcile: true }));
 
-			const [, entry] = await fixture.entries("charge");
+			const [, entry] = await fixture.records.topicAnd("charge");
 
 			assertClaim({
 				claim:
@@ -330,7 +310,7 @@ export const reconcileCases = {
 			emitter.topic(fixture.topic);
 			await emitter.start();
 			await emitter.emit(fixture.topic, "held", { id: "held-1" });
-			await fixture.deletePosition("charge");
+			await fixture.resources.deletePosition("charge");
 			const recreating = fixture.instance();
 			recreating.topic(fixture.topic);
 			recreating.on(fixture.topic, "charge", fixture.handler());
@@ -360,8 +340,8 @@ export const reconcileCases = {
 				claim:
 					"the recreated subscription handles only the event emitted after it, and the kept one also handles the event it held",
 				actual: {
-					charge: charge.events.items.map((event) => event.id),
-					refund: refund.events.items.map((event) => event.id).sort(),
+					charge: charge.ids,
+					refund: refund.ids.sort(),
 				},
 				expected: { charge: ["fresh-1"], refund: ["fresh-1", "held-1"] },
 			});
@@ -375,7 +355,7 @@ export const reconcileCases = {
 		await app.declare();
 
 		const replaced =
-			await fixture.replaceTopicEntryConcurrently(RACING_WRITERS);
+			await fixture.records.replaceTopicConcurrently(RACING_WRITERS);
 
 		assertClaim({
 			claim: "exactly one of the writers that read the same entry replaces it",

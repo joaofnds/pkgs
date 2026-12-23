@@ -1,16 +1,15 @@
-import { DeliveredMessage } from "@joaofnds/flume";
 import { assertClaim } from "../assert-claim";
 import { ContractFixture } from "../contract-fixture";
+import { acknowledgingConsumer } from "../setups/acknowledging-consumer";
+import { emitNumbered } from "../setups/emit-numbered";
+import { startedCharge } from "../setups/started-charge";
+import { startedProducer } from "../setups/started-producer";
 
 export const deliveryCases = {
 	"delivers a freshly published event with delivery count 1": async (
 		fixture: ContractFixture,
 	) => {
-		const app = fixture.instance();
-		const handler = fixture.handler();
-		app.topic(fixture.topic);
-		app.on(fixture.topic, "charge", handler);
-		await app.start();
+		const { app, handler } = await startedCharge(fixture);
 
 		await app.emit(fixture.topic, 1);
 		await fixture.until(
@@ -20,7 +19,7 @@ export const deliveryCases = {
 
 		assertClaim({
 			claim: "the fresh delivery counts as attempt 1",
-			actual: handler.events.items.map((event) => event.deliveryCount),
+			actual: handler.deliveryCounts,
 			expected: [1],
 		});
 	},
@@ -28,15 +27,11 @@ export const deliveryCases = {
 	"stamps a delivered message with the server time it was stored": async (
 		fixture: ContractFixture,
 	) => {
-		const received = fixture.collector<DeliveredMessage>();
-		await fixture.consume("charge", async (msg) => {
-			received.add(msg);
-			await msg.ack();
-		});
+		const { received } = await acknowledgingConsumer(fixture);
 
-		const beforeMs = await fixture.serverTime();
-		await fixture.publish(new Uint8Array([1]));
-		const afterMs = await fixture.serverTime();
+		const beforeMs = await fixture.resources.serverTime();
+		await fixture.resources.publish(new Uint8Array([1]));
+		const afterMs = await fixture.resources.serverTime();
 		await fixture.until(
 			"the message is delivered",
 			() => received.items.length === 1,
@@ -56,13 +51,9 @@ export const deliveryCases = {
 		fixture: ContractFixture,
 	) => {
 		const body = new Uint8Array([0xff, 0xfe, 0x00, 0xc3, 0x28, 0x80]);
-		const received = fixture.collector<DeliveredMessage>();
-		await fixture.consume("charge", async (msg) => {
-			received.add(msg);
-			await msg.ack();
-		});
+		const { received } = await acknowledgingConsumer(fixture);
 
-		await fixture.publish(body);
+		await fixture.resources.publish(body);
 		await fixture.until(
 			"the body is delivered",
 			() => received.items.length === 1,
@@ -78,28 +69,20 @@ export const deliveryCases = {
 	"delivers nothing to a consumer once it is stopped": async (
 		fixture: ContractFixture,
 	) => {
-		const afterStop = fixture.collector<DeliveredMessage>();
-		const survived = fixture.collector<DeliveredMessage>();
-		const stopped = await fixture.consume("charge", async (msg) => {
-			afterStop.add(msg);
-			await msg.ack();
-		});
-		await stopped.stop();
+		const stopped = await acknowledgingConsumer(fixture);
+		await stopped.consumer.stop();
 
-		await fixture.publish(new Uint8Array([1]));
-		await fixture.publish(new Uint8Array([2]));
-		await fixture.consume("charge", async (msg) => {
-			survived.add(msg);
-			await msg.ack();
-		});
+		await fixture.resources.publish(new Uint8Array([1]));
+		await fixture.resources.publish(new Uint8Array([2]));
+		const survivor = await acknowledgingConsumer(fixture);
 		await fixture.until(
 			"the survivor receives both events",
-			() => survived.items.length === 2,
+			() => survivor.received.items.length === 2,
 		);
 
 		assertClaim({
 			claim: "the stopped consumer receives nothing",
-			actual: afterStop.items.map((msg) => [...msg.body]),
+			actual: stopped.received.items.map((msg) => [...msg.body]),
 			expected: [],
 		});
 	},
@@ -107,14 +90,10 @@ export const deliveryCases = {
 	"starts a new subscription at messages published after it": async (
 		fixture: ContractFixture,
 	) => {
-		const received = fixture.collector<DeliveredMessage>();
-		await fixture.publish(new Uint8Array([1]));
-		await fixture.consume("charge", async (msg) => {
-			received.add(msg);
-			await msg.ack();
-		});
+		await fixture.resources.publish(new Uint8Array([1]));
+		const { received } = await acknowledgingConsumer(fixture);
 
-		await fixture.publish(new Uint8Array([2]));
+		await fixture.resources.publish(new Uint8Array([2]));
 		await fixture.until("the later message is delivered", () =>
 			received.items.some((msg) => msg.body[0] === 2),
 		);
@@ -129,20 +108,12 @@ export const deliveryCases = {
 	"keeps what is published while a subscription has no consumer": async (
 		fixture: ContractFixture,
 	) => {
-		const first = fixture.instance();
-		first.topic(fixture.topic);
-		first.on(fixture.topic, "charge", fixture.handler());
-		await first.start();
-		await first.stop();
-		const producer = fixture.instance();
-		await producer.start();
+		const first = await startedCharge(fixture);
+		await first.app.stop();
+		const producer = await startedProducer(fixture);
 
 		await producer.emit(fixture.topic, 1);
-		const successor = fixture.instance();
-		const handler = fixture.handler();
-		successor.topic(fixture.topic);
-		successor.on(fixture.topic, "charge", handler);
-		await successor.start();
+		const { handler } = await startedCharge(fixture);
 		await fixture.until(
 			"the successor handles the event",
 			() => handler.events.items.length === 1,
@@ -150,7 +121,7 @@ export const deliveryCases = {
 
 		assertClaim({
 			claim: "the successor handles the event once",
-			actual: handler.events.items.map((event) => event.payload),
+			actual: handler.payloads,
 			expected: [1],
 		});
 	},
@@ -158,21 +129,16 @@ export const deliveryCases = {
 	"handles a published event exactly once": async (
 		fixture: ContractFixture,
 	) => {
-		const app = fixture.instance();
-		const handler = fixture.handler();
-		app.topic(fixture.topic);
-		app.on(fixture.topic, "charge", handler);
-		await app.start();
+		const { app, handler } = await startedCharge(fixture);
 
-		await app.emit(fixture.topic, 1);
-		await app.emit(fixture.topic, 2);
+		await emitNumbered(app, fixture.topic, 2);
 		await fixture.until("the later event is handled", () =>
-			handler.events.items.some((event) => event.payload === 2),
+			handler.payloads.includes(2),
 		);
 
 		assertClaim({
 			claim: "each event is handled once",
-			actual: handler.events.items.map((event) => event.payload),
+			actual: handler.payloads,
 			expected: [1, 2],
 		});
 	},

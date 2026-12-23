@@ -4,6 +4,7 @@ import { FakeBroker, FakeClock } from "@joaofnds/flume/testing";
 import { ConditionUnmetError } from "@joaofnds/flume-test-support";
 import { ContractFixture } from "../src/contract-fixture";
 import { failingClosesWith } from "./failing-closes-with";
+import { failingFromSecondRead } from "./failing-from-second-read";
 import { fixtureOn } from "./fixture-on";
 import { healthyBroker } from "./healthy-broker";
 import { holdingItsClose } from "./holding-its-close";
@@ -24,21 +25,15 @@ const closeEndedByTheDeliveryTimeout: CloseIncompleteError =
 		}),
 	});
 
-describe("ContractFixture", () => {
+describe(ContractFixture, () => {
 	describe("when a read it repeats until a condition holds fails", () => {
 		it("ends the wait with that failure, before the wait's time runs out", async () => {
 			const clock = new FakeClock();
 			const fixture = fixtureOn(clock);
 			const failure = new Error("the stream is gone");
-			let reads = 0;
 
 			const ending = rejectionOf(
-				fixture.poll("the read holds", async () => {
-					reads += 1;
-					if (reads > 1) throw failure;
-
-					return false;
-				}),
+				fixture.poll("the read holds", failingFromSecondRead(failure)),
 			);
 			await nextTurn();
 			clock.advance(10);
@@ -52,7 +47,7 @@ describe("ContractFixture", () => {
 			const clock = new FakeClock();
 			const held = Promise.withResolvers<FakeBroker>();
 			const fixture = fixtureOn(clock, holdingItsClose(held));
-			await fixture.publish(new Uint8Array([1]));
+			await fixture.resources.publish(new Uint8Array([1]));
 
 			const closing = rejectionOf(fixture.close());
 			await (await held.promise).untilCloseHeld();
@@ -87,7 +82,9 @@ describe("ContractFixture", () => {
 			app.topic(fixture.topic);
 			await app.start();
 
-			const replacing = rejectionOf(fixture.replaceTopicEntryConcurrently(2));
+			const replacing = rejectionOf(
+				fixture.records.replaceTopicConcurrently(2),
+			);
 			await (await held.promise).untilCloseHeld();
 			clock.advance(DELIVERY_TIMEOUT_MS);
 
@@ -119,7 +116,7 @@ describe("ContractFixture", () => {
 			await app.start();
 
 			const replacing = await rejectionOf(
-				fixture.replaceTopicEntryConcurrently(2),
+				fixture.records.replaceTopicConcurrently(2),
 			);
 
 			expect(replacing).toBe(refusal);

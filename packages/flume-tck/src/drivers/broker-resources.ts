@@ -1,0 +1,141 @@
+import {
+	BrokerSetting,
+	DeliveryMode,
+	EventId,
+	Flume,
+	Random,
+	Topic,
+} from "@joaofnds/flume";
+import { BrokerServer } from "../profile";
+import { ConditionWait } from "../wait";
+import { CaseNames, NAMESPACE, SubscriptionOptions } from "./case-names";
+import { DirectBrokers } from "./direct-brokers";
+
+export class BrokerResources {
+	private readonly server: BrokerServer;
+	private readonly direct: DirectBrokers;
+	private readonly names: CaseNames;
+	private readonly wait: ConditionWait;
+	private readonly random: Random;
+
+	constructor(props: {
+		readonly server: BrokerServer;
+		readonly direct: DirectBrokers;
+		readonly names: CaseNames;
+		readonly wait: ConditionWait;
+		readonly random: Random;
+	}) {
+		this.server = props.server;
+		this.direct = props.direct;
+		this.names = props.names;
+		this.wait = props.wait;
+		this.random = props.random;
+	}
+
+	async serverTime(): Promise<number> {
+		const broker = await this.direct.broker();
+		return broker.topology.serverTime();
+	}
+
+	async createUnrecorded(
+		name: string,
+		options?: SubscriptionOptions,
+	): Promise<void> {
+		const broker = await this.direct.broker();
+
+		await broker.topology.createTopic(this.names.topicDeclaration);
+		await broker.topology.createPosition(
+			this.names.subscription(name, options),
+			"new",
+		);
+	}
+
+	createDriftedTopic(): Promise<readonly BrokerSetting[]> {
+		return this.server.createDriftedTopic(this.names.topic);
+	}
+
+	deleteTopic(): Promise<void> {
+		return this.server.deleteTopic(this.names.topic);
+	}
+
+	async topicPresent(): Promise<boolean> {
+		const broker = await this.direct.broker();
+		const topic = await broker.topology.inspectTopic(
+			this.names.topicDeclaration,
+		);
+
+		return topic.kind === "present";
+	}
+
+	async topicLength(topic = this.names.topic.name): Promise<number> {
+		const broker = await this.direct.broker();
+		return broker.topology.topicLength(new Topic(topic));
+	}
+
+	topicLengthReaching(
+		length: number,
+		{
+			topic = this.names.topic.name,
+			...options
+		}: {
+			readonly afterMs?: number;
+			readonly topic?: string;
+		} = {},
+	): Promise<void> {
+		return this.wait.poll(
+			topic === this.names.topic.name
+				? `the topic holds ${length} messages`
+				: `the topic ${topic} holds ${length} messages`,
+			async () => (await this.topicLength(topic)) === length,
+			options,
+		);
+	}
+
+	async publish(body: Uint8Array): Promise<void> {
+		const broker = await this.direct.broker();
+
+		await broker.topology.createTopic(this.names.topicDeclaration);
+		await broker.publish(
+			this.names.topic,
+			body,
+			new EventId({ producer: NAMESPACE, value: this.random.id() }),
+		);
+	}
+
+	deletePosition(name: string): Promise<void> {
+		return this.server.deletePosition(this.names.subscription(name));
+	}
+
+	async positionPresent(name: string): Promise<boolean> {
+		const broker = await this.direct.broker();
+		const position = await broker.topology.inspectPosition(
+			this.names.subscription(name),
+		);
+
+		return position.kind === "present";
+	}
+
+	deleteInstancePosition(name: string, app: Flume): Promise<void> {
+		return this.server.deleteInstancePosition(
+			this.names.subscription(name, { delivery: DeliveryMode.Broadcast }),
+			app.instanceId,
+		);
+	}
+
+	instancePositionRemoved(name: string, app: Flume): Promise<boolean> {
+		return this.server.instancePositionRemoved(
+			this.names.subscription(name, { delivery: DeliveryMode.Broadcast }),
+			app.instanceId,
+		);
+	}
+
+	/** Resolves once the broker holds none of the competing subscription's deliveries unacknowledged, which an instance's own report of an acknowledgement cannot show. */
+	nothingPending(name: string): Promise<void> {
+		return this.wait.poll(
+			`the broker holds no delivery of ${name} pending`,
+			async () =>
+				(await this.server.pendingDeliveries(this.names.subscription(name))) ===
+				0,
+		);
+	}
+}

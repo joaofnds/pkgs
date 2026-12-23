@@ -1,94 +1,35 @@
-import {
-	Flume,
-	PublishRejectedError,
-	Retention,
-	RetireRejectedError,
-} from "@joaofnds/flume";
-import { FakeProbe, MIN_RETENTION_AGE_MS } from "@joaofnds/flume/testing";
+import { FakeProbe } from "@joaofnds/flume/testing";
 import { assertClaim } from "../assert-claim";
 import { ContractFixture } from "../contract-fixture";
-import { ending } from "../ending";
-import { PositionDeleteHold } from "../position-delete-hold";
-import { RecordEntry } from "../record-entry";
+import { ending } from "../readings/ending";
+import { outcomeOf } from "../readings/outcome-of";
+import { stateOf } from "../readings/state-of";
+import { unknownGapsOf } from "../readings/unknown-gaps-of";
+import { declared } from "../setups/declared";
+import { recreateCharge } from "../setups/recreate-charge";
+import { retiredCharge } from "../setups/retired-charge";
+import { startedProducer } from "../setups/started-producer";
+import { sweeping } from "../setups/sweeping";
+import { SHORTEST_WINDOW } from "../shortest-retention";
 import { LONGEST_SWEEP_PERIOD_MS } from "../sweep-period";
-
-/** The shortest age a topic keeps its messages, so a sweep runs every tenth of it. */
-const SWEPT = Retention.window({ maxAgeMs: MIN_RETENTION_AGE_MS });
-
-function stateOf(entry: RecordEntry | undefined): unknown {
-	return entry?.kind === "present" ? entry.state : entry;
-}
-
-function refusal(error: unknown): unknown {
-	return error instanceof RetireRejectedError ? error.reason : error;
-}
-
-function rejectionReason(error: unknown): unknown {
-	return error instanceof PublishRejectedError ? error.reason : error;
-}
-
-async function declaredTopic(fixture: ContractFixture): Promise<void> {
-	const owner = fixture.instance();
-
-	owner.topic(fixture.topic);
-	await owner.declare();
-}
-
-async function declaredCharge(fixture: ContractFixture): Promise<void> {
-	const earlier = fixture.instance();
-
-	earlier.topic(fixture.topic);
-	earlier.on(fixture.topic, "charge", fixture.handler());
-	await earlier.declare();
-}
-
-/** Starts an instance that declares the topic with the shortest age, so it sweeps the topic every few seconds. */
-async function sweeping(
-	fixture: ContractFixture,
-	positionDeletes?: PositionDeleteHold,
-): Promise<void> {
-	const app = fixture.instance({ positionDeletes });
-
-	app.topic(fixture.topic, { retention: SWEPT });
-	await app.start();
-}
-
-async function retiredCharge(fixture: ContractFixture): Promise<void> {
-	const declaring = fixture.instance();
-
-	declaring.topic(fixture.topic, { retention: SWEPT });
-	declaring.on(fixture.topic, "charge", fixture.handler());
-	await declaring.declare();
-
-	await fixture
-		.instance()
-		.retire([{ topic: fixture.topic, subscription: "charge" }]);
-}
-
-function subscriptionsWithAGap(app: Flume): string[] {
-	return app
-		.status()
-		.gaps.filter((gaps) => gaps.unknown.count > 0)
-		.map((gaps) => gaps.subscription);
-}
 
 export const retireCases = {
 	"retires a subscription by writing its entry as a tombstone and deleting its position":
 		async (fixture: ContractFixture) => {
-			await declaredCharge(fixture);
-			const [, first] = await fixture.entries("charge");
+			await declared(fixture, { subscriptions: ["charge"] });
+			const [, first] = await fixture.records.topicAnd("charge");
 			const retiring = fixture.instance();
 
 			await retiring.retire([{ topic: fixture.topic, subscription: "charge" }]);
 
-			const [, retired] = await fixture.entries("charge");
+			const [, retired] = await fixture.records.topicAnd("charge");
 
 			assertClaim({
 				claim:
 					"the entry keeps its settings, owner and first-declared time as a tombstone, and the position is gone",
 				actual: {
 					entry: retired,
-					position: await fixture.positionPresent("charge"),
+					position: await fixture.resources.positionPresent("charge"),
 				},
 				expected: {
 					entry: { ...first, state: "retired" },
@@ -99,8 +40,8 @@ export const retireCases = {
 
 	"deletes the position of a subscription a crashed retire left tombstoned on a rerun":
 		async (fixture: ContractFixture) => {
-			await declaredCharge(fixture);
-			await fixture.tombstone("charge");
+			await declared(fixture, { subscriptions: ["charge"] });
+			await fixture.records.tombstoneSubscription("charge");
 			const rerun = fixture.instance();
 
 			await rerun.retire([{ topic: fixture.topic, subscription: "charge" }]);
@@ -109,8 +50,8 @@ export const retireCases = {
 				claim:
 					"the rerun deletes the position the crashed retire left, and the entry stays a tombstone",
 				actual: {
-					state: stateOf((await fixture.entries("charge"))[1]),
-					position: await fixture.positionPresent("charge"),
+					state: stateOf((await fixture.records.topicAnd("charge"))[1]),
+					position: await fixture.resources.positionPresent("charge"),
 				},
 				expected: {
 					state: "retired",
@@ -121,7 +62,7 @@ export const retireCases = {
 
 	"ends a retired subscription as retired on an instance that starts after the retire":
 		async (fixture: ContractFixture) => {
-			await declaredCharge(fixture);
+			await declared(fixture, { subscriptions: ["charge"] });
 			const retiring = fixture.instance();
 			await retiring.retire([{ topic: fixture.topic, subscription: "charge" }]);
 			const previous = fixture.instance();
@@ -175,12 +116,12 @@ export const retireCases = {
 				"the retired subscription ends",
 				() => charge.state.status === "terminal",
 			);
-			await fixture.deletePosition("audit");
+			await fixture.resources.deletePosition("audit");
 			await fixture.poll(
 				"the sibling whose position was deleted reports its gap",
 				() =>
 					probe.gapCalls.some((gap) => gap.subscription === "audit") &&
-					subscriptionsWithAGap(app).includes("audit"),
+					unknownGapsOf(app).length > 0,
 			);
 
 			assertClaim({
@@ -189,19 +130,19 @@ export const retireCases = {
 				actual: {
 					charge: ending(charge.state),
 					gaps: probe.gapCalls.map((gap) => gap.subscription),
-					status: subscriptionsWithAGap(app),
+					status: unknownGapsOf(app),
 				},
 				expected: {
 					charge: { reason: "retired" },
 					gaps: ["audit"],
-					status: ["audit"],
+					status: [{ subscription: "audit", count: 1 }],
 				},
 			});
 		},
 
 	"ends a subscription retired while its only slot is busy, between its reads, as retired":
 		async (fixture: ContractFixture) => {
-			const busy = fixture.gate();
+			const busy = fixture.holds.gate();
 			const handler = fixture.handler(() => busy.passed);
 			const app = fixture.instance();
 			app.topic(fixture.topic);
@@ -232,7 +173,7 @@ export const retireCases = {
 
 	"retires a topic whose subscriptions are all retired by writing its entry as a tombstone and deleting its stream":
 		async (fixture: ContractFixture) => {
-			await declaredCharge(fixture);
+			await declared(fixture, { subscriptions: ["charge"] });
 			const retiring = fixture.instance();
 
 			await retiring.retire([
@@ -243,8 +184,8 @@ export const retireCases = {
 			assertClaim({
 				claim: "the topic entry is a tombstone and its stream is gone",
 				actual: {
-					state: stateOf(await fixture.topicRecord()),
-					stream: await fixture.topicPresent(),
+					state: stateOf(await fixture.records.topic()),
+					stream: await fixture.resources.topicPresent(),
 				},
 				expected: { state: "retired", stream: false },
 			});
@@ -252,8 +193,8 @@ export const retireCases = {
 
 	"deletes the stream of a topic a crashed retire left tombstoned on a rerun":
 		async (fixture: ContractFixture) => {
-			await declaredTopic(fixture);
-			await fixture.tombstoneTopic();
+			await declared(fixture);
+			await fixture.records.tombstoneTopic();
 			const rerun = fixture.instance();
 
 			await rerun.retire([{ topic: fixture.topic }]);
@@ -262,8 +203,8 @@ export const retireCases = {
 				claim:
 					"the rerun deletes the stream the crashed retire left, and the entry stays a tombstone",
 				actual: {
-					state: stateOf(await fixture.topicRecord()),
-					stream: await fixture.topicPresent(),
+					state: stateOf(await fixture.records.topic()),
+					stream: await fixture.resources.topicPresent(),
 				},
 				expected: { state: "retired", stream: false },
 			});
@@ -271,20 +212,20 @@ export const retireCases = {
 
 	"refuses to retire a topic with an active subscription, leaving the topic as it was":
 		async (fixture: ContractFixture) => {
-			await declaredCharge(fixture);
+			await declared(fixture, { subscriptions: ["charge"] });
 			const retiring = fixture.instance();
 
-			const outcome = await retiring
-				.retire([{ topic: fixture.topic }])
-				.then(() => "retired", refusal);
+			const outcome = await outcomeOf(
+				retiring.retire([{ topic: fixture.topic }]),
+			);
 
 			assertClaim({
 				claim:
 					"the retire is refused naming active subscriptions, and the topic keeps its entry and stream",
 				actual: {
 					outcome,
-					state: stateOf(await fixture.topicRecord()),
-					stream: await fixture.topicPresent(),
+					state: stateOf(await fixture.records.topic()),
+					stream: await fixture.resources.topicPresent(),
 				},
 				expected: {
 					outcome: "active-subscriptions",
@@ -297,20 +238,18 @@ export const retireCases = {
 	"refuses a topic retire from a namespace that does not own the topic": async (
 		fixture: ContractFixture,
 	) => {
-		await declaredTopic(fixture);
+		await declared(fixture);
 		const other = fixture.instance({ namespace: "other" });
 
-		const outcome = await other
-			.retire([{ topic: fixture.topic }])
-			.then(() => "retired", refusal);
+		const outcome = await outcomeOf(other.retire([{ topic: fixture.topic }]));
 
 		assertClaim({
 			claim:
 				"the retire is refused naming the owner, and the topic keeps its entry and stream",
 			actual: {
 				outcome,
-				state: stateOf(await fixture.topicRecord()),
-				stream: await fixture.topicPresent(),
+				state: stateOf(await fixture.records.topic()),
+				stream: await fixture.resources.topicPresent(),
 			},
 			expected: { outcome: "not-owner", state: "active", stream: true },
 		});
@@ -319,19 +258,16 @@ export const retireCases = {
 	"rejects an emit to a retired topic as retired and stores nothing": async (
 		fixture: ContractFixture,
 	) => {
-		await declaredTopic(fixture);
+		await declared(fixture);
 		await fixture.instance().retire([{ topic: fixture.topic }]);
-		const app = fixture.instance();
-		await app.start();
+		const app = await startedProducer(fixture);
 
-		const outcome = await app
-			.emit(fixture.topic, "after")
-			.then(() => "stored", rejectionReason);
+		const outcome = await outcomeOf(app.emit(fixture.topic, "after"));
 
 		assertClaim({
 			claim:
 				"the emit is rejected with reason retired and the topic has no stream",
-			actual: { outcome, stream: await fixture.topicPresent() },
+			actual: { outcome, stream: await fixture.resources.topicPresent() },
 			expected: { outcome: "retired", stream: false },
 		});
 	},
@@ -341,25 +277,25 @@ export const retireCases = {
 			await sweeping(fixture);
 			await retiredCharge(fixture);
 
-			await fixture.createResources("charge");
+			await fixture.resources.createUnrecorded("charge");
 
 			assertClaim({
 				claim: "the start creates the position again after the retire",
-				actual: await fixture.positionPresent("charge"),
+				actual: await fixture.resources.positionPresent("charge"),
 				expected: true,
 			});
 
 			await fixture.poll(
 				"a sweep deletes the position created after the retire",
-				async () => !(await fixture.positionPresent("charge")),
+				async () => !(await fixture.resources.positionPresent("charge")),
 				{ afterMs: LONGEST_SWEEP_PERIOD_MS },
 			);
 		},
 
 	"ends a subscription recreated between a sweep's read of its retired entry and its delete as lost, and a second recreate restores it":
 		async (fixture: ContractFixture) => {
-			const hold = fixture.positionDeleteHold();
-			await sweeping(fixture, hold);
+			const hold = fixture.holds.positionDeletes();
+			await sweeping(fixture, { positionDeletes: hold });
 			await retiredCharge(fixture);
 			await fixture.until(
 				"a sweep reads the retired entry and reaches its delete",
@@ -367,27 +303,17 @@ export const retireCases = {
 				{ afterMs: LONGEST_SWEEP_PERIOD_MS },
 			);
 			const probe = new FakeProbe();
-			const recreating = fixture.instance({ probe });
-			recreating.topic(fixture.topic, { retention: SWEPT });
-			const charge = recreating.on(fixture.topic, "charge", fixture.handler());
-			await recreating.declare({
-				recreate: [{ topic: fixture.topic, subscription: "charge" }],
-			});
-			await recreating.start();
+			const { app, charge } = await recreateCharge(fixture, { probe });
+			await app.start();
 
 			hold.release();
 			await fixture.poll(
 				"the recreated subscription ends once the sweep deletes its position",
 				() => charge.state.status === "terminal",
 			);
-			const again = fixture.instance();
-			again.topic(fixture.topic, { retention: SWEPT });
-			again.on(fixture.topic, "charge", fixture.handler());
-			await again.declare({
-				recreate: [{ topic: fixture.topic, subscription: "charge" }],
-			});
+			await recreateCharge(fixture);
 			const later = fixture.instance();
-			later.topic(fixture.topic, { retention: SWEPT });
+			later.topic(fixture.topic, { retention: SHORTEST_WINDOW });
 			const handled = fixture.handler();
 			later.on(fixture.topic, "charge", handled);
 			await later.start();
@@ -408,7 +334,7 @@ export const retireCases = {
 							reason,
 						}),
 					),
-					restored: handled.events.items.map((event) => event.id),
+					restored: handled.ids,
 				},
 				expected: {
 					raced: { reason: "lost", cause: "TopologyLostError" },
@@ -423,14 +349,14 @@ export const retireCases = {
 			await sweeping(fixture);
 			await fixture.instance().retire([{ topic: fixture.topic }]);
 
-			await fixture.createResources("charge");
+			await fixture.resources.createUnrecorded("charge");
 
 			assertClaim({
 				claim:
 					"the racing declaration creates the stream and position again after the retire",
 				actual: {
-					stream: await fixture.topicPresent(),
-					position: await fixture.positionPresent("charge"),
+					stream: await fixture.resources.topicPresent(),
+					position: await fixture.resources.positionPresent("charge"),
 				},
 				expected: { stream: true, position: true },
 			});
@@ -438,8 +364,8 @@ export const retireCases = {
 			await fixture.poll(
 				"a sweep deletes the stream and position created after the retire",
 				async () =>
-					!(await fixture.topicPresent()) &&
-					!(await fixture.positionPresent("charge")),
+					!(await fixture.resources.topicPresent()) &&
+					!(await fixture.resources.positionPresent("charge")),
 				{ afterMs: LONGEST_SWEEP_PERIOD_MS },
 			);
 		},

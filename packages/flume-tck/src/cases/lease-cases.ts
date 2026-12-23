@@ -1,9 +1,4 @@
-import {
-	DeadlineExceededError,
-	Event,
-	EventHandler,
-	SystemClock,
-} from "@joaofnds/flume";
+import { Event, SystemClock } from "@joaofnds/flume";
 import {
 	DEFAULT_MAX_ATTEMPTS,
 	DEFAULT_PARKING_AGE_MS,
@@ -12,17 +7,14 @@ import {
 } from "@joaofnds/flume/testing";
 import { assertClaim } from "../assert-claim";
 import { ContractFixture } from "../contract-fixture";
-import { settingsOf } from "../record-entry";
+import { DeadlineHandler, DeadlineRun } from "../handlers/deadline-handler";
+import { runPast } from "../handlers/run-past";
+import { settingsOf } from "../readings/settings-of";
 import { latestRetryStartMs } from "../retry-curve";
 
 const HANDLER_RUN_MS = 20_000;
 const HANDLER_DEADLINE_MS = 10_000;
 const LONG_LEASE_MS = 60_000;
-
-interface Run {
-	readonly deliveryCount: number;
-	readonly abortedAtDeadline: boolean;
-}
 
 export const leaseCases = {
 	"keeps a delivery from redelivery while its handler runs past the lease":
@@ -30,10 +22,9 @@ export const leaseCases = {
 			const clock = new SystemClock();
 			const finished = fixture.collector<Event>();
 			const app = fixture.instance();
-			const handler = fixture.handler(async (event) => {
-				await new Promise<void>((done) => clock.after(HANDLER_RUN_MS, done));
-				finished.add(event);
-			});
+			const handler = fixture.handler(
+				runPast(HANDLER_RUN_MS, { clock, finished }),
+			);
 			app.topic(fixture.topic);
 			app.on(fixture.topic, "charge", handler, { leaseMs: MIN_LEASE_MS });
 			await app.start();
@@ -47,7 +38,7 @@ export const leaseCases = {
 
 			assertClaim({
 				claim: "the event runs once, as attempt 1, through four leases",
-				actual: handler.events.items.map((event) => event.deliveryCount),
+				actual: handler.deliveryCounts,
 				expected: [1],
 			});
 		},
@@ -55,15 +46,10 @@ export const leaseCases = {
 	"holds a delivery for the lease its record holds, whatever lease the holder declares":
 		async (fixture: ContractFixture) => {
 			const clock = new SystemClock();
-			const runs = fixture.collector<number>();
 			const finished = fixture.collector<Event>();
-			const handler: EventHandler = {
-				async handle(event) {
-					runs.add(event.deliveryCount);
-					await new Promise<void>((done) => clock.after(HANDLER_RUN_MS, done));
-					finished.add(event);
-				},
-			};
+			const handler = fixture.handler(
+				runPast(HANDLER_RUN_MS, { clock, finished }),
+			);
 			const deploy = fixture.instance();
 			deploy.topic(fixture.topic);
 			deploy.on(fixture.topic, "charge", handler, { leaseMs: MIN_LEASE_MS });
@@ -75,7 +61,7 @@ export const leaseCases = {
 			await holder.emit(fixture.topic, 1);
 			await fixture.poll(
 				"the holder runs the delivery",
-				() => runs.items.length === 1,
+				() => handler.events.items.length === 1,
 			);
 			const other = fixture.instance();
 			other.topic(fixture.topic);
@@ -92,7 +78,7 @@ export const leaseCases = {
 			assertClaim({
 				claim:
 					"the event runs once, as attempt 1, through four of the recorded leases",
-				actual: runs.items,
+				actual: handler.deliveryCounts,
 				expected: [1],
 			});
 		},
@@ -101,22 +87,10 @@ export const leaseCases = {
 		fixture: ContractFixture,
 	) => {
 		const probe = new FakeProbe();
-		const runs = fixture.collector<Run>();
-		const handler: EventHandler = {
-			async handle(event, { signal }) {
-				if (event.deliveryCount === 1)
-					await new Promise((aborted) =>
-						signal.addEventListener("abort", aborted, { once: true }),
-					);
-				runs.add({
-					deliveryCount: event.deliveryCount,
-					abortedAtDeadline: signal.reason instanceof DeadlineExceededError,
-				});
-			},
-		};
+		const runs = fixture.collector<DeadlineRun>();
 		const app = fixture.instance({ probe });
 		app.topic(fixture.topic);
-		app.on(fixture.topic, "charge", handler, {
+		app.on(fixture.topic, "charge", new DeadlineHandler(runs), {
 			leaseMs: LONG_LEASE_MS,
 			handlerDeadlineMs: HANDLER_DEADLINE_MS,
 		});
@@ -165,7 +139,7 @@ export const leaseCases = {
 
 			await app.declare();
 
-			const [, entry] = await fixture.entries("charge");
+			const [, entry] = await fixture.records.topicAnd("charge");
 
 			assertClaim({
 				claim:

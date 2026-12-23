@@ -1,0 +1,39 @@
+import { RetryPolicy } from "@joaofnds/flume";
+import { FakeProbe, MIN_LEASE_MS } from "@joaofnds/flume/testing";
+import { ContractFixture } from "../contract-fixture";
+import { fails } from "../handlers/fails";
+import { listed } from "../readings/listed";
+
+export interface LostDeliveryOutcome {
+	readonly runs: readonly number[];
+	readonly parked: readonly unknown[];
+}
+
+export async function parkedAfterALostDelivery(
+	fixture: ContractFixture,
+	maxAttempts: number,
+): Promise<LostDeliveryOutcome> {
+	const probe = new FakeProbe();
+	const { app, readAgainWithinMs } = await fixture.instanceLosingADelivery(
+		"charge",
+		{ probe },
+	);
+	const handler = fixture.handler(fails);
+
+	app.topic(fixture.topic);
+	app.on(fixture.topic, "charge", handler, {
+		leaseMs: MIN_LEASE_MS,
+		retry: new RetryPolicy({ maxAttempts }),
+	});
+	await app.start();
+
+	await app.emit(fixture.topic, 1, { id: "order-1" });
+	await fixture.poll(
+		"the delivery is parked",
+		() => probe.parkedCalls.length > 0,
+		{ afterMs: MIN_LEASE_MS + readAgainWithinMs + fixture.retryLatenessMs },
+	);
+	const parked = await app.parked(fixture.topic, "charge", { limit: 100 });
+
+	return { runs: handler.deliveryCounts, parked: parked.map(listed) };
+}

@@ -1,55 +1,33 @@
-import { Flume, PermanentFailure, Retention } from "@joaofnds/flume";
-import { MIN_RETENTION_AGE_MS } from "@joaofnds/flume/testing";
 import { assertClaim } from "../assert-claim";
 import { ContractFixture } from "../contract-fixture";
+import { declines } from "../handlers/declines";
+import { backlogOf } from "../readings/backlog-of";
+import { backlogSize } from "../readings/backlog-size";
+import { emitNumbered } from "../setups/emit-numbered";
+import { SHORTEST_WINDOW } from "../shortest-retention";
 import { LONGEST_SWEEP_PERIOD_MS } from "../sweep-period";
 
 const EMITTED = 3;
-
-interface Backlog {
-	readonly lag?: number;
-	readonly parked: number;
-}
-
-function backlogOf(app: Flume, subscription: string): Backlog | undefined {
-	const entry = app
-		.status()
-		.backlog.find((backlog) => backlog.subscription === subscription);
-	if (entry === undefined) return undefined;
-
-	return { lag: entry.lag, parked: entry.parked };
-}
-
-function holdsEveryEvent(backlog: Backlog | undefined): boolean {
-	return (backlog?.lag ?? 0) + (backlog?.parked ?? 0) === EMITTED;
-}
 
 export const backlogCases = {
 	"shows in status() what each subscription has yet to receive as its lag and what its parking holds":
 		async (fixture: ContractFixture) => {
 			const app = fixture.instance();
 			app.topic(fixture.topic, {
-				retention: Retention.window({ maxAgeMs: MIN_RETENTION_AGE_MS }),
+				retention: SHORTEST_WINDOW,
 			});
-			app.on(
-				fixture.topic,
-				"charge",
-				fixture.handler(async () => {
-					throw new PermanentFailure("the order cannot be charged");
-				}),
-			);
+			app.on(fixture.topic, "charge", fixture.handler(declines));
 			await app.start();
 			const idle = fixture.instance();
 			idle.on(fixture.topic, "audit", fixture.handler());
 			await idle.declare();
-			for (let event = 1; event <= EMITTED; event += 1)
-				await app.emit(fixture.topic, event);
+			await emitNumbered(app, fixture.topic, EMITTED);
 
 			await fixture.poll(
 				"a sweep reads a backlog holding every event for each subscription",
 				() =>
-					holdsEveryEvent(backlogOf(app, "charge")) &&
-					holdsEveryEvent(backlogOf(app, "audit")),
+					backlogSize(backlogOf(app, "charge")) === EMITTED &&
+					backlogSize(backlogOf(app, "audit")) === EMITTED,
 				{ afterMs: LONGEST_SWEEP_PERIOD_MS },
 			);
 

@@ -1,11 +1,4 @@
-import {
-	DeliveryMode,
-	Flume,
-	InvalidDeclarationError,
-	PublishRejectedError,
-	Retention,
-	RetryPolicy,
-} from "@joaofnds/flume";
+import { DeliveryMode, Retention, RetryPolicy } from "@joaofnds/flume";
 import {
 	DEFAULT_MAX_ATTEMPTS,
 	DEFAULT_RETENTION_AGE_MS,
@@ -14,25 +7,16 @@ import {
 import { assertClaim } from "../assert-claim";
 import { ContractFixture } from "../contract-fixture";
 import { DECLARATION_REREAD_PERIOD_MS } from "../declaration-reread-period";
-import { ending } from "../ending";
-import { outcomeOf } from "../outcome";
-import { RecordEntry } from "../record-entry";
+import { ending } from "../readings/ending";
+import { outcomeOf } from "../readings/outcome-of";
+import { ownerOf } from "../readings/owner-of";
+import { ownershipOf } from "../readings/ownership-of";
+import { declared } from "../setups/declared";
+import { emitNumbered } from "../setups/emit-numbered";
+import { startedOwner } from "../setups/started-owner";
+import { startedProducer } from "../setups/started-producer";
 
 const HOUR_MS = 3_600_000;
-
-function ownership(
-	entry: RecordEntry,
-	start: { readonly from: number; readonly to: number },
-) {
-	if (entry.kind === "absent") return entry;
-
-	return {
-		owner: entry.owner,
-		state: entry.state,
-		declaredDuringStart:
-			entry.declaredAt >= start.from && entry.declaredAt <= start.to,
-	};
-}
 
 export const declarationCases = {
 	"writes each entry of a first declaration with its owner and the server time":
@@ -40,17 +24,17 @@ export const declarationCases = {
 			const app = fixture.instance();
 			app.topic(fixture.topic);
 			app.on(fixture.topic, "charge", fixture.handler());
-			const from = await fixture.serverTime();
+			const from = await fixture.resources.serverTime();
 
 			await app.start();
 
-			const to = await fixture.serverTime();
-			const entries = await fixture.entries("charge");
+			const to = await fixture.resources.serverTime();
+			const entries = await fixture.records.topicAnd("charge");
 
 			assertClaim({
 				claim:
 					"each entry names its owner and a first-declared time read during the start",
-				actual: entries.map((entry) => ownership(entry, { from, to })),
+				actual: entries.map((entry) => ownershipOf(entry, { from, to })),
 				expected: [
 					{ owner: "tck", state: "active", declaredDuringStart: true },
 					{ owner: "tck", state: "active", declaredDuringStart: true },
@@ -61,14 +45,14 @@ export const declarationCases = {
 	"writes the entries of a topic and position that have none": async (
 		fixture: ContractFixture,
 	) => {
-		await fixture.createResources("charge");
+		await fixture.resources.createUnrecorded("charge");
 		const app = fixture.instance();
 		app.topic(fixture.topic);
 		app.on(fixture.topic, "charge", fixture.handler());
 
 		await app.start();
 
-		const entries = await fixture.entries("charge");
+		const entries = await fixture.records.topicAnd("charge");
 
 		assertClaim({
 			claim: "the start writes an entry for each resource it adopts",
@@ -79,7 +63,7 @@ export const declarationCases = {
 
 	"reports each broker setting a topic created elsewhere holds as drift":
 		async (fixture: ContractFixture) => {
-			const differing = await fixture.createDriftedTopic();
+			const differing = await fixture.resources.createDriftedTopic();
 			const app = fixture.instance();
 			app.topic(fixture.topic);
 
@@ -170,7 +154,7 @@ export const declarationCases = {
 			assertClaim({
 				claim:
 					"the start resolves with the subscription waiting in starting, and once admitted it handles the owner's event",
-				actual: [waiting, handler.events.items.map((event) => event.id)],
+				actual: [waiting, handler.ids],
 				expected: ["starting", ["declared-1"]],
 			});
 		},
@@ -179,31 +163,26 @@ export const declarationCases = {
 		async (fixture: ContractFixture) => {
 			const app = fixture.instance();
 			await app.start();
-			const before = await app
-				.emit(fixture.topic, "before")
-				.then(() => "stored", notDeclared);
+			const before = await outcomeOf(app.emit(fixture.topic, "before"));
 			const owner = fixture.instance();
 			owner.topic(fixture.topic);
 			await owner.start();
 
-			const after = await app
-				.emit(fixture.topic, "after")
-				.then(() => "stored", notDeclared);
+			const after = await outcomeOf(app.emit(fixture.topic, "after"));
 
 			assertClaim({
 				claim:
 					"an emit is rejected as not declared before the owner declares the topic and stored after",
 				actual: [before, after],
-				expected: ["not-declared", "stored"],
+				expected: ["not-declared", "resolved"],
 			});
 		},
 
 	"starts a retained subscription on a window topic at the oldest message the topic holds":
 		async (fixture: ContractFixture) => {
-			const owner = await topicOwner(
-				fixture,
-				Retention.window({ maxAgeMs: HOUR_MS }),
-			);
+			const owner = await startedOwner(fixture, {
+				retention: Retention.window({ maxAgeMs: HOUR_MS }),
+			});
 			await owner.emit(fixture.topic, "held", { id: "held-1" });
 			const app = fixture.instance();
 			const handler = fixture.handler();
@@ -218,37 +197,33 @@ export const declarationCases = {
 
 			assertClaim({
 				claim: "the retained subscription handles the event the topic held",
-				actual: handler.events.items.map((event) => event.id),
+				actual: handler.ids,
 				expected: ["held-1"],
 			});
 		},
 
 	"refuses a retained start on an untilAcknowledged topic without creating its position":
 		async (fixture: ContractFixture) => {
-			await topicOwner(
-				fixture,
-				Retention.untilAcknowledged({ maxAgeMs: HOUR_MS }),
-			);
+			await startedOwner(fixture, {
+				retention: Retention.untilAcknowledged({ maxAgeMs: HOUR_MS }),
+			});
 			const app = fixture.instance();
 			app.on(fixture.topic, "archive", fixture.handler(), { from: "retained" });
 
-			const refused = await app.start().then(() => "started", refusedField);
+			const refused = await outcomeOf(app.start());
 
 			assertClaim({
 				claim:
 					"the start is refused naming from, and the subscription has no position",
-				actual: [refused, await fixture.positionPresent("archive")],
+				actual: [refused, await fixture.resources.positionPresent("archive")],
 				expected: ["from", false],
 			});
 		},
 
 	"starts a verifying instance over what a deploy step declared, leaving the entries as written":
 		async (fixture: ContractFixture) => {
-			const deploy = fixture.instance();
-			deploy.topic(fixture.topic);
-			deploy.on(fixture.topic, "charge", fixture.handler());
-			await deploy.declare();
-			const declared = await fixture.entries("charge");
+			await declared(fixture, { subscriptions: ["charge"] });
+			const written = await fixture.records.topicAnd("charge");
 			const app = fixture.instance();
 			app.topic(fixture.topic);
 			const charge = app.on(fixture.topic, "charge", fixture.handler());
@@ -263,18 +238,20 @@ export const declarationCases = {
 			assertClaim({
 				claim:
 					"the verifying start runs the subscription and leaves both entries as the deploy step wrote them",
-				actual: [ending(charge.state), await fixture.entries("charge")],
-				expected: ["running", declared],
+				actual: [
+					ending(charge.state),
+					await fixture.records.topicAnd("charge"),
+				],
+				expected: ["running", written],
 			});
 		},
 
 	"ends the subscriptions of a missing topic as not declared when verifying, creating nothing for them, and starts the rest":
 		async (fixture: ContractFixture) => {
 			const declaredTopic = `${fixture.topic}.declared`;
-			const deploy = fixture.instance();
-			deploy.topic(declaredTopic);
-			deploy.on(declaredTopic, "audit", fixture.handler());
-			const deployed = await outcomeOf(deploy.declare());
+			const deployed = await outcomeOf(
+				declared(fixture, { topic: declaredTopic, subscriptions: ["audit"] }),
+			);
 			const app = fixture.instance();
 			app.topic(fixture.topic);
 			app.topic(declaredTopic);
@@ -295,9 +272,11 @@ export const declarationCases = {
 					deployed,
 					charge: ending(charge.state),
 					audit: ending(audit.state),
-					topic: await fixture.topicPresent(),
-					position: await fixture.positionPresent("charge"),
-					entries: (await fixture.entries("charge")).map((entry) => entry.kind),
+					topic: await fixture.resources.topicPresent(),
+					position: await fixture.resources.positionPresent("charge"),
+					entries: (await fixture.records.topicAnd("charge")).map(
+						(entry) => entry.kind,
+					),
 				},
 				expected: {
 					deployed: "resolved",
@@ -324,10 +303,8 @@ export const declarationCases = {
 
 			const starts = await Promise.allSettled(apps.map((app) => app.start()));
 
-			const producer = fixture.instance();
-			await producer.start();
-			await producer.emit(fixture.topic, 1);
-			await producer.emit(fixture.topic, 2);
+			const producer = await startedProducer(fixture);
+			await emitNumbered(producer, fixture.topic, 2);
 			await fixture.until(
 				"the two events are handled",
 				() => handlers.flatMap((handler) => handler.events.items).length >= 2,
@@ -338,12 +315,10 @@ export const declarationCases = {
 					"both starts resolve, the topic and subscription each have an entry, and the instances handle each event once between them",
 				actual: {
 					starts: starts.map((start) => start.status),
-					entries: (await fixture.entries("charge")).map((entry) => entry.kind),
-					handled: handlers
-						.flatMap((handler) =>
-							handler.events.items.map((event) => event.payload),
-						)
-						.toSorted(),
+					entries: (await fixture.records.topicAnd("charge")).map(
+						(entry) => entry.kind,
+					),
+					handled: handlers.flatMap(({ payloads }) => payloads).toSorted(),
 				},
 				expected: {
 					starts: ["fulfilled", "fulfilled"],
@@ -355,24 +330,20 @@ export const declarationCases = {
 
 	"loses no pending or unread event when a racing first declaration creates the topic and its positions again":
 		async (fixture: ContractFixture) => {
-			const deploy = fixture.instance();
-			deploy.topic(fixture.topic);
-			deploy.on(fixture.topic, "audit", fixture.handler());
-			await deploy.declare();
-			const holding = fixture.gate();
+			await declared(fixture, { subscriptions: ["audit"] });
+			const holding = fixture.holds.gate();
 			const charge = fixture.handler(() => holding.passed);
 			const app = fixture.instance();
 			app.on(fixture.topic, "charge", charge);
 			await app.start();
-			await app.emit(fixture.topic, 1);
-			await app.emit(fixture.topic, 2);
+			await emitNumbered(app, fixture.topic, 2);
 			await fixture.until(
 				"charge holds an event",
 				() => charge.events.items.length > 0,
 			);
 
-			await fixture.createResources("charge");
-			await fixture.createResources("audit");
+			await fixture.resources.createUnrecorded("charge");
+			await fixture.resources.createUnrecorded("audit");
 
 			holding.open();
 			const audit = fixture.handler();
@@ -387,9 +358,7 @@ export const declarationCases = {
 			assertClaim({
 				claim:
 					"each subscription handles each event the topic held when it was created again",
-				actual: [charge, audit].map((handler) =>
-					handler.events.items.map((event) => event.payload).toSorted(),
-				),
+				actual: [charge, audit].map((handler) => handler.payloads.toSorted()),
 				expected: [
 					[1, 2],
 					[1, 2],
@@ -410,7 +379,7 @@ export const declarationCases = {
 				delivery: DeliveryMode.Competing,
 			});
 			await stated.declare();
-			const written = await fixture.entries("charge");
+			const written = await fixture.records.topicAnd("charge");
 			const omitted = fixture.instance();
 			omitted.topic(fixture.topic);
 			omitted.on(fixture.topic, "charge", fixture.handler());
@@ -420,7 +389,7 @@ export const declarationCases = {
 			await omitted.declare();
 			await billing.declare();
 
-			const [, billingEntry] = await fixture.entries("charge", {
+			const [, billingEntry] = await fixture.records.topicAnd("charge", {
 				namespace: "billing",
 			});
 
@@ -429,33 +398,10 @@ export const declarationCases = {
 					"the declaration omitting the defaults reports no drift and leaves the entries as the stated one wrote them, and the billing subscription's entry is owned by billing",
 				actual: {
 					drift: omitted.status().drift,
-					entries: await fixture.entries("charge"),
-					billingOwner:
-						billingEntry?.kind === "present"
-							? billingEntry.owner
-							: billingEntry,
+					entries: await fixture.records.topicAnd("charge"),
+					billingOwner: ownerOf(billingEntry),
 				},
 				expected: { drift: [], entries: written, billingOwner: "billing" },
 			});
 		},
 };
-
-async function topicOwner(
-	fixture: ContractFixture,
-	retention: Retention,
-): Promise<Flume> {
-	const owner = fixture.instance();
-
-	owner.topic(fixture.topic, { retention });
-	await owner.start();
-
-	return owner;
-}
-
-function refusedField(error: unknown): unknown {
-	return error instanceof InvalidDeclarationError ? error.field : error;
-}
-
-function notDeclared(error: unknown): unknown {
-	return error instanceof PublishRejectedError ? error.reason : error;
-}

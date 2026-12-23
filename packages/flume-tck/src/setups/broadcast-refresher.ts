@@ -1,0 +1,66 @@
+import {
+	DeliveryMode,
+	Event,
+	Flume,
+	Retention,
+	RetryPolicy,
+} from "@joaofnds/flume";
+import { FakeProbe, MIN_LEASE_MS } from "@joaofnds/flume/testing";
+import { CollectingHandler } from "../collecting-handler";
+import { ContractFixture } from "../contract-fixture";
+import { InstanceOptions } from "../drivers/case-instances";
+
+const MAX_ATTEMPTS = 3;
+
+export class BroadcastRefresher {
+	readonly app: Flume;
+	readonly handler: CollectingHandler;
+	readonly probe = new FakeProbe();
+
+	private constructor(
+		private readonly fixture: ContractFixture,
+		react: (event: Event) => Promise<void>,
+		options: InstanceOptions,
+	) {
+		this.app = fixture.instance({ ...options, probe: this.probe });
+		this.handler = fixture.handler(react);
+	}
+
+	static async start(
+		fixture: ContractFixture,
+		react: (event: Event) => Promise<void>,
+		{
+			retention,
+			...options
+		}: InstanceOptions & { readonly retention?: Retention } = {},
+	): Promise<BroadcastRefresher> {
+		const refresher = new BroadcastRefresher(fixture, react, options);
+
+		refresher.app.topic(fixture.topic, { retention });
+		refresher.app.on(fixture.topic, "refresh-cache", refresher.handler, {
+			delivery: DeliveryMode.Broadcast,
+			leaseMs: MIN_LEASE_MS,
+			retry: new RetryPolicy({ maxAttempts: MAX_ATTEMPTS }),
+			slots: 2,
+		});
+		await refresher.app.start();
+
+		return refresher;
+	}
+
+	get outcome() {
+		return {
+			runs: this.handler.deliveryCounts,
+			dropped: this.probe.droppedCalls.map(({ cause }) => cause),
+			counted: this.app.status().subscriptions.map(({ dropped }) => dropped),
+		};
+	}
+
+	untilDropped(options?: { readonly afterMs: number }): Promise<void> {
+		return this.fixture.poll(
+			"the delivery is dropped",
+			() => this.probe.droppedCalls.length > 0,
+			options,
+		);
+	}
+}

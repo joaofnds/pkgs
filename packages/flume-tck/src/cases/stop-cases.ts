@@ -1,52 +1,11 @@
-import { DeliveryMode, Event, Flume } from "@joaofnds/flume";
+import { DeliveryMode } from "@joaofnds/flume";
 import { FakeProbe } from "@joaofnds/flume/testing";
 import { assertClaim } from "../assert-claim";
-import { CollectingHandler } from "../collecting-handler";
 import { ContractFixture } from "../contract-fixture";
-import { Gate } from "../gate";
-
-const STOP_DEADLINE_MS = 2_000;
-
-interface Stopping {
-	readonly stopped: Flume;
-	readonly probe: FakeProbe;
-	readonly running: Gate;
-	readonly live: Flume;
-	readonly survivor: CollectingHandler;
-}
-
-async function stoppingWhileHandling(
-	fixture: ContractFixture,
-): Promise<Stopping> {
-	const probe = new FakeProbe();
-	const running = fixture.gate();
-	const entered = fixture.collector<Event>();
-	const stopped = fixture.instance({ probe, stopDeadlineMs: STOP_DEADLINE_MS });
-
-	stopped.topic(fixture.topic);
-	stopped.on(
-		fixture.topic,
-		"charge",
-		fixture.handler(async (event) => {
-			entered.add(event);
-			await running.passed;
-		}),
-	);
-	const live = fixture.instance();
-	const survivor = fixture.handler();
-
-	live.topic(fixture.topic);
-	live.on(fixture.topic, "charge", survivor);
-	await stopped.start();
-	await stopped.emit(fixture.topic, 1);
-	await fixture.until(
-		"the stopping instance runs the event",
-		() => entered.items.length === 1,
-	);
-	await live.start();
-
-	return { stopped, probe, running, live, survivor };
-}
+import {
+	STOP_DEADLINE_MS,
+	stoppingWhileHandling,
+} from "../setups/stopping-while-handling";
 
 export const stopCases = {
 	"acknowledges a handler that finishes while its instance stops, so no instance runs its event again":
@@ -62,7 +21,7 @@ export const stopCases = {
 			);
 			running.open();
 			await stopping;
-			await fixture.nothingPending("charge");
+			await fixture.resources.nothingPending("charge");
 			await live.emit(fixture.topic, 2);
 			await fixture.until(
 				"the survivor handles the later event",
@@ -74,7 +33,7 @@ export const stopCases = {
 					"the stopping instance reports the event it finished handled, and the survivor handles only the later one",
 				actual: {
 					handled: probe.handledCalls.length,
-					survivor: survivor.events.items.map((event) => event.payload),
+					survivor: survivor.payloads,
 				},
 				expected: { handled: 1, survivor: [2] },
 			});
@@ -94,7 +53,7 @@ export const stopCases = {
 
 			assertClaim({
 				claim: "the survivor receives the event as attempt 2",
-				actual: survivor.events.items.map((event) => event.deliveryCount),
+				actual: survivor.deliveryCounts,
 				expected: [2],
 			});
 		},
@@ -121,7 +80,7 @@ export const stopCases = {
 				actual: {
 					handled: probe.handledCalls.length,
 					ackFailed: probe.ackFailedCalls.map(({ error }) => error.name),
-					survivor: survivor.events.items.map((event) => event.deliveryCount),
+					survivor: survivor.deliveryCounts,
 				},
 				expected: {
 					handled: 0,
@@ -134,27 +93,21 @@ export const stopCases = {
 	"drops a broadcast delivery whose handler still runs at the stop cutoff, and reports it dropped as stopped":
 		async (fixture: ContractFixture) => {
 			const probe = new FakeProbe();
-			const running = fixture.gate();
-			const entered = fixture.collector<Event>();
+			const running = fixture.holds.gate();
+			const handler = fixture.handler(() => running.passed);
 			const app = fixture.instance({
 				probe,
 				stopDeadlineMs: STOP_DEADLINE_MS,
 			});
 			app.topic(fixture.topic);
-			app.on(
-				fixture.topic,
-				"refresh-cache",
-				fixture.handler(async (event) => {
-					entered.add(event);
-					await running.passed;
-				}),
-				{ delivery: DeliveryMode.Broadcast },
-			);
+			app.on(fixture.topic, "refresh-cache", handler, {
+				delivery: DeliveryMode.Broadcast,
+			});
 			await app.start();
 			await app.emit(fixture.topic, 1);
 			await fixture.until(
 				"the instance runs the event",
-				() => entered.items.length === 1,
+				() => handler.events.items.length === 1,
 			);
 
 			await app.stop();

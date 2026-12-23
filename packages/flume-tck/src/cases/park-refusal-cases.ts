@@ -1,18 +1,18 @@
-import { PermanentFailure, RetryPolicy } from "@joaofnds/flume";
+import { RetryPolicy } from "@joaofnds/flume";
 import { FakeProbe, MIN_LEASE_MS } from "@joaofnds/flume/testing";
 import { assertClaim } from "../assert-claim";
 import { ContractFixture } from "../contract-fixture";
+import { declinesAfter } from "../handlers/declines-after";
+import { fails } from "../handlers/fails";
+import { parksOf } from "../readings/parks-of";
 
 export const parkRefusalCases = {
 	"reports a refused park and leaves its delivery pending, then parks it on a later delivery once parking writes succeed":
 		async (fixture: ContractFixture) => {
 			const probe = new FakeProbe();
 			const app = fixture.instance({ probe });
-			const holding = fixture.gate();
-			const handler = fixture.handler(async (event) => {
-				if (event.deliveryCount === 1) await holding.passed;
-				throw new PermanentFailure("the order cannot be charged");
-			});
+			const holding = fixture.holds.gate();
+			const handler = fixture.handler(declinesAfter(holding));
 			app.topic(fixture.topic);
 			app.on(fixture.topic, "charge", handler, { leaseMs: MIN_LEASE_MS });
 			await app.start();
@@ -22,7 +22,7 @@ export const parkRefusalCases = {
 				"the handler holds the delivery",
 				() => handler.events.items.length === 1,
 			);
-			const allowParking = await fixture.refuseParkingWrites("charge");
+			const allowParking = await fixture.parking.refuseWrites("charge");
 			holding.open();
 			await fixture.poll(
 				"the park is refused",
@@ -39,14 +39,11 @@ export const parkRefusalCases = {
 				claim:
 					"the refused park leaves the delivery pending, and its next delivery parks it",
 				actual: {
-					runs: handler.events.items.map((event) => event.deliveryCount),
+					runs: handler.deliveryCounts,
 					parkFailed: probe.parkFailedCalls.map(
 						(call) => call.msg.deliveryCount,
 					),
-					parked: probe.parkedCalls.map((call) => [
-						call.cause,
-						call.msg.deliveryCount,
-					]),
+					parked: parksOf(probe),
 				},
 				expected: {
 					runs: [1, 2],
@@ -55,15 +52,13 @@ export const parkRefusalCases = {
 				},
 			});
 		},
+
 	"keeps a delivery past its attempts pending while its parks are refused, refusing its park on every delivery, and parks it as delivery-limit once parking writes succeed":
 		async (fixture: ContractFixture) => {
 			const probe = new FakeProbe();
 			const app = fixture.instance({ probe });
-			const holding = fixture.gate();
-			const handler = fixture.handler(async () => {
-				await holding.passed;
-				throw new Error("charge declined");
-			});
+			const holding = fixture.holds.gate();
+			const handler = fixture.handler(() => holding.passed.then(fails));
 			app.topic(fixture.topic);
 			app.on(fixture.topic, "charge", handler, {
 				leaseMs: MIN_LEASE_MS,
@@ -76,7 +71,7 @@ export const parkRefusalCases = {
 				"the handler holds the delivery",
 				() => handler.events.items.length === 1,
 			);
-			const allowParking = await fixture.refuseParkingWrites("charge");
+			const allowParking = await fixture.parking.refuseWrites("charge");
 			holding.open();
 			await fixture.poll(
 				"the park is refused on three deliveries",
@@ -96,14 +91,11 @@ export const parkRefusalCases = {
 				claim:
 					"a delivery whose park is refused stays pending and comes back once a lease, runs no more than its attempts, and parks once parking writes succeed",
 				actual: {
-					runs: handler.events.items.map((event) => event.deliveryCount),
+					runs: handler.deliveryCounts,
 					parkFailed: probe.parkFailedCalls.map(
 						(call) => call.msg.deliveryCount,
 					),
-					parked: probe.parkedCalls.map((call) => [
-						call.cause,
-						call.msg.deliveryCount,
-					]),
+					parked: parksOf(probe),
 				},
 				expected: {
 					runs: [1],

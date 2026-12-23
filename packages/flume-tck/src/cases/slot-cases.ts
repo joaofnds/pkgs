@@ -1,85 +1,41 @@
-import { EventHandler } from "@joaofnds/flume";
 import { DEFAULT_SLOTS } from "@joaofnds/flume/testing";
 import { assertClaim } from "../assert-claim";
-import { Collector } from "../collector";
 import { ContractFixture } from "../contract-fixture";
-import { Gate } from "../gate";
+import { emitNumbered } from "../setups/emit-numbered";
+import { SlotFleet } from "../setups/slot-fleet";
 
-const FLEET_SIZE = 17;
+const FLEET = Array.from({ length: 17 }, (_, index) => `instance ${index + 1}`);
 const QUEUED_EVENTS = 100;
-
-type Holder = "two slots" | "default slots" | "one slot";
-
-function holding(
-	holder: Holder,
-	runs: Collector<Holder>,
-	released: Gate,
-): EventHandler {
-	return {
-		async handle() {
-			runs.add(holder);
-			await released.passed;
-		},
-	};
-}
-
-interface SlotHolder {
-	readonly holder: Holder;
-	readonly slots?: number;
-	readonly runs: Collector<Holder>;
-	readonly released: Gate;
-}
-
-async function started(
-	fixture: ContractFixture,
-	{ holder, slots, runs, released }: SlotHolder,
-) {
-	const app = fixture.instance();
-
-	app.topic(fixture.topic);
-	app.on(fixture.topic, "charge", holding(holder, runs, released), { slots });
-	await app.start();
-
-	return app;
-}
 
 export const slotCases = {
 	"runs no more handlers at once on an instance than its slots, four by default":
 		async (fixture: ContractFixture) => {
-			const runs = fixture.collector<Holder>();
-			const released = fixture.gate();
-			const twoSlots = await started(fixture, {
-				holder: "two slots",
-				slots: 2,
-				runs,
-				released,
-			});
+			const fleet = new SlotFleet(fixture);
+			const twoSlots = await fleet.start("two slots", 2);
 
-			for (let event = 1; event <= 7; event++)
-				await twoSlots.emit(fixture.topic, event);
+			await emitNumbered(twoSlots, fixture.topic, 7);
 			await fixture.until(
 				"the instance with two slots runs two events",
-				() => runs.items.length >= 2,
+				() => fleet.running >= 2,
 			);
-			await started(fixture, { holder: "default slots", runs, released });
+			await fleet.start("default slots");
 			await fixture.until(
 				"the instance with default slots runs four more",
-				() => runs.items.length >= 6,
+				() => fleet.running >= 6,
 			);
-			await started(fixture, { holder: "one slot", slots: 1, runs, released });
+			await fleet.start("one slot", 1);
 			await fixture.until(
 				"the instance with one slot runs the last",
-				() => runs.items.length >= 7,
+				() => fleet.running >= 7,
 			);
 
 			assertClaim({
 				claim:
 					"each instance runs as many events as its slots, and reads none it cannot run",
 				actual: {
-					"two slots": runs.items.filter((run) => run === "two slots").length,
-					"default slots": runs.items.filter((run) => run === "default slots")
-						.length,
-					"one slot": runs.items.filter((run) => run === "one slot").length,
+					"two slots": fleet.runningOn("two slots"),
+					"default slots": fleet.runningOn("default slots"),
+					"one slot": fleet.runningOn("one slot"),
 				},
 				expected: { "two slots": 2, "default slots": 4, "one slot": 1 },
 			});
@@ -87,37 +43,19 @@ export const slotCases = {
 
 	"runs the slots of every instance at once, with no ceiling across the fleet":
 		async (fixture: ContractFixture) => {
-			const runs = fixture.collector<number>();
-			const released = fixture.gate();
-			const fleet = [];
-			for (let instance = 0; instance < FLEET_SIZE; instance++) {
-				const app = fixture.instance();
+			const fleet = new SlotFleet(fixture);
+			const [first] = await fleet.startEach(FLEET);
 
-				app.topic(fixture.topic);
-				app.on(fixture.topic, "charge", {
-					async handle() {
-						runs.add(instance);
-						await released.passed;
-					},
-				});
-				await app.start();
-				fleet.push(app);
-			}
-
-			for (let event = 1; event <= QUEUED_EVENTS; event++)
-				await fleet[event % FLEET_SIZE]?.emit(fixture.topic, event);
+			await emitNumbered(first, fixture.topic, QUEUED_EVENTS);
 			await fixture.until(
 				"every instance runs as many events as its slots",
-				() => runs.items.length >= FLEET_SIZE * DEFAULT_SLOTS,
+				() => fleet.running >= FLEET.length * DEFAULT_SLOTS,
 			);
 
 			assertClaim({
 				claim: "each of the 17 instances runs its four slots at once",
-				actual: Array.from(
-					{ length: FLEET_SIZE },
-					(_, instance) => runs.items.filter((run) => run === instance).length,
-				),
-				expected: Array.from({ length: FLEET_SIZE }, () => DEFAULT_SLOTS),
+				actual: FLEET.map((name) => fleet.runningOn(name)),
+				expected: FLEET.map(() => DEFAULT_SLOTS),
 			});
 		},
 };

@@ -1,55 +1,39 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 import { Broker, SystemClock, Topic } from "@joaofnds/flume";
-import { FakeRandom, FakeServer } from "@joaofnds/flume/testing";
-import { AlteredSweep } from "../src/altered-sweep";
+import { FakeServer } from "@joaofnds/flume/testing";
 import { Collector } from "../src/collector";
-import { RetentionAlteredBroker } from "../src/retention-altered-broker";
 import { SweepRendezvous } from "../src/sweep-rendezvous";
 import { ConditionWait } from "../src/wait";
 import { nextTurn } from "./next-turn";
+import { recordedSweeper } from "./recorded-sweeper";
 import { windowSweep } from "./window-sweep";
 
 const orders = new Topic("orders");
 
-describe("SweepRendezvous", () => {
-	let server: FakeServer;
+describe(SweepRendezvous, () => {
 	let started: string[];
 	let rendezvous: SweepRendezvous;
+	let first: Broker;
+	let second: Broker;
 
-	beforeEach(() => {
+	beforeEach(async () => {
 		const clock = new SystemClock();
+		const server = new FakeServer({ clock });
 
-		server = new FakeServer({ clock });
 		started = [];
 		rendezvous = new SweepRendezvous(
 			2,
 			new Collector(new ConditionWait(clock, 1_000)),
 		);
+		first = rendezvous.broker(
+			await recordedSweeper(server, { id: "a", started }),
+		);
+		second = rendezvous.broker(
+			await recordedSweeper(server, { id: "b", started }),
+		);
 	});
 
-	async function instance(id: string): Promise<Broker> {
-		const fake = server.connect({
-			id,
-			clock: new SystemClock(),
-			random: new FakeRandom(),
-		});
-
-		await fake.connect(new AbortController().signal);
-		const recording = new RetentionAlteredBroker(
-			fake,
-			(retention) =>
-				new AlteredSweep(retention, (wrapped, sweep) => {
-					started.push(id);
-					return wrapped.sweep(sweep);
-				}),
-		);
-
-		return rendezvous.broker(recording);
-	}
-
 	it("holds a sweep until every instance reaches one, then runs them together", async () => {
-		const [first, second] = [await instance("a"), await instance("b")];
-
 		const firstSweep = first.retention.sweep(windowSweep(orders));
 		await nextTurn();
 		const alone = [...started];
@@ -70,7 +54,6 @@ describe("SweepRendezvous", () => {
 	});
 
 	it("lets a sweep whose period passes while it waits leave without sweeping, and counts it out of the round", async () => {
-		const [first, second] = [await instance("a"), await instance("b")];
 		const period = new AbortController();
 		const leaving = first.retention.sweep(windowSweep(orders, period.signal));
 

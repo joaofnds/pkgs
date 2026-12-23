@@ -12,12 +12,10 @@ export function nominalRetryDelayMs(failedAttempt: number): number {
 	);
 }
 
-/** The earliest a retry may start after the attempt it follows failed. */
 export function earliestRetryStartMs(failedAttempt: number): number {
 	return Math.ceil(nominalRetryDelayMs(failedAttempt) * JITTER_LOWER_FRACTION);
 }
 
-/** The latest a retry may start after the attempt it follows failed, on an adapter as late as `retryLatenessMs`. */
 export function latestRetryStartMs({
 	failedAttempt,
 	retryLatenessMs,
@@ -26,4 +24,16 @@ export function latestRetryStartMs({
 	readonly retryLatenessMs: number;
 }): number {
 	return nominalRetryDelayMs(failedAttempt) + retryLatenessMs;
+}
+
+export function retryBudgetMs({
+	attempts,
+	retryLatenessMs,
+}: {
+	readonly attempts: number;
+	readonly retryLatenessMs: number;
+}): number {
+	return Array.from({ length: attempts - 1 }, (_, index) =>
+		latestRetryStartMs({ failedAttempt: index + 1, retryLatenessMs }),
+	).reduce((budgetMs, startMs) => budgetMs + startMs, 0);
 }

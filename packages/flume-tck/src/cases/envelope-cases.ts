@@ -1,148 +1,19 @@
-import {
-	DeliveryMode,
-	EventId,
-	ParkedMessage,
-	PermanentFailure,
-	PublishRejectedError,
-	Retention,
-} from "@joaofnds/flume";
-import {
-	Envelope,
-	FakeProbe,
-	MAX_LIVE_FRAME_BYTES,
-	MAX_PAYLOAD_BYTES,
-} from "@joaofnds/flume/testing";
+import { Retention } from "@joaofnds/flume";
+import { FakeProbe, MAX_PAYLOAD_BYTES } from "@joaofnds/flume/testing";
 import { assertClaim } from "../assert-claim";
-import { ContractCase } from "../contract-case";
+import { dropsOnBroadcastWithoutRunning } from "../case-templates/drops-on-broadcast-without-running";
+import { parksWithoutRunning } from "../case-templates/parks-without-running";
 import { ContractFixture } from "../contract-fixture";
+import { cutShort } from "../frames/cut-short";
+import { ofALaterVersion } from "../frames/of-a-later-version";
+import { overTheFrameLimit } from "../frames/over-the-frame-limit";
+import { withPayloadNotUtf8 } from "../frames/with-payload-not-utf8";
+import { declinesDuring } from "../handlers/declines-during";
+import { Fault } from "../handlers/fault";
+import { outcomeOf } from "../readings/outcome-of";
+import { parkedAsPublished } from "../readings/parked-as-published";
 
-const encoder = new TextEncoder();
-const DISPATCHED_AT = new Date("2026-01-01T00:00:00Z");
 const HOUR_MS = 60 * 60 * 1000;
-
-function frame(payload: Uint8Array): Uint8Array {
-	return Envelope.encode(
-		{
-			id: new EventId({ producer: "tck", value: "raw" }),
-			dispatchedAt: DISPATCHED_AT,
-		},
-		payload,
-	);
-}
-
-function ofALaterVersion(): Uint8Array {
-	const later = frame(encoder.encode('"charge"'));
-
-	later[0] += 1;
-
-	return later;
-}
-
-function cutShort(): Uint8Array {
-	const whole = frame(encoder.encode('"charge"'));
-	return whole.slice(0, whole.byteLength - 1);
-}
-
-function withPayloadNotUtf8(): Uint8Array {
-	return frame(Uint8Array.of(0xff, 0xfe, 0xfd));
-}
-
-function overTheFrameLimit(): Uint8Array {
-	return new Uint8Array(MAX_LIVE_FRAME_BYTES + 1).fill(1);
-}
-
-function outcomeOf(emit: Promise<void>): Promise<unknown> {
-	return emit.then(
-		() => "stored",
-		(error: unknown) =>
-			error instanceof PublishRejectedError ? error.reason : error,
-	);
-}
-
-function sameBytes(left: Uint8Array, right: Uint8Array): boolean {
-	return (
-		left.byteLength === right.byteLength &&
-		left.every((byte, index) => byte === right[index])
-	);
-}
-
-function asParked(message: ParkedMessage, published: Uint8Array): unknown {
-	if (message.kind === "undecodable") return message.error;
-
-	return [
-		message.cause,
-		message.deliveryCount,
-		sameBytes(message.body, published),
-	];
-}
-
-function parksWithoutRunning(
-	body: () => Uint8Array,
-	cause: string,
-): ContractCase {
-	return async (fixture) => {
-		const probe = new FakeProbe();
-		const app = fixture.instance({ probe });
-		const handler = fixture.handler();
-
-		app.topic(fixture.topic);
-		app.on(fixture.topic, "charge", handler);
-		await app.start();
-		const published = body();
-
-		await fixture.publish(published);
-		await fixture.poll(
-			"the delivery is parked",
-			() => probe.parkedCalls.length > 0,
-		);
-
-		const parked = await app.parked(fixture.topic, "charge", { limit: 100 });
-
-		assertClaim({
-			claim:
-				"the delivery parks once with its cause and the bytes it arrived with, and its handler never runs",
-			actual: {
-				runs: handler.events.items.length,
-				parked: parked.map((message) => asParked(message, published)),
-			},
-			expected: { runs: 0, parked: [[cause, 1, true]] },
-		});
-	};
-}
-
-function dropsOnBroadcastWithoutRunning(
-	body: () => Uint8Array,
-	cause: string,
-): ContractCase {
-	return async (fixture) => {
-		const probe = new FakeProbe();
-		const app = fixture.instance({ probe });
-		const handler = fixture.handler();
-
-		app.topic(fixture.topic);
-		app.on(fixture.topic, "refresh-cache", handler, {
-			delivery: DeliveryMode.Broadcast,
-		});
-		await app.start();
-
-		await fixture.publish(body());
-		await fixture.poll(
-			"the delivery is dropped",
-			() => probe.droppedCalls.length > 0,
-		);
-
-		assertClaim({
-			claim:
-				"the broadcast delivery drops once with its cause and counts in the subscription's status, and its handler never runs",
-			actual: {
-				runs: handler.events.items.length,
-				dropped: probe.droppedCalls.map((call) => call.cause),
-				counted: app.status().subscriptions.map((sub) => sub.dropped),
-			},
-			expected: { runs: 0, dropped: [cause], counted: [1] },
-		});
-	};
-}
 
 export const envelopeCases = {
 	"parks a delivery whose frame is of an envelope version it does not support as unsupported, without running its handler":
@@ -170,15 +41,13 @@ export const envelopeCases = {
 		async (fixture: ContractFixture) => {
 			const probe = new FakeProbe();
 			const app = fixture.instance({ probe });
-			let fixed = false;
-			const handler = fixture.handler(async () => {
-				if (!fixed) throw new PermanentFailure("the order cannot be charged");
-			});
+			const provider = new Fault();
+			const handler = fixture.handler(declinesDuring(provider));
 			app.topic(fixture.topic);
 			app.on(fixture.topic, "charge", handler);
 			await app.start();
 			const truncated = cutShort();
-			await fixture.publish(truncated);
+			await fixture.resources.publish(truncated);
 			await fixture.poll(
 				"the cut-short delivery is parked",
 				() => probe.parkedCalls.length === 1,
@@ -188,7 +57,7 @@ export const envelopeCases = {
 				"the whole delivery is parked behind it",
 				() => probe.parkedCalls.length === 2,
 			);
-			fixed = true;
+			provider.repair();
 
 			const redriven = await app.redrive(fixture.topic, "charge", {
 				limit: 1,
@@ -206,9 +75,11 @@ export const envelopeCases = {
 				actual: {
 					moved: redriven.moved,
 					skipped: redriven.skipped.map((message) =>
-						asParked(message, truncated),
+						parkedAsPublished(message, truncated),
 					),
-					parked: parked.map((message) => asParked(message, truncated)),
+					parked: parked.map((message) =>
+						parkedAsPublished(message, truncated),
+					),
 				},
 				expected: {
 					moved: 1,
@@ -233,7 +104,7 @@ export const envelopeCases = {
 			assertClaim({
 				claim:
 					"an emit a byte over the payload bound is rejected and not stored",
-				actual: { over, stored: await fixture.topicLength() },
+				actual: { over, stored: await fixture.resources.topicLength() },
 				expected: { over: "frame-too-large", stored: 0 },
 			});
 
@@ -243,8 +114,8 @@ export const envelopeCases = {
 
 			assertClaim({
 				claim: "an emit at the payload bound is stored",
-				actual: { atBound, stored: await fixture.topicLength() },
-				expected: { atBound: "stored", stored: 1 },
+				actual: { atBound, stored: await fixture.resources.topicLength() },
+				expected: { atBound: "resolved", stored: 1 },
 			});
 		},
 };

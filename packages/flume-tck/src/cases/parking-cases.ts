@@ -1,99 +1,27 @@
-import {
-	Codec,
-	EventHandler,
-	Flume,
-	JsonCodec,
-	ParkedMessage,
-	PermanentFailure,
-} from "@joaofnds/flume";
 import { FakeProbe, MIN_LEASE_MS } from "@joaofnds/flume/testing";
 import { assertClaim } from "../assert-claim";
-import { CollectingHandler } from "../collecting-handler";
 import { ContractFixture } from "../contract-fixture";
-import { ending } from "../ending";
-import { listed } from "../listed";
-import { latestRetryStartMs } from "../retry-curve";
-
-const json = new JsonCodec();
-const undecodable: Codec = {
-	encodeInto: (value, destination) => json.encodeInto(value, destination),
-	decode: () => {
-		throw new PermanentFailure("the payload cannot be decoded");
-	},
-};
-
-function parkedFor(message: ParkedMessage): unknown {
-	if (message.kind === "undecodable") return message.error;
-
-	return [message.eventId?.value, message.cause];
-}
-
-async function charging(
-	fixture: ContractFixture,
-	app: Flume,
-	handler: EventHandler,
-): Promise<void> {
-	app.topic(fixture.topic);
-	app.on(fixture.topic, "charge", handler, { leaseMs: MIN_LEASE_MS });
-	await app.start();
-}
-
-interface ParkedCharges {
-	readonly app: Flume;
-	readonly other: Flume;
-	readonly charge: CollectingHandler;
-	readonly refund: CollectingHandler;
-}
-
-async function twoInstancesParkingEveryCharge(
-	fixture: ContractFixture,
-): Promise<ParkedCharges> {
-	const probe = new FakeProbe();
-	const app = fixture.instance({ probe });
-	let fixed = false;
-	const charge = fixture.handler(async (event) => {
-		if (fixed) return;
-
-		if (event.deliveryCount === 1)
-			throw new Error("the payment provider is unreachable");
-
-		throw new PermanentFailure("the order cannot be charged");
-	});
-	const refund = fixture.handler();
-
-	app.topic(fixture.topic);
-	app.on(fixture.topic, "charge", charge, { leaseMs: MIN_LEASE_MS });
-	app.on(fixture.topic, "refund", refund);
-	await app.start();
-	const other = fixture.instance({ probe });
-
-	await charging(fixture, other, charge);
-
-	for (const id of ["first", "second", "third"])
-		await app.emit(fixture.topic, id, { id });
-	await fixture.poll(
-		"every charge parks after its retry",
-		() => probe.parkedCalls.length === 3,
-		{
-			afterMs: latestRetryStartMs({
-				failedAttempt: 1,
-				retryLatenessMs: fixture.retryLatenessMs,
-			}),
-		},
-	);
-	fixed = true;
-
-	return { app, other, charge, refund };
-}
+import { declines } from "../handlers/declines";
+import { declinesAfter } from "../handlers/declines-after";
+import { declinesEvent } from "../handlers/declines-event";
+import { ending } from "../readings/ending";
+import { listed } from "../readings/listed";
+import { lostParkingsOf } from "../readings/lost-parkings-of";
+import { parkedCause } from "../readings/parked-cause";
+import { parkedExpiriesOf } from "../readings/parked-expiries-of";
+import { parkedId } from "../readings/parked-id";
+import { parksOf } from "../readings/parks-of";
+import { charging } from "../setups/charging";
+import { emitUnderOwnIds } from "../setups/emit-under-own-ids";
+import { twoInstancesParkingEveryCharge } from "../setups/two-instances-parking-every-charge";
+import { UndecodableCodec } from "../undecodable-codec";
 
 export const parkingCases = {
 	"parks a delivery whose handler throws PermanentFailure on its first delivery":
 		async (fixture: ContractFixture) => {
 			const probe = new FakeProbe();
 			const app = fixture.instance({ probe });
-			const handler = fixture.handler(async () => {
-				throw new PermanentFailure("the order cannot be charged");
-			});
+			const handler = fixture.handler(declines);
 			app.topic(fixture.topic);
 			app.on(fixture.topic, "charge", handler);
 			await app.start();
@@ -108,7 +36,7 @@ export const parkingCases = {
 				claim:
 					"the handler runs once, then the delivery parks as a permanent failure",
 				actual: {
-					runs: handler.events.items.map((event) => event.deliveryCount),
+					runs: handler.deliveryCounts,
 					parked: probe.parkedCalls.map((call) => call.cause),
 				},
 				expected: { runs: [1], parked: ["permanent-failure"] },
@@ -118,7 +46,7 @@ export const parkingCases = {
 	"parks a delivery its codec refuses with PermanentFailure on its first delivery without running its handler":
 		async (fixture: ContractFixture) => {
 			const probe = new FakeProbe();
-			const app = fixture.instance({ probe, codec: undecodable });
+			const app = fixture.instance({ probe, codec: new UndecodableCodec() });
 			const handler = fixture.handler();
 			app.topic(fixture.topic);
 			app.on(fixture.topic, "charge", handler);
@@ -135,10 +63,7 @@ export const parkingCases = {
 					"the delivery parks at once as an invalid envelope and its handler never runs",
 				actual: {
 					runs: handler.events.items.length,
-					parked: probe.parkedCalls.map((call) => [
-						call.cause,
-						call.msg.deliveryCount,
-					]),
+					parked: parksOf(probe),
 				},
 				expected: { runs: 0, parked: [["invalid-envelope", 1]] },
 			});
@@ -148,29 +73,17 @@ export const parkingCases = {
 		async (fixture: ContractFixture) => {
 			const probe = new FakeProbe();
 			const app = fixture.instance({ probe });
-			const charge = fixture.handler(async () => {
-				throw new PermanentFailure("the order cannot be charged");
-			});
-			const refund = fixture.handler(async (event) => {
-				if (event.id === "second")
-					throw new PermanentFailure("the refund cannot be issued");
-			});
+			const charge = fixture.handler(declines);
+			const refund = fixture.handler(declinesEvent("second"));
 			app.topic(fixture.topic);
-			app.on(fixture.topic, "charge", charge);
+			app.on(fixture.topic, "charge", charge, { slots: 1 });
 			app.on(fixture.topic, "refund", refund);
 			await app.start();
 
-			for (const [parks, id] of ["first", "second", "third"].entries()) {
-				await app.emit(fixture.topic, id, { id });
-				await fixture.poll(
-					`${id} is parked`,
-					() =>
-						probe.parkedCalls.filter((call) => call.sub.name === "charge")
-							.length > parks,
-				);
-			}
-			await fixture.poll("the sibling parks second", () =>
-				probe.parkedCalls.some((call) => call.sub.name === "refund"),
+			await emitUnderOwnIds(app, fixture.topic, ["first", "second", "third"]);
+			await fixture.poll(
+				"both subscriptions park what they decline",
+				() => probe.parkedCalls.length === 4,
 			);
 			const firstPage = await app.parked(fixture.topic, "charge", {
 				limit: 2,
@@ -204,14 +117,12 @@ export const parkingCases = {
 
 	"parks a delivery once when the instance that parked it dies before acknowledging it, and another instance parks it again":
 		async (fixture: ContractFixture) => {
-			const declines = fixture.handler(async () => {
-				throw new PermanentFailure("the order cannot be charged");
-			});
+			const declining = fixture.handler(declines);
 			const dyingProbe = new FakeProbe();
 			const dying = await fixture.instanceRefusingAcknowledgements({
 				probe: dyingProbe,
 			});
-			await charging(fixture, dying, declines);
+			await charging(fixture, dying, declining);
 			await dying.emit(fixture.topic, 1, { id: "order-1" });
 			await fixture.poll(
 				"the dying instance's park is answered",
@@ -222,7 +133,7 @@ export const parkingCases = {
 			const probe = new FakeProbe();
 			const survivor = fixture.instance({ probe });
 
-			await charging(fixture, survivor, declines);
+			await charging(fixture, survivor, declining);
 			await fixture.poll(
 				"the surviving instance parks the delivery",
 				() => probe.parkedCalls.length > 0,
@@ -234,7 +145,7 @@ export const parkingCases = {
 
 			assertClaim({
 				claim: "the subscription holds one parked message for the delivery",
-				actual: parked.map(parkedFor),
+				actual: parked.map(parkedCause),
 				expected: [["order-1", "permanent-failure"]],
 			});
 		},
@@ -243,22 +154,19 @@ export const parkingCases = {
 		async (fixture: ContractFixture) => {
 			const probe = new FakeProbe();
 			const app = fixture.instance({ probe });
-			const holding = fixture.gate();
-			const declines = fixture.handler(async (event) => {
-				if (event.deliveryCount === 1) await holding.passed;
-				throw new PermanentFailure("the order cannot be charged");
-			});
+			const holding = fixture.holds.gate();
+			const declining = fixture.handler(declinesAfter(holding));
 			app.topic(fixture.topic);
-			const charge = app.on(fixture.topic, "charge", declines, {
+			const charge = app.on(fixture.topic, "charge", declining, {
 				leaseMs: MIN_LEASE_MS,
 			});
 			await app.start();
 			await app.emit(fixture.topic, 1, { id: "order-1" });
 			await fixture.until(
 				"the handler holds the delivery",
-				() => declines.events.items.length === 1,
+				() => declining.events.items.length === 1,
 			);
-			await fixture.deleteParking("charge");
+			await fixture.parking.delete("charge");
 			holding.open();
 			await fixture.poll(
 				"the park fails and the subscription ends",
@@ -270,7 +178,7 @@ export const parkingCases = {
 			await app.stop();
 			const recreating = fixture.instance();
 			recreating.topic(fixture.topic);
-			recreating.on(fixture.topic, "charge", declines, {
+			recreating.on(fixture.topic, "charge", declining, {
 				leaseMs: MIN_LEASE_MS,
 			});
 			await recreating.declare({
@@ -279,7 +187,7 @@ export const parkingCases = {
 			const laterProbe = new FakeProbe();
 			const later = fixture.instance({ probe: laterProbe });
 
-			await charging(fixture, later, declines);
+			await charging(fixture, later, declining);
 			await fixture.poll(
 				"the recreated subscription parks the delivery",
 				() => laterProbe.parkedCalls.length > 0,
@@ -293,7 +201,7 @@ export const parkingCases = {
 					afterPark,
 					parked: (
 						await later.parked(fixture.topic, "charge", { limit: 100 })
-					).map(parkedFor),
+					).map(parkedCause),
 				},
 				expected: {
 					afterPark: { reason: "lost", cause: "TopologyLostError" },
@@ -301,52 +209,36 @@ export const parkingCases = {
 				},
 			});
 		},
+
 	"counts an unknown number of expired parked messages for a subscription whose park finds its parking deleted, and no gap":
 		async (fixture: ContractFixture) => {
 			const probe = new FakeProbe();
 			const app = fixture.instance({ probe });
-			const declines = fixture.handler(() => {
-				throw new PermanentFailure("the order cannot be charged");
-			});
+			const declining = fixture.handler(declines);
 			const audit = fixture.handler();
 			app.topic(fixture.topic);
-			app.on(fixture.topic, "charge", declines);
+			app.on(fixture.topic, "charge", declining);
 			app.on(fixture.topic, "audit", audit);
 			await app.start();
-			await fixture.deleteParking("charge");
+			await fixture.parking.delete("charge");
 
 			await app.emit(fixture.topic, 1, { id: "order-1" });
 			await fixture.poll(
 				"the park that found the parking deleted is counted",
 				() =>
 					probe.parkedExpiredCalls.length > 0 &&
-					(app.status().gaps.find((gaps) => gaps.subscription === "charge")
-						?.parkedUnknown.count ?? 0) > 0,
+					lostParkingsOf(app, "charge") > 0,
 			);
 			await app.emit(fixture.topic, 2, { id: "after-1" });
 			await fixture.until(
 				"a sibling handles an event emitted after the count",
-				() => audit.events.items.some((event) => event.id === "after-1"),
+				() => audit.ids.includes("after-1"),
 			);
 
 			assertClaim({
 				claim:
 					"status() and the probe carry one unknown count of expired parked messages for the subscription, and no gap",
-				actual: {
-					status: app.status().gaps.map((gaps) => ({
-						subscription: gaps.subscription,
-						unknown: gaps.unknown.count,
-						parkedUnknown: gaps.parkedUnknown.count,
-					})),
-					expired: probe.parkedExpiredCalls.map(
-						({ subscription, count, bound }) => ({
-							subscription,
-							count,
-							bound,
-						}),
-					),
-					gaps: probe.gapCalls.length,
-				},
+				actual: parkedExpiriesOf(app, probe),
 				expected: {
 					status: [{ subscription: "charge", unknown: 0, parkedUnknown: 1 }],
 					expired: [{ subscription: "charge", count: 1, bound: "unknown" }],
@@ -362,7 +254,7 @@ export const parkingCases = {
 			earlier.on(fixture.topic, "charge", fixture.handler());
 			await earlier.start();
 			await earlier.stop();
-			await fixture.deleteParking("charge");
+			await fixture.parking.delete("charge");
 			const probe = new FakeProbe();
 			const app = fixture.instance({ probe });
 			app.topic(fixture.topic);
@@ -371,7 +263,7 @@ export const parkingCases = {
 			await app.start();
 			await fixture.poll(
 				"the lost parking is counted",
-				() => (app.status().gaps[0]?.parkedUnknown.count ?? 0) > 0,
+				() => lostParkingsOf(app, "charge") > 0,
 			);
 
 			assertClaim({
@@ -379,19 +271,7 @@ export const parkingCases = {
 					"the start ends the subscription as lost, and status() and the probe carry one unknown count of expired parked messages for it, and no gap",
 				actual: {
 					ending: ending(charge.state),
-					status: app.status().gaps.map((gaps) => ({
-						subscription: gaps.subscription,
-						unknown: gaps.unknown.count,
-						parkedUnknown: gaps.parkedUnknown.count,
-					})),
-					expired: probe.parkedExpiredCalls.map(
-						({ subscription, count, bound }) => ({
-							subscription,
-							count,
-							bound,
-						}),
-					),
-					gaps: probe.gapCalls.length,
+					...parkedExpiriesOf(app, probe),
 				},
 				expected: {
 					ending: { reason: "lost", cause: "TopologyLostError" },
@@ -430,7 +310,7 @@ export const parkingCases = {
 					charges: charge.events.items
 						.map((event) => `${event.id}@${event.deliveryCount}`)
 						.sort(),
-					refunds: refund.events.items.map((event) => event.id).sort(),
+					refunds: refund.ids.sort(),
 					parked: (
 						await app.parked(fixture.topic, "charge", { limit: 100 })
 					).map(listed),
@@ -454,24 +334,19 @@ export const parkingCases = {
 				},
 			});
 		},
+
 	"keeps the parked messages of two subscriptions apart when one's namespace and name join into the other's":
 		async (fixture: ContractFixture) => {
 			const probe = new FakeProbe();
-			const declining = (id: string) =>
-				fixture.handler(async (event) => {
-					if (event.id === id)
-						throw new PermanentFailure("the order cannot be charged");
-				});
 			const outer = fixture.instance({ namespace: "a.b", probe });
 			outer.topic(fixture.topic);
-			outer.on(fixture.topic, "c", declining("first"));
+			outer.on(fixture.topic, "c", fixture.handler(declinesEvent("first")));
 			const inner = fixture.instance({ namespace: "a", probe });
-			inner.on(fixture.topic, "b.c", declining("second"));
+			inner.on(fixture.topic, "b.c", fixture.handler(declinesEvent("second")));
 			await outer.start();
 			await inner.start();
 
-			for (const id of ["first", "second"])
-				await outer.emit(fixture.topic, id, { id });
+			await emitUnderOwnIds(outer, fixture.topic, ["first", "second"]);
 			await fixture.poll(
 				"each subscription parks one message",
 				() => probe.parkedCalls.length === 2,
@@ -493,17 +368,16 @@ export const parkingCases = {
 				},
 			});
 		},
+
 	"lists a parked record whose bytes do not decode, in its place among the subscription's parked messages, with the error that refused them":
 		async (fixture: ContractFixture) => {
 			const probe = new FakeProbe();
 			const app = fixture.instance({ probe });
-			const declines = fixture.handler(async () => {
-				throw new PermanentFailure("the order cannot be charged");
-			});
-			await charging(fixture, app, declines);
+			const declining = fixture.handler(declines);
+			await charging(fixture, app, declining);
 			await app.emit(fixture.topic, 1, { id: "first" });
 			await fixture.poll("first is parked", () => probe.parkedCalls.length > 0);
-			await fixture.storeParkedRecord(
+			await fixture.parking.store(
 				"charge",
 				new TextEncoder().encode("not a dead letter"),
 			);
@@ -518,11 +392,7 @@ export const parkingCases = {
 			assertClaim({
 				claim:
 					"the listing holds the undecodable record between the two parked messages, with the error that refused it",
-				actual: parked.map((message) =>
-					message.kind === "undecodable"
-						? message.error.name
-						: message.eventId?.value,
-				),
+				actual: parked.map(parkedId),
 				expected: ["first", "InvalidDeadLetterError", "second"],
 			});
 		},

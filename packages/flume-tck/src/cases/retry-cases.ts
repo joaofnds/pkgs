@@ -1,222 +1,26 @@
-import {
-	Clock,
-	Flume,
-	PermanentFailure,
-	RetryPolicy,
-	SystemClock,
-} from "@joaofnds/flume";
-import {
-	DEFAULT_MAX_ATTEMPTS,
-	FakeProbe,
-	MIN_LEASE_MS,
-} from "@joaofnds/flume/testing";
+import { RetryPolicy, SystemClock } from "@joaofnds/flume";
+import { FakeProbe, MIN_LEASE_MS } from "@joaofnds/flume/testing";
 import { assertClaim } from "../assert-claim";
-import { CollectingHandler } from "../collecting-handler";
-import { Collector } from "../collector";
 import { ContractFixture } from "../contract-fixture";
-import { listed } from "../listed";
-import { ParkHold } from "../park-hold";
+import { declinesOneFailsRest } from "../handlers/declines-one-fails-rest";
+import { fails } from "../handlers/fails";
+import { listed } from "../readings/listed";
+import { parksOf } from "../readings/parks-of";
+import { MEASUREMENT_MARGIN_MS, retryStarts } from "../readings/retry-starts";
 import {
-	earliestRetryStartMs,
 	latestRetryStartMs,
 	nominalRetryDelayMs,
+	retryBudgetMs,
 } from "../retry-curve";
+import { failingEveryRun } from "../setups/failing-every-run";
+import { oneSlotHoldingParks } from "../setups/one-slot-holding-parks";
+import { parkedAfterALostDelivery } from "../setups/parked-after-a-lost-delivery";
+import { stalledOnEveryRun } from "../setups/stalled-on-every-run";
 
-const MEASUREMENT_MARGIN_MS = 500;
 const RECORDED_ATTEMPTS = 5;
 const DECLARED_ATTEMPTS = 3;
 const HELD_PARK_ATTEMPTS = 2;
 const CRASHING_ATTEMPTS = 2;
-
-interface Run {
-	readonly deliveryCount: number;
-	readonly startedAtMs: number;
-}
-
-interface EventRun extends Run {
-	readonly eventId: string;
-}
-
-interface RetryStart {
-	readonly failedAttempt: number;
-	readonly afterMs: number;
-	readonly earliestMs: number;
-	readonly latestMs: number;
-}
-
-function retryStarts(
-	runs: readonly Run[],
-	retryLatenessMs: number,
-): RetryStart[] {
-	return runs.slice(1).map((run, index) => {
-		const failedAttempt = runs[index].deliveryCount;
-
-		return {
-			failedAttempt,
-			afterMs: run.startedAtMs - runs[index].startedAtMs,
-			earliestMs: earliestRetryStartMs(failedAttempt),
-			latestMs:
-				latestRetryStartMs({ failedAttempt, retryLatenessMs }) +
-				MEASUREMENT_MARGIN_MS,
-		};
-	});
-}
-
-async function failingEveryRun(
-	fixture: ContractFixture,
-): Promise<{ runs: Collector<Run>; probe: FakeProbe }> {
-	const clock = new SystemClock();
-	const runs = fixture.collector<Run>();
-	const probe = new FakeProbe();
-	const app = fixture.instance({ probe });
-
-	app.topic(fixture.topic);
-	app.on(
-		fixture.topic,
-		"charge",
-		{
-			async handle(event) {
-				runs.add({
-					deliveryCount: event.deliveryCount,
-					startedAtMs: clock.monotonicNow(),
-				});
-				throw new Error("handler fails on every run");
-			},
-		},
-		{ leaseMs: MIN_LEASE_MS },
-	);
-	await app.start();
-
-	await app.emit(fixture.topic, 1);
-	await fixture.until(
-		"the handler runs on every attempt",
-		() => runs.items.length === DEFAULT_MAX_ATTEMPTS,
-		{
-			afterMs: retryBudgetMs({
-				attempts: DEFAULT_MAX_ATTEMPTS,
-				retryLatenessMs: fixture.retryLatenessMs,
-			}),
-		},
-	);
-
-	return { runs, probe };
-}
-
-function retryBudgetMs({
-	attempts,
-	retryLatenessMs,
-}: {
-	readonly attempts: number;
-	readonly retryLatenessMs: number;
-}): number {
-	let budgetMs = 0;
-
-	for (let failedAttempt = 1; failedAttempt < attempts; failedAttempt++)
-		budgetMs += latestRetryStartMs({ failedAttempt, retryLatenessMs });
-
-	return budgetMs;
-}
-
-interface HeldParkInstance {
-	readonly app: Flume;
-	readonly runs: Collector<EventRun>;
-	readonly parks: ParkHold;
-	readonly probe: FakeProbe;
-}
-
-async function oneSlotHoldingParks(
-	fixture: ContractFixture,
-	clock: Clock,
-): Promise<HeldParkInstance> {
-	const runs = fixture.collector<EventRun>();
-	const parks = fixture.parkHold();
-	const probe = new FakeProbe();
-	const app = fixture.instance({ parks, probe });
-
-	app.topic(fixture.topic);
-	app.on(
-		fixture.topic,
-		"charge",
-		{
-			async handle(event) {
-				runs.add({
-					eventId: event.id,
-					deliveryCount: event.deliveryCount,
-					startedAtMs: clock.monotonicNow(),
-				});
-				if (event.id === "order-parked")
-					throw new PermanentFailure("the order cannot be charged");
-
-				throw new Error("charge declined");
-			},
-		},
-		{
-			leaseMs: MIN_LEASE_MS,
-			slots: 1,
-			retry: new RetryPolicy({ maxAttempts: HELD_PARK_ATTEMPTS }),
-		},
-	);
-	await app.start();
-
-	return { app, runs, parks, probe };
-}
-
-async function stalledOnEveryRun(
-	fixture: ContractFixture,
-	handler: CollectingHandler,
-	probe = new FakeProbe(),
-): Promise<Flume> {
-	const app = fixture.instance({ pause: fixture.pause(), probe });
-
-	app.topic(fixture.topic);
-	app.on(fixture.topic, "charge", handler, {
-		leaseMs: MIN_LEASE_MS,
-		slots: 1,
-		retry: new RetryPolicy({ maxAttempts: CRASHING_ATTEMPTS }),
-	});
-	await app.start();
-
-	return app;
-}
-
-interface LostDeliveryOutcome {
-	readonly runs: readonly number[];
-	readonly parked: readonly unknown[];
-}
-
-async function parkedAfterALostDelivery(
-	fixture: ContractFixture,
-	maxAttempts: number,
-): Promise<LostDeliveryOutcome> {
-	const probe = new FakeProbe();
-	const { app, readAgainWithinMs } = await fixture.instanceLosingADelivery(
-		"charge",
-		{ probe },
-	);
-	const handler = fixture.handler(async () => {
-		throw new Error("charge declined");
-	});
-
-	app.topic(fixture.topic);
-	app.on(fixture.topic, "charge", handler, {
-		leaseMs: MIN_LEASE_MS,
-		retry: new RetryPolicy({ maxAttempts }),
-	});
-	await app.start();
-
-	await app.emit(fixture.topic, 1, { id: "order-1" });
-	await fixture.poll(
-		"the delivery is parked",
-		() => probe.parkedCalls.length > 0,
-		{ afterMs: MIN_LEASE_MS + readAgainWithinMs + fixture.retryLatenessMs },
-	);
-	const parked = await app.parked(fixture.topic, "charge", { limit: 100 });
-
-	return {
-		runs: handler.events.items.map((event) => event.deliveryCount),
-		parked: parked.map(listed),
-	};
-}
 
 export const retryCases = {
 	"runs a delivery whose handler always fails on each of its attempts, then parks it as exhausted":
@@ -250,9 +54,7 @@ export const retryCases = {
 			await earlier.declare();
 			const probe = new FakeProbe();
 			const app = fixture.instance({ probe });
-			const handler = fixture.handler(async () => {
-				throw new Error("handler fails on every run");
-			});
+			const handler = fixture.handler(fails);
 			app.topic(fixture.topic);
 			app.on(fixture.topic, "charge", handler, {
 				leaseMs: MIN_LEASE_MS,
@@ -276,11 +78,8 @@ export const retryCases = {
 				claim:
 					"the handler runs once per attempt the record allows, the delivery parks as exhausted on the last, and the instance reports the maximum attempts it declares differently",
 				actual: {
-					runs: handler.events.items.map((event) => event.deliveryCount),
-					parked: probe.parkedCalls.map((call) => [
-						call.cause,
-						call.msg.deliveryCount,
-					]),
+					runs: handler.deliveryCounts,
+					parked: parksOf(probe),
 					drift: probe.topologyDrifts.map(({ field, declared, actual }) => [
 						field,
 						declared,
@@ -298,10 +97,11 @@ export const retryCases = {
 	"runs each delivery within its maximum attempts while a park holds the subscription's only slot, and parks none it did not run":
 		async (fixture: ContractFixture) => {
 			const clock = new SystemClock();
-			const { app, runs, parks, probe } = await oneSlotHoldingParks(
-				fixture,
+			const { app, runs, parks, probe } = await oneSlotHoldingParks(fixture, {
 				clock,
-			);
+				maxAttempts: HELD_PARK_ATTEMPTS,
+				react: declinesOneFailsRest("order-parked"),
+			});
 
 			await app.emit(fixture.topic, 1, { id: "order-retried" });
 			await fixture.until(
@@ -358,9 +158,12 @@ export const retryCases = {
 
 	"parks a delivery whose handler crashes its instance on every run as delivery-limit once its count passes the maximum attempts, without running it again":
 		async (fixture: ContractFixture) => {
-			const crashed = fixture.gate();
+			const crashed = fixture.holds.gate();
 			const handler = fixture.handler(() => crashed.passed);
-			const first = await stalledOnEveryRun(fixture, handler);
+			const first = await stalledOnEveryRun(fixture, {
+				handler,
+				maxAttempts: CRASHING_ATTEMPTS,
+			});
 			const leaseEndsMs = MIN_LEASE_MS + fixture.retryLatenessMs;
 
 			await first.emit(fixture.topic, 1, { id: "order-1" });
@@ -368,14 +171,21 @@ export const retryCases = {
 				"the first instance runs the delivery and stops answering",
 				() => handler.events.items.length === 1,
 			);
-			await stalledOnEveryRun(fixture, handler);
+			await stalledOnEveryRun(fixture, {
+				handler,
+				maxAttempts: CRASHING_ATTEMPTS,
+			});
 			await fixture.until(
 				"a second instance claims the delivery once its lease ends and stops answering",
 				() => handler.events.items.length === CRASHING_ATTEMPTS,
 				{ afterMs: leaseEndsMs },
 			);
 			const probe = new FakeProbe();
-			const last = await stalledOnEveryRun(fixture, handler, probe);
+			const last = await stalledOnEveryRun(fixture, {
+				handler,
+				maxAttempts: CRASHING_ATTEMPTS,
+				probe,
+			});
 			await fixture.poll(
 				"the delivery is parked",
 				() => probe.parkedCalls.length > 0,
@@ -387,7 +197,7 @@ export const retryCases = {
 				claim:
 					"the handler runs once per attempt, and the delivery past the limit parks as delivery-limit without running",
 				actual: {
-					runs: handler.events.items.map((event) => event.deliveryCount),
+					runs: handler.deliveryCounts,
 					parked: parked.map(listed),
 				},
 				expected: {
