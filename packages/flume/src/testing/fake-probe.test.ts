@@ -17,7 +17,13 @@ const sub: SubscriptionObservation = {
 	name: "charge",
 	delivery: DeliveryMode.Competing,
 };
-const msg: DeliveryObservation = { topic: "orders", id: "1", deliveryCount: 1 };
+const msg: DeliveryObservation = {
+	topic: "orders",
+	id: "1",
+	deliveryCount: 1,
+	stage: "handler",
+	handlerInvoked: true,
+};
 const error: FailureObservation = { name: "Error", message: "unavailable" };
 
 interface Recording {

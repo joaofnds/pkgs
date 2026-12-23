@@ -1,38 +1,31 @@
-import { ParkingCause } from "../domain/dead-letter";
-import { DropCause } from "../domain/drop-cause";
 import { Subscription } from "../domain/subscription";
 import { Topic } from "../domain/topic";
 import { observeSafely } from "../mechanism/observe-safely";
-import { DeliveredMessage } from "../ports/consumer";
 import { ConsumerFailure } from "../ports/consumer-observation";
 import { observeFailure } from "../ports/observe-failure";
 import {
-	DeliveryObservation,
-	DeliveryStage,
 	Probe,
-	SubscriptionObservation,
 	SweepFailureObservation,
 	TopologyDriftObservation,
 	TopologyRereadFailureObservation,
 } from "../ports/probe";
-import { ProcessingTiming } from "../ports/processing-timing";
 import { PublishRefusedError } from "../ports/publish-refused-error";
 import { PublishRejectedError } from "../ports/publish-rejected-error";
 import { PublishUnknownError } from "../ports/publish-unknown-error";
 import { ParkedExpiry, SweptGap } from "../ports/retention-sweep";
 import { SweepRefusedError } from "../ports/sweep-refused-error";
-
-export interface AttemptReport {
-	readonly sub: Subscription;
-	readonly msg: DeliveredMessage;
-	readonly handlerInvoked: boolean;
-}
+import { DeliveryProbe, ObservedDelivery } from "./delivery-probe";
+import { observeSubscription } from "./observe-subscription";
 
 export type PublishFailure =
 	PublishRefusedError | PublishRejectedError | PublishUnknownError;
 
 export class GuardedProbe {
 	constructor(private readonly delegate: Probe) {}
+
+	delivery(delivery: ObservedDelivery): DeliveryProbe {
+		return new DeliveryProbe(this.delegate, delivery);
+	}
 
 	published(topic: Topic): void {
 		observeSafely(() =>
@@ -136,83 +129,6 @@ export class GuardedProbe {
 			),
 		);
 	}
-
-	settlementFailed(
-		attempt: AttemptReport,
-		error: unknown,
-		stage: "nack" | "extend",
-	): void {
-		observeSafely(() =>
-			this.delegate.ackFailed(
-				observeSubscription(attempt.sub),
-				observeDelivery(attempt, stage),
-				observeFailure(error),
-			),
-		);
-	}
-
-	handled(attempt: AttemptReport, timing: ProcessingTiming): void {
-		observeSafely(() =>
-			this.delegate.handled(
-				observeSubscription(attempt.sub),
-				observeDelivery(attempt, "ack"),
-				Object.freeze({
-					handlerDurationMs: timing.handlerDurationMs,
-					endToEndLatencyMs: timing.endToEndLatencyMs,
-				}),
-			),
-		);
-	}
-
-	failed(attempt: AttemptReport, error: unknown, stage?: DeliveryStage): void {
-		observeSafely(() =>
-			this.delegate.failed(
-				observeSubscription(attempt.sub),
-				observeDelivery(attempt, stage),
-				observeFailure(error),
-			),
-		);
-	}
-
-	ackFailed(attempt: AttemptReport, error: unknown): void {
-		observeSafely(() =>
-			this.delegate.ackFailed(
-				observeSubscription(attempt.sub),
-				observeDelivery(attempt, "ack"),
-				observeFailure(error),
-			),
-		);
-	}
-
-	parked(attempt: AttemptReport, cause: ParkingCause): void {
-		observeSafely(() =>
-			this.delegate.parked(
-				observeSubscription(attempt.sub),
-				observeDelivery(attempt, "park"),
-				cause,
-			),
-		);
-	}
-
-	dropped(attempt: AttemptReport, cause: DropCause): void {
-		observeSafely(() =>
-			this.delegate.dropped?.(
-				observeSubscription(attempt.sub),
-				observeDelivery(attempt, "drop"),
-				cause,
-			),
-		);
-	}
-
-	parkFailed(attempt: AttemptReport, error: unknown): void {
-		observeSafely(() =>
-			this.delegate.parkFailed(
-				observeSubscription(attempt.sub),
-				observeDelivery(attempt, "park"),
-				observeFailure(error),
-			),
-		);
-	}
 }
 
 function observeSweepFailure(cause: unknown): SweepFailureObservation {
@@ -221,31 +137,4 @@ function observeSweepFailure(cause: unknown): SweepFailureObservation {
 	if (!(cause instanceof SweepRefusedError)) return failure;
 
 	return Object.freeze({ ...failure, reason: cause.reason });
-}
-
-function observeSubscription(
-	sub: Subscription,
-	instanceId?: string,
-): SubscriptionObservation {
-	return Object.freeze({
-		topic: sub.topic.name,
-		namespace: sub.namespace,
-		name: sub.name,
-		delivery: sub.delivery,
-		...(instanceId !== undefined && { instanceId }),
-	});
-}
-
-function observeDelivery(
-	{ msg, handlerInvoked }: AttemptReport,
-	stage?: DeliveryStage,
-): DeliveryObservation {
-	return Object.freeze({
-		topic: msg.topic.name,
-		id: msg.id,
-		deliveryCount: msg.deliveryCount,
-		...(stage && { stage }),
-		handlerInvoked,
-		instanceId: msg.instanceId,
-	});
 }

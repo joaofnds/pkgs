@@ -1,11 +1,13 @@
-import { AttemptReport } from "../application/guarded-probe";
+import { ObservedDelivery } from "../application/delivery-probe";
 import { Subscription } from "../index";
 import { consume } from "../testing/consume";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeServer } from "../testing/fake-server";
 import { connectedBroker } from "./connected-broker";
 
-export async function attemptOf(sub: Subscription): Promise<AttemptReport> {
+export async function deliveredTo(
+	sub: Subscription,
+): Promise<ObservedDelivery> {
 	const broker = await connectedBroker(new FakeServer(), {
 		clock: new FakeClock(),
 	});
@@ -16,5 +18,5 @@ export async function attemptOf(sub: Subscription): Promise<AttemptReport> {
 		body: new Uint8Array(),
 	});
 
-	return { sub, msg, handlerInvoked: true };
+	return { sub, msg };
 }

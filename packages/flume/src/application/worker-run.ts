@@ -276,11 +276,7 @@ export class WorkerRun {
 		try {
 			await msg.nack();
 		} catch (cause) {
-			this.probe.settlementFailed(
-				{ sub, msg, handlerInvoked: false },
-				cause,
-				"nack",
-			);
+			this.probe.delivery({ sub, msg }).settlementFailed(cause, "nack");
 		}
 	}
 

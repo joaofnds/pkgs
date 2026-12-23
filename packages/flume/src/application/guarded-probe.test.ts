@@ -11,14 +11,15 @@ import {
 	Topic,
 } from "../index";
 import { AnsweringProbe } from "../test-support/answering-probe";
-import { attemptOf } from "../test-support/attempt-of";
 import { billingSubscription } from "../test-support/billing-subscription";
+import { deliveredTo } from "../test-support/delivered-to";
 import { FakeProbe } from "../testing/fake-probe";
 import { ThrowingProbe } from "../testing/throwing-probe";
-import { AttemptReport, GuardedProbe } from "./guarded-probe";
+import { ObservedDelivery } from "./delivery-probe";
+import { GuardedProbe } from "./guarded-probe";
 
 interface Member {
-	call(target: GuardedProbe, attempt: AttemptReport): void;
+	call(target: GuardedProbe, delivered: ObservedDelivery): void;
 	recorded(delegate: FakeProbe): readonly unknown[];
 }
 
@@ -94,27 +95,32 @@ describe(GuardedProbe, () => {
 			recorded: (delegate) => delegate.publishFailedCalls,
 		},
 		handled: {
-			call: (target, attempt) => target.handled(attempt, timing),
+			call: (target, delivered) => target.delivery(delivered).handled(timing),
 			recorded: (delegate) => delegate.handledCalls,
 		},
 		failed: {
-			call: (target, attempt) => target.failed(attempt, new Error("boom")),
+			call: (target, delivered) =>
+				target.delivery(delivered).failed(new Error("boom"), "handler"),
 			recorded: (delegate) => delegate.failedCalls,
 		},
 		ackFailed: {
-			call: (target, attempt) => target.ackFailed(attempt, new Error("boom")),
+			call: (target, delivered) =>
+				target.delivery(delivered).settlementFailed(new Error("boom"), "ack"),
 			recorded: (delegate) => delegate.ackFailedCalls,
 		},
 		parked: {
-			call: (target, attempt) => target.parked(attempt, "exhausted"),
+			call: (target, delivered) =>
+				target.delivery(delivered).parked("exhausted"),
 			recorded: (delegate) => delegate.parkedCalls,
 		},
 		dropped: {
-			call: (target, attempt) => target.dropped(attempt, "exhausted"),
+			call: (target, delivered) =>
+				target.delivery(delivered).dropped("exhausted"),
 			recorded: (delegate) => delegate.droppedCalls,
 		},
 		parkFailed: {
-			call: (target, attempt) => target.parkFailed(attempt, new Error("boom")),
+			call: (target, delivered) =>
+				target.delivery(delivered).parkFailed(new Error("boom")),
 			recorded: (delegate) => delegate.parkFailedCalls,
 		},
 	};
@@ -126,12 +132,14 @@ describe(GuardedProbe, () => {
 		probe = new GuardedProbe(delegate);
 	});
 
-	it.each(["nack", "extend"] as const)(
+	it.each(["ack", "nack", "extend"] as const)(
 		"reports a failed %s as a failed settlement at that stage",
 		async (stage) => {
-			const delivered = await attemptOf(sub);
+			const delivered = await deliveredTo(sub);
 
-			probe.settlementFailed(delivered, new Error("reply lost"), stage);
+			probe
+				.delivery(delivered)
+				.settlementFailed(new Error("reply lost"), stage);
 
 			expect(
 				delegate.ackFailedCalls.map((call) => ({
@@ -145,7 +153,7 @@ describe(GuardedProbe, () => {
 	it.each(Object.entries(members))(
 		"forwards %s to the delegate",
 		async (_, { call, recorded }) => {
-			const delivered = await attemptOf(sub);
+			const delivered = await deliveredTo(sub);
 
 			call(probe, delivered);
 
@@ -195,16 +203,16 @@ describe(GuardedProbe, () => {
 		"swallows an error the delegate throws from %s",
 		async (_, { call }) => {
 			const throwing = new GuardedProbe(new ThrowingProbe());
-			const delivered = await attemptOf(sub);
+			const delivered = await deliveredTo(sub);
 
 			expect(() => call(throwing, delivered)).not.toThrow();
 		},
 	);
 
 	it("reports metadata without handing the probe authority over delivery", async () => {
-		const delivered = await attemptOf(sub);
+		const delivered = await deliveredTo(sub);
 
-		probe.handled(delivered, timing);
+		probe.delivery(delivered).handled(timing);
 
 		const observation = delegate.handledCalls[0];
 
@@ -215,9 +223,9 @@ describe(GuardedProbe, () => {
 	});
 
 	it("reports immutable metadata", async () => {
-		const delivered = await attemptOf(sub);
+		const delivered = await deliveredTo(sub);
 
-		probe.handled(delivered, timing);
+		probe.delivery(delivered).handled(timing);
 
 		const observation = delegate.handledCalls[0];
 
@@ -256,9 +264,9 @@ describe(GuardedProbe, () => {
 	])(
 		"keeps a thrown object outside the failure observation: %s",
 		async (_, thrown) => {
-			const delivered = await attemptOf(sub);
+			const delivered = await deliveredTo(sub);
 
-			probe.failed(delivered, thrown ?? delivered.msg);
+			probe.delivery(delivered).failed(thrown ?? delivered.msg, "handler");
 
 			expect(delegate.failedCalls[0].error).toEqual({
 				name: "ThrownValue",
@@ -268,7 +276,9 @@ describe(GuardedProbe, () => {
 	);
 
 	it("retains a thrown string as the failure message", async () => {
-		probe.failed(await attemptOf(sub), "storage unavailable");
+		const delivered = await deliveredTo(sub);
+
+		probe.delivery(delivered).failed("storage unavailable", "handler");
 
 		expect(delegate.failedCalls[0].error.message).toBe("storage unavailable");
 	});

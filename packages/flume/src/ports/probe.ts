@@ -20,7 +20,6 @@ export interface SubscriptionObservation {
 	readonly namespace: string;
 	readonly name: string;
 	readonly delivery: DeliveryMode;
-	readonly instanceId?: string;
 }
 
 export type DeliveryStage =
@@ -34,12 +33,13 @@ export type DeliveryStage =
 	| "nack"
 	| "extend"
 	| "ack";
+
 export interface DeliveryObservation {
 	readonly topic: string;
 	readonly id: string;
 	readonly deliveryCount: number;
-	readonly stage?: DeliveryStage;
-	readonly handlerInvoked?: boolean;
+	readonly stage: DeliveryStage;
+	readonly handlerInvoked: boolean;
 	readonly instanceId?: string;
 }
 

@@ -54,7 +54,6 @@ export class LoggingProbe implements Probe {
 			subscription: sub.name,
 			namespace: sub.namespace,
 			topic: sub.topic,
-			...(sub.instanceId === undefined ? {} : { instanceId: sub.instanceId }),
 			error: error.message,
 		});
 	}
@@ -173,10 +172,8 @@ export class LoggingProbe implements Probe {
 			id: msg.id,
 			...(msg.instanceId === undefined ? {} : { instanceId: msg.instanceId }),
 			deliveryCount: msg.deliveryCount,
-			...(msg.stage && { stage: msg.stage }),
-			...(msg.handlerInvoked === undefined
-				? {}
-				: { handlerInvoked: msg.handlerInvoked }),
+			stage: msg.stage,
+			handlerInvoked: msg.handlerInvoked,
 		};
 	}
 }

@@ -36,13 +36,23 @@ export class LeaseExtender {
 		});
 	}
 
-	readonly release = (): void => {
+	release(): void {
 		this.unwatchLease();
 		this.cancelExtension();
-	};
+	}
+
+	async whileHeld<T>(work: () => Promise<T>): Promise<T> {
+		this.hold();
+		try {
+			return await work();
+		} finally {
+			this.release();
+		}
+	}
 
 	private aThirdFromNow(): number {
 		const { clock, lease } = this.props;
+
 		return clock.monotonicNow() + extensionIntervalMs(lease.leaseMs);
 	}
 
