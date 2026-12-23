@@ -4,19 +4,21 @@ import {
 	SettlementUnconfirmedError,
 	SystemClock,
 } from "@joaofnds/flume";
-import { FakeClock } from "@joaofnds/flume/testing";
+import { FakeClock, FakeRandom } from "@joaofnds/flume/testing";
 import { pollUntil } from "@joaofnds/flume-test-support";
 import {
 	PermissionViolationError,
 	RequestError,
 } from "@nats-io/transport-node";
 import { rejectionOf } from "../test/rejection-of";
-import { DeliveryLease, EXTENSION_RETRY_DELAY_MS } from "./delivery-lease";
+import { DeliveryLease } from "./delivery-lease";
 import { UnansweredRequests } from "./test-support/unanswered-requests";
 import { UnfencedLease } from "./unfenced-lease";
 
 const LEASE_MS = 6_000;
 const HELD_FOR_MS = LEASE_MS - extensionIntervalMs(LEASE_MS);
+/** Half again the shortest wait, as the fake random draws it. */
+const RETRY_DELAY_MS = 375;
 
 /** Resolves once a request waits on the clock to be sent again. */
 function sendingAgainOn(clock: FakeClock): Promise<void> {
@@ -31,15 +33,18 @@ function sendingAgainOn(clock: FakeClock): Promise<void> {
 describe(DeliveryLease, () => {
 	let clock: FakeClock;
 	let connection: { reconnecting: boolean };
+	let terms: { leaseMs: number };
 	let lease: DeliveryLease;
 
 	beforeEach(() => {
 		clock = new FakeClock();
 		connection = { reconnecting: false };
+		terms = { leaseMs: LEASE_MS };
 		lease = new DeliveryLease({
 			pulledAtMs: 0,
-			leaseMs: LEASE_MS,
+			terms,
 			clock,
+			random: new FakeRandom(0.5),
 			connection,
 		});
 	});
@@ -52,6 +57,14 @@ describe(DeliveryLease, () => {
 		expect([at, lease.fenced()]).toEqual([false, true]);
 	});
 
+	it("is held for two thirds of a lease raised while it is held", () => {
+		terms.leaseMs = 2 * LEASE_MS;
+
+		clock.advance(2 * HELD_FOR_MS);
+
+		expect(lease.fenced()).toBe(false);
+	});
+
 	it("sends an extension the server did not confirm again, and counts the lease from the one confirmed", async () => {
 		const extensions = new UnansweredRequests({
 			clock,
@@ -62,7 +75,7 @@ describe(DeliveryLease, () => {
 
 		const renewal = lease.renew(extensions.confirm);
 		await sendingAgainOn(clock);
-		clock.advance(EXTENSION_RETRY_DELAY_MS);
+		clock.advance(RETRY_DELAY_MS);
 		await renewal;
 		clock.advance(HELD_FOR_MS);
 		const at = lease.fenced();
@@ -72,7 +85,7 @@ describe(DeliveryLease, () => {
 			sentAt: extensions.sentAt,
 			fenced: [at, lease.fenced()],
 		}).toEqual({
-			sentAt: [1_000, 1_000 + EXTENSION_RETRY_DELAY_MS],
+			sentAt: [1_000, 1_000 + RETRY_DELAY_MS],
 			fenced: [false, true],
 		});
 	});
@@ -88,10 +101,10 @@ describe(DeliveryLease, () => {
 		const renewal = lease.renew(extensions.confirm);
 		await sendingAgainOn(clock);
 		connection.reconnecting = false;
-		clock.advance(EXTENSION_RETRY_DELAY_MS);
+		clock.advance(RETRY_DELAY_MS);
 		await renewal;
 
-		expect(extensions.sentAt).toEqual([EXTENSION_RETRY_DELAY_MS]);
+		expect(extensions.sentAt).toEqual([RETRY_DELAY_MS]);
 	});
 
 	it("rejects an extension the server never confirmed once the lease can no longer be counted on", async () => {
@@ -101,12 +114,95 @@ describe(DeliveryLease, () => {
 
 		const rejection = rejectionOf(lease.renew(extensions.confirm));
 		await sendingAgainOn(clock);
-		clock.advance(EXTENSION_RETRY_DELAY_MS);
+		clock.advance(RETRY_DELAY_MS);
 
 		expect({ rejection: await rejection, sentAt: extensions.sentAt }).toEqual({
 			rejection: failure,
 			sentAt: [HELD_FOR_MS],
 		});
+	});
+
+	it("sends no extension again once the delivery is handed back, which would take it again", async () => {
+		const extensions = new UnansweredRequests({
+			clock,
+			failure: new SettlementUnconfirmedError(),
+		});
+		const renewal = lease.renew(extensions.confirm);
+		await sendingAgainOn(clock);
+
+		await lease.handBack(async () => {});
+		clock.advance(RETRY_DELAY_MS);
+		await renewal;
+
+		expect(extensions.sentAt).toEqual([0]);
+	});
+
+	it("sends no hand-back while the connection is down, since one that lands later can take the delivery from another holder", async () => {
+		const handBacks = new UnansweredRequests({
+			clock,
+			failure: new SettlementUnconfirmedError(),
+			failures: 0,
+		});
+		connection.reconnecting = true;
+
+		const rejection = await rejectionOf(lease.handBack(handBacks.confirm));
+
+		expect({ rejection, sentAt: handBacks.sentAt }).toEqual({
+			rejection: expect.any(SettlementUnconfirmedError),
+			sentAt: [],
+		});
+	});
+
+	it("sends an acknowledgement again until the server confirms it, though the lease is no longer counted on", async () => {
+		const acknowledgements = new UnansweredRequests({
+			clock,
+			failure: new SettlementUnconfirmedError(),
+			failures: 1,
+		});
+		clock.advance(HELD_FOR_MS + 1);
+
+		const acknowledged = lease.acknowledge(acknowledgements.confirm);
+		await sendingAgainOn(clock);
+		clock.advance(RETRY_DELAY_MS);
+		await acknowledged;
+
+		expect(acknowledgements.sentAt).toEqual([
+			HELD_FOR_MS + 1,
+			HELD_FOR_MS + 1 + RETRY_DELAY_MS,
+		]);
+	});
+
+	it("waits a random share longer than the shortest delay before it sends one again", async () => {
+		const acknowledgements = new UnansweredRequests({
+			clock,
+			failure: new SettlementUnconfirmedError(),
+			failures: 1,
+		});
+		const acknowledged = lease.acknowledge(acknowledgements.confirm);
+		await sendingAgainOn(clock);
+
+		clock.advance(RETRY_DELAY_MS - 1);
+		const waiting = clock.pendingTimers;
+		clock.advance(1);
+		await acknowledged;
+
+		expect([waiting, acknowledgements.sentAt.length]).toEqual([1, 2]);
+	});
+
+	it("rejects an acknowledgement nobody confirmed for a lease", async () => {
+		const failure = new SettlementUnconfirmedError();
+		const acknowledgements = new UnansweredRequests({ clock, failure });
+
+		const rejection = rejectionOf(lease.acknowledge(acknowledgements.confirm));
+		await sendingAgainOn(clock);
+		clock.advance(HELD_FOR_MS);
+		await sendingAgainOn(clock);
+		clock.advance(LEASE_MS - HELD_FOR_MS);
+
+		expect({
+			rejection: await rejection,
+			sentAt: acknowledgements.sentAt,
+		}).toEqual({ rejection: failure, sentAt: [0, HELD_FOR_MS] });
 	});
 
 	it("rejects at once with a denial, which another send would meet again", async () => {
@@ -135,8 +231,9 @@ describe(UnfencedLease, () => {
 		const lease = new UnfencedLease(
 			new DeliveryLease({
 				pulledAtMs: 0,
-				leaseMs: LEASE_MS,
+				terms: { leaseMs: LEASE_MS },
 				clock,
+				random: new FakeRandom(0.5),
 				connection: { reconnecting: false },
 			}),
 		);

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import {
+	ConsumerTerms,
 	DeliveredMessage,
 	DeliveryMode,
 	extensionIntervalMs,
@@ -99,6 +100,7 @@ describe(NatsConsumer, () => {
 		{
 			statuses = new StatusFeed(),
 			sub = subscription,
+			terms = { leaseMs: sub.leaseMs, removesAcknowledged: false },
 			deliver = async () => {},
 			flush = async () => {},
 			parking = new ScriptedParkingPublisher(),
@@ -107,6 +109,7 @@ describe(NatsConsumer, () => {
 		}: {
 			statuses?: StatusFeed;
 			sub?: Subscription;
+			terms?: ConsumerTerms;
 			deliver?: (msg: DeliveredMessage) => Promise<void>;
 			flush?: () => Promise<void>;
 			parking?: ScriptedParkingPublisher;
@@ -120,7 +123,7 @@ describe(NatsConsumer, () => {
 		};
 		consumer = new NatsConsumer({
 			sub,
-			terms: { leaseMs: sub.leaseMs, removesAcknowledged: false },
+			terms,
 			deliver,
 			routes:
 				sub.delivery === DeliveryMode.Broadcast
@@ -956,6 +959,23 @@ describe(NatsConsumer, () => {
 			waiting[2].stop();
 
 			await pulled(redrive, 4);
+		});
+	});
+
+	describe("when its lease is raised while it holds a delivery", () => {
+		it("still extends the delivery after the old lease would have fenced it", async () => {
+			const terms = { leaseMs: 6_000, removesAcknowledged: false };
+			const delivered = Promise.withResolvers<DeliveredMessage>();
+			await consumerOf(
+				[new ArrivingPull(Promise.resolve(new SpyJetStreamDelivery()))],
+				{ terms, deliver: async (msg) => delivered.resolve(msg) },
+			).activate();
+			const msg = await delivered.promise;
+
+			terms.leaseMs = 60_000;
+			clock.advance(6_000);
+
+			expect(await msg.extend()).toBe("held");
 		});
 	});
 

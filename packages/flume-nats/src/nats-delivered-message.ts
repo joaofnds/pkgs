@@ -30,10 +30,12 @@ export interface ParkingPublisher {
 	): Promise<void>;
 }
 
-/** How long a delivery's holder may still settle it, and how the holder extends that. */
+/** How long a delivery's holder may still settle it, and how often it sends each settlement. */
 export interface Lease {
 	fenced(): boolean;
 	renew(extend: () => Promise<void>): Promise<void>;
+	acknowledge(send: () => Promise<void>): Promise<void>;
+	handBack(send: () => Promise<void>): Promise<void>;
 }
 
 export interface Parking {
@@ -96,7 +98,9 @@ export class NatsDeliveredMessage implements DeliveredMessage {
 	async nack(delayMs?: number): Promise<Hold> {
 		if (this.lease.fenced()) return "fenced";
 
-		await this.settle(() => this.msg.handBack(delayMs));
+		await this.lease.handBack(() =>
+			this.settle(() => this.msg.handBack(delayMs)),
+		);
 		return "held";
 	}
 
@@ -113,7 +117,7 @@ export class NatsDeliveredMessage implements DeliveredMessage {
 				storedAtMs: this.storedAtMs,
 			}),
 		);
-		await this.ack();
+		await this.lease.acknowledge(() => this.ack());
 		return "held";
 	}
 

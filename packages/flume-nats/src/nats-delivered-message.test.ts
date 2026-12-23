@@ -2,9 +2,11 @@ import { beforeEach, describe, expect, it } from "bun:test";
 import {
 	ParkingAddress,
 	SettlementUnconfirmedError,
+	SystemClock,
 	Topic,
 } from "@joaofnds/flume";
-import { FakeClock } from "@joaofnds/flume/testing";
+import { FakeClock, FakeRandom } from "@joaofnds/flume/testing";
+import { pollUntil } from "@joaofnds/flume-test-support";
 import { TimeoutError } from "@nats-io/transport-node";
 import { rejectionOf } from "../test/rejection-of";
 import { DeliveryLease } from "./delivery-lease";
@@ -36,8 +38,9 @@ describe(NatsDeliveredMessage, () => {
 			lease: new DeliveryLease({
 				connection: { reconnecting: false },
 				pulledAtMs: clock.monotonicNow(),
-				leaseMs: LEASE_MS,
+				terms: { leaseMs: LEASE_MS },
 				clock,
+				random: new FakeRandom(0.5),
 			}),
 			parking: { source: "flume__orders", publisher: parking },
 			unsettled: () => {
@@ -166,11 +169,20 @@ describe(NatsDeliveredMessage, () => {
 			expect(await rejectionOf(pulled().ack())).toBe(unconfirmed);
 		});
 
-		it("fails a park whose dead letter is stored", async () => {
+		it("sends that of a parked delivery again, since its dead letter is stored", async () => {
 			const park = pulled().park(destination, FRAME);
 			parking.confirm();
+			await pollUntil(
+				"the acknowledgement waits to be sent again",
+				() => clock.pendingTimers === 1,
+				1_000,
+				new SystemClock(),
+			);
 
-			expect(await rejectionOf(park)).toBe(unconfirmed);
+			delivery.answer = async () => {};
+			clock.advance(LEASE_MS / 2);
+
+			expect([await park, delivery.acknowledgements]).toEqual(["held", 2]);
 		});
 	});
 

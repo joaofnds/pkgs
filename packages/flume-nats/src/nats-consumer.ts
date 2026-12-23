@@ -272,8 +272,9 @@ export class NatsConsumer implements PreparedConsumer {
 		const broadcast = this.sub.delivery === DeliveryMode.Broadcast;
 		const lease = new DeliveryLease({
 			pulledAtMs,
-			leaseMs: this.terms.leaseMs,
+			terms: this.terms,
 			clock: this.instance.clock,
+			random: this.instance.random,
 			connection: this.connection,
 		});
 

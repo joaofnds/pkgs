@@ -1,0 +1,16 @@
+import { describe, expect, it } from "bun:test";
+import { FakeRandom } from "@joaofnds/flume/testing";
+import { jittered } from "./jittered";
+
+describe(jittered, () => {
+	it.each([
+		{ fraction: 0, delayMs: 250 },
+		{ fraction: 0.5, delayMs: 375 },
+		{ fraction: 0.999, delayMs: 500 },
+	])(
+		"waits $delayMs ms for a delay of 250 when $fraction is drawn",
+		({ fraction, delayMs }) => {
+			expect(jittered(250, new FakeRandom(fraction))).toBe(delayMs);
+		},
+	);
+});
