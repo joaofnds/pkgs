@@ -19,19 +19,15 @@ export class ComposeProject implements AsyncDisposable {
 	}
 
 	static async up(options: ComposeProjectOptions): Promise<ComposeProject> {
-		const project = new ComposeProject(options);
+		await using started = new AsyncDisposableStack();
+		const project = started.use(new ComposeProject(options));
 
-		try {
-			await project.compose("up", "-d", "--wait", "--wait-timeout", "60");
-		} catch (error) {
-			await project[Symbol.asyncDispose]();
-			throw error;
-		}
+		await project.compose("up", "-d", "--wait", "--wait-timeout", "60");
+		started.move();
 
 		return project;
 	}
 
-	/** Docker publishes a restarted service on a new port, so read the address after each start. */
 	async address(service: string, port: number): Promise<string> {
 		const address = await this.compose("port", service, String(port));
 		if (!LOOPBACK_PORT.test(address))

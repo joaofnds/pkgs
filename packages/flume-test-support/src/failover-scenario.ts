@@ -27,6 +27,7 @@ import { LedgerCounts } from "./ledger-evidence";
 import { LedgerInstance } from "./ledger-instance";
 import { readLedgerPayload } from "./ledger-payload";
 import { LostConfirmedEmitsError } from "./lost-confirmed-emits-error";
+import { Pause } from "./pause";
 import { PendingDeliveries } from "./pending-deliveries";
 import { pollUntil } from "./poll-until";
 import { PositionWatch } from "./position-watch";
@@ -51,7 +52,6 @@ export interface FailoverControls {
 	readonly random: Random;
 	readonly topic: string;
 	readonly leaseMs: number;
-	/** It must exceed the lease, since the claimant takes the held event only once the holder's lease ends. */
 	readonly settleWithinMs: number;
 	readonly storedEvents: StoredEvents;
 	readonly pending: PendingDeliveries;
@@ -102,9 +102,10 @@ class FailoverRun {
 	private heldMessage?: DeliveredMessage;
 	private producer?: SteadyProducer;
 	private positionWatch?: PositionWatch;
-	private holderStalled = false;
+	private readonly stall: Pause;
 
 	constructor(private readonly controls: FailoverControls) {
+		this.stall = new Pause(() => controls.resumeHolder());
 		this.ledger = new DeliveryLedger({
 			clock: controls.clock,
 			random: controls.random,
@@ -123,9 +124,7 @@ class FailoverRun {
 			[
 				async () => this.handler.release(),
 				async () => this.failedOver.resolve(),
-				async () => {
-					if (this.holderStalled) await this.controls.resumeHolder();
-				},
+				() => this.stall.end(),
 				async () => this.producer?.finish(),
 				() => this.running.stopAll(),
 			],
@@ -284,8 +283,7 @@ class FailoverRun {
 	}
 
 	private async failOverPastLease(receipt: LedgerDestination): Promise<number> {
-		await this.controls.stallHolder();
-		this.holderStalled = true;
+		await this.stall.begin(() => this.controls.stallHolder());
 		await pollUntil(
 			"the claimant takes the held event to its effect",
 			() => this.journal.records(HELD).length > 0,
@@ -311,8 +309,7 @@ class FailoverRun {
 	private async resumeHolder(): Promise<number> {
 		const answeredBefore = this.settlements.extensionsAnswered;
 
-		await this.controls.resumeHolder();
-		this.holderStalled = false;
+		await this.stall.end();
 		await pollUntil(
 			"the broker answers an extension of the resumed holder",
 			() => this.settlements.extensionsAnsweredAfter(answeredBefore).length > 0,

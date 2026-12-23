@@ -14,6 +14,7 @@ import { HeldHandler } from "./held-handler";
 import { LedgerDestination } from "./ledger-destination";
 import { LedgerCounts } from "./ledger-evidence";
 import { LedgerInstance } from "./ledger-instance";
+import { Pause } from "./pause";
 import { PendingDeliveries } from "./pending-deliveries";
 import { pollUntil } from "./poll-until";
 import { RecordedSettlements } from "./recorded-settlements";
@@ -30,7 +31,6 @@ export interface PausedHolderControls {
 	readonly random: Random;
 	readonly topic: string;
 	readonly leaseMs: number;
-	/** It must exceed the lease, since the other instance takes the event only once the paused one's lease ends. */
 	readonly settleWithinMs: number;
 	readonly storedEvents: StoredEvents;
 	readonly pending: PendingDeliveries;
@@ -72,9 +72,10 @@ class PausedHolderRun {
 	private readonly settlements = new RecordedSettlements();
 	private readonly running = new RunningInstances();
 	private readonly ledger: DeliveryLedger;
-	private awaitingResume = false;
+	private readonly pause: Pause;
 
 	constructor(private readonly controls: PausedHolderControls) {
+		this.pause = new Pause(() => controls.resume());
 		this.ledger = new DeliveryLedger(controls);
 	}
 
@@ -83,9 +84,7 @@ class PausedHolderRun {
 			() => this.run(),
 			[
 				async () => this.handler.release(),
-				async () => {
-					if (this.awaitingResume) await this.resume();
-				},
+				() => this.pause.end(),
 				() => this.running.stopAll(),
 			],
 		);
@@ -136,8 +135,7 @@ class PausedHolderRun {
 	}
 
 	private async takeOverWhilePaused(): Promise<Opened> {
-		await this.controls.pause();
-		this.awaitingResume = true;
+		await this.pause.begin(() => this.controls.pause());
 
 		const other = this.open("other");
 
@@ -149,7 +147,7 @@ class PausedHolderRun {
 			this.controls.clock,
 		);
 		await nothingPending(this.controls, [other.destination]);
-		await this.resume();
+		await this.pause.end();
 
 		return other;
 	}
@@ -159,11 +157,6 @@ class PausedHolderRun {
 		const fenced = extensions.indexOf("fenced");
 
 		return fenced === -1 ? [] : extensions.slice(fenced);
-	}
-
-	private async resume(): Promise<void> {
-		await this.controls.resume();
-		this.awaitingResume = false;
 	}
 
 	private open(role: PausedHolderRole): Opened {

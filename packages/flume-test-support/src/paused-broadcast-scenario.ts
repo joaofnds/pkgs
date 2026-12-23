@@ -19,6 +19,7 @@ import {
 import { LedgerDestination } from "./ledger-destination";
 import { LedgerCounts } from "./ledger-evidence";
 import { LedgerInstance } from "./ledger-instance";
+import { Pause } from "./pause";
 import { pollUntil } from "./poll-until";
 import { QUIET_MS } from "./quiet-window";
 import { runThenCleanUp } from "./run-then-clean-up";
@@ -33,7 +34,6 @@ export interface PausedBroadcastControls {
 	readonly random: Random;
 	readonly topic: string;
 	readonly leaseMs: number;
-	/** How long the paused instance's position may take to be removed, at least the broadcast threshold, since a broker removes it only once it shows no activity for that long. */
 	readonly removedWithinMs: number;
 	readonly settleWithinMs: number;
 	readonly storedEvents: StoredEvents;
@@ -57,7 +57,6 @@ export interface PausedBroadcastEvidence {
 const BEFORE = "before";
 const AFTER = "after";
 const SUBSCRIPTION = "cache";
-/** A topic this young is swept often enough for the live instance to remove the paused one's position soon after the threshold. */
 export const PAUSED_BROADCAST_TOPIC_AGE_MS = 60_000;
 
 export async function pausedBroadcastScenario(
@@ -83,21 +82,17 @@ class PausedBroadcastRun {
 	private readonly codec = new JsonCodec();
 	private readonly running = new RunningInstances();
 	private readonly ledger: DeliveryLedger;
-	private awaitingResume = false;
+	private readonly pause: Pause;
 
 	constructor(private readonly controls: PausedBroadcastControls) {
+		this.pause = new Pause(() => controls.resume());
 		this.ledger = new DeliveryLedger(controls);
 	}
 
 	result(): Promise<PausedBroadcastEvidence> {
 		return runThenCleanUp(
 			() => this.run(),
-			[
-				async () => {
-					if (this.awaitingResume) await this.resume();
-				},
-				() => this.running.stopAll(),
-			],
+			[() => this.pause.end(), () => this.running.stopAll()],
 		);
 	}
 
@@ -110,8 +105,7 @@ class PausedBroadcastRun {
 
 		await this.takenByBoth(each, BEFORE);
 
-		await this.controls.pause(position);
-		this.awaitingResume = true;
+		await this.pause.begin(() => this.controls.pause(position));
 		await pollUntil(
 			"the paused instance's position is removed",
 			async () => !(await positions.has(position)),
@@ -119,7 +113,7 @@ class PausedBroadcastRun {
 			this.controls.clock,
 		);
 
-		await this.resume();
+		await this.pause.end();
 		await pollUntil(
 			"the paused instance recreates its position",
 			() => positions.has(position),
@@ -163,11 +157,6 @@ class PausedBroadcastRun {
 			paused: this.ledger.counts(paused.destination, key),
 			other: this.ledger.counts(other.destination, key),
 		};
-	}
-
-	private async resume(): Promise<void> {
-		await this.controls.resume();
-		this.awaitingResume = false;
 	}
 
 	private async open(role: PausedBroadcastRole): Promise<Opened> {

@@ -63,6 +63,33 @@ describe(pausedBroadcastScenario, () => {
 		});
 	});
 
+	describe("when the pause takes effect and then fails", () => {
+		it("resumes the instance once and fails the run with the pause's failure", async () => {
+			const controls = serverPausedBroadcastControls(server, clock);
+			const failure = new Error("the pause went unanswered");
+			let resumes = 0;
+
+			const rejection = await rejectionOf(
+				runOnClock(
+					clock,
+					pausedBroadcastScenario({
+						...controls,
+						pause: async (position) => {
+							await controls.pause(position);
+							throw failure;
+						},
+						resume: async () => {
+							resumes += 1;
+							await controls.resume();
+						},
+					}),
+				),
+			);
+
+			expect([rejection, resumes]).toEqual([failure, 1]);
+		});
+	});
+
 	describe("when its removal bound is shorter than the broadcast threshold", () => {
 		it("refuses to run", async () => {
 			const controls = serverPausedBroadcastControls(server, clock);

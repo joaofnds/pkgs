@@ -427,6 +427,18 @@ describe(failoverScenario, () => {
 		});
 	});
 
+	describe("when stalling the holder fails", () => {
+		it("resumes the holder once", async () => {
+			const unanswered = new Error("the stall went unanswered");
+
+			const failure = await drill.failureOf({
+				stallHolder: () => Promise.reject(unanswered),
+			});
+
+			expect([failure, drill.resumes]).toEqual([unanswered, 1]);
+		});
+	});
+
 	describe("when the new primary lacks an emit confirmed before the failover", () => {
 		it("fails the run with that emit", async () => {
 			const failure = await drill.failureOf({

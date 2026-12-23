@@ -82,6 +82,33 @@ describe(pausedHolderScenario, () => {
 		});
 	});
 
+	describe("when the pause takes effect and then fails", () => {
+		it("resumes the instance once and fails the run with the pause's failure", async () => {
+			const controls = serverPausedHolderControls(server, clock);
+			const failure = new Error("the pause went unanswered");
+			let resumes = 0;
+
+			const rejection = await rejectionOf(
+				runOnClock(
+					clock,
+					pausedHolderScenario({
+						...controls,
+						pause: async () => {
+							await controls.pause();
+							throw failure;
+						},
+						resume: async () => {
+							resumes += 1;
+							await controls.resume();
+						},
+					}),
+				),
+			);
+
+			expect([rejection, resumes]).toEqual([failure, 1]);
+		});
+	});
+
 	describe("when its settle bound does not exceed the lease", () => {
 		it("refuses to run", async () => {
 			const controls = serverPausedHolderControls(server, clock);
