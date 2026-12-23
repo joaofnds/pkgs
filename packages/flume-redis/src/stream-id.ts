@@ -26,6 +26,10 @@ export class StreamId {
 		return new StreamId(parts);
 	}
 
+	static timeOf(id: string): number {
+		return Number(id.slice(0, id.indexOf("-")));
+	}
+
 	static firstAt(timeMs: number): StreamId {
 		return new StreamId({ ms: BigInt(Math.ceil(timeMs)), seq: 0n });
 	}

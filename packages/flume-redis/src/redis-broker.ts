@@ -30,6 +30,7 @@ import { PlainPublisher } from "./plain-publisher";
 import {
 	confirmationSetting,
 	DEFAULT_DEDUPLICATION_CONNECTIONS,
+	ObservedRedisBrokerOptions,
 	RedisBrokerOptions,
 	RedisConfirmation,
 	validateRedisBrokerOptions,
@@ -57,7 +58,11 @@ import { NODE_SIZE_SETTINGS, requireBoundedNodeSize } from "./stream-node-size";
 import { confirmationOf } from "./write-confirmation";
 
 export function redisBroker(options: RedisBrokerOptions): BrokerFactory {
-	return (instance) => new RedisBroker(instance, options, new SystemClock());
+	const { probe = new LoggingBrokerProbe(new ConsoleProbeLogger(console)) } =
+		options;
+
+	return (instance) =>
+		new RedisBroker(instance, { ...options, probe }, new SystemClock());
 }
 
 export class RedisBroker implements Broker {
@@ -77,7 +82,7 @@ export class RedisBroker implements Broker {
 
 	constructor(
 		readonly instance: FlumeInstance,
-		options: RedisBrokerOptions,
+		options: ObservedRedisBrokerOptions,
 		private readonly connectionClock: Clock,
 	) {
 		validateRedisBrokerOptions(options);
@@ -103,12 +108,13 @@ export class RedisBroker implements Broker {
 			this.transactions,
 			instance,
 		);
-		this.probe = new GuardedBrokerProbe(
-			options.probe ?? new LoggingBrokerProbe(new ConsoleProbeLogger(console)),
-		);
+		this.probe = new GuardedBrokerProbe(options.probe);
 		this.state = new RedisConnectionState(this.links, this.probe);
 		this.memoryGuard = new RedisMemoryGuard(
-			() => this.control.sendCommand(["INFO", "memory", "persistence"]),
+			async () =>
+				String(
+					await this.control.sendCommand(["INFO", "memory", "persistence"]),
+				),
 			instance.clock,
 			this.probe,
 		);

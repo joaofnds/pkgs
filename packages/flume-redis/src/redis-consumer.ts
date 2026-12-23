@@ -111,8 +111,10 @@ export class RedisConsumer implements PreparedConsumer {
 		await this.reads;
 		await this.slots.settled();
 		await Promise.all(this.routes.map((route) => route.stop()));
+
 		if (this.sub.delivery === DeliveryMode.Broadcast)
 			await this.topic.deletePosition();
+
 		this.owner.stop();
 	}
 
@@ -177,6 +179,7 @@ export class RedisConsumer implements PreparedConsumer {
 
 		if (left > 0 && this.redrive)
 			left -= this.dispatchAll(await this.redrive.readNew(left, {}));
+
 		if (left > 0) this.redeliveries.checked();
 
 		return left;

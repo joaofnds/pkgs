@@ -3,7 +3,7 @@ export class UnreadableMemoryInfoError extends Error {
 
 	constructor(field: string) {
 		super(
-			`the server's INFO memory section has no readable ${field}, so flume cannot tell when the server nears its maxmemory`,
+			`the server's INFO reply has no readable ${field}, so flume cannot tell when the server nears its maxmemory`,
 		);
 		this.name = "UnreadableMemoryInfoError";
 		this.field = field;

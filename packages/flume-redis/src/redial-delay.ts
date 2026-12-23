@@ -19,6 +19,7 @@ export class RedialDelay {
 	afterLoss(): number {
 		if (this.clock.monotonicNow() - this.openedAtMs >= LASTING_MS)
 			this.lostEarly = 0;
+
 		const earlier = this.lostEarly;
 
 		this.lostEarly += 1;

@@ -15,6 +15,10 @@ export interface RedisBrokerOptions {
 	readonly confirm?: RedisConfirmation;
 }
 
+export interface ObservedRedisBrokerOptions extends RedisBrokerOptions {
+	readonly probe: BrokerProbe;
+}
+
 export type RedisConfirmation =
 	"primary" | "disk" | { readonly replicas: number };
 

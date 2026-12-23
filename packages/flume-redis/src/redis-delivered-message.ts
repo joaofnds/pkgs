@@ -7,6 +7,7 @@ import {
 } from "@joaofnds/flume";
 import { InvalidRedisEntryError } from "./invalid-redis-entry-error";
 import { ENVELOPE_FIELD } from "./redis-keys";
+import { StreamId } from "./stream-id";
 
 export interface HeldEntry {
 	readonly id: string;
@@ -32,14 +33,14 @@ export class RedisDeliveredMessage implements DeliveredMessage {
 	private readonly settlement: Settlement;
 
 	private constructor(props: {
-		topic: Topic;
-		route: DeliveryRoute;
-		id: string;
-		deliveryCount: number;
-		body: Bytes;
-		settlement: Settlement;
-		instanceId?: string;
-		invalidFrame?: DeliveredMessage["invalidFrame"];
+		readonly topic: Topic;
+		readonly route: DeliveryRoute;
+		readonly id: string;
+		readonly deliveryCount: number;
+		readonly body: Bytes;
+		readonly settlement: Settlement;
+		readonly instanceId?: string;
+		readonly invalidFrame?: DeliveredMessage["invalidFrame"];
 	}) {
 		this.topic = props.topic;
 		this.route = props.route;
@@ -49,17 +50,17 @@ export class RedisDeliveredMessage implements DeliveredMessage {
 		this.settlement = props.settlement;
 		this.instanceId = props.instanceId;
 		this.invalidFrame = props.invalidFrame;
-		this.storedAtServerMs = Number(props.id.slice(0, props.id.indexOf("-")));
+		this.storedAtServerMs = StreamId.timeOf(props.id);
 	}
 
 	static read(entry: {
-		topic: Topic;
-		route: DeliveryRoute;
-		id: string;
-		fields: Record<string, unknown>;
-		deliveryCount: number;
-		settlement: Settlement;
-		instanceId?: string;
+		readonly topic: Topic;
+		readonly route: DeliveryRoute;
+		readonly id: string;
+		readonly fields: Readonly<Record<string, unknown>>;
+		readonly deliveryCount: number;
+		readonly settlement: Settlement;
+		readonly instanceId?: string;
 	}): RedisDeliveredMessage {
 		const { fields, ...delivery } = entry;
 		const envelope = fields[ENVELOPE_FIELD];

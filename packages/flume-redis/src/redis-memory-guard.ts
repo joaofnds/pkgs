@@ -41,8 +41,8 @@ export class RedisMemoryGuard {
 			throw new UnsupportedEvictionPolicyError(reading.policy);
 
 		if (reading.maxBytes === "unbounded") this.probe.memoryUnbounded();
-		this.settle(reading);
 
+		this.settle(reading);
 		if (signal.aborted) return;
 
 		const running = {};
@@ -86,6 +86,7 @@ export class RedisMemoryGuard {
 		} catch (cause) {
 			if (this.running === running) this.reportUnknown(cause);
 		}
+
 		if (this.running === running) this.schedule(running);
 	}
 
