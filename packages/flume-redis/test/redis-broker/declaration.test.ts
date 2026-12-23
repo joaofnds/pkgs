@@ -216,7 +216,7 @@ describe(RedisBroker, () => {
 
 		it("deletes the topic stream, its subscription index, its retained start counter, its gap totals, its sweep intents and its sweep lock", async () => {
 			const topic = uniqueTopic();
-			const declarer = await retiredLabel(await brokers.connect(), topic);
+			const retirer = await retiredLabel(await brokers.connect(), topic);
 			await server.client.incr(`flume:{${topic.name}}:starts`);
 			await server.client.hSet(
 				`flume:{${topic.name}}:gaps`,
@@ -230,7 +230,7 @@ describe(RedisBroker, () => {
 				expiration: { type: "PX", value: 60_000 },
 			});
 
-			await declarer.retireTopic(topic, "billing");
+			await retirer.retireTopic(topic, "billing");
 
 			expect(
 				await server.client.exists([
@@ -247,10 +247,10 @@ describe(RedisBroker, () => {
 		describe("when the index holds a member no subscription's group name has", () => {
 			it("retires the topic", async () => {
 				const topic = uniqueTopic();
-				const declarer = await retiredLabel(await brokers.connect(), topic);
+				const retirer = await retiredLabel(await brokers.connect(), topic);
 				await server.client.sAdd(`flume:{${topic.name}}:subs`, "x");
 
-				await declarer.retireTopic(topic, "billing");
+				await retirer.retireTopic(topic, "billing");
 
 				expect(await server.client.exists(`flume:{${topic.name}}:stream`)).toBe(
 					0,
@@ -261,13 +261,13 @@ describe(RedisBroker, () => {
 		describe("when the index holds a subscription with no entry", () => {
 			it("retires the topic", async () => {
 				const topic = uniqueTopic();
-				const declarer = await retiredLabel(await brokers.connect(), topic);
+				const retirer = await retiredLabel(await brokers.connect(), topic);
 				await server.client.sAdd(
 					`flume:{${topic.name}}:subs`,
 					"shipping:ghost",
 				);
 
-				await declarer.retireTopic(topic, "billing");
+				await retirer.retireTopic(topic, "billing");
 
 				expect(await server.client.exists(`flume:{${topic.name}}:stream`)).toBe(
 					0,

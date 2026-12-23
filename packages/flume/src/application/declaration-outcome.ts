@@ -3,6 +3,7 @@ import { Topic } from "../domain/topic";
 import { TopicSettings } from "../domain/topology-entry";
 import { TopologyDriftObservation } from "../ports/probe";
 import { TopologyWriteRefusedError } from "../ports/topology-write-refused-error";
+import { DeclarationSettlement } from "./declaration-settlement";
 import { SubscriptionTerms } from "./governing-terms";
 import {
 	SubscriptionEnding,
@@ -27,20 +28,6 @@ export interface PositionRefusal {
 	readonly cause: TopologyWriteRefusedError;
 }
 
-type Settlement =
-	| {
-			readonly kind: "declared";
-			readonly drift: readonly TopologyDriftObservation[];
-			readonly terms?: SubscriptionTerms;
-			readonly topicRetention?: TopicSettings;
-	  }
-	| ({ readonly kind: "ended" } & SubscriptionEnding)
-	| { readonly kind: "waiting" }
-	| {
-			readonly kind: "position-refused";
-			readonly cause: TopologyWriteRefusedError;
-	  };
-
 export class DeclarationTally {
 	private readonly drift: TopologyDriftObservation[] = [];
 	private readonly waiting: Subscription[] = [];
@@ -50,7 +37,7 @@ export class DeclarationTally {
 	private readonly terms = new Map<string, SubscriptionTerms>();
 	private readonly retentions = new Map<string, TopicSettings>();
 
-	topic(topic: Topic, settlement: Settlement): void {
+	topic(topic: Topic, settlement: DeclarationSettlement): void {
 		if (settlement.kind === "declared") {
 			this.drift.push(...settlement.drift);
 			this.recordRetention(topic, settlement.topicRetention);
@@ -58,7 +45,10 @@ export class DeclarationTally {
 			this.endedTopics.push({ topic, reason: settlement.reason });
 	}
 
-	subscription(subscription: Subscription, settlement: Settlement): void {
+	subscription(
+		subscription: Subscription,
+		settlement: DeclarationSettlement,
+	): void {
 		if (settlement.kind === "declared") {
 			this.drift.push(...settlement.drift);
 			if (settlement.terms !== undefined)

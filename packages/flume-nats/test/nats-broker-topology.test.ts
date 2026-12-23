@@ -13,7 +13,7 @@ import {
 	Topic,
 	TopologyReadRefusedError,
 } from "@joaofnds/flume";
-import { Declarer } from "@joaofnds/flume/testing";
+import { Declarer, Retirer } from "@joaofnds/flume/testing";
 import { FaultProxy } from "@joaofnds/flume-test-support";
 import {
 	AckPolicy,
@@ -63,14 +63,15 @@ describe(NatsBroker, () => {
 	describe("retire", () => {
 		let topic: Topic;
 		let token: string;
-		let declarer: Declarer;
+		let retirer: Retirer;
 		let labelPrint: SubscriptionStreams;
 		let labelVoid: SubscriptionStreams;
 
 		beforeEach(async () => {
 			({ topic, token } = uniqueTestTopic());
-			declarer = new Declarer((await brokers.connect()).topology);
-			await declarer.declare(declaration(topic));
+			const { topology } = await brokers.connect();
+			await new Declarer(topology).declare(declaration(topic));
+			retirer = new Retirer(topology);
 			labelPrint = labelPrintStreams(inspector, token);
 			labelVoid = new SubscriptionStreams(inspector, {
 				topic: token,
@@ -82,7 +83,7 @@ describe(NatsBroker, () => {
 			await labelPrint.park("parked");
 			await labelVoid.park("sibling");
 
-			await declarer.retire(labelPrintOf(topic));
+			await retirer.retire(labelPrintOf(topic));
 
 			const { state } = await inspector.manager.streams.info(
 				`flume__${token}__park`,
@@ -98,7 +99,7 @@ describe(NatsBroker, () => {
 			await labelPrint.redrive("redriven");
 			await labelVoid.redrive("sibling");
 
-			await declarer.retire(labelPrintOf(topic));
+			await retirer.retire(labelPrintOf(topic));
 
 			const { state } = await inspector.manager.streams.info(
 				`flume__${token}__redrive`,
@@ -113,9 +114,9 @@ describe(NatsBroker, () => {
 		});
 
 		it("deletes a retired topic's redrive stream", async () => {
-			await declarer.retire(labelPrintOf(topic));
+			await retirer.retire(labelPrintOf(topic));
 
-			await declarer.retireTopic(topic, "billing");
+			await retirer.retireTopic(topic, "billing");
 
 			const missing = await rejectionOf(
 				inspector.manager.streams.info(`flume__${token}__redrive`),
@@ -125,9 +126,9 @@ describe(NatsBroker, () => {
 		});
 
 		it("deletes a retired topic's parking stream", async () => {
-			await declarer.retire(labelPrintOf(topic));
+			await retirer.retire(labelPrintOf(topic));
 
-			await declarer.retireTopic(topic, "billing");
+			await retirer.retireTopic(topic, "billing");
 
 			const missing = await rejectionOf(
 				inspector.manager.streams.info(`flume__${token}__park`),
@@ -140,10 +141,10 @@ describe(NatsBroker, () => {
 			["gap record", gapRecordSubject],
 			["losses", lossRecordSubject],
 		])("deletes a retired topic's %s", async (_, recordSubject) => {
-			await declarer.retire(labelPrintOf(topic));
+			await retirer.retire(labelPrintOf(topic));
 			await inspector.client.publish(recordSubject(topic), new Uint8Array([1]));
 
-			await declarer.retireTopic(topic, "billing");
+			await retirer.retireTopic(topic, "billing");
 
 			expect(
 				await inspector.manager.streams.getMessage(TOPOLOGY_STREAM, {

@@ -4,6 +4,8 @@ export {
 	PUBLISH_WINDOW_MAX_BYTES,
 	PUBLISH_WINDOW_MAX_COUNT,
 } from "./application/publish-window";
+export { Reconciler } from "./application/reconciler";
+export { Retirer } from "./application/retirer";
 export { wholeTimerDelay } from "./clock/timer-delay";
 export { DeadLetter } from "./domain/dead-letter";
 export { DEFAULT_DEDUPLICATION_WINDOW_MS } from "./domain/deduplication-window";

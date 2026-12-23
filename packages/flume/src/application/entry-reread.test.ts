@@ -13,6 +13,7 @@ import { Declarer } from "./declarer";
 import { EntryReread } from "./entry-reread";
 import { ServerClock } from "./server-clock";
 import { TopologyObservation } from "./topology-observation";
+import { TopologyObserver } from "./topology-observer";
 
 const maxAttemptsDrift = {
 	topic: "orders",
@@ -44,7 +45,7 @@ describe(EntryReread, () => {
 		reread = new EntryReread({
 			clock,
 			serverClock: new ServerClock(store, clock),
-			declarer: new Declarer(store),
+			observer: new TopologyObserver(store),
 			declaration: () => ({
 				topics: [],
 				subscriptions: [ordersSubscription("charge", { maxAttempts: 7 })],

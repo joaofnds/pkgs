@@ -1,12 +1,8 @@
 import { TopicSettings } from "../domain/topology-entry";
 import { TopologyDriftObservation } from "../ports/probe";
 import { TopologyEntryAddress } from "../ports/topology-store";
+import { EntrySource } from "./entry-source";
 import { SubscriptionTerms } from "./governing-terms";
-
-export type EntrySource = Pick<
-	TopologyDriftObservation,
-	"topic" | "namespace" | "subscription"
->;
 
 export interface UnreadEntry {
 	readonly address: TopologyEntryAddress;

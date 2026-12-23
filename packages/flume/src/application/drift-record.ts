@@ -1,5 +1,5 @@
 import { TopologyDriftObservation } from "../ports/probe";
-import { EntrySource } from "./topology-observation";
+import { EntrySource } from "./entry-source";
 
 export class DriftRecord {
 	private observed: readonly TopologyDriftObservation[] = [];

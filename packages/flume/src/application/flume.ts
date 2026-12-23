@@ -41,6 +41,7 @@ import {
 	parseParkedOptions,
 } from "./parked-options";
 import { PositionRecreatingConsumer } from "./position-recreating-consumer";
+import { Reconciler } from "./reconciler";
 import { Registrations } from "./registrations";
 import { requireTimerDelay } from "./require-timer-delay";
 import {
@@ -54,6 +55,7 @@ import {
 	RetireOptions,
 	RetireTarget,
 } from "./retire-options";
+import { Retirer } from "./retirer";
 import { RollbackFailedError } from "./rollback-failed-error";
 import { ServerClock } from "./server-clock";
 import { parseStartOptions, StartOptions } from "./start-options";
@@ -61,6 +63,8 @@ import { StopFailedError } from "./stop-failed-error";
 import { parseSubscribeOptions, SubscribeOptions } from "./subscribe-options";
 import { SubscriptionParking } from "./subscription-parking";
 import { parseTopicOptions, TopicOptions } from "./topic-options";
+import { TopologyObserver } from "./topology-observer";
+import { TopologyRecord } from "./topology-record";
 import { TopologyUpkeep } from "./topology-upkeep";
 import { undeclaredTargets } from "./undeclared-targets";
 import { Worker, WorkerOptions } from "./worker";
@@ -99,7 +103,10 @@ export class Flume {
 	private readonly sweeper: RetentionSweeper;
 	private readonly declaredTopics: DeclaredTopics;
 	private readonly dispatcher: Dispatcher;
+	private readonly record: TopologyRecord;
 	private readonly declarer: Declarer;
+	private readonly reconciler: Reconciler;
+	private readonly retirer: Retirer;
 	private readonly worker: Worker;
 	private readonly parking: SubscriptionParking;
 	private readonly upkeep: TopologyUpkeep;
@@ -156,7 +163,10 @@ export class Flume {
 			producer: namespace,
 			publishDeadlineMs,
 		});
+		this.record = new TopologyRecord(topology);
 		this.declarer = new Declarer(topology);
+		this.reconciler = new Reconciler(topology);
+		this.retirer = new Retirer(topology);
 		this.worker = this.consumingWorker({ codec, clock, random, probe });
 		this.parking = new SubscriptionParking(broker.parking, topology);
 		this.upkeep = new TopologyUpkeep({
@@ -165,6 +175,7 @@ export class Flume {
 			serverClock: this.serverClock,
 			probe: guarded,
 			declarer: this.declarer,
+			observer: new TopologyObserver(topology),
 			registrations: this.registrations,
 			topics: this.declaredTopics,
 			worker: this.worker,
@@ -276,7 +287,7 @@ export class Flume {
 			async () =>
 				this.requireDeclared(
 					reconcile
-						? await this.declarer.reconcile(declaration)
+						? await this.reconciler.reconcile(declaration)
 						: await this.declarer.declare(declaration, {
 								recreate: recreation,
 							}),
@@ -361,7 +372,7 @@ export class Flume {
 	): Worker {
 		const { clock, random } = services;
 		const endingOf = (subscription: Subscription) =>
-			this.declarer.endingOf(subscription);
+			this.record.endingOf(subscription);
 
 		return new Worker({
 			...services,
@@ -413,11 +424,11 @@ export class Flume {
 		const topic = new Topic(target.topic);
 
 		if (target.subscription === undefined)
-			return () => this.declarer.retireTopic(topic, this.namespace);
+			return () => this.retirer.retireTopic(topic, this.namespace);
 
 		const subscription = this.addressOf(topic, target.subscription);
 
-		return () => this.declarer.retire(subscription);
+		return () => this.retirer.retire(subscription);
 	}
 
 	private addressOf(topic: Topic, name: string): SubscriptionAddress {

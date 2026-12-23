@@ -14,6 +14,7 @@ import { GuardedProbe } from "./guarded-probe";
 import { Registrations } from "./registrations";
 import { ServerClock } from "./server-clock";
 import { TopologyObservation, UnreadEntry } from "./topology-observation";
+import { TopologyObserver } from "./topology-observer";
 import { Worker } from "./worker";
 
 export interface TopologyUpkeepOptions {
@@ -22,6 +23,7 @@ export interface TopologyUpkeepOptions {
 	readonly serverClock: ServerClock;
 	readonly probe: GuardedProbe;
 	readonly declarer: Declarer;
+	readonly observer: TopologyObserver;
 	readonly registrations: Registrations;
 	readonly topics: DeclaredTopics;
 	readonly worker: Worker;
@@ -40,7 +42,7 @@ export class TopologyUpkeep {
 	private readonly entryReread: EntryReread;
 
 	constructor(private readonly options: TopologyUpkeepOptions) {
-		const { clock, random, serverClock, probe, declarer } = options;
+		const { clock, random, serverClock, probe, observer } = options;
 
 		this.declarationWait = this.wait({
 			keeps: "declaration",
@@ -57,7 +59,7 @@ export class TopologyUpkeep {
 		this.entryReread = new EntryReread({
 			clock,
 			serverClock,
-			declarer,
+			observer,
 			declaration: () => options.registrations.declaration(),
 			emitted: () => options.topics.topics(),
 			read: (observation) => this.apply(observation),

@@ -20,6 +20,7 @@ import {
 	DEFAULT_PARKING_AGE_MS,
 	Declarer,
 	FakeClock,
+	Reconciler,
 } from "@joaofnds/flume/testing";
 import {
 	AckPolicy,
@@ -238,7 +239,7 @@ describe(NatsBroker, () => {
 			const broker = await brokers.connect();
 			await new Declarer(broker.topology).declare(declaration(topic));
 
-			await new Declarer(broker.topology).reconcile({
+			await new Reconciler(broker.topology).reconcile({
 				topics: [
 					new TopicDeclaration({
 						topic,
@@ -261,7 +262,7 @@ describe(NatsBroker, () => {
 			const declared = declaration(topic);
 			await new Declarer(broker.topology).declare(declared);
 
-			await new Declarer(broker.topology).reconcile({
+			await new Reconciler(broker.topology).reconcile({
 				topics: declared.topics,
 				subscriptions: [labelPrintSubscription({ topic, leaseMs: 60_000 })],
 			});
