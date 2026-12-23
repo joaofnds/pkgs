@@ -13,7 +13,7 @@ import { RegistrationClosedError } from "./registration-closed-error";
 
 export class Registrations {
 	private readonly topics = new Map<string, TopicDeclaration>();
-	private readonly subscriptions: Subscription[] = [];
+	private readonly subscriptions = new Map<string, Subscription>();
 	private closed = false;
 
 	requireOpen(): void {
@@ -36,13 +36,13 @@ export class Registrations {
 	}
 
 	addSubscription(subscription: Subscription): void {
-		this.subscriptions.push(subscription);
+		this.subscriptions.set(subscription.key(), subscription);
 	}
 
 	declaration(): Declaration {
 		return {
 			topics: [...this.topics.values()],
-			subscriptions: [...this.subscriptions],
+			subscriptions: [...this.subscriptions.values()],
 		};
 	}
 
@@ -60,15 +60,13 @@ export class Registrations {
 
 	subscriptionsAt(address: TopologyEntryAddress): readonly Subscription[] {
 		if (address.kind === "topic")
-			return this.subscriptions.filter(({ topic }) =>
+			return [...this.subscriptions.values()].filter(({ topic }) =>
 				topic.equals(address.topic),
 			);
 
-		const key = subscriptionKey(address.subscription);
+		const subscription = this.at(address.subscription);
 
-		return this.subscriptions.filter(
-			(subscription) => subscription.key() === key,
-		);
+		return subscription === undefined ? [] : [subscription];
 	}
 
 	private declared(topic: Topic): TopicDeclaration {
@@ -82,16 +80,18 @@ export class Registrations {
 		return declaration;
 	}
 
-	private registered({ topic, name }: SubscriptionAddress): Subscription {
-		const subscription = this.subscriptions.find(
-			(candidate) => candidate.topic.equals(topic) && candidate.name === name,
-		);
+	private registered(address: SubscriptionAddress): Subscription {
+		const subscription = this.at(address);
 		if (subscription === undefined)
 			throw new InvalidDeclarationError({
 				field: "recreate",
-				requirement: `subscriptions this instance registered, and ${topic.name} ${name} is not one`,
+				requirement: `subscriptions this instance registered, and ${address.topic.name} ${address.name} is not one`,
 			});
 
 		return subscription;
+	}
+
+	private at(address: SubscriptionAddress): Subscription | undefined {
+		return this.subscriptions.get(subscriptionKey(address));
 	}
 }
