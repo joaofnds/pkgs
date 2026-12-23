@@ -20,7 +20,7 @@ export interface MisplacedCommand {
 	readonly signature: string;
 }
 
-/** The checks run on a fixed timer that no command resets, and a close pings, so either may land between a section's `WATCH` and its end. */
+/** Without the watched forms, a check or a close that lands between a section's `WATCH` and its end would fail the run. */
 const UPKEEP: CommandKind = {
 	name: "the driver's handshake, the checks that the server answers and takes writes, and the ping of a close",
 	commands: [
@@ -37,7 +37,6 @@ const UPKEEP: CommandKind = {
 
 const CONFIRMATION = ["WAIT", "WAITAOF"];
 
-/** `MONITOR` shows no admin command, so a run never checks `CONFIG GET` or `CLIENT UNBLOCK`. A signature two connections share, such as `TIME` or `WAIT`, passes on either. */
 const COMMAND_KINDS: Record<ConnectionKind, readonly CommandKind[]> = {
 	reading: [
 		{

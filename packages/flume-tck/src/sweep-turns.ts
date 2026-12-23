@@ -3,7 +3,6 @@ import { Collector } from "./collector";
 import { RecordedBacklogReads } from "./recorded-backlog-reads";
 import { RetentionAlteredBroker } from "./retention-altered-broker";
 
-/** Every turn ends by reading its topic's backlog, whether it swept anything or left the topic whole. */
 export class SweepTurns {
 	constructor(readonly ended: Collector<string>) {}
 

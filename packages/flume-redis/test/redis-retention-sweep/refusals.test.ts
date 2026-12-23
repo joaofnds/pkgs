@@ -136,7 +136,7 @@ describe(RedisRetentionSweep, () => {
 				later,
 				refusedTrims: await denialsLogged(harness.server.client, {
 					user: user.name,
-					object: topicStreamKey(topic),
+					keyOrCommand: topicStreamKey(topic),
 				}),
 			}).toEqual({ later: "swept", refusedTrims: 1 });
 		});

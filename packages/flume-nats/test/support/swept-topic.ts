@@ -8,10 +8,10 @@ import { RecordStream } from "./record-stream";
 import { storedAtServerMs } from "./stored-at-server-ms";
 import { uniqueTestTopic } from "./unique-test-topic";
 
+export const AGED_OUT_AFTER_MS = 1_000;
 export const STORED = 5;
 const KEPT_FROM = 4;
 const PUBLISH_BATCH = 1_000;
-const MAX_AGE_MS = 1_000;
 const systemClock = new SystemClock();
 
 export class SweptTopic {
@@ -98,13 +98,13 @@ export class SweptTopic {
 
 		await streams.update(this.stream, {
 			...config,
-			max_age: nanos(MAX_AGE_MS),
-			duplicate_window: nanos(MAX_AGE_MS),
+			max_age: nanos(AGED_OUT_AFTER_MS),
+			duplicate_window: nanos(AGED_OUT_AFTER_MS),
 		});
 		await pollUntil(
 			"the MaxAge removes every stored message",
 			async () => (await this.remaining()).length === 0,
-			10 * MAX_AGE_MS,
+			10 * AGED_OUT_AFTER_MS,
 			systemClock,
 		);
 		await streams.update(this.stream, { ...config, max_age: 0 });

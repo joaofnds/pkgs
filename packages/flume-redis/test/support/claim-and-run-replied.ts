@@ -1,4 +1,4 @@
-/** The server answers one connection in order, so the first reply lands behind the trim's claim of its key and the second behind the command the claim's reply sends next. */
+/** After one reply, only the trim's claim of its key is known to have run, and not the command that follows it. */
 export async function claimAndRunReplied(connection: {
 	ping(): Promise<unknown>;
 }): Promise<void> {

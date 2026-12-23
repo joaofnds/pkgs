@@ -12,6 +12,7 @@ import { RedisRetentionSweep } from "../../src/redis-retention-sweep";
 
 export const CUTOFF_MS = 4_000;
 export const PERIOD_MS = 60_000;
+export const SHORT_PERIOD_MS = 5;
 
 export interface SweepOptions {
 	readonly strategy?: RetentionStrategy;

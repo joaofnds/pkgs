@@ -1,19 +1,20 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import { Retention, SystemClock } from "@joaofnds/flume";
+import { broadcastThresholdMs, Retention, SystemClock } from "@joaofnds/flume";
 import { FakeProbe, MIN_LEASE_MS } from "@joaofnds/flume/testing";
 import { HeldHandler, pollUntil } from "@joaofnds/flume-test-support";
 import { BroadcastConsumers } from "./support/broadcast-consumers";
+import { INACTIVITY_CHECKED_WITHIN_MS } from "./support/inactivity-check";
 import { JetStreamInspector } from "./support/jetstream-inspector";
 import { OpenedFlumes } from "./support/opened-flumes";
 import { refreshCacheConsumerOf } from "./support/refresh-cache-consumer-of";
 import { refreshingCache } from "./support/refreshing-cache";
 import { uniqueTestTopic } from "./support/unique-test-topic";
 
-/** A topic age of a minute sweeps it every 6 s at most, and the shortest lease puts the broadcast threshold at 15 s. */
 const SWEPT = Retention.window({ maxAgeMs: 60_000 });
-const THRESHOLD_MS = 3 * MIN_LEASE_MS;
-/** The held delivery's ack wait, then the threshold, then the server's check, which ran within 12 s of the threshold in probes. */
-const REMOVED_WITHIN_MS = MIN_LEASE_MS + THRESHOLD_MS + 20_000;
+const THRESHOLD_MS = broadcastThresholdMs(MIN_LEASE_MS);
+const ACK_WAIT_MS = MIN_LEASE_MS;
+const REMOVED_WITHIN_MS =
+	ACK_WAIT_MS + THRESHOLD_MS + INACTIVITY_CHECKED_WITHIN_MS;
 const GONE_INSTANCE = "00000000deadbeef";
 const IDLE_INSTANCE = "00000000ceadbeef";
 

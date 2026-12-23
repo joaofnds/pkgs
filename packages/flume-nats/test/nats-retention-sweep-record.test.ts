@@ -23,12 +23,14 @@ import { recordingPurges } from "./support/recording-purges";
 import { retentionSweepOver } from "./support/retention-sweep-over";
 import { SweptSubscription } from "./support/swept-subscription";
 import { STORED, SweptTopic } from "./support/swept-topic";
-import { PERIOD_MS, topicSweep } from "./support/topic-sweep";
+import {
+	LIVE_INTENT_MS,
+	PERIOD_MS,
+	SHORT_PERIOD_MS,
+	topicSweep,
+} from "./support/topic-sweep";
 import { writtenFirstByAnother } from "./support/written-first-by-another";
 
-const SHORT_PERIOD_MS = 200;
-/** The two short periods in which a sweep that wrote an intent may still run. */
-const LIVE_INTENT_MS = 2 * SHORT_PERIOD_MS;
 const NO_LOSS = { neverDelivered: 0, removedWhilePending: 0, unknown: 0 };
 
 describe(NatsRetentionSweep, () => {

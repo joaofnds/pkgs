@@ -20,8 +20,7 @@ import { ReplicatedServer } from "./support/replicated-server";
 import { serverConfig } from "./support/server-config";
 import { settlementOf } from "./support/settlement-of";
 
-/** What a `WAIT` that gives up at its timeout takes past it: one round trip and the emit's own work. */
-const CONFIRMATION_SLACK_MS = 1_000;
+const ROUND_TRIP_AND_EMIT_MS = 1_000;
 
 const systemClock = new SystemClock();
 const random = new SystemRandom();
@@ -147,7 +146,7 @@ describe("RedisBroker confirmation", () => {
 
 		expect(elapsedMs).toBeGreaterThanOrEqual(CONFIRMATION_TIMEOUT_MS);
 		expect(elapsedMs).toBeLessThan(
-			CONFIRMATION_TIMEOUT_MS + CONFIRMATION_SLACK_MS,
+			CONFIRMATION_TIMEOUT_MS + ROUND_TRIP_AND_EMIT_MS,
 		);
 		expect(rejection).toEqual(
 			expect.objectContaining({

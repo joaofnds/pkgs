@@ -17,7 +17,11 @@ export { frameMover } from "./frame-mover";
 export { HalfOpenRedisConnections } from "./half-open-redis-connections";
 export { HeldHandler } from "./held-handler";
 export type { LedgerDestination } from "./ledger-destination";
-export { longOutageScenario } from "./long-outage-scenario";
+export {
+	EVENT_ID_BYTES,
+	LONG_OUTAGE,
+	longOutageScenario,
+} from "./long-outage-scenario";
 export type { NatsClusterServer } from "./nats-cluster";
 export { NatsCluster } from "./nats-cluster";
 export { dropNatsDeliveries } from "./nats-delivery-filter";
@@ -45,6 +49,7 @@ export { untilInFlight } from "./requests-in-flight";
 export { revokedSubscriptionScenario } from "./revoked-subscription-scenario";
 export { runThenCleanUp } from "./run-then-clean-up";
 export { severInFlight } from "./sever-in-flight";
+export { shortestSweepDelayMs } from "./shortest-sweep-delay-ms";
 export type { StoredEvents } from "./stored-events";
 export { withinDeadline } from "./within-deadline";
 export { workerServerUrl } from "./worker-server-url";

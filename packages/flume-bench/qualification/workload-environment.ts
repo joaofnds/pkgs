@@ -75,7 +75,6 @@ function builtTreeHash(root: string): string {
 	]);
 }
 
-/** `bundle` holds every local import of the entry. */
 function harnessHash(bundle: string): string {
 	const source = process.cwd();
 

@@ -7,7 +7,6 @@ export interface PackageManifest {
 	readonly version: string;
 }
 
-/** A transitive package can be installed more than once, and only the copy `from` loads ran. */
 export function packageRoot(
 	name: string,
 	{ from }: { readonly from?: string } = {},

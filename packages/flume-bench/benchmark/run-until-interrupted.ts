@@ -1,7 +1,6 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 
-/** An operator's interrupt reaches the command, which ends as it would on its own. */
 export async function runUntilInterrupted(
 	[command, ...args]: readonly string[],
 	{

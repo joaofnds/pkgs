@@ -2,7 +2,7 @@ import { ContractFixture } from "../contract-fixture";
 import { SHORTEST_WINDOW_SWEEP_PERIOD_MS } from "../sweep-period";
 import { SweepTurns } from "../sweep-turns";
 
-/** A sweep that is running when this is called may have read the topic before the case changed it, so only the second to end is known to have seen the change. */
+/** The first to end may have read the topic before the case changed it. */
 export function untilTwoSweepsEnd(
 	fixture: ContractFixture,
 	turns: SweepTurns,

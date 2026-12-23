@@ -10,7 +10,6 @@ import { isApiError } from "../../src/is-api-error";
 import { listedConsumers } from "../../src/listed-consumers";
 import { JetStreamInspector } from "./jetstream-inspector";
 
-/** How long the cluster may take to elect new leaders, one of its servers missing. An election took 5 to 13 s on this cluster when measured. */
 const ELECTED_WITHIN_MS = 20_000;
 
 const SYSTEM_TEMPORARILY_UNAVAILABLE = 10008;

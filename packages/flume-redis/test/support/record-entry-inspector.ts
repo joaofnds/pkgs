@@ -18,8 +18,7 @@ export class RecordEntryInspector {
 		);
 	}
 
-	/** Writes the entry again as it is, which aborts a transaction that watches it. */
-	async rewrite(key: string): Promise<void> {
+	async rewriteUnchanged(key: string): Promise<void> {
 		const moved = `${key}:moved`;
 
 		await this.client.rename(key, moved);

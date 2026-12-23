@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
 import { Retention, SystemClock, TopologyLostError } from "@joaofnds/flume";
 import { FakeClock, FakeProbe, FakeRandom } from "@joaofnds/flume/testing";
-import { pollUntil } from "@joaofnds/flume-test-support";
+import { pollUntil, shortestSweepDelayMs } from "@joaofnds/flume-test-support";
 import { RedisBroker } from "../../src/redis-broker";
 import { redriveStreamKey, topicStreamKey } from "../../src/redis-keys";
 import { BillingInstances } from "../support/billing-instances";
@@ -131,8 +131,7 @@ describe(RedisBroker, () => {
 
 	describe("when the server refuses one of two instances the trim of a topic both use", () => {
 		const MAX_AGE_MS = 60_000;
-		/** The delay of each sweep under `FakeRandom(0)`: the shortest share of the period, 80%, where the period is a tenth of the age. */
-		const ONE_PERIOD_MS = 0.8 * (MAX_AGE_MS / 10);
+		const NEXT_SWEEP_AFTER_MS = shortestSweepDelayMs(MAX_AGE_MS);
 
 		it("reports the refusal once and trims no more, while the other instance sweeps the topic", async () => {
 			await using user = await server.userWithout("xtrim");
@@ -149,7 +148,7 @@ describe(RedisBroker, () => {
 			const stream = topicStreamKey(topic);
 			await server.streams.storeAt(stream, [1, 2, 3]);
 			await server.groupOf(chargeOf(topic)).create();
-			refusedClock.advance(ONE_PERIOD_MS);
+			refusedClock.advance(NEXT_SWEEP_AFTER_MS);
 			await pollUntil(
 				"the refused instance reports its sweep refused",
 				() => refusedProbe.sweepFailedCalls.length > 0,
@@ -164,10 +163,10 @@ describe(RedisBroker, () => {
 			);
 			sweeping.topic(topic.name, { retention });
 			await sweeping.start();
-			sweepingClock.advance(ONE_PERIOD_MS);
+			sweepingClock.advance(NEXT_SWEEP_AFTER_MS);
 			await server.streams.untilEmpty(stream);
 			await server.streams.storeAt(stream, [4, 5, 6]);
-			refusedClock.advance(ONE_PERIOD_MS);
+			refusedClock.advance(NEXT_SWEEP_AFTER_MS);
 			await pollUntil(
 				"the refused instance reads the totals the other instance counted",
 				() => refused.status().gaps.length > 0,
@@ -179,7 +178,7 @@ describe(RedisBroker, () => {
 				failures: refusedProbe.sweepFailedCalls.map(({ error }) => error),
 				deniedTrims: await denialsLogged(server.client, {
 					user: user.name,
-					object: "xtrim",
+					keyOrCommand: "xtrim",
 				}),
 			}).toEqual({
 				failures: [

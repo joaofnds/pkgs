@@ -1,10 +1,10 @@
 import { Flume, Retention } from "@joaofnds/flume";
 import { RedisConfirmation } from "../../src/index";
+import { CONFIRMATION_TIMEOUT_MS } from "../../src/write-confirmation";
 import { BillingInstances } from "./billing-instances";
 
 const HOUR_MS = 60 * 60 * 1000;
-/** Outlasts the confirmation's own 5 s wait, so the broker's answer arrives before the dispatcher's deadline. */
-const PUBLISH_DEADLINE_MS = 10_000;
+const DEADLINE_PAST_CONFIRMATION_MS = 2 * CONFIRMATION_TIMEOUT_MS;
 
 export async function confirmingInstance(
 	instances: BillingInstances,
@@ -19,7 +19,7 @@ export async function confirmingInstance(
 	},
 ): Promise<Flume> {
 	const flume = instances.open(broker, {
-		publishDeadlineMs: PUBLISH_DEADLINE_MS,
+		publishDeadlineMs: DEADLINE_PAST_CONFIRMATION_MS,
 	});
 
 	flume.topic(topic, { retention: Retention.window({ maxAgeMs: HOUR_MS }) });

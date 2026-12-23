@@ -57,7 +57,6 @@ async function promote(
 	return Math.ceil(performance.now() - killedAt);
 }
 
-/** The old primary restarts with its replica still disconnected, so what it holds came from its own append-only file. */
 async function readOldPrimary(
 	redis: ReplicatedRedis,
 	primaryOnly: StoredJob,

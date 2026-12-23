@@ -9,10 +9,8 @@ import { chargeOf } from "../support/charge-of";
 import { NO_GAPS } from "../support/no-gaps";
 import { SweepHarness } from "../support/sweep-harness";
 import { CUTOFF_MS } from "../support/sweep-runs";
+import { NODE_AND_A_HALF_MS } from "../support/swept-topics";
 import { uniqueTopic } from "../support/unique-topic";
-
-/** A node and a half under the server's default of 100 messages a node, so an approximate trim at 121 leaves the second node whole. */
-const NODE_AND_A_HALF_MS = Array.from({ length: 150 }, (_, index) => index + 1);
 
 describe(RedisRetentionSweep, () => {
 	let harness: SweepHarness;

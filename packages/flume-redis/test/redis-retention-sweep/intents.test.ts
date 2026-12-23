@@ -12,14 +12,12 @@ import { NO_GAPS } from "../support/no-gaps";
 import { onCall } from "../support/on-call";
 import { settlingAround } from "../support/settling-around";
 import { SweepHarness } from "../support/sweep-harness";
-import { CUTOFF_MS, PERIOD_MS } from "../support/sweep-runs";
+import { CUTOFF_MS, PERIOD_MS, SHORT_PERIOD_MS } from "../support/sweep-runs";
+import {
+	FIRST_CHUNK_THAT_TRIMS,
+	NODE_AND_A_HALF_MS,
+} from "../support/swept-topics";
 import { uniqueTopic } from "../support/unique-topic";
-
-const SHORT_PERIOD_MS = 5;
-/** The first chunk of a sweep over the five stored or parked messages trims nothing, since their one node holds messages inside the age. */
-const SECOND_CHUNK = 2;
-/** A node and a half under the server's default of 100 messages a node, so an approximate trim at 121 leaves the second node whole. */
-const NODE_AND_A_HALF_MS = Array.from({ length: 150 }, (_, index) => index + 1);
 
 describe(RedisRetentionSweep, () => {
 	let harness: SweepHarness;
@@ -280,7 +278,7 @@ describe(RedisRetentionSweep, () => {
 			const contended = harness.sweepOver({
 				transaction: settlingAround(
 					harness.transaction,
-					onCall(SECOND_CHUNK, () => harness.intents.write(topic)),
+					onCall(FIRST_CHUNK_THAT_TRIMS, () => harness.intents.write(topic)),
 					{ command: "xRange", when: "after" },
 				),
 			});
@@ -299,7 +297,7 @@ describe(RedisRetentionSweep, () => {
 			const contended = harness.sweepOver({
 				transaction: settlingAround(
 					harness.transaction,
-					onCall(SECOND_CHUNK, () => harness.intents.write(topic)),
+					onCall(FIRST_CHUNK_THAT_TRIMS, () => harness.intents.write(topic)),
 					{ command: "xRange", when: "after" },
 				),
 			});

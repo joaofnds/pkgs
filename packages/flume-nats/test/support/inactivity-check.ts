@@ -1,0 +1,1 @@
+export const INACTIVITY_CHECKED_WITHIN_MS = 20_000;

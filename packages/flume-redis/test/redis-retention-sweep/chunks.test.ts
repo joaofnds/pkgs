@@ -12,12 +12,11 @@ import { exact } from "../support/exact";
 import { isEntryRead } from "../support/is-entry-read";
 import { NO_GAPS } from "../support/no-gaps";
 import { SweepHarness } from "../support/sweep-harness";
+import {
+	FIRST_CHUNK_THAT_TRIMS,
+	NODE_AND_A_HALF_MS,
+} from "../support/swept-topics";
 import { uniqueTopic } from "../support/unique-topic";
-
-/** The first chunk of a sweep over the five stored or parked messages trims nothing, since their one node holds messages inside the age. */
-const SECOND_CHUNK = 2;
-/** A node and a half under the server's default of 100 messages a node, so an approximate trim at 121 leaves the second node whole. */
-const NODE_AND_A_HALF_MS = Array.from({ length: 150 }, (_, index) => index + 1);
 
 describe(RedisRetentionSweep, () => {
 	let harness: SweepHarness;
@@ -34,7 +33,7 @@ describe(RedisRetentionSweep, () => {
 		await harness.topics.subscribe(chargeOf(topic));
 
 		await harness.chunks.whileHeld(
-			SECOND_CHUNK,
+			FIRST_CHUNK_THAT_TRIMS,
 			() => harness.topics.read(chargeOf(topic), { read: 2, acknowledged: 1 }),
 			() => harness.sweeps.run(topic, { by: harness.heldSweep }),
 		);
@@ -52,7 +51,7 @@ describe(RedisRetentionSweep, () => {
 		await harness.topics.subscribe(chargeOf(topic));
 
 		await harness.chunks.whileHeld(
-			SECOND_CHUNK,
+			FIRST_CHUNK_THAT_TRIMS,
 			() => harness.topics.read(chargeOf(topic), { read: 4, acknowledged: 3 }),
 			() => harness.sweeps.run(topic, { by: harness.heldSweep }),
 		);
@@ -85,7 +84,7 @@ describe(RedisRetentionSweep, () => {
 		await harness.topics.store(topic);
 
 		await harness.chunks.whileHeld(
-			SECOND_CHUNK,
+			FIRST_CHUNK_THAT_TRIMS,
 			() => harness.topology.createPosition(label, "retained"),
 			() => harness.sweeps.run(topic, { by: harness.heldSweep }),
 		);
@@ -192,7 +191,7 @@ describe(RedisRetentionSweep, () => {
 		await harness.topics.periodPassed(topic);
 
 		await harness.chunks.whileHeld(
-			SECOND_CHUNK,
+			FIRST_CHUNK_THAT_TRIMS,
 			() => harness.topics.read(chargeOf(topic), { read: 2, acknowledged: 1 }),
 			() => harness.sweeps.run(topic, { by: harness.heldSweep }),
 		);
@@ -210,7 +209,7 @@ describe(RedisRetentionSweep, () => {
 		await harness.topics.subscribe(chargeOf(topic));
 
 		const counted = await harness.chunks.whileHeld(
-			SECOND_CHUNK,
+			FIRST_CHUNK_THAT_TRIMS,
 			() => harness.topics.read(chargeOf(topic), { read: 2, acknowledged: 1 }),
 			() => harness.sweeps.reported(topic, { by: harness.heldSweep }),
 		);
@@ -301,7 +300,7 @@ describe(RedisRetentionSweep, () => {
 			await harness.topics.subscribe(billingSubscription(topic, "audit"));
 
 			await harness.chunks.whileHeld(
-				SECOND_CHUNK,
+				FIRST_CHUNK_THAT_TRIMS,
 				() =>
 					harness.server.client.xGroupDestroy(
 						topicStreamKey(topic),

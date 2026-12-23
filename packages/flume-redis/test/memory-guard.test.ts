@@ -2,12 +2,15 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
 import { SystemClock, SystemRandom } from "@joaofnds/flume";
 import { FakeProbe } from "@joaofnds/flume/testing";
 import { pollUntil, rejectionOf } from "@joaofnds/flume-test-support";
-import { MEMORY_READ_INTERVAL_MS } from "../src/redis-memory-guard";
 import { RecordingBrokerProbe } from "../src/test-support/recording-broker-probe";
 import { UnsupportedEvictionPolicyError } from "../src/unsupported-eviction-policy-error";
 import { BillingInstances } from "./support/billing-instances";
 import { EmitOutcomes } from "./support/emit-outcomes";
-import { refusal, refusedWithin } from "./support/emit-refusal";
+import {
+	REFUSAL_WITHIN_MS,
+	refusal,
+	refusedWithin,
+} from "./support/emit-refusal";
 import { GatedParkingHandler } from "./support/gated-parking-handler";
 import { InspectedServer } from "./support/inspected-server";
 import { memoryNearMaxmemory } from "./support/memory-near-maxmemory";
@@ -15,8 +18,6 @@ import { serverConfig } from "./support/server-config";
 
 const systemClock = new SystemClock();
 const random = new SystemRandom();
-/** A read once a second, plus what one read and one emit take. */
-const REFUSAL_WITHIN_MS = MEMORY_READ_INTERVAL_MS + 500;
 
 describe("RedisBroker memory guard", () => {
 	let server: InspectedServer;

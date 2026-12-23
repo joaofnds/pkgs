@@ -22,6 +22,18 @@ import { runThenCleanUp } from "./run-then-clean-up";
 import { everythingSettled, nothingPending } from "./settled-deliveries";
 import { StoredEvents } from "./stored-events";
 
+const OUTAGE_MS = 10 * 60_000;
+const LEASE_KEEPING_POSITIONS_MS = 240_000;
+
+export const LONG_OUTAGE = {
+	leaseMs: LEASE_KEEPING_POSITIONS_MS,
+	outageMs: OUTAGE_MS,
+	sampleEveryMs: 60_000,
+	settleWithinMs: 30_000,
+};
+
+export const EVENT_ID_BYTES = 36;
+
 export interface LongOutageControls {
 	readonly clock: Clock;
 	readonly random: Random;

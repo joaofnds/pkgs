@@ -51,14 +51,7 @@ import { uniqueTopic } from "../support/unique-topic";
 const unbounded = new AbortController().signal;
 const systemClock = new SystemClock();
 
-/**
- * How much earlier than a full period two granted claims' MONITOR stamps may
- * sit. The server expires a key at whole milliseconds against a time it
- * reads for the command, which can precede the command's MONITOR stamp by
- * the work it ran before the command in the same pass of its event loop. A
- * claim granted early by a real defect, such as a shorter expiry, sits far
- * more than this below the period.
- */
+/** Any less, and a claim granted on time could read as early, since `MONITOR` stamps it after the time its key's expiry was judged by. */
 const CLAIM_STAMP_SLACK_MS = 10;
 
 describe(RedisBroker, () => {

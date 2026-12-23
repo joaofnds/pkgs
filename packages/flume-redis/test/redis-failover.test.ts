@@ -7,17 +7,18 @@ import { CHECK_INTERVAL_MS } from "../src/redis-liveness";
 import { MEMORY_READ_INTERVAL_MS } from "../src/redis-memory-guard";
 import { BillingInstances } from "./support/billing-instances";
 import { EmitOutcomes } from "./support/emit-outcomes";
-import { refusal, refusedWithin } from "./support/emit-refusal";
+import {
+	REFUSAL_WITHIN_MS,
+	refusal,
+	refusedWithin,
+} from "./support/emit-refusal";
 import { FailoverServers } from "./support/failover-servers";
 import { GatedParkingHandler } from "./support/gated-parking-handler";
 import { pendingIn, positionsIn, storedEventsIn } from "./support/redis-reads";
 import { deliveryCountIn, settledIn } from "./support/replica-reads";
 
 const LEASE_MS = 5_000;
-/** A read once a second, plus what one read and one emit take. */
-const REFUSAL_WITHIN_MS = MEMORY_READ_INTERVAL_MS + 500;
-/** Long enough that the guard reads while no server answers. */
-const OUTAGE_MS = 2 * MEMORY_READ_INTERVAL_MS;
+const OUTAGE_ACROSS_A_GUARD_READ_MS = 2 * MEMORY_READ_INTERVAL_MS;
 const GUARD_READS_PROMOTED_WITHIN_MS = 30_000;
 const MOVES_WITHIN_MS = CHECK_INTERVAL_MS + 5_000;
 
@@ -111,7 +112,7 @@ describe.concurrent("RedisBroker across a failover", () => {
 		const emits = new EmitOutcomes(flume, topic);
 
 		await Promise.all([
-			servers.failOver({ outageMs: OUTAGE_MS }),
+			servers.failOver({ outageMs: OUTAGE_ACROSS_A_GUARD_READ_MS }),
 			pollUntil(
 				"the instance reconnects and its guard reads the promoted replica's memory",
 				async () => {

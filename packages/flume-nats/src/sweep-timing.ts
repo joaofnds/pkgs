@@ -1,6 +1,6 @@
 import { SHORTEST_PERIOD_SHARE } from "@joaofnds/flume";
 
-const LIVE_INTENT_PERIODS = 2;
+export const LIVE_INTENT_PERIODS = 2;
 
 export interface SweepClock {
 	readonly nowMs: number;

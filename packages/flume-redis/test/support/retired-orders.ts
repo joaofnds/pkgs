@@ -13,7 +13,11 @@ import {
 	FakeRandom,
 	RecordingHandler,
 } from "@joaofnds/flume/testing";
-import { ParkingHandler, pollUntil } from "@joaofnds/flume-test-support";
+import {
+	ParkingHandler,
+	pollUntil,
+	shortestSweepDelayMs,
+} from "@joaofnds/flume-test-support";
 import { REDELIVERY_CHECK_PERIOD_MS } from "../../src/redelivery-check";
 import { READ_BLOCK_MS } from "../../src/redis-connection";
 import {
@@ -29,8 +33,6 @@ import { InspectedServer } from "./inspected-server";
 import { uniqueTopic } from "./unique-topic";
 
 const MAX_AGE_MS = 60_000;
-/** The delay of each sweep under `FakeRandom(0)`: the shortest share of the period, 80%, where the period is a tenth of the age. */
-const ONE_PERIOD_MS = 0.8 * (MAX_AGE_MS / 10);
 const DEDUPLICATION_WINDOW_MS = 1_000;
 const SETTLES_WITHIN_MS = 5_000;
 const REDRIVEN_WITHIN_MS = READ_BLOCK_MS + SETTLES_WITHIN_MS;
@@ -155,7 +157,7 @@ export class RetiredOrders {
 		sweeping.topic(this.topic.name, { retention: this.retention });
 		await sweeping.start();
 
-		clock.advance(ONE_PERIOD_MS);
+		clock.advance(shortestSweepDelayMs(MAX_AGE_MS));
 		await this.until(
 			"the sweep counts the removed entries as a gap",
 			() => probe.gapCalls.length > 0,

@@ -24,6 +24,7 @@ import { natsBroker } from "../src/index";
 import { topicStreamName } from "../src/nats-names";
 import { brokerUrl } from "./broker-url";
 import { asUser } from "./support/as-user";
+import { INACTIVITY_CHECKED_WITHIN_MS } from "./support/inactivity-check";
 import { JetStreamInspector } from "./support/jetstream-inspector";
 import {
 	pendingIn,
@@ -37,12 +38,11 @@ const random = new SystemRandom();
 const LEASE_MS = 5_000;
 const CONFIRM_AGAIN_WITHIN_MS = 15_000;
 const BLIP_MS = 2_000;
-/** Keeps the broadcast threshold, three leases, past an outage as long as the client's connect timeout or its half-open bound, so the live instance's broadcast position stays. */
-const OUTAGE_LEASE_MS = 15_000;
+const LEASE_KEEPING_POSITIONS_MS = 15_000;
 const HALF_OPEN_CLOSED_WITHIN_MS = 30_000;
 const REDIAL_MS = 1_000;
-/** The server removes a paused instance's broadcast position after the threshold, three leases, at its next inactivity check, which ran within 12 s of the threshold in probes. */
-const POSITION_REMOVED_WITHIN_MS = broadcastThresholdMs(LEASE_MS) + 20_000;
+const POSITION_REMOVED_WITHIN_MS =
+	broadcastThresholdMs(LEASE_MS) + INACTIVITY_CHECKED_WITHIN_MS;
 
 describe.concurrent("NatsBroker under the fault scenarios", () => {
 	let inspector: JetStreamInspector;
@@ -142,8 +142,8 @@ describe.concurrent("NatsBroker under the fault scenarios", () => {
 			clock: systemClock,
 			random,
 			topic: `orders.${random.id()}`,
-			leaseMs: OUTAGE_LEASE_MS,
-			deliverWithinMs: OUTAGE_LEASE_MS + 15_000,
+			leaseMs: LEASE_KEEPING_POSITIONS_MS,
+			deliverWithinMs: LEASE_KEEPING_POSITIONS_MS + 15_000,
 			confirmAgainWithinMs: HALF_OPEN_CLOSED_WITHIN_MS + 10_000,
 			broker: natsBroker({ servers: [proxy.url], replicas: 1 }),
 			storedEvents,
@@ -177,8 +177,8 @@ describe.concurrent("NatsBroker under the fault scenarios", () => {
 			clock: systemClock,
 			random,
 			topic: `orders.${random.id()}`,
-			leaseMs: OUTAGE_LEASE_MS,
-			deliverWithinMs: OUTAGE_LEASE_MS + 15_000,
+			leaseMs: LEASE_KEEPING_POSITIONS_MS,
+			deliverWithinMs: LEASE_KEEPING_POSITIONS_MS + 15_000,
 			confirmAgainWithinMs: CONFIRM_AGAIN_WITHIN_MS,
 			broker: natsBroker({ servers: [proxy.url], replicas: 1 }),
 			storedEvents,

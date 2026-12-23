@@ -5,10 +5,11 @@ export type NodeSize = Readonly<
 	Record<"stream-node-max-entries" | "stream-node-max-bytes", string>
 >;
 
-/** Both settings at 0 let one node hold every entry of a stream. */
+const UNBOUNDED = "0";
+
 export const ONE_NODE: NodeSize = {
-	"stream-node-max-entries": "0",
-	"stream-node-max-bytes": "0",
+	"stream-node-max-entries": UNBOUNDED,
+	"stream-node-max-bytes": UNBOUNDED,
 };
 
 export const DEFAULT_NODES: NodeSize = {

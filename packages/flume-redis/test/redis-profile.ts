@@ -17,6 +17,7 @@ import { positionParts } from "./support/position-parts";
 import { RedisClient } from "./support/redis-client";
 import { serverUser } from "./support/server-user";
 import { streamGroups } from "./support/stream-groups";
+import { writesToAllButParkings } from "./support/writes-to-all-but-parkings";
 
 const EVERYTHING = ["~*", "&*", "+@all"];
 
@@ -120,14 +121,9 @@ export const redis: BrokerProfile = {
 			deleteParking: async (subscription: Subscription) => {
 				await inspector.del(parkingStreamKey(subscription));
 			},
-			/** Redis has no rule that denies one key, so the user may read all of them and write every kind of key but a parking. */
 			refuseParkingWrites: async ({ topic }: Subscription) => {
-				await inspector.aclSetUser(user.name, [
-					"resetkeys",
-					"%R~*",
-					`~flume:{${topic.name}}:[^p]*`,
-					`~flume:{${topic.name}}:parkmark:*`,
-				]);
+				await inspector.aclSetUser(user.name, writesToAllButParkings(topic));
+
 				return async () => {
 					await inspector.aclSetUser(user.name, EVERYTHING);
 				};

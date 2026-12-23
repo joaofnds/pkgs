@@ -1,6 +1,7 @@
 import { FaultProxy } from "@joaofnds/flume-test-support";
 
-/** On the held sweep's connection only a chunk's transaction carries an XTRIM, so stalling on one holds a chunk before its EXEC reaches the server. */
+const SENT_BY_CHUNKS_ALONE = "XTRIM";
+
 export class HeldChunks {
 	constructor(private readonly proxy: FaultProxy) {}
 
@@ -9,13 +10,13 @@ export class HeldChunks {
 		write: () => Promise<unknown>,
 		sweep: () => Promise<T>,
 	): Promise<T> {
-		let reached = this.proxy.stallOn("XTRIM");
+		let reached = this.proxy.stallOn(SENT_BY_CHUNKS_ALONE);
 		const swept = sweep();
 
 		for (let passed = 1; passed < chunk; passed += 1) {
 			await reached;
 			this.proxy.resume();
-			reached = this.proxy.stallOn("XTRIM");
+			reached = this.proxy.stallOn(SENT_BY_CHUNKS_ALONE);
 		}
 
 		await reached;
@@ -46,7 +47,7 @@ export class HeldChunks {
 
 	private anotherHeldBefore(swept: Promise<unknown>): Promise<boolean> {
 		return Promise.race([
-			this.proxy.stallOn("XTRIM").then(() => true),
+			this.proxy.stallOn(SENT_BY_CHUNKS_ALONE).then(() => true),
 			swept.then(() => false),
 		]);
 	}

@@ -27,16 +27,17 @@ import { retentionSweepOver } from "./support/retention-sweep-over";
 import { subjectsRecorded } from "./support/subjects-recorded";
 import { SweptSubscription } from "./support/swept-subscription";
 import { STORED, SweptTopic } from "./support/swept-topic";
-import { PERIOD_MS, topicSweep } from "./support/topic-sweep";
+import {
+	LIVE_INTENT_MS,
+	PERIOD_MS,
+	RECENT_FINISH_MS,
+	SHORT_PERIOD_MS,
+	topicSweep,
+} from "./support/topic-sweep";
 import { totalsOf } from "./support/totals-of";
 import { withStreamCalls } from "./support/with-stream-calls";
 
 const systemClock = new SystemClock();
-const SHORT_PERIOD_MS = 200;
-/** The 80% of a short period in which a finished sweep ends the next one. */
-const RECENT_FINISH_MS = 0.8 * SHORT_PERIOD_MS;
-/** The two short periods in which a sweep that wrote an intent may still run. */
-const LIVE_INTENT_MS = 2 * SHORT_PERIOD_MS;
 
 describe(NatsRetentionSweep, () => {
 	let inspector: JetStreamInspector;

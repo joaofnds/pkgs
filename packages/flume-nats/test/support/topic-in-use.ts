@@ -13,20 +13,20 @@ import {
 	FakeRandom,
 	RecordingHandler,
 } from "@joaofnds/flume/testing";
-import { ParkingHandler, pollUntil } from "@joaofnds/flume-test-support";
+import {
+	ParkingHandler,
+	pollUntil,
+	shortestSweepDelayMs,
+} from "@joaofnds/flume-test-support";
 import { gapRecordSubject, topicStreamName } from "../../src/nats-names";
 import { MAX_PULL_EXPIRY_MS } from "../../src/pull-expiry";
 import { JetStreamInspector } from "./jetstream-inspector";
 import { OpenedFlumes } from "./opened-flumes";
 import { RecordStream } from "./record-stream";
-import { SweptTopic } from "./swept-topic";
+import { AGED_OUT_AFTER_MS, SweptTopic } from "./swept-topic";
 import { TestTopic } from "./test-topic";
 
 const MAX_AGE_MS = 60_000;
-/** The delay of each sweep under `FakeRandom(0)`: the shortest share of the period, 80%, where the period is a tenth of the age. */
-const ONE_PERIOD_MS = 0.8 * (MAX_AGE_MS / 10);
-/** As long as the MaxAge `ageOut` sets, which may not undercut it. */
-const DEDUPLICATION_WINDOW_MS = 1_000;
 const SETTLES_WITHIN_MS = 5_000;
 const REDRIVEN_WITHIN_MS = MAX_PULL_EXPIRY_MS + SETTLES_WITHIN_MS;
 const RETENTION = Retention.window({ maxAgeMs: MAX_AGE_MS });
@@ -89,7 +89,7 @@ export class TopicInUse {
 
 		flume.topic(this.topic.name, {
 			retention: RETENTION,
-			deduplicationWindowMs: DEDUPLICATION_WINDOW_MS,
+			deduplicationWindowMs: AGED_OUT_AFTER_MS,
 		});
 		flume.on(
 			{ topic: this.topic.name, subscription: "charge" },
@@ -121,7 +121,7 @@ export class TopicInUse {
 		sweeping.topic(this.topic.name, { retention: RETENTION });
 		await sweeping.start();
 
-		clock.advance(ONE_PERIOD_MS);
+		clock.advance(shortestSweepDelayMs(MAX_AGE_MS));
 		await pollUntil(
 			"the sweep counts the messages the MaxAge removed as a gap",
 			() => probe.gapCalls.length > 0,

@@ -19,7 +19,7 @@ export class RestartableNats implements AsyncDisposable {
 		);
 	}
 
-	/** Docker publishes the server on a new port at each start, so read the URL again after one. */
+	/** A URL read before a start no longer answers, since Docker publishes a new port. */
 	async url(): Promise<string> {
 		return `nats://${await this.project.address(SERVICE, 4222)}`;
 	}

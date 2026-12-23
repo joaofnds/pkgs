@@ -1,6 +1,6 @@
 export const SIZES = [1024, 4096, 61440];
 
-/** Never two at once, since one would slow the other. */
+/** Measured at once, each size would slow the others. */
 export async function bySize<T>(
 	measure: (size: number) => T | Promise<T>,
 ): Promise<Record<number, T>> {

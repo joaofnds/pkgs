@@ -9,8 +9,16 @@ import {
 import { instancePositionGroup } from "../../src/redis-position";
 import { chargeOf } from "./charge-of";
 import { InspectedServer } from "./inspected-server";
+import { DEFAULT_NODES } from "./store-in-nodes";
 
 const STORED_AT_MS = [1_000, 2_000, 3_000, 4_000, 5_000];
+const ENTRIES_A_NODE = Number(DEFAULT_NODES["stream-node-max-entries"]);
+
+export const FIRST_CHUNK_THAT_TRIMS = 2;
+export const NODE_AND_A_HALF_MS = Array.from(
+	{ length: 1.5 * ENTRIES_A_NODE },
+	(_, index) => index + 1,
+);
 
 export interface GroupProgress {
 	readonly read: number;

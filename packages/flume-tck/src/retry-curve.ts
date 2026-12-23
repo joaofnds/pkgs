@@ -1,6 +1,6 @@
 import { MIN_LEASE_MS } from "@joaofnds/flume/testing";
 
-/** The shortest delays of the first two retries come to more than the longest delay of a first retry. */
+/** With fewer, the shortest delays between them fit inside the longest delay of a first retry. */
 export const RUNS_OUTLASTING_A_FIRST_RETRY = 3;
 
 const RETRY_INITIAL_MS = 1_000;

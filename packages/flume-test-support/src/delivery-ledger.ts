@@ -91,7 +91,7 @@ export class DeliveryLedger {
 			subscribe: (subscription, options = {}) =>
 				this.subscribe(flume, subscription, options),
 			emit: (emission, options = {}) => this.emit(flume, emission, options),
-			reportedLosses: (destination) =>
+			lossesReportedHere: (destination) =>
 				this.losses.get(
 					destinationId({ ...destination, instanceId: flume.instanceId }),
 				) ?? 0,

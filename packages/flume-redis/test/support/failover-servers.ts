@@ -8,13 +8,13 @@ import {
 } from "@joaofnds/flume-test-support";
 import { createClient } from "redis";
 import { topicStreamKey } from "../../src/redis-keys";
+import { maxmemoryNear } from "./maxmemory-near";
 import { RedisClient } from "./redis-client";
 import { usedMemory } from "./used-memory";
 
 const REPLICATION_FILE = join(__dirname, "..", "..", "replication.yaml");
-const NEAR_MAXMEMORY = 0.95;
 const GUARD_THRESHOLD = 0.9;
-/** A value large enough that what the two servers hold apart from the data they share is small beside it. */
+/** Any smaller, and what one server holds alone could put the other under the share its guard refuses at. */
 const FILLER_BYTES = 32 * 1024 * 1024;
 const FILLER_KEY = "flume-test-filler";
 
@@ -114,7 +114,6 @@ export class FailoverServers implements AsyncDisposable {
 		}
 	}
 
-	/** The replica's maxmemory is one byte more than the primary's, so the figure a guard shows says which server it read. */
 	async fillMemory(): Promise<number> {
 		const primary: RedisClient = createClient({ url: this.primaryUrl });
 
@@ -132,7 +131,8 @@ export class FailoverServers implements AsyncDisposable {
 				await usedMemory(primary),
 				await usedMemory(this.replica),
 			);
-			const primaryMaxmemory = Math.ceil(used / NEAR_MAXMEMORY);
+			const primaryMaxmemory = maxmemoryNear(used);
+			// Equal limits could not tell which server a guard read.
 			const replicaMaxmemory = primaryMaxmemory + 1;
 
 			await limitMemory(primary, primaryMaxmemory);

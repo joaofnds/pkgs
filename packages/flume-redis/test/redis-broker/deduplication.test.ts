@@ -255,7 +255,7 @@ describe(RedisBroker, () => {
 				});
 				const rewritten = proxy
 					.stallOn("EXEC")
-					.then(() => server.entries.rewrite(topicEntryKey(topic)));
+					.then(() => server.entries.rewriteUnchanged(topicEntryKey(topic)));
 
 				const publishing = publishOutcome(
 					broker,
@@ -283,7 +283,7 @@ describe(RedisBroker, () => {
 				await new Declarer(broker.topology).declare(declaration(topic));
 				const rewritten = proxy
 					.stallOn("EXEC")
-					.then(() => server.entries.rewrite(topicEntryKey(topic)));
+					.then(() => server.entries.rewriteUnchanged(topicEntryKey(topic)));
 
 				const publishing = publishOutcome(
 					broker,
@@ -368,7 +368,7 @@ describe(RedisBroker, () => {
 			proxy.resume();
 			const rewritten = proxy
 				.stallOn("EXEC")
-				.then(() => server.entries.rewrite(topicEntryKey(topic)));
+				.then(() => server.entries.rewriteUnchanged(topicEntryKey(topic)));
 			await holding;
 			await rewritten;
 

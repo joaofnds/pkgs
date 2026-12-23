@@ -33,13 +33,13 @@ export class SentCommands {
 		const signature = signatureOf(connection.phase, command, args);
 
 		if (command === "CLIENT SETNAME") connection.name = args[2] ?? "";
-		if (isLibraryVersion(command, args)) connection.handshaking = false;
+		if (endsHandshake(command, args)) connection.handshaking = false;
 		connection.phase = phaseAfter(connection.phase, command);
 
 		return { connection: connection.name, signature };
 	}
 
-	/** A handshake command on an address whose connection finished its own handshake opens a new connection there, since a closed connection's address may be reused. */
+	/** Without the new one, a connection on a closed one's address would keep its name. */
 	private connectionSending({
 		address,
 		command,
@@ -49,16 +49,16 @@ export class SentCommands {
 		readonly command: string;
 		readonly args: readonly string[];
 	}): Connection {
-		const opensHandshake =
-			HANDSHAKE_OPENERS.has(command) || isLibraryVersion(command, args);
+		const handshaking =
+			HANDSHAKE_OPENERS.has(command) || endsHandshake(command, args);
 		const known = this.connections.get(address);
-		if (known !== undefined && (known.handshaking || !opensHandshake))
+		if (known !== undefined && (known.handshaking || !handshaking))
 			return known;
 
 		const connection: Connection = {
 			name: "",
 			phase: "plain",
-			handshaking: opensHandshake,
+			handshaking,
 		};
 
 		this.connections.set(address, connection);
@@ -75,8 +75,7 @@ function commandName(args: readonly string[]): string {
 	return `${command} ${subcommand.toUpperCase()}`;
 }
 
-/** node-redis ends every handshake's setup with `CLIENT SETINFO LIB-VER`, named or not, so it opens the handshake of a connection that sends no name. */
-function isLibraryVersion(command: string, args: readonly string[]): boolean {
+function endsHandshake(command: string, args: readonly string[]): boolean {
 	return command === "CLIENT SETINFO" && args[2]?.toUpperCase() === "LIB-VER";
 }
 

@@ -1,11 +1,12 @@
 import { JetStreamInspector } from "./jetstream-inspector";
 
-/** Dials only `urls`, since a cluster also advertises its containers' own addresses, and a dial to one the host cannot reach takes the driver 20 s. */
 export function clusterInspector(
 	urls: readonly string[],
 ): Promise<JetStreamInspector> {
 	return JetStreamInspector.connect({
 		servers: [...urls],
+		// Without it, the driver spends 20 s on each dial to a container's own
+		// address, which the host cannot reach.
 		ignoreClusterUpdates: true,
 	});
 }

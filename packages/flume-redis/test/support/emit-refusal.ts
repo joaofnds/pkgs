@@ -1,5 +1,10 @@
 import { Clock, Flume, PublishRefusedError } from "@joaofnds/flume";
 import { pollUntil } from "@joaofnds/flume-test-support";
+import { MEMORY_READ_INTERVAL_MS } from "../../src/redis-memory-guard";
+
+const READ_AND_EMIT_MS = 500;
+
+export const REFUSAL_WITHIN_MS = MEMORY_READ_INTERVAL_MS + READ_AND_EMIT_MS;
 
 export function refusal(emit: Promise<void>): Promise<unknown> {
 	return emit.then(

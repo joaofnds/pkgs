@@ -25,6 +25,5 @@ export interface LedgerInstance {
 		options?: LedgerSubscribeOptions,
 	): LedgerDestination;
 	emit(emission: LedgerEmission, options?: LedgerEmitOptions): Promise<void>;
-	/** The subscription's gaps sum every instance's losses. This counts one instance's. */
-	reportedLosses(destination: LedgerDestination): number;
+	lossesReportedHere(destination: LedgerDestination): number;
 }
