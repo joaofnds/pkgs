@@ -3,12 +3,9 @@ import { Envelope } from "../domain/envelope";
 import { InvalidDeclarationError } from "../domain/invalid-declaration-error";
 import { TopicSettings } from "../domain/topology-entry";
 import {
-	type Consumer,
-	ConsumerLifetime,
 	EventId,
 	JsonCodec,
 	type PreparedConsumer,
-	type Probe,
 	type SubscriptionHealth,
 	Topic,
 	TopologyLostError,
@@ -18,13 +15,20 @@ import {
 	WorkerStopFailedError,
 } from "../index";
 import { anError } from "../test-support/an-error";
-import { billingSubscription } from "../test-support/billing-subscription";
 import { caught } from "../test-support/caught";
 import { consumerBySubscription } from "../test-support/consumer-by-subscription";
+import { DeliveringOnActivation } from "../test-support/delivering-on-activation";
 import { nextTurn, settlesWithinATurn } from "../test-support/event-loop-turn";
+import { FailingUnsubscribes } from "../test-support/failing-unsubscribes";
+import { HeldPreparation } from "../test-support/held-preparation";
+import { jobsSubscription } from "../test-support/jobs-subscription";
+import { jsonBytes } from "../test-support/json-bytes";
 import { LateCleanup } from "../test-support/late-cleanup";
 import { preparedHandle } from "../test-support/prepared-handle";
+import { RecordingReader } from "../test-support/recording-reader";
 import { rejectionOf } from "../test-support/rejection-of";
+import { RunningWorkers } from "../test-support/running-workers";
+import { ScriptedConsumer } from "../test-support/scripted-consumer";
 import { termsOf } from "../test-support/terms-of";
 import {
 	FakeClock,
@@ -35,8 +39,6 @@ import {
 import { ConsumerStopFailedError } from "./consumer-stop-failed-error";
 import { ServerClock } from "./server-clock";
 import { Worker } from "./worker";
-
-const utf8 = new TextEncoder();
 
 const topic = new Topic("jobs");
 
@@ -53,49 +55,35 @@ const RETENTIONS: ReadonlyMap<string, TopicSettings> = new Map([
 
 describe(Worker, () => {
 	describe("lifetime", () => {
-		let runs: Worker[];
+		let workers: RunningWorkers;
 
-		function worker(consumer: Consumer, probe: Probe = new FakeProbe()) {
+		beforeEach(() => {
 			const clock = new FakeClock();
-			const run = new Worker({
-				consumer,
+
+			workers = new RunningWorkers({
+				consumer: consumerBySubscription({}),
 				codec: new JsonCodec(),
 				clock,
 				serverClock: new ServerClock({ serverTime: async () => 0 }, clock),
 				random: new FakeRandom(),
-				probe,
+				probe: new FakeProbe(),
 				lost: () => {},
 			});
-
-			runs.push(run);
-
-			return run;
-		}
-
-		beforeEach(() => {
-			runs = [];
 		});
 
-		afterEach(async () => {
-			await Promise.allSettled(
-				runs.map((run) => run.stop(AbortSignal.abort())),
-			);
-		});
+		afterEach(() => workers.stop());
 
 		it("shows a subscription registered before the start as starting", () => {
-			const run = worker(consumerBySubscription({}));
+			const run = workers.create();
 
-			const health = run.register(
-				billingSubscription({ topic: "jobs", name: "first" }),
-			);
+			const health = run.register(jobsSubscription("first"));
 
 			expect(health.state).toEqual({ status: "starting" });
 		});
 
 		describe("when stopped while a binding is being prepared", () => {
-			let acquired: PromiseWithResolvers<PreparedConsumer>;
+			let preparation: HeldPreparation;
 			let late: LateCleanup;
-			let opened: string[];
 			let probe: FakeProbe;
 			let run: Worker;
 			let first: SubscriptionHealth;
@@ -103,35 +91,18 @@ describe(Worker, () => {
 			let started: Promise<unknown>;
 
 			beforeEach(async () => {
-				const entered = Promise.withResolvers<void>();
-
 				probe = new FakeProbe();
-				acquired = Promise.withResolvers<PreparedConsumer>();
+				preparation = new HeldPreparation();
 				late = new LateCleanup();
-				opened = [];
-				run = worker(
-					{
-						async prepare(sub) {
-							opened.push(sub.name);
-							entered.resolve();
-
-							return acquired.promise;
-						},
-					},
-					probe,
-				);
-				first = run.register(
-					billingSubscription({ topic: "jobs", name: "first" }),
-				);
-				second = run.register(
-					billingSubscription({ topic: "jobs", name: "second" }),
-				);
+				run = workers.create({ consumer: preparation, probe });
+				first = run.register(jobsSubscription("first"));
+				second = run.register(jobsSubscription("second"));
 				started = caught(run.start());
-				await entered.promise;
+				await preparation.entered;
 			});
 
 			afterEach(() => {
-				acquired.resolve(late.handle());
+				preparation.finish(late.handle());
 				late.finish();
 			});
 
@@ -144,15 +115,15 @@ describe(Worker, () => {
 			});
 
 			it("shows the subscription whose binding is being prepared as stopping", () => {
-				run.stop(AbortSignal.abort());
+				void run.stop(AbortSignal.abort());
 
 				expect(first.state.status).toBe("stopping");
 			});
 
 			it("keeps the subscription stopping until the late binding's cleanup finishes", async () => {
-				run.stop(AbortSignal.abort());
+				void run.stop(AbortSignal.abort());
 
-				acquired.resolve(late.handle());
+				preparation.finish(late.handle());
 				await nextTurn();
 
 				expect(first.state.status).toBe("stopping");
@@ -161,21 +132,21 @@ describe(Worker, () => {
 			it("keeps the stop pending until the late binding's cleanup finishes", async () => {
 				const stop = run.stop(AbortSignal.abort());
 
-				acquired.resolve(late.handle());
+				preparation.finish(late.handle());
 
 				expect(await settlesWithinATurn(stop)).toBe(false);
 			});
 
 			it("disposes a binding acquired after shutdown", async () => {
-				run.stop(AbortSignal.abort());
+				void run.stop(AbortSignal.abort());
 
-				acquired.resolve(late.handle());
+				preparation.finish(late.handle());
 
 				expect(await late.closing.promise).toBeUndefined();
 			});
 
 			it("refuses a start while stopping", async () => {
-				run.stop(AbortSignal.abort());
+				void run.stop(AbortSignal.abort());
 
 				const restart = run.start();
 
@@ -187,7 +158,7 @@ describe(Worker, () => {
 			it("aborts the pending start", async () => {
 				const stop = run.stop(AbortSignal.abort());
 
-				acquired.resolve(preparedHandle());
+				preparation.finish(preparedHandle());
 				await stop;
 
 				expect(await started).toEqual(
@@ -198,16 +169,16 @@ describe(Worker, () => {
 			it("never prepares a later subscription", async () => {
 				const stop = run.stop(AbortSignal.abort());
 
-				acquired.resolve(preparedHandle());
+				preparation.finish(preparedHandle());
 				await stop;
 
-				expect(opened).toEqual(["first"]);
+				expect(preparation.opened).toEqual(["first"]);
 			});
 
 			it("stops every subscription", async () => {
 				const stop = run.stop(AbortSignal.abort());
 
-				acquired.resolve(preparedHandle());
+				preparation.finish(preparedHandle());
 				await stop;
 
 				expect(first.state.status).toBe("stopped");
@@ -217,7 +188,7 @@ describe(Worker, () => {
 			it("ends stopped", async () => {
 				const stop = run.stop(AbortSignal.abort());
 
-				acquired.resolve(preparedHandle());
+				preparation.finish(preparedHandle());
 				await stop;
 
 				expect(await run.ended).toEqual({
@@ -231,7 +202,7 @@ describe(Worker, () => {
 				const lost = preparedHandle();
 				lost.lifetime.fail("lost", new TopologyLostError());
 
-				acquired.resolve(lost);
+				preparation.finish(lost);
 				await stop;
 
 				expect(probe.subscriptionEndings).toEqual([]);
@@ -245,7 +216,7 @@ describe(Worker, () => {
 		describe("when a later prepare is refused", () => {
 			const refusal = new Error("binding refused");
 			let second: PromiseWithResolvers<PreparedConsumer>;
-			let events: string[];
+			let pulled: RecordingReader;
 			let run: Worker;
 			let refused: SubscriptionHealth;
 			let started: Promise<unknown>;
@@ -254,28 +225,18 @@ describe(Worker, () => {
 				const preparingSecond = Promise.withResolvers<void>();
 
 				second = Promise.withResolvers<PreparedConsumer>();
-				events = [];
-				run = worker(
-					consumerBySubscription({
-						first: () => ({
-							...preparedHandle(),
-							async activate() {
-								events.push("pull");
-							},
-							async stop() {
-								events.push("disposed");
-							},
-						}),
+				pulled = new RecordingReader();
+				run = workers.create({
+					consumer: consumerBySubscription({
+						first: () => pulled,
 						second: () => {
 							preparingSecond.resolve();
 							return second.promise;
 						},
 					}),
-				);
-				run.register(billingSubscription({ topic: "jobs", name: "first" }));
-				refused = run.register(
-					billingSubscription({ topic: "jobs", name: "second" }),
-				);
+				});
+				run.register(jobsSubscription("first"));
+				refused = run.register(jobsSubscription("second"));
 				started = caught(run.start());
 				await preparingSecond.promise;
 			});
@@ -286,7 +247,7 @@ describe(Worker, () => {
 			});
 
 			it("holds every pull until all bindings are prepared", () => {
-				expect(events).toEqual([]);
+				expect(pulled.calls).toEqual([]);
 			});
 
 			it("disposes the prepared binding without pulling from it", async () => {
@@ -294,7 +255,7 @@ describe(Worker, () => {
 
 				await started;
 
-				expect(events).toEqual(["disposed"]);
+				expect(pulled.calls).toEqual(["stop"]);
 			});
 
 			it("fails the startup with the refusal", async () => {
@@ -338,36 +299,28 @@ describe(Worker, () => {
 
 			beforeEach(async () => {
 				probe = new FakeProbe();
-				const waiting = billingSubscription({ topic: "jobs", name: "waiting" });
-				const run = worker(
-					consumerBySubscription({
+				const waiting = jobsSubscription("waiting");
+				const run = workers.create({
+					consumer: consumerBySubscription({
 						sibling: () => preparedHandle(),
 						waiting: () => {
 							throw failure;
 						},
 					}),
 					probe,
-				);
+				});
 
-				sibling = run.register(
-					billingSubscription({ topic: "jobs", name: "sibling" }),
-				);
+				sibling = run.register(jobsSubscription("sibling"));
 				failed = run.register(waiting);
 				await run.start({
 					waiting: [waiting],
 					ended: [],
-					terms: termsOf(
-						billingSubscription({ topic: "jobs", name: "sibling" }),
-					),
+					terms: termsOf(jobsSubscription("sibling")),
 					retentions: RETENTIONS,
 				});
 
 				admission = await caught(
-					run.admit(
-						waiting,
-						termsOf(billingSubscription({ topic: "jobs", name: "waiting" })),
-						RETENTIONS,
-					),
+					run.admit(waiting, termsOf(jobsSubscription("waiting")), RETENTIONS),
 				);
 			});
 
@@ -401,22 +354,18 @@ describe(Worker, () => {
 
 			beforeEach(async () => {
 				probe = new FakeProbe();
-				const waiting = billingSubscription({ topic: "jobs", name: "waiting" });
-				const run = worker(
-					consumerBySubscription({ sibling: () => preparedHandle() }),
+				const waiting = jobsSubscription("waiting");
+				const run = workers.create({
+					consumer: consumerBySubscription({ sibling: () => preparedHandle() }),
 					probe,
-				);
+				});
 
-				sibling = run.register(
-					billingSubscription({ topic: "jobs", name: "sibling" }),
-				);
+				sibling = run.register(jobsSubscription("sibling"));
 				lost = run.register(waiting);
 				await run.start({
 					waiting: [waiting],
 					ended: [],
-					terms: termsOf(
-						billingSubscription({ topic: "jobs", name: "sibling" }),
-					),
+					terms: termsOf(jobsSubscription("sibling")),
 					retentions: RETENTIONS,
 				});
 
@@ -445,15 +394,13 @@ describe(Worker, () => {
 		describe("when a waiting subscription is lost during stop", () => {
 			it("leaves it stopped without reporting an end", async () => {
 				const probe = new FakeProbe();
-				const waiting = billingSubscription({ topic: "jobs", name: "waiting" });
-				const run = worker(consumerBySubscription({}), probe);
+				const waiting = jobsSubscription("waiting");
+				const run = workers.create({ probe });
 				const health = run.register(waiting);
 				await run.start({
 					waiting: [waiting],
 					ended: [],
-					terms: termsOf(
-						billingSubscription({ topic: "jobs", name: "sibling" }),
-					),
+					terms: termsOf(jobsSubscription("sibling")),
 					retentions: RETENTIONS,
 				});
 				const stopped = run.stop(AbortSignal.abort());
@@ -471,15 +418,13 @@ describe(Worker, () => {
 		describe("when a waiting subscription is refused during stop", () => {
 			it("leaves it stopped without reporting an end", async () => {
 				const probe = new FakeProbe();
-				const waiting = billingSubscription({ topic: "jobs", name: "waiting" });
-				const run = worker(consumerBySubscription({}), probe);
+				const waiting = jobsSubscription("waiting");
+				const run = workers.create({ probe });
 				const health = run.register(waiting);
 				await run.start({
 					waiting: [waiting],
 					ended: [],
-					terms: termsOf(
-						billingSubscription({ topic: "jobs", name: "sibling" }),
-					),
+					terms: termsOf(jobsSubscription("sibling")),
 					retentions: RETENTIONS,
 				});
 				const stopped = run.stop(AbortSignal.abort());
@@ -502,28 +447,26 @@ describe(Worker, () => {
 				const probe = new FakeProbe();
 				const entered = Promise.withResolvers<void>();
 				const preparing = Promise.withResolvers<PreparedConsumer>();
-				const waiting = billingSubscription({ topic: "jobs", name: "waiting" });
-				const run = worker(
-					consumerBySubscription({
+				const waiting = jobsSubscription("waiting");
+				const run = workers.create({
+					consumer: consumerBySubscription({
 						waiting: () => {
 							entered.resolve();
 							return preparing.promise;
 						},
 					}),
 					probe,
-				);
+				});
 				const health = run.register(waiting);
 				await run.start({
 					waiting: [waiting],
 					ended: [],
-					terms: termsOf(
-						billingSubscription({ topic: "jobs", name: "sibling" }),
-					),
+					terms: termsOf(jobsSubscription("sibling")),
 					retentions: RETENTIONS,
 				});
 				const admission = run.admit(
 					waiting,
-					termsOf(billingSubscription({ topic: "jobs", name: "waiting" })),
+					termsOf(jobsSubscription("waiting")),
 					RETENTIONS,
 				);
 				await entered.promise;
@@ -540,34 +483,27 @@ describe(Worker, () => {
 		});
 
 		describe("when a prepared handle stops before commit", () => {
-			let early: ReturnType<typeof preparedHandle>;
+			let early: RecordingReader;
 			let later: PromiseWithResolvers<PreparedConsumer>;
-			let pulled: string[];
 			let run: Worker;
 			let started: Promise<unknown>;
 
 			beforeEach(async () => {
 				const installing = Promise.withResolvers<void>();
 
-				early = preparedHandle();
+				early = new RecordingReader();
 				later = Promise.withResolvers<PreparedConsumer>();
-				pulled = [];
-				run = worker(
-					consumerBySubscription({
-						first: () => ({
-							...early,
-							async activate() {
-								pulled.push("first");
-							},
-						}),
+				run = workers.create({
+					consumer: consumerBySubscription({
+						first: () => early,
 						second: () => {
 							installing.resolve();
 							return later.promise;
 						},
 					}),
-				);
-				run.register(billingSubscription({ topic: "jobs", name: "first" }));
-				run.register(billingSubscription({ topic: "jobs", name: "second" }));
+				});
+				run.register(jobsSubscription("first"));
+				run.register(jobsSubscription("second"));
 				started = caught(run.start());
 				await installing.promise;
 			});
@@ -612,7 +548,7 @@ describe(Worker, () => {
 
 				await started;
 
-				expect(pulled).toEqual([]);
+				expect(early.calls).not.toContain("activate");
 			});
 		});
 
@@ -623,17 +559,19 @@ describe(Worker, () => {
 
 			beforeEach(async () => {
 				held = new LateCleanup();
-				run = worker(
-					consumerBySubscription({
+				run = workers.create({
+					consumer: consumerBySubscription({
 						first: () =>
-							preparedHandle(() => {
-								throw thrown;
+							preparedHandle({
+								stop: () => {
+									throw thrown;
+								},
 							}),
 						second: () => held.handle(),
 					}),
-				);
-				run.register(billingSubscription({ topic: "jobs", name: "first" }));
-				run.register(billingSubscription({ topic: "jobs", name: "second" }));
+				});
+				run.register(jobsSubscription("first"));
+				run.register(jobsSubscription("second"));
 				await run.start();
 			});
 
@@ -702,11 +640,11 @@ describe(Worker, () => {
 			beforeEach(async () => {
 				a = preparedHandle();
 				b = preparedHandle();
-				run = worker(consumerBySubscription({ a: () => a, b: () => b }));
-				first = run.register(billingSubscription({ topic: "jobs", name: "a" }));
-				sibling = run.register(
-					billingSubscription({ topic: "jobs", name: "b" }),
-				);
+				run = workers.create({
+					consumer: consumerBySubscription({ a: () => a, b: () => b }),
+				});
+				first = run.register(jobsSubscription("a"));
+				sibling = run.register(jobsSubscription("b"));
 				await run.start();
 			});
 
@@ -731,16 +669,14 @@ describe(Worker, () => {
 		it("lists each subscription's state with its cause in its status", async () => {
 			const refusedReader = preparedHandle();
 			const refusal = new Error("group deleted");
-			const run = worker(
-				consumerBySubscription({
+			const run = workers.create({
+				consumer: consumerBySubscription({
 					running: () => preparedHandle(),
 					refused: () => refusedReader,
 				}),
-			);
-			run.register(billingSubscription({ topic: "jobs", name: "running" }));
-			const refused = run.register(
-				billingSubscription({ topic: "jobs", name: "refused" }),
-			);
+			});
+			run.register(jobsSubscription("running"));
+			const refused = run.register(jobsSubscription("refused"));
 			await run.start();
 
 			refusedReader.lifetime.fail("refused", refusal);
@@ -762,37 +698,24 @@ describe(Worker, () => {
 		});
 
 		it("cancels a queued activation when another consumer isolates the binding", async () => {
-			const second = preparedHandle();
-			const activity: string[] = [];
-			const run = worker(
-				consumerBySubscription({
-					first: () => ({
-						...preparedHandle(),
-						async activate() {
-							second.lifetime.fail("refused");
-						},
-					}),
-					second: () => ({
-						...second,
-						async activate() {
-							activity.push("activated");
-						},
-						async stop() {
-							activity.push("stopped");
-						},
-					}),
+			const second = new RecordingReader();
+			const run = workers.create({
+				consumer: consumerBySubscription({
+					first: () =>
+						preparedHandle({
+							activate: async () => second.lifetime.fail("refused"),
+						}),
+					second: () => second,
 				}),
-			);
-			run.register(billingSubscription({ topic: "jobs", name: "first" }));
-			const isolated = run.register(
-				billingSubscription({ topic: "jobs", name: "second" }),
-			);
+			});
+			run.register(jobsSubscription("first"));
+			const isolated = run.register(jobsSubscription("second"));
 
 			await run.start();
 			await isolated.terminal;
 			await run.stop(AbortSignal.abort());
 
-			expect(activity).toEqual(["stopped"]);
+			expect(second.calls).toEqual(["stop"]);
 		});
 
 		describe("when a binding fails and the cleanup of another fails", () => {
@@ -803,21 +726,21 @@ describe(Worker, () => {
 			let start: Promise<unknown>;
 
 			beforeEach(() => {
-				run = worker(
-					consumerBySubscription({
+				run = workers.create({
+					consumer: consumerBySubscription({
 						first: () =>
-							preparedHandle(async () => {
-								throw cleanup;
+							preparedHandle({
+								stop: async () => {
+									throw cleanup;
+								},
 							}),
 						second: () => {
 							throw denied;
 						},
 					}),
-				);
-				run.register(billingSubscription({ topic: "jobs", name: "first" }));
-				failed = run.register(
-					billingSubscription({ topic: "jobs", name: "second" }),
-				);
+				});
+				run.register(jobsSubscription("first"));
+				failed = run.register(jobsSubscription("second"));
 
 				start = rejectionOf(run.start());
 			});
@@ -861,7 +784,7 @@ describe(Worker, () => {
 		describe("while a later binding is still being prepared", () => {
 			const fault = new Error("pull unavailable");
 			let second: PromiseWithResolvers<PreparedConsumer>;
-			let pulling: string[];
+			let reader: RecordingReader;
 			let first: SubscriptionHealth;
 			let failed: SubscriptionHealth;
 			let run: Worker;
@@ -869,31 +792,20 @@ describe(Worker, () => {
 
 			beforeEach(async () => {
 				const prepared = Promise.withResolvers<void>();
-				const reader = preparedHandle();
 
+				reader = new RecordingReader();
 				second = Promise.withResolvers<PreparedConsumer>();
-				pulling = [];
-				run = worker(
-					consumerBySubscription({
-						first: () => ({
-							...reader,
-							async activate() {
-								await reader.activate();
-								pulling.push("first");
-							},
-						}),
+				run = workers.create({
+					consumer: consumerBySubscription({
+						first: () => reader,
 						second: () => {
 							prepared.resolve();
 							return second.promise;
 						},
 					}),
-				);
-				first = run.register(
-					billingSubscription({ topic: "jobs", name: "first" }),
-				);
-				failed = run.register(
-					billingSubscription({ topic: "jobs", name: "second" }),
-				);
+				});
+				first = run.register(jobsSubscription("first"));
+				failed = run.register(jobsSubscription("second"));
 				start = run.start();
 				await prepared.promise;
 			});
@@ -903,17 +815,8 @@ describe(Worker, () => {
 				await start;
 			});
 
-			function failingPull(): PreparedConsumer {
-				return {
-					...preparedHandle(),
-					async activate() {
-						throw fault;
-					},
-				};
-			}
-
 			it("asks for no native read", () => {
-				expect(pulling).toEqual([]);
+				expect(reader.calls).toEqual([]);
 			});
 
 			it("refuses a second start", async () => {
@@ -925,7 +828,7 @@ describe(Worker, () => {
 			});
 
 			it("ends a later subscription whose pull fails", async () => {
-				second.resolve(failingPull());
+				second.resolve(new ScriptedConsumer({ activation: fault }));
 
 				await start;
 
@@ -937,7 +840,7 @@ describe(Worker, () => {
 			});
 
 			it("keeps the earlier subscription running when a later pull fails", async () => {
-				second.resolve(failingPull());
+				second.resolve(new ScriptedConsumer({ activation: fault }));
 
 				await start;
 
@@ -945,15 +848,15 @@ describe(Worker, () => {
 			});
 
 			it("pulls from the committed binding once every binding is prepared", async () => {
-				second.resolve(failingPull());
+				second.resolve(new ScriptedConsumer({ activation: fault }));
 
 				await start;
 
-				expect(pulling).toEqual(["first"]);
+				expect(reader.calls).toEqual(["activate"]);
 			});
 
 			it("lists the subscriptions in registration order", async () => {
-				second.resolve(failingPull());
+				second.resolve(new ScriptedConsumer({ activation: fault }));
 
 				await start;
 
@@ -965,11 +868,10 @@ describe(Worker, () => {
 		});
 
 		it("acknowledges a message delivered before activation returns", async () => {
-			const delivered = Promise.withResolvers<void>();
 			const frame = new Envelope({
 				id: new EventId({ producer: "fixture", value: "job" }),
 				dispatchedAt: new Date(0),
-				payload: utf8.encode(JSON.stringify("invoice")),
+				payload: jsonBytes("invoice"),
 			});
 			const message = new FakeDeliveredMessage({
 				topic,
@@ -979,23 +881,12 @@ describe(Worker, () => {
 				storedAtMs: frame.dispatchedAt.getTime(),
 				route: "topic",
 			});
-			const run = worker({
-				async prepare(_sub, _lease, deliver) {
-					const reader = preparedHandle();
-					return {
-						...reader,
-						async activate() {
-							await deliver(message);
-							await reader.activate();
-							delivered.resolve();
-						},
-					};
-				},
-			});
-			run.register(billingSubscription({ topic: "jobs", name: "billing" }));
+			const consumer = new DeliveringOnActivation(message);
+			const run = workers.create({ consumer });
+			run.register(jobsSubscription("billing"));
 
 			await run.start();
-			await delivered.promise;
+			await consumer.delivered;
 
 			expect(message.acked).toBe(true);
 		});
@@ -1009,20 +900,21 @@ describe(Worker, () => {
 				const entered = Promise.withResolvers<void>();
 
 				release = Promise.withResolvers<void>();
-				run = worker({
-					async prepare() {
-						return {
-							...preparedHandle(() => {
-								throw fault;
+				run = workers.create({
+					consumer: consumerBySubscription({
+						billing: () =>
+							preparedHandle({
+								activate: async () => {
+									entered.resolve();
+									await release.promise;
+								},
+								stop: () => {
+									throw fault;
+								},
 							}),
-							async activate() {
-								entered.resolve();
-								await release.promise;
-							},
-						};
-					},
+					}),
 				});
-				run.register(billingSubscription({ topic: "jobs", name: "billing" }));
+				run.register(jobsSubscription("billing"));
 				await run.start();
 				await entered.promise;
 			});
@@ -1056,19 +948,12 @@ describe(Worker, () => {
 
 			beforeEach(() => {
 				notifications = [];
-				run = worker({
-					async prepare() {
-						return {
-							...preparedHandle(),
-							async activate() {
-								throw fault;
-							},
-						};
-					},
+				run = workers.create({
+					consumer: consumerBySubscription({
+						billing: () => new ScriptedConsumer({ activation: fault }),
+					}),
 				});
-				sub = run.register(
-					billingSubscription({ topic: "jobs", name: "billing" }),
-				);
+				sub = run.register(jobsSubscription("billing"));
 				sub.observeTerminal((outcome) => {
 					notifications.push(outcome);
 					void run.stop(AbortSignal.abort());
@@ -1100,14 +985,10 @@ describe(Worker, () => {
 
 			beforeEach(async () => {
 				local = preparedHandle();
-				run = worker({
-					async prepare() {
-						return local;
-					},
+				run = workers.create({
+					consumer: consumerBySubscription({ billing: () => local }),
 				});
-				const sub = run.register(
-					billingSubscription({ topic: "jobs", name: "billing" }),
-				);
+				const sub = run.register(jobsSubscription("billing"));
 
 				sub.observeTerminal(() => run.stop(AbortSignal.abort()));
 				await run.start();
@@ -1125,30 +1006,14 @@ describe(Worker, () => {
 
 		describe("when every subscription's unsubscribe callback throws", () => {
 			const fault = new Error("observer teardown failed");
-			let released: string[];
+			let consumer: FailingUnsubscribes;
 			let run: Worker;
 
 			beforeEach(async () => {
-				released = [];
-				const observation = {
-					...new ConsumerLifetime().observation,
-					observeTerminal: () => () => {
-						throw fault;
-					},
-				};
-
-				run = worker({
-					async prepare(sub) {
-						return {
-							...preparedHandle(async () => {
-								released.push(sub.name);
-							}),
-							lifetime: observation,
-						};
-					},
-				});
-				run.register(billingSubscription({ topic: "jobs", name: "a" }));
-				run.register(billingSubscription({ topic: "jobs", name: "b" }));
+				consumer = new FailingUnsubscribes(fault);
+				run = workers.create({ consumer });
+				run.register(jobsSubscription("a"));
+				run.register(jobsSubscription("b"));
 				await run.start();
 			});
 
@@ -1166,7 +1031,7 @@ describe(Worker, () => {
 			it("disposes every native handle", async () => {
 				await caught(run.stop(AbortSignal.abort()));
 
-				expect(released).toEqual(["a", "b"]);
+				expect(consumer.released).toEqual(["a", "b"]);
 			});
 
 			it("ends stopped, naming every unsubscribe fault among its cleanup errors", async () => {

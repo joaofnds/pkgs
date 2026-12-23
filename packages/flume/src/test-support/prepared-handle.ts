@@ -1,14 +1,16 @@
 import { ConsumerLifetime, type PreparedConsumer } from "../index";
 
-export function preparedHandle(
-	stop: () => Promise<void> = async () => {},
-): PreparedConsumer & { lifetime: ConsumerLifetime } {
+export function preparedHandle({
+	activate,
+	stop = async () => {},
+}: {
+	readonly activate?: () => Promise<void>;
+	readonly stop?: () => Promise<void>;
+} = {}): PreparedConsumer & { lifetime: ConsumerLifetime } {
 	const lifetime = new ConsumerLifetime("starting");
 	return {
 		lifetime,
-		async activate() {
-			lifetime.run();
-		},
+		activate: activate ?? (async () => lifetime.run()),
 		stop,
 	};
 }

@@ -6,9 +6,11 @@ export class LateCleanup {
 	private readonly cleanup = Promise.withResolvers<void>();
 
 	handle(): PreparedConsumer {
-		return preparedHandle(async () => {
-			this.closing.resolve();
-			await this.cleanup.promise;
+		return preparedHandle({
+			stop: async () => {
+				this.closing.resolve();
+				await this.cleanup.promise;
+			},
 		});
 	}
 
