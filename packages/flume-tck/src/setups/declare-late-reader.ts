@@ -7,6 +7,10 @@ export async function declareLateReader(
 ): Promise<void> {
 	const declaring = fixture.instance(options);
 
-	declaring.on(fixture.topic, "late", fixture.handler(), { from: "retained" });
+	declaring.on(
+		{ topic: fixture.topic, subscription: "late" },
+		fixture.handler(),
+		{ from: "retained" },
+	);
 	await declaring.declare();
 }

@@ -26,7 +26,9 @@ export const leaseCases = {
 				runPast(HANDLER_RUN_MS, { clock, finished }),
 			);
 			app.topic(fixture.topic);
-			app.on(fixture.topic, "charge", handler, { leaseMs: MIN_LEASE_MS });
+			app.on({ topic: fixture.topic, subscription: "charge" }, handler, {
+				leaseMs: MIN_LEASE_MS,
+			});
 			await app.start();
 
 			await app.emit(fixture.topic, 1);
@@ -52,11 +54,15 @@ export const leaseCases = {
 			);
 			const deploy = fixture.instance();
 			deploy.topic(fixture.topic);
-			deploy.on(fixture.topic, "charge", handler, { leaseMs: MIN_LEASE_MS });
+			deploy.on({ topic: fixture.topic, subscription: "charge" }, handler, {
+				leaseMs: MIN_LEASE_MS,
+			});
 			await deploy.declare();
 			const holder = fixture.instance();
 			holder.topic(fixture.topic);
-			holder.on(fixture.topic, "charge", handler, { leaseMs: LONG_LEASE_MS });
+			holder.on({ topic: fixture.topic, subscription: "charge" }, handler, {
+				leaseMs: LONG_LEASE_MS,
+			});
 			await holder.start();
 			await holder.emit(fixture.topic, 1);
 			await fixture.poll(
@@ -65,7 +71,9 @@ export const leaseCases = {
 			);
 			const other = fixture.instance();
 			other.topic(fixture.topic);
-			other.on(fixture.topic, "charge", handler, { leaseMs: MIN_LEASE_MS });
+			other.on({ topic: fixture.topic, subscription: "charge" }, handler, {
+				leaseMs: MIN_LEASE_MS,
+			});
 
 			await other.start();
 
@@ -90,10 +98,14 @@ export const leaseCases = {
 		const runs = fixture.collector<DeadlineRun>();
 		const app = fixture.instance({ probe });
 		app.topic(fixture.topic);
-		app.on(fixture.topic, "charge", new DeadlineHandler(runs), {
-			leaseMs: LONG_LEASE_MS,
-			handlerDeadlineMs: HANDLER_DEADLINE_MS,
-		});
+		app.on(
+			{ topic: fixture.topic, subscription: "charge" },
+			new DeadlineHandler(runs),
+			{
+				leaseMs: LONG_LEASE_MS,
+				handlerDeadlineMs: HANDLER_DEADLINE_MS,
+			},
+		);
 		await app.start();
 
 		await app.emit(fixture.topic, 1);
@@ -135,7 +147,10 @@ export const leaseCases = {
 		async (fixture: ContractFixture) => {
 			const app = fixture.instance();
 			app.topic(fixture.topic);
-			app.on(fixture.topic, "charge", fixture.handler());
+			app.on(
+				{ topic: fixture.topic, subscription: "charge" },
+				fixture.handler(),
+			);
 
 			await app.declare();
 

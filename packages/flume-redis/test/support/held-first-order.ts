@@ -43,7 +43,7 @@ export class HeldFirstOrder {
 		worker.topic(topic.name, {
 			retention: Retention.untilAcknowledged({ maxAgeMs: DAY_MS }),
 		});
-		worker.on(topic.name, "charge", handler, {
+		worker.on({ topic: topic.name, subscription: "charge" }, handler, {
 			leaseMs: MIN_LEASE_MS,
 			retry: new RetryPolicy({ maxAttempts: 1 }),
 		});

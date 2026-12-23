@@ -60,7 +60,10 @@ describe(Flume, () => {
 
 		it("reports a read of a subscription that fails, and leaves the subscription running", async () => {
 			flume.topic("orders");
-			const charge = flume.on("orders", "charge", new RecordingHandler());
+			const charge = flume.on(
+				{ topic: "orders", subscription: "charge" },
+				new RecordingHandler(),
+			);
 			await flume.start();
 
 			broker.failReads(
@@ -90,7 +93,10 @@ describe(Flume, () => {
 
 		it("reports a read the broker refuses to end while the subscription stops", async () => {
 			flume.topic("orders");
-			flume.on("orders", "charge", new RecordingHandler());
+			flume.on(
+				{ topic: "orders", subscription: "charge" },
+				new RecordingHandler(),
+			);
 			await flume.start();
 			broker.refuseReadEndsWith(new Error("NOPERM CLIENT UNBLOCK"));
 
@@ -107,7 +113,10 @@ describe(Flume, () => {
 
 		it("ends a subscription whose position is deleted as lost while its entry is active", async () => {
 			flume.topic("orders");
-			const charge = flume.on("orders", "charge", new RecordingHandler());
+			const charge = flume.on(
+				{ topic: "orders", subscription: "charge" },
+				new RecordingHandler(),
+			);
 			await flume.start();
 
 			server.deletePosition(ordersSubscription("charge"));
@@ -122,7 +131,10 @@ describe(Flume, () => {
 
 		it("ends a subscription whose position a retire deleted as retired", async () => {
 			flume.topic("orders");
-			const charge = flume.on("orders", "charge", new RecordingHandler());
+			const charge = flume.on(
+				{ topic: "orders", subscription: "charge" },
+				new RecordingHandler(),
+			);
 			await flume.start();
 
 			retireSubscription(server, "charge");
@@ -136,9 +148,13 @@ describe(Flume, () => {
 		describe("when the first re-read after a broadcast position's deletion fails", () => {
 			it("re-reads again and ends the retired subscription without creating its position", async () => {
 				flume.topic("orders");
-				const notify = flume.on("orders", "notify", new RecordingHandler(), {
-					delivery: DeliveryMode.Broadcast,
-				});
+				const notify = flume.on(
+					{ topic: "orders", subscription: "notify" },
+					new RecordingHandler(),
+					{
+						delivery: DeliveryMode.Broadcast,
+					},
+				);
 				await flume.start();
 				retireSubscription(server, "notify");
 				broker.failEntryReadsWith(new Error("connection reset"), {
@@ -166,7 +182,10 @@ describe(Flume, () => {
 
 		it("ends the subscriptions of a topic whose stream a retire deleted as retired", async () => {
 			flume.topic("orders");
-			const charge = flume.on("orders", "charge", new RecordingHandler());
+			const charge = flume.on(
+				{ topic: "orders", subscription: "charge" },
+				new RecordingHandler(),
+			);
 			await flume.start();
 
 			retireTopic(server, "orders");

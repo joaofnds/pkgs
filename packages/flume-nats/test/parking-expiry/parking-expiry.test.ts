@@ -22,7 +22,7 @@ describe("NatsBroker parking expiry", () => {
 			const topic = `orders.${random.id()}`;
 			const flume = flumes.open();
 			flume.topic(topic);
-			flume.on(topic, SUBSCRIPTION, new ParkingHandler(), {
+			flume.on({ topic, subscription: SUBSCRIPTION }, new ParkingHandler(), {
 				parkingAgeMs: PARKING_AGE_MS,
 			});
 			await flume.start();
@@ -31,7 +31,12 @@ describe("NatsBroker parking expiry", () => {
 			await pollUntil(
 				"the event is parked",
 				async () =>
-					(await flume.parked(topic, SUBSCRIPTION, { limit: 1 })).length === 1,
+					(
+						await flume.parked(
+							{ topic, subscription: SUBSCRIPTION },
+							{ limit: 1 },
+						)
+					).length === 1,
 				10_000,
 				systemClock,
 			);
@@ -51,7 +56,10 @@ describe("NatsBroker parking expiry", () => {
 			expect({
 				expiredAfterItsAge: expiredAfterMs >= PARKING_AGE_MS,
 				parkedExpired: parkedExpired(flume, SUBSCRIPTION),
-				parked: await flume.parked(topic, SUBSCRIPTION, { limit: 1 }),
+				parked: await flume.parked(
+					{ topic, subscription: SUBSCRIPTION },
+					{ limit: 1 },
+				),
 			}).toEqual({ expiredAfterItsAge: true, parkedExpired: 1, parked: [] });
 		},
 		OBSERVED_FOR_MS + 60_000,

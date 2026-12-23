@@ -17,7 +17,9 @@ export const routingCases = {
 				const app = fixture.instance();
 
 				app.topic(fixture.topic);
-				app.on(fixture.topic, "charge", handler, { slots: 1 });
+				app.on({ topic: fixture.topic, subscription: "charge" }, handler, {
+					slots: 1,
+				});
 
 				return app.start();
 			}),
@@ -45,7 +47,7 @@ export const routingCases = {
 		const subscriptions = ["charge", "notify"].map((name) => {
 			const handler = fixture.handler();
 
-			app.on(fixture.topic, name, handler);
+			app.on({ topic: fixture.topic, subscription: name }, handler);
 
 			return handler;
 		});

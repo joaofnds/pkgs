@@ -10,5 +10,8 @@ export function oneSlotCharge(
 	}: { readonly handler: EventHandler; readonly leaseMs: number },
 ): void {
 	app.topic(fixture.topic);
-	app.on(fixture.topic, "charge", handler, { leaseMs, slots: 1 });
+	app.on({ topic: fixture.topic, subscription: "charge" }, handler, {
+		leaseMs,
+		slots: 1,
+	});
 }

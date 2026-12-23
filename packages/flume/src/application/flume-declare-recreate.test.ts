@@ -49,7 +49,10 @@ describe(Flume, () => {
 				await deployment.declared(ordersWith(["charge"]));
 				server.deletePosition(charge);
 				flume.topic("orders");
-				flume.on("orders", "charge", new RecordingHandler());
+				flume.on(
+					{ topic: "orders", subscription: "charge" },
+					new RecordingHandler(),
+				);
 
 				await flume.declare({
 					recreate: [{ topic: "orders", subscription: "charge" }],
@@ -65,13 +68,19 @@ describe(Flume, () => {
 				await deployment.declared(ordersWith(["charge"]));
 				server.deletePosition(charge);
 				flume.topic("orders");
-				flume.on("orders", "charge", new RecordingHandler());
+				flume.on(
+					{ topic: "orders", subscription: "charge" },
+					new RecordingHandler(),
+				);
 				await flume.declare({
 					recreate: [{ topic: "orders", subscription: "charge" }],
 				});
 				const later = deployment.instance();
 				later.topic("orders");
-				const health = later.on("orders", "charge", new RecordingHandler());
+				const health = later.on(
+					{ topic: "orders", subscription: "charge" },
+					new RecordingHandler(),
+				);
 
 				await later.start();
 
@@ -82,7 +91,10 @@ describe(Flume, () => {
 				await deployment.declared(ordersWith(["charge"]));
 				retireSubscription(server, "charge");
 				flume.topic("orders");
-				flume.on("orders", "charge", new RecordingHandler());
+				flume.on(
+					{ topic: "orders", subscription: "charge" },
+					new RecordingHandler(),
+				);
 
 				await flume.declare({
 					recreate: [{ topic: "orders", subscription: "charge" }],
@@ -107,13 +119,19 @@ describe(Flume, () => {
 				retireSubscription(server, "charge");
 				server.deletePosition(charge);
 				flume.topic("orders");
-				flume.on("orders", "charge", new RecordingHandler());
+				flume.on(
+					{ topic: "orders", subscription: "charge" },
+					new RecordingHandler(),
+				);
 				await flume.declare({
 					recreate: [{ topic: "orders", subscription: "charge" }],
 				});
 				const later = deployment.instance();
 				later.topic("orders");
-				const health = later.on("orders", "charge", new RecordingHandler());
+				const health = later.on(
+					{ topic: "orders", subscription: "charge" },
+					new RecordingHandler(),
+				);
 
 				await later.start();
 
@@ -127,7 +145,10 @@ describe(Flume, () => {
 					server.deletePosition(charge);
 					server.loseNextEntryReplacement();
 					flume.topic("orders");
-					flume.on("orders", "charge", new RecordingHandler());
+					flume.on(
+						{ topic: "orders", subscription: "charge" },
+						new RecordingHandler(),
+					);
 
 					const refusal = await rejectionOf(
 						flume.declare({
@@ -150,7 +171,10 @@ describe(Flume, () => {
 					server.deletePosition(charge);
 					server.loseNextEntryReplacement();
 					flume.topic("orders");
-					flume.on("orders", "charge", new RecordingHandler());
+					flume.on(
+						{ topic: "orders", subscription: "charge" },
+						new RecordingHandler(),
+					);
 
 					await rejectionOf(
 						flume.declare({
@@ -185,7 +209,10 @@ describe(Flume, () => {
 					await deployment.declared(ordersWith(["charge"]));
 					server.deleteTopic(orders);
 					flume.topic("orders");
-					flume.on("orders", "charge", new RecordingHandler());
+					flume.on(
+						{ topic: "orders", subscription: "charge" },
+						new RecordingHandler(),
+					);
 					await flume.declare({
 						recreate: [
 							{ topic: "orders" },
@@ -194,7 +221,10 @@ describe(Flume, () => {
 					});
 					const later = deployment.instance();
 					later.topic("orders");
-					const health = later.on("orders", "charge", new RecordingHandler());
+					const health = later.on(
+						{ topic: "orders", subscription: "charge" },
+						new RecordingHandler(),
+					);
 
 					await later.start();
 
@@ -316,7 +346,10 @@ describe(Flume, () => {
 					await deployment.declared(ordersWith(["charge"]));
 					server.deleteTopic(new Topic("orders"));
 					flume.topic("orders");
-					flume.on("orders", "charge", new RecordingHandler());
+					flume.on(
+						{ topic: "orders", subscription: "charge" },
+						new RecordingHandler(),
+					);
 
 					const refusal = await rejectionOf(
 						flume.declare({
@@ -338,7 +371,10 @@ describe(Flume, () => {
 					await deployment.declared(ordersWith(["charge"]));
 					server.deleteTopic(new Topic("orders"));
 					flume.topic("orders");
-					flume.on("orders", "charge", new RecordingHandler());
+					flume.on(
+						{ topic: "orders", subscription: "charge" },
+						new RecordingHandler(),
+					);
 
 					await rejectionOf(
 						flume.declare({
@@ -383,7 +419,10 @@ describe(Flume, () => {
 			describe("when it runs with reconcile", () => {
 				it("refuses naming recreate", async () => {
 					flume.topic("orders");
-					flume.on("orders", "charge", new RecordingHandler());
+					flume.on(
+						{ topic: "orders", subscription: "charge" },
+						new RecordingHandler(),
+					);
 
 					const failure = await rejectionOf(
 						flume.declare({
@@ -399,7 +438,10 @@ describe(Flume, () => {
 
 				it("declares nothing", async () => {
 					flume.topic("orders");
-					flume.on("orders", "charge", new RecordingHandler());
+					flume.on(
+						{ topic: "orders", subscription: "charge" },
+						new RecordingHandler(),
+					);
 
 					await rejectionOf(
 						flume.declare({

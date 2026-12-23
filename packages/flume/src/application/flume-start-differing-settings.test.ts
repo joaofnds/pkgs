@@ -64,7 +64,10 @@ describe(Flume, () => {
 
 			it("writes each resource's record entry", async () => {
 				flume.topic("orders");
-				flume.on("orders", "charge", new RecordingHandler());
+				flume.on(
+					{ topic: "orders", subscription: "charge" },
+					new RecordingHandler(),
+				);
 
 				await flume.start();
 
@@ -83,7 +86,10 @@ describe(Flume, () => {
 
 			it("reports each broker setting that differs as topology drift", async () => {
 				flume.topic("orders");
-				flume.on("orders", "charge", new RecordingHandler());
+				flume.on(
+					{ topic: "orders", subscription: "charge" },
+					new RecordingHandler(),
+				);
 
 				await flume.start();
 
@@ -147,7 +153,9 @@ describe(Flume, () => {
 					}),
 				);
 				flume.topic("orders");
-				flume.on("orders", "charge", untilReleased, { leaseMs: 60_000 });
+				flume.on({ topic: "orders", subscription: "charge" }, untilReleased, {
+					leaseMs: 60_000,
+				});
 				await flume.start();
 				await flume.emit("orders", 1);
 				await nextTurn();
@@ -159,7 +167,9 @@ describe(Flume, () => {
 
 			it("extends a delivery it holds every third of the lease a reconcile records, from the next re-read", async () => {
 				flume.topic("orders");
-				flume.on("orders", "charge", untilReleased, { leaseMs: 6_000 });
+				flume.on({ topic: "orders", subscription: "charge" }, untilReleased, {
+					leaseMs: 6_000,
+				});
 				await flume.start();
 				await flume.emit("orders", 1);
 				await nextTurn();
@@ -177,7 +187,9 @@ describe(Flume, () => {
 
 			it("extends a delivery it holds at once when a re-read finds a shorter lease, so the broker gives it to no one else", async () => {
 				flume.topic("orders");
-				flume.on("orders", "charge", untilReleased, { leaseMs: 60_000 });
+				flume.on({ topic: "orders", subscription: "charge" }, untilReleased, {
+					leaseMs: 60_000,
+				});
 				await flume.start();
 				await deployment.reconciled(ordersWith(["charge"], { leaseMs: 6_000 }));
 				await advanceInSteps(clock, { steps: 59, stepMs: 1_000 });
@@ -191,9 +203,13 @@ describe(Flume, () => {
 
 			it("sends no extension for a delivery it settled before a reconciled lease reaches it", async () => {
 				flume.topic("orders");
-				flume.on("orders", "charge", new RecordingHandler(), {
-					leaseMs: 60_000,
-				});
+				flume.on(
+					{ topic: "orders", subscription: "charge" },
+					new RecordingHandler(),
+					{
+						leaseMs: 60_000,
+					},
+				);
 				await flume.start();
 				await flume.emit("orders", 1);
 				await nextTurn();
@@ -216,9 +232,13 @@ describe(Flume, () => {
 					}),
 				);
 				flume.topic("orders");
-				flume.on("orders", "charge", new RecordingHandler(), {
-					retry: new RetryPolicy({ maxAttempts: 7 }),
-				});
+				flume.on(
+					{ topic: "orders", subscription: "charge" },
+					new RecordingHandler(),
+					{
+						retry: new RetryPolicy({ maxAttempts: 7 }),
+					},
+				);
 
 				await flume.start();
 
@@ -243,7 +263,7 @@ describe(Flume, () => {
 				const handler = new RecordingHandler();
 				handler.shouldFail = true;
 				flume.topic("orders");
-				flume.on("orders", "charge", handler, {
+				flume.on({ topic: "orders", subscription: "charge" }, handler, {
 					retry: new RetryPolicy({ maxAttempts: 3 }),
 				});
 				await flume.start();
@@ -304,7 +324,9 @@ describe(Flume, () => {
 					const handler = new RecordingHandler();
 					handler.shouldFail = true;
 					flume.topic("orders");
-					flume.on("orders", "charge", handler, { retry: { maxAttempts: 5 } });
+					flume.on({ topic: "orders", subscription: "charge" }, handler, {
+						retry: { maxAttempts: 5 },
+					});
 					await flume.start();
 					await deployment.reconciled(
 						ordersWith(["charge"], { retry: { maxAttempts: 2 } }),
@@ -461,29 +483,53 @@ describe(Flume, () => {
 					it("drops the drift of the other entries once they read clean", async () => {
 						await deployment.started((earlier) => {
 							earlier.topic("orders");
-							earlier.on("orders", "charge", new RecordingHandler(), {
-								retry: { maxAttempts: 3 },
-							});
-							earlier.on("orders", "refund", new RecordingHandler(), {
-								retry: { maxAttempts: 3 },
-							});
+							earlier.on(
+								{ topic: "orders", subscription: "charge" },
+								new RecordingHandler(),
+								{
+									retry: { maxAttempts: 3 },
+								},
+							);
+							earlier.on(
+								{ topic: "orders", subscription: "refund" },
+								new RecordingHandler(),
+								{
+									retry: { maxAttempts: 3 },
+								},
+							);
 						});
 						flume.topic("orders");
-						flume.on("orders", "charge", new RecordingHandler(), {
-							retry: { maxAttempts: 7 },
-						});
-						flume.on("orders", "refund", new RecordingHandler(), {
-							retry: { maxAttempts: 7 },
-						});
+						flume.on(
+							{ topic: "orders", subscription: "charge" },
+							new RecordingHandler(),
+							{
+								retry: { maxAttempts: 7 },
+							},
+						);
+						flume.on(
+							{ topic: "orders", subscription: "refund" },
+							new RecordingHandler(),
+							{
+								retry: { maxAttempts: 7 },
+							},
+						);
 						await flume.start();
 						const reconciler = deployment.instance();
 						reconciler.topic("orders");
-						reconciler.on("orders", "charge", new RecordingHandler(), {
-							retry: { maxAttempts: 3 },
-						});
-						reconciler.on("orders", "refund", new RecordingHandler(), {
-							retry: { maxAttempts: 7 },
-						});
+						reconciler.on(
+							{ topic: "orders", subscription: "charge" },
+							new RecordingHandler(),
+							{
+								retry: { maxAttempts: 3 },
+							},
+						);
+						reconciler.on(
+							{ topic: "orders", subscription: "refund" },
+							new RecordingHandler(),
+							{
+								retry: { maxAttempts: 7 },
+							},
+						);
 						await reconciler.declare({ reconcile: true });
 						broker.failEntryReadsWith(new Error("connection reset"), {
 							topic: "orders",
@@ -508,8 +554,14 @@ describe(Flume, () => {
 
 					beforeEach(async () => {
 						flume.topic("orders");
-						charge = flume.on("orders", "charge", new RecordingHandler());
-						refund = flume.on("orders", "refund", new RecordingHandler());
+						charge = flume.on(
+							{ topic: "orders", subscription: "charge" },
+							new RecordingHandler(),
+						);
+						refund = flume.on(
+							{ topic: "orders", subscription: "refund" },
+							new RecordingHandler(),
+						);
 						await flume.start();
 						broker.failEntryReadsWith(refusal, {
 							topic: "orders",
@@ -551,7 +603,10 @@ describe(Flume, () => {
 
 				describe("when the broker refuses a re-read of the entry of a subscription that waits for its topic", () => {
 					it("creates no position for it once its topic is declared", async () => {
-						flume.on("orders", "charge", new RecordingHandler());
+						flume.on(
+							{ topic: "orders", subscription: "charge" },
+							new RecordingHandler(),
+						);
 						await flume.start();
 						broker.failEntryReadsWith(
 							new TopologyReadRefusedError("permission"),
@@ -581,9 +636,18 @@ describe(Flume, () => {
 					beforeEach(async () => {
 						flume.topic("orders");
 						flume.topic("invoices");
-						charge = flume.on("orders", "charge", new RecordingHandler());
-						refund = flume.on("orders", "refund", new RecordingHandler());
-						bill = flume.on("invoices", "bill", new RecordingHandler());
+						charge = flume.on(
+							{ topic: "orders", subscription: "charge" },
+							new RecordingHandler(),
+						);
+						refund = flume.on(
+							{ topic: "orders", subscription: "refund" },
+							new RecordingHandler(),
+						);
+						bill = flume.on(
+							{ topic: "invoices", subscription: "bill" },
+							new RecordingHandler(),
+						);
 						await flume.start();
 						broker.failEntryReadsWith(refusal, { topic: "orders" });
 

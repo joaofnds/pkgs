@@ -100,7 +100,7 @@ export const stopCases = {
 				stopDeadlineMs: STOP_DEADLINE_MS,
 			});
 			app.topic(fixture.topic);
-			app.on(fixture.topic, "refresh-cache", handler, {
+			app.on({ topic: fixture.topic, subscription: "refresh-cache" }, handler, {
 				delivery: DeliveryMode.Broadcast,
 			});
 			await app.start();

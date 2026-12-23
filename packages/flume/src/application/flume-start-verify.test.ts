@@ -55,7 +55,10 @@ describe(Flume, () => {
 			it("starts the subscriptions a deploy step declared", async () => {
 				await deployment.declared(ordersWith(["charge"]));
 				flume.topic("orders");
-				const health = flume.on("orders", "charge", new RecordingHandler());
+				const health = flume.on(
+					{ topic: "orders", subscription: "charge" },
+					new RecordingHandler(),
+				);
 
 				await flume.start({ declare: "verify" });
 
@@ -69,9 +72,13 @@ describe(Flume, () => {
 							retry: new RetryPolicy({ maxAttempts: 3 }),
 						}),
 					);
-					flume.on("orders", "charge", new RecordingHandler(), {
-						retry: new RetryPolicy({ maxAttempts: 7 }),
-					});
+					flume.on(
+						{ topic: "orders", subscription: "charge" },
+						new RecordingHandler(),
+						{
+							retry: new RetryPolicy({ maxAttempts: 7 }),
+						},
+					);
 
 					await flume.start({ declare: "verify" });
 				});
@@ -118,14 +125,22 @@ describe(Flume, () => {
 				beforeEach(async () => {
 					await deployment.declared((deploy) => {
 						deploy.topic("orders");
-						deploy.on("orders", "notify", new RecordingHandler(), {
-							delivery: DeliveryMode.Broadcast,
-						});
+						deploy.on(
+							{ topic: "orders", subscription: "notify" },
+							new RecordingHandler(),
+							{
+								delivery: DeliveryMode.Broadcast,
+							},
+						);
 					});
 					server.deletePosition(notify);
-					health = flume.on("orders", "notify", new RecordingHandler(), {
-						delivery: DeliveryMode.Broadcast,
-					});
+					health = flume.on(
+						{ topic: "orders", subscription: "notify" },
+						new RecordingHandler(),
+						{
+							delivery: DeliveryMode.Broadcast,
+						},
+					);
 
 					await flume.start({ declare: "verify" });
 				});
@@ -142,7 +157,10 @@ describe(Flume, () => {
 			describe("when nothing is declared", () => {
 				it("ends each subscription as not declared", async () => {
 					flume.topic("orders");
-					const health = flume.on("orders", "charge", new RecordingHandler());
+					const health = flume.on(
+						{ topic: "orders", subscription: "charge" },
+						new RecordingHandler(),
+					);
 
 					await flume.start({ declare: "verify" });
 
@@ -151,7 +169,10 @@ describe(Flume, () => {
 
 				it("creates no topic, position or entry", async () => {
 					flume.topic("orders");
-					flume.on("orders", "charge", new RecordingHandler());
+					flume.on(
+						{ topic: "orders", subscription: "charge" },
+						new RecordingHandler(),
+					);
 
 					await flume.start({ declare: "verify" });
 
@@ -173,7 +194,10 @@ describe(Flume, () => {
 				});
 
 				it("reports the end to the probe", async () => {
-					flume.on("orders", "charge", new RecordingHandler());
+					flume.on(
+						{ topic: "orders", subscription: "charge" },
+						new RecordingHandler(),
+					);
 
 					await flume.start({ declare: "verify" });
 
@@ -201,8 +225,14 @@ describe(Flume, () => {
 					await deployment.declared(ordersWith(["charge"]));
 					flume.topic("orders");
 					flume.topic("refunds");
-					const charge = flume.on("orders", "charge", new RecordingHandler());
-					flume.on("refunds", "refund", new RecordingHandler());
+					const charge = flume.on(
+						{ topic: "orders", subscription: "charge" },
+						new RecordingHandler(),
+					);
+					flume.on(
+						{ topic: "refunds", subscription: "refund" },
+						new RecordingHandler(),
+					);
 
 					await flume.start({ declare: "verify" });
 
@@ -213,8 +243,14 @@ describe(Flume, () => {
 					await deployment.declared(ordersWith(["charge"]));
 					flume.topic("orders");
 					flume.topic("refunds");
-					flume.on("orders", "charge", new RecordingHandler());
-					const refund = flume.on("refunds", "refund", new RecordingHandler());
+					flume.on(
+						{ topic: "orders", subscription: "charge" },
+						new RecordingHandler(),
+					);
+					const refund = flume.on(
+						{ topic: "refunds", subscription: "refund" },
+						new RecordingHandler(),
+					);
 
 					await flume.start({ declare: "verify" });
 
@@ -228,7 +264,10 @@ describe(Flume, () => {
 				);
 
 				it("ends the subscription as not declared", async () => {
-					const health = flume.on("orders", "charge", new RecordingHandler());
+					const health = flume.on(
+						{ topic: "orders", subscription: "charge" },
+						new RecordingHandler(),
+					);
 
 					await flume.start({ declare: "verify" });
 
@@ -236,7 +275,10 @@ describe(Flume, () => {
 				});
 
 				it("creates no position for a subscription it ends as not declared", async () => {
-					flume.on("orders", "charge", new RecordingHandler());
+					flume.on(
+						{ topic: "orders", subscription: "charge" },
+						new RecordingHandler(),
+					);
 
 					await flume.start({ declare: "verify" });
 
@@ -251,7 +293,10 @@ describe(Flume, () => {
 				it("ends the subscription as lost", async () => {
 					await deployment.declared(ordersWith(["charge"]));
 					server.deletePosition(charge);
-					const health = flume.on("orders", "charge", new RecordingHandler());
+					const health = flume.on(
+						{ topic: "orders", subscription: "charge" },
+						new RecordingHandler(),
+					);
 
 					await flume.start({ declare: "verify" });
 
@@ -268,7 +313,10 @@ describe(Flume, () => {
 					await deployment.declared(ordersWith(["charge"]));
 					server.deleteTopic(new Topic("orders"));
 					flume.topic("orders");
-					const health = flume.on("orders", "charge", new RecordingHandler());
+					const health = flume.on(
+						{ topic: "orders", subscription: "charge" },
+						new RecordingHandler(),
+					);
 
 					await flume.start({ declare: "verify" });
 
@@ -284,7 +332,10 @@ describe(Flume, () => {
 				it("ends the subscription as retired", async () => {
 					await deployment.declared(ordersWith(["charge"]));
 					retireSubscription(server, "charge");
-					const health = flume.on("orders", "charge", new RecordingHandler());
+					const health = flume.on(
+						{ topic: "orders", subscription: "charge" },
+						new RecordingHandler(),
+					);
 
 					await flume.start({ declare: "verify" });
 
@@ -300,7 +351,10 @@ describe(Flume, () => {
 					await deployment.declared(ordersWith(["charge"]));
 					retireTopic(server, "orders");
 					flume.topic("orders");
-					const health = flume.on("orders", "charge", new RecordingHandler());
+					const health = flume.on(
+						{ topic: "orders", subscription: "charge" },
+						new RecordingHandler(),
+					);
 
 					await flume.start({ declare: "verify" });
 

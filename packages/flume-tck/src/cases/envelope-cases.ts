@@ -44,7 +44,7 @@ export const envelopeCases = {
 			const provider = new Fault();
 			const handler = fixture.handler(declinesDuring(provider));
 			app.topic(fixture.topic);
-			app.on(fixture.topic, "charge", handler);
+			app.on({ topic: fixture.topic, subscription: "charge" }, handler);
 			await app.start();
 			const truncated = cutShort();
 			await fixture.resources.publish(truncated);
@@ -59,15 +59,21 @@ export const envelopeCases = {
 			);
 			provider.repair();
 
-			const redriven = await app.redrive(fixture.topic, "charge", {
-				limit: 1,
-			});
+			const redriven = await app.redrive(
+				{ topic: fixture.topic, subscription: "charge" },
+				{
+					limit: 1,
+				},
+			);
 			await fixture.until(
 				"the redriven event is handled",
 				() => handler.events.items.length === 2,
 			);
 
-			const parked = await app.parked(fixture.topic, "charge", { limit: 100 });
+			const parked = await app.parked(
+				{ topic: fixture.topic, subscription: "charge" },
+				{ limit: 100 },
+			);
 
 			assertClaim({
 				claim:

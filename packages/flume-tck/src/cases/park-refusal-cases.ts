@@ -14,7 +14,9 @@ export const parkRefusalCases = {
 			const holding = fixture.holds.gate();
 			const handler = fixture.handler(declinesAfter(holding));
 			app.topic(fixture.topic);
-			app.on(fixture.topic, "charge", handler, { leaseMs: MIN_LEASE_MS });
+			app.on({ topic: fixture.topic, subscription: "charge" }, handler, {
+				leaseMs: MIN_LEASE_MS,
+			});
 			await app.start();
 
 			await app.emit(fixture.topic, 1);
@@ -60,7 +62,7 @@ export const parkRefusalCases = {
 			const holding = fixture.holds.gate();
 			const handler = fixture.handler(() => holding.passed.then(fails));
 			app.topic(fixture.topic);
-			app.on(fixture.topic, "charge", handler, {
+			app.on({ topic: fixture.topic, subscription: "charge" }, handler, {
 				leaseMs: MIN_LEASE_MS,
 				retry: new RetryPolicy({ maxAttempts: 1 }),
 			});

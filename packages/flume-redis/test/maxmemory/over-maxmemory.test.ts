@@ -58,7 +58,7 @@ describe("RedisBroker over maxmemory", () => {
 		const topic = `orders.${random.id()}`;
 		const deploy = instances.open();
 		deploy.topic(topic);
-		deploy.on(topic, "charge", new RecordingHandler());
+		deploy.on({ topic, subscription: "charge" }, new RecordingHandler());
 		await deploy.declare();
 		const producer = instances.open();
 		await producer.start();
@@ -67,7 +67,7 @@ describe("RedisBroker over maxmemory", () => {
 		const handler = new RecordingHandler();
 		const app = instances.open();
 		app.topic(topic);
-		app.on(topic, "charge", handler);
+		app.on({ topic, subscription: "charge" }, handler);
 
 		await app.start();
 
@@ -88,19 +88,30 @@ describe("RedisBroker over maxmemory", () => {
 		const topic = `orders.${random.id()}`;
 		const deploy = instances.open();
 		deploy.topic(topic);
-		deploy.on(topic, "charge", new RecordingHandler());
-		deploy.on(topic, "refresh-cache", new RecordingHandler(), {
-			delivery: DeliveryMode.Broadcast,
-		});
+		deploy.on({ topic, subscription: "charge" }, new RecordingHandler());
+		deploy.on(
+			{ topic, subscription: "refresh-cache" },
+			new RecordingHandler(),
+			{
+				delivery: DeliveryMode.Broadcast,
+			},
+		);
 		await deploy.declare();
 		await using memory = await server.faults.overMaxmemory();
 		const app = instances.open();
 		app.topic(topic);
-		const charge = app.on(topic, "charge", new RecordingHandler());
+		const charge = app.on(
+			{ topic, subscription: "charge" },
+			new RecordingHandler(),
+		);
 		const refreshed = new RecordingHandler();
-		const refresh = app.on(topic, "refresh-cache", refreshed, {
-			delivery: DeliveryMode.Broadcast,
-		});
+		const refresh = app.on(
+			{ topic, subscription: "refresh-cache" },
+			refreshed,
+			{
+				delivery: DeliveryMode.Broadcast,
+			},
+		);
 
 		await app.start();
 		await pollUntil(
@@ -174,7 +185,7 @@ describe("RedisBroker over maxmemory", () => {
 		await using _ = await server.faults.overMaxmemory();
 		const deploy = instances.open();
 		deploy.topic(topic);
-		deploy.on(topic, "charge", new RecordingHandler());
+		deploy.on({ topic, subscription: "charge" }, new RecordingHandler());
 
 		const refused = await writeRefusal(deploy.declare());
 
@@ -234,8 +245,8 @@ describe("RedisBroker over maxmemory", () => {
 		await using _ = await server.faults.overMaxmemory();
 		const deploy = instances.open();
 		deploy.topic(topic);
-		deploy.on(topic, "charge", new RecordingHandler());
-		deploy.on(topic, "refund", new RecordingHandler());
+		deploy.on({ topic, subscription: "charge" }, new RecordingHandler());
+		deploy.on({ topic, subscription: "refund" }, new RecordingHandler());
 
 		const refused = await writeRefusal(deploy.declare());
 
@@ -258,7 +269,9 @@ describe("RedisBroker over maxmemory", () => {
 		await using _ = await server.faults.overMaxmemory();
 		const deploy = instances.open();
 		deploy.topic(topic, { retention });
-		deploy.on(topic, "archive", new RecordingHandler(), { from: "retained" });
+		deploy.on({ topic, subscription: "archive" }, new RecordingHandler(), {
+			from: "retained",
+		});
 
 		const refused = await writeRefusal(deploy.declare());
 
@@ -280,7 +293,7 @@ describe("RedisBroker over maxmemory", () => {
 		deploy.topic(topic, {
 			retention: Retention.untilAcknowledged({ maxAgeMs: DAY_MS }),
 		});
-		deploy.on(topic, "charge", new RecordingHandler());
+		deploy.on({ topic, subscription: "charge" }, new RecordingHandler());
 
 		const refused = await writeRefusal(deploy.declare({ reconcile: true }));
 
@@ -301,16 +314,18 @@ describe("RedisBroker over maxmemory", () => {
 		await using _ = await server.faults.overMaxmemory();
 		const operator = instances.open();
 		operator.topic(topic);
-		operator.on(topic, "charge", new RecordingHandler());
+		operator.on({ topic, subscription: "charge" }, new RecordingHandler());
 		await operator.start();
 
 		const refused = await writeRefusal(
-			operator.redrive(topic, "charge", { limit: 10 }),
+			operator.redrive({ topic, subscription: "charge" }, { limit: 10 }),
 		);
 
 		expect({
 			refused,
-			parked: (await operator.parked(topic, "charge", { limit: 10 })).length,
+			parked: (
+				await operator.parked({ topic, subscription: "charge" }, { limit: 10 })
+			).length,
 		}).toEqual({ refused: "memory", parked: 1 });
 	});
 

@@ -336,7 +336,7 @@ describe(RedisBroker, () => {
 				const handler = new RecordingHandler();
 				const flume = instances.open({}, { probe });
 				flume.topic(topic.name);
-				flume.on(topic.name, "charge", handler);
+				flume.on({ topic: topic.name, subscription: "charge" }, handler);
 				await flume.start();
 
 				await server.client.xAdd(topicStreamKey(topic), "*", fields());
@@ -349,9 +349,12 @@ describe(RedisBroker, () => {
 
 				expect({
 					runs: handler.events.length,
-					parked: (await flume.parked(topic.name, "charge", { limit: 10 })).map(
-						parkedAs,
-					),
+					parked: (
+						await flume.parked(
+							{ topic: topic.name, subscription: "charge" },
+							{ limit: 10 },
+						)
+					).map(parkedAs),
 					pending: await ConsumerGroup.onTopic(
 						server.client,
 						chargeOf(topic),
@@ -373,7 +376,7 @@ describe(RedisBroker, () => {
 			const flume = instances.open({ url: proxy.url }, { probe });
 			flume.topic(topic.name);
 			const handler = new RecordingHandler();
-			flume.on(topic.name, "charge", handler, {
+			flume.on({ topic: topic.name, subscription: "charge" }, handler, {
 				leaseMs: MIN_LEASE_MS,
 			});
 			await flume.start();

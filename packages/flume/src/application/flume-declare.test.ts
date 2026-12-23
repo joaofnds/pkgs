@@ -79,9 +79,13 @@ describe(Flume, () => {
 					delivery: DeliveryMode.Broadcast,
 				});
 				flume.topic("orders");
-				flume.on("orders", "refresh-cache", new RecordingHandler(), {
-					delivery: DeliveryMode.Broadcast,
-				});
+				flume.on(
+					{ topic: "orders", subscription: "refresh-cache" },
+					new RecordingHandler(),
+					{
+						delivery: DeliveryMode.Broadcast,
+					},
+				);
 
 				await flume.declare(options);
 
@@ -153,7 +157,11 @@ describe(Flume, () => {
 			["topic", (flume: Flume) => flume.topic("orders")],
 			[
 				"subscription",
-				(flume: Flume) => flume.on("orders", "charge", new RecordingHandler()),
+				(flume: Flume) =>
+					flume.on(
+						{ topic: "orders", subscription: "charge" },
+						new RecordingHandler(),
+					),
 			],
 		])("refuses a %s registered once it is called", async (_, register) => {
 			const declaring = flume.declare();
@@ -189,7 +197,10 @@ describe(Flume, () => {
 				await deployment.declared(ordersWith(["charge"]), { clock });
 				server.deletePosition(charge);
 				flume.topic("orders");
-				flume.on("orders", "charge", new RecordingHandler());
+				flume.on(
+					{ topic: "orders", subscription: "charge" },
+					new RecordingHandler(),
+				);
 
 				expect(await rejectionOf(flume.declare())).toEqual(
 					anError(DeclarationIncompleteError, {
@@ -204,8 +215,14 @@ describe(Flume, () => {
 				await deployment.declared(ordersWith(["charge"]), { clock });
 				server.deletePosition(charge);
 				flume.topic("orders");
-				flume.on("orders", "charge", new RecordingHandler());
-				flume.on("orders", "refund", new RecordingHandler());
+				flume.on(
+					{ topic: "orders", subscription: "charge" },
+					new RecordingHandler(),
+				);
+				flume.on(
+					{ topic: "orders", subscription: "refund" },
+					new RecordingHandler(),
+				);
 
 				await rejectionOf(flume.declare());
 
@@ -218,7 +235,10 @@ describe(Flume, () => {
 				await deployment.declared(ordersWith(["charge"]), { clock });
 				retireSubscription(server, "charge");
 				flume.topic("orders");
-				flume.on("orders", "charge", new RecordingHandler());
+				flume.on(
+					{ topic: "orders", subscription: "charge" },
+					new RecordingHandler(),
+				);
 
 				expect(await rejectionOf(flume.declare())).toEqual(
 					anError(DeclarationIncompleteError, {
@@ -230,7 +250,10 @@ describe(Flume, () => {
 			});
 
 			it("rejects naming a subscription whose topic no namespace has declared as not declared", async () => {
-				flume.on("payments", "charge", new RecordingHandler());
+				flume.on(
+					{ topic: "payments", subscription: "charge" },
+					new RecordingHandler(),
+				);
 
 				expect(await rejectionOf(flume.declare())).toEqual(
 					anError(DeclarationIncompleteError, {
@@ -249,7 +272,10 @@ describe(Flume, () => {
 				await deployment.declared(ordersWith(["charge"]), { clock });
 				server.deleteTopic(new Topic("orders"));
 				flume.topic("orders");
-				flume.on("orders", "charge", new RecordingHandler());
+				flume.on(
+					{ topic: "orders", subscription: "charge" },
+					new RecordingHandler(),
+				);
 
 				expect(await rejectionOf(flume.declare())).toEqual(
 					anError(DeclarationIncompleteError, {
@@ -268,7 +294,10 @@ describe(Flume, () => {
 					settings: { maxAgeMs: 3_600_000 },
 				});
 				flume.topic("orders");
-				flume.on("orders", "charge", new RecordingHandler());
+				flume.on(
+					{ topic: "orders", subscription: "charge" },
+					new RecordingHandler(),
+				);
 
 				await rejectionOf(flume.declare());
 
@@ -281,7 +310,10 @@ describe(Flume, () => {
 				await deployment.declared(ordersWith(["charge"]), { clock });
 				server.deleteTopic(new Topic("orders"));
 				flume.topic("orders");
-				flume.on("orders", "charge", new RecordingHandler());
+				flume.on(
+					{ topic: "orders", subscription: "charge" },
+					new RecordingHandler(),
+				);
 
 				expect(await rejectionOf(flume.declare({ reconcile: true }))).toEqual(
 					anError(DeclarationIncompleteError, {
@@ -299,9 +331,13 @@ describe(Flume, () => {
 				const names = { topic: "orders", namespace: "billing", name: "charge" };
 				const recorded = server.subscriptionEntry(names);
 				flume.topic("orders");
-				flume.on("orders", "charge", new RecordingHandler(), {
-					retry: new RetryPolicy({ maxAttempts: 8 }),
-				});
+				flume.on(
+					{ topic: "orders", subscription: "charge" },
+					new RecordingHandler(),
+					{
+						retry: new RetryPolicy({ maxAttempts: 8 }),
+					},
+				);
 
 				const failure = await rejectionOf(flume.declare({ reconcile: true }));
 
@@ -319,7 +355,10 @@ describe(Flume, () => {
 				await deployment.declared(ordersWith(["charge"]), { clock });
 				rewrittenEntry(server, topicAddress("orders"), { version: 0 });
 				flume.topic("orders");
-				flume.on("orders", "charge", new RecordingHandler());
+				flume.on(
+					{ topic: "orders", subscription: "charge" },
+					new RecordingHandler(),
+				);
 				flume.topic("invoices");
 
 				const failure = await rejectionOf(flume.declare({ reconcile: true }));
@@ -345,7 +384,10 @@ describe(Flume, () => {
 			it("rejects a reconcile naming a first subscription on another namespace's topic whose entry it cannot decode", async () => {
 				await deployment.declared(ordersWith(["charge"]), { clock });
 				rewrittenEntry(server, topicAddress("orders"), { version: 0 });
-				flume.on("orders", "refund", new RecordingHandler());
+				flume.on(
+					{ topic: "orders", subscription: "refund" },
+					new RecordingHandler(),
+				);
 
 				expect(await rejectionOf(flume.declare({ reconcile: true }))).toEqual(
 					anError(DeclarationIncompleteError, {
@@ -361,7 +403,10 @@ describe(Flume, () => {
 			});
 
 			it("rejects a reconcile naming a subscription it cannot create", async () => {
-				flume.on("payments", "charge", new RecordingHandler());
+				flume.on(
+					{ topic: "payments", subscription: "charge" },
+					new RecordingHandler(),
+				);
 
 				expect(await rejectionOf(flume.declare({ reconcile: true }))).toEqual(
 					anError(DeclarationIncompleteError, {

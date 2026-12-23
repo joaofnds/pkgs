@@ -364,7 +364,10 @@ describe(RedisBroker, () => {
 			const handler = new GatedParkingHandler();
 			const flume = instances.open();
 			flume.topic(topic.name);
-			const subscription = flume.on(topic.name, "charge", handler);
+			const subscription = flume.on(
+				{ topic: topic.name, subscription: "charge" },
+				handler,
+			);
 			await flume.start();
 			await flume.emit(topic.name, "order-1");
 			await handler.held;

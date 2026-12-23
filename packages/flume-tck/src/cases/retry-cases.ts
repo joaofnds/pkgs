@@ -47,16 +47,20 @@ export const retryCases = {
 		async (fixture: ContractFixture) => {
 			const earlier = fixture.instance();
 			earlier.topic(fixture.topic);
-			earlier.on(fixture.topic, "charge", fixture.handler(), {
-				leaseMs: MIN_LEASE_MS,
-				retry: new RetryPolicy({ maxAttempts: RECORDED_ATTEMPTS }),
-			});
+			earlier.on(
+				{ topic: fixture.topic, subscription: "charge" },
+				fixture.handler(),
+				{
+					leaseMs: MIN_LEASE_MS,
+					retry: new RetryPolicy({ maxAttempts: RECORDED_ATTEMPTS }),
+				},
+			);
 			await earlier.declare();
 			const probe = new FakeProbe();
 			const app = fixture.instance({ probe });
 			const handler = fixture.handler(fails);
 			app.topic(fixture.topic);
-			app.on(fixture.topic, "charge", handler, {
+			app.on({ topic: fixture.topic, subscription: "charge" }, handler, {
 				leaseMs: MIN_LEASE_MS,
 				retry: new RetryPolicy({ maxAttempts: DECLARED_ATTEMPTS }),
 			});
@@ -133,7 +137,10 @@ export const retryCases = {
 					}),
 				},
 			);
-			const parked = await app.parked(fixture.topic, "charge", { limit: 100 });
+			const parked = await app.parked(
+				{ topic: fixture.topic, subscription: "charge" },
+				{ limit: 100 },
+			);
 
 			assertClaim({
 				claim:
@@ -191,7 +198,10 @@ export const retryCases = {
 				() => probe.parkedCalls.length > 0,
 				{ afterMs: leaseEndsMs },
 			);
-			const parked = await last.parked(fixture.topic, "charge", { limit: 100 });
+			const parked = await last.parked(
+				{ topic: fixture.topic, subscription: "charge" },
+				{ limit: 100 },
+			);
 
 			assertClaim({
 				claim:

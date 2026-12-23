@@ -69,7 +69,10 @@ describe(Flume, () => {
 
 		it("writes each registered subscription's record entry", async () => {
 			flume.topic("orders");
-			flume.on("orders", "charge", new RecordingHandler());
+			flume.on(
+				{ topic: "orders", subscription: "charge" },
+				new RecordingHandler(),
+			);
 
 			await flume.start();
 
@@ -95,7 +98,11 @@ describe(Flume, () => {
 
 		it("writes a subscription's declared lease to its record entry", async () => {
 			flume.topic("orders");
-			flume.on("orders", "charge", new RecordingHandler(), { leaseMs: 5_000 });
+			flume.on(
+				{ topic: "orders", subscription: "charge" },
+				new RecordingHandler(),
+				{ leaseMs: 5_000 },
+			);
 
 			await flume.start();
 
@@ -110,9 +117,13 @@ describe(Flume, () => {
 
 		it("writes a subscription's declared parking age to its record entry", async () => {
 			flume.topic("orders");
-			flume.on("orders", "charge", new RecordingHandler(), {
-				parkingAgeMs: 3_600_000,
-			});
+			flume.on(
+				{ topic: "orders", subscription: "charge" },
+				new RecordingHandler(),
+				{
+					parkingAgeMs: 3_600_000,
+				},
+			);
 
 			await flume.start();
 
@@ -184,7 +195,10 @@ describe(Flume, () => {
 			await flume.start();
 
 			expect(() =>
-				flume.on("order.shipped", "notify", new RecordingHandler()),
+				flume.on(
+					{ topic: "order.shipped", subscription: "notify" },
+					new RecordingHandler(),
+				),
 			).toThrow(RegistrationClosedError);
 		});
 
@@ -193,7 +207,10 @@ describe(Flume, () => {
 			[
 				"subscription",
 				(flume: Flume) =>
-					flume.on("order.shipped", "notify", new RecordingHandler()),
+					flume.on(
+						{ topic: "order.shipped", subscription: "notify" },
+						new RecordingHandler(),
+					),
 			],
 		])(
 			"refuses a %s registered after a stop with no start",

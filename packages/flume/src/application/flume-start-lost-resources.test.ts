@@ -59,7 +59,10 @@ describe(Flume, () => {
 				await deployment.startedAndStopped(ordersWith(["charge"]));
 				server.deletePosition(ordersSubscription("charge"));
 				flume.topic("orders");
-				const health = flume.on("orders", "charge", new RecordingHandler());
+				const health = flume.on(
+					{ topic: "orders", subscription: "charge" },
+					new RecordingHandler(),
+				);
 
 				await flume.start();
 
@@ -71,7 +74,10 @@ describe(Flume, () => {
 				const charge = ordersSubscription("charge");
 				server.deletePosition(charge);
 				flume.topic("orders");
-				flume.on("orders", "charge", new RecordingHandler());
+				flume.on(
+					{ topic: "orders", subscription: "charge" },
+					new RecordingHandler(),
+				);
 
 				await flume.start();
 
@@ -85,7 +91,10 @@ describe(Flume, () => {
 				await deployment.startedAndStopped(ordersWith(["charge"]));
 				server.deletePosition(ordersSubscription("charge"));
 				flume.topic("orders");
-				flume.on("orders", "charge", new RecordingHandler());
+				flume.on(
+					{ topic: "orders", subscription: "charge" },
+					new RecordingHandler(),
+				);
 
 				await flume.start();
 
@@ -102,7 +111,10 @@ describe(Flume, () => {
 				await deployment.startedAndStopped(ordersWith(["charge"]));
 				server.deletePosition(ordersSubscription("charge"));
 				flume.topic("orders");
-				flume.on("orders", "charge", new RecordingHandler());
+				flume.on(
+					{ topic: "orders", subscription: "charge" },
+					new RecordingHandler(),
+				);
 
 				await flume.start();
 				await nextTurn();
@@ -125,7 +137,10 @@ describe(Flume, () => {
 				await deployment.startedAndStopped(ordersWith(["charge"]));
 				server.deletePosition(ordersSubscription("charge"));
 				flume.topic("orders");
-				flume.on("orders", "charge", new RecordingHandler());
+				flume.on(
+					{ topic: "orders", subscription: "charge" },
+					new RecordingHandler(),
+				);
 
 				await flume.start();
 				await nextTurn();
@@ -149,7 +164,10 @@ describe(Flume, () => {
 					await deployment.startedAndStopped(ordersWith(["charge"]));
 					server.deleteParking(ordersSubscription("charge"));
 					flume.topic("orders");
-					health = flume.on("orders", "charge", new RecordingHandler());
+					health = flume.on(
+						{ topic: "orders", subscription: "charge" },
+						new RecordingHandler(),
+					);
 				});
 
 				it("ends the subscription as its parking lost", async () => {
@@ -195,8 +213,7 @@ describe(Flume, () => {
 				beforeEach(async () => {
 					flume.topic("orders");
 					flume.on(
-						"orders",
-						"charge",
+						{ topic: "orders", subscription: "charge" },
 						{
 							handle: async () => {
 								throw new PermanentFailure("the order cannot be charged");
@@ -245,8 +262,14 @@ describe(Flume, () => {
 				await deployment.startedAndStopped(ordersWith(["charge", "audit"]));
 				server.deletePosition(ordersSubscription("charge"));
 				flume.topic("orders");
-				flume.on("orders", "charge", new RecordingHandler());
-				const audit = flume.on("orders", "audit", new RecordingHandler());
+				flume.on(
+					{ topic: "orders", subscription: "charge" },
+					new RecordingHandler(),
+				);
+				const audit = flume.on(
+					{ topic: "orders", subscription: "audit" },
+					new RecordingHandler(),
+				);
 
 				await flume.start();
 
@@ -257,8 +280,14 @@ describe(Flume, () => {
 				await deployment.startedAndStopped(ordersWith(["charge", "audit"]));
 				server.deleteTopic(new Topic("orders"));
 				flume.topic("orders");
-				const charge = flume.on("orders", "charge", new RecordingHandler());
-				const audit = flume.on("orders", "audit", new RecordingHandler());
+				const charge = flume.on(
+					{ topic: "orders", subscription: "charge" },
+					new RecordingHandler(),
+				);
+				const audit = flume.on(
+					{ topic: "orders", subscription: "audit" },
+					new RecordingHandler(),
+				);
 
 				await flume.start();
 
@@ -269,7 +298,10 @@ describe(Flume, () => {
 				await deployment.startedAndStopped(ordersWith([]));
 				server.deleteTopic(new Topic("orders"));
 				flume.topic("orders");
-				const refund = flume.on("orders", "refund", new RecordingHandler());
+				const refund = flume.on(
+					{ topic: "orders", subscription: "refund" },
+					new RecordingHandler(),
+				);
 
 				await flume.start();
 
@@ -279,7 +311,10 @@ describe(Flume, () => {
 			it("ends a subscription new to a lost topic another namespace declared as lost", async () => {
 				await deployment.startedOwnerOf("orders");
 				server.deleteTopic(new Topic("orders"));
-				const charge = flume.on("orders", "charge", new RecordingHandler());
+				const charge = flume.on(
+					{ topic: "orders", subscription: "charge" },
+					new RecordingHandler(),
+				);
 
 				await flume.start();
 
@@ -329,9 +364,13 @@ describe(Flume, () => {
 					}),
 				);
 				flume.topic("orders");
-				const audit = flume.on("orders", "audit", new RecordingHandler(), {
-					delivery: DeliveryMode.Broadcast,
-				});
+				const audit = flume.on(
+					{ topic: "orders", subscription: "audit" },
+					new RecordingHandler(),
+					{
+						delivery: DeliveryMode.Broadcast,
+					},
+				);
 
 				await flume.start();
 

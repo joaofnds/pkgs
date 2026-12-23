@@ -21,7 +21,7 @@ export const retentionStrategyCases = {
 				fixture,
 				Retention.untilAcknowledged({ maxAgeMs: HOUR_MS }),
 			);
-			prompt.app.on(fixture.topic, "held", held);
+			prompt.app.on({ topic: fixture.topic, subscription: "held" }, held);
 			await prompt.app.start();
 			await prompt.emitAcknowledged();
 			await fixture.until(

@@ -504,7 +504,9 @@ describe(NatsBroker, () => {
 			const handler = new RecordingHandler();
 			const flume = flumes.open({ broker: { servers: [proxy.url] }, probe });
 			flume.topic(topic.name);
-			flume.on(topic.name, "charge", handler, { leaseMs: MIN_LEASE_MS });
+			flume.on({ topic: topic.name, subscription: "charge" }, handler, {
+				leaseMs: MIN_LEASE_MS,
+			});
 			await flume.start();
 			const acknowledging = proxy.stallOn("+ACK");
 

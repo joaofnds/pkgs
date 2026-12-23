@@ -74,7 +74,10 @@ describe(NatsBroker, () => {
 			held = proxy.stallOn(test.token);
 			flume = flumes.open({ broker: { servers: [proxy.url] } });
 			flume.topic(topic.name);
-			flume.on(topic.name, "charge", new RecordingHandler());
+			flume.on(
+				{ topic: topic.name, subscription: "charge" },
+				new RecordingHandler(),
+			);
 		});
 
 		afterEach(() => proxy.close());
@@ -135,12 +138,12 @@ describe(NatsBroker, () => {
 			{
 				name: "parked",
 				call: (flume: Flume, topic: Topic, options: ParkedOptions) =>
-					flume.parked(topic.name, "charge", options),
+					flume.parked({ topic: topic.name, subscription: "charge" }, options),
 			},
 			{
 				name: "redrive",
 				call: (flume: Flume, topic: Topic, options: ParkedOptions) =>
-					flume.redrive(topic.name, "charge", options),
+					flume.redrive({ topic: topic.name, subscription: "charge" }, options),
 			},
 		];
 
@@ -209,11 +212,17 @@ describe(NatsBroker, () => {
 			const observer = flumes.open();
 			const operator = flumes.open({ broker: { servers: [proxy.url] } });
 			await Promise.all([observer.start(), operator.start()]);
-			await operator.redrive(topic.name, "charge", { limit: 1 });
+			await operator.redrive(
+				{ topic: topic.name, subscription: "charge" },
+				{ limit: 1 },
+			);
 			const held = proxy.stallOn(`MSG.DELETE.flume__${token}__park`);
 
 			const cut = await rejectionOf(
-				operator.redrive(topic.name, "charge", { limit: 2, deadlineMs: 1_000 }),
+				operator.redrive(
+					{ topic: topic.name, subscription: "charge" },
+					{ limit: 2, deadlineMs: 1_000 },
+				),
 			);
 			await held;
 			const afterCut = {
@@ -236,7 +245,10 @@ describe(NatsBroker, () => {
 				10_000,
 				systemClock,
 			);
-			await operator.redrive(topic.name, "charge", { limit: 2 });
+			await operator.redrive(
+				{ topic: topic.name, subscription: "charge" },
+				{ limit: 2 },
+			);
 
 			expect({
 				cut,

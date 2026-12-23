@@ -106,7 +106,7 @@ describe("RedisBroker memory guard", () => {
 		const flumeProbe = new FakeProbe();
 		const flume = instances.onTopic(topic, {}, { probe: flumeProbe });
 		const handler = new GatedParkingHandler();
-		flume.on(topic, "charge", handler);
+		flume.on({ topic, subscription: "charge" }, handler);
 		await flume.start();
 		await flume.emit(topic, "order-1");
 		await handler.held;

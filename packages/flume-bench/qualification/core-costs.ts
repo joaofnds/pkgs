@@ -19,7 +19,10 @@ export function coreCosts(): Promise<Record<number, Spread>> {
 		const payload = "x".repeat(size - 2);
 
 		flume.topic("costs");
-		flume.on("costs", "worker", { handle: () => Promise.resolve() });
+		flume.on(
+			{ topic: "costs", subscription: "worker" },
+			{ handle: () => Promise.resolve() },
+		);
 		await flume.start();
 		try {
 			return await awaitedMicros({ warmup: 2000, count: 5000 }, async () => {

@@ -109,8 +109,7 @@ export const fenceCases = {
 				() => delivery.claimingProbe.parkedCalls.length > 0,
 			);
 			const parked = await delivery.claimingApp.parked(
-				fixture.topic,
-				"charge",
+				{ topic: fixture.topic, subscription: "charge" },
 				{
 					limit: 100,
 				},

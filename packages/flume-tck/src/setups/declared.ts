@@ -14,7 +14,7 @@ export async function declared(
 
 	declaring.topic(topic);
 	for (const name of subscriptions)
-		declaring.on(topic, name, fixture.handler());
+		declaring.on({ topic, subscription: name }, fixture.handler());
 
 	await declaring.declare();
 }

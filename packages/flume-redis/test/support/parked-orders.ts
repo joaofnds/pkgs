@@ -19,7 +19,10 @@ export class ParkedOrders {
 		const worker = this.instances.open({}, { probe });
 
 		worker.topic(topic.name);
-		worker.on(topic.name, "charge", new ParkingHandler());
+		worker.on(
+			{ topic: topic.name, subscription: "charge" },
+			new ParkingHandler(),
+		);
 		await worker.start();
 		for (const order of orders) await worker.emit(topic.name, order);
 
@@ -33,7 +36,10 @@ export class ParkedOrders {
 	}
 
 	async parked(operator: Flume, topic: Topic): Promise<unknown[]> {
-		const parked = await operator.parked(topic.name, "charge", { limit: 10 });
+		const parked = await operator.parked(
+			{ topic: topic.name, subscription: "charge" },
+			{ limit: 10 },
+		);
 		return parked
 			.map((message) =>
 				message.kind === "dead-letter" ? orderIn(message.body) : message,

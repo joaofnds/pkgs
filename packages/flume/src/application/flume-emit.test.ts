@@ -51,7 +51,7 @@ describe(Flume, () => {
 		it("hands the caller's id to the handler with the producing namespace", async () => {
 			const handler = new RecordingHandler();
 			flume.topic("orders");
-			flume.on("orders", "charge", handler);
+			flume.on({ topic: "orders", subscription: "charge" }, handler);
 			await flume.start();
 
 			await flume.emit("orders", "one", { id: "order-42" });
@@ -65,7 +65,7 @@ describe(Flume, () => {
 		it("hands an assigned id to the handler when the caller passes none", async () => {
 			const handler = new RecordingHandler();
 			flume.topic("orders");
-			flume.on("orders", "charge", handler);
+			flume.on({ topic: "orders", subscription: "charge" }, handler);
 			await flume.start();
 
 			await flume.emit("orders", "one");

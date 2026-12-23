@@ -113,7 +113,9 @@ describe(RedisBroker, () => {
 			const handler = new RecordingHandler();
 			const flume = instances.open({}, { probe: new ThrowingProbe() });
 			flume.topic(topic.name);
-			flume.on(topic.name, "invoice", handler, { slots: 1 });
+			flume.on({ topic: topic.name, subscription: "invoice" }, handler, {
+				slots: 1,
+			});
 			await flume.start();
 			await pollUntil(
 				"the subscription's reading connection opens",
@@ -143,7 +145,9 @@ describe(RedisBroker, () => {
 			const handler = new RefusingHandler("first");
 			const flume = instances.open();
 			flume.topic(topic.name);
-			flume.on(topic.name, "invoice", handler, { slots: 1 });
+			flume.on({ topic: topic.name, subscription: "invoice" }, handler, {
+				slots: 1,
+			});
 			await flume.start();
 			await pollUntil(
 				"the subscription's reading connection opens",

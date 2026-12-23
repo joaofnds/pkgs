@@ -14,7 +14,11 @@ export async function parkingCalls(
 	}: { readonly topic: string; readonly subscription: string },
 ): Promise<ParkingCalls> {
 	return {
-		listed: await outcomeOf(app.parked(topic, subscription, { limit: 100 })),
-		redriven: await outcomeOf(app.redrive(topic, subscription, { limit: 100 })),
+		listed: await outcomeOf(
+			app.parked({ topic, subscription }, { limit: 100 }),
+		),
+		redriven: await outcomeOf(
+			app.redrive({ topic, subscription }, { limit: 100 }),
+		),
 	};
 }

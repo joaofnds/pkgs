@@ -124,8 +124,14 @@ describe(RedisBroker, () => {
 			const topic = uniqueTopic();
 			const flume = instances.open();
 			flume.topic(topic.name);
-			flume.on(topic.name, "charge", new RecordingHandler());
-			flume.on(topic.name, "refund", new RecordingHandler());
+			flume.on(
+				{ topic: topic.name, subscription: "charge" },
+				new RecordingHandler(),
+			);
+			flume.on(
+				{ topic: topic.name, subscription: "refund" },
+				new RecordingHandler(),
+			);
 			const key = `flume:{${topic.name}}:sub:billing:charge`;
 			await server.client.hSet(key, "f", "v");
 

@@ -35,9 +35,13 @@ export class AgedCharge {
 				maxAgeMs: MIN_RETENTION_AGE_MS,
 			}),
 		});
-		aged.app.on(fixture.topic, "charge", aged.handler, {
-			leaseMs: MIN_LEASE_MS,
-		});
+		aged.app.on(
+			{ topic: fixture.topic, subscription: "charge" },
+			aged.handler,
+			{
+				leaseMs: MIN_LEASE_MS,
+			},
+		);
 		await aged.app.start();
 
 		return aged;

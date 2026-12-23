@@ -117,14 +117,21 @@ export const reconcileCases = {
 		async (fixture: ContractFixture) => {
 			const earlier = fixture.instance();
 			earlier.topic(fixture.topic);
-			earlier.on(fixture.topic, "charge", fixture.handler());
+			earlier.on(
+				{ topic: fixture.topic, subscription: "charge" },
+				fixture.handler(),
+			);
 			await earlier.declare();
 			const [, first] = await fixture.records.topicAnd("charge");
 			const later = fixture.instance();
 			later.topic(fixture.topic);
-			later.on(fixture.topic, "charge", fixture.handler(), {
-				retry: new RetryPolicy({ maxAttempts: 8 }),
-			});
+			later.on(
+				{ topic: fixture.topic, subscription: "charge" },
+				fixture.handler(),
+				{
+					retry: new RetryPolicy({ maxAttempts: 8 }),
+				},
+			);
 
 			await later.declare({ reconcile: true });
 
@@ -150,23 +157,35 @@ export const reconcileCases = {
 		async (fixture: ContractFixture) => {
 			const earlier = fixture.instance();
 			earlier.topic(fixture.topic);
-			earlier.on(fixture.topic, "charge", fixture.handler(), {
-				retry: new RetryPolicy({ maxAttempts: 3 }),
-			});
+			earlier.on(
+				{ topic: fixture.topic, subscription: "charge" },
+				fixture.handler(),
+				{
+					retry: new RetryPolicy({ maxAttempts: 3 }),
+				},
+			);
 			await earlier.declare();
 			const clock = new FakeClock();
 			const running = fixture.instance({ clock });
 			running.topic(fixture.topic);
-			running.on(fixture.topic, "charge", fixture.handler(), {
-				retry: new RetryPolicy({ maxAttempts: 7 }),
-			});
+			running.on(
+				{ topic: fixture.topic, subscription: "charge" },
+				fixture.handler(),
+				{
+					retry: new RetryPolicy({ maxAttempts: 7 }),
+				},
+			);
 			await running.start();
 			const before = running.status().drift.map(({ field }) => field);
 			const reconciling = fixture.instance();
 			reconciling.topic(fixture.topic);
-			reconciling.on(fixture.topic, "charge", fixture.handler(), {
-				retry: new RetryPolicy({ maxAttempts: 7 }),
-			});
+			reconciling.on(
+				{ topic: fixture.topic, subscription: "charge" },
+				fixture.handler(),
+				{
+					retry: new RetryPolicy({ maxAttempts: 7 }),
+				},
+			);
 			await reconciling.declare({ reconcile: true });
 
 			clock.advance(DECLARATION_REREAD_PERIOD_MS);
@@ -187,7 +206,10 @@ export const reconcileCases = {
 		async (fixture: ContractFixture) => {
 			const earlier = fixture.instance();
 			earlier.topic(fixture.topic);
-			earlier.on(fixture.topic, "charge", fixture.handler());
+			earlier.on(
+				{ topic: fixture.topic, subscription: "charge" },
+				fixture.handler(),
+			);
 			await earlier.declare();
 			await earlier.retire([
 				{ topic: fixture.topic, subscription: "charge" },
@@ -198,9 +220,13 @@ export const reconcileCases = {
 			later.topic(fixture.topic, {
 				retention: Retention.untilAcknowledged({ maxAgeMs: HOUR_MS }),
 			});
-			later.on(fixture.topic, "charge", fixture.handler(), {
-				retry: new RetryPolicy({ maxAttempts: 8 }),
-			});
+			later.on(
+				{ topic: fixture.topic, subscription: "charge" },
+				fixture.handler(),
+				{
+					retry: new RetryPolicy({ maxAttempts: 8 }),
+				},
+			);
 
 			const outcome = await outcomeOf(later.declare({ reconcile: true }));
 
@@ -229,16 +255,23 @@ export const reconcileCases = {
 			const retention = Retention.untilAcknowledged({ maxAgeMs: HOUR_MS });
 			const earlier = fixture.instance();
 			earlier.topic(fixture.topic);
-			earlier.on(fixture.topic, "charge", fixture.handler());
+			earlier.on(
+				{ topic: fixture.topic, subscription: "charge" },
+				fixture.handler(),
+			);
 			earlier.topic(kept);
 			await earlier.declare();
 			await fixture.resources.deleteTopic();
 			const recorded = await fixture.records.topicAnd("charge");
 			const later = fixture.instance();
 			later.topic(fixture.topic, { retention });
-			later.on(fixture.topic, "charge", fixture.handler(), {
-				retry: new RetryPolicy({ maxAttempts: 8 }),
-			});
+			later.on(
+				{ topic: fixture.topic, subscription: "charge" },
+				fixture.handler(),
+				{
+					retry: new RetryPolicy({ maxAttempts: 8 }),
+				},
+			);
 			later.topic(kept, { retention });
 
 			const outcome = await outcomeOf(later.declare({ reconcile: true }));
@@ -270,13 +303,20 @@ export const reconcileCases = {
 		async (fixture: ContractFixture) => {
 			const earlier = fixture.instance();
 			earlier.topic(fixture.topic);
-			earlier.on(fixture.topic, "charge", fixture.handler());
+			earlier.on(
+				{ topic: fixture.topic, subscription: "charge" },
+				fixture.handler(),
+			);
 			await earlier.declare();
 			const later = fixture.instance();
 			later.topic(fixture.topic);
-			later.on(fixture.topic, "charge", fixture.handler(), {
-				delivery: DeliveryMode.Broadcast,
-			});
+			later.on(
+				{ topic: fixture.topic, subscription: "charge" },
+				fixture.handler(),
+				{
+					delivery: DeliveryMode.Broadcast,
+				},
+			);
 
 			const outcome = await outcomeOf(later.declare({ reconcile: true }));
 
@@ -302,8 +342,14 @@ export const reconcileCases = {
 		async (fixture: ContractFixture) => {
 			const earlier = fixture.instance();
 			earlier.topic(fixture.topic);
-			earlier.on(fixture.topic, "charge", fixture.handler());
-			earlier.on(fixture.topic, "refund", fixture.handler());
+			earlier.on(
+				{ topic: fixture.topic, subscription: "charge" },
+				fixture.handler(),
+			);
+			earlier.on(
+				{ topic: fixture.topic, subscription: "refund" },
+				fixture.handler(),
+			);
 			await earlier.start();
 			await earlier.stop();
 			const emitter = fixture.instance();
@@ -313,8 +359,14 @@ export const reconcileCases = {
 			await fixture.resources.deletePosition("charge");
 			const recreating = fixture.instance();
 			recreating.topic(fixture.topic);
-			recreating.on(fixture.topic, "charge", fixture.handler());
-			recreating.on(fixture.topic, "refund", fixture.handler());
+			recreating.on(
+				{ topic: fixture.topic, subscription: "charge" },
+				fixture.handler(),
+			);
+			recreating.on(
+				{ topic: fixture.topic, subscription: "refund" },
+				fixture.handler(),
+			);
 
 			await recreating.declare({
 				recreate: [
@@ -327,8 +379,8 @@ export const reconcileCases = {
 			later.topic(fixture.topic);
 			const charge = fixture.handler();
 			const refund = fixture.handler();
-			later.on(fixture.topic, "charge", charge);
-			later.on(fixture.topic, "refund", refund);
+			later.on({ topic: fixture.topic, subscription: "charge" }, charge);
+			later.on({ topic: fixture.topic, subscription: "refund" }, refund);
 			await later.start();
 			await emitter.emit(fixture.topic, "fresh", { id: "fresh-1" });
 			await fixture.until(

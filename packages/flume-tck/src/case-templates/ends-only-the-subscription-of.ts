@@ -14,8 +14,14 @@ export function endsOnlyTheSubscriptionOf(
 		const app = fixture.instance();
 
 		app.topic(fixture.topic);
-		const charge = app.on(fixture.topic, "charge", fixture.handler());
-		const audit = app.on(fixture.topic, "audit", fixture.handler());
+		const charge = app.on(
+			{ topic: fixture.topic, subscription: "charge" },
+			fixture.handler(),
+		);
+		const audit = app.on(
+			{ topic: fixture.topic, subscription: "audit" },
+			fixture.handler(),
+		);
 
 		await app.start();
 		await fixture.poll(

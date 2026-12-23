@@ -65,9 +65,12 @@ export class TopicInUse {
 		const storedOfTwoEmits = await this.emittedTwice(flume);
 
 		await parkedTimes(1, probe, SETTLES_WITHIN_MS);
-		const redriven = await flume.redrive(this.topic.name, "charge", {
-			limit: 10,
-		});
+		const redriven = await flume.redrive(
+			{ topic: this.topic.name, subscription: "charge" },
+			{
+				limit: 10,
+			},
+		);
 
 		await parkedTimes(2, probe, REDRIVEN_WITHIN_MS);
 
@@ -86,12 +89,20 @@ export class TopicInUse {
 			retention: RETENTION,
 			deduplicationWindowMs: DEDUPLICATION_WINDOW_MS,
 		});
-		flume.on(this.topic.name, "charge", new ParkingHandler(), {
-			from: "retained",
-		});
-		flume.on(this.topic.name, "refresh-cache", new RecordingHandler(), {
-			delivery: DeliveryMode.Broadcast,
-		});
+		flume.on(
+			{ topic: this.topic.name, subscription: "charge" },
+			new ParkingHandler(),
+			{
+				from: "retained",
+			},
+		);
+		flume.on(
+			{ topic: this.topic.name, subscription: "refresh-cache" },
+			new RecordingHandler(),
+			{
+				delivery: DeliveryMode.Broadcast,
+			},
+		);
 
 		return flume;
 	}

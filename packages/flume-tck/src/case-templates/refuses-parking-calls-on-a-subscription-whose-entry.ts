@@ -14,7 +14,10 @@ export function refusesParkingCallsOnASubscriptionWhoseEntry(
 		const app = fixture.instance({ probe });
 
 		app.topic(fixture.topic);
-		app.on(fixture.topic, "charge", fixture.handler(declines));
+		app.on(
+			{ topic: fixture.topic, subscription: "charge" },
+			fixture.handler(declines),
+		);
 		await app.start();
 		await app.emit(fixture.topic, 1);
 		await fixture.poll(

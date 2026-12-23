@@ -106,8 +106,14 @@ describe("flume consumer", () => {
 		const chargeCard = new RecordingHandler();
 		const sendReceipt = new RecordingHandler();
 		flume.topic("order.placed");
-		flume.on("order.placed", "charge-card", chargeCard);
-		flume.on("order.placed", "send-receipt", sendReceipt);
+		flume.on(
+			{ topic: "order.placed", subscription: "charge-card" },
+			chargeCard,
+		);
+		flume.on(
+			{ topic: "order.placed", subscription: "send-receipt" },
+			sendReceipt,
+		);
 		const broker = server.broker(flume.instanceId);
 		assert.ok(broker instanceof FakeBroker);
 		await flume.start();
@@ -139,7 +145,7 @@ describe("flume consumer", () => {
 				const flume = new Flume({ namespace: "billing", broker: server.connect });
 				const handler = new RecordingHandler();
 				flume.topic("orders");
-				flume.on("orders", "charge", handler);
+				flume.on({ topic: "orders", subscription: "charge" }, handler);
 				const broker = server.broker(flume.instanceId);
 				await flume.start();
 				await flume.emit("orders", { orderId: "o-1" });

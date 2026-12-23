@@ -15,7 +15,10 @@ export async function parkedOrders(
 	const worker = flumes.open({ probe });
 
 	worker.topic(topic.name);
-	worker.on(topic.name, "charge", new ParkingHandler());
+	worker.on(
+		{ topic: topic.name, subscription: "charge" },
+		new ParkingHandler(),
+	);
 	await worker.start();
 
 	for (const order of orders) await worker.emit(topic.name, order);

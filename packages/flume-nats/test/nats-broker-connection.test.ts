@@ -339,7 +339,9 @@ describe(NatsBroker, () => {
 				probe: new ThrowingProbe(),
 			});
 			flume.topic(topic.name);
-			flume.on(topic.name, "invoice", handler, { slots: 1 });
+			flume.on({ topic: topic.name, subscription: "invoice" }, handler, {
+				slots: 1,
+			});
 			await flume.start();
 			const billing = await UserConnections.watch("billing");
 

@@ -40,7 +40,10 @@ describe(Flume, () => {
 				const refused = new Error("position refused");
 				await deployment.startedOwnerOf("orders");
 				server.failPositionCreatesWith(refused);
-				flume.on("orders", "charge", new RecordingHandler());
+				flume.on(
+					{ topic: "orders", subscription: "charge" },
+					new RecordingHandler(),
+				);
 
 				const rejection = await rejectionOf(flume.start());
 
@@ -51,7 +54,10 @@ describe(Flume, () => {
 				const refused = new Error("position refused");
 				await deployment.startedOwnerOf("orders");
 				server.failPositionCreatesWith(refused);
-				flume.on("orders", "charge", new RecordingHandler());
+				flume.on(
+					{ topic: "orders", subscription: "charge" },
+					new RecordingHandler(),
+				);
 
 				await rejectionOf(flume.start());
 
@@ -125,8 +131,7 @@ describe(Flume, () => {
 			it("retries at the reconnect delay a position refused once its waiting topic is declared", async () => {
 				const memoryFalls = server.failPositionCreatesWith(memory);
 				const refresh = flume.on(
-					"orders",
-					"refresh-cache",
+					{ topic: "orders", subscription: "refresh-cache" },
 					new RecordingHandler(),
 					{ delivery: DeliveryMode.Broadcast },
 				);
@@ -151,7 +156,10 @@ describe(Flume, () => {
 			it("rejects with the refusal when the refused position is a competing subscription's", async () => {
 				await deployment.startedOwnerOf("orders");
 				server.failPositionCreatesWith(memory);
-				flume.on("orders", "charge", new RecordingHandler());
+				flume.on(
+					{ topic: "orders", subscription: "charge" },
+					new RecordingHandler(),
+				);
 
 				const rejection = await rejectionOf(flume.start());
 
@@ -161,9 +169,13 @@ describe(Flume, () => {
 			it("lets a declaration through, since it creates no broadcast position", async () => {
 				await deployment.startedOwnerOf("orders");
 				server.failPositionCreatesWith(memory);
-				flume.on("orders", "refresh-cache", new RecordingHandler(), {
-					delivery: DeliveryMode.Broadcast,
-				});
+				flume.on(
+					{ topic: "orders", subscription: "refresh-cache" },
+					new RecordingHandler(),
+					{
+						delivery: DeliveryMode.Broadcast,
+					},
+				);
 
 				await flume.declare();
 

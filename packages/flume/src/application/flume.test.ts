@@ -81,7 +81,7 @@ describe(Flume, () => {
 	it("starts consuming a registered subscription", async () => {
 		const handler = new RecordingHandler();
 		flume.topic("user.created");
-		flume.on("user.created", "send-welcome", handler);
+		flume.on({ topic: "user.created", subscription: "send-welcome" }, handler);
 
 		await flume.start();
 
@@ -99,7 +99,7 @@ describe(Flume, () => {
 	it("stops consuming when stopped", async () => {
 		const handler = new RecordingHandler();
 		flume.topic("user.created");
-		flume.on("user.created", "send-welcome", handler);
+		flume.on({ topic: "user.created", subscription: "send-welcome" }, handler);
 		await flume.start();
 
 		await flume.stop();
@@ -118,7 +118,7 @@ describe(Flume, () => {
 	it("delivers under the namespace kept apart from the subscription name", async () => {
 		const handler = new RecordingHandler();
 		flume.topic("user.created");
-		flume.on("user.created", "send-welcome", handler);
+		flume.on({ topic: "user.created", subscription: "send-welcome" }, handler);
 		await flume.start();
 
 		await flume.emit("user.created", { id: 1 });
@@ -131,7 +131,7 @@ describe(Flume, () => {
 		const handler = new RecordingHandler();
 		handler.shouldFail = true;
 		flume.topic("orders");
-		flume.on("orders", "charge", handler);
+		flume.on({ topic: "orders", subscription: "charge" }, handler);
 		await flume.start();
 
 		await flume.emit("orders", "one");
@@ -148,7 +148,7 @@ describe(Flume, () => {
 			const handler = new AbortAwaitingHandler();
 
 			flume.topic("orders");
-			flume.on("orders", "charge", handler, {
+			flume.on({ topic: "orders", subscription: "charge" }, handler, {
 				handlerDeadlineMs: HANDLER_DEADLINE_MS,
 			});
 			await flume.start();
@@ -175,9 +175,9 @@ describe(Flume, () => {
 	it("allows the same name on different topics", async () => {
 		const handler = new RecordingHandler();
 		flume.topic("user.created");
-		flume.on("user.created", "send-welcome", handler);
+		flume.on({ topic: "user.created", subscription: "send-welcome" }, handler);
 		flume.topic("user.deleted");
-		flume.on("user.deleted", "send-welcome", handler);
+		flume.on({ topic: "user.deleted", subscription: "send-welcome" }, handler);
 
 		await flume.start();
 
@@ -199,7 +199,7 @@ describe(Flume, () => {
 			handler = new RecordingHandler();
 			handler.shouldFail = true;
 			flume.topic("orders");
-			flume.on("orders", "charge", handler);
+			flume.on({ topic: "orders", subscription: "charge" }, handler);
 			await flume.start();
 
 			await flume.emit("orders", "one");
@@ -263,7 +263,10 @@ describe(Flume, () => {
 			aged.serverClock.set(new Date(startedAt.getTime() - nearAgeMs));
 			await aged.emitAndFail();
 
-			await aged.flume.redrive("orders", "charge", { limit: 10 });
+			await aged.flume.redrive(
+				{ topic: "orders", subscription: "charge" },
+				{ limit: 10 },
+			);
 			await aged.broker.idle();
 
 			expect([aged.broker.deliveries[1].nacked, aged.parkedCauses()]).toEqual([

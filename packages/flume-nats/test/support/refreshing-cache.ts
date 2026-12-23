@@ -38,7 +38,7 @@ export function refreshingCache(
 	});
 
 	flume.topic(topic.name, { retention });
-	flume.on(topic.name, "refresh-cache", handler, {
+	flume.on({ topic: topic.name, subscription: "refresh-cache" }, handler, {
 		delivery: DeliveryMode.Broadcast,
 		leaseMs: MIN_LEASE_MS,
 		slots,

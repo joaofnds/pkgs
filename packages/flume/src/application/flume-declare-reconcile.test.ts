@@ -70,9 +70,13 @@ describe(Flume, () => {
 				await deployment.started(ordersWith(["charge"]), { clock });
 				clock.advance(1_000);
 				flume.topic("orders");
-				flume.on("orders", "charge", new RecordingHandler(), {
-					retry: new RetryPolicy({ maxAttempts: 8 }),
-				});
+				flume.on(
+					{ topic: "orders", subscription: "charge" },
+					new RecordingHandler(),
+					{
+						retry: new RetryPolicy({ maxAttempts: 8 }),
+					},
+				);
 
 				await flume.declare({ reconcile: true });
 
@@ -124,7 +128,10 @@ describe(Flume, () => {
 					{ field: "ack_wait", declared: 60_000, actual: 30_000 },
 				]);
 				flume.topic("orders");
-				flume.on("orders", "charge", new RecordingHandler());
+				flume.on(
+					{ topic: "orders", subscription: "charge" },
+					new RecordingHandler(),
+				);
 
 				await flume.declare({ reconcile: true });
 
@@ -138,19 +145,27 @@ describe(Flume, () => {
 				const earlier = await deployment.started(
 					(earlier) => {
 						earlier.topic("orders");
-						earlier.on("orders", "refresh", new RecordingHandler(), {
-							delivery: DeliveryMode.Broadcast,
-						});
+						earlier.on(
+							{ topic: "orders", subscription: "refresh" },
+							new RecordingHandler(),
+							{
+								delivery: DeliveryMode.Broadcast,
+							},
+						);
 					},
 					{ clock },
 				);
 				await earlier.stop();
 				server.deletePosition(ordersSubscription("refresh"));
 				flume.topic("orders");
-				flume.on("orders", "refresh", new RecordingHandler(), {
-					delivery: DeliveryMode.Broadcast,
-					retry: new RetryPolicy({ maxAttempts: 8 }),
-				});
+				flume.on(
+					{ topic: "orders", subscription: "refresh" },
+					new RecordingHandler(),
+					{
+						delivery: DeliveryMode.Broadcast,
+						retry: new RetryPolicy({ maxAttempts: 8 }),
+					},
+				);
 
 				await flume.declare({ reconcile: true });
 
@@ -165,7 +180,10 @@ describe(Flume, () => {
 
 			it("declares a registered subscription that has no entry yet", async () => {
 				flume.topic("orders");
-				flume.on("orders", "charge", new RecordingHandler());
+				flume.on(
+					{ topic: "orders", subscription: "charge" },
+					new RecordingHandler(),
+				);
 
 				await flume.declare({ reconcile: true });
 
@@ -237,9 +255,13 @@ describe(Flume, () => {
 				it("refuses the reconcile with a topology mismatch naming the delivery", async () => {
 					await deployment.started(ordersWith(["charge"]), { clock });
 					flume.topic("orders");
-					flume.on("orders", "charge", new RecordingHandler(), {
-						delivery: DeliveryMode.Broadcast,
-					});
+					flume.on(
+						{ topic: "orders", subscription: "charge" },
+						new RecordingHandler(),
+						{
+							delivery: DeliveryMode.Broadcast,
+						},
+					);
 
 					const failure = await rejectionOf(flume.declare({ reconcile: true }));
 
@@ -251,8 +273,14 @@ describe(Flume, () => {
 					await deployment.started(
 						(earlier) => {
 							earlier.topic("orders");
-							earlier.on("orders", "audit", new RecordingHandler());
-							earlier.on("orders", "charge", new RecordingHandler());
+							earlier.on(
+								{ topic: "orders", subscription: "audit" },
+								new RecordingHandler(),
+							);
+							earlier.on(
+								{ topic: "orders", subscription: "charge" },
+								new RecordingHandler(),
+							);
 						},
 						{ clock },
 					);
@@ -262,12 +290,20 @@ describe(Flume, () => {
 						name: "audit",
 					});
 					flume.topic("orders");
-					flume.on("orders", "audit", new RecordingHandler(), {
-						retry: new RetryPolicy({ maxAttempts: 8 }),
-					});
-					flume.on("orders", "charge", new RecordingHandler(), {
-						delivery: DeliveryMode.Broadcast,
-					});
+					flume.on(
+						{ topic: "orders", subscription: "audit" },
+						new RecordingHandler(),
+						{
+							retry: new RetryPolicy({ maxAttempts: 8 }),
+						},
+					);
+					flume.on(
+						{ topic: "orders", subscription: "charge" },
+						new RecordingHandler(),
+						{
+							delivery: DeliveryMode.Broadcast,
+						},
+					);
 
 					await rejectionOf(flume.declare({ reconcile: true }));
 

@@ -15,7 +15,7 @@ export async function startedCharge(
 	const handler = fixture.handler();
 
 	app.topic(fixture.topic, { retention });
-	app.on(fixture.topic, "charge", handler);
+	app.on({ topic: fixture.topic, subscription: "charge" }, handler);
 	await app.start();
 
 	return { app, handler };

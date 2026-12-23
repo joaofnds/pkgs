@@ -27,7 +27,9 @@ export class AgedOrders {
 		});
 		this.broker = server.broker(this.flume.instanceId);
 		this.handler.shouldFail = true;
-		this.flume.on("orders", "charge", this.handler, { leaseMs: 5_000 });
+		this.flume.on({ topic: "orders", subscription: "charge" }, this.handler, {
+			leaseMs: 5_000,
+		});
 	}
 
 	async declareAndStart(): Promise<void> {

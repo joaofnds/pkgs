@@ -69,7 +69,10 @@ export const retentionDeadlineCases = {
 			await aged.app.emit(fixture.topic, 1);
 			await aged.untilParked();
 
-			await aged.app.redrive(fixture.topic, "charge", { limit: 10 });
+			await aged.app.redrive(
+				{ topic: fixture.topic, subscription: "charge" },
+				{ limit: 10 },
+			);
 			await aged.untilHandledOrParkedAfter(1);
 
 			assertClaim({

@@ -31,11 +31,15 @@ export async function oneSlotHoldingParks(
 	const app = fixture.instance({ parks, probe });
 
 	app.topic(fixture.topic);
-	app.on(fixture.topic, "charge", new TimedHandler(clock, runs, react), {
-		leaseMs: MIN_LEASE_MS,
-		slots: 1,
-		retry: new RetryPolicy({ maxAttempts }),
-	});
+	app.on(
+		{ topic: fixture.topic, subscription: "charge" },
+		new TimedHandler(clock, runs, react),
+		{
+			leaseMs: MIN_LEASE_MS,
+			slots: 1,
+			retry: new RetryPolicy({ maxAttempts }),
+		},
+	);
 	await app.start();
 
 	return { app, runs, parks, probe };

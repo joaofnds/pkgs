@@ -23,7 +23,10 @@ export const declarationCases = {
 		async (fixture: ContractFixture) => {
 			const app = fixture.instance();
 			app.topic(fixture.topic);
-			app.on(fixture.topic, "charge", fixture.handler());
+			app.on(
+				{ topic: fixture.topic, subscription: "charge" },
+				fixture.handler(),
+			);
 			const from = await fixture.resources.serverTime();
 
 			await app.start();
@@ -48,7 +51,7 @@ export const declarationCases = {
 		await fixture.resources.createUnrecorded("charge");
 		const app = fixture.instance();
 		app.topic(fixture.topic);
-		app.on(fixture.topic, "charge", fixture.handler());
+		app.on({ topic: fixture.topic, subscription: "charge" }, fixture.handler());
 
 		await app.start();
 
@@ -85,17 +88,25 @@ export const declarationCases = {
 			earlier.topic(fixture.topic, {
 				retention: Retention.untilAcknowledged({ maxAgeMs: 3_600_000 }),
 			});
-			earlier.on(fixture.topic, "charge", fixture.handler(), {
-				retry: new RetryPolicy({ maxAttempts: 3 }),
-			});
+			earlier.on(
+				{ topic: fixture.topic, subscription: "charge" },
+				fixture.handler(),
+				{
+					retry: new RetryPolicy({ maxAttempts: 3 }),
+				},
+			);
 			await earlier.start();
 			const later = fixture.instance();
 			later.topic(fixture.topic, {
 				retention: Retention.untilAcknowledged({ maxAgeMs: 86_400_000 }),
 			});
-			later.on(fixture.topic, "charge", fixture.handler(), {
-				retry: new RetryPolicy({ maxAttempts: 7 }),
-			});
+			later.on(
+				{ topic: fixture.topic, subscription: "charge" },
+				fixture.handler(),
+				{
+					retry: new RetryPolicy({ maxAttempts: 7 }),
+				},
+			);
 
 			await later.start();
 
@@ -133,7 +144,10 @@ export const declarationCases = {
 			const clock = new FakeClock();
 			const app = fixture.instance({ clock });
 			const handler = fixture.handler();
-			const charge = app.on(fixture.topic, "charge", handler);
+			const charge = app.on(
+				{ topic: fixture.topic, subscription: "charge" },
+				handler,
+			);
 			await app.start();
 			const waiting = charge.state.status;
 			const owner = fixture.instance();
@@ -186,7 +200,9 @@ export const declarationCases = {
 			await owner.emit(fixture.topic, "held", { id: "held-1" });
 			const app = fixture.instance();
 			const handler = fixture.handler();
-			app.on(fixture.topic, "archive", handler, { from: "retained" });
+			app.on({ topic: fixture.topic, subscription: "archive" }, handler, {
+				from: "retained",
+			});
 
 			await app.start();
 
@@ -208,7 +224,11 @@ export const declarationCases = {
 				retention: Retention.untilAcknowledged({ maxAgeMs: HOUR_MS }),
 			});
 			const app = fixture.instance();
-			app.on(fixture.topic, "archive", fixture.handler(), { from: "retained" });
+			app.on(
+				{ topic: fixture.topic, subscription: "archive" },
+				fixture.handler(),
+				{ from: "retained" },
+			);
 
 			const refused = await outcomeOf(app.start());
 
@@ -226,7 +246,10 @@ export const declarationCases = {
 			const written = await fixture.records.topicAnd("charge");
 			const app = fixture.instance();
 			app.topic(fixture.topic);
-			const charge = app.on(fixture.topic, "charge", fixture.handler());
+			const charge = app.on(
+				{ topic: fixture.topic, subscription: "charge" },
+				fixture.handler(),
+			);
 
 			await app.start({ declare: "verify" });
 
@@ -255,8 +278,14 @@ export const declarationCases = {
 			const app = fixture.instance();
 			app.topic(fixture.topic);
 			app.topic(declaredTopic);
-			const charge = app.on(fixture.topic, "charge", fixture.handler());
-			const audit = app.on(declaredTopic, "audit", fixture.handler());
+			const charge = app.on(
+				{ topic: fixture.topic, subscription: "charge" },
+				fixture.handler(),
+			);
+			const audit = app.on(
+				{ topic: declaredTopic, subscription: "audit" },
+				fixture.handler(),
+			);
 
 			await app.start({ declare: "verify" });
 
@@ -296,7 +325,7 @@ export const declarationCases = {
 				const app = fixture.instance();
 
 				app.topic(fixture.topic);
-				app.on(fixture.topic, "charge", handler);
+				app.on({ topic: fixture.topic, subscription: "charge" }, handler);
 
 				return app;
 			});
@@ -334,7 +363,7 @@ export const declarationCases = {
 			const holding = fixture.holds.gate();
 			const charge = fixture.handler(() => holding.passed);
 			const app = fixture.instance();
-			app.on(fixture.topic, "charge", charge);
+			app.on({ topic: fixture.topic, subscription: "charge" }, charge);
 			await app.start();
 			await emitNumbered(app, fixture.topic, 2);
 			await fixture.until(
@@ -348,7 +377,7 @@ export const declarationCases = {
 			holding.open();
 			const audit = fixture.handler();
 			const reader = fixture.instance();
-			reader.on(fixture.topic, "audit", audit);
+			reader.on({ topic: fixture.topic, subscription: "audit" }, audit);
 			await reader.start();
 			await fixture.until(
 				"both subscriptions handle both events",
@@ -374,17 +403,27 @@ export const declarationCases = {
 					maxAgeMs: DEFAULT_RETENTION_AGE_MS,
 				}),
 			});
-			stated.on(fixture.topic, "charge", fixture.handler(), {
-				retry: new RetryPolicy({ maxAttempts: DEFAULT_MAX_ATTEMPTS }),
-				delivery: DeliveryMode.Competing,
-			});
+			stated.on(
+				{ topic: fixture.topic, subscription: "charge" },
+				fixture.handler(),
+				{
+					retry: new RetryPolicy({ maxAttempts: DEFAULT_MAX_ATTEMPTS }),
+					delivery: DeliveryMode.Competing,
+				},
+			);
 			await stated.declare();
 			const written = await fixture.records.topicAnd("charge");
 			const omitted = fixture.instance();
 			omitted.topic(fixture.topic);
-			omitted.on(fixture.topic, "charge", fixture.handler());
+			omitted.on(
+				{ topic: fixture.topic, subscription: "charge" },
+				fixture.handler(),
+			);
 			const billing = fixture.instance({ namespace: "billing" });
-			billing.on(fixture.topic, "charge", fixture.handler());
+			billing.on(
+				{ topic: fixture.topic, subscription: "charge" },
+				fixture.handler(),
+			);
 
 			await omitted.declare();
 			await billing.declare();

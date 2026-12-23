@@ -7,6 +7,9 @@ export async function declaredCharge(topic: Topic): Promise<void> {
 	const flume = flumes.open();
 
 	flume.topic(topic.name);
-	flume.on(topic.name, "charge", new RecordingHandler());
+	flume.on(
+		{ topic: topic.name, subscription: "charge" },
+		new RecordingHandler(),
+	);
 	await flume.declare();
 }

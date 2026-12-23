@@ -92,7 +92,10 @@ describe(Flume, () => {
 			await flume.retire([charge]);
 			const later = deployment.instance();
 			later.topic("orders");
-			const running = later.on("orders", "charge", new RecordingHandler());
+			const running = later.on(
+				{ topic: "orders", subscription: "charge" },
+				new RecordingHandler(),
+			);
 
 			await later.start();
 
@@ -103,7 +106,10 @@ describe(Flume, () => {
 
 		it("ends the subscription where it runs as retired", async () => {
 			flume.topic("orders");
-			const running = flume.on("orders", "charge", new RecordingHandler());
+			const running = flume.on(
+				{ topic: "orders", subscription: "charge" },
+				new RecordingHandler(),
+			);
 			await flume.start();
 			const retiring = deployment.instance();
 

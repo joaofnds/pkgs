@@ -100,8 +100,8 @@ describe(Flume, () => {
 
 		beforeEach(async () => {
 			flume.topic("orders");
-			flume.on("orders", "charge", declines);
-			flume.on("orders", "refund", declines);
+			flume.on({ topic: "orders", subscription: "charge" }, declines);
+			flume.on({ topic: "orders", subscription: "refund" }, declines);
 			await flume.start();
 
 			await flume.emit("orders", "first", { id: "first" });
@@ -111,7 +111,10 @@ describe(Flume, () => {
 		});
 
 		it("lists a subscription's parked messages oldest first, with why and when each was parked", async () => {
-			const listed = await flume.parked("orders", "charge", { limit: 100 });
+			const listed = await flume.parked(
+				{ topic: "orders", subscription: "charge" },
+				{ limit: 100 },
+			);
 
 			expect(parkedSummary(listed)).toEqual([
 				["first", "permanent-failure", 1, startedAt],
@@ -121,7 +124,10 @@ describe(Flume, () => {
 		});
 
 		it("lists each original as the broker delivered it", async () => {
-			const listed = await flume.parked("orders", "charge", { limit: 1 });
+			const listed = await flume.parked(
+				{ topic: "orders", subscription: "charge" },
+				{ limit: 1 },
+			);
 
 			expect(
 				listed.map((message) => message.kind === "dead-letter" && message.body),
@@ -129,11 +135,17 @@ describe(Flume, () => {
 		});
 
 		it("lists at most its limit, and starts after the position it is given", async () => {
-			const first = await flume.parked("orders", "charge", { limit: 2 });
-			const rest = await flume.parked("orders", "charge", {
-				limit: 2,
-				after: first[1].position,
-			});
+			const first = await flume.parked(
+				{ topic: "orders", subscription: "charge" },
+				{ limit: 2 },
+			);
+			const rest = await flume.parked(
+				{ topic: "orders", subscription: "charge" },
+				{
+					limit: 2,
+					after: first[1].position,
+				},
+			);
 
 			expect([parkedSummary(first), parkedSummary(rest)]).toEqual([
 				[
@@ -150,7 +162,10 @@ describe(Flume, () => {
 					ordersSubscription("charge").parkingAddress(),
 					new Uint8Array([4]),
 				);
-				const listed = await flume.parked("orders", "charge", { limit: 100 });
+				const listed = await flume.parked(
+					{ topic: "orders", subscription: "charge" },
+					{ limit: 100 },
+				);
 
 				expect(listed.at(-1)).toEqual({
 					kind: "undecodable",
@@ -164,7 +179,10 @@ describe(Flume, () => {
 					ordersSubscription("charge").parkingAddress(),
 					new Uint8Array(MAX_PARKING_FRAME_BYTES + 1),
 				);
-				const listed = await flume.parked("orders", "charge", { limit: 100 });
+				const listed = await flume.parked(
+					{ topic: "orders", subscription: "charge" },
+					{ limit: 100 },
+				);
 
 				expect(listed.at(-1)).toEqual({
 					kind: "undecodable",
@@ -184,7 +202,12 @@ describe(Flume, () => {
 					change(server);
 
 					expect(
-						await rejectionOf(flume.parked("orders", "charge", { limit: 100 })),
+						await rejectionOf(
+							flume.parked(
+								{ topic: "orders", subscription: "charge" },
+								{ limit: 100 },
+							),
+						),
 					).toEqual(
 						expect.objectContaining({
 							constructor: ParkingRejectedError,
@@ -196,7 +219,12 @@ describe(Flume, () => {
 
 			it("refuses a subscription the record does not hold", async () => {
 				expect(
-					await rejectionOf(flume.parked("orders", "unknown", { limit: 100 })),
+					await rejectionOf(
+						flume.parked(
+							{ topic: "orders", subscription: "unknown" },
+							{ limit: 100 },
+						),
+					),
 				).toEqual(
 					expect.objectContaining({
 						constructor: ParkingRejectedError,
@@ -209,10 +237,13 @@ describe(Flume, () => {
 		describe("when the broker does not answer before its deadline", () => {
 			it("rejects with DeadlineExceededError naming the listing", async () => {
 				broker.holdParking();
-				const listing = flume.parked("orders", "charge", {
-					limit: 1,
-					deadlineMs: 1_000,
-				});
+				const listing = flume.parked(
+					{ topic: "orders", subscription: "charge" },
+					{
+						limit: 1,
+						deadlineMs: 1_000,
+					},
+				);
 
 				clock.advance(1_000);
 
@@ -227,7 +258,12 @@ describe(Flume, () => {
 				await flume.stop();
 
 				expect(
-					await rejectionOf(flume.parked("orders", "charge", { limit: 1 })),
+					await rejectionOf(
+						flume.parked(
+							{ topic: "orders", subscription: "charge" },
+							{ limit: 1 },
+						),
+					),
 				).toBeInstanceOf(FlumeStoppedError);
 			});
 		});
@@ -235,7 +271,12 @@ describe(Flume, () => {
 		describe("when its limit is outside 1 to 100", () => {
 			it.each([0, 101, 1.5])("refuses %p", async (limit) => {
 				expect(
-					await rejectionOf(flume.parked("orders", "charge", { limit })),
+					await rejectionOf(
+						flume.parked(
+							{ topic: "orders", subscription: "charge" },
+							{ limit },
+						),
+					),
 				).toEqual(
 					new InvalidFlumeConfigurationError({
 						field: "parked.limit",
@@ -256,8 +297,8 @@ describe(Flume, () => {
 			const twice = { retry: new RetryPolicy({ maxAttempts: 2 }) };
 
 			flume.topic("orders");
-			flume.on("orders", "charge", charge, twice);
-			flume.on("orders", "refund", refund, twice);
+			flume.on({ topic: "orders", subscription: "charge" }, charge, twice);
+			flume.on({ topic: "orders", subscription: "refund" }, refund, twice);
 			await flume.start();
 
 			await flume.emit("orders", "first", { id: "first" });
@@ -271,7 +312,10 @@ describe(Flume, () => {
 		});
 
 		it("sends the oldest parked messages back to the subscription as first attempts, up to its limit", async () => {
-			const redriven = await flume.redrive("orders", "charge", { limit: 2 });
+			const redriven = await flume.redrive(
+				{ topic: "orders", subscription: "charge" },
+				{ limit: 2 },
+			);
 			await broker.idle();
 
 			expect([redriven, charge.runs.slice(6)]).toEqual([
@@ -284,9 +328,15 @@ describe(Flume, () => {
 		});
 
 		it("leaves parked only the messages past its limit", async () => {
-			await flume.redrive("orders", "charge", { limit: 2 });
+			await flume.redrive(
+				{ topic: "orders", subscription: "charge" },
+				{ limit: 2 },
+			);
 
-			const parked = await flume.parked("orders", "charge", { limit: 100 });
+			const parked = await flume.parked(
+				{ topic: "orders", subscription: "charge" },
+				{ limit: 100 },
+			);
 
 			expect(
 				parked.map(
@@ -300,9 +350,15 @@ describe(Flume, () => {
 		});
 
 		it("moves each parked message once across redrives", async () => {
-			await flume.redrive("orders", "charge", { limit: 2 });
+			await flume.redrive(
+				{ topic: "orders", subscription: "charge" },
+				{ limit: 2 },
+			);
 
-			const rest = await flume.redrive("orders", "charge", { limit: 100 });
+			const rest = await flume.redrive(
+				{ topic: "orders", subscription: "charge" },
+				{ limit: 100 },
+			);
 			await broker.idle();
 
 			expect([rest, charge.runs.slice(6).map(([id]) => id)]).toEqual([
@@ -312,7 +368,10 @@ describe(Flume, () => {
 		});
 
 		it("sends nothing to a sibling subscription", async () => {
-			await flume.redrive("orders", "charge", { limit: 100 });
+			await flume.redrive(
+				{ topic: "orders", subscription: "charge" },
+				{ limit: 100 },
+			);
 			await broker.idle();
 
 			expect(refund.runs.length).toBe(6);
@@ -325,9 +384,12 @@ describe(Flume, () => {
 					new Uint8Array(MAX_PARKING_FRAME_BYTES + 1),
 				);
 
-				const redriven = await flume.redrive("orders", "charge", {
-					limit: 100,
-				});
+				const redriven = await flume.redrive(
+					{ topic: "orders", subscription: "charge" },
+					{
+						limit: 100,
+					},
+				);
 
 				expect([
 					redriven.skipped,
@@ -353,9 +415,12 @@ describe(Flume, () => {
 					new Uint8Array([4]),
 				);
 
-				const redriven = await flume.redrive("orders", "charge", {
-					limit: 100,
-				});
+				const redriven = await flume.redrive(
+					{ topic: "orders", subscription: "charge" },
+					{
+						limit: 100,
+					},
+				);
 
 				expect([redriven, await parkedPositions(flume, "charge")]).toEqual([
 					{
@@ -388,9 +453,12 @@ describe(Flume, () => {
 					}).toBytes(),
 				);
 
-				const redriven = await flume.redrive("orders", "charge", {
-					limit: 100,
-				});
+				const redriven = await flume.redrive(
+					{ topic: "orders", subscription: "charge" },
+					{
+						limit: 100,
+					},
+				);
 
 				expect([
 					redriven.moved,
@@ -408,7 +476,10 @@ describe(Flume, () => {
 
 		describe("when messages that cannot run again head the parking", () => {
 			it("reads past them until it moves its limit", async () => {
-				await flume.redrive("orders", "charge", { limit: 100 });
+				await flume.redrive(
+					{ topic: "orders", subscription: "charge" },
+					{ limit: 100 },
+				);
 				const runnable = new DeadLetter({
 					body: broker.published[0].body,
 					details: {
@@ -426,9 +497,12 @@ describe(Flume, () => {
 				server.record(ordersSubscription("charge").parkingAddress(), runnable);
 				server.record(ordersSubscription("charge").parkingAddress(), runnable);
 
-				const redriven = await flume.redrive("orders", "charge", {
-					limit: 2,
-				});
+				const redriven = await flume.redrive(
+					{ topic: "orders", subscription: "charge" },
+					{
+						limit: 2,
+					},
+				);
 
 				expect([
 					redriven.moved,
@@ -445,7 +519,10 @@ describe(Flume, () => {
 					change(server);
 
 					const refusal = await rejectionOf(
-						flume.redrive("orders", "charge", { limit: 100 }),
+						flume.redrive(
+							{ topic: "orders", subscription: "charge" },
+							{ limit: 100 },
+						),
 					);
 
 					expect([
@@ -464,7 +541,10 @@ describe(Flume, () => {
 
 			it("refuses a subscription the record does not hold", async () => {
 				const refusal = await rejectionOf(
-					flume.redrive("orders", "unknown", { limit: 100 }),
+					flume.redrive(
+						{ topic: "orders", subscription: "unknown" },
+						{ limit: 100 },
+					),
 				);
 
 				expect(refusal).toEqual(
@@ -479,10 +559,13 @@ describe(Flume, () => {
 		describe("when the broker does not answer before its deadline", () => {
 			it("rejects with DeadlineExceededError naming the redrive", async () => {
 				broker.holdParking();
-				const redrive = flume.redrive("orders", "charge", {
-					limit: 1,
-					deadlineMs: 1_000,
-				});
+				const redrive = flume.redrive(
+					{ topic: "orders", subscription: "charge" },
+					{
+						limit: 1,
+						deadlineMs: 1_000,
+					},
+				);
 
 				clock.advance(1_000);
 
@@ -498,7 +581,12 @@ describe(Flume, () => {
 		describe("when its limit is outside 1 to 100", () => {
 			it.each([0, 101, 1.5])("refuses %p", async (limit) => {
 				expect(
-					await rejectionOf(flume.redrive("orders", "charge", { limit })),
+					await rejectionOf(
+						flume.redrive(
+							{ topic: "orders", subscription: "charge" },
+							{ limit },
+						),
+					),
 				).toEqual(
 					new InvalidFlumeConfigurationError({
 						field: "redrive.limit",

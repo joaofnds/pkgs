@@ -15,9 +15,13 @@ export function refreshingOnOneSlot(
 ): SubscriptionHealth {
 	app.topic(fixture.topic, { retention: SHORTEST_WINDOW });
 
-	return app.on(fixture.topic, "refresh-cache", handler, {
-		delivery: DeliveryMode.Broadcast,
-		leaseMs: MIN_LEASE_MS,
-		slots: 1,
-	});
+	return app.on(
+		{ topic: fixture.topic, subscription: "refresh-cache" },
+		handler,
+		{
+			delivery: DeliveryMode.Broadcast,
+			leaseMs: MIN_LEASE_MS,
+			slots: 1,
+		},
+	);
 }

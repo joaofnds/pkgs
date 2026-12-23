@@ -25,9 +25,9 @@ export async function stoppingWhileHandling(
 	const survivor = fixture.handler();
 
 	stopped.topic(fixture.topic);
-	stopped.on(fixture.topic, "charge", held);
+	stopped.on({ topic: fixture.topic, subscription: "charge" }, held);
 	live.topic(fixture.topic);
-	live.on(fixture.topic, "charge", survivor);
+	live.on({ topic: fixture.topic, subscription: "charge" }, survivor);
 
 	await stopped.start();
 	await stopped.emit(fixture.topic, 1);

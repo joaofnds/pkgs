@@ -23,7 +23,7 @@ export const parkingCases = {
 			const app = fixture.instance({ probe });
 			const handler = fixture.handler(declines);
 			app.topic(fixture.topic);
-			app.on(fixture.topic, "charge", handler);
+			app.on({ topic: fixture.topic, subscription: "charge" }, handler);
 			await app.start();
 
 			await app.emit(fixture.topic, 1);
@@ -49,7 +49,7 @@ export const parkingCases = {
 			const app = fixture.instance({ probe, codec: new UndecodableCodec() });
 			const handler = fixture.handler();
 			app.topic(fixture.topic);
-			app.on(fixture.topic, "charge", handler);
+			app.on({ topic: fixture.topic, subscription: "charge" }, handler);
 			await app.start();
 
 			await app.emit(fixture.topic, 1);
@@ -76,8 +76,10 @@ export const parkingCases = {
 			const charge = fixture.handler(declines);
 			const refund = fixture.handler(declinesEvent("second"));
 			app.topic(fixture.topic);
-			app.on(fixture.topic, "charge", charge, { slots: 1 });
-			app.on(fixture.topic, "refund", refund);
+			app.on({ topic: fixture.topic, subscription: "charge" }, charge, {
+				slots: 1,
+			});
+			app.on({ topic: fixture.topic, subscription: "refund" }, refund);
 			await app.start();
 
 			await emitUnderOwnIds(app, fixture.topic, ["first", "second", "third"]);
@@ -85,16 +87,25 @@ export const parkingCases = {
 				"both subscriptions park what they decline",
 				() => probe.parkedCalls.length === 4,
 			);
-			const firstPage = await app.parked(fixture.topic, "charge", {
-				limit: 2,
-			});
-			const secondPage = await app.parked(fixture.topic, "charge", {
-				limit: 2,
-				after: firstPage[1]?.position,
-			});
-			const sibling = await app.parked(fixture.topic, "refund", {
-				limit: 100,
-			});
+			const firstPage = await app.parked(
+				{ topic: fixture.topic, subscription: "charge" },
+				{
+					limit: 2,
+				},
+			);
+			const secondPage = await app.parked(
+				{ topic: fixture.topic, subscription: "charge" },
+				{
+					limit: 2,
+					after: firstPage[1]?.position,
+				},
+			);
+			const sibling = await app.parked(
+				{ topic: fixture.topic, subscription: "refund" },
+				{
+					limit: 100,
+				},
+			);
 
 			assertClaim({
 				claim:
@@ -139,9 +150,12 @@ export const parkingCases = {
 				() => probe.parkedCalls.length > 0,
 				{ afterMs: MIN_LEASE_MS + fixture.retryLatenessMs },
 			);
-			const parked = await survivor.parked(fixture.topic, "charge", {
-				limit: 100,
-			});
+			const parked = await survivor.parked(
+				{ topic: fixture.topic, subscription: "charge" },
+				{
+					limit: 100,
+				},
+			);
 
 			assertClaim({
 				claim: "the subscription holds one parked message for the delivery",
@@ -157,9 +171,13 @@ export const parkingCases = {
 			const holding = fixture.holds.gate();
 			const declining = fixture.handler(declinesAfter(holding));
 			app.topic(fixture.topic);
-			const charge = app.on(fixture.topic, "charge", declining, {
-				leaseMs: MIN_LEASE_MS,
-			});
+			const charge = app.on(
+				{ topic: fixture.topic, subscription: "charge" },
+				declining,
+				{
+					leaseMs: MIN_LEASE_MS,
+				},
+			);
 			await app.start();
 			await app.emit(fixture.topic, 1, { id: "order-1" });
 			await fixture.until(
@@ -178,9 +196,13 @@ export const parkingCases = {
 			await app.stop();
 			const recreating = fixture.instance();
 			recreating.topic(fixture.topic);
-			recreating.on(fixture.topic, "charge", declining, {
-				leaseMs: MIN_LEASE_MS,
-			});
+			recreating.on(
+				{ topic: fixture.topic, subscription: "charge" },
+				declining,
+				{
+					leaseMs: MIN_LEASE_MS,
+				},
+			);
 			await recreating.declare({
 				recreate: [{ topic: fixture.topic, subscription: "charge" }],
 			});
@@ -200,7 +222,10 @@ export const parkingCases = {
 				actual: {
 					afterPark,
 					parked: (
-						await later.parked(fixture.topic, "charge", { limit: 100 })
+						await later.parked(
+							{ topic: fixture.topic, subscription: "charge" },
+							{ limit: 100 },
+						)
 					).map(parkedCause),
 				},
 				expected: {
@@ -217,8 +242,8 @@ export const parkingCases = {
 			const declining = fixture.handler(declines);
 			const audit = fixture.handler();
 			app.topic(fixture.topic);
-			app.on(fixture.topic, "charge", declining);
-			app.on(fixture.topic, "audit", audit);
+			app.on({ topic: fixture.topic, subscription: "charge" }, declining);
+			app.on({ topic: fixture.topic, subscription: "audit" }, audit);
 			await app.start();
 			await fixture.parking.delete("charge");
 
@@ -251,14 +276,20 @@ export const parkingCases = {
 		async (fixture: ContractFixture) => {
 			const earlier = fixture.instance();
 			earlier.topic(fixture.topic);
-			earlier.on(fixture.topic, "charge", fixture.handler());
+			earlier.on(
+				{ topic: fixture.topic, subscription: "charge" },
+				fixture.handler(),
+			);
 			await earlier.start();
 			await earlier.stop();
 			await fixture.parking.delete("charge");
 			const probe = new FakeProbe();
 			const app = fixture.instance({ probe });
 			app.topic(fixture.topic);
-			const charge = app.on(fixture.topic, "charge", fixture.handler());
+			const charge = app.on(
+				{ topic: fixture.topic, subscription: "charge" },
+				fixture.handler(),
+			);
 
 			await app.start();
 			await fixture.poll(
@@ -287,10 +318,16 @@ export const parkingCases = {
 			const { app, other, charge, refund } =
 				await twoInstancesParkingEveryCharge(fixture);
 
-			const first = await app.redrive(fixture.topic, "charge", { limit: 2 });
+			const first = await app.redrive(
+				{ topic: fixture.topic, subscription: "charge" },
+				{ limit: 2 },
+			);
 			const overlapping = await Promise.all(
 				[app, other].map((instance) =>
-					instance.redrive(fixture.topic, "charge", { limit: 100 }),
+					instance.redrive(
+						{ topic: fixture.topic, subscription: "charge" },
+						{ limit: 100 },
+					),
 				),
 			);
 			await fixture.poll(
@@ -312,7 +349,10 @@ export const parkingCases = {
 						.sort(),
 					refunds: refund.ids.sort(),
 					parked: (
-						await app.parked(fixture.topic, "charge", { limit: 100 })
+						await app.parked(
+							{ topic: fixture.topic, subscription: "charge" },
+							{ limit: 100 },
+						)
 					).map(listed),
 				},
 				expected: {
@@ -340,9 +380,15 @@ export const parkingCases = {
 			const probe = new FakeProbe();
 			const outer = fixture.instance({ namespace: "a.b", probe });
 			outer.topic(fixture.topic);
-			outer.on(fixture.topic, "c", fixture.handler(declinesEvent("first")));
+			outer.on(
+				{ topic: fixture.topic, subscription: "c" },
+				fixture.handler(declinesEvent("first")),
+			);
 			const inner = fixture.instance({ namespace: "a", probe });
-			inner.on(fixture.topic, "b.c", fixture.handler(declinesEvent("second")));
+			inner.on(
+				{ topic: fixture.topic, subscription: "b.c" },
+				fixture.handler(declinesEvent("second")),
+			);
 			await outer.start();
 			await inner.start();
 
@@ -355,12 +401,18 @@ export const parkingCases = {
 			assertClaim({
 				claim: "each subscription lists only the message it parked itself",
 				actual: {
-					outer: (await outer.parked(fixture.topic, "c", { limit: 100 })).map(
-						listed,
-					),
-					inner: (await inner.parked(fixture.topic, "b.c", { limit: 100 })).map(
-						listed,
-					),
+					outer: (
+						await outer.parked(
+							{ topic: fixture.topic, subscription: "c" },
+							{ limit: 100 },
+						)
+					).map(listed),
+					inner: (
+						await inner.parked(
+							{ topic: fixture.topic, subscription: "b.c" },
+							{ limit: 100 },
+						)
+					).map(listed),
 				},
 				expected: {
 					outer: [["first", "permanent-failure", 1]],
@@ -387,7 +439,10 @@ export const parkingCases = {
 				"second is parked",
 				() => probe.parkedCalls.length > 1,
 			);
-			const parked = await app.parked(fixture.topic, "charge", { limit: 100 });
+			const parked = await app.parked(
+				{ topic: fixture.topic, subscription: "charge" },
+				{ limit: 100 },
+			);
 
 			assertClaim({
 				claim:

@@ -22,7 +22,7 @@ export async function stopWhileHandling(
 	});
 
 	flume.topic("orders");
-	flume.on("orders", "charge", handler);
+	flume.on({ topic: "orders", subscription: "charge" }, handler);
 	await flume.start();
 	await flume.emit("orders", "one");
 	const signal = await handler.signalOfRun(1);

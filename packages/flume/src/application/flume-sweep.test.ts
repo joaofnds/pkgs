@@ -55,9 +55,13 @@ describe(Flume, () => {
 			await flume.start();
 			await flume.emit("orders", "one");
 			const late = deployment.instance({ namespace: "audit", clock });
-			late.on("orders", "record", new RecordingHandler(), {
-				from: "retained",
-			});
+			late.on(
+				{ topic: "orders", subscription: "record" },
+				new RecordingHandler(),
+				{
+					from: "retained",
+				},
+			);
 			await late.declare();
 
 			await advanceInSteps(clock, { steps: 14, stepMs: firstSweepMs });
@@ -80,7 +84,10 @@ describe(Flume, () => {
 			flume.topic("orders", { retention: Retention.window({ maxAgeMs }) });
 			await flume.start();
 			const idle = deployment.instance({ namespace: "audit", clock });
-			idle.on("orders", "record", new RecordingHandler());
+			idle.on(
+				{ topic: "orders", subscription: "record" },
+				new RecordingHandler(),
+			);
 			await idle.declare();
 			await flume.emit("orders", "one");
 			await flume.emit("orders", "two");
@@ -103,9 +110,13 @@ describe(Flume, () => {
 			await flume.start();
 			await flume.emit("orders", "one");
 			const late = deployment.instance({ namespace: "audit", clock });
-			late.on("orders", "record", new RecordingHandler(), {
-				from: "retained",
-			});
+			late.on(
+				{ topic: "orders", subscription: "record" },
+				new RecordingHandler(),
+				{
+					from: "retained",
+				},
+			);
 			await late.declare();
 
 			await advanceInSteps(clock, { steps: 14, stepMs: firstSweepMs });
@@ -123,7 +134,10 @@ describe(Flume, () => {
 		});
 
 		it("sweeps the topic of a subscription it only consumes", async () => {
-			flume.on("orders", "charge", new RecordingHandler());
+			flume.on(
+				{ topic: "orders", subscription: "charge" },
+				new RecordingHandler(),
+			);
 			await deployment.startedOwnerOf("orders");
 			await flume.start();
 			broker.failSweepsWith(refused);
@@ -141,8 +155,7 @@ describe(Flume, () => {
 			beforeEach(async () => {
 				flume.topic("orders");
 				flume.on(
-					"orders",
-					"charge",
+					{ topic: "orders", subscription: "charge" },
 					new FailingHandler(new PermanentFailure("the card is declined")),
 					{ parkingAgeMs },
 				);
@@ -154,16 +167,22 @@ describe(Flume, () => {
 			it("removes it from the subscription's parked messages", async () => {
 				await advanceInSteps(clock, { steps: 62, stepMs: 60_000 });
 
-				expect(await flume.parked("orders", "charge", { limit: 100 })).toEqual(
-					[],
-				);
+				expect(
+					await flume.parked(
+						{ topic: "orders", subscription: "charge" },
+						{ limit: 100 },
+					),
+				).toEqual([]);
 			});
 
 			it("keeps it until its parking age has passed", async () => {
 				await advanceInSteps(clock, { steps: 59, stepMs: 60_000 });
 
 				expect(
-					await flume.parked("orders", "charge", { limit: 100 }),
+					await flume.parked(
+						{ topic: "orders", subscription: "charge" },
+						{ limit: 100 },
+					),
 				).toHaveLength(1);
 			});
 

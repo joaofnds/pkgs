@@ -174,12 +174,12 @@ describe(RedisBroker, () => {
 			{
 				name: "parked",
 				call: (flume: Flume, topic: Topic, options: ParkedOptions) =>
-					flume.parked(topic.name, "charge", options),
+					flume.parked({ topic: topic.name, subscription: "charge" }, options),
 			},
 			{
 				name: "redrive",
 				call: (flume: Flume, topic: Topic, options: ParkedOptions) =>
-					flume.redrive(topic.name, "charge", options),
+					flume.redrive({ topic: topic.name, subscription: "charge" }, options),
 			},
 		];
 
@@ -237,11 +237,17 @@ describe(RedisBroker, () => {
 			await orders.park(topic, ["order-1", "order-2", "order-3"]);
 			const observer = await instances.operator();
 			const operator = await instances.operator({ url: proxy.url });
-			await operator.redrive(topic.name, "charge", { limit: 1 });
+			await operator.redrive(
+				{ topic: topic.name, subscription: "charge" },
+				{ limit: 1 },
+			);
 			const held = proxy.stallOn("EXEC");
 
 			const cut = await operator
-				.redrive(topic.name, "charge", { limit: 2, deadlineMs: 1_000 })
+				.redrive(
+					{ topic: topic.name, subscription: "charge" },
+					{ limit: 2, deadlineMs: 1_000 },
+				)
 				.catch((error: unknown) => error);
 			await held;
 			const afterCut = {
@@ -264,7 +270,10 @@ describe(RedisBroker, () => {
 				10_000,
 				systemClock,
 			);
-			await operator.redrive(topic.name, "charge", { limit: 2 });
+			await operator.redrive(
+				{ topic: topic.name, subscription: "charge" },
+				{ limit: 2 },
+			);
 
 			expect({
 				cut,

@@ -101,7 +101,7 @@ describe(Flume, () => {
 			const handler = new RecordingHandler();
 			handler.shouldFail = true;
 			flume.topic("orders");
-			flume.on("orders", "charge", handler, {
+			flume.on({ topic: "orders", subscription: "charge" }, handler, {
 				delivery: "competing",
 				retry: { maxAttempts: 1 },
 			});
@@ -119,7 +119,11 @@ describe(Flume, () => {
 			const retry = { maxAttempts: 5, delayMs: 100 };
 
 			expect(() =>
-				flume.on("orders", "charge", new RecordingHandler(), { retry }),
+				flume.on(
+					{ topic: "orders", subscription: "charge" },
+					new RecordingHandler(),
+					{ retry },
+				),
 			).toThrow(
 				anError(InvalidFlumeConfigurationError, {
 					field: "subscription.retry.delayMs",
@@ -128,10 +132,16 @@ describe(Flume, () => {
 		});
 
 		it("rejects a second subscription with the same identity, naming it", () => {
-			flume.on("user.created", "send-welcome", new RecordingHandler());
+			flume.on(
+				{ topic: "user.created", subscription: "send-welcome" },
+				new RecordingHandler(),
+			);
 
 			expect(() =>
-				flume.on("user.created", "send-welcome", new RecordingHandler()),
+				flume.on(
+					{ topic: "user.created", subscription: "send-welcome" },
+					new RecordingHandler(),
+				),
 			).toThrow(
 				anError(DuplicateSubscriptionError, {
 					topic: "user.created",
@@ -142,12 +152,19 @@ describe(Flume, () => {
 		});
 
 		it("rejects a second subscription with the same identity and another delivery mode", () => {
-			flume.on("user.created", "send-welcome", new RecordingHandler());
+			flume.on(
+				{ topic: "user.created", subscription: "send-welcome" },
+				new RecordingHandler(),
+			);
 
 			expect(() =>
-				flume.on("user.created", "send-welcome", new RecordingHandler(), {
-					delivery: DeliveryMode.Broadcast,
-				}),
+				flume.on(
+					{ topic: "user.created", subscription: "send-welcome" },
+					new RecordingHandler(),
+					{
+						delivery: DeliveryMode.Broadcast,
+					},
+				),
 			).toThrow(
 				anError(DuplicateSubscriptionError, {
 					topic: "user.created",
@@ -159,9 +176,13 @@ describe(Flume, () => {
 
 		it("refuses a slot count below 1", () => {
 			expect(() =>
-				flume.on("user.created", "send-welcome", new RecordingHandler(), {
-					slots: 0,
-				}),
+				flume.on(
+					{ topic: "user.created", subscription: "send-welcome" },
+					new RecordingHandler(),
+					{
+						slots: 0,
+					},
+				),
 			).toThrow(
 				anError(InvalidFlumeConfigurationError, {
 					field: "subscription.slots",
@@ -174,10 +195,14 @@ describe(Flume, () => {
 			const oneSlot = new HeldHandler();
 			const threeSlots = new HeldHandler();
 			flume.topic("orders");
-			flume.on("orders", "charge", oneSlot, { slots: 1 });
+			flume.on({ topic: "orders", subscription: "charge" }, oneSlot, {
+				slots: 1,
+			});
 			await flume.start();
 			const other = deployment.instance();
-			other.on("orders", "charge", threeSlots, { slots: 3 });
+			other.on({ topic: "orders", subscription: "charge" }, threeSlots, {
+				slots: 3,
+			});
 			await other.start();
 
 			await Promise.all(
@@ -196,7 +221,12 @@ describe(Flume, () => {
 				handle: async () => {},
 			});
 
-			expect(() => flume.on("user.created", "send-welcome", callable)).toThrow(
+			expect(() =>
+				flume.on(
+					{ topic: "user.created", subscription: "send-welcome" },
+					callable,
+				),
+			).toThrow(
 				anError(InvalidFlumeConfigurationError, {
 					field: "subscription.handler",
 				}),

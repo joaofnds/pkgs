@@ -34,8 +34,10 @@ export async function twoInstancesParkingEveryCharge(
 	const other = fixture.instance({ probe });
 
 	app.topic(fixture.topic);
-	app.on(fixture.topic, "charge", charge, { leaseMs: MIN_LEASE_MS });
-	app.on(fixture.topic, "refund", refund);
+	app.on({ topic: fixture.topic, subscription: "charge" }, charge, {
+		leaseMs: MIN_LEASE_MS,
+	});
+	app.on({ topic: fixture.topic, subscription: "refund" }, refund);
 	await app.start();
 	await charging(fixture, other, charge);
 

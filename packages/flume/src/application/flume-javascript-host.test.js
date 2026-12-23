@@ -46,7 +46,11 @@ describe(Flume, () => {
 			],
 		])("refuses %s, naming it", (_, options, field) => {
 			expect(() =>
-				flume.on("jobs", "work", new RecordingHandler(), options),
+				flume.on(
+					{ topic: "jobs", subscription: "work" },
+					new RecordingHandler(),
+					options,
+				),
 			).toThrow(anError(InvalidFlumeConfigurationError, { field }));
 		});
 

@@ -37,12 +37,16 @@ export class BroadcastRefresher {
 		const refresher = new BroadcastRefresher(fixture, react, options);
 
 		refresher.app.topic(fixture.topic, { retention });
-		refresher.app.on(fixture.topic, "refresh-cache", refresher.handler, {
-			delivery: DeliveryMode.Broadcast,
-			leaseMs: MIN_LEASE_MS,
-			retry: new RetryPolicy({ maxAttempts: MAX_ATTEMPTS }),
-			slots: 2,
-		});
+		refresher.app.on(
+			{ topic: fixture.topic, subscription: "refresh-cache" },
+			refresher.handler,
+			{
+				delivery: DeliveryMode.Broadcast,
+				leaseMs: MIN_LEASE_MS,
+				retry: new RetryPolicy({ maxAttempts: MAX_ATTEMPTS }),
+				slots: 2,
+			},
+		);
 		await refresher.app.start();
 
 		return refresher;

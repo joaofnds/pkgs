@@ -197,7 +197,7 @@ export class DeliveryLedger {
 		if (!watched && this.awaitsOutcomeOn(topic))
 			throw new UnresolvedEnrollmentError(destination);
 
-		flume.on(topic, name, handler, options);
+		flume.on({ topic, subscription: name }, handler, options);
 		if (!watched)
 			this.watches.set(id, new LedgerWatch(destination, this.emissions.size));
 

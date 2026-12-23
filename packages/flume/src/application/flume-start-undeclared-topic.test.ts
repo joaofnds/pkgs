@@ -46,7 +46,10 @@ describe(Flume, () => {
 	describe("start", () => {
 		describe("when no namespace has declared a subscription's topic", () => {
 			it("resolves with the subscription waiting in starting", async () => {
-				const health = flume.on("orders", "charge", new RecordingHandler());
+				const health = flume.on(
+					{ topic: "orders", subscription: "charge" },
+					new RecordingHandler(),
+				);
 
 				await flume.start();
 
@@ -55,7 +58,7 @@ describe(Flume, () => {
 
 			it("creates neither the subscription's position nor its entry", async () => {
 				const handler = new RecordingHandler();
-				flume.on("orders", "charge", handler);
+				flume.on({ topic: "orders", subscription: "charge" }, handler);
 
 				await flume.start();
 
@@ -71,7 +74,10 @@ describe(Flume, () => {
 
 			it("starts the subscription once the owner declares the topic and a period passes", async () => {
 				const handler = new RecordingHandler();
-				const health = flume.on("orders", "charge", handler);
+				const health = flume.on(
+					{ topic: "orders", subscription: "charge" },
+					handler,
+				);
 				await flume.start();
 				await deployment.startedOwnerOf("orders");
 
@@ -85,7 +91,10 @@ describe(Flume, () => {
 
 			it("leaves the subscription waiting until a full period has passed", async () => {
 				const handler = new RecordingHandler();
-				const health = flume.on("orders", "charge", handler);
+				const health = flume.on(
+					{ topic: "orders", subscription: "charge" },
+					handler,
+				);
 				await flume.start();
 				await deployment.startedOwnerOf("orders");
 
@@ -95,7 +104,10 @@ describe(Flume, () => {
 			});
 
 			it("re-reads the topic's entry every period until the owner declares it", async () => {
-				const health = flume.on("orders", "charge", new RecordingHandler());
+				const health = flume.on(
+					{ topic: "orders", subscription: "charge" },
+					new RecordingHandler(),
+				);
 				await flume.start();
 				await elapse(clock, 60_000);
 				await deployment.startedOwnerOf("orders");
@@ -106,7 +118,10 @@ describe(Flume, () => {
 			});
 
 			it("leaves no re-read pending once stopped", async () => {
-				flume.on("orders", "charge", new RecordingHandler());
+				flume.on(
+					{ topic: "orders", subscription: "charge" },
+					new RecordingHandler(),
+				);
 				await flume.start();
 
 				await flume.stop();
@@ -116,7 +131,10 @@ describe(Flume, () => {
 
 			describe("when a re-read of the waiting subscription fails", () => {
 				it("reports the subscription, its topic and the broker's error", async () => {
-					flume.on("orders", "charge", new RecordingHandler());
+					flume.on(
+						{ topic: "orders", subscription: "charge" },
+						new RecordingHandler(),
+					);
 					await flume.start();
 					broker.failEntryReadsWith(new Error("connection reset"), {
 						topic: "orders",
@@ -147,7 +165,10 @@ describe(Flume, () => {
 				});
 
 				it("keeps the subscription waiting", async () => {
-					const health = flume.on("orders", "charge", new RecordingHandler());
+					const health = flume.on(
+						{ topic: "orders", subscription: "charge" },
+						new RecordingHandler(),
+					);
 					await flume.start();
 					broker.failEntryReadsWith(new Error("connection reset"), {
 						topic: "orders",
@@ -161,7 +182,10 @@ describe(Flume, () => {
 
 			describe("when the broker refuses a re-read of the waiting subscription for permission", () => {
 				it("ends the subscription with reason refused and the refusal", async () => {
-					const health = flume.on("orders", "charge", new RecordingHandler());
+					const health = flume.on(
+						{ topic: "orders", subscription: "charge" },
+						new RecordingHandler(),
+					);
 					await flume.start();
 					const refusal = new TopologyReadRefusedError(
 						"permission",
@@ -187,7 +211,7 @@ describe(Flume, () => {
 
 			it("starts the subscription", async () => {
 				const handler = new RecordingHandler();
-				flume.on("orders", "charge", handler);
+				flume.on({ topic: "orders", subscription: "charge" }, handler);
 
 				await flume.start();
 
@@ -206,7 +230,9 @@ describe(Flume, () => {
 			it("handles what a window topic held before the subscription's first declaration", async () => {
 				await auditOwner(deployment, window, ["one", "two"]);
 				const handler = new RecordingHandler();
-				flume.on("audit", "archive", handler, { from: "retained" });
+				flume.on({ topic: "audit", subscription: "archive" }, handler, {
+					from: "retained",
+				});
 
 				await flume.start();
 				await broker.idle();
@@ -217,9 +243,13 @@ describe(Flume, () => {
 			describe("when the topic's record holds untilAcknowledged", () => {
 				it("refuses the start naming from", async () => {
 					await auditOwner(deployment, Retention.DEFAULT);
-					flume.on("audit", "archive", new RecordingHandler(), {
-						from: "retained",
-					});
+					flume.on(
+						{ topic: "audit", subscription: "archive" },
+						new RecordingHandler(),
+						{
+							from: "retained",
+						},
+					);
 
 					expect(await rejectionOf(flume.start())).toEqual(
 						anError(InvalidDeclarationError, { field: "from" }),
@@ -228,9 +258,13 @@ describe(Flume, () => {
 
 				it("creates no position for the subscription", async () => {
 					await auditOwner(deployment, Retention.DEFAULT);
-					flume.on("audit", "archive", new RecordingHandler(), {
-						from: "retained",
-					});
+					flume.on(
+						{ topic: "audit", subscription: "archive" },
+						new RecordingHandler(),
+						{
+							from: "retained",
+						},
+					);
 
 					await rejectionOf(flume.start());
 
@@ -243,9 +277,13 @@ describe(Flume, () => {
 				it("refuses the start though the instance declares the topic as a window", async () => {
 					await deployment.declared((earlier) => earlier.topic("audit"));
 					flume.topic("audit", { retention: window });
-					flume.on("audit", "archive", new RecordingHandler(), {
-						from: "retained",
-					});
+					flume.on(
+						{ topic: "audit", subscription: "archive" },
+						new RecordingHandler(),
+						{
+							from: "retained",
+						},
+					);
 
 					expect(await rejectionOf(flume.start())).toEqual(
 						anError(InvalidDeclarationError, { field: "from" }),
@@ -255,8 +293,7 @@ describe(Flume, () => {
 				describe("when the owner declares the topic after the start", () => {
 					it("ends the subscription as refused naming from", async () => {
 						const archiving = flume.on(
-							"audit",
-							"archive",
+							{ topic: "audit", subscription: "archive" },
 							new RecordingHandler(),
 							{ from: "retained" },
 						);
@@ -273,12 +310,15 @@ describe(Flume, () => {
 					});
 
 					it("starts a subscription waiting on another topic", async () => {
-						flume.on("audit", "archive", new RecordingHandler(), {
-							from: "retained",
-						});
+						flume.on(
+							{ topic: "audit", subscription: "archive" },
+							new RecordingHandler(),
+							{
+								from: "retained",
+							},
+						);
 						const charging = flume.on(
-							"orders",
-							"charge",
+							{ topic: "orders", subscription: "charge" },
 							new RecordingHandler(),
 						);
 						await flume.start();
@@ -296,19 +336,28 @@ describe(Flume, () => {
 				it("recreates its position at new events", async () => {
 					const owner = await auditOwner(deployment, window);
 					const earlier = deployment.instance();
-					earlier.on("audit", "archive", new RecordingHandler());
+					earlier.on(
+						{ topic: "audit", subscription: "archive" },
+						new RecordingHandler(),
+					);
 					await earlier.declare();
 					server.deletePosition(archive);
 					await owner.emit("audit", "before");
-					flume.on("audit", "archive", new RecordingHandler(), {
-						from: "retained",
-					});
+					flume.on(
+						{ topic: "audit", subscription: "archive" },
+						new RecordingHandler(),
+						{
+							from: "retained",
+						},
+					);
 					await flume.declare({
 						recreate: [{ topic: "audit", subscription: "archive" }],
 					});
 					const later = deployment.instance();
 					const handler = new RecordingHandler();
-					later.on("audit", "archive", handler, { from: "retained" });
+					later.on({ topic: "audit", subscription: "archive" }, handler, {
+						from: "retained",
+					});
 					await later.start();
 
 					await owner.emit("audit", "after");

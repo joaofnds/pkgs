@@ -13,7 +13,7 @@ export function parksWithoutRunning(
 		const handler = fixture.handler();
 
 		app.topic(fixture.topic);
-		app.on(fixture.topic, "charge", handler);
+		app.on({ topic: fixture.topic, subscription: "charge" }, handler);
 		await app.start();
 		const published = frame();
 
@@ -22,7 +22,10 @@ export function parksWithoutRunning(
 			"the delivery is parked",
 			() => probe.parkedCalls.length > 0,
 		);
-		const parked = await app.parked(fixture.topic, "charge", { limit: 100 });
+		const parked = await app.parked(
+			{ topic: fixture.topic, subscription: "charge" },
+			{ limit: 100 },
+		);
 
 		assertClaim({
 			claim:

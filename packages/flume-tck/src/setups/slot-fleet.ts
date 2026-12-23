@@ -28,7 +28,9 @@ export class SlotFleet {
 		});
 
 		app.topic(this.fixture.topic);
-		app.on(this.fixture.topic, "charge", handler, { slots });
+		app.on({ topic: this.fixture.topic, subscription: "charge" }, handler, {
+			slots,
+		});
 		await app.start();
 
 		return app;

@@ -77,7 +77,7 @@ describe.concurrent("RedisBroker across a failover", () => {
 		const topic = `orders.${random.id()}`;
 		const flume = instances.onTopic(topic, { url: endpoint.url });
 		const charge = new RecordingHandler();
-		flume.on(topic, "charge", charge);
+		flume.on({ topic, subscription: "charge" }, charge);
 		await flume.start();
 		await servers.switchOver();
 
@@ -153,7 +153,7 @@ describe.concurrent("RedisBroker across a failover", () => {
 			{ probe: flumeProbe },
 		);
 		const handler = new GatedParkingHandler();
-		flume.on(topic, "charge", handler);
+		flume.on({ topic, subscription: "charge" }, handler);
 		await flume.start();
 		await flume.emit(topic, "order-1");
 		await handler.held;

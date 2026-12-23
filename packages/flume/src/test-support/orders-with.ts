@@ -9,6 +9,10 @@ export function ordersWith(
 	return (instance) => {
 		instance.topic("orders");
 		for (const name of subscriptions)
-			instance.on("orders", name, new RecordingHandler(), options);
+			instance.on(
+				{ topic: "orders", subscription: name },
+				new RecordingHandler(),
+				options,
+			);
 	};
 }

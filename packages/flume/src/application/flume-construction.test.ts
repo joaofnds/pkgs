@@ -236,7 +236,7 @@ describe(Flume, () => {
 		it("delivers an emitted plain object to its handler", async () => {
 			const handler = new RecordingHandler();
 			minimal.topic("orders");
-			minimal.on("orders", "charge", handler);
+			minimal.on({ topic: "orders", subscription: "charge" }, handler);
 			await minimal.start();
 
 			await minimal.emit("orders", order);

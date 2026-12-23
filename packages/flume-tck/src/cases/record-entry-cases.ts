@@ -45,8 +45,14 @@ export const recordEntryCases = {
 			const app = fixture.instance();
 			app.topic(fixture.topic);
 			app.topic(other);
-			const charge = app.on(fixture.topic, "charge", fixture.handler());
-			const audit = app.on(other, "audit", fixture.handler());
+			const charge = app.on(
+				{ topic: fixture.topic, subscription: "charge" },
+				fixture.handler(),
+			);
+			const audit = app.on(
+				{ topic: other, subscription: "audit" },
+				fixture.handler(),
+			);
 
 			await app.start();
 
@@ -135,7 +141,10 @@ export const recordEntryCases = {
 		const stored = await fixture.records.storedText("charge");
 		const app = fixture.instance();
 		app.topic(fixture.topic);
-		const charge = app.on(fixture.topic, "charge", fixture.handler());
+		const charge = app.on(
+			{ topic: fixture.topic, subscription: "charge" },
+			fixture.handler(),
+		);
 
 		await app.start();
 
@@ -162,7 +171,10 @@ export const recordEntryCases = {
 			});
 			const app = fixture.instance();
 			app.topic(fixture.topic);
-			const charge = app.on(fixture.topic, "charge", fixture.handler());
+			const charge = app.on(
+				{ topic: fixture.topic, subscription: "charge" },
+				fixture.handler(),
+			);
 
 			await app.start();
 

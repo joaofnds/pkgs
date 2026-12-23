@@ -26,10 +26,17 @@ export async function startOverMemory({
 	const memoryFalls = server.failPositionCreatesWith(
 		new TopologyWriteRefusedError("memory"),
 	);
-	const charge = flume.on("orders", "charge", new RecordingHandler());
-	const refresh = flume.on("orders", "refresh-cache", new RecordingHandler(), {
-		delivery: DeliveryMode.Broadcast,
-	});
+	const charge = flume.on(
+		{ topic: "orders", subscription: "charge" },
+		new RecordingHandler(),
+	);
+	const refresh = flume.on(
+		{ topic: "orders", subscription: "refresh-cache" },
+		new RecordingHandler(),
+		{
+			delivery: DeliveryMode.Broadcast,
+		},
+	);
 
 	await flume.start();
 

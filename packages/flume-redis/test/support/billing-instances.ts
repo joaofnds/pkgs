@@ -50,7 +50,7 @@ export class BillingInstances implements AsyncDisposable {
 	charging(topic: string, broker?: Partial<RedisBrokerOptions>): Flume {
 		const flume = this.onTopic(topic, broker);
 
-		flume.on(topic, "charge", new RecordingHandler());
+		flume.on({ topic, subscription: "charge" }, new RecordingHandler());
 
 		return flume;
 	}
@@ -62,7 +62,7 @@ export class BillingInstances implements AsyncDisposable {
 		const deploy = this.onTopic(topic);
 
 		for (const name of subscriptions)
-			deploy.on(topic, name, new RecordingHandler());
+			deploy.on({ topic, subscription: name }, new RecordingHandler());
 
 		await deploy.declare();
 	}

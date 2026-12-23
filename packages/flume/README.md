@@ -21,8 +21,8 @@ declare const sendReceipt: EventHandler;
 const flume = new Flume({ namespace: "billing", broker });
 
 flume.topic("order.placed");
-flume.on("order.placed", "charge-card", chargeCard);
-flume.on("order.placed", "send-receipt", sendReceipt);
+flume.on({ topic: "order.placed", subscription: "charge-card" }, chargeCard);
+flume.on({ topic: "order.placed", subscription: "send-receipt" }, sendReceipt);
 
 await flume.start();
 await flume.emit("order.placed", { orderId: "ord_123", cents: 4200 });

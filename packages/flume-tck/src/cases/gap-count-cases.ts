@@ -26,9 +26,14 @@ export const exactGapCountCases = {
 			app.topic(fixture.topic, {
 				retention: SHORTEST_WINDOW,
 			});
-			app.on(fixture.topic, "prompt", fixture.handler());
+			app.on(
+				{ topic: fixture.topic, subscription: "prompt" },
+				fixture.handler(),
+			);
 			const held = fixture.handler(() => gate.passed);
-			app.on(fixture.topic, "held", held, { slots: 1 });
+			app.on({ topic: fixture.topic, subscription: "held" }, held, {
+				slots: 1,
+			});
 			await app.start();
 			await emitNumbered(app, fixture.topic, EMITTED);
 			await fixture.until(

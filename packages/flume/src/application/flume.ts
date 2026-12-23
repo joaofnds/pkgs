@@ -7,6 +7,7 @@ import { Subscription } from "../domain/subscription";
 import { SubscriptionAddress } from "../domain/subscription-address";
 import { Topic } from "../domain/topic";
 import { TopicDeclaration } from "../domain/topic-declaration";
+import { rejections } from "../mechanism/rejections";
 import { untilAborted } from "../mechanism/until-aborted";
 import { Clock } from "../ports/clock";
 import { CloseIncompleteError } from "../ports/close-incomplete-error";
@@ -63,6 +64,7 @@ import { StartSignals } from "./start-plan";
 import { StopFailedError } from "./stop-failed-error";
 import { parseSubscribeOptions, SubscribeOptions } from "./subscribe-options";
 import { SubscriptionParking } from "./subscription-parking";
+import { SubscriptionTarget } from "./subscription-target";
 import { parseTopicOptions, TopicOptions } from "./topic-options";
 import { TopologyObserver } from "./topology-observer";
 import { TopologyRecord } from "./topology-record";
@@ -81,8 +83,7 @@ export interface RedriveResult {
 
 interface ParkingRequest {
 	readonly operation: ParkingOperation;
-	readonly topic: string;
-	readonly subscription: string;
+	readonly target: SubscriptionTarget;
 	readonly options: ParkedOptions;
 }
 
@@ -224,20 +225,19 @@ export class Flume {
 	}
 
 	on(
-		topic: string,
-		name: string,
+		target: SubscriptionTarget,
 		handler: EventHandler,
 		options: SubscribeOptions = {},
 	): SubscriptionHealth {
 		this.registrations.requireOpen();
+
 		const subscription = new Subscription({
 			...parseSubscribeOptions(options),
-			topic: new Topic(topic),
+			topic: new Topic(target.topic),
 			namespace: this.namespace,
-			name,
+			name: target.subscription,
 			handler,
 		});
-
 		const health = this.worker.register(subscription);
 
 		this.registrations.addSubscription(subscription);
@@ -317,12 +317,11 @@ export class Flume {
 	 * and the subscription are active and the subscription is competing.
 	 */
 	async parked(
-		topic: string,
-		subscription: string,
+		target: SubscriptionTarget,
 		options: ParkedOptions,
 	): Promise<readonly ParkedMessage[]> {
 		const entries = await this.throughParking(
-			{ operation: "parked", topic, subscription, options },
+			{ operation: "parked", target, options },
 			(address, page, bounded) => this.parking.list(address, page, bounded),
 		);
 
@@ -337,12 +336,11 @@ export class Flume {
 	 * subscription are active and the subscription is competing.
 	 */
 	async redrive(
-		topic: string,
-		subscription: string,
+		target: SubscriptionTarget,
 		options: ParkedOptions,
 	): Promise<RedriveResult> {
 		const { moved, skipped } = await this.throughParking(
-			{ operation: "redrive", topic, subscription, options },
+			{ operation: "redrive", target, options },
 			(address, page, bounded) => this.parking.redrive(address, page, bounded),
 		);
 
@@ -399,7 +397,7 @@ export class Flume {
 	}
 
 	private async throughParking<T>(
-		{ operation, topic, subscription, options }: ParkingRequest,
+		{ operation, target, options }: ParkingRequest,
 		call: (
 			address: SubscriptionAddress,
 			page: ParkingPage,
@@ -407,7 +405,10 @@ export class Flume {
 		) => Promise<T>,
 	): Promise<T> {
 		const { page, signal, deadlineMs } = parseParkedOptions(operation, options);
-		const address = this.addressOf(new Topic(topic), subscription);
+		const address = this.addressOf(
+			new Topic(target.topic),
+			target.subscription,
+		);
 
 		return this.work.within(
 			startDeadline(this.clock, operation, deadlineMs),
@@ -548,12 +549,7 @@ export class Flume {
 }
 
 function refuseFailed(results: readonly PromiseSettledResult<void>[]): void {
-	const reasons = new Set<unknown>();
-
-	for (const result of results)
-		if (result.status === "rejected") reasons.add(result.reason);
-	const failures = [...reasons];
-
+	const failures = [...new Set(rejections(results))];
 	if (failures.length > 1) throw new StopFailedError(failures);
 
 	if (failures.length === 1) throw failures[0];

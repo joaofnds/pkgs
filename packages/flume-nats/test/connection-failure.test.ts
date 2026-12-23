@@ -69,7 +69,7 @@ describe.concurrent("NatsBroker when its connection fails", () => {
 				}),
 			);
 			flume.topic(topic.name);
-			flume.on(topic.name, "charge", handler);
+			flume.on({ topic: topic.name, subscription: "charge" }, handler);
 			await flume.start();
 			const slots = 4;
 			await Promise.all(

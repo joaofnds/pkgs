@@ -90,10 +90,17 @@ describe(NatsBroker, () => {
 					retention: Retention.window({ maxAgeMs: 60_000 }),
 				});
 				subscriptions = [
-					previous.on(topic.name, "charge", new RecordingHandler()),
-					previous.on(topic.name, "refresh-cache", new RecordingHandler(), {
-						delivery: DeliveryMode.Broadcast,
-					}),
+					previous.on(
+						{ topic: topic.name, subscription: "charge" },
+						new RecordingHandler(),
+					),
+					previous.on(
+						{ topic: topic.name, subscription: "refresh-cache" },
+						new RecordingHandler(),
+						{
+							delivery: DeliveryMode.Broadcast,
+						},
+					),
 				];
 				await previous.start();
 			});

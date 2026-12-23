@@ -176,7 +176,10 @@ describe(Flume, () => {
 
 			beforeEach(() => {
 				flume.topic("orders");
-				charge = flume.on("orders", "charge", new RecordingHandler());
+				charge = flume.on(
+					{ topic: "orders", subscription: "charge" },
+					new RecordingHandler(),
+				);
 				broker.holdPrepares((held) => held.name === "charge");
 			});
 
@@ -262,10 +265,17 @@ describe(Flume, () => {
 
 			beforeEach(async () => {
 				flume.topic("orders");
-				flume.on("orders", "notify", new RecordingHandler(), {
-					delivery: DeliveryMode.Broadcast,
-				});
-				flume.on("orders", "charge", new RecordingHandler());
+				flume.on(
+					{ topic: "orders", subscription: "notify" },
+					new RecordingHandler(),
+					{
+						delivery: DeliveryMode.Broadcast,
+					},
+				);
+				flume.on(
+					{ topic: "orders", subscription: "charge" },
+					new RecordingHandler(),
+				);
 				broker.holdPrepares((held) => held.name === "charge");
 				starting = rejectionOf(flume.start({ deadlineMs: 5_000 }));
 				await nextTurn();

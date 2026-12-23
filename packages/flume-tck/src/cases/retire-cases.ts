@@ -67,7 +67,10 @@ export const retireCases = {
 			await retiring.retire([{ topic: fixture.topic, subscription: "charge" }]);
 			const previous = fixture.instance();
 			previous.topic(fixture.topic);
-			const charge = previous.on(fixture.topic, "charge", fixture.handler());
+			const charge = previous.on(
+				{ topic: fixture.topic, subscription: "charge" },
+				fixture.handler(),
+			);
 
 			await previous.start();
 
@@ -83,7 +86,10 @@ export const retireCases = {
 		async (fixture: ContractFixture) => {
 			const app = fixture.instance();
 			app.topic(fixture.topic);
-			const charge = app.on(fixture.topic, "charge", fixture.handler());
+			const charge = app.on(
+				{ topic: fixture.topic, subscription: "charge" },
+				fixture.handler(),
+			);
 			await app.start();
 			const retiring = fixture.instance();
 
@@ -105,8 +111,14 @@ export const retireCases = {
 			const probe = new FakeProbe();
 			const app = fixture.instance({ probe });
 			app.topic(fixture.topic);
-			const charge = app.on(fixture.topic, "charge", fixture.handler());
-			app.on(fixture.topic, "audit", fixture.handler());
+			const charge = app.on(
+				{ topic: fixture.topic, subscription: "charge" },
+				fixture.handler(),
+			);
+			app.on(
+				{ topic: fixture.topic, subscription: "audit" },
+				fixture.handler(),
+			);
 			await app.start();
 
 			await fixture
@@ -146,7 +158,11 @@ export const retireCases = {
 			const handler = fixture.handler(() => busy.passed);
 			const app = fixture.instance();
 			app.topic(fixture.topic);
-			const charge = app.on(fixture.topic, "charge", handler, { slots: 1 });
+			const charge = app.on(
+				{ topic: fixture.topic, subscription: "charge" },
+				handler,
+				{ slots: 1 },
+			);
 			await app.start();
 			await app.emit(fixture.topic, 1);
 			await fixture.until(
@@ -315,7 +331,7 @@ export const retireCases = {
 			const later = fixture.instance();
 			later.topic(fixture.topic, { retention: SHORTEST_WINDOW });
 			const handled = fixture.handler();
-			later.on(fixture.topic, "charge", handled);
+			later.on({ topic: fixture.topic, subscription: "charge" }, handled);
 			await later.start();
 			await later.emit(fixture.topic, "after", { id: "after-1" });
 			await fixture.until(

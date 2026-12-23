@@ -24,8 +24,14 @@ export class PromptReader {
 		this.app.topic(this.control, {
 			retention: Retention.untilAcknowledged({ maxAgeMs: HOUR_MS }),
 		});
-		this.app.on(fixture.topic, "prompt", fixture.handler());
-		this.app.on(this.control, "prompt", fixture.handler());
+		this.app.on(
+			{ topic: fixture.topic, subscription: "prompt" },
+			fixture.handler(),
+		);
+		this.app.on(
+			{ topic: this.control, subscription: "prompt" },
+			fixture.handler(),
+		);
 	}
 
 	async emitAcknowledged(): Promise<void> {

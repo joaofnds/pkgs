@@ -202,9 +202,12 @@ class DeliveryEvidenceRun {
 	}
 
 	private parked(app: LedgerInstance) {
-		return app.flume.parked(this.controls.topic, SUBSCRIPTION, {
-			limit: PARKED_LIMIT,
-		});
+		return app.flume.parked(
+			{ topic: this.controls.topic, subscription: SUBSCRIPTION },
+			{
+				limit: PARKED_LIMIT,
+			},
+		);
 	}
 
 	private async observeParking({ app, destination }: Opened): Promise<void> {

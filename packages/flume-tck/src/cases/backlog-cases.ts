@@ -16,10 +16,16 @@ export const backlogCases = {
 			app.topic(fixture.topic, {
 				retention: SHORTEST_WINDOW,
 			});
-			app.on(fixture.topic, "charge", fixture.handler(declines));
+			app.on(
+				{ topic: fixture.topic, subscription: "charge" },
+				fixture.handler(declines),
+			);
 			await app.start();
 			const idle = fixture.instance();
-			idle.on(fixture.topic, "audit", fixture.handler());
+			idle.on(
+				{ topic: fixture.topic, subscription: "audit" },
+				fixture.handler(),
+			);
 			await idle.declare();
 			await emitNumbered(app, fixture.topic, EMITTED);
 

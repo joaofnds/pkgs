@@ -50,10 +50,17 @@ export const broadcastCases = {
 		async (fixture: ContractFixture) => {
 			const declaring = fixture.instance();
 			declaring.topic(fixture.topic);
-			declaring.on(fixture.topic, "refresh-cache", fixture.handler(), {
-				delivery: DeliveryMode.Broadcast,
-			});
-			declaring.on(fixture.topic, "charge", fixture.handler());
+			declaring.on(
+				{ topic: fixture.topic, subscription: "refresh-cache" },
+				fixture.handler(),
+				{
+					delivery: DeliveryMode.Broadcast,
+				},
+			);
+			declaring.on(
+				{ topic: fixture.topic, subscription: "charge" },
+				fixture.handler(),
+			);
 			await declaring.declare();
 			await fixture
 				.instance()

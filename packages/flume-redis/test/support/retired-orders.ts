@@ -81,10 +81,17 @@ export class RetiredOrders {
 
 		flume.topic(this.topic.name, { retention: this.retention });
 		const subscriptions = [
-			flume.on(this.topic.name, "charge", new RecordingHandler()),
-			flume.on(this.topic.name, "refresh-cache", new RecordingHandler(), {
-				delivery: DeliveryMode.Broadcast,
-			}),
+			flume.on(
+				{ topic: this.topic.name, subscription: "charge" },
+				new RecordingHandler(),
+			),
+			flume.on(
+				{ topic: this.topic.name, subscription: "refresh-cache" },
+				new RecordingHandler(),
+				{
+					delivery: DeliveryMode.Broadcast,
+				},
+			),
 		];
 
 		return { flume, subscriptions };
@@ -115,12 +122,20 @@ export class RetiredOrders {
 			retention: this.retention,
 			deduplicationWindowMs: DEDUPLICATION_WINDOW_MS,
 		});
-		flume.on(this.topic.name, "charge", new ParkingHandler(), {
-			from: "retained",
-		});
-		flume.on(this.topic.name, "refresh-cache", new RecordingHandler(), {
-			delivery: DeliveryMode.Broadcast,
-		});
+		flume.on(
+			{ topic: this.topic.name, subscription: "charge" },
+			new ParkingHandler(),
+			{
+				from: "retained",
+			},
+		);
+		flume.on(
+			{ topic: this.topic.name, subscription: "refresh-cache" },
+			new RecordingHandler(),
+			{
+				delivery: DeliveryMode.Broadcast,
+			},
+		);
 
 		return flume;
 	}
@@ -155,7 +170,10 @@ export class RetiredOrders {
 		);
 
 		expect(
-			await current.redrive(this.topic.name, "charge", { limit: 10 }),
+			await current.redrive(
+				{ topic: this.topic.name, subscription: "charge" },
+				{ limit: 10 },
+			),
 		).toEqual({ moved: 1, skipped: [] });
 		clock.advance(REDELIVERY_CHECK_PERIOD_MS);
 		await this.until(

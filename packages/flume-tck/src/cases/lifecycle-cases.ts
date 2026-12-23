@@ -37,7 +37,7 @@ export const lifecycleCases = {
 			const handler = fixture.handler();
 			const app = fixture.instance();
 			app.topic(fixture.topic);
-			app.on(fixture.topic, "charge", handler);
+			app.on({ topic: fixture.topic, subscription: "charge" }, handler);
 
 			const outcomes = [
 				await outcomeOf(app.declare({ reconcile: true })),
