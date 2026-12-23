@@ -8,6 +8,7 @@ import { elapse } from "../test-support/elapse";
 import { nextTurn, settlesWithinATurn } from "../test-support/event-loop-turn";
 import { HeldHandler } from "../test-support/held-handler";
 import { jsonEnvelope } from "../test-support/json-envelope";
+import { observedFailure } from "../test-support/observed-failure";
 import { RejectingHandler } from "../test-support/rejecting-handler";
 import { RunningWorkers } from "../test-support/running-workers";
 import { sendEmail } from "../test-support/send-email";
@@ -115,20 +116,12 @@ describe(Worker, () => {
 				{
 					stage: "extend",
 					handlerInvoked: true,
-					error: {
-						name: "Error",
-						message: "connection lost",
-						stack: expect.any(String),
-					},
+					error: observedFailure({ name: "Error", message: "connection lost" }),
 				},
 				{
 					stage: "extend",
 					handlerInvoked: true,
-					error: {
-						name: "Error",
-						message: "connection lost",
-						stack: expect.any(String),
-					},
+					error: observedFailure({ name: "Error", message: "connection lost" }),
 				},
 			]);
 		});
@@ -184,11 +177,7 @@ describe(Worker, () => {
 
 				it("reports the handler's failure", () => {
 					expect(probe.failedCalls.map(({ error }) => error)).toEqual([
-						{
-							name: "Error",
-							message: "charge declined",
-							stack: expect.any(String),
-						},
+						observedFailure({ name: "Error", message: "charge declined" }),
 					]);
 				});
 
@@ -260,20 +249,12 @@ describe(Worker, () => {
 				{
 					stage: "extend",
 					handlerInvoked: true,
-					error: {
-						name: "Error",
-						message: "connection lost",
-						stack: expect.any(String),
-					},
+					error: observedFailure({ name: "Error", message: "connection lost" }),
 				},
 				{
 					stage: "extend",
 					handlerInvoked: true,
-					error: {
-						name: "Error",
-						message: "connection lost",
-						stack: expect.any(String),
-					},
+					error: observedFailure({ name: "Error", message: "connection lost" }),
 				},
 			]);
 		});

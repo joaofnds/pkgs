@@ -7,6 +7,7 @@ import { HeldHandler } from "../test-support/held-handler";
 import { jsonEnvelope } from "../test-support/json-envelope";
 import { LifetimeOverridingConsumer } from "../test-support/lifetime-overriding-consumer";
 import { MeddlingProbe } from "../test-support/meddling-probe";
+import { observedFailure } from "../test-support/observed-failure";
 import { OrderProbe } from "../test-support/order-probe";
 import { RunningWorkers } from "../test-support/running-workers";
 import { sendEmail } from "../test-support/send-email";
@@ -137,11 +138,7 @@ describe(Worker, () => {
 		expect(probe.sweepFailedCalls).toEqual([
 			{
 				topic: { name: "user.created" },
-				error: {
-					name: "Error",
-					message: "NOPERM XTRIM",
-					stack: expect.any(String),
-				},
+				error: observedFailure({ name: "Error", message: "NOPERM XTRIM" }),
 			},
 		]);
 	});

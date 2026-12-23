@@ -13,6 +13,7 @@ import {
 import { AnsweringProbe } from "../test-support/answering-probe";
 import { billingSubscription } from "../test-support/billing-subscription";
 import { deliveredTo } from "../test-support/delivered-to";
+import { observedFailure } from "../test-support/observed-failure";
 import { FakeProbe } from "../testing/fake-probe";
 import { ThrowingProbe } from "../testing/throwing-probe";
 import { ObservedDelivery } from "./delivery-probe";
@@ -179,11 +180,9 @@ describe(GuardedProbe, () => {
 			cause: new Error("reset"),
 		});
 
-		expect(delegate.subscriptionEndings[0].cause).toEqual({
-			name: "Error",
-			message: "reset",
-			stack: expect.any(String),
-		});
+		expect(delegate.subscriptionEndings[0].cause).toEqual(
+			observedFailure({ name: "Error", message: "reset" }),
+		);
 	});
 
 	it("reports no cause for a subscription that ended without one", () => {
@@ -301,11 +300,9 @@ describe(GuardedProbe, () => {
 	it("observes any other failed sweep step with no reason", () => {
 		probe.sweepFailed(topic, new Error("connection lost"));
 
-		expect(delegate.sweepFailedCalls[0].error).toEqual({
-			name: "Error",
-			message: "connection lost",
-			stack: expect.any(String),
-		});
+		expect(delegate.sweepFailedCalls[0].error).toEqual(
+			observedFailure({ name: "Error", message: "connection lost" }),
+		);
 	});
 
 	it("observes a publish failure as its class, cause and message", () => {

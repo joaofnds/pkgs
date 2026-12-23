@@ -4,13 +4,13 @@ import { PUBLISH_WINDOW_MAX_COUNT } from "@joaofnds/flume/testing";
 import {
 	EVENT_ID_BYTES,
 	FaultProxy,
+	heapAfterCollection,
 	LONG_OUTAGE,
 	longOutageScenario,
 } from "@joaofnds/flume-test-support";
 import { natsBroker } from "../../src/index";
 import { NatsBroker } from "../../src/nats-broker";
 import { brokerUrl } from "../broker-url";
-import { heapAfterCollection } from "../support/heap-after-collection";
 import { JetStreamInspector } from "../support/jetstream-inspector";
 import {
 	pendingIn,

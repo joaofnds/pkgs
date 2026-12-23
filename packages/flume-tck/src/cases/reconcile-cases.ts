@@ -1,5 +1,6 @@
 import { DeliveryMode, Retention, RetryPolicy } from "@joaofnds/flume";
 import {
+	DECLARATION_REREAD_PERIOD_MS,
 	DEFAULT_DEDUPLICATION_WINDOW_MS,
 	DEFAULT_MAX_ATTEMPTS,
 	DEFAULT_PARKING_AGE_MS,
@@ -7,7 +8,6 @@ import {
 } from "@joaofnds/flume/testing";
 import { assertClaim } from "../assert-claim";
 import { ContractFixture } from "../contract-fixture";
-import { DECLARATION_REREAD_PERIOD_MS } from "../declaration-reread-period";
 import { HOUR_MS } from "../hour";
 import { outcomeOf } from "../readings/outcome-of";
 import { settingsOf } from "../readings/settings-of";

@@ -5,6 +5,14 @@ import { DropsRepeatedIds } from "../mutants/drops-repeated-ids";
 import { ForgetsIdsAfterASecond } from "../mutants/forgets-ids-after-a-second";
 import { PublishesUnderFreshIds } from "../mutants/publishes-under-fresh-ids";
 
+const dropsRepeatedIdsOfANamespace: Mutant["decorator"] = () => {
+	const seen = new Set<string>();
+	return (healthy) =>
+		new DropsRepeatedIds(healthy, seen, ({ producer, value }) =>
+			[producer, value].join(":"),
+		);
+};
+
 export const publishDeduplicationMutants: Record<
 	keyof typeof publishDeduplicationCases,
 	Mutant
@@ -17,25 +25,13 @@ export const publishDeduplicationMutants: Record<
 		},
 	"stores an event emitted twice inside its topic's window twice with deduplication off":
 		{
-			decorator: () => {
-				const seen = new Set<string>();
-				return (healthy) =>
-					new DropsRepeatedIds(healthy, seen, ({ producer, value }) =>
-						[producer, value].join(":"),
-					);
-			},
+			decorator: dropsRepeatedIdsOfANamespace,
 			failsOn:
 				"an event emitted twice with one id inside the window is stored twice with deduplication off",
 		},
 	"stores an event emitted again after its topic's window again with deduplication on":
 		{
-			decorator: () => {
-				const seen = new Set<string>();
-				return (healthy) =>
-					new DropsRepeatedIds(healthy, seen, ({ producer, value }) =>
-						[producer, value].join(":"),
-					);
-			},
+			decorator: dropsRepeatedIdsOfANamespace,
 			failsOn: "an emit of the same id after the window is stored",
 		},
 	"stores an event emitted again inside its topic's window once after a shorter window has ended":

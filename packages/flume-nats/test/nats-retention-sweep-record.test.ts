@@ -7,12 +7,11 @@ import {
 	it,
 } from "bun:test";
 import { SweptGap, Topic } from "@joaofnds/flume";
-import { rejectionOf } from "@joaofnds/flume-test-support";
+import { atMost, rejectionOf } from "@joaofnds/flume-test-support";
 import { PurgeOpts } from "@nats-io/jetstream";
 import { GapRecordInvalidError } from "../src/gap-record-invalid-error";
 import { gapRecordSubject } from "../src/nats-names";
 import { NatsRetentionSweep } from "../src/nats-retention-sweep";
-import { atMost } from "./support/at-most";
 import { createRecordStream } from "./support/create-record-stream";
 import { disconnectedAfter } from "./support/disconnected-after";
 import { dyingAtItsPurge } from "./support/dying-at-its-purge";

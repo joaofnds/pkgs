@@ -4,6 +4,7 @@ import { PUBLISH_WINDOW_MAX_COUNT } from "@joaofnds/flume/testing";
 import {
 	EVENT_ID_BYTES,
 	FaultProxy,
+	heapAfterCollection,
 	LONG_OUTAGE,
 	longOutageScenario,
 } from "@joaofnds/flume-test-support";
@@ -11,7 +12,6 @@ import { createClient } from "redis";
 import { redisBroker } from "../../src/index";
 import { RedisBroker } from "../../src/redis-broker";
 import { brokerUrl } from "../broker-url";
-import { heapAfterCollection } from "../support/heap-after-collection";
 import { pendingIn, positionsIn, storedEventsIn } from "../support/redis-reads";
 
 const systemClock = new SystemClock();

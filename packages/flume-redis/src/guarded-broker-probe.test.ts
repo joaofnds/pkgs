@@ -1,5 +1,8 @@
 import { beforeEach, describe, expect, it } from "bun:test";
-import { RejectingProbeLogger } from "@joaofnds/flume-test-support";
+import {
+	observedFailure,
+	RejectingProbeLogger,
+} from "@joaofnds/flume-test-support";
 import { GuardedBrokerProbe } from "./guarded-broker-probe";
 import { LoggingBrokerProbe } from "./logging-broker-probe";
 import { CapableError } from "./test-support/capable-error";
@@ -22,13 +25,7 @@ const calls: {
 		call: "disconnected",
 		invoke: (probe) => probe.disconnected(new Error("read ECONNRESET")),
 		recorded: (delegate) => delegate.disconnectedCauses,
-		expected: [
-			{
-				name: "Error",
-				message: "read ECONNRESET",
-				stack: expect.any(String),
-			},
-		],
+		expected: [observedFailure({ name: "Error", message: "read ECONNRESET" })],
 	},
 	{
 		call: "reconnected",
@@ -41,18 +38,14 @@ const calls: {
 		invoke: (probe) => probe.dialFailed(new Error("connect ECONNREFUSED")),
 		recorded: (delegate) => delegate.dialFailedCauses,
 		expected: [
-			{
-				name: "Error",
-				message: "connect ECONNREFUSED",
-				stack: expect.any(String),
-			},
+			observedFailure({ name: "Error", message: "connect ECONNREFUSED" }),
 		],
 	},
 	{
 		call: "nodeSizeUnknown",
 		invoke: (probe) => probe.nodeSizeUnknown(new Error("NOPERM")),
 		recorded: (delegate) => delegate.nodeSizeUnknownCauses,
-		expected: [{ name: "Error", message: "NOPERM", stack: expect.any(String) }],
+		expected: [observedFailure({ name: "Error", message: "NOPERM" })],
 	},
 	{
 		call: "confirmUnreachable",
@@ -64,9 +57,7 @@ const calls: {
 		call: "memoryUnknown",
 		invoke: (probe) => probe.memoryUnknown(new Error("NOPERM info")),
 		recorded: (delegate) => delegate.memoryUnknownCauses,
-		expected: [
-			{ name: "Error", message: "NOPERM info", stack: expect.any(String) },
-		],
+		expected: [observedFailure({ name: "Error", message: "NOPERM info" })],
 	},
 	{
 		call: "memoryUnbounded",
@@ -98,7 +89,7 @@ describe(GuardedBrokerProbe, () => {
 		probe.nodeSizeUnknown(new CapableError("NOPERM"));
 
 		expect(delegate.nodeSizeUnknownCauses).toEqual([
-			{ name: "Error", message: "NOPERM", stack: expect.any(String) },
+			observedFailure({ name: "Error", message: "NOPERM" }),
 		]);
 		expect(Object.isFrozen(delegate.nodeSizeUnknownCauses[0])).toBe(true);
 	});

@@ -1,4 +1,5 @@
 export { createFlumeInstance } from "./application/create-flume-instance";
+export { DECLARATION_REREAD_PERIOD_MS } from "./application/declaration-reread-period";
 export { Declarer } from "./application/declarer";
 export {
 	PUBLISH_WINDOW_MAX_BYTES,

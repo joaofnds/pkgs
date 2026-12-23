@@ -1,12 +1,12 @@
 import { DeliveryMode, Retention, RetryPolicy } from "@joaofnds/flume";
 import {
+	DECLARATION_REREAD_PERIOD_MS,
 	DEFAULT_MAX_ATTEMPTS,
 	DEFAULT_RETENTION_AGE_MS,
 	FakeClock,
 } from "@joaofnds/flume/testing";
 import { assertClaim } from "../assert-claim";
 import { ContractFixture } from "../contract-fixture";
-import { DECLARATION_REREAD_PERIOD_MS } from "../declaration-reread-period";
 import { NAMESPACE } from "../drivers/case-names";
 import { HOUR_MS } from "../hour";
 import { ending } from "../readings/ending";

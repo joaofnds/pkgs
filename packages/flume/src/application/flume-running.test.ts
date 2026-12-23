@@ -4,6 +4,7 @@ import { MAX_RECONNECT_DELAY_MS } from "../mechanism/reconnect-delay";
 import { Deployment } from "../test-support/deployment";
 import { elapse } from "../test-support/elapse";
 import { nextTurn } from "../test-support/event-loop-turn";
+import { observedFailure } from "../test-support/observed-failure";
 import { ordersSubscription } from "../test-support/orders-subscription";
 import { retireSubscription } from "../test-support/retire-subscription";
 import { retireTopic } from "../test-support/retire-topic";
@@ -76,11 +77,10 @@ describe(Flume, () => {
 							subscription: "charge",
 							delivery: DeliveryMode.Competing,
 						},
-						error: {
+						error: observedFailure({
 							name: "Error",
 							message: "LOADING the dataset is loading",
-							stack: expect.any(String),
-						},
+						}),
 					},
 				],
 				{ status: "running" },
@@ -99,11 +99,7 @@ describe(Flume, () => {
 			await flume.stop();
 
 			expect(probe.readFailedCalls.map((call) => call.error)).toEqual([
-				{
-					name: "Error",
-					message: "NOPERM CLIENT UNBLOCK",
-					stack: expect.any(String),
-				},
+				observedFailure({ name: "Error", message: "NOPERM CLIENT UNBLOCK" }),
 			]);
 		});
 

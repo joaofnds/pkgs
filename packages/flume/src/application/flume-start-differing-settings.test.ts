@@ -13,6 +13,7 @@ import { Deployment } from "../test-support/deployment";
 import { elapse } from "../test-support/elapse";
 import { nextTurn } from "../test-support/event-loop-turn";
 import { HeldHandler } from "../test-support/held-handler";
+import { observedFailure } from "../test-support/observed-failure";
 import { ordersSubscription } from "../test-support/orders-subscription";
 import { ordersWith } from "../test-support/orders-with";
 import { passRetryDelays } from "../test-support/pass-retry-delays";
@@ -410,11 +411,10 @@ describe(Flume, () => {
 								topic: "orders",
 								namespace: "billing",
 								subscription: "charge",
-								cause: {
+								cause: observedFailure({
 									name: "Error",
 									message: "connection reset",
-									stack: expect.any(String),
-								},
+								}),
 							},
 						]);
 					});
@@ -468,11 +468,10 @@ describe(Flume, () => {
 						expect(probe.topologyRereadFailures).toEqual([
 							{
 								topic: "orders",
-								cause: {
+								cause: observedFailure({
 									name: "Error",
 									message: "connection reset",
-									stack: expect.any(String),
-								},
+								}),
 							},
 						]);
 					});

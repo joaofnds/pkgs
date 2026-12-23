@@ -1,4 +1,5 @@
 export { allocateGarbage } from "./allocate-garbage";
+export { atMost } from "./at-most";
 export type { BroadcastPositions } from "./broadcast-positions";
 export { ComposeProject } from "./compose-project";
 export { ConditionUnmetError } from "./condition-unmet-error";
@@ -16,6 +17,7 @@ export type { FaultUnderLoadEvidence } from "./fault-under-load-scenario";
 export { faultUnderLoadScenario } from "./fault-under-load-scenario";
 export { frameMover } from "./frame-mover";
 export { HalfOpenRedisConnections } from "./half-open-redis-connections";
+export { heapAfterCollection } from "./heap-after-collection";
 export { HeldHandler } from "./held-handler";
 export type { LedgerDestination } from "./ledger-destination";
 export {
@@ -28,6 +30,7 @@ export { NatsCluster } from "./nats-cluster";
 export { dropNatsDeliveries } from "./nats-delivery-filter";
 export { dropNatsPublishes } from "./nats-publish-filter";
 export { nextTurn } from "./next-turn";
+export { observedFailure } from "./observed-failure";
 export { orderIn } from "./order-in";
 export { ParkingHandler } from "./parking-handler";
 export {

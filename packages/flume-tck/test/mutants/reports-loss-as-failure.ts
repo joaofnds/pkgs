@@ -1,5 +1,4 @@
 import {
-	ConsumerObservation,
 	ConsumerOutcome,
 	ConsumerState,
 	ConsumerTerms,
@@ -7,6 +6,7 @@ import {
 	Subscription,
 } from "@joaofnds/flume";
 import { BrokerDecorator, Deliver } from "../../src/broker-decorator";
+import { withEndingsRelabelled } from "./with-endings-relabelled";
 
 function relabel<T extends ConsumerState | ConsumerOutcome>(state: T): T {
 	if (state.status !== "terminal" || state.reason !== "lost") return state;
@@ -21,23 +21,9 @@ export class ReportsLossAsFailure extends BrokerDecorator {
 		deliver: Deliver,
 		signal: AbortSignal,
 	): Promise<PreparedConsumer> {
-		const prepared = await this.inner.prepare(sub, terms, deliver, signal);
-		const inner = prepared.lifetime;
-		const lifetime: ConsumerObservation = {
-			get state() {
-				return relabel(inner.state);
-			},
-			terminal: inner.terminal.then(relabel),
-			observeTerminal: (listener) =>
-				inner.observeTerminal((outcome) => listener(relabel(outcome))),
-			observeReadFailures: (listener) => inner.observeReadFailures(listener),
-			observeSweepFailures: (listener) => inner.observeSweepFailures(listener),
-		};
-
-		return {
-			lifetime,
-			activate: () => prepared.activate(),
-			stop: () => prepared.stop(),
-		};
+		return withEndingsRelabelled(
+			await this.inner.prepare(sub, terms, deliver, signal),
+			relabel,
+		);
 	}
 }

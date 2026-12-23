@@ -21,6 +21,7 @@ import { FailingPublisher } from "../test-support/failing-publisher";
 import { fakeInstance } from "../test-support/fake-instance";
 import { GatedTopologyStore } from "../test-support/gated-topology-store";
 import { MiscountingCodec } from "../test-support/miscounting-codec";
+import { observedFailure } from "../test-support/observed-failure";
 import { PublishCountingProbe } from "../test-support/publish-counting-probe";
 import { publishedEnvelope } from "../test-support/published-envelope";
 import { RawBytesCodec } from "../test-support/raw-bytes-codec";
@@ -370,11 +371,10 @@ describe(Dispatcher, () => {
 						reason: "unclassified",
 						message:
 							"publish outcome unknown: unclassified (TypeError: socket closed)",
-						cause: {
+						cause: observedFailure({
 							name: "TypeError",
 							message: "socket closed",
-							stack: expect.any(String),
-						},
+						}),
 					},
 				},
 			]);

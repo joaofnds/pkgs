@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
-import { allocateGarbage } from "@joaofnds/flume-test-support";
-import { heapAfterCollection } from "./support/heap-after-collection";
+import { allocateGarbage } from "../src/allocate-garbage";
+import { heapAfterCollection } from "../src/heap-after-collection";
 
 const GARBAGE_BYTES = 64 * 1024 * 1024;
 

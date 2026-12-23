@@ -11,6 +11,7 @@ import { auditOwner } from "../test-support/audit-owner";
 import { billingSubscription } from "../test-support/billing-subscription";
 import { Deployment } from "../test-support/deployment";
 import { elapse } from "../test-support/elapse";
+import { observedFailure } from "../test-support/observed-failure";
 import { ordersSubscription } from "../test-support/orders-subscription";
 import { rejectionOf } from "../test-support/rejection-of";
 import { FakeBroker } from "../testing/fake-broker";
@@ -145,19 +146,17 @@ describe(Flume, () => {
 							topic: "orders",
 							namespace: "billing",
 							subscription: "charge",
-							cause: {
+							cause: observedFailure({
 								name: "Error",
 								message: "connection reset",
-								stack: expect.any(String),
-							},
+							}),
 						},
 						{
 							topic: "orders",
-							cause: {
+							cause: observedFailure({
 								name: "Error",
 								message: "connection reset",
-								stack: expect.any(String),
-							},
+							}),
 						},
 					]);
 				});
@@ -199,11 +198,10 @@ describe(Flume, () => {
 							topic: "orders",
 							namespace: "billing",
 							subscription: "charge",
-							cause: {
+							cause: observedFailure({
 								name: "Error",
 								message: "connection reset",
-								stack: expect.any(String),
-							},
+							}),
 						},
 					]);
 				});

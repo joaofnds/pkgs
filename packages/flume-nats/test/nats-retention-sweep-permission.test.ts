@@ -8,14 +8,13 @@ import {
 } from "bun:test";
 import { SweepRefusedError, SystemRandom, Topic } from "@joaofnds/flume";
 import { FakeClock } from "@joaofnds/flume/testing";
-import { rejectionOf } from "@joaofnds/flume-test-support";
+import { atMost, rejectionOf } from "@joaofnds/flume-test-support";
 import {
 	PermissionViolationError,
 	RequestError,
 } from "@nats-io/transport-node";
 import { NatsRetentionSweep } from "../src/nats-retention-sweep";
 import { asUser } from "./support/as-user";
-import { atMost } from "./support/at-most";
 import { createRecordStream } from "./support/create-record-stream";
 import { expiredOf } from "./support/expired-of";
 import { JetStreamInspector } from "./support/jetstream-inspector";

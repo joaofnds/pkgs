@@ -1,5 +1,8 @@
 import { beforeEach, describe, expect, it } from "bun:test";
-import { RejectingProbeLogger } from "@joaofnds/flume-test-support";
+import {
+	observedFailure,
+	RejectingProbeLogger,
+} from "@joaofnds/flume-test-support";
 import { GuardedBrokerProbe } from "./guarded-broker-probe";
 import { LoggingBrokerProbe } from "./logging-broker-probe";
 import { RecordingBrokerProbe } from "./test-support/recording-broker-probe";
@@ -32,11 +35,7 @@ const calls: readonly ProbeCall[] = [
 		invoke: (probe) => probe.dialFailed(new Error("connection refused")),
 		recorded: {
 			dialFailures: [
-				{
-					name: "Error",
-					message: "connection refused",
-					stack: expect.any(String),
-				},
+				observedFailure({ name: "Error", message: "connection refused" }),
 			],
 		},
 	},
@@ -46,11 +45,7 @@ const calls: readonly ProbeCall[] = [
 			probe.statusWatchFailed(new TypeError("status stream failed")),
 		recorded: {
 			statusWatchFailures: [
-				{
-					name: "TypeError",
-					message: "status stream failed",
-					stack: expect.any(String),
-				},
+				observedFailure({ name: "TypeError", message: "status stream failed" }),
 			],
 		},
 	},
@@ -60,11 +55,7 @@ const calls: readonly ProbeCall[] = [
 			probe.abandonedConnectionFailed(new RangeError("dial refused")),
 		recorded: {
 			abandonedConnectionFailures: [
-				{
-					name: "RangeError",
-					message: "dial refused",
-					stack: expect.any(String),
-				},
+				observedFailure({ name: "RangeError", message: "dial refused" }),
 			],
 		},
 	},

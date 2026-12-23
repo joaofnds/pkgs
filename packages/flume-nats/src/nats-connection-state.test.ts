@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "bun:test";
+import { observedFailure } from "@joaofnds/flume-test-support";
 import { PermissionViolationError, Status } from "@nats-io/transport-node";
 import { GuardedBrokerProbe } from "./guarded-broker-probe";
 import { NatsConnectionState } from "./nats-connection-state";
@@ -156,11 +157,7 @@ describe(NatsConnectionState, () => {
 		await feed.push(new TypeError("status stream failed"));
 
 		expect(probe.statusWatchFailures).toEqual([
-			{
-				name: "TypeError",
-				message: "status stream failed",
-				stack: expect.any(String),
-			},
+			observedFailure({ name: "TypeError", message: "status stream failed" }),
 		]);
 	});
 });

@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
+import { observedFailure } from "@joaofnds/flume-test-support";
 import { RedisBroker } from "../../src/redis-broker";
 import { RecordingBrokerProbe } from "../../src/test-support/recording-broker-probe";
 import { UnsupportedNodeSizeError } from "../../src/unsupported-node-size-error";
@@ -66,11 +67,10 @@ describe(RedisBroker, () => {
 			}).toEqual({
 				connected: true,
 				unknown: [
-					{
+					observedFailure({
 						name: "Error",
 						message: expect.stringMatching(/^NOPERM /),
-						stack: expect.any(String),
-					},
+					}),
 				],
 			});
 		});
