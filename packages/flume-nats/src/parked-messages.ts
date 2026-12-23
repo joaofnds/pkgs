@@ -1,13 +1,8 @@
-import {
-	FlumeInstance,
-	SubscriptionAddress,
-	TopologyReadRefusedError,
-} from "@joaofnds/flume";
+import { FlumeInstance, SubscriptionAddress } from "@joaofnds/flume";
 import { JetStreamManager, StoredMsg } from "@nats-io/jetstream";
 import { unlessMissing, untilAnswered } from "./jetstream-answers";
 import { JetStreamSession } from "./jetstream-session";
 import { parkingStreamName, parkingSubject } from "./nats-names";
-import { deniedPermission } from "./publish-failure";
 import { firstOnSubject } from "./stream-lookups";
 
 export interface ParkedRange {
@@ -46,23 +41,16 @@ export class ParkedMessages {
 	}
 }
 
-async function firstParked(
+function firstParked(
 	manager: JetStreamManager,
 	subscription: SubscriptionAddress,
 	from: number,
 ): Promise<StoredMsg | undefined> {
-	try {
-		return await unlessMissing(() =>
-			firstOnSubject(manager, {
-				stream: parkingStreamName(subscription.topic),
-				subject: parkingSubject(subscription),
-				from,
-			}),
-		);
-	} catch (cause) {
-		if (deniedPermission(cause))
-			throw new TopologyReadRefusedError("permission", cause);
-
-		throw cause;
-	}
+	return unlessMissing(() =>
+		firstOnSubject(manager, {
+			stream: parkingStreamName(subscription.topic),
+			subject: parkingSubject(subscription),
+			from,
+		}),
+	);
 }

@@ -23,11 +23,13 @@ import { RecordStream } from "./record-stream";
 import { StreamReplicas } from "./stream-replicas";
 import { TopicConsumers } from "./topic-consumers";
 import { TopicStreams } from "./topic-streams";
+import { topologyRead, topologyWrite } from "./topology-refusal";
 
 export class NatsTopologyStore implements TopologyStore {
 	readonly capsTopicBytes = true;
 	readonly capsTopicEntries = true;
 
+	private readonly session: () => JetStreamSession;
 	private readonly record: RecordStream;
 	private readonly topics: TopicStreams;
 	private readonly consumers: TopicConsumers;
@@ -46,6 +48,7 @@ export class NatsTopologyStore implements TopologyStore {
 		const requests = new AnsweredRequests(instance);
 		const shared = new StreamReplicas(session, requests, replicas);
 
+		this.session = session;
 		this.record = new RecordStream(session, requests, replicas);
 		this.topics = new TopicStreams(session, requests, shared, this.record);
 		this.consumers = new TopicConsumers(session, requests);
@@ -63,75 +66,85 @@ export class NatsTopologyStore implements TopologyStore {
 	}
 
 	serverTime(): Promise<number> {
-		return this.record.serverTime();
+		return this.reading(() => this.record.serverTime());
 	}
 
 	readEntry(address: TopologyEntryAddress): Promise<StoredEntry> {
-		return this.record.read(address);
+		return this.reading(() => this.record.read(address));
 	}
 
 	createEntry(address: TopologyEntryAddress, entryAt: EntryAt): Promise<Bytes> {
-		return this.record.create(address, entryAt);
+		return topologyWrite(() => this.record.create(address, entryAt));
 	}
 
 	replaceEntry(
 		address: TopologyEntryAddress,
 		replacement: EntryReplacement,
 	): Promise<boolean> {
-		return this.record.replace(address, replacement);
+		return topologyWrite(() => this.record.replace(address, replacement));
 	}
 
 	topicLength(topic: Topic): Promise<number> {
-		return this.topics.length(topic);
+		return this.reading(() => this.topics.length(topic));
 	}
 
 	inspectTopic(declaration: TopicDeclaration): Promise<BrokerResource> {
-		return this.topics.inspect(declaration);
+		return this.reading(() => this.topics.inspect(declaration));
 	}
 
 	createTopic(declaration: TopicDeclaration): Promise<void> {
-		return this.topics.create(declaration);
+		return topologyWrite(() => this.topics.create(declaration));
 	}
 
 	reconcileTopic(declaration: TopicDeclaration): Promise<void> {
-		return this.topics.reconcile(declaration);
+		return topologyWrite(() => this.topics.reconcile(declaration));
 	}
 
 	listSubscriptions(topic: Topic): Promise<readonly SubscriptionAddress[]> {
-		return this.topics.subscriptions(topic);
+		return this.reading(() => this.topics.subscriptions(topic));
 	}
 
 	deleteTopic(topic: Topic): Promise<void> {
-		return this.topics.delete(topic);
+		return topologyWrite(() => this.topics.delete(topic));
 	}
 
 	inspectPosition(subscription: Subscription): Promise<PositionResource> {
-		return subscription.delivery === DeliveryMode.Broadcast
-			? this.broadcast.inspect(subscription)
-			: this.competing.inspect(subscription);
+		return this.reading(() =>
+			subscription.delivery === DeliveryMode.Broadcast
+				? this.broadcast.inspect(subscription)
+				: this.competing.inspect(subscription),
+		);
 	}
 
 	createPosition(
 		subscription: Subscription,
 		start: SubscriptionStart,
 	): Promise<void> {
-		return subscription.delivery === DeliveryMode.Broadcast
-			? this.broadcast.create(subscription)
-			: this.competing.create(subscription, start);
+		return topologyWrite(() =>
+			subscription.delivery === DeliveryMode.Broadcast
+				? this.broadcast.create(subscription)
+				: this.competing.create(subscription, start),
+		);
 	}
 
 	async reconcilePosition(subscription: Subscription): Promise<void> {
 		if (subscription.delivery === DeliveryMode.Broadcast) return;
 
-		await this.competing.reconcile(subscription);
+		await topologyWrite(() => this.competing.reconcile(subscription));
 	}
 
-	async deletePosition(subscription: SubscriptionAddress): Promise<void> {
-		await this.consumers.deleteAll(subscription);
-		await this.competing.deleteMoved(subscription);
+	deletePosition(subscription: SubscriptionAddress): Promise<void> {
+		return topologyWrite(async () => {
+			await this.consumers.deleteAll(subscription);
+			await this.competing.deleteMoved(subscription);
+		});
 	}
 
 	deleteOwnPosition(subscription: Subscription): Promise<void> {
-		return this.broadcast.delete(subscription);
+		return topologyWrite(() => this.broadcast.delete(subscription));
+	}
+
+	private async reading<T>(read: () => Promise<T>): Promise<T> {
+		return topologyRead(this.session().state, read);
 	}
 }

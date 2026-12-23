@@ -5,7 +5,6 @@ import {
 	StoredEntry,
 	TopologyEntryAddress,
 	TopologyLostError,
-	TopologyReadRefusedError,
 } from "@joaofnds/flume";
 import { DiscardPolicy, StreamInfo } from "@nats-io/jetstream";
 import { AnsweredRequests } from "./answered-requests";
@@ -41,8 +40,7 @@ export class RecordStream {
 	}
 
 	async read(address: TopologyEntryAddress): Promise<StoredEntry> {
-		const { manager, state } = this.session();
-		if (!state.connected) throw new TopologyReadRefusedError("disconnected");
+		const { manager } = this.session();
 
 		return this.requests.send(() =>
 			readStoredEntry(manager, entrySubject(address)),

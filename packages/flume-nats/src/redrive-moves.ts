@@ -3,10 +3,8 @@ import {
 	FlumeInstance,
 	SubscriptionAddress,
 	TopologyLostError,
-	TopologyWriteRefusedError,
 } from "@joaofnds/flume";
 import { deleteParked } from "./delete-parked";
-import { wentUnanswered } from "./jetstream-answers";
 import { JetStreamSession } from "./jetstream-session";
 import {
 	redriveMessageId,
@@ -14,12 +12,9 @@ import {
 	redriveSubject,
 	StoredPosition,
 } from "./nats-names";
-import {
-	duplicateInProcess,
-	foundNoStream,
-	streamIsMissing,
-} from "./publish-failure";
+import { foundNoStream, streamIsMissing } from "./publish-failure";
 import { repeatedWhileInProcess } from "./repeated-while-in-process";
+import { topologyWrite } from "./topology-refusal";
 
 export interface RedriveMove {
 	readonly subscription: SubscriptionAddress;
@@ -33,22 +28,17 @@ export class RedriveMoves {
 		private readonly instance: Pick<FlumeInstance, "clock" | "random">,
 	) {}
 
-	async run(move: RedriveMove): Promise<boolean> {
+	run(move: RedriveMove): Promise<boolean> {
 		const { streams } = this.session().manager;
 		const { stream, sequence } = move.source;
 
-		try {
+		return topologyWrite(async () => {
 			const stored = await this.store(move);
 
 			await deleteParked(streams, stream, sequence);
 
 			return stored;
-		} catch (cause) {
-			if (wentUnanswered(cause) || duplicateInProcess(cause))
-				throw new TopologyWriteRefusedError("unavailable", cause);
-
-			throw cause;
-		}
+		});
 	}
 
 	private async store({

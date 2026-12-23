@@ -7,7 +7,6 @@ import {
 	RedriveRules,
 	StoredEntry,
 	SubscriptionAddress,
-	TopologyReadRefusedError,
 	unlistedPosition,
 } from "@joaofnds/flume";
 import { StoredMsg } from "@nats-io/jetstream";
@@ -21,6 +20,7 @@ import {
 import { ParkedMessages, ParkedRange } from "./parked-messages";
 import { readStoredEntry } from "./read-stored-entry";
 import { RedriveMoves } from "./redrive-moves";
+import { topologyRead } from "./topology-refusal";
 
 const SEQUENCE = /^[1-9][0-9]*$/;
 
@@ -41,12 +41,8 @@ export class NatsParkingStore implements ParkingStore {
 		page: ParkingPage,
 		signal: AbortSignal,
 	): Promise<readonly ParkedEntry[]> {
-		this.requireConnected();
-
-		const messages = await this.parked.read(
-			subscription,
-			rangeOf(page),
-			signal,
+		const messages = await topologyRead(this.session().state, () =>
+			this.parked.read(subscription, rangeOf(page), signal),
 		);
 
 		return messages.map(parkedEntry);
@@ -58,8 +54,17 @@ export class NatsParkingStore implements ParkingStore {
 		rules: RedriveRules,
 		signal: AbortSignal,
 	): Promise<RedriveOutcome> {
-		this.requireConnected();
+		return topologyRead(this.session().state, () =>
+			this.redriveOnce(subscription, page, rules, signal),
+		);
+	}
 
+	private async redriveOnce(
+		subscription: SubscriptionAddress,
+		page: ParkingPage,
+		rules: RedriveRules,
+		signal: AbortSignal,
+	): Promise<RedriveOutcome> {
 		const range = rangeOf(page);
 
 		rules.admit({
@@ -97,11 +102,6 @@ export class NatsParkingStore implements ParkingStore {
 		}
 
 		return { moved, skipped };
-	}
-
-	private requireConnected(): void {
-		if (!this.session().state.connected)
-			throw new TopologyReadRefusedError("disconnected");
 	}
 
 	private entryAt(subject: string, signal: AbortSignal): Promise<StoredEntry> {

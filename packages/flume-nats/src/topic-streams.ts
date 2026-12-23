@@ -5,7 +5,6 @@ import {
 	SubscriptionAddress,
 	Topic,
 	TopicDeclaration,
-	TopologyReadRefusedError,
 } from "@joaofnds/flume";
 import {
 	DiscardPolicy,
@@ -59,11 +58,8 @@ export class TopicStreams {
 	) {}
 
 	async length(topic: Topic): Promise<number> {
-		const { manager, state } = this.session();
-		if (!state.connected) throw new TopologyReadRefusedError("disconnected");
-
 		const info = await this.requests.unlessMissing(() =>
-			manager.streams.info(topicStreamName(topic)),
+			this.session().manager.streams.info(topicStreamName(topic)),
 		);
 
 		return info?.state.messages ?? 0;
