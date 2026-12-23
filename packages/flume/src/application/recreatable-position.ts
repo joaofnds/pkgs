@@ -1,6 +1,7 @@
 import { Subscription } from "../domain/subscription";
 import { activateConsumer } from "../mechanism/activate-consumer";
 import { ConsumerLifetime, hasEnded } from "../mechanism/consumer-lifetime";
+import { InFlightWork } from "../mechanism/in-flight-work";
 import { retryUntilAborted } from "../mechanism/retry-until-aborted";
 import { Clock } from "../ports/clock";
 import {
@@ -25,6 +26,7 @@ export interface PositionRecreation {
 	readonly sub: Subscription;
 	readonly terms: ConsumerTerms;
 	readonly deliver: (msg: DeliveredMessage) => Promise<void>;
+	readonly deliveries: InFlightWork;
 	readonly endingOf: (sub: Subscription) => Promise<TopologyEndReason>;
 	readonly recreate: (sub: Subscription) => Promise<void>;
 	readonly lost: (sub: Subscription) => void;
@@ -74,8 +76,10 @@ export class RecreatablePosition implements PreparedConsumer {
 
 	async stop(): Promise<void> {
 		this.stopping.abort();
+
 		await this.recovery;
 		await this.current.stop();
+
 		this.owner.stop();
 	}
 
@@ -109,7 +113,7 @@ export class RecreatablePosition implements PreparedConsumer {
 	}
 
 	private async recreated(): Promise<void> {
-		const { sub, endingOf, recreate, lost } = this.recreation;
+		const { sub, endingOf, recreate, lost, deliveries } = this.recreation;
 		const { signal } = this.stopping;
 		const ending = await this.retrying(() => endingOf(sub));
 
@@ -125,6 +129,8 @@ export class RecreatablePosition implements PreparedConsumer {
 		signal.throwIfAborted();
 
 		lost(sub);
+
+		await deliveries.drained(signal);
 
 		const next = await this.retrying(() => this.activated());
 

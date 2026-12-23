@@ -15,6 +15,7 @@ export class RecreatedPositions {
 	private refusal?: Error;
 	private endingRefusal?: Error;
 	private released: Promise<void> = Promise.resolve();
+	private handled: Promise<void> = Promise.resolve();
 
 	constructor(
 		private readonly topology: TopologyStore,
@@ -33,6 +34,14 @@ export class RecreatedPositions {
 		const held = Promise.withResolvers<void>();
 
 		this.released = held.promise;
+
+		return held.resolve;
+	}
+
+	holdHandlers(): () => void {
+		const held = Promise.withResolvers<void>();
+
+		this.handled = held.promise;
 
 		return held.resolve;
 	}
@@ -83,6 +92,7 @@ export class RecreatedPositions {
 
 	private async deliver(msg: DeliveredMessage): Promise<void> {
 		this.delivered.push(new TextDecoder().decode(msg.body));
+		await this.handled;
 		await msg.ack();
 	}
 }

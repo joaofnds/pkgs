@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 import { DeliveryMode, Topic } from "../index";
 import { MAX_RECONNECT_DELAY_MS } from "../mechanism/reconnect-delay";
-import { Consumer } from "../ports/consumer";
+import { Consumer, RunningConsumer } from "../ports/consumer";
 import { RollbackFailedError } from "../ports/rollback-failed-error";
 import { TopologyLostError } from "../ports/topology-lost-error";
 import { TopologyReadRefusedError } from "../ports/topology-read-refused-error";
@@ -88,6 +88,47 @@ describe(PositionRecreatingConsumer, () => {
 			},
 			[],
 		]);
+	});
+
+	describe("when a handler still runs as the position is created again", () => {
+		let handle: RunningConsumer;
+		let release: () => void;
+
+		beforeEach(async () => {
+			release = positions.holdHandlers();
+			handle = await positions.consumeThrough(consumer, refreshCache);
+			server.append(orders, utf8Bytes("before the loss"), 0);
+			await nextTurn();
+			endAsLost(broker, refreshCache);
+			await nextTurn();
+			server.append(orders, utf8Bytes("after the loss"), 0);
+			await nextTurn();
+		});
+
+		it("runs nothing beside it, since the new position has slots of its own", () => {
+			expect(positions.delivered).toEqual(["before the loss"]);
+		});
+
+		it("reads the new position once that handler ends", async () => {
+			release();
+			await nextTurn();
+
+			expect(positions.delivered).toEqual([
+				"before the loss",
+				"after the loss",
+			]);
+		});
+
+		it("reads nothing more once stopped, and leaves no position", async () => {
+			const stopped = handle.stop();
+			release();
+			await stopped;
+
+			expect({
+				delivered: positions.delivered,
+				positions: server.instancePositions(orders, 0),
+			}).toEqual({ delivered: ["before the loss"], positions: [] });
+		});
 	});
 
 	describe("when its position is lost while it stops", () => {

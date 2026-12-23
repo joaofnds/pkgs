@@ -1,5 +1,6 @@
 import { DeliveryMode } from "../domain/delivery-mode";
 import { Subscription } from "../domain/subscription";
+import { InFlightWork } from "../mechanism/in-flight-work";
 import { Clock } from "../ports/clock";
 import {
 	Consumer,
@@ -30,15 +31,15 @@ export class PositionRecreatingConsumer implements Consumer {
 		signal: AbortSignal,
 	): Promise<PreparedConsumer> {
 		const { consumer } = this.options;
-		const prepared = await consumer.prepare(sub, terms, deliver, signal);
+		if (sub.delivery !== DeliveryMode.Broadcast)
+			return consumer.prepare(sub, terms, deliver, signal);
 
-		if (sub.delivery !== DeliveryMode.Broadcast) return prepared;
+		const deliveries = new InFlightWork();
+		const tracked = (msg: DeliveredMessage) => deliveries.track(deliver(msg));
 
-		return new RecreatablePosition(prepared, {
-			...this.options,
-			sub,
-			terms,
-			deliver,
-		});
+		return new RecreatablePosition(
+			await consumer.prepare(sub, terms, tracked, signal),
+			{ ...this.options, sub, terms, deliver: tracked, deliveries },
+		);
 	}
 }
