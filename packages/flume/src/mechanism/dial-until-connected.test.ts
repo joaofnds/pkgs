@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "bun:test";
+import { elapse } from "../test-support/elapse";
 import { nextTurn } from "../test-support/event-loop-turn";
 import { rejectionOf } from "../test-support/rejection-of";
 import { ScriptedDials } from "../test-support/scripted-dials";
@@ -16,42 +17,40 @@ describe(dialUntilConnected, () => {
 	let failures: unknown[];
 	let closing: AbortController;
 
+	let dialling: Parameters<typeof dialUntilConnected<string>>[0];
+
 	beforeEach(() => {
 		clock = new FakeClock();
 		server = new ScriptedDials();
 		failures = [];
 		closing = new AbortController();
-	});
-
-	function dialling(): Promise<string> {
-		return dialUntilConnected({
+		dialling = {
 			dial: server.dial,
 			isPermanent: (cause) => cause === wrongPassword,
 			failed: (cause) => failures.push(cause),
 			clock,
 			random: new FakeRandom(middleJitter),
 			signal: closing.signal,
-		});
-	}
+		};
+	});
 
 	it("resolves with the connection the first dial opens", async () => {
 		server.answers("session");
 
-		expect(await dialling()).toBe("session");
+		expect(await dialUntilConnected(dialling)).toBe("session");
 	});
 
 	it("dials again after a delay that doubles with each failure", async () => {
 		server.fails(refused, refused, refused);
 		server.answers("session");
-		const connected = dialling();
-		const dialsAfterEach125Ms: number[] = [];
+		const connected = dialUntilConnected(dialling);
 		await nextTurn();
 
-		for (let elapsedMs = 125; elapsedMs <= 875; elapsedMs += 125) {
-			clock.advance(125);
-			await nextTurn();
-			dialsAfterEach125Ms.push(server.dials);
-		}
+		const dialsAfterEach125Ms = await server.dialsAfterEach({
+			clock,
+			steps: 7,
+			stepMs: 125,
+		});
 
 		expect(dialsAfterEach125Ms).toEqual([2, 2, 3, 3, 3, 3, 4]);
 		expect(await connected).toBe("session");
@@ -59,11 +58,10 @@ describe(dialUntilConnected, () => {
 
 	it("waits the whole delay before it dials again", async () => {
 		server.fails(refused);
-		void rejectionOf(dialling());
+		void rejectionOf(dialUntilConnected(dialling));
 		await nextTurn();
 
-		clock.advance(124);
-		await nextTurn();
+		await elapse(clock, 124);
 
 		expect(server.dials).toBe(1);
 	});
@@ -71,10 +69,9 @@ describe(dialUntilConnected, () => {
 	it("reports each failure it dials again after", async () => {
 		server.fails(refused, reset);
 		server.answers("session");
-		const connected = dialling();
+		const connected = dialUntilConnected(dialling);
 		await nextTurn();
-		clock.advance(125);
-		await nextTurn();
+		await elapse(clock, 125);
 		clock.advance(250);
 		await connected;
 
@@ -85,11 +82,13 @@ describe(dialUntilConnected, () => {
 		beforeEach(() => server.fails(wrongPassword));
 
 		it("rejects with it", async () => {
-			expect(await rejectionOf(dialling())).toBe(wrongPassword);
+			expect(await rejectionOf(dialUntilConnected(dialling))).toBe(
+				wrongPassword,
+			);
 		});
 
 		it("reports nothing, since its caller has it", async () => {
-			await rejectionOf(dialling());
+			await rejectionOf(dialUntilConnected(dialling));
 
 			expect(failures).toEqual([]);
 		});
@@ -101,14 +100,14 @@ describe(dialUntilConnected, () => {
 		it("never dials once aborted", async () => {
 			closing.abort(closed);
 
-			const rejection = await rejectionOf(dialling());
+			const rejection = await rejectionOf(dialUntilConnected(dialling));
 
 			expect([rejection, server.dials]).toEqual([closed, 0]);
 		});
 
 		it("rejects at once during a delay, leaving no timer", async () => {
 			server.fails(refused);
-			const rejection = rejectionOf(dialling());
+			const rejection = rejectionOf(dialUntilConnected(dialling));
 			await nextTurn();
 
 			closing.abort(closed);
@@ -119,7 +118,7 @@ describe(dialUntilConnected, () => {
 
 		it("resolves with the connection a dial in flight still opens, for its caller to close", async () => {
 			const dial = server.holds();
-			const connected = dialling();
+			const connected = dialUntilConnected(dialling);
 			await nextTurn();
 
 			closing.abort(closed);
@@ -130,7 +129,7 @@ describe(dialUntilConnected, () => {
 
 		it("rejects with its reason once the dial in flight fails, and reports no failure", async () => {
 			const dial = server.holds();
-			const rejection = rejectionOf(dialling());
+			const rejection = rejectionOf(dialUntilConnected(dialling));
 			await nextTurn();
 
 			closing.abort(closed);

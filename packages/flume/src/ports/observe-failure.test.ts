@@ -68,7 +68,7 @@ describe(observeFailure, () => {
 	it("observes an error whose name cannot be read without throwing", () => {
 		const hostile = new Error("unavailable");
 		Object.defineProperty(hostile, "name", {
-			get() {
+			get: () => {
 				throw new Error("getter");
 			},
 		});

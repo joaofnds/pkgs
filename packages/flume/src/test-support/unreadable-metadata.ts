@@ -1,7 +1,7 @@
 export function unreadableMetadata(
 	destination: unknown,
 	overrides: Record<string, unknown> = {},
-): unknown {
+): Record<string, unknown> {
 	return {
 		cause: "invalid-envelope",
 		brokerId: "7",

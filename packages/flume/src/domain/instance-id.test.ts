@@ -17,9 +17,7 @@ describe(instanceIdFrom, () => {
 	});
 
 	it.each([7, 9])("refuses %p bytes, naming the random source", (count) => {
-		const build = () => instanceIdFrom(new Uint8Array(count));
-
-		expect(build).toThrow(
+		expect(() => instanceIdFrom(new Uint8Array(count))).toThrow(
 			anError(InvalidFlumeConfigurationError, { field: "random.bytes" }),
 		);
 	});

@@ -1,15 +1,12 @@
 import { describe, expect, it } from "bun:test";
 import {
-	DeliveryMode,
 	InvalidNameError,
 	NameKind,
-	RetryPolicy,
-	Subscription,
 	SubscriptionAddress,
 	Topic,
 } from "../index";
 import { anError } from "../test-support/an-error";
-import { RecordingHandler } from "../testing/recording-handler";
+import { ordersSubscription } from "../test-support/orders-subscription";
 
 type Props = ConstructorParameters<typeof SubscriptionAddress>[0];
 
@@ -21,16 +18,9 @@ describe(SubscriptionAddress, () => {
 	};
 
 	it("has the key of the subscription it names", () => {
-		const subscription = new Subscription({
-			...charge,
-			handler: new RecordingHandler(),
-			retry: new RetryPolicy({ maxAttempts: 1 }),
-			delivery: DeliveryMode.Competing,
-		});
-
 		const address = new SubscriptionAddress(charge);
 
-		expect(address.key()).toBe(subscription.key());
+		expect(address.key()).toBe(ordersSubscription("charge").key());
 	});
 
 	it.each<[string, Partial<Props>]>([
@@ -49,8 +39,8 @@ describe(SubscriptionAddress, () => {
 		["namespace", { namespace: "Billing" }],
 		["subscription", { name: "old charge" }],
 	])("refuses an invalid %s name", (kind, change) => {
-		const construct = () => new SubscriptionAddress({ ...charge, ...change });
-
-		expect(construct).toThrow(anError(InvalidNameError, { kind }));
+		expect(() => new SubscriptionAddress({ ...charge, ...change })).toThrow(
+			anError(InvalidNameError, { kind }),
+		);
 	});
 });

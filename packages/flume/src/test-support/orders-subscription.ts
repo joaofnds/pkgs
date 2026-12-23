@@ -1,24 +1,12 @@
-import { DeliveryMode, RetryPolicy, Subscription, Topic } from "../index";
-import { RecordingHandler } from "../testing/recording-handler";
+import { Subscription } from "../index";
+import {
+	BillingSubscriptionProps,
+	billingSubscription,
+} from "./billing-subscription";
 
 export function ordersSubscription(
 	name: string,
-	options: {
-		topic?: Topic;
-		delivery?: DeliveryMode;
-		slots?: number;
-		leaseMs?: number;
-		maxAttempts?: number;
-	} = {},
+	terms: Omit<BillingSubscriptionProps, "topic" | "name"> = {},
 ): Subscription {
-	return new Subscription({
-		topic: options.topic ?? new Topic("orders"),
-		namespace: "billing",
-		name,
-		handler: new RecordingHandler(),
-		retry: new RetryPolicy({ maxAttempts: options.maxAttempts ?? 1 }),
-		delivery: options.delivery ?? DeliveryMode.Competing,
-		slots: options.slots,
-		leaseMs: options.leaseMs,
-	});
+	return billingSubscription({ topic: "orders", name, ...terms });
 }

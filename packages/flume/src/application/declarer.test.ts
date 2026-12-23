@@ -1,12 +1,15 @@
-import { describe, expect, it } from "bun:test";
-import { defaultDeduplicationWindow } from "../domain/deduplication-window";
+import { beforeEach, describe, expect, it } from "bun:test";
 import { DeliveryMode } from "../domain/delivery-mode";
 import { Retention } from "../domain/retention";
 import { Topic } from "../domain/topic";
 import { TopicDeclaration } from "../domain/topic-declaration";
-import { TopicSettings, TopologyEntry } from "../domain/topology-entry";
+import { TopologyEntry } from "../domain/topology-entry";
+import { agedSettings } from "../test-support/aged-settings";
+import { agedTopic } from "../test-support/aged-topic";
+import { jsonBytes } from "../test-support/json-bytes";
 import { ordersSubscription } from "../test-support/orders-subscription";
 import { RacedTopologyStore } from "../test-support/raced-topology-store";
+import { utf8Bytes } from "../test-support/utf8-bytes";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeServer } from "../testing/fake-server";
 import { FakeTopologyStore, UNGUARDED } from "../testing/fake-topology-store";
@@ -20,30 +23,30 @@ const orders = new TopicDeclaration({
 	retention: Retention.DEFAULT,
 });
 
+const charge = ordersSubscription("charge", { maxAttempts: 3 });
+const broadcast = ordersSubscription("charge", {
+	delivery: DeliveryMode.Broadcast,
+	maxAttempts: 3,
+});
+
 describe(Declarer, () => {
 	describe("when another writer creates each resource between its inspection and its create", () => {
-		function racedStore(): RacedTopologyStore {
-			const store = new RacedTopologyStore(new FakeServer(), new FakeClock());
+		let store: RacedTopologyStore;
 
+		beforeEach(() => {
+			store = new RacedTopologyStore(new FakeServer(), new FakeClock());
 			store.loseTopicCreatesTo([
 				{ field: "max_msgs", declared: -1, actual: 1_000 },
 			]);
 			store.losePositionCreatesTo([
 				{ field: "ack_wait", declared: 30_000, actual: 5_000 },
 			]);
-
-			return store;
-		}
+		});
 
 		it("reports each setting the other writer's resources hold differently as drift on a declare", async () => {
-			const outcome = await new Declarer(racedStore()).declare({
+			const outcome = await new Declarer(store).declare({
 				topics: [orders],
-				subscriptions: [
-					ordersSubscription("charge", {
-						delivery: DeliveryMode.Competing,
-						maxAttempts: 3,
-					}),
-				],
+				subscriptions: [charge],
 			});
 
 			expect(outcome.drift).toEqual([
@@ -60,35 +63,19 @@ describe(Declarer, () => {
 		});
 
 		it("reports the setting the other writer's position holds differently as drift on a verify", async () => {
-			const store = racedStore();
 			await new Declarer(store).declare({
 				topics: [orders],
 				subscriptions: [],
 			});
 			await new Declarer(store).declare({
 				topics: [],
-				subscriptions: [
-					ordersSubscription("charge", {
-						delivery: DeliveryMode.Broadcast,
-						maxAttempts: 3,
-					}),
-				],
+				subscriptions: [broadcast],
 			});
-			await store.deletePosition(
-				ordersSubscription("charge", {
-					delivery: DeliveryMode.Broadcast,
-					maxAttempts: 3,
-				}),
-			);
+			await store.deletePosition(broadcast);
 
 			const outcome = await new Declarer(store).verify({
 				topics: [],
-				subscriptions: [
-					ordersSubscription("charge", {
-						delivery: DeliveryMode.Broadcast,
-						maxAttempts: 3,
-					}),
-				],
+				subscriptions: [broadcast],
 			});
 
 			expect(outcome.drift).toEqual([
@@ -105,44 +92,53 @@ describe(Declarer, () => {
 	});
 
 	describe("when a subscription's position is gone", () => {
-		const subscription = ordersSubscription("charge", {
-			delivery: DeliveryMode.Competing,
-			maxAttempts: 3,
-		});
-		const unreadable = new TextEncoder().encode("{");
-		const newer = new TextEncoder().encode(JSON.stringify({ version: 2 }));
-
-		function endingWith(
-			address: "topic" | "subscription",
-			bytes: Uint8Array,
-		): Promise<string> {
-			const server = new FakeServer();
-
-			server.createEntry(
-				address === "topic"
-					? { kind: "topic", topic }
-					: { kind: "subscription", subscription },
-				bytes,
-			);
-			const store = new FakeTopologyStore(server, new FakeClock(), UNGUARDED);
-
-			return new Declarer(store).endingOf(subscription);
-		}
+		const topicEntry = { kind: "topic", topic } as const;
+		const subscriptionEntry = {
+			kind: "subscription",
+			subscription: charge,
+		} as const;
+		const unreadable = utf8Bytes("{");
+		const newer = jsonBytes({ version: 2 });
 
 		it.each([
-			["subscription", "undecodable", unreadable, "invalid-record"],
-			[
-				"subscription",
-				"of a newer version",
-				newer,
-				"unsupported-record-version",
-			],
-			["topic", "undecodable", unreadable, "invalid-record"],
-			["topic", "of a newer version", newer, "unsupported-record-version"],
+			{
+				entry: "subscription",
+				state: "undecodable",
+				address: subscriptionEntry,
+				bytes: unreadable,
+				reason: "invalid-record",
+			},
+			{
+				entry: "subscription",
+				state: "of a newer version",
+				address: subscriptionEntry,
+				bytes: newer,
+				reason: "unsupported-record-version",
+			},
+			{
+				entry: "topic",
+				state: "undecodable",
+				address: topicEntry,
+				bytes: unreadable,
+				reason: "invalid-record",
+			},
+			{
+				entry: "topic",
+				state: "of a newer version",
+				address: topicEntry,
+				bytes: newer,
+				reason: "unsupported-record-version",
+			},
 		] as const)(
-			"ends it with the entry's cause when its %s entry is %s",
-			async (address, _, bytes, reason) => {
-				expect(await endingWith(address, bytes)).toBe(reason);
+			"ends it with the entry's cause when its $entry entry is $state",
+			async ({ address, bytes, reason }) => {
+				const server = new FakeServer();
+				server.createEntry(address, bytes);
+				const store = new FakeTopologyStore(server, new FakeClock(), UNGUARDED);
+
+				const ending = await new Declarer(store).endingOf(charge);
+
+				expect(ending).toBe(reason);
 			},
 		);
 	});
@@ -153,139 +149,92 @@ describe(Declarer, () => {
 		const LATER_AGE_MS = 60_000;
 		const REFUNDS_AGE_MS = 90_000;
 
-		function aged(declared: Topic, maxAgeMs: number): TopicDeclaration {
-			return new TopicDeclaration({
-				topic: declared,
-				owner: "billing",
-				retention: Retention.untilAcknowledged({ maxAgeMs }),
-			});
-		}
+		let topology: FakeTopologyStore;
 
-		function store(): FakeTopologyStore {
-			return new FakeTopologyStore(
+		beforeEach(() => {
+			topology = new FakeTopologyStore(
 				new FakeServer(),
 				new FakeClock(),
 				UNGUARDED,
 			);
-		}
-
-		function recorded(maxAgeMs: number): TopicSettings {
-			return {
-				strategy: "untilAcknowledged",
-				maxAgeMs,
-				deduplicationWindowMs: defaultDeduplicationWindow(maxAgeMs),
-			};
-		}
+		});
 
 		it("reports the retention recorded for a topic it declares, over its own", async () => {
-			const topology = store();
 			await new Declarer(topology).declare({
-				topics: [aged(topic, RECORDED_AGE_MS)],
+				topics: [agedTopic(topic, RECORDED_AGE_MS)],
 				subscriptions: [],
 			});
 
 			const { retentions } = await new Declarer(topology).declare({
-				topics: [aged(topic, LATER_AGE_MS)],
+				topics: [agedTopic(topic, LATER_AGE_MS)],
 				subscriptions: [],
 			});
 
 			expect(retentions).toEqual(
-				new Map([[topic.key(), recorded(RECORDED_AGE_MS)]]),
+				new Map([[topic.key(), agedSettings(RECORDED_AGE_MS)]]),
 			);
 		});
 
 		it("reports the retention recorded for the topic of a subscription it declares on another instance's topic", async () => {
-			const topology = store();
 			await new Declarer(topology).declare({
-				topics: [aged(topic, RECORDED_AGE_MS)],
+				topics: [agedTopic(topic, RECORDED_AGE_MS)],
 				subscriptions: [],
 			});
 
 			const { retentions } = await new Declarer(topology).declare({
 				topics: [],
-				subscriptions: [
-					ordersSubscription("charge", {
-						delivery: DeliveryMode.Competing,
-						maxAttempts: 3,
-					}),
-				],
+				subscriptions: [charge],
 			});
 
 			expect(retentions).toEqual(
-				new Map([[topic.key(), recorded(RECORDED_AGE_MS)]]),
+				new Map([[topic.key(), agedSettings(RECORDED_AGE_MS)]]),
 			);
 		});
 
 		it("reports the retention recorded for the topic of a subscription it verifies", async () => {
-			const topology = store();
 			await new Declarer(topology).declare({
-				topics: [aged(topic, RECORDED_AGE_MS)],
-				subscriptions: [
-					ordersSubscription("charge", {
-						delivery: DeliveryMode.Competing,
-						maxAttempts: 3,
-					}),
-				],
+				topics: [agedTopic(topic, RECORDED_AGE_MS)],
+				subscriptions: [charge],
 			});
 
 			const { retentions } = await new Declarer(topology).verify({
 				topics: [],
-				subscriptions: [
-					ordersSubscription("charge", {
-						delivery: DeliveryMode.Competing,
-						maxAttempts: 3,
-					}),
-				],
+				subscriptions: [charge],
 			});
 
 			expect(retentions).toEqual(
-				new Map([[topic.key(), recorded(RECORDED_AGE_MS)]]),
+				new Map([[topic.key(), agedSettings(RECORDED_AGE_MS)]]),
 			);
 		});
 
 		it("rereads the retentions recorded for its topics and for its subscriptions' topics", async () => {
-			const topology = store();
 			await new Declarer(topology).declare({
-				topics: [aged(topic, RECORDED_AGE_MS), aged(refunds, REFUNDS_AGE_MS)],
-				subscriptions: [
-					ordersSubscription("charge", {
-						delivery: DeliveryMode.Competing,
-						maxAttempts: 3,
-					}),
+				topics: [
+					agedTopic(topic, RECORDED_AGE_MS),
+					agedTopic(refunds, REFUNDS_AGE_MS),
 				],
+				subscriptions: [charge],
 			});
 
 			const { retentions } = await new Declarer(topology).observe(
 				{
-					topics: [aged(refunds, REFUNDS_AGE_MS)],
-					subscriptions: [
-						ordersSubscription("charge", {
-							delivery: DeliveryMode.Competing,
-							maxAttempts: 3,
-						}),
-					],
+					topics: [agedTopic(refunds, REFUNDS_AGE_MS)],
+					subscriptions: [charge],
 				},
 				[],
 			);
 
 			expect(retentions).toEqual(
 				new Map([
-					[refunds.key(), recorded(REFUNDS_AGE_MS)],
-					[topic.key(), recorded(RECORDED_AGE_MS)],
+					[refunds.key(), agedSettings(REFUNDS_AGE_MS)],
+					[topic.key(), agedSettings(RECORDED_AGE_MS)],
 				]),
 			);
 		});
 
 		it("reports a subscription's topic whose entry it cannot reread as unread", async () => {
 			const server = new FakeServer();
-			const subscription = ordersSubscription("charge", {
-				delivery: DeliveryMode.Competing,
-				maxAttempts: 3,
-			});
-			server.createEntry(
-				{ kind: "topic", topic },
-				new TextEncoder().encode("{"),
-			);
+			server.createEntry({ kind: "topic", topic }, utf8Bytes("{"));
 			const topology = new FakeTopologyStore(
 				server,
 				new FakeClock(),
@@ -295,7 +244,7 @@ describe(Declarer, () => {
 			const { unread } = await new Declarer(topology).observe(
 				{
 					topics: [],
-					subscriptions: [subscription],
+					subscriptions: [charge],
 				},
 				[],
 			);
@@ -315,10 +264,7 @@ describe(Declarer, () => {
 				retention: Retention.DEFAULT,
 			});
 			const server = new FakeServer();
-			server.createEntry(
-				{ kind: "topic", topic },
-				new TextEncoder().encode("{"),
-			);
+			server.createEntry({ kind: "topic", topic }, utf8Bytes("{"));
 			server.createEntry(
 				{ kind: "topic", topic: refunds.topic },
 				TopologyEntry.forTopic(

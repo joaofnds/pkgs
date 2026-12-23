@@ -7,6 +7,7 @@ import {
 	type ParkedExpiryObservation,
 	type Probe,
 	type SubscriptionObservation,
+	type TopologyDriftObservation,
 } from "../index";
 import { FakeProbe } from "./fake-probe";
 
@@ -20,135 +21,127 @@ const msg: DeliveryObservation = { topic: "orders", id: "1", deliveryCount: 1 };
 const error: FailureObservation = { name: "Error", message: "unavailable" };
 
 interface Recording {
-	readonly recorded: readonly unknown[];
-	readonly expected: readonly unknown[];
+	readonly report: (probe: FakeProbe) => void;
+	readonly recorded: (probe: FakeProbe) => readonly unknown[];
+	readonly expected: unknown;
 }
 
-const records: Record<keyof Probe, (probe: FakeProbe) => Recording> = {
-	subscriptionEnded(probe) {
-		probe.subscriptionEnded({
-			reason: "failed",
-			cause: error,
-		});
-		return {
-			recorded: probe.subscriptionEndings,
-			expected: [{ reason: "failed", cause: error }],
-		};
-	},
-	topologyDrift(probe) {
-		const drift = {
-			topic: "orders",
-			field: "max_msgs",
-			declared: -1,
-			actual: 1_000,
-		};
+const drift: TopologyDriftObservation = {
+	topic: "orders",
+	field: "max_msgs",
+	declared: -1,
+	actual: 1_000,
+};
+const gap: GapObservation = {
+	topic: "orders",
+	namespace: "billing",
+	subscription: "charge",
+	cause: "never-delivered",
+	count: 2,
+	bound: "exact",
+};
+const expiry: ParkedExpiryObservation = {
+	topic: "orders",
+	namespace: "billing",
+	subscription: "charge",
+	count: 2,
+	bound: "exact",
+};
+const timing = { handlerDurationMs: 1, endToEndLatencyMs: 2 };
 
-		probe.topologyDrift(drift);
-
-		return { recorded: probe.topologyDrifts, expected: [drift] };
+const records: Record<keyof Probe, Recording> = {
+	subscriptionEnded: {
+		report: (probe) =>
+			probe.subscriptionEnded({ reason: "failed", cause: error }),
+		recorded: (probe) => probe.subscriptionEndings,
+		expected: { reason: "failed", cause: error },
 	},
-	topologyRereadFailed(probe) {
-		const failure = { topic: "orders", cause: error };
-
-		probe.topologyRereadFailed(failure);
-
-		return { recorded: probe.topologyRereadFailures, expected: [failure] };
+	topologyDrift: {
+		report: (probe) => probe.topologyDrift(drift),
+		recorded: (probe) => probe.topologyDrifts,
+		expected: drift,
 	},
-	readFailed(probe) {
-		probe.readFailed(sub, error);
-		return { recorded: probe.readFailedCalls, expected: [{ sub, error }] };
+	topologyRereadFailed: {
+		report: (probe) =>
+			probe.topologyRereadFailed({ topic: "orders", cause: error }),
+		recorded: (probe) => probe.topologyRereadFailures,
+		expected: { topic: "orders", cause: error },
 	},
-	sweepFailed(probe) {
-		probe.sweepFailed({ name: "orders" }, error);
-		return {
-			recorded: probe.sweepFailedCalls,
-			expected: [{ topic: { name: "orders" }, error }],
-		};
+	readFailed: {
+		report: (probe) => probe.readFailed(sub, error),
+		recorded: (probe) => probe.readFailedCalls,
+		expected: { sub, error },
 	},
-	gap(probe) {
-		const gap: GapObservation = {
-			topic: "orders",
-			namespace: "billing",
-			subscription: "charge",
-			cause: "never-delivered",
-			count: 2,
-			bound: "exact",
-		};
-
-		probe.gap(gap);
-
-		return { recorded: probe.gapCalls, expected: [gap] };
+	sweepFailed: {
+		report: (probe) => probe.sweepFailed({ name: "orders" }, error),
+		recorded: (probe) => probe.sweepFailedCalls,
+		expected: { topic: { name: "orders" }, error },
 	},
-	parkedExpired(probe) {
-		const expiry: ParkedExpiryObservation = {
-			topic: "orders",
-			namespace: "billing",
-			subscription: "charge",
-			count: 2,
-			bound: "exact",
-		};
-
-		probe.parkedExpired(expiry);
-
-		return { recorded: probe.parkedExpiredCalls, expected: [expiry] };
+	gap: {
+		report: (probe) => probe.gap(gap),
+		recorded: (probe) => probe.gapCalls,
+		expected: gap,
 	},
-	published(probe) {
-		probe.published({ name: "orders" });
-		return { recorded: probe.publishedTopics, expected: [{ name: "orders" }] };
+	parkedExpired: {
+		report: (probe) => probe.parkedExpired(expiry),
+		recorded: (probe) => probe.parkedExpiredCalls,
+		expected: expiry,
 	},
-	publishFailed(probe) {
-		probe.publishFailed({ name: "orders" }, { ...error, reason: "deadline" });
-		return {
-			recorded: probe.publishFailedCalls,
-			expected: [
-				{
-					topic: { name: "orders" },
-					failure: { ...error, reason: "deadline" },
-				},
-			],
-		};
+	published: {
+		report: (probe) => probe.published({ name: "orders" }),
+		recorded: (probe) => probe.publishedTopics,
+		expected: { name: "orders" },
 	},
-	handled(probe) {
-		probe.handled(sub, msg, { handlerDurationMs: 1, endToEndLatencyMs: 2 });
-		return {
-			recorded: probe.handledCalls,
-			expected: [
-				{ sub, msg, timing: { handlerDurationMs: 1, endToEndLatencyMs: 2 } },
-			],
-		};
+	publishFailed: {
+		report: (probe) =>
+			probe.publishFailed({ name: "orders" }, { ...error, reason: "deadline" }),
+		recorded: (probe) => probe.publishFailedCalls,
+		expected: {
+			topic: { name: "orders" },
+			failure: { ...error, reason: "deadline" },
+		},
 	},
-	failed(probe) {
-		probe.failed(sub, msg, error);
-		return { recorded: probe.failedCalls, expected: [{ sub, msg, error }] };
+	handled: {
+		report: (probe) => probe.handled(sub, msg, timing),
+		recorded: (probe) => probe.handledCalls,
+		expected: { sub, msg, timing },
 	},
-	ackFailed(probe) {
-		probe.ackFailed(sub, msg, error);
-		return { recorded: probe.ackFailedCalls, expected: [{ sub, msg, error }] };
+	failed: {
+		report: (probe) => probe.failed(sub, msg, error),
+		recorded: (probe) => probe.failedCalls,
+		expected: { sub, msg, error },
 	},
-	parked(probe) {
-		probe.parked(sub, msg, "exhausted");
-		return {
-			recorded: probe.parkedCalls,
-			expected: [{ sub, msg, cause: "exhausted" }],
-		};
+	ackFailed: {
+		report: (probe) => probe.ackFailed(sub, msg, error),
+		recorded: (probe) => probe.ackFailedCalls,
+		expected: { sub, msg, error },
 	},
-	dropped(probe) {
-		probe.dropped(sub, msg, "exhausted");
-		return {
-			recorded: probe.droppedCalls,
-			expected: [{ sub, msg, cause: "exhausted" }],
-		};
+	parked: {
+		report: (probe) => probe.parked(sub, msg, "exhausted"),
+		recorded: (probe) => probe.parkedCalls,
+		expected: { sub, msg, cause: "exhausted" },
 	},
-	parkFailed(probe) {
-		probe.parkFailed(sub, msg, error);
-		return { recorded: probe.parkFailedCalls, expected: [{ sub, msg, error }] };
+	dropped: {
+		report: (probe) => probe.dropped(sub, msg, "exhausted"),
+		recorded: (probe) => probe.droppedCalls,
+		expected: { sub, msg, cause: "exhausted" },
+	},
+	parkFailed: {
+		report: (probe) => probe.parkFailed(sub, msg, error),
+		recorded: (probe) => probe.parkFailedCalls,
+		expected: { sub, msg, error },
 	},
 };
 
 describe(FakeProbe, () => {
-	it.each(Object.entries(records))("records every %s call", (_, call) => {
-		const { recorded, expected } = call(new FakeProbe());
+	it.each(Object.entries(records))(
+		"records every %s call",
+		(_, { report, recorded, expected }) => {
+			const probe = new FakeProbe();
 
-		expect(recorded).toEqual(expected);
-	});
+			report(probe);
+
+			expect(recorded(probe)).toEqual([expected]);
+		},
+	);
 });

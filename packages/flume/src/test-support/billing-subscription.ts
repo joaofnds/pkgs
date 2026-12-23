@@ -1,27 +1,31 @@
-import {
-	DeliveryMode,
-	type EventHandler,
-	RetryPolicy,
-	Subscription,
-	Topic,
-} from "../index";
+import { DeliveryMode, RetryPolicy, Subscription, Topic } from "../index";
 import { RecordingHandler } from "../testing/recording-handler";
+
+type SubscriptionProps = ConstructorParameters<typeof Subscription>[0];
+
+export interface BillingSubscriptionProps extends Partial<
+	Omit<SubscriptionProps, "topic" | "namespace" | "name" | "retry">
+> {
+	readonly topic: string;
+	readonly name: string;
+	readonly maxAttempts?: number;
+}
 
 export function billingSubscription({
 	topic,
 	name,
 	handler = new RecordingHandler(),
-}: {
-	readonly topic: string;
-	readonly name: string;
-	readonly handler?: EventHandler;
-}): Subscription {
+	maxAttempts = 1,
+	delivery = DeliveryMode.Competing,
+	...terms
+}: BillingSubscriptionProps): Subscription {
 	return new Subscription({
 		topic: new Topic(topic),
 		namespace: "billing",
 		name,
 		handler,
-		retry: new RetryPolicy({ maxAttempts: 1 }),
-		delivery: DeliveryMode.Competing,
+		retry: new RetryPolicy({ maxAttempts }),
+		delivery,
+		...terms,
 	});
 }

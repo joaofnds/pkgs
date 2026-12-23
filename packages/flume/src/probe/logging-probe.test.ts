@@ -28,15 +28,19 @@ describe(LoggingProbe, () => {
 	});
 
 	it("attributes unconfirmed broadcast settlement to the affected member", () => {
-		const unconfirmedFor = (instanceId: string) =>
-			probe.ackFailed(
-				{ ...sub, delivery: DeliveryMode.Broadcast },
-				{ ...deliveryObservation(), instanceId, stage: "nack" },
-				{ name: "TimeoutError", message: "reply lost" },
-			);
+		const broadcast = { ...sub, delivery: DeliveryMode.Broadcast };
+		const reply = { name: "TimeoutError", message: "reply lost" };
 
-		unconfirmedFor("east");
-		unconfirmedFor("west");
+		probe.ackFailed(
+			broadcast,
+			{ ...deliveryObservation(), instanceId: "east", stage: "nack" },
+			reply,
+		);
+		probe.ackFailed(
+			broadcast,
+			{ ...deliveryObservation(), instanceId: "west", stage: "nack" },
+			reply,
+		);
 
 		expect(logger.lines.map((line) => line.fields.instanceId)).toEqual([
 			"east",

@@ -8,52 +8,15 @@ import {
 	UnsupportedEnvelopeVersionError,
 } from "../index";
 import { anError } from "../test-support/an-error";
+import { envelopeBytes } from "../test-support/envelope-bytes";
+import { frameWithIdentity } from "../test-support/frame-with-identity";
 import { Envelope } from "./envelope";
-import {
-	FIXED_HEADER_BYTES,
-	HEADER_LENGTH_OFFSET,
-	ID_LENGTH_OFFSET,
-	PRODUCER_LENGTH_OFFSET,
-	TIMESTAMP_OFFSET,
-	VERSION,
-} from "./envelope-format";
+import { TIMESTAMP_OFFSET } from "./envelope-format";
 import { MAX_LIVE_FRAME_BYTES } from "./frame-limits";
 
 describe(Envelope, () => {
 	const id = new EventId({ producer: "billing", value: "evt" });
 
-	function frameWithIdentity({
-		producer,
-		value,
-	}: {
-		readonly producer: string;
-		readonly value: string;
-	}): Uint8Array {
-		const encoder = new TextEncoder();
-		const producerBytes = encoder.encode(producer);
-		const valueBytes = encoder.encode(value);
-		const headerLength =
-			FIXED_HEADER_BYTES + producerBytes.length + valueBytes.length;
-		const frame = new Uint8Array(headerLength);
-		const view = new DataView(frame.buffer);
-
-		view.setUint8(0, VERSION);
-		view.setUint16(HEADER_LENGTH_OFFSET, headerLength);
-		view.setUint16(PRODUCER_LENGTH_OFFSET, producerBytes.length);
-		view.setUint16(ID_LENGTH_OFFSET, valueBytes.length);
-		frame.set(producerBytes, FIXED_HEADER_BYTES);
-		frame.set(valueBytes, FIXED_HEADER_BYTES + producerBytes.length);
-
-		return frame;
-	}
-
-	function emptyFrame(): Uint8Array {
-		return new Envelope({
-			id,
-			dispatchedAt: new Date(0),
-			payload: new Uint8Array(),
-		}).toBytes();
-	}
 	it("round-trips version, dispatchedAt, and payload", () => {
 		const dispatchedAt = new Date("2026-06-18T00:00:00.000Z");
 		const payload = new Uint8Array([1, 2, 3]);
@@ -180,7 +143,7 @@ describe(Envelope, () => {
 		["past the date range", 8.64e15 + 1],
 		["before the date range", -8.64e15 - 1],
 	])("rejects a timestamp that is %s", (_, time) => {
-		const frame = emptyFrame();
+		const frame = envelopeBytes(id, new Uint8Array());
 		new DataView(frame.buffer).setFloat64(TIMESTAMP_OFFSET, time);
 
 		expect(() => Envelope.parse(frame)).toThrow(
@@ -192,7 +155,7 @@ describe(Envelope, () => {
 		["the latest", 8.64e15],
 		["the earliest", -8.64e15],
 	])("reads %s time a date can hold", (_, time) => {
-		const frame = emptyFrame();
+		const frame = envelopeBytes(id, new Uint8Array());
 		new DataView(frame.buffer).setFloat64(TIMESTAMP_OFFSET, time);
 
 		expect(Envelope.parse(frame).dispatchedAt.getTime()).toBe(time);

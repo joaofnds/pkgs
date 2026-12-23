@@ -6,18 +6,14 @@ import {
 	EventId,
 	type Probe,
 	PublishRefusedError,
-	RetryPolicy,
-	Subscription,
 	SubscriptionAddress,
 	SweepRefusedError,
 	Topic,
 } from "../index";
-import { consume } from "../testing/consume";
-import { FakeClock } from "../testing/fake-clock";
+import { AnsweringProbe } from "../test-support/answering-probe";
+import { attemptOf } from "../test-support/attempt-of";
+import { billingSubscription } from "../test-support/billing-subscription";
 import { FakeProbe } from "../testing/fake-probe";
-import { FakeRandom } from "../testing/fake-random";
-import { FakeServer } from "../testing/fake-server";
-import { RecordingHandler } from "../testing/recording-handler";
 import { ThrowingProbe } from "../testing/throwing-probe";
 import { AttemptReport, GuardedProbe } from "./guarded-probe";
 
@@ -30,14 +26,7 @@ describe(GuardedProbe, () => {
 	const topic = new Topic("user.created");
 	const eventId = new EventId({ producer: "billing", value: "order-42" });
 	const timing = { handlerDurationMs: 5, endToEndLatencyMs: 12 };
-	const sub = new Subscription({
-		topic,
-		namespace: "billing",
-		name: "send-email",
-		handler: new RecordingHandler(),
-		retry: new RetryPolicy({ maxAttempts: 1 }),
-		delivery: DeliveryMode.Competing,
-	});
+	const sub = billingSubscription({ topic: topic.name, name: "send-email" });
 	const failure: ConsumerFailure = {
 		status: "terminal",
 		reason: "failed",
@@ -137,27 +126,10 @@ describe(GuardedProbe, () => {
 		probe = new GuardedProbe(delegate);
 	});
 
-	async function attempt(): Promise<AttemptReport> {
-		const broker = new FakeServer().connect({
-			id: "0000000000000001",
-			clock: new FakeClock(),
-			random: new FakeRandom(),
-		});
-
-		await broker.connect(new AbortController().signal);
-		await consume(broker, sub, async () => {});
-		const msg = await broker.deliverFresh(sub, {
-			id: "1",
-			body: new Uint8Array(),
-		});
-
-		return { sub, msg, handlerInvoked: true };
-	}
-
 	it.each(["nack", "extend"] as const)(
 		"reports a failed %s as a failed settlement at that stage",
 		async (stage) => {
-			const delivered = await attempt();
+			const delivered = await attemptOf(sub);
 
 			probe.settlementFailed(delivered, new Error("reply lost"), stage);
 
@@ -173,7 +145,7 @@ describe(GuardedProbe, () => {
 	it.each(Object.entries(members))(
 		"forwards %s to the delegate",
 		async (_, { call, recorded }) => {
-			const delivered = await attempt();
+			const delivered = await attemptOf(sub);
 
 			call(probe, delivered);
 
@@ -182,8 +154,9 @@ describe(GuardedProbe, () => {
 	);
 
 	it("identifies which delivery mode ended for two registrations with the same name", () => {
-		const broadcast = new Subscription({
-			...sub,
+		const broadcast = billingSubscription({
+			topic: topic.name,
+			name: sub.name,
 			delivery: DeliveryMode.Broadcast,
 		});
 		const failure: ConsumerFailure = {
@@ -222,14 +195,14 @@ describe(GuardedProbe, () => {
 		"swallows an error the delegate throws from %s",
 		async (_, { call }) => {
 			const throwing = new GuardedProbe(new ThrowingProbe());
-			const delivered = await attempt();
+			const delivered = await attemptOf(sub);
 
 			expect(() => call(throwing, delivered)).not.toThrow();
 		},
 	);
 
 	it("reports metadata without handing the probe authority over delivery", async () => {
-		const delivered = await attempt();
+		const delivered = await attemptOf(sub);
 
 		probe.handled(delivered, timing);
 
@@ -242,7 +215,7 @@ describe(GuardedProbe, () => {
 	});
 
 	it("reports immutable metadata", async () => {
-		const delivered = await attempt();
+		const delivered = await attemptOf(sub);
 
 		probe.handled(delivered, timing);
 
@@ -255,11 +228,7 @@ describe(GuardedProbe, () => {
 
 	it("contains a rejected async callback after returning to the caller", () => {
 		const rejecting = new GuardedProbe(
-			Object.assign(new FakeProbe(), {
-				published: async () => {
-					throw new Error("telemetry unavailable");
-				},
-			}),
+			new AnsweringProbe(Promise.reject(new Error("telemetry unavailable"))),
 		);
 
 		const returned = rejecting.published(topic);
@@ -271,9 +240,7 @@ describe(GuardedProbe, () => {
 		const foreign = runInNewContext(
 			"Promise.reject(new Error('telemetry unavailable'))",
 		);
-		const probe = new GuardedProbe(
-			Object.assign(new FakeProbe(), { published: () => foreign }),
-		);
+		const probe = new GuardedProbe(new AnsweringProbe(foreign));
 
 		probe.published(topic);
 
@@ -289,7 +256,7 @@ describe(GuardedProbe, () => {
 	])(
 		"keeps a thrown object outside the failure observation: %s",
 		async (_, thrown) => {
-			const delivered = await attempt();
+			const delivered = await attemptOf(sub);
 
 			probe.failed(delivered, thrown ?? delivered.msg);
 
@@ -301,7 +268,7 @@ describe(GuardedProbe, () => {
 	);
 
 	it("retains a thrown string as the failure message", async () => {
-		probe.failed(await attempt(), "storage unavailable");
+		probe.failed(await attemptOf(sub), "storage unavailable");
 
 		expect(delegate.failedCalls[0].error.message).toBe("storage unavailable");
 	});

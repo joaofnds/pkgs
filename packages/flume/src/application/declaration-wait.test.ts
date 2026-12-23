@@ -1,155 +1,88 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 import { DeliveryMode } from "../domain/delivery-mode";
 import { InvalidDeclarationError } from "../domain/invalid-declaration-error";
-import { Retention } from "../domain/retention";
-import { RetryPolicy } from "../domain/retry-policy";
-import { Subscription } from "../domain/subscription";
-import { SubscriptionStart } from "../domain/subscription-start";
-import { Topic } from "../domain/topic";
-import { TopicDeclaration } from "../domain/topic-declaration";
-import { TopologyDriftObservation } from "../ports/probe";
+import { DEFAULT_RETENTION_AGE_MS } from "../domain/retention";
 import { TopologyReadRefusedError } from "../ports/topology-read-refused-error";
 import { TopologyWriteRefusedError } from "../ports/topology-write-refused-error";
+import { elapse } from "../test-support/elapse";
 import { nextTurn } from "../test-support/event-loop-turn";
 import { GatedTopologyStore } from "../test-support/gated-topology-store";
+import { ordersOwnedBy } from "../test-support/orders-owned-by";
+import { ordersSubscription } from "../test-support/orders-subscription";
+import { RecordedWait } from "../test-support/recorded-wait";
 import { rejectionOf } from "../test-support/rejection-of";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeServer } from "../testing/fake-server";
 import { UNGUARDED } from "../testing/fake-topology-store";
-import { RecordingHandler } from "../testing/recording-handler";
-import { DeclarationMode } from "./declaration-mode";
+import { DECLARATION_REREAD_PERIOD_MS } from "./declaration-reread-period";
 import { DeclarationWait } from "./declaration-wait";
 import { Declarer } from "./declarer";
-import { TopologyEnd } from "./topology-end";
 
-const topic = new Topic("orders");
+const ordersDeclaration = ordersOwnedBy("orders", DEFAULT_RETENTION_AGE_MS);
+const charge = ordersSubscription("charge");
 
 describe(DeclarationWait, () => {
 	let clock: FakeClock;
 	let server: FakeServer;
 	let store: GatedTopologyStore;
-	let admitted: Subscription[];
-	let ended: TopologyEnd[];
-	let refused: { subscription: Subscription; cause: unknown }[];
-	let failed: { subscription: Subscription; cause: unknown }[];
-	let drift: TopologyDriftObservation[];
-	let handedOff: { subscription: Subscription; mode: DeclarationMode }[];
-	let endedElsewhere: Set<Subscription>;
+	let owner: Declarer;
+	let settled: RecordedWait;
 	let wait: DeclarationWait;
-	let charge: Subscription;
 
 	beforeEach(() => {
 		clock = new FakeClock();
 		server = new FakeServer();
 		store = new GatedTopologyStore(server, clock, UNGUARDED);
-		admitted = [];
-		ended = [];
-		refused = [];
-		failed = [];
-		drift = [];
-		handedOff = [];
-		endedElsewhere = new Set();
-		wait = waiting(() => 60_000);
-		charge = billing("charge");
-	});
-
-	function waiting(delayMs: (failedSettles: number) => number) {
-		return new DeclarationWait({
+		owner = new Declarer(store);
+		settled = new RecordedWait();
+		wait = new DeclarationWait({
+			...settled.reports,
 			clock,
 			keeps: "declaration",
-			waits: (subscription) => !endedElsewhere.has(subscription),
-			handOff: (subscription, mode) => {
-				handedOff.push({ subscription, mode });
-			},
 			declarer: new Declarer(store),
-			admit: async (subscription) => {
-				admitted.push(subscription);
-			},
-			end: (end) => {
-				ended.push(end);
-			},
-			refuse: (subscription, cause) => {
-				refused.push({ subscription, cause });
-			},
-			failed: (subscription, cause) => {
-				failed.push({ subscription, cause });
-			},
-			drifted: (observed) => {
-				drift.push(...observed);
-			},
-			delayMs,
+			delayMs: () => DECLARATION_REREAD_PERIOD_MS,
 		});
-	}
-
-	function billing(
-		name: string,
-		from: SubscriptionStart = "new",
-		maxAttempts = 1,
-	): Subscription {
-		return new Subscription({
-			topic,
-			namespace: "billing",
-			name,
-			handler: new RecordingHandler(),
-			retry: new RetryPolicy({ maxAttempts }),
-			delivery: DeliveryMode.Competing,
-			from,
-		});
-	}
-
-	function ownerDeclaresTopic(
-		subscriptions: readonly Subscription[] = [],
-	): Promise<unknown> {
-		return new Declarer(store).declare({
-			topics: [
-				new TopicDeclaration({
-					topic,
-					owner: "orders",
-					retention: Retention.DEFAULT,
-				}),
-			],
-			subscriptions,
-		});
-	}
-
-	async function periodPasses(): Promise<void> {
-		clock.advance(60_000);
-		await nextTurn();
-	}
+	});
 
 	it("admits a subscription once its topic is declared and a period passes", async () => {
 		wait.start([charge], "create");
-		await ownerDeclaresTopic();
+		await owner.declare(ordersDeclaration);
 
-		await periodPasses();
+		await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
 
-		expect(admitted).toEqual([charge]);
+		expect(settled.admitted).toEqual([charge]);
 	});
 
 	it("waits the delay its failed settles call for before each settle", async () => {
-		wait = waiting((failedSettles) => [1_000, 5_000][failedSettles]);
+		wait = new DeclarationWait({
+			...settled.reports,
+			clock,
+			keeps: "declaration",
+			declarer: new Declarer(store),
+			delayMs: (failedSettles) => [1_000, 5_000][failedSettles],
+		});
 		wait.start([charge], "create");
-		clock.advance(1_000);
-		await nextTurn();
-		await ownerDeclaresTopic();
+		await elapse(clock, 1_000);
+		await owner.declare(ordersDeclaration);
 
-		clock.advance(4_999);
-		await nextTurn();
-		const early = [...admitted];
-		clock.advance(1);
-		await nextTurn();
+		await elapse(clock, 4_999);
+		const early = [...settled.admitted];
+		await elapse(clock, 1);
 
-		expect({ early, admitted }).toEqual({ early: [], admitted: [charge] });
+		expect({ early, admitted: settled.admitted }).toEqual({
+			early: [],
+			admitted: [charge],
+		});
 	});
 
 	it("settles a verifying start without writing the subscription's entry", async () => {
 		wait.start([charge], "verify");
-		await ownerDeclaresTopic();
+		await owner.declare(ordersDeclaration);
 
-		await periodPasses();
+		await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
 
 		expect({
-			admitted,
+			admitted: settled.admitted,
 			entry: server.subscriptionEntry({
 				topic: "orders",
 				namespace: "billing",
@@ -160,21 +93,19 @@ describe(DeclarationWait, () => {
 
 	describe("when the server refuses the subscription's position", () => {
 		it("hands the subscription over to the wait for positions", async () => {
-			const refresh = new Subscription({
-				topic,
-				namespace: "billing",
-				name: "refresh-cache",
-				handler: new RecordingHandler(),
-				retry: new RetryPolicy({ maxAttempts: 1 }),
+			const refresh = ordersSubscription("refresh-cache", {
 				delivery: DeliveryMode.Broadcast,
 			});
 			wait.start([refresh], "create");
-			await ownerDeclaresTopic();
+			await owner.declare(ordersDeclaration);
 			server.failPositionCreatesWith(new TopologyWriteRefusedError("memory"));
 
-			await periodPasses();
+			await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
 
-			expect({ handedOff, pending: clock.pendingTimers }).toEqual({
+			expect({
+				handedOff: settled.handedOff,
+				pending: clock.pendingTimers,
+			}).toEqual({
 				handedOff: [{ subscription: refresh, mode: "create" }],
 				pending: 0,
 			});
@@ -184,13 +115,16 @@ describe(DeclarationWait, () => {
 	describe("when the entry a re-read finds records other settings", () => {
 		beforeEach(async () => {
 			wait.start([charge], "create");
-			await ownerDeclaresTopic([billing("charge", "new", 3)]);
+			await owner.declare({
+				...ordersDeclaration,
+				subscriptions: [ordersSubscription("charge", { maxAttempts: 3 })],
+			});
 
-			await periodPasses();
+			await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
 		});
 
 		it("reports the difference as drift", () => {
-			expect(drift).toEqual([
+			expect(settled.drift).toEqual([
 				{
 					topic: "orders",
 					namespace: "billing",
@@ -203,19 +137,22 @@ describe(DeclarationWait, () => {
 		});
 
 		it("admits the subscription", () => {
-			expect(admitted).toEqual([charge]);
+			expect(settled.admitted).toEqual([charge]);
 		});
 	});
 
 	describe("when a re-read finds the subscription's position deleted", () => {
 		it("ends it as lost instead of admitting it", async () => {
-			await ownerDeclaresTopic([charge]);
+			await owner.declare({
+				...ordersDeclaration,
+				subscriptions: [charge],
+			});
 			server.deletePosition(charge);
 			wait.start([charge], "create");
 
-			await periodPasses();
+			await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
 
-			expect({ admitted, ended }).toEqual({
+			expect({ admitted: settled.admitted, ended: settled.ended }).toEqual({
 				admitted: [],
 				ended: [{ subscription: charge, reason: "lost", lost: ["messages"] }],
 			});
@@ -227,20 +164,20 @@ describe(DeclarationWait, () => {
 
 		beforeEach(async () => {
 			wait.start([charge], "create");
-			await ownerDeclaresTopic();
+			await owner.declare(ordersDeclaration);
 			store.failNextRead(reset);
 
-			await periodPasses();
+			await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
 		});
 
 		it("hands over the subscription and the error", () => {
-			expect(failed).toEqual([{ subscription: charge, cause: reset }]);
+			expect(settled.failed).toEqual([{ subscription: charge, cause: reset }]);
 		});
 
 		it("re-reads again the next period", async () => {
-			await periodPasses();
+			await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
 
-			expect(admitted).toEqual([charge]);
+			expect(settled.admitted).toEqual([charge]);
 		});
 	});
 
@@ -250,10 +187,14 @@ describe(DeclarationWait, () => {
 			wait.start([charge], "create");
 			store.failNextRead(refusal);
 
-			await periodPasses();
-			await periodPasses();
+			await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
+			await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
 
-			expect({ refused, failed, pending: clock.pendingTimers }).toEqual({
+			expect({
+				refused: settled.refused,
+				failed: settled.failed,
+				pending: clock.pendingTimers,
+			}).toEqual({
 				refused: [{ subscription: charge, cause: refusal }],
 				failed: [],
 				pending: 0,
@@ -263,13 +204,13 @@ describe(DeclarationWait, () => {
 
 	describe("when a re-read refuses the subscription's declaration", () => {
 		it("refuses it instead of admitting it", async () => {
-			const archive = billing("archive", "retained");
+			const archive = ordersSubscription("archive", { from: "retained" });
 			wait.start([archive], "create");
-			await ownerDeclaresTopic();
+			await owner.declare(ordersDeclaration);
 
-			await periodPasses();
+			await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
 
-			expect({ admitted, refused }).toEqual({
+			expect({ admitted: settled.admitted, refused: settled.refused }).toEqual({
 				admitted: [],
 				refused: [
 					{
@@ -286,27 +227,27 @@ describe(DeclarationWait, () => {
 
 	describe("when the re-read of one subscription fails", () => {
 		it("admits the others the same period", async () => {
-			const refund = billing("refund");
+			const refund = ordersSubscription("refund");
 			wait.start([charge, refund], "create");
-			await ownerDeclaresTopic();
+			await owner.declare(ordersDeclaration);
 			store.failNextRead(new Error("connection reset"));
 
-			await periodPasses();
+			await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
 
-			expect(admitted).toEqual([refund]);
+			expect(settled.admitted).toEqual([refund]);
 		});
 	});
 
 	describe("when a waiting subscription ended for another cause", () => {
 		it("drops it without settling it again", async () => {
 			wait.start([charge], "create");
-			await ownerDeclaresTopic();
-			endedElsewhere.add(charge);
+			await owner.declare(ordersDeclaration);
+			settled.endedElsewhere.add(charge);
 
-			await periodPasses();
+			await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
 
 			expect({
-				admitted,
+				admitted: settled.admitted,
 				position: server.inspectPosition(charge).kind,
 				pending: clock.pendingTimers,
 			}).toEqual({ admitted: [], position: "absent", pending: 0 });
@@ -332,7 +273,7 @@ describe(DeclarationWait, () => {
 
 		it("leaves no re-read of an earlier start pending", () => {
 			wait.start([charge], "create");
-			wait.start([billing("refund")], "create");
+			wait.start([ordersSubscription("refund")], "create");
 
 			wait.stop();
 
@@ -352,7 +293,7 @@ describe(DeclarationWait, () => {
 		it("schedules no further re-read", async () => {
 			wait.start([charge], "create");
 			store.hold();
-			clock.advance(60_000);
+			clock.advance(DECLARATION_REREAD_PERIOD_MS);
 
 			wait.stop();
 			store.release();
@@ -362,11 +303,11 @@ describe(DeclarationWait, () => {
 		});
 
 		it("settles none of the batch it had not reached", async () => {
-			const refund = billing("refund");
+			const refund = ordersSubscription("refund");
 			wait.start([charge, refund], "create");
-			await ownerDeclaresTopic();
+			await owner.declare(ordersDeclaration);
 			store.hold();
-			clock.advance(60_000);
+			clock.advance(DECLARATION_REREAD_PERIOD_MS);
 
 			wait.stop();
 			store.release();
@@ -381,29 +322,29 @@ describe(DeclarationWait, () => {
 		it("reports no failure of the re-read its stop left behind", async () => {
 			wait.start([charge], "create");
 			store.hold();
-			clock.advance(60_000);
+			clock.advance(DECLARATION_REREAD_PERIOD_MS);
 			store.failNextRead(new Error("connection closed"));
 
 			wait.stop();
 			store.release();
 			await nextTurn();
 
-			expect(failed).toEqual([]);
+			expect(settled.failed).toEqual([]);
 		});
 
 		it("ends its stop once the re-read in flight has admitted the subscription", async () => {
 			wait.start([charge], "create");
-			await ownerDeclaresTopic();
+			await owner.declare(ordersDeclaration);
 			store.hold();
-			clock.advance(60_000);
+			clock.advance(DECLARATION_REREAD_PERIOD_MS);
 
 			wait.stop();
 			const drained = wait.drained(new AbortController().signal);
-			const admittedAtStop = [...admitted];
+			const admittedAtStop = [...settled.admitted];
 			store.release();
 			await drained;
 
-			expect({ admittedAtStop, admitted }).toEqual({
+			expect({ admittedAtStop, admitted: settled.admitted }).toEqual({
 				admittedAtStop: [],
 				admitted: [charge],
 			});
@@ -411,9 +352,9 @@ describe(DeclarationWait, () => {
 
 		it("rejects with its signal's reason once the signal aborts while the re-read is in flight", async () => {
 			wait.start([charge], "create");
-			await ownerDeclaresTopic();
+			await owner.declare(ordersDeclaration);
 			store.hold();
-			clock.advance(60_000);
+			clock.advance(DECLARATION_REREAD_PERIOD_MS);
 			const deadline = new AbortController();
 			const exceeded = new Error("stop deadline");
 

@@ -17,6 +17,7 @@ import {
 	TopologyLostError,
 } from "../index";
 import { anError } from "../test-support/an-error";
+import { billingSubscription } from "../test-support/billing-subscription";
 import { nextTurn, settlesWithinATurn } from "../test-support/event-loop-turn";
 import { ordersOwnedBy } from "../test-support/orders-owned-by";
 import { ordersSubscription } from "../test-support/orders-subscription";
@@ -35,8 +36,9 @@ const SECOND_INSTANCE = "0000000000000002";
 const orders = new Topic("orders");
 
 describe(FakeBroker, () => {
-	const sub = ordersSubscription("send-email", {
-		topic: new Topic("user.created"),
+	const sub = billingSubscription({
+		topic: "user.created",
+		name: "send-email",
 	});
 	const eventId = new EventId({ producer: "billing", value: "order-42" });
 	let clock: FakeClock;
@@ -2013,7 +2015,7 @@ describe(FakeBroker, () => {
 		it("ends each consumer of a deleted topic as lost", async () => {
 			const sibling = await consume(
 				broker,
-				ordersSubscription("audit", { topic: sub.topic }),
+				billingSubscription({ topic: "user.created", name: "audit" }),
 				async () => {},
 			);
 
@@ -2096,12 +2098,12 @@ describe(FakeBroker, () => {
 		it("ends the consumers of a deleted position as lost", async () => {
 			const lostConsumer = await consume(
 				broker,
-				ordersSubscription("charge", { topic: sub.topic }),
+				billingSubscription({ topic: "user.created", name: "charge" }),
 				async () => {},
 			);
 
 			broker.server.deletePosition(
-				ordersSubscription("charge", { topic: sub.topic }),
+				billingSubscription({ topic: "user.created", name: "charge" }),
 			);
 
 			expect(lostConsumer.lifetime.state).toEqual(lost);
@@ -2110,17 +2112,17 @@ describe(FakeBroker, () => {
 		it("leaves the consumers of a deleted position's siblings running", async () => {
 			const sibling = await consume(
 				broker,
-				ordersSubscription("audit", { topic: sub.topic }),
+				billingSubscription({ topic: "user.created", name: "audit" }),
 				async () => {},
 			);
 			await consume(
 				broker,
-				ordersSubscription("charge", { topic: sub.topic }),
+				billingSubscription({ topic: "user.created", name: "charge" }),
 				async () => {},
 			);
 
 			broker.server.deletePosition(
-				ordersSubscription("charge", { topic: sub.topic }),
+				billingSubscription({ topic: "user.created", name: "charge" }),
 			);
 
 			expect(sibling.lifetime.state).toEqual({ status: "running" });
@@ -2133,7 +2135,10 @@ describe(FakeBroker, () => {
 		});
 
 		it("starts a recreated position without what the deleted one held", async () => {
-			const charge = ordersSubscription("charge", { topic: sub.topic });
+			const charge = billingSubscription({
+				topic: "user.created",
+				name: "charge",
+			});
 			const first = await consume(broker, charge, async () => {});
 			await first.stop();
 			await broker.publish(sub.topic, Uint8Array.of(1), eventId);
@@ -2148,7 +2153,8 @@ describe(FakeBroker, () => {
 		});
 
 		describe("when a position starts from what its topic retains", () => {
-			const charge = () => ordersSubscription("charge", { topic: sub.topic });
+			const charge = () =>
+				billingSubscription({ topic: "user.created", name: "charge" });
 
 			async function bodiesSeenByRetainedStart(): Promise<number[][]> {
 				broker.server.createPosition(charge(), "retained");

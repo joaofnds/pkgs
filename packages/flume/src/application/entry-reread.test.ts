@@ -1,19 +1,19 @@
 import { beforeEach, describe, expect, it } from "bun:test";
-import { Retention } from "../domain/retention";
-import { Topic } from "../domain/topic";
-import { TopicDeclaration } from "../domain/topic-declaration";
+import { DEFAULT_RETENTION_AGE_MS } from "../domain/retention";
+import { elapse } from "../test-support/elapse";
 import { nextTurn } from "../test-support/event-loop-turn";
 import { GatedTopologyStore } from "../test-support/gated-topology-store";
+import { ordersOwnedBy } from "../test-support/orders-owned-by";
 import { ordersSubscription } from "../test-support/orders-subscription";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeServer } from "../testing/fake-server";
 import { UNGUARDED } from "../testing/fake-topology-store";
+import { DECLARATION_REREAD_PERIOD_MS } from "./declaration-reread-period";
 import { Declarer } from "./declarer";
 import { EntryReread } from "./entry-reread";
 import { ServerClock } from "./server-clock";
 import { TopologyObservation } from "./topology-observation";
 
-const topic = new Topic("orders");
 const maxAttemptsDrift = {
 	topic: "orders",
 	namespace: "billing",
@@ -36,13 +36,7 @@ describe(EntryReread, () => {
 
 		store = new GatedTopologyStore(server, clock, UNGUARDED);
 		await new Declarer(store).declare({
-			topics: [
-				new TopicDeclaration({
-					topic,
-					owner: "billing",
-					retention: Retention.DEFAULT,
-				}),
-			],
+			...ordersOwnedBy("billing", DEFAULT_RETENTION_AGE_MS),
 			subscriptions: [ordersSubscription("charge", { maxAttempts: 3 })],
 		});
 		reads = [];
@@ -65,16 +59,11 @@ describe(EntryReread, () => {
 		});
 	});
 
-	async function periodPasses(): Promise<void> {
-		clock.advance(60_000);
-		await nextTurn();
-	}
-
 	it("hands over what the record holds differently each period", async () => {
 		reread.start();
 
-		await periodPasses();
-		await periodPasses();
+		await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
+		await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
 
 		expect(reads.map(({ drift }) => drift)).toEqual([
 			[maxAttemptsDrift],
@@ -85,42 +74,35 @@ describe(EntryReread, () => {
 	describe("when an entry cannot be read", () => {
 		const reset = new Error("connection reset");
 
-		function observed() {
-			return reads.map(({ drift, unread }) => ({
-				drift,
-				unread: unread.map(({ source, cause }) => ({ source, cause })),
-			}));
-		}
-
 		beforeEach(async () => {
 			reread.start();
 			store.failNextRead(reset);
 
-			await periodPasses();
+			await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
 		});
 
 		it("hands it over with its error", () => {
-			expect(observed()).toEqual([
-				{
+			expect(reads).toEqual([
+				expect.objectContaining({
 					drift: [],
 					unread: [
-						{
+						expect.objectContaining({
 							source: {
 								topic: "orders",
 								namespace: "billing",
 								subscription: "charge",
 							},
 							cause: reset,
-						},
+						}),
 					],
-				},
+				}),
 			]);
 		});
 
 		it("re-reads it again the next period", async () => {
-			await periodPasses();
+			await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
 
-			expect(observed()[1]).toEqual({ drift: [maxAttemptsDrift], unread: [] });
+			expect(reads[1]).toMatchObject({ drift: [maxAttemptsDrift], unread: [] });
 		});
 	});
 
@@ -131,7 +113,7 @@ describe(EntryReread, () => {
 			reread.start();
 			store.failNextServerTime(reset);
 
-			await periodPasses();
+			await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
 		});
 
 		it("hands over the error", () => {
@@ -139,7 +121,7 @@ describe(EntryReread, () => {
 		});
 
 		it("re-reads again the next period", async () => {
-			await periodPasses();
+			await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
 
 			expect(reads).toHaveLength(1);
 		});
@@ -159,7 +141,7 @@ describe(EntryReread, () => {
 		it("schedules no further re-read", async () => {
 			reread.start();
 			store.hold();
-			clock.advance(60_000);
+			clock.advance(DECLARATION_REREAD_PERIOD_MS);
 
 			reread.stop();
 			store.release();
@@ -171,7 +153,7 @@ describe(EntryReread, () => {
 		it("hands over nothing the re-read finds after the stop", async () => {
 			reread.start();
 			store.hold();
-			clock.advance(60_000);
+			clock.advance(DECLARATION_REREAD_PERIOD_MS);
 			store.failNextRead(new Error("connection closed"));
 
 			reread.stop();

@@ -1,39 +1,30 @@
 import { beforeEach, describe, expect, it } from "bun:test";
-import { DeliveryMode, RetryPolicy, Subscription, Topic } from "../index";
+import { DeliveryMode, Topic } from "../index";
 import { MAX_RECONNECT_DELAY_MS } from "../mechanism/reconnect-delay";
-import { Consumer, DeliveredMessage } from "../ports/consumer";
+import { Consumer } from "../ports/consumer";
 import { ConsumerRollbackFailedError } from "../ports/consumer-rollback-failed-error";
 import { TopologyLostError } from "../ports/topology-lost-error";
 import { AlteringLaterConsumers } from "../test-support/altering-later-consumers";
 import { anError } from "../test-support/an-error";
+import { connectedBroker } from "../test-support/connected-broker";
+import { elapse } from "../test-support/elapse";
+import { endAsLost } from "../test-support/end-as-lost";
 import { nextTurn } from "../test-support/event-loop-turn";
 import { LosingOnStop } from "../test-support/losing-on-stop";
+import { ordersSubscription } from "../test-support/orders-subscription";
+import { RecreatedPositions } from "../test-support/recreated-positions";
 import { rejectionOf } from "../test-support/rejection-of";
+import { utf8Bytes } from "../test-support/utf8-bytes";
 import { FakeBroker } from "../testing/fake-broker";
 import { FakeClock } from "../testing/fake-clock";
-import { FakeRandom } from "../testing/fake-random";
 import { FakeServer, instancePositionKey } from "../testing/fake-server";
-import { RecordingHandler } from "../testing/recording-handler";
 import { PositionRecreatingConsumer } from "./position-recreating-consumer";
-import { TopologyEndReason } from "./topology-end";
 
 const orders = new Topic("orders");
-const refreshCache = new Subscription({
-	topic: orders,
-	namespace: "billing",
-	name: "refresh-cache",
-	handler: new RecordingHandler(),
-	retry: new RetryPolicy({ maxAttempts: 1 }),
+const refreshCache = ordersSubscription("refresh-cache", {
 	delivery: DeliveryMode.Broadcast,
 });
-const charge = new Subscription({
-	topic: orders,
-	namespace: "billing",
-	name: "charge",
-	handler: new RecordingHandler(),
-	retry: new RetryPolicy({ maxAttempts: 1 }),
-	delivery: DeliveryMode.Competing,
-});
+const charge = ordersSubscription("charge");
 
 const INSTANCE_ID = "0000000000000001";
 
@@ -42,74 +33,28 @@ describe(PositionRecreatingConsumer, () => {
 	let clock: FakeClock;
 	let broker: FakeBroker;
 	let consumer: Consumer;
-	let recreations: Subscription[];
-	let ending: (sub: Subscription) => Promise<TopologyEndReason>;
-	let recreate: (sub: Subscription) => Promise<void>;
-	let lost: Subscription[];
-	let delivered: string[];
+	let positions: RecreatedPositions;
 
 	beforeEach(async () => {
 		server = new FakeServer();
 		clock = new FakeClock();
-		broker = server.connect({
-			id: INSTANCE_ID,
-			clock,
-			random: new FakeRandom(),
-		});
-		await broker.connect(new AbortController().signal);
+		broker = await connectedBroker(server, { clock, id: INSTANCE_ID });
 		consumer = broker;
-		recreations = [];
-		ending = async () => "lost";
-		recreate = async (sub) => {
-			recreations.push(sub);
-		};
-		lost = [];
-		delivered = [];
+		positions = new RecreatedPositions(clock);
 	});
 
-	async function running(sub: Subscription) {
-		const recreating = new PositionRecreatingConsumer({
-			consumer,
-			endingOf: (sub) => ending(sub),
-			recreate: (recreated) => recreate(recreated),
-			lost: (subscription) => lost.push(subscription),
-			clock,
-			random: new FakeRandom(),
-		});
-		const handle = await recreating.prepare(
-			sub,
-			{ leaseMs: sub.leaseMs, removesAcknowledged: false },
-			async (msg: DeliveredMessage) => {
-				delivered.push(new TextDecoder().decode(msg.body));
-				await msg.ack();
-			},
-		);
-
-		await handle.activate();
-
-		return handle;
-	}
-
-	function lose(sub: Subscription): void {
-		broker.lose((affected) => affected.key() === sub.key());
-	}
-
-	function publish(body: string): void {
-		server.append(orders, new TextEncoder().encode(body), 0);
-	}
-
 	it("creates a lost broadcast position again and reads the messages published after it", async () => {
-		const handle = await running(refreshCache);
-		lose(refreshCache);
+		const handle = await positions.consumeThrough(consumer, refreshCache);
+		endAsLost(broker, refreshCache);
 		await nextTurn();
 
-		publish("after the loss");
+		server.append(orders, utf8Bytes("after the loss"), 0);
 		await nextTurn();
 
 		expect({
-			recreated: recreations.map((sub) => sub.key()),
+			recreated: positions.created.map((sub) => sub.key()),
 			state: handle.lifetime.state,
-			delivered,
+			delivered: positions.delivered,
 		}).toEqual({
 			recreated: [refreshCache.key()],
 			state: { status: "running" },
@@ -118,16 +63,18 @@ describe(PositionRecreatingConsumer, () => {
 	});
 
 	it("records the lost broadcast position as a loss of unknown size once it is created again", async () => {
-		await running(refreshCache);
+		await positions.consumeThrough(consumer, refreshCache);
 
-		lose(refreshCache);
+		endAsLost(broker, refreshCache);
 		await nextTurn();
 
-		expect(lost.map((sub) => sub.key())).toEqual([refreshCache.key()]);
+		expect(positions.lost.map((sub) => sub.key())).toEqual([
+			refreshCache.key(),
+		]);
 	});
 
 	it("ends as stopped when stopped while it reads", async () => {
-		const handle = await running(refreshCache);
+		const handle = await positions.consumeThrough(consumer, refreshCache);
 
 		await handle.stop();
 
@@ -140,11 +87,15 @@ describe(PositionRecreatingConsumer, () => {
 		});
 
 		it("ends with the loss without creating the position again", async () => {
-			const handle = await running(refreshCache);
+			const handle = await positions.consumeThrough(consumer, refreshCache);
 
 			await handle.stop();
 
-			expect([await handle.lifetime.terminal, recreations, lost]).toEqual([
+			expect([
+				await handle.lifetime.terminal,
+				positions.created,
+				positions.lost,
+			]).toEqual([
 				{
 					status: "terminal",
 					reason: "lost",
@@ -157,11 +108,11 @@ describe(PositionRecreatingConsumer, () => {
 	});
 
 	it("leaves a competing consumer's loss to end it", async () => {
-		const handle = await running(charge);
+		const handle = await positions.consumeThrough(consumer, charge);
 
-		lose(charge);
+		endAsLost(broker, charge);
 
-		expect([await handle.lifetime.terminal, recreations]).toEqual([
+		expect([await handle.lifetime.terminal, positions.created]).toEqual([
 			{
 				status: "terminal",
 				reason: "lost",
@@ -173,29 +124,27 @@ describe(PositionRecreatingConsumer, () => {
 
 	describe("when its subscription was retired", () => {
 		it("ends as retired without creating the position or recording a loss", async () => {
-			ending = async () => "retired";
-			const handle = await running(refreshCache);
+			positions.ending = "retired";
+			const handle = await positions.consumeThrough(consumer, refreshCache);
 
-			lose(refreshCache);
+			endAsLost(broker, refreshCache);
 
-			expect([await handle.lifetime.terminal, recreations, lost]).toEqual([
-				{ status: "terminal", reason: "retired" },
-				[],
-				[],
-			]);
+			expect([
+				await handle.lifetime.terminal,
+				positions.created,
+				positions.lost,
+			]).toEqual([{ status: "terminal", reason: "retired" }, [], []]);
 		});
 	});
 
 	describe("when the topic is gone too", () => {
 		it("ends as lost, with no loss recorded for the position", async () => {
-			recreate = async () => {
-				throw new TopologyLostError();
-			};
-			const handle = await running(refreshCache);
+			positions.failNextRecreate(new TopologyLostError());
+			const handle = await positions.consumeThrough(consumer, refreshCache);
 
-			lose(refreshCache);
+			endAsLost(broker, refreshCache);
 
-			expect([await handle.lifetime.terminal, lost]).toEqual([
+			expect([await handle.lifetime.terminal, positions.lost]).toEqual([
 				{
 					status: "terminal",
 					reason: "lost",
@@ -213,7 +162,7 @@ describe(PositionRecreatingConsumer, () => {
 			const held = Promise.withResolvers<void>();
 
 			release = held.resolve;
-			recreate = async (sub) => {
+			positions.recreate = async (sub) => {
 				await held.promise;
 				server.group(
 					instancePositionKey({ subscription: sub, instanceId: INSTANCE_ID }),
@@ -223,8 +172,8 @@ describe(PositionRecreatingConsumer, () => {
 		});
 
 		it("waits for the creation before it ends", async () => {
-			const handle = await running(refreshCache);
-			lose(refreshCache);
+			const handle = await positions.consumeThrough(consumer, refreshCache);
+			endAsLost(broker, refreshCache);
 			await nextTurn();
 
 			let stopped = false;
@@ -237,8 +186,8 @@ describe(PositionRecreatingConsumer, () => {
 		});
 
 		it("leaves no position and records no loss", async () => {
-			const handle = await running(refreshCache);
-			lose(refreshCache);
+			const handle = await positions.consumeThrough(consumer, refreshCache);
+			endAsLost(broker, refreshCache);
 			await nextTurn();
 
 			const stopped = handle.stop();
@@ -248,7 +197,7 @@ describe(PositionRecreatingConsumer, () => {
 
 			expect({
 				positions: server.instancePositions(orders, 0),
-				lost,
+				lost: positions.lost,
 				terminal: await handle.lifetime.terminal,
 			}).toEqual({ positions: [], lost: [], terminal: { status: "stopped" } });
 		});
@@ -256,9 +205,9 @@ describe(PositionRecreatingConsumer, () => {
 
 	describe("when stopped while the consumer of the new position is prepared", () => {
 		it("ends as stopped and leaves the preparation unfinished", async () => {
-			const handle = await running(refreshCache);
+			const handle = await positions.consumeThrough(consumer, refreshCache);
 			broker.holdPrepares(() => true);
-			lose(refreshCache);
+			endAsLost(broker, refreshCache);
 			await nextTurn();
 
 			await handle.stop();
@@ -284,8 +233,8 @@ describe(PositionRecreatingConsumer, () => {
 		});
 
 		it("rejects the stop with the error that consumer stops with", async () => {
-			const handle = await running(refreshCache);
-			lose(refreshCache);
+			const handle = await positions.consumeThrough(consumer, refreshCache);
+			endAsLost(broker, refreshCache);
 			await nextTurn();
 
 			const stopped = handle.stop();
@@ -313,11 +262,11 @@ describe(PositionRecreatingConsumer, () => {
 		});
 
 		it("reports both failures", async () => {
-			const handle = await running(refreshCache);
+			const handle = await positions.consumeThrough(consumer, refreshCache);
 			const failures: unknown[] = [];
 			handle.lifetime.observeReadFailures((cause) => failures.push(cause));
 
-			lose(refreshCache);
+			endAsLost(broker, refreshCache);
 			await nextTurn();
 
 			expect(failures).toEqual([
@@ -330,29 +279,17 @@ describe(PositionRecreatingConsumer, () => {
 	});
 
 	describe("when creating the position fails", () => {
-		let refusals: number;
-
-		beforeEach(() => {
-			refusals = 0;
-			recreate = async (sub) => {
-				if (refusals < 1) {
-					refusals += 1;
-					throw new Error("connection reset");
-				}
-
-				recreations.push(sub);
-			};
-		});
+		beforeEach(() => positions.failNextRecreate(new Error("connection reset")));
 
 		it("reports the failure and keeps the subscription running until the reconnect delay passes", async () => {
-			const handle = await running(refreshCache);
+			const handle = await positions.consumeThrough(consumer, refreshCache);
 			const failures: unknown[] = [];
 			handle.lifetime.observeReadFailures((cause) => failures.push(cause));
 
-			lose(refreshCache);
+			endAsLost(broker, refreshCache);
 			await nextTurn();
 
-			expect([handle.lifetime.state, failures, recreations]).toEqual([
+			expect([handle.lifetime.state, failures, positions.created]).toEqual([
 				{ status: "running" },
 				[new Error("connection reset")],
 				[],
@@ -360,19 +297,17 @@ describe(PositionRecreatingConsumer, () => {
 		});
 
 		it("creates it again once the first reconnect delay, 125 ms at a mid-range draw, passes", async () => {
-			const handle = await running(refreshCache);
-			lose(refreshCache);
+			const handle = await positions.consumeThrough(consumer, refreshCache);
+			endAsLost(broker, refreshCache);
 			await nextTurn();
 
-			clock.advance(124);
-			await nextTurn();
-			const early = [handle.lifetime.state, recreations.length];
-			clock.advance(1);
-			await nextTurn();
+			await elapse(clock, 124);
+			const early = [handle.lifetime.state, positions.created.length];
+			await elapse(clock, 1);
 
 			expect({
 				early,
-				late: [handle.lifetime.state, recreations.length],
+				late: [handle.lifetime.state, positions.created.length],
 			}).toEqual({
 				early: [{ status: "running" }, 0],
 				late: [{ status: "running" }, 1],
@@ -380,15 +315,14 @@ describe(PositionRecreatingConsumer, () => {
 		});
 
 		it("ends as stopped when stopped during the delay", async () => {
-			const handle = await running(refreshCache);
-			lose(refreshCache);
+			const handle = await positions.consumeThrough(consumer, refreshCache);
+			endAsLost(broker, refreshCache);
 			await nextTurn();
 
 			await handle.stop();
-			clock.advance(MAX_RECONNECT_DELAY_MS);
-			await nextTurn();
+			await elapse(clock, MAX_RECONNECT_DELAY_MS);
 
-			expect([await handle.lifetime.terminal, recreations]).toEqual([
+			expect([await handle.lifetime.terminal, positions.created]).toEqual([
 				{ status: "stopped" },
 				[],
 			]);

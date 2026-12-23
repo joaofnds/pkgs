@@ -14,7 +14,7 @@ import { deadLetterFrame } from "../test-support/dead-letter-frame";
 import { envelopeBytes } from "../test-support/envelope-bytes";
 import { parkingDetails } from "../test-support/parking-details";
 import { unreadableMetadata } from "../test-support/unreadable-metadata";
-import { DeadLetter, MAX_METADATA_BYTES, ParkingDetails } from "./dead-letter";
+import { DeadLetter, MAX_METADATA_BYTES } from "./dead-letter";
 import { MAX_LIVE_FRAME_BYTES, MAX_PARKING_FRAME_BYTES } from "./frame-limits";
 
 const eventId = new EventId({ producer: "billing", value: "order-42" });
@@ -75,7 +75,7 @@ describe(DeadLetter, () => {
 		}).toBytes();
 		const length = new DataView(bytes.buffer).getUint16(1);
 
-		const metadata = JSON.parse(
+		const metadata: unknown = JSON.parse(
 			new TextDecoder().decode(bytes.subarray(3, 3 + length)),
 		);
 
@@ -102,10 +102,9 @@ describe(DeadLetter, () => {
 	])(
 		"refuses a readable dead letter holding %s, naming its body",
 		(_, body, cause) => {
-			const construct = () =>
-				new DeadLetter({ body, details: parkingDetails(destination) });
-
-			expect(construct).toThrow(
+			expect(
+				() => new DeadLetter({ body, details: parkingDetails(destination) }),
+			).toThrow(
 				anError(InvalidDeadLetterError, {
 					field: "body",
 					cause: anError(cause),
@@ -147,31 +146,24 @@ describe(DeadLetter, () => {
 		["an invalid parked time", { parkedAt: new Date(Number.NaN) }, "parked at"],
 		["a parked time that is not a date", { parkedAt: 42 }, "parked at"],
 	])("refuses %s at construction", (_, invalid, field) => {
-		const construct = () =>
-			new DeadLetter({
-				body: Uint8Array.of(2),
-				details: {
-					...parkingDetails(destination),
-					...invalid,
-				} as ParkingDetails,
-			});
-
-		expect(construct).toThrow(anError(InvalidDeadLetterError, { field }));
+		expect(
+			() =>
+				new DeadLetter({
+					body: Uint8Array.of(2),
+					details: Object.assign(parkingDetails(destination), invalid),
+				}),
+		).toThrow(anError(InvalidDeadLetterError, { field }));
 	});
 
 	it("refuses metadata past its frame bound at construction", () => {
-		const construct = () =>
-			new DeadLetter({
-				body: new Uint8Array(),
-				details: parkingDetails(destination, {
-					source: {
-						cause: "invalid-envelope",
-						brokerId: "7".repeat(MAX_METADATA_BYTES),
-					},
-				}),
-			});
+		const details = parkingDetails(destination, {
+			source: {
+				cause: "invalid-envelope",
+				brokerId: "7".repeat(MAX_METADATA_BYTES),
+			},
+		});
 
-		expect(construct).toThrow(
+		expect(() => new DeadLetter({ body: new Uint8Array(), details })).toThrow(
 			anError(FrameTooLargeError, { maximum: MAX_METADATA_BYTES }),
 		);
 	});
@@ -190,30 +182,26 @@ describe(DeadLetter, () => {
 	});
 
 	describe("for an unreadable record", () => {
-		function quarantined(body: Uint8Array): DeadLetter {
-			return new DeadLetter({
-				body,
-				details: parkingDetails(destination, {
-					source: {
-						cause: "invalid-envelope",
-						brokerId: "7",
-					},
-				}),
-			});
-		}
+		const details = parkingDetails(destination, {
+			source: { cause: "invalid-envelope", brokerId: "7" },
+		});
 		const fill =
-			MAX_PARKING_FRAME_BYTES - quarantined(new Uint8Array()).toBytes().length;
+			MAX_PARKING_FRAME_BYTES -
+			new DeadLetter({ body: new Uint8Array(), details }).toBytes().length;
 
 		it("writes a frame exactly at the parking frame bound", () => {
-			const parkedFrame = quarantined(new Uint8Array(fill)).toBytes();
+			const parkedFrame = new DeadLetter({
+				body: new Uint8Array(fill),
+				details,
+			}).toBytes();
 
 			expect(parkedFrame.length).toBe(MAX_PARKING_FRAME_BYTES);
 		});
 
 		it("refuses a body one byte past the parking frame bound", () => {
-			expect(() => quarantined(new Uint8Array(fill + 1))).toThrow(
-				anError(FrameTooLargeError, { size: fill + 1, maximum: fill }),
-			);
+			expect(
+				() => new DeadLetter({ body: new Uint8Array(fill + 1), details }),
+			).toThrow(anError(FrameTooLargeError, { size: fill + 1, maximum: fill }));
 		});
 	});
 
@@ -347,7 +335,7 @@ describe(DeadLetter, () => {
 		[
 			"a readable record whose body is not an envelope",
 			deadLetterFrame(4, {
-				...(unreadableMetadata(storedDestination) as object),
+				...unreadableMetadata(storedDestination),
 				cause: "exhausted",
 				brokerId: undefined,
 			}),

@@ -1,3 +1,6 @@
+import { FakeClock } from "../testing/fake-clock";
+import { elapse } from "./elapse";
+
 type Answer = () => Promise<string>;
 
 export class ScriptedDials {
@@ -19,6 +22,25 @@ export class ScriptedDials {
 	fails(...causes: readonly Error[]): void {
 		for (const cause of causes)
 			this.answersLeft.push(() => Promise.reject(cause));
+	}
+
+	async dialsAfterEach({
+		clock,
+		steps,
+		stepMs,
+	}: {
+		readonly clock: FakeClock;
+		readonly steps: number;
+		readonly stepMs: number;
+	}): Promise<number[]> {
+		const dials: number[] = [];
+
+		for (let step = 0; step < steps; step += 1) {
+			await elapse(clock, stepMs);
+			dials.push(this.dials);
+		}
+
+		return dials;
 	}
 
 	holds(): PromiseWithResolvers<string> {

@@ -1,0 +1,52 @@
+import { PositionRecreatingConsumer } from "../application/position-recreating-consumer";
+import { TopologyEndReason } from "../application/topology-end";
+import { Subscription } from "../index";
+import { Consumer, DeliveredMessage, RunningConsumer } from "../ports/consumer";
+import { consume } from "../testing/consume";
+import { FakeClock } from "../testing/fake-clock";
+import { FakeRandom } from "../testing/fake-random";
+
+export class RecreatedPositions {
+	readonly created: Subscription[] = [];
+	readonly lost: Subscription[] = [];
+	readonly delivered: string[] = [];
+	ending: TopologyEndReason = "lost";
+	private refusal?: Error;
+	recreate = async (sub: Subscription): Promise<void> => {
+		const refusal = this.refusal;
+
+		this.refusal = undefined;
+		if (refusal !== undefined) throw refusal;
+
+		this.created.push(sub);
+	};
+
+	constructor(private readonly clock: FakeClock) {}
+
+	failNextRecreate(refusal: Error): void {
+		this.refusal = refusal;
+	}
+
+	consumeThrough(
+		consumer: Consumer,
+		sub: Subscription,
+	): Promise<RunningConsumer> {
+		return consume(
+			new PositionRecreatingConsumer({
+				consumer,
+				endingOf: async () => this.ending,
+				recreate: (recreated) => this.recreate(recreated),
+				lost: (subscription) => this.lost.push(subscription),
+				clock: this.clock,
+				random: new FakeRandom(),
+			}),
+			sub,
+			(msg) => this.deliver(msg),
+		);
+	}
+
+	private async deliver(msg: DeliveredMessage): Promise<void> {
+		this.delivered.push(new TextDecoder().decode(msg.body));
+		await msg.ack();
+	}
+}
