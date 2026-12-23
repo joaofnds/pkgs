@@ -7,17 +7,14 @@ import {
 } from "@joaofnds/flume";
 import { RedialDelay } from "./redial-delay";
 import { RedisLiveness } from "./redis-liveness";
-import { ServerUnresponsiveError } from "./server-unresponsive-error";
+import { CheckedConnection, requireWritable } from "./require-writable";
 
-export interface LinkedConnection {
+export interface LinkedConnection extends CheckedConnection {
 	readonly isReady: boolean;
 	connect(): Promise<unknown>;
 	destroy(): void;
 	ping(): Promise<unknown>;
-	on(
-		event: "connect" | "ready" | "error",
-		listener: (cause: unknown) => void,
-	): unknown;
+	on(event: "connect" | "error", listener: (cause: unknown) => void): unknown;
 	off(event: "connect", listener: () => void): unknown;
 }
 
@@ -33,15 +30,15 @@ export interface RedisLinkOptions<Connection> {
 	readonly name: string;
 	readonly clock: Clock;
 	readonly random: Random;
-	/** How long the server may leave a ping unanswered. */
+	/** How long the server may leave a check unanswered. */
 	readonly answerWithinMs: number;
 	/** Whether another dial cannot fix the failure of a `connect`, such as a refused password. */
 	readonly isPermanent: (cause: unknown) => boolean;
 }
 
 /**
- * One connection to the server, dialled again each time it is lost until the
- * link ends. The driver's own redial loop can neither be ended nor awaited: a
+ * One connection to a server that takes writes, dialled again each time it is
+ * lost until the link ends. The driver's own redial loop can neither be ended nor awaited: a
  * client destroyed while it dials connects all the same.
  */
 export class RedisLink<Connection extends LinkedConnection = LinkedConnection> {
@@ -69,14 +66,18 @@ export class RedisLink<Connection extends LinkedConnection = LinkedConnection> {
 			connection: options.connection,
 			clock: options.clock,
 			answerWithinMs: options.answerWithinMs,
-			unanswered: () => {
+			failed: (failure) => {
 				this.connection.destroy();
-				this.lose(new ServerUnresponsiveError(options.answerWithinMs));
+				this.lose(failure);
 			},
 		});
 
-		this.connection.on("ready", () => this.establish());
 		this.connection.on("error", (cause) => this.lose(cause));
+	}
+
+	/** Whether the connection is open to a server that took writes when last asked. */
+	get isOpen(): boolean {
+		return this.established && this.connection.isReady;
 	}
 
 	observe(observer: LinkObserver): void {
@@ -174,8 +175,14 @@ export class RedisLink<Connection extends LinkedConnection = LinkedConnection> {
 		this.connection.on("connect", closeIfEnded);
 		try {
 			await this.connection.connect();
+			await requireWritable(this.connection);
+		} catch (cause) {
+			this.connection.destroy();
+			throw cause;
 		} finally {
 			this.connection.off("connect", closeIfEnded);
 		}
+
+		this.establish();
 	}
 }

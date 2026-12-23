@@ -25,7 +25,7 @@ import { createClient, SimpleError } from "redis";
 import { redisBroker } from "../src/index";
 import { READ_BLOCK_MS, READ_SOCKET_TIMEOUT_MS } from "../src/redis-connection";
 import { topicStreamKey } from "../src/redis-keys";
-import { PING_INTERVAL_MS } from "../src/redis-liveness";
+import { CHECK_INTERVAL_MS } from "../src/redis-liveness";
 import { RecordingBrokerProbe } from "../src/test-support/recording-broker-probe";
 import { brokerUrl } from "./broker-url";
 import { connectionIdsNamed } from "./support/connection-ids-named";
@@ -183,7 +183,7 @@ describe("RedisBroker under the fault scenarios", () => {
 								ids.length > 0 && ids.every((id) => !silenced.includes(id))
 							);
 						},
-						socketTimeoutMs + PING_INTERVAL_MS + REDIAL_MS,
+						socketTimeoutMs + CHECK_INTERVAL_MS + REDIAL_MS,
 						systemClock,
 					);
 				},
@@ -222,7 +222,7 @@ describe("RedisBroker under the fault scenarios", () => {
 					const ids = await connectionIdsNamed(inspector, name);
 					return ids.length > 0 && ids.every((id) => !silenced.includes(id));
 				},
-				SOCKET_TIMEOUT_MS + PING_INTERVAL_MS + REDIAL_MS,
+				SOCKET_TIMEOUT_MS + CHECK_INTERVAL_MS + REDIAL_MS,
 				systemClock,
 			);
 			await pollUntil(

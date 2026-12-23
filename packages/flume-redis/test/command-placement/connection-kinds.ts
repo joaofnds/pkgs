@@ -21,14 +21,16 @@ export interface MisplacedCommand {
 	readonly signature: string;
 }
 
-/** The driver pings on a fixed timer that no command resets, so a ping may land between a section's `WATCH` and its end. */
+/** The checks run on a fixed timer that no command resets, and a close pings, so either may land between a section's `WATCH` and its end. */
 const UPKEEP: CommandKind = {
-	name: "the driver's handshake and pings",
+	name: "the driver's handshake, the checks that the server answers and takes writes, and the ping of a close",
 	commands: [
 		"AUTH",
 		"HELLO",
 		"CLIENT SETNAME",
 		"CLIENT SETINFO",
+		"INFO REPLICATION",
+		"watched INFO REPLICATION",
 		"PING",
 		"watched PING",
 	],

@@ -2,9 +2,10 @@ import { beforeEach, describe, expect, it } from "bun:test";
 import { BrokerClosedError, SystemClock } from "@joaofnds/flume";
 import { FakeClock, FakeRandom } from "@joaofnds/flume/testing";
 import { elapsed } from "@joaofnds/flume-test-support";
+import { ReadOnlyServerError } from "./read-only-server-error";
 import { LASTING_MS } from "./redial-delay";
 import { RedisLink } from "./redis-link";
-import { PING_INTERVAL_MS } from "./redis-liveness";
+import { CHECK_INTERVAL_MS } from "./redis-liveness";
 import { ServerUnresponsiveError } from "./server-unresponsive-error";
 import { FakeRedisClient } from "./test-support/fake-redis-client";
 import { RecordingLinkObserver } from "./test-support/recording-link-observer";
@@ -106,13 +107,14 @@ describe(RedisLink, () => {
 			]);
 		});
 
-		it("sends no ping until the connection is ready again", async () => {
+		it("asks nothing of the server until the connection is open again", async () => {
+			const { checks } = client;
 			client.holdDial();
 			client.drop(reset);
 
-			await pass(PING_INTERVAL_MS);
+			await pass(CHECK_INTERVAL_MS);
 
-			expect(client.pings).toBe(0);
+			expect(client.checks).toBe(checks);
 		});
 	});
 
@@ -162,7 +164,7 @@ describe(RedisLink, () => {
 		beforeEach(async () => {
 			await link.connect();
 			client.fallSilent();
-			await pass(PING_INTERVAL_MS);
+			await pass(CHECK_INTERVAL_MS);
 		});
 
 		it("dials again, and reports what the server left unanswered", async () => {
@@ -177,8 +179,9 @@ describe(RedisLink, () => {
 
 		it("watches the connection it dialled again", async () => {
 			await pass(ANSWER_WITHIN_MS);
+			client.fallSilent();
 
-			await pass(PING_INTERVAL_MS);
+			await pass(CHECK_INTERVAL_MS);
 			await pass(ANSWER_WITHIN_MS);
 
 			expect(client.dials).toBe(3);
@@ -192,6 +195,58 @@ describe(RedisLink, () => {
 			await pass(ANSWER_WITHIN_MS);
 
 			expect(client.dials).toBe(2);
+		});
+	});
+
+	describe("when the server is a read-only replica", () => {
+		it("dials again until it is a primary, and is open only then", async () => {
+			client.demote();
+			const connected = link.connect();
+			await turn();
+			const openToReplica = link.isOpen;
+			client.promote();
+
+			await pass(FIRST_DELAY_MS);
+			await connected;
+
+			expect({
+				openToReplica,
+				isOpen: link.isOpen,
+				dials: client.dials,
+				events: observer.events,
+			}).toEqual({
+				openToReplica: false,
+				isOpen: true,
+				dials: 2,
+				events: [["dialFailed", new ReadOnlyServerError()], ["ready"]],
+			});
+		});
+
+		it("gives up a connection whose server became one", async () => {
+			await link.connect();
+			client.demote();
+
+			await pass(CHECK_INTERVAL_MS);
+
+			expect([link.isOpen, observer.events]).toEqual([
+				false,
+				[
+					["ready"],
+					["lost", new ReadOnlyServerError()],
+					["dialFailed", new ReadOnlyServerError()],
+				],
+			]);
+		});
+
+		it("dials no more once the link ends", async () => {
+			client.demote();
+			const rejection = rejectionOf(link.connect());
+			await turn();
+
+			await link.end();
+
+			expect(await rejection).toBeInstanceOf(BrokerClosedError);
+			expect([client.socketOpen, clock.pendingTimers]).toEqual([false, 0]);
 		});
 	});
 

@@ -2,9 +2,13 @@ import { EventEmitter } from "node:events";
 import { ErrorReply } from "redis";
 import { LinkedConnection } from "../redis-link";
 
+const PRIMARY = "# Replication\r\nrole:master\r\n";
+const REPLICA = "# Replication\r\nrole:slave\r\nslave_read_only:1\r\n";
+const WRITABLE_REPLICA = "# Replication\r\nrole:slave\r\nslave_read_only:0\r\n";
+
 /**
  * A driver client that never dials again on its own, connected to a server
- * that answers each dial and ping as told. As the driver does, it refuses to
+ * that answers each dial, ping and check of its role as told. As the driver does, it refuses to
  * dial while it is open, and a dial whose socket opens after `destroy()`
  * becomes ready all the same.
  */
@@ -12,12 +16,14 @@ export class FakeRedisClient extends EventEmitter implements LinkedConnection {
 	isReady = false;
 	dials = 0;
 	pings = 0;
+	checks = 0;
 	socketOpen = false;
 	private isOpen = false;
 	private readonly refusals: Error[] = [];
 	private held?: PromiseWithResolvers<void>;
-	private answer: "pong" | "silence" | "refusal" = "pong";
-	private readonly unanswered: PromiseWithResolvers<unknown>[] = [];
+	private answer: "reply" | "silence" | "refusal" = "reply";
+	private replication = PRIMARY;
+	private readonly unanswered: PromiseWithResolvers<void>[] = [];
 
 	async connect(): Promise<void> {
 		if (this.isOpen) throw new Error("Socket already opened");
@@ -60,29 +66,53 @@ export class FakeRedisClient extends EventEmitter implements LinkedConnection {
 		this.emit("error", cause);
 	}
 
+	/** Leaves what this connection sends unanswered, until a new dial opens another. */
 	fallSilent(): void {
 		this.answer = "silence";
 	}
 
-	refusePings(): void {
+	/** Answers every later ping and check of this connection with an error. */
+	refuseCommands(): void {
 		this.answer = "refusal";
 	}
 
-	/** Answers every ping still waiting, and each one from now on. */
+	/** Answers everything still waiting, and each ping and check from now on. */
 	answerAgain(): void {
-		this.answer = "pong";
-		for (const { resolve } of this.unanswered.splice(0)) resolve("PONG");
+		this.answer = "reply";
+		for (const { resolve } of this.unanswered.splice(0)) resolve();
 	}
 
-	ping(): Promise<unknown> {
+	/** Makes the server a replica, as a failover does to the primary it replaces. */
+	demote(options: { readonly writable: boolean } = { writable: false }): void {
+		this.replication = options.writable ? WRITABLE_REPLICA : REPLICA;
+	}
+
+	promote(): void {
+		this.replication = PRIMARY;
+	}
+
+	async ping(): Promise<string> {
 		this.pings += 1;
-		if (this.answer === "pong") return Promise.resolve("PONG");
+		await this.answered();
+		return "PONG";
+	}
+
+	async info(section: string): Promise<string> {
+		if (section !== "replication") throw new Error(`no ${section} section`);
+
+		this.checks += 1;
+		await this.answered();
+		return this.replication;
+	}
+
+	private answered(): Promise<void> {
+		if (this.answer === "reply") return Promise.resolve();
 		if (this.answer === "refusal")
 			return Promise.reject(
-				new ErrorReply("NOPERM this user has no permissions to run 'ping'"),
+				new ErrorReply("BUSY Redis is busy running a script"),
 			);
 
-		const waiting = Promise.withResolvers<unknown>();
+		const waiting = Promise.withResolvers<void>();
 		this.unanswered.push(waiting);
 		return waiting.promise;
 	}
@@ -95,6 +125,7 @@ export class FakeRedisClient extends EventEmitter implements LinkedConnection {
 		if (refusal) throw refusal;
 
 		this.socketOpen = true;
+		this.answer = "reply";
 		this.emit("connect");
 		if (!this.socketOpen) throw new Error("Socket closed unexpectedly");
 	}

@@ -21,7 +21,7 @@ export class RedisConnectionState {
 	}
 
 	get connected(): boolean {
-		return this.links.every(({ connection }) => connection.isReady);
+		return this.links.every(({ isOpen }) => isOpen);
 	}
 
 	follow(): void {

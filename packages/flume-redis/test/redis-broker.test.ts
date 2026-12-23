@@ -3923,7 +3923,7 @@ describe("RedisBroker", () => {
 			{
 				situation: "it is a replica cut off from its primary",
 				start: () => faults.replicaOfMissingPrimary(),
-				reply: "MASTERDOWN",
+				reply: expect.stringMatching(/^(MASTERDOWN|READONLY)$/),
 			},
 		])(
 			"keeps the subscription running while $situation, reports each failed read with the server's reply, and delivers again on the same connections once it can",

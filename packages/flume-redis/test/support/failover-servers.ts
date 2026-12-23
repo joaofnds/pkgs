@@ -101,6 +101,19 @@ export class FailoverServers implements AsyncDisposable {
 		}
 	}
 
+	/** Promotes the replica and makes the primary follow it, with every open connection left to the server it reached, as a planned switchover does. */
+	async switchOver(): Promise<void> {
+		const primary: RedisClient = createClient({ url: this.primaryUrl });
+		await primary.connect();
+		try {
+			await this.replica.sendCommand(["REPLICAOF", "NO", "ONE"]);
+			await primary.sendCommand(["REPLICAOF", "127.0.0.1", "1"]);
+			for (const endpoint of this.endpoints) endpoint.retarget(this.replicaUrl);
+		} finally {
+			primary.destroy();
+		}
+	}
+
 	/** Fills memory on the primary, which the replica replicates, and sets a maxmemory on each server that puts it above the guard's threshold. Returns the replica's maxmemory, one byte more than the primary's, so the figure a guard shows says which server it read. */
 	async fillMemory(): Promise<number> {
 		const primary: RedisClient = createClient({ url: this.primaryUrl });

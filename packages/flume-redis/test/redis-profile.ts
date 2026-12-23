@@ -15,7 +15,7 @@ import {
 	parkingStreamKey,
 	topicStreamKey,
 } from "../src/redis-keys";
-import { PING_INTERVAL_MS } from "../src/redis-liveness";
+import { CHECK_INTERVAL_MS } from "../src/redis-liveness";
 import { positionOf } from "../src/redis-position";
 import { brokerUrl } from "./broker-url";
 import { ServerFaults } from "./server-faults";
@@ -65,7 +65,7 @@ export const redis: BrokerProfile = {
 				);
 				return {
 					broker: redisBroker({ url: proxy.url }),
-					readAgainWithinMs: PING_INTERVAL_MS + READ_SOCKET_TIMEOUT_MS,
+					readAgainWithinMs: CHECK_INTERVAL_MS + READ_SOCKET_TIMEOUT_MS,
 				};
 			},
 			createDriftedTopic: async (topic: Topic) => {

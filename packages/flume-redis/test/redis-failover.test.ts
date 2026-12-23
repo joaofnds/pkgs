@@ -5,9 +5,10 @@ import {
 	SystemClock,
 	SystemRandom,
 } from "@joaofnds/flume";
-import { FakeProbe } from "@joaofnds/flume/testing";
+import { FakeProbe, RecordingHandler } from "@joaofnds/flume/testing";
 import { failoverScenario, pollUntil } from "@joaofnds/flume-test-support";
 import { redisBroker } from "../src/index";
+import { CHECK_INTERVAL_MS } from "../src/redis-liveness";
 import { MEMORY_READ_INTERVAL_MS } from "../src/redis-memory-guard";
 import { billingInstance } from "./support/billing-instance";
 import { refusal, refusedWithin } from "./support/emit-refusal";
@@ -22,6 +23,8 @@ const REFUSAL_WITHIN_MS = MEMORY_READ_INTERVAL_MS + 500;
 const OUTAGE_MS = 2 * MEMORY_READ_INTERVAL_MS;
 /** What the failover, the broker's reconnect and the guard's next read may take together. */
 const GUARD_READS_PROMOTED_WITHIN_MS = 30_000;
+/** One check of the server's role, plus the dials that follow it. */
+const MOVES_WITHIN_MS = CHECK_INTERVAL_MS + 5_000;
 
 const systemClock = new SystemClock();
 const random = new SystemRandom();
@@ -85,6 +88,36 @@ describe("RedisBroker across a failover", () => {
 			storedAfterFailover: true,
 		});
 	}, 180_000);
+
+	it("moves to the promoted replica when the primary it was connected to is demoted with its connections left open", async () => {
+		const endpoint = await servers.endpoint();
+		const topic = `orders.${random.id()}`;
+		const flume = billingInstance({
+			topic,
+			url: endpoint.url,
+			probe: new FakeProbe(),
+		});
+		flumes.push(flume);
+		const charge = new RecordingHandler();
+		flume.on(topic, "charge", charge);
+		await flume.start();
+		await servers.switchOver();
+
+		await pollUntil(
+			"an emit is stored",
+			async () => (await refusal(flume.emit(topic, 1))) === "stored",
+			MOVES_WITHIN_MS,
+			systemClock,
+		);
+		await pollUntil(
+			"the event is handled",
+			() => charge.events.length > 0,
+			MOVES_WITHIN_MS,
+			systemClock,
+		);
+
+		expect(charge.events.map(({ payload }) => payload)).toEqual([1]);
+	}, 120_000);
 
 	it("refuses every emit for memory across the failover, and accepts emits within a guard read of memory on the promoted replica falling below the threshold", async () => {
 		const endpoint = await servers.endpoint();
