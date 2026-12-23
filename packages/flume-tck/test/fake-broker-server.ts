@@ -5,7 +5,7 @@ import {
 	Subscription,
 	Topic,
 } from "@joaofnds/flume";
-import { FakeRandom, FakeServer } from "@joaofnds/flume/testing";
+import { FakeBroker, FakeRandom, FakeServer } from "@joaofnds/flume/testing";
 import { BrokerServer } from "../src";
 import { Decorate } from "./mutant";
 import { positionParts } from "./position-parts";
@@ -26,34 +26,33 @@ export function fakeBrokerServer({
 	server,
 	decorate,
 }: FakeBrokerServerOptions): BrokerServer {
+	const altered = (
+		instance: FlumeInstance,
+		alter: (healthy: FakeBroker) => void,
+	) => {
+		const healthy = server.connect(instance);
+
+		alter(healthy);
+
+		return decorate(healthy);
+	};
+
 	return {
 		clock,
 		random: new FakeRandom(),
 		broker: (instance: FlumeInstance) => decorate(server.connect(instance)),
-		deduplicating: (instance: FlumeInstance) => {
-			const healthy = server.connect(instance);
+		deduplicating: (instance: FlumeInstance) =>
+			altered(instance, (healthy) => healthy.deduplicatePublishes()),
+		refusingAcknowledgements: async () => (instance: FlumeInstance) =>
+			altered(instance, (healthy) => {
+				const refusal = new Error("the server refuses acknowledgements");
 
-			healthy.deduplicatePublishes();
-
-			return decorate(healthy);
-		},
-		refusingAcknowledgements: async () => (instance: FlumeInstance) => {
-			const healthy = server.connect(instance);
-			const refusal = new Error("the server refuses acknowledgements");
-
-			healthy.failAcksWith(refusal);
-			healthy.failParkAcknowledgementsWith(refusal);
-
-			return decorate(healthy);
-		},
+				healthy.failAcksWith(refusal);
+				healthy.failParkAcknowledgementsWith(refusal);
+			}),
 		losingADelivery: async () => ({
-			broker: (instance: FlumeInstance) => {
-				const healthy = server.connect(instance);
-
-				healthy.loseNextDelivery();
-
-				return decorate(healthy);
-			},
+			broker: (instance: FlumeInstance) =>
+				altered(instance, (healthy) => healthy.loseNextDelivery()),
 			readAgainWithinMs: 0,
 		}),
 		createDriftedTopic: async (topic: Topic) => {

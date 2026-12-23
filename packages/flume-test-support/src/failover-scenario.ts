@@ -74,6 +74,11 @@ export interface FailoverEvidence {
 	readonly storedAfterFailover: number;
 }
 
+interface Destinations {
+	readonly receipt: LedgerDestination;
+	readonly cache: LedgerDestination;
+}
+
 const HELD = "held";
 const SUBSCRIPTION = "receipt";
 const BROADCAST = "cache";
@@ -180,10 +185,7 @@ class FailoverRun {
 	private async loseUnreplicated({
 		receipt,
 		cache,
-	}: {
-		readonly receipt: LedgerDestination;
-		readonly cache: LedgerDestination;
-	}): Promise<number> {
+	}: Destinations): Promise<number> {
 		const settled = new Map([
 			[destinationId(receipt), await this.keysSettledOnReplica(receipt)],
 			[destinationId(cache), await this.keysSettledOnReplica(cache)],
@@ -239,13 +241,7 @@ class FailoverRun {
 
 	private async settle(
 		claimant: LedgerInstance,
-		{
-			receipt,
-			cache,
-		}: {
-			readonly receipt: LedgerDestination;
-			readonly cache: LedgerDestination;
-		},
+		{ receipt, cache }: Destinations,
 	): Promise<void> {
 		await everythingSettled(this.ledger, this.controls, [receipt, cache]);
 		await requireBroadcastPositionKept(
