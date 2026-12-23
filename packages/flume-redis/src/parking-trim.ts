@@ -18,9 +18,12 @@ import { CHUNK_ENTRIES } from "./sweep-chunk";
 import { SweepIntents } from "./sweep-intents";
 import { SweepTransactions } from "./sweep-transactions";
 
-type Trims = "approximately" | "exactly";
+interface ChunkTrim {
+	readonly cutoff: StreamId;
+	readonly trims: "approximately" | "exactly";
+}
 
-interface ParkingChunk {
+interface TrimmedChunk {
 	readonly removed: number;
 	readonly intent: string;
 }
@@ -38,12 +41,15 @@ export class ParkingTrim {
 	): Promise<void> {
 		const { topic } = subscription;
 		const cutoff = StreamId.firstAt(cutoffServerMs);
-		let trims: Trims = "approximately";
+		let trims: ChunkTrim["trims"] = "approximately";
 
 		while (!signal.aborted) {
-			const { removed, intent } = await this.transactions.runSweepWork(
-				(connection) => trimChunk(connection, subscription, { cutoff, trims }),
+			const chunk = await this.transactions.runSweepWork((connection) =>
+				trimAged(connection, subscription, { cutoff, trims }),
 			);
+			if (chunk === undefined) return;
+
+			const { removed, intent } = chunk;
 			const recorded = await this.intents.settle(
 				{ topic, id: intent },
 				{
@@ -54,18 +60,33 @@ export class ParkingTrim {
 
 			for (const expiry of recorded) expired(expiry);
 
-			if (trims === "exactly") return;
-
 			trims = removed === 0 ? "exactly" : "approximately";
 		}
 	}
 }
 
+/** `MULTI` does not roll back, so a trim that failed inside it on a key of another type would leave an intent that counts a message no one parked. */
+async function trimAged(
+	connection: RedisConnection,
+	subscription: SubscriptionAddress,
+	chunk: ChunkTrim,
+): Promise<TrimmedChunk | undefined> {
+	const aged = await connection.xRange(
+		parkingStreamKey(subscription),
+		"-",
+		`(${chunk.cutoff}`,
+		{ COUNT: 1 },
+	);
+	if ((aged ?? []).length === 0) return undefined;
+
+	return trimChunk(connection, subscription, chunk);
+}
+
 async function trimChunk(
 	connection: RedisConnection,
 	subscription: SubscriptionAddress,
-	{ cutoff, trims }: { readonly cutoff: StreamId; readonly trims: Trims },
-): Promise<ParkingChunk> {
+	{ cutoff, trims }: ChunkTrim,
+): Promise<TrimmedChunk> {
 	const [removed, intent] = await connection
 		.multi()
 		.xTrim(

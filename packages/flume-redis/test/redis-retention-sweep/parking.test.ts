@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { ParkedExpiry } from "@joaofnds/flume";
+import { rejectionOf } from "@joaofnds/flume-test-support";
 import { parkingStreamKey } from "../../src/redis-keys";
 import { RedisRetentionSweep } from "../../src/redis-retention-sweep";
 import { monitored } from "../monitored-commands";
@@ -170,6 +171,32 @@ describe(RedisRetentionSweep, () => {
 				),
 				gaps: await harness.retention.gaps(topic),
 			}).toEqual({ parking: 0, gaps: [] });
+		});
+
+		it("counts nothing against a parking whose key another type took", async () => {
+			const topic = uniqueTopic();
+			await harness.server.client.set(
+				parkingStreamKey(chargeOf(topic)),
+				"not a stream",
+			);
+
+			const cause = await rejectionOf(
+				harness.sweeps.run(topic, {
+					parkings: [
+						{ subscription: chargeOf(topic), cutoffServerMs: CUTOFF_MS },
+					],
+				}),
+			);
+
+			expect({
+				cause,
+				intents: await harness.intents.count(topic),
+			}).toEqual({
+				cause: expect.objectContaining({
+					message: expect.stringMatching(/^WRONGTYPE /),
+				}),
+				intents: 0,
+			});
 		});
 
 		it("removes nothing from the parking when its period has passed before it starts", async () => {
