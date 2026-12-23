@@ -12,6 +12,7 @@ import { CallbackConsumer } from "../test-support/callback-consumer";
 import { connectedBroker } from "../test-support/connected-broker";
 import { envelopeBytes } from "../test-support/envelope-bytes";
 import { JSON_EVENT_ID, jsonEnvelope } from "../test-support/json-envelope";
+import { nestingDepth } from "../test-support/nesting-depth";
 import { RawBytesCodec } from "../test-support/raw-bytes-codec";
 import { RunningWorkers } from "../test-support/running-workers";
 import { sendEmail } from "../test-support/send-email";
@@ -19,6 +20,7 @@ import { TermsRecordingConsumer } from "../test-support/terms-recording-consumer
 import { unboundedStart } from "../test-support/unbounded-start";
 import { UNSWEPT_TOPICS } from "../test-support/unswept-topics";
 import { userCreatedDelivery } from "../test-support/user-created-delivery";
+import { utf8Bytes } from "../test-support/utf8-bytes";
 import { FakeBroker } from "../testing/fake-broker";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeDeliveredMessage } from "../testing/fake-delivered-message";
@@ -170,17 +172,17 @@ describe(Worker, () => {
 	});
 
 	it("hands the handler a payload nested to the full payload bound", async () => {
-		const half = MAX_PAYLOAD_BYTES / 2;
-		const nested = `${"[".repeat(half)}${"]".repeat(half)}`;
+		const depth = MAX_PAYLOAD_BYTES / 2;
+		const nested = `${"[".repeat(depth)}${"]".repeat(depth)}`;
 		const sub = sendEmail({ handler });
 		await workers.running(sub);
 
 		await broker.deliverFresh(sub, {
 			id: "1",
-			body: jsonEnvelope(JSON.parse(nested)),
+			body: envelopeBytes(JSON_EVENT_ID, utf8Bytes(nested), new Date(0)),
 		});
 
-		expect(JSON.stringify(handler.events[0].payload)).toBe(nested);
+		expect(nestingDepth(handler.events[0].payload)).toBe(depth);
 	});
 
 	it("builds the event from the envelope and the broker delivery count", async () => {
