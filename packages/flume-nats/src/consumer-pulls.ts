@@ -10,7 +10,8 @@ export type PullKind = "waiting" | "ready";
 export class ConsumerPulls implements PullSource {
 	constructor(
 		private readonly props: {
-			readonly connection: NatsConnection;
+			readonly connection: Pick<NatsConnection, "subscribe" | "publish">;
+			readonly settlements: Pick<NatsConnection, "request">;
 			readonly subject: string;
 			readonly kind: PullKind;
 			readonly clock: Clock;
@@ -19,7 +20,7 @@ export class ConsumerPulls implements PullSource {
 	) {}
 
 	pull({ batch, expiresMs }: PullRequest): Pull {
-		const { connection, subject, kind, clock } = this.props;
+		const { connection, settlements, subject, kind, clock } = this.props;
 		const waits = kind === "waiting";
 		const inbox = createInbox();
 		const pull = new ConsumerPull(connection.subscribe(inbox), {
@@ -27,7 +28,7 @@ export class ConsumerPulls implements PullSource {
 			expiresMs: waits ? expiresMs : 0,
 			allowedSilenceMs: ALLOWED_SILENCE_MS,
 			clock,
-			connection,
+			settlements,
 		});
 
 		try {

@@ -10,6 +10,7 @@ export interface JetStreamSession {
 }
 
 export interface NatsSession extends JetStreamSession {
+	readonly settlements: Pick<NatsConnection, "request">;
 	readonly connection: NatsConnection;
 	readonly state: NatsConnectionState;
 }

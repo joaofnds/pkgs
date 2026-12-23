@@ -12,6 +12,7 @@ export function consumerPullsOver(
 ): ConsumerPulls {
 	return new ConsumerPulls({
 		connection,
+		settlements: connection,
 		...target,
 		lookup: async () => undefined,
 	});

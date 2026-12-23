@@ -25,7 +25,7 @@ export class ConsumerPull implements Pull {
 			readonly expiresMs: number;
 			readonly allowedSilenceMs: number;
 			readonly clock: Clock;
-			readonly connection: NatsConnection;
+			readonly settlements: Pick<NatsConnection, "request">;
 		},
 	) {
 		this.dueAt = props.clock.monotonicNow() + props.expiresMs;
@@ -47,7 +47,7 @@ export class ConsumerPull implements Pull {
 					throw new PullStatusError(code, description);
 				}
 
-				yield new ReplyDelivery(reply, this.props.connection);
+				yield new ReplyDelivery(reply, this.props.settlements);
 				delivered++;
 
 				if (delivered === this.props.batch) return;

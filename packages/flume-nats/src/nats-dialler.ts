@@ -1,4 +1,8 @@
-import { CloseIncompleteError, Random, untilAborted } from "@joaofnds/flume";
+import {
+	CloseIncompleteError,
+	FlumeInstance,
+	untilAborted,
+} from "@joaofnds/flume";
 import { jetstream, jetstreamManager } from "@nats-io/jetstream";
 import { connect } from "@nats-io/transport-node";
 import { GuardedBrokerProbe } from "./guarded-broker-probe";
@@ -9,6 +13,7 @@ import {
 	requireMaxPayload,
 } from "./nats-connection";
 import { NatsConnectionState } from "./nats-connection-state";
+import { RequestsPerTurn } from "./requests-per-turn";
 
 export class NatsDialler {
 	private readonly abandoned = new Set<Promise<void>>();
@@ -16,7 +21,7 @@ export class NatsDialler {
 	constructor(
 		private readonly dialServer: typeof connect,
 		private readonly settings: ConnectionSettings,
-		private readonly random: Random,
+		private readonly instance: FlumeInstance,
 		private readonly probe: GuardedBrokerProbe,
 	) {}
 
@@ -46,7 +51,7 @@ export class NatsDialler {
 
 	private async open(): Promise<NatsSession> {
 		const connection = await this.dialServer(
-			connectionOptions(this.settings, this.random),
+			connectionOptions(this.settings, this.instance.random),
 		);
 		const state = new NatsConnectionState(connection.status(), this.probe);
 
@@ -56,6 +61,7 @@ export class NatsDialler {
 			return {
 				connection,
 				state,
+				settlements: new RequestsPerTurn(connection, this.instance.clock),
 				manager: await jetstreamManager(connection),
 				client: jetstream(connection),
 			};

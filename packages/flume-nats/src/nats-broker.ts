@@ -86,7 +86,7 @@ export class NatsBroker implements Broker {
 		this.dialler = new NatsDialler(
 			dialServer,
 			{ servers: [...servers], authenticator },
-			instance.random,
+			instance,
 			this.probe,
 		);
 		this.publisher = new NatsPublisher({
@@ -180,7 +180,7 @@ export class NatsBroker implements Broker {
 	}
 
 	private route(
-		{ connection, manager }: NatsSession,
+		{ connection, manager, settlements }: NatsSession,
 		sub: Subscription,
 		{ stream, kind }: { readonly stream: string; readonly kind: PullKind },
 	): Route {
@@ -191,6 +191,7 @@ export class NatsBroker implements Broker {
 			stream,
 			source: new ConsumerPulls({
 				connection,
+				settlements,
 				subject: pullSubject({ stream, consumer }),
 				kind,
 				clock,
