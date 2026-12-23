@@ -77,6 +77,8 @@ interface Opened {
 	readonly journal: MemoryEffectJournal;
 }
 
+type EachOpened = Readonly<Record<PausedBroadcastRole, Opened>>;
+
 class PausedBroadcastRun {
 	private readonly codec = new JsonCodec();
 	private readonly running = new RunningInstances();
@@ -103,9 +105,10 @@ class PausedBroadcastRun {
 		const { removedWithinMs, settleWithinMs, positions } = this.controls;
 		const other = await this.open("other");
 		const paused = await this.open("paused");
+		const each = { other, paused };
 		const position = positionOf(paused.app, paused.destination);
 
-		await this.takenByBoth(other, paused, BEFORE);
+		await this.takenByBoth(each, BEFORE);
 
 		await this.controls.pause(position);
 		this.awaitingResume = true;
@@ -129,20 +132,19 @@ class PausedBroadcastRun {
 			settleWithinMs,
 			this.controls.clock,
 		);
-		await this.takenByBoth(other, paused, AFTER);
+		await this.takenByBoth(each, AFTER);
 		await this.ledger.verify({ within: settleWithinMs, quietFor: QUIET_MS });
 		await requireBroadcastPositionKept(positions, other.app, other.destination);
 
 		return {
 			unknownGaps: unknownGapsOf(paused.app, paused.destination),
-			before: this.counts(other, paused, BEFORE),
-			after: this.counts(other, paused, AFTER),
+			before: this.counts(each, BEFORE),
+			after: this.counts(each, AFTER),
 		};
 	}
 
 	private async takenByBoth(
-		other: Opened,
-		paused: Opened,
+		{ other, paused }: EachOpened,
 		key: string,
 	): Promise<void> {
 		await other.app.emit({ topic: this.controls.topic, key });
@@ -156,7 +158,7 @@ class PausedBroadcastRun {
 		);
 	}
 
-	private counts(other: Opened, paused: Opened, key: string): BroadcastCounts {
+	private counts({ other, paused }: EachOpened, key: string): BroadcastCounts {
 		return {
 			paused: this.ledger.counts(paused.destination, key),
 			other: this.ledger.counts(other.destination, key),

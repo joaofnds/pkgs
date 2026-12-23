@@ -33,7 +33,7 @@ export async function publishArchive(
 		await requirePackedManifest(archive, file);
 		requireGates();
 
-		return await upload(file, directory, destinationOf(mode));
+		return await upload({ file, directory }, destinationOf(mode));
 	} finally {
 		await rm(directory, { recursive: true, force: true });
 	}
@@ -95,8 +95,7 @@ function destinationOf(mode: PublishMode): Destination {
 }
 
 async function upload(
-	file: string,
-	directory: string,
+	{ file, directory }: { readonly file: string; readonly directory: string },
 	{ registry, flags, credentials }: Destination,
 ): Promise<string> {
 	const npmrc = join(directory, ".npmrc");

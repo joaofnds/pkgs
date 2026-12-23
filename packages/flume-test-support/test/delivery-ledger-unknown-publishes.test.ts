@@ -5,6 +5,7 @@ import { DeliveryLedger } from "../src/delivery-ledger";
 import { LedgerDestination } from "../src/ledger-destination";
 import { LedgerEvidenceError } from "../src/ledger-evidence-error";
 import { LostEventsError } from "../src/lost-events-error";
+import { nextTurn } from "../src/next-turn";
 import { rejectionOf } from "../src/rejection-of";
 import { anError } from "./an-error";
 import { ORDER } from "./charged-order";
@@ -19,7 +20,6 @@ import {
 	ORDERS,
 	REFUNDS,
 } from "./ledger-harness";
-import { microtasksDrained } from "./microtasks-drained";
 import { microtasksPassed } from "./microtasks-passed";
 import { missingAt } from "./missing-at";
 import { RefusingBroker } from "./refusing-broker";
@@ -391,7 +391,7 @@ describe(DeliveryLedger, () => {
 			await harness.start(app);
 			await app.emit({ topic: ORDERS, key: ORDER });
 			const verifying = ledger.verify({ within: 50 });
-			await microtasksDrained();
+			await nextTurn();
 
 			clock.advance(50);
 
@@ -428,7 +428,7 @@ describe(DeliveryLedger, () => {
 		it("names every subscriber the event never reached once the verification finds it stored", async () => {
 			storedEvents.findEveryEvent();
 			const verifying = ledger.verify({ within: 50 });
-			await microtasksDrained();
+			await nextTurn();
 
 			clock.advance(50);
 

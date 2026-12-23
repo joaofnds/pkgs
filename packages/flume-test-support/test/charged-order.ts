@@ -1,11 +1,11 @@
 import { DeliveryLedger } from "../src/delivery-ledger";
 import { LedgerDestination } from "../src/ledger-destination";
 import { LedgerEvidenceError } from "../src/ledger-evidence-error";
+import { nextTurn } from "../src/next-turn";
 import { anError } from "./an-error";
 import { committed } from "./committed";
 import { deliverPublished } from "./deliver-published";
 import { FakeLedgerInstance, LedgerHarness, ORDERS } from "./ledger-harness";
-import { microtasksDrained } from "./microtasks-drained";
 
 export const ORDER = "order-1";
 
@@ -27,13 +27,13 @@ export class ChargedOrder {
 
 	async emit(): Promise<void> {
 		await this.app.emit({ topic: ORDERS, key: ORDER });
-		await microtasksDrained();
+		await nextTurn();
 		this.ledger.observe(committed(this.charge));
 	}
 
 	async deliverAgain(): Promise<void> {
 		void deliverPublished(this.app.broker);
-		await microtasksDrained();
+		await nextTurn();
 	}
 
 	get repeat(): LedgerEvidenceError {

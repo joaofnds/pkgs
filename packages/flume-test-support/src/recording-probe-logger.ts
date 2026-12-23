@@ -7,21 +7,25 @@ interface LoggedLine {
 }
 
 export class RecordingProbeLogger implements ProbeLogger {
-	readonly lines: LoggedLine[] = [];
+	private readonly logged: LoggedLine[] = [];
+
+	get lines(): readonly LoggedLine[] {
+		return this.logged;
+	}
 
 	info(event: string, fields: Record<string, unknown>): void {
-		this.lines.push({ level: "info", event, fields });
+		this.logged.push({ level: "info", event, fields });
 	}
 
 	warn(event: string, fields: Record<string, unknown>): void {
-		this.lines.push({ level: "warn", event, fields });
+		this.logged.push({ level: "warn", event, fields });
 	}
 
 	error(event: string, fields: Record<string, unknown>): void {
-		this.lines.push({ level: "error", event, fields });
+		this.logged.push({ level: "error", event, fields });
 	}
 
-	linesAt(level: LoggedLine["level"]): LoggedLine[] {
-		return this.lines.filter((line) => line.level === level);
+	reset(): void {
+		this.logged.length = 0;
 	}
 }

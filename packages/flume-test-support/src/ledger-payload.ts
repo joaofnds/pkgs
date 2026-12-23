@@ -7,7 +7,10 @@ export interface LedgerPayload {
 }
 
 export function readLedgerPayload(frame: Bytes, codec: Codec): LedgerPayload {
-	const payload = codec.decode(Envelope.parse(frame).payload);
+	return parseLedgerPayload(codec.decode(Envelope.parse(frame).payload));
+}
+
+export function parseLedgerPayload(payload: unknown): LedgerPayload {
 	if (
 		typeof payload === "object" &&
 		payload !== null &&
@@ -18,5 +21,5 @@ export function readLedgerPayload(frame: Bytes, codec: Codec): LedgerPayload {
 	)
 		return { ledgerKey: payload.ledgerKey, ledgerTopic: payload.ledgerTopic };
 
-	throw new Error("missing ledger key or topic");
+	throw new Error("the payload carries no ledger key and topic");
 }

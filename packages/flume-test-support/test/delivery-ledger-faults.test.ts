@@ -10,6 +10,7 @@ import { DeliveryLedger } from "../src/delivery-ledger";
 import { LedgerDestination } from "../src/ledger-destination";
 import { LedgerEvidenceError } from "../src/ledger-evidence-error";
 import { LedgerInstance } from "../src/ledger-instance";
+import { nextTurn } from "../src/next-turn";
 import { overridingSettlements } from "../src/overriding-settlements";
 import { rejectionOf } from "../src/rejection-of";
 import { tappedBroker } from "../src/tapped-broker";
@@ -22,7 +23,6 @@ import { DecliningHandler } from "./declining-handler";
 import { deliverPublished } from "./deliver-published";
 import { GatedHandler } from "./gated-handler";
 import { FakeLedgerInstance, LedgerHarness, ORDERS } from "./ledger-harness";
-import { microtasksDrained } from "./microtasks-drained";
 import { missingAt } from "./missing-at";
 import { parked } from "./parked";
 import { parkedPayload } from "./parked-payload";
@@ -157,12 +157,12 @@ describe(DeliveryLedger, () => {
 			app.broker.failAcksWith(new Error("acknowledgement lost"));
 			await ledger.duringFault({}, async () => {
 				await app.emit({ topic: ORDERS, key: ORDER });
-				await microtasksDrained();
+				await nextTurn();
 			});
 			clock.advance(DEFAULT_LEASE_MS);
-			await microtasksDrained();
+			await nextTurn();
 			clock.advance(DEFAULT_LEASE_MS);
-			await microtasksDrained();
+			await nextTurn();
 		});
 
 		it("parks the ledger's synthetic payload", () => {

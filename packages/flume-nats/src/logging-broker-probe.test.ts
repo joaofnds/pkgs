@@ -3,11 +3,11 @@ import { RecordingProbeLogger } from "@joaofnds/flume-test-support";
 import { LoggingBrokerProbe } from "./logging-broker-probe";
 
 describe(LoggingBrokerProbe, () => {
-	let logger: RecordingProbeLogger;
+	const logger = new RecordingProbeLogger();
 	let probe: LoggingBrokerProbe;
 
 	beforeEach(() => {
-		logger = new RecordingProbeLogger();
+		logger.reset();
 		probe = new LoggingBrokerProbe(logger);
 	});
 

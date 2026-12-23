@@ -11,7 +11,7 @@ import { subscribeEffects } from "./effect-subscription";
 import { LedgerDestination } from "./ledger-destination";
 import { LedgerCounts } from "./ledger-evidence";
 import { LedgerInstance } from "./ledger-instance";
-import { ledgerKeyIn } from "./ledger-key";
+import { readLedgerPayload } from "./ledger-payload";
 import { PendingDeliveries } from "./pending-deliveries";
 import { pollUntil } from "./poll-until";
 import { runThenCleanUp } from "./run-then-clean-up";
@@ -191,7 +191,7 @@ class DeliveryEvidenceRun {
 
 			this.ledger.observe({
 				destination,
-				key: ledgerKeyIn(parked.body, this.codec),
+				key: readLedgerPayload(parked.body, this.codec).ledgerKey,
 				kind: "parking",
 				recordId: parked.position,
 			});

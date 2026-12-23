@@ -4,7 +4,7 @@ import { LedgerInstance } from "./ledger-instance";
 const EMIT_INTERVAL_MS = 20;
 
 export class SteadyProducer {
-	readonly keys: string[] = [];
+	private readonly emitted: string[] = [];
 	/** Handled as the emit starts, so a refusal never goes unhandled. */
 	private readonly failures: Promise<readonly unknown[]>[] = [];
 	private readonly stopped = Promise.withResolvers<void>();
@@ -17,6 +17,10 @@ export class SteadyProducer {
 		private readonly clock: Clock,
 	) {
 		this.running = this.produce();
+	}
+
+	get keys(): readonly string[] {
+		return this.emitted;
 	}
 
 	stop(): Promise<readonly unknown[]> {
@@ -48,9 +52,9 @@ export class SteadyProducer {
 		});
 
 		while (producing) {
-			const key = `e${this.keys.length}`;
+			const key = `e${this.emitted.length}`;
 
-			this.keys.push(key);
+			this.emitted.push(key);
 			this.failures.push(
 				this.app.emit({ topic: this.topic, key }).then(
 					() => [],

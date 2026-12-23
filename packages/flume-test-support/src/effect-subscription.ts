@@ -3,7 +3,7 @@ import { DeliveryLedger } from "./delivery-ledger";
 import { EffectJournal } from "./effect-journal";
 import { LedgerDestination } from "./ledger-destination";
 import { LedgerInstance, LedgerSubscription } from "./ledger-instance";
-import { ledgerKeyOf } from "./ledger-key";
+import { parseLedgerPayload } from "./ledger-payload";
 
 export interface EffectSubscription {
 	readonly ledger: DeliveryLedger;
@@ -26,7 +26,7 @@ export function subscribeEffects({
 		...options,
 		handler: {
 			handle: async (event) => {
-				const key = ledgerKeyOf(event.payload);
+				const { ledgerKey: key } = parseLedgerPayload(event.payload);
 
 				await beforeEffect?.(key);
 				journal.commit(key);
@@ -36,5 +36,6 @@ export function subscribeEffects({
 			},
 		},
 	});
+
 	return destination;
 }

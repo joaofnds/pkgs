@@ -41,7 +41,7 @@ export interface LongOutageControls {
 export interface LongOutageEvidence {
 	/** How much the heap grew for each emit refused between the second sample and the last. The first sample is left out, since what the outage runs for the first time still grows the heap until then. */
 	readonly keptPerRefusedEmitBytes: number;
-	readonly outageOutcomes: Record<string, number>;
+	readonly outageOutcomes: Readonly<Record<string, number>>;
 	readonly heldSlots: number;
 }
 

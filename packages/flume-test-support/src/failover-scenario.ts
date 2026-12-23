@@ -25,7 +25,7 @@ import {
 import { destinationId, LedgerDestination } from "./ledger-destination";
 import { LedgerCounts } from "./ledger-evidence";
 import { LedgerInstance } from "./ledger-instance";
-import { ledgerKeyIn } from "./ledger-key";
+import { readLedgerPayload } from "./ledger-payload";
 import { LostConfirmedEmitsError } from "./lost-confirmed-emits-error";
 import { PendingDeliveries } from "./pending-deliveries";
 import { pollUntil } from "./poll-until";
@@ -151,7 +151,7 @@ class FailoverRun {
 
 		await this.controls.stopReplication();
 
-		const deliveredBefore = await this.loseUnreplicated(receipt, cache);
+		const deliveredBefore = await this.loseUnreplicated({ receipt, cache });
 
 		this.failedOver.resolve();
 
@@ -177,10 +177,13 @@ class FailoverRun {
 		};
 	}
 
-	private async loseUnreplicated(
-		receipt: LedgerDestination,
-		cache: LedgerDestination,
-	): Promise<number> {
+	private async loseUnreplicated({
+		receipt,
+		cache,
+	}: {
+		readonly receipt: LedgerDestination;
+		readonly cache: LedgerDestination;
+	}): Promise<number> {
 		const settled = new Map([
 			[destinationId(receipt), await this.keysSettledOnReplica(receipt)],
 			[destinationId(cache), await this.keysSettledOnReplica(cache)],
@@ -398,7 +401,7 @@ class FailoverRun {
 		role: FailoverRole,
 		message: DeliveredMessage,
 	): DeliveredMessage {
-		const key = ledgerKeyIn(message.body, this.codec);
+		const { ledgerKey: key } = readLedgerPayload(message.body, this.codec);
 
 		this.keysById.set(message.id, key);
 
