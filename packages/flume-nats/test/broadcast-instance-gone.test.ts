@@ -71,16 +71,16 @@ describe.concurrent(
 			handler = new RecordingHandler(),
 			probe,
 			slots,
+			retention = Retention.window({ maxAgeMs: AGE_MS }),
 		}: {
 			readonly topic: Topic;
 			readonly handler?: EventHandler;
 			readonly probe?: FakeProbe;
 			readonly slots?: number;
+			readonly retention?: Retention;
 		}): Flume {
 			const flume = billingInstance(probe);
-			flume.topic(topic.name, {
-				retention: Retention.window({ maxAgeMs: AGE_MS }),
-			});
+			flume.topic(topic.name, { retention });
 			flume.on(topic.name, "refresh-cache", handler, {
 				delivery: DeliveryMode.Broadcast,
 				leaseMs: MIN_LEASE_MS,
@@ -204,7 +204,13 @@ describe.concurrent(
 			const handler = new HeldHandler();
 			const probe = new FakeProbe();
 			const busy = running.adopt(
-				refreshingCache({ topic, handler, probe, slots: 1 }),
+				refreshingCache({
+					topic,
+					handler,
+					probe,
+					slots: 1,
+					retention: Retention.DEFAULT,
+				}),
 				(flume) => flume.stop(),
 			);
 			await busy.start();
