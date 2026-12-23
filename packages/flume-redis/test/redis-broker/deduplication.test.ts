@@ -20,6 +20,7 @@ import { brokerUrl } from "../broker-url";
 import { monitored } from "../monitored-commands";
 import { connectionsWatchingTwice } from "../support/connections-watching-twice";
 import { declaration } from "../support/declaration";
+import { errorReply } from "../support/error-reply";
 import { flumeInstance } from "../support/flume-instance";
 import { InspectedServer } from "../support/inspected-server";
 import { OpenedBrokers } from "../support/opened-brokers";
@@ -207,6 +208,42 @@ describe(RedisBroker, () => {
 					name.startsWith(`flume:${instance.id}:publish:`),
 				),
 			).toHaveLength(16);
+		});
+
+		describe("when its topic's key comes to hold another type before its transaction", () => {
+			it("rejects it as lost and stores it once the topic is back", async () => {
+				using proxy = await FaultProxy.start(brokerUrl());
+				const { topic, broker } = await brokers.declare({
+					url: proxy.url,
+					deduplication: true,
+				});
+				const stream = topicStreamKey(topic);
+				const eventId = new EventId({ producer: "billing", value: "e-1" });
+				const committing = proxy.stallOn("EXEC");
+				const publishing = publishOutcome(broker, topic, eventId);
+				await committing;
+				await server.client.set(stream, "not a stream");
+				proxy.resume();
+				const refusal = await publishing;
+				await server.client.del(stream);
+				await broker.topology.createTopic(declaration(topic).topics[0]);
+
+				const retried = await publishOutcome(broker, topic, eventId);
+
+				expect({
+					refusal,
+					retried,
+					stored: await server.client.xLen(stream),
+				}).toEqual({
+					refusal: expect.objectContaining({
+						constructor: PublishRejectedError,
+						reason: "lost",
+						cause: errorReply("WRONGTYPE"),
+					}),
+					retried: "published",
+					stored: 1,
+				});
+			});
 		});
 
 		describe("when writes to its topic's entry abort its transaction", () => {

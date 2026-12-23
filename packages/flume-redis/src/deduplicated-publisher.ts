@@ -11,7 +11,7 @@ import {
 	TopicEntry,
 	UnreadableRecordEntryError,
 } from "@joaofnds/flume";
-import { WatchError } from "redis";
+import { MultiErrorReply, WatchError } from "redis";
 import { asBuffer } from "./as-buffer";
 import { DeduplicationWaitExceededError } from "./deduplication-wait-exceeded-error";
 import { publishFailureOf } from "./publish-failure";
@@ -155,24 +155,27 @@ async function appendedWithMarker(
 	emit: Emit,
 	windowMs: number,
 ): Promise<boolean> {
-	let id: unknown;
+	let refusal: unknown;
+
 	try {
-		[id] = await connection
+		const [id] = await connection
 			.multi()
 			.xAddNoMkStream(emit.stream, "*", emit.fields)
 			.set(emit.marker, "1", { expiration: { type: "PX", value: windowMs } })
 			.exec();
+		if (id !== null) return true;
 	} catch (cause) {
 		if (cause instanceof WatchError) return false;
 
-		throw cause;
+		if (!(cause instanceof MultiErrorReply)) throw cause;
+
+		[refusal] = cause.errors();
 	}
 
-	if (id !== null) return true;
-
+	// The marker commits though the append did not, and would answer a retry as stored.
 	await connection.del(emit.marker);
 
-	throw new PublishRejectedError("lost", emit.eventId);
+	throw new PublishRejectedError("lost", emit.eventId, refusal);
 }
 
 function rejectionOf(cause: unknown, eventId: EventId): unknown {
