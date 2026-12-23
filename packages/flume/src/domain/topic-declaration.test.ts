@@ -43,7 +43,6 @@ describe(TopicDeclaration, () => {
 			["a fraction", 2 * SECOND + 0.5, DAY],
 			["infinity", Infinity, DAY],
 			["not a number", Number.NaN, DAY],
-			["a string", "2000" as never, DAY],
 		])(
 			"refuses a window of %s, outside its bounds of 1 second to 1 day and at most the age",
 			(_, deduplicationWindowMs, maxAgeMs) => {

@@ -1,8 +1,8 @@
 import { Retention, Topic, TopicDeclaration } from "../index";
 
 export function ordersCreatedDeclaration(props: {
-	maxAgeMs: number;
-	deduplicationWindowMs?: number;
+	readonly maxAgeMs: number;
+	readonly deduplicationWindowMs?: number;
 }): TopicDeclaration {
 	return new TopicDeclaration({
 		topic: new Topic("orders.created"),

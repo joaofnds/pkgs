@@ -49,7 +49,6 @@ export class RecordingRetentionSweep implements RetentionSweep {
 		this.gapsFailure = cause;
 	}
 
-	/** Fails each loss record with `cause`, until called with `undefined`. */
 	failLossesWith(cause: unknown): void {
 		this.lossFailure = cause;
 	}
@@ -74,7 +73,6 @@ export class RecordingRetentionSweep implements RetentionSweep {
 		this.expiries = expiries;
 	}
 
-	/** Answers each later observation of a topic with the positions of that topic `observation` holds when made. */
 	showPositions(observation: () => PositionObservation): void {
 		this.observation = observation;
 	}
@@ -83,7 +81,6 @@ export class RecordingRetentionSweep implements RetentionSweep {
 		this.observationFailure = cause;
 	}
 
-	/** Fails the next delete of an instance's position with `cause`, and lets later ones succeed. */
 	failNextPositionDeleteWith(cause: unknown): void {
 		this.deleteFailure = cause;
 	}

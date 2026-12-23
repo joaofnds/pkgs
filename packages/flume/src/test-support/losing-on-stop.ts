@@ -6,8 +6,8 @@ import {
 	PreparedConsumer,
 } from "../ports/consumer";
 import { FakeBroker } from "../testing/fake-broker";
+import { endAsLost } from "./end-as-lost";
 
-/** Prepares consumers as the broker does, except that stopping one first loses its position, as a read in flight sees a broadcast position the stop deletes. */
 export class LosingOnStop implements Consumer {
 	constructor(private readonly broker: FakeBroker) {}
 
@@ -23,7 +23,7 @@ export class LosingOnStop implements Consumer {
 			lifetime: prepared.lifetime,
 			activate: () => prepared.activate(),
 			stop: async () => {
-				this.broker.lose((lost) => lost.key() === sub.key());
+				endAsLost(this.broker, sub);
 				await prepared.stop();
 			},
 		};

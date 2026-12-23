@@ -46,7 +46,7 @@ describe(Subscription, () => {
 		});
 	});
 
-	it.each<[NameKind, { namespace: string; name: string }]>([
+	it.each<[NameKind, { readonly namespace: string; readonly name: string }]>([
 		["subscription", { namespace: "billing", name: "charge_card" }],
 		["namespace", { namespace: "Billing", name: "charge" }],
 	])("refuses an ill-formed %s name", (kind, names) => {

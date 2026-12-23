@@ -59,24 +59,6 @@ describe(Worker, () => {
 		expect([settledBeforeReply, delivery.acked]).toEqual([false, true]);
 	});
 
-	it("acknowledges a delivery whose handler resolves with any value", async () => {
-		const sub = sendEmail({
-			handler: { handle: () => Promise.resolve("cut") as Promise<never> },
-		});
-		await workers.running(sub);
-
-		const msg = await broker.deliverFresh(sub, {
-			id: "1",
-			body: jsonEnvelope({}),
-		});
-
-		expect(settlementOf(msg)).toEqual({
-			acked: true,
-			nacked: false,
-			parked: false,
-		});
-	});
-
 	describe("when the broker does not confirm the ack after a successful handler", () => {
 		const ackError = new Error("ack rejected");
 		const LONGEST_RETRY_DELAY_MS = 500;

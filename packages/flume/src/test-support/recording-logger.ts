@@ -1,9 +1,9 @@
 import { ProbeLogger } from "../probe/probe-logger";
 
 interface Line {
-	level: "info" | "warn" | "error";
-	event: string;
-	fields: Record<string, unknown>;
+	readonly level: "info" | "warn" | "error";
+	readonly event: string;
+	readonly fields: Record<string, unknown>;
 }
 
 export class RecordingLogger implements ProbeLogger {

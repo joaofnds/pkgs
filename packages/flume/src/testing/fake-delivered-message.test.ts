@@ -7,7 +7,7 @@ import { rejectionOf } from "../test-support/rejection-of";
 import { unsettlingBinding } from "../test-support/unsettling-binding";
 import { FakeDeliveredMessage } from "./fake-delivered-message";
 
-describe("FakeDeliveredMessage", () => {
+describe(FakeDeliveredMessage, () => {
 	it("records no park whose connection drops once the dead letter is stored", async () => {
 		const topic = new Topic("orders");
 		const delivery = new FakeDeliveredMessage({

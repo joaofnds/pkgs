@@ -7,6 +7,7 @@ import { settlesWithinATurn } from "../test-support/event-loop-turn";
 import { holds } from "../test-support/holds";
 import { MOVE_EVERY_FRAME } from "../test-support/move-every-frame";
 import { ordersSubscription } from "../test-support/orders-subscription";
+import { outcomeOf } from "../test-support/outcome-of";
 import { publishOrders } from "../test-support/publish-orders";
 import { RecordingMember } from "../test-support/recording-member";
 import { rejectionOf } from "../test-support/rejection-of";
@@ -79,9 +80,9 @@ describe(FakeBroker, () => {
 				charge,
 				async (msg) => {
 					parks.push(
-						await msg
-							.park(charge.parkingAddress(), msg.body, unbounded)
-							.catch((e) => e),
+						await outcomeOf(
+							msg.park(charge.parkingAddress(), msg.body, unbounded),
+						),
 					);
 				},
 			);
@@ -116,9 +117,9 @@ describe(FakeBroker, () => {
 				charge,
 				async (msg) => {
 					parks.push(
-						await msg
-							.park(charge.parkingAddress(), msg.body, unbounded)
-							.catch((e) => e),
+						await outcomeOf(
+							msg.park(charge.parkingAddress(), msg.body, unbounded),
+						),
 					);
 				},
 			);
@@ -180,9 +181,9 @@ describe(FakeBroker, () => {
 				const parks: unknown[] = [];
 				const parking = await consume(broker, charge, async (msg) => {
 					parks.push(
-						await msg
-							.park(charge.parkingAddress(), msg.body, unbounded)
-							.catch((e) => e),
+						await outcomeOf(
+							msg.park(charge.parkingAddress(), msg.body, unbounded),
+						),
 					);
 				});
 				server.deleteParking(charge);

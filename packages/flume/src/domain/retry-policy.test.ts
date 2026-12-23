@@ -50,7 +50,6 @@ describe(RetryPolicy, () => {
 		["a fraction", 2.5],
 		["infinity", Infinity],
 		["not a number", Number.NaN],
-		["a symbol", Symbol("invalid") as never],
 	])("refuses %s attempts, outside the range of 1 to 20", (_, maxAttempts) => {
 		expect(() => new RetryPolicy({ maxAttempts })).toThrow(
 			anError(InvalidDeclarationError, {

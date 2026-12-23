@@ -1,8 +1,8 @@
 import { Retention, Topic, TopicDeclaration } from "../index";
 
 export function limitedTopic(limits: {
-	maxEntries?: number;
-	maxBytes?: number;
+	readonly maxEntries?: number;
+	readonly maxBytes?: number;
 }): TopicDeclaration {
 	return new TopicDeclaration({
 		topic: new Topic("orders.created"),

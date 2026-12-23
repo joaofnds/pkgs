@@ -79,7 +79,7 @@ describe(JsonCodec, () => {
 	});
 
 	it("encodes an array nested to the full payload bound", () => {
-		const nested = JSON.parse(nestingText);
+		const nested: unknown = JSON.parse(nestingText);
 
 		expect(encodedBy(codec, nested)).toEqual(utf8.encode(nestingText));
 	});

@@ -4,11 +4,12 @@ import { SweepRefusedError } from "../ports/sweep-refused-error";
 import { DeniedError } from "../test-support/denied-error";
 import { deniedStep } from "../test-support/denied-step";
 import { sweepPermissions } from "../test-support/sweep-permissions";
+import { SweepPermissions } from "./sweep-permissions";
 
 const orders = new Topic("orders");
 const refunds = new Topic("refunds");
 
-describe("SweepPermissions", () => {
+describe(SweepPermissions, () => {
 	it("runs a step and returns its result", async () => {
 		const steps = sweepPermissions().steps(orders);
 

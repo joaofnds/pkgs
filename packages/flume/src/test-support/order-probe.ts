@@ -3,10 +3,10 @@ import { Probe } from "../ports/probe";
 import { FakeDeliveredMessage } from "../testing/fake-delivered-message";
 
 export interface ProbeCall {
-	call: "published" | "handled" | "failed" | "ackFailed" | "parked";
-	acked: boolean;
-	nacked: boolean;
-	parked?: true;
+	readonly call: "published" | "handled" | "failed" | "ackFailed" | "parked";
+	readonly acked: boolean;
+	readonly nacked: boolean;
+	readonly parked?: true;
 }
 
 export class OrderProbe implements Probe {

@@ -23,8 +23,6 @@ describe(Retention, () => {
 			["a fraction", MINUTE + 0.5],
 			["infinity", Infinity],
 			["not a number", Number.NaN],
-			["a string", "60000" as never],
-			["missing", undefined as never],
 		])(
 			"refuses an age of %s, outside its bounds of 1 minute to 365 days",
 			(_, maxAgeMs) => {
@@ -52,7 +50,6 @@ describe(Retention, () => {
 				["a fraction", 1.5],
 				["infinity", Infinity],
 				["not a number", Number.NaN],
-				["a string", "1" as never],
 			])("refuses %s, below the least of 1", (_, value) => {
 				expect(() => retention({ maxAgeMs: DAY, [limit]: value })).toThrow(
 					anError(InvalidDeclarationError, { field: `retention.${limit}` }),

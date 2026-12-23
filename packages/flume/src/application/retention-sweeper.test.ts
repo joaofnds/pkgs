@@ -39,11 +39,9 @@ const NONE_LOST: GapTotals = {
 	removedWhilePending: { count: 0, bound: "exact" },
 	unknown: 0,
 };
-/** A broadcast lease whose threshold, three leases, is 15 s: a period of 4.8 s puts the fourth observation after the first 14.4 s later, and the fifth 19.2 s later. */
 const BROADCAST_LEASE_MS = 5_000;
 const PERIOD_MS = 4_800;
-/** A broadcast lease whose threshold, three leases, is four periods: 19.2 s. */
-const FOUR_PERIOD_THRESHOLD_LEASE_MS = 6_400;
+const FOUR_PERIOD_THRESHOLD_LEASE_MS = (4 * PERIOD_MS) / 3;
 const orders = new Topic("orders");
 const refunds = new Topic("refunds");
 const charge = new SubscriptionAddress({
@@ -646,7 +644,10 @@ describe(RetentionSweeper, () => {
 	});
 
 	describe.each<
-		[string, { version?: number; settings: Record<string, unknown> }]
+		[
+			string,
+			{ readonly version?: number; readonly settings: Record<string, unknown> },
+		]
 	>([
 		["holds a value outside its bounds", { settings: { maxAgeMs: 0 } }],
 		["is of a version it does not support", { version: 2, settings: {} }],

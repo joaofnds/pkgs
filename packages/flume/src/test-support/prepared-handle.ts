@@ -6,7 +6,7 @@ export function preparedHandle({
 }: {
 	readonly activate?: () => Promise<void>;
 	readonly stop?: () => Promise<void>;
-} = {}): PreparedConsumer & { lifetime: ConsumerLifetime } {
+} = {}): PreparedConsumer & { readonly lifetime: ConsumerLifetime } {
 	const lifetime = new ConsumerLifetime("starting");
 	return {
 		lifetime,
