@@ -21,7 +21,8 @@ export function failsUnderItsMutant({
 					retryLatenessMs: 0,
 					gapCountBound: "exact",
 					capsTopicBytes,
-					server: () => fakeBrokerServer(mutant.decorator(), mutant.server?.()),
+					server: async () =>
+						fakeBrokerServer(mutant.decorator(), mutant.server?.()),
 				},
 				contractCase,
 			),

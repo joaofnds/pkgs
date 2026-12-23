@@ -21,18 +21,21 @@ brokerContractTests({
 	retryLatenessMs: 5_000,
 	gapCountBound: "exact",
 	capsTopicBytes: false,
-	server: () => redisServer(url),
+	server: async () => redisServer(url),
 });
 ```
 
-`server` returns a `BrokerServer`, which makes the adapter's brokers and acts on the
+`server` resolves to a `BrokerServer`, which makes the adapter's brokers and acts on the
 backend apart from flume. It deletes topics and positions the way an operator would,
 refuses writes and acknowledgements the way a failing backend would, and reads what
 the backend holds. A case that takes an adapter's word for what the backend did would
 pass an adapter that is wrong about it.
 
-The kit asks the profile for a server for each case and runs the case on a topic
-no other case uses. Every Flume instance the case builds gets its own broker from
+The cases run at the same time, because most of what they do is wait for a lease or
+a sweep. The kit asks the profile for a server for each case and runs the case on a
+topic no other case uses. A profile may back every one of them with one running
+server, as long as what a case makes its server do, such as refusing a parking's
+writes, reaches nothing another case uses. Every Flume instance the case builds gets its own broker from
 that server, since a broker serves the one instance it was built for. The kit
 also builds one broker of its own, for an instance id it draws, to publish and
 consume without a Flume. After the

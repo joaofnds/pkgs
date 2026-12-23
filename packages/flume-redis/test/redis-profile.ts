@@ -1,9 +1,4 @@
-import {
-	Subscription,
-	SystemClock,
-	SystemRandom,
-	Topic,
-} from "@joaofnds/flume";
+import { Subscription, Topic } from "@joaofnds/flume";
 import { BrokerProfile } from "@joaofnds/flume-tck";
 import { FaultProxy, holdRedisRepliesFrom } from "@joaofnds/flume-test-support";
 import { createClient } from "redis";
@@ -18,7 +13,9 @@ import {
 import { CHECK_INTERVAL_MS } from "../src/redis-liveness";
 import { positionOf } from "../src/redis-position";
 import { brokerUrl } from "./broker-url";
-import { ServerFaults } from "./server-faults";
+import { serverUser } from "./support/server-user";
+
+const EVERYTHING = ["~*", "&*", "+@all"];
 
 export const redis: BrokerProfile = {
 	name: "Redis",
@@ -26,34 +23,24 @@ export const redis: BrokerProfile = {
 	retryLatenessMs: READ_BLOCK_MS,
 	gapCountBound: "exact",
 	capsTopicBytes: false,
-	server: () => {
-		const raw: ReturnType<typeof createClient> = createClient({
-			url: brokerUrl(),
-		});
-		const connected = async () => {
-			if (!raw.isOpen) await raw.connect();
-			return raw;
-		};
-		const users: string[] = [];
-		const proxies: FaultProxy[] = [];
+	server: async () => {
+		const opened = new AsyncDisposableStack();
+		const inspector = createClient({ url: brokerUrl() });
+		await inspector.connect();
+		opened.defer(() => inspector.close());
+		const user = opened.use(await serverUser(inspector, EVERYTHING));
 
 		return {
-			broker: redisBroker({ url: brokerUrl() }),
-			deduplicating: redisBroker({ url: brokerUrl(), deduplication: true }),
+			broker: redisBroker({ url: user.url }),
+			deduplicating: redisBroker({ url: user.url, deduplication: true }),
 			refusingAcknowledgements: async () => {
-				const name = `flume-noack-${new SystemRandom().id()}`;
-				await (
-					await connected()
-				).aclSetUser(name, ["on", `>${name}`, "~*", "&*", "+@all", "-xack"]);
-				users.push(name);
-				const url = new URL(brokerUrl());
-				url.username = name;
-				url.password = name;
-				return redisBroker({ url: url.toString() });
+				const refused = opened.use(
+					await serverUser(inspector, [...EVERYTHING, "-xack"]),
+				);
+				return redisBroker({ url: refused.url });
 			},
 			losingADelivery: async (subscription: Subscription) => {
-				const proxy = await FaultProxy.start(brokerUrl());
-				proxies.push(proxy);
+				const proxy = opened.use(await FaultProxy.start(brokerUrl()));
 				let lost = false;
 				proxy.filterConnections(() =>
 					holdRedisRepliesFrom(topicStreamKey(subscription.topic), () => {
@@ -69,17 +56,16 @@ export const redis: BrokerProfile = {
 				};
 			},
 			createDriftedTopic: async (topic: Topic) => {
-				const client = await connected();
-				await client.xAdd(topicStreamKey(topic), "*", { created: "elsewhere" });
+				await inspector.xAdd(topicStreamKey(topic), "*", {
+					created: "elsewhere",
+				});
 				return [];
 			},
 			deleteTopic: async (topic: Topic) => {
-				const client = await connected();
-				await client.del(topicStreamKey(topic));
+				await inspector.del(topicStreamKey(topic));
 			},
 			deletePosition: async (subscription: Subscription) => {
-				const client = await connected();
-				await client.xGroupDestroy(
+				await inspector.xGroupDestroy(
 					topicStreamKey(subscription.topic),
 					groupName(subscription),
 				);
@@ -88,62 +74,58 @@ export const redis: BrokerProfile = {
 				subscription: Subscription,
 				instanceId: string,
 			) => {
-				const client = await connected();
 				const stream = topicStreamKey(subscription.topic);
 				try {
-					await client.xGroupDestroy(
+					await inspector.xGroupDestroy(
 						stream,
 						positionOf(subscription, instanceId).group,
 					);
 				} catch (cause) {
-					if ((await client.exists(stream)) === 1) throw cause;
+					if ((await inspector.exists(stream)) === 1) throw cause;
 				}
 			},
 			instancePositionRemoved: async (
 				subscription: Subscription,
 				instanceId: string,
 			) => {
-				const client = await connected();
 				const stream = topicStreamKey(subscription.topic);
-				if ((await client.exists(stream)) === 0) return true;
+				if ((await inspector.exists(stream)) === 0) return true;
 
 				const { group } = positionOf(subscription, instanceId);
-				const groups = await client.xInfoGroups(stream);
+				const groups = await inspector.xInfoGroups(stream);
 				return !groups.some(({ name }) => name === group);
 			},
 			pendingDeliveries: async (subscription: Subscription) => {
-				const { pending } = await (
-					await connected()
-				).xPending(topicStreamKey(subscription.topic), groupName(subscription));
+				const { pending } = await inspector.xPending(
+					topicStreamKey(subscription.topic),
+					groupName(subscription),
+				);
 				return pending;
 			},
 			deleteParking: async (subscription: Subscription) => {
-				await (await connected()).del(parkingStreamKey(subscription));
+				await inspector.del(parkingStreamKey(subscription));
 			},
-			refuseParkingWrites: async () => {
-				const fault = await new ServerFaults(
-					await connected(),
-					new SystemClock(),
-				).overMaxmemory();
-				return () => fault.end();
+			/** Redis has no rule that denies one key, so the user may read all of them and write every kind of key but a parking. */
+			refuseParkingWrites: async ({ topic }: Subscription) => {
+				await inspector.aclSetUser(user.name, [
+					"resetkeys",
+					"%R~*",
+					`~flume:{${topic.name}}:[^p]*`,
+					`~flume:{${topic.name}}:parkmark:*`,
+				]);
+				return async () => {
+					await inspector.aclSetUser(user.name, EVERYTHING);
+				};
 			},
 			storeParkedRecord: async (
 				subscription: Subscription,
 				record: Uint8Array,
 			) => {
-				await (
-					await connected()
-				).xAdd(parkingStreamKey(subscription), "*", {
+				await inspector.xAdd(parkingStreamKey(subscription), "*", {
 					[DEAD_LETTER_FIELD]: Buffer.from(record),
 				});
 			},
-			close: async () => {
-				for (const proxy of proxies) proxy.close();
-				if (!raw.isOpen) return;
-
-				if (users.length > 0) await raw.aclDelUser(users);
-				await raw.close();
-			},
+			close: () => opened.disposeAsync(),
 		};
 	},
 };

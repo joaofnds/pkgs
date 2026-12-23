@@ -15,7 +15,7 @@ brokerContractTests({
 	name: "FakeBroker",
 	...KIT,
 	capsTopicBytes: true,
-	server: () => fakeBrokerServer(),
+	server: async () => fakeBrokerServer(),
 });
 
 contractCaseTests(
@@ -23,7 +23,7 @@ contractCaseTests(
 		name: "FakeBroker that cannot cap a topic's bytes",
 		...KIT,
 		capsTopicBytes: false,
-		server: () =>
+		server: async () =>
 			fakeBrokerServer(
 				undefined,
 				new FakeServer({ clock: new SystemClock(), capsTopicBytes: false }),

@@ -71,5 +71,6 @@ export interface BrokerProfile<B extends Broker = Broker> {
 	readonly gapCountBound: CountBound;
 	/** Whether the broker caps a topic's bytes. One that cannot refuses a declaration with `maxBytes`. */
 	readonly capsTopicBytes: boolean;
-	server(): BrokerServer<B>;
+	/** Opens the server for one case. Cases run at the same time on one server, so what a case makes it do reaches no other case. */
+	server(): Promise<BrokerServer<B>>;
 }

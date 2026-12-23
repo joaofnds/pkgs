@@ -6,14 +6,14 @@ import { failsUnderItsMutant } from "./fails-under-its-mutant";
 import { mutated } from "./mutated";
 
 describe("broker contract cases", () => {
-	it.each(mutated(mutants, contractCases))(
+	it.concurrent.each(mutated(mutants, contractCases))(
 		"%s fails under its mutant",
 		failsUnderItsMutant({ capsTopicBytes: true }),
 		CONTRACT_CASE_TIMEOUT_MS,
 	);
 
 	describe("when the broker cannot cap a topic's bytes", () => {
-		it.each(mutated(refusalMutants, contractCases))(
+		it.concurrent.each(mutated(refusalMutants, contractCases))(
 			"%s fails under its mutant",
 			failsUnderItsMutant({ capsTopicBytes: false }),
 			CONTRACT_CASE_TIMEOUT_MS,

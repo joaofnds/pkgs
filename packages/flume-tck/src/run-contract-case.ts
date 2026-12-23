@@ -8,7 +8,7 @@ export async function runContractCase<B extends Broker>(
 	profile: BrokerProfile<B>,
 	contractCase: ContractCase,
 ): Promise<void> {
-	const server = profile.server();
+	const server = await profile.server();
 	const fixture = new ContractFixture({
 		server,
 		wait: new ConditionWait(new SystemClock(), profile.deliveryTimeoutMs),

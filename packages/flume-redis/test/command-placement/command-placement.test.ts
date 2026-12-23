@@ -1,34 +1,46 @@
-import { afterAll, beforeAll, expect } from "bun:test";
+import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { brokerContractTests } from "@joaofnds/flume-tck";
 import { createClient } from "redis";
 import { brokerUrl } from "../broker-url";
 import { MonitorRecording } from "../monitor-recording";
 import { redis } from "../redis-profile";
-import { checkingCommandPlacement } from "../support/checking-command-placement";
-import { ConnectionKind } from "./connection-kinds";
+import { connectionKindsSeen, misplacedCommands } from "./connection-kinds";
+import { SentCommands } from "./sent-commands";
 
-const inspector: ReturnType<typeof createClient> = createClient({
-	url: brokerUrl(),
+describe("Redis connections while the contract runs", () => {
+	const inspector: ReturnType<typeof createClient> = createClient({
+		url: brokerUrl(),
+	});
+	const recording = new MonitorRecording(inspector);
+
+	beforeAll(async () => {
+		await inspector.connect();
+		await recording.start();
+	});
+
+	afterAll(() => {
+		recording.stop();
+		inspector.destroy();
+	});
+
+	brokerContractTests(redis);
+
+	it("each carry only the commands of their kind", async () => {
+		const sent = new SentCommands();
+		const commands = (await recording.take()).map((line) => sent.read(line));
+
+		expect({
+			misplaced: misplacedCommands(commands),
+			kinds: connectionKindsSeen(commands),
+		}).toEqual({
+			misplaced: [],
+			kinds: [
+				"reading",
+				"publishing",
+				"deduplication",
+				"control",
+				"transaction",
+			],
+		});
+	});
 });
-const recording = new MonitorRecording(inspector);
-const kindsSeen = new Set<ConnectionKind>();
-
-beforeAll(async () => {
-	await inspector.connect();
-	await recording.start();
-});
-
-afterAll(() => {
-	recording.stop();
-	inspector.destroy();
-
-	expect([...kindsSeen].sort()).toEqual([
-		"control",
-		"deduplication",
-		"publishing",
-		"reading",
-		"transaction",
-	]);
-});
-
-brokerContractTests(checkingCommandPlacement(redis, recording, kindsSeen));
