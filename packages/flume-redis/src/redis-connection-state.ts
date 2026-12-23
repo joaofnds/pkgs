@@ -5,7 +5,7 @@ import { RedisLink } from "./redis-link";
 export class RedisConnectionState {
 	private readonly dialFailuresReported = new Set<string>();
 	private following = false;
-	private up = false;
+	private reported?: "connected" | "disconnected";
 
 	constructor(
 		private readonly links: readonly RedisLink[],
@@ -24,10 +24,11 @@ export class RedisConnectionState {
 		return this.links.every(({ isOpen }) => isOpen);
 	}
 
+	/** Reports `connected` as soon as every connection is open. */
 	follow(): void {
 		this.following = true;
-		this.up = true;
-		this.probe.connected();
+		this.reported = undefined;
+		this.opened();
 	}
 
 	unfollow(): void {
@@ -51,14 +52,16 @@ export class RedisConnectionState {
 	private opened(): void {
 		if (!this.following || !this.connected) return;
 
-		this.up = true;
-		this.probe.reconnected();
+		const returned = this.reported === "disconnected";
+		this.reported = "connected";
+		if (returned) this.probe.reconnected();
+		else this.probe.connected();
 	}
 
 	private lost(cause: unknown): void {
-		if (!this.following || !this.up) return;
+		if (!this.following || this.reported !== "connected") return;
 
-		this.up = false;
+		this.reported = "disconnected";
 		this.probe.disconnected(cause);
 	}
 }

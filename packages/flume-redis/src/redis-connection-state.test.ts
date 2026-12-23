@@ -81,6 +81,36 @@ describe(RedisConnectionState, () => {
 		]);
 	});
 
+	describe("when a connection is lost before the start is done", () => {
+		it("reports connected only once it is back, and no outage", async () => {
+			await Promise.all(links.map((link) => link.connect()));
+			const dial = control.holdDial();
+			control.drop(reset);
+			state.follow();
+			const whileDown = [...probe.connectionEvents];
+
+			dial.resolve();
+			await turn();
+
+			expect([whileDown, probe.connectionEvents]).toEqual([[], ["connected"]]);
+		});
+	});
+
+	it("reports a start after an outage it stopped in as connected", async () => {
+		await connected();
+		control.drop(reset);
+		state.unfollow();
+		await turn();
+
+		state.follow();
+
+		expect(probe.connectionEvents).toEqual([
+			"connected",
+			"disconnected",
+			"connected",
+		]);
+	});
+
 	it("reports nothing of a connection lost once it no longer follows", async () => {
 		await connected();
 		state.unfollow();

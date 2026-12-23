@@ -5541,6 +5541,24 @@ describe("RedisBroker", () => {
 			expect(probe.connectionEvents).toEqual(["connected"]);
 		});
 
+		it("reports nothing of a connect whose signal aborted, once the server answers it", async () => {
+			using proxy = await FaultProxy.start(brokerUrl());
+			const probe = new RecordingBrokerProbe();
+			const broker = redisBroker({ url: proxy.url, probe })(flumeInstance());
+			brokers.push(broker);
+			const starting = new AbortController();
+			const lastAnswerHeld = proxy.stallOn("persistence");
+			const connected = rejectionOf(broker.connect(starting.signal));
+			await lastAnswerHeld;
+			starting.abort(new Error("start deadline"));
+			await connected;
+
+			proxy.resume();
+			await broker.topology.serverTime();
+
+			expect(probe.connectionEvents).toEqual([]);
+		});
+
 		it("reports a connect after a close as connected, with no outage", async () => {
 			const probe = new RecordingBrokerProbe();
 			const broker = redisBroker({ url: brokerUrl(), probe })(flumeInstance());

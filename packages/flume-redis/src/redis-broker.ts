@@ -137,6 +137,7 @@ export class RedisBroker implements Broker {
 		try {
 			const establishing = AbortSignal.any([signal, connecting.signal]);
 			await untilAborted(this.establish(establishing), establishing);
+			this.state.follow();
 		} finally {
 			if (this.connecting === connecting) this.connecting = undefined;
 		}
@@ -150,7 +151,6 @@ export class RedisBroker implements Broker {
 		await this.requireBoundedNodeSize();
 		await checkConfirmation(this.control, this.confirm, this.probe);
 		await this.memoryGuard.start(signal);
-		this.state.follow();
 	}
 
 	/** The driver sends `MULTI`, the writes and `EXEC` together, so a server that denies these credentials `MULTI` alone would run each write on its own. */
