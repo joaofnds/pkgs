@@ -19,6 +19,7 @@ import { READ_BLOCK_MS } from "../../src/redis-connection";
 import {
 	gapsKey,
 	subscriptionEntryKey,
+	subscriptionIndexKey,
 	topicEntryKey,
 	topicStreamKey,
 } from "../../src/redis-keys";
@@ -36,6 +37,7 @@ const REDRIVEN_WITHIN_MS = READ_BLOCK_MS + SETTLES_WITHIN_MS;
 
 export class RetiredOrders {
 	readonly entryKeys: readonly string[];
+	readonly recordKeys: readonly string[];
 	private readonly topic: Topic = uniqueTopic();
 	private readonly retention = Retention.window({ maxAgeMs: MAX_AGE_MS });
 	private readonly randomness = new FakeRandom(0);
@@ -49,6 +51,10 @@ export class RetiredOrders {
 			topicEntryKey(this.topic),
 			subscriptionEntryKey(billingSubscription(this.topic, "charge")),
 			subscriptionEntryKey(billingSubscription(this.topic, "refresh-cache")),
+		].sort();
+		this.recordKeys = [
+			...this.entryKeys,
+			subscriptionIndexKey(this.topic),
 		].sort();
 	}
 
@@ -101,10 +107,10 @@ export class RetiredOrders {
 		return this.server.keysOf(this.topic);
 	}
 
-	async untilOnlyEntriesLeft(): Promise<void> {
+	async untilOnlyRecordLeft(): Promise<void> {
 		await this.until(
 			"the publish markers and acknowledged trim throttles expire",
-			async () => (await this.keys()).length === this.entryKeys.length,
+			async () => (await this.keys()).length === this.recordKeys.length,
 		);
 	}
 

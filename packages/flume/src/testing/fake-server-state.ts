@@ -223,7 +223,6 @@ export class FakeServerState {
 	deleteTopicByFlume(topic: Topic): void {
 		if (this.topicDeleteError !== undefined) throw this.topicDeleteError;
 
-		this.topologyRecord.forgetIndex(topic);
 		this.gapTotals.forget(topic);
 		this.deleteTopic(topic);
 	}

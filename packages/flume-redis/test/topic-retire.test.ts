@@ -33,30 +33,30 @@ describe(RedisBroker, () => {
 			await orders.retire();
 		}, 30_000);
 
-		it("keeps its entries, each retired, beside nothing but publish markers and acknowledged trim throttles", async () => {
+		it("keeps its entries, each retired, and the list of its subscriptions beside nothing but publish markers and acknowledged trim throttles", async () => {
 			const keys = await orders.keys();
 
 			expect({
-				entries: keys.filter((key) => orders.entryKeys.includes(key)),
+				record: keys.filter((key) => orders.recordKeys.includes(key)),
 				states: await Promise.all(
 					orders.entryKeys.map(
 						async (key) => (await server.entries.at(key)).state,
 					),
 				),
 				others: keys
-					.filter((key) => !orders.entryKeys.includes(key))
+					.filter((key) => !orders.recordKeys.includes(key))
 					.filter((key) => !/:(emit|acktrim):/.test(key)),
 			}).toEqual({
-				entries: [...orders.entryKeys],
+				record: [...orders.recordKeys],
 				states: ["retired", "retired", "retired"],
 				others: [],
 			});
 		});
 
-		it("keeps only its entries once the publish markers and acknowledged trim throttles expire", async () => {
-			await orders.untilOnlyEntriesLeft();
+		it("keeps only its entries and the list of its subscriptions once the publish markers and acknowledged trim throttles expire", async () => {
+			await orders.untilOnlyRecordLeft();
 
-			expect(await orders.keys()).toEqual([...orders.entryKeys]);
+			expect(await orders.keys()).toEqual([...orders.recordKeys]);
 		});
 
 		it("ends each subscription of an instance of the previous version as retired", async () => {
@@ -81,9 +81,9 @@ describe(RedisBroker, () => {
 			await Promise.all(
 				previous.subscriptions.map((health) => health.terminal),
 			);
-			await orders.untilOnlyEntriesLeft();
+			await orders.untilOnlyRecordLeft();
 
-			expect(await orders.keys()).toEqual([...orders.entryKeys]);
+			expect(await orders.keys()).toEqual([...orders.recordKeys]);
 		});
 	});
 });

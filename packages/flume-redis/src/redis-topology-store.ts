@@ -24,7 +24,6 @@ import {
 	parkingStreamKey,
 	redriveStreamKey,
 	retainedStartsKey,
-	subscriptionIndexKey,
 	sweepIntentKey,
 	sweepLockKey,
 	topicStreamKey,
@@ -139,7 +138,6 @@ export class RedisTopologyStore implements TopologyStore {
 		await topologyWrite(this.control, () =>
 			this.control.unlink([
 				topicStreamKey(topic),
-				subscriptionIndexKey(topic),
 				retainedStartsKey(topic),
 				gapsKey(topic),
 				sweepIntentKey(topic),

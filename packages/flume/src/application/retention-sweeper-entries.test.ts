@@ -98,12 +98,28 @@ describe(RetentionSweeper, () => {
 				topic: server.inspectTopic(orders),
 				position: server.inspectPosition(charge),
 				parked: server.parkedEntries(charge, { limit: 100 }),
-				listed: server.listSubscriptions(orders),
 			}).toEqual({
 				topic: { kind: "absent" },
 				position: { kind: "absent", lost: ["messages"] },
 				parked: [],
-				listed: [],
+			});
+		});
+
+		it("deletes a position created again after the topic was deleted", async () => {
+			const charge = ordersSubscription("charge");
+			recordSubscription(server, charge);
+			recordTopic(server, orders, MINUTE_MS);
+			retireTopic(server, "orders");
+			sweeping.sweepOrdersKeptFor(MINUTE_MS);
+			await elapse(clock, 4_800);
+			server.createTopic(orders);
+			server.createPosition(charge, "new");
+
+			await elapse(clock, 4_800);
+
+			expect(server.inspectPosition(charge)).toEqual({
+				kind: "absent",
+				lost: ["messages"],
 			});
 		});
 

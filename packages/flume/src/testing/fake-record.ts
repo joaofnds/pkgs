@@ -81,10 +81,6 @@ export class FakeRecord {
 		return [...(this.indexes.get(topic.name)?.values() ?? [])];
 	}
 
-	forgetIndex(topic: Topic): void {
-		this.indexes.delete(topic.name);
-	}
-
 	topicEntry(topic: string): unknown {
 		return this.decoded(topicEntryKey(topic));
 	}
