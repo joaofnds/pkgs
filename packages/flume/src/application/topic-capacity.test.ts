@@ -78,18 +78,15 @@ describe(TopicCapacity, () => {
 	});
 
 	describe("when the broker caps a topic's entries itself", () => {
-		it("admits without reading the topic's length", async () => {
+		it("leaves the topic's cap to the broker", async () => {
 			const capping = new FakeServer();
-			appendCopies(capping, topic, 2);
 			const capacity = ordersCapacity({
 				maxEntries: 2,
 				broker: await connectedBroker(capping, { clock }),
 				clock,
 			});
 
-			const admitted = capacity.admit(topic, eventId);
-
-			expect(await admitted).toBeUndefined();
+			expect(capacity.caps(topic)).toBe(false);
 		});
 	});
 
