@@ -74,7 +74,7 @@ export class NatsBroker implements Broker {
 		const { servers, authenticator, deduplication = false } = options;
 
 		this.probe = new GuardedBrokerProbe(
-			options.probe ?? new LoggingBrokerProbe(new ConsoleProbeLogger()),
+			options.probe ?? new LoggingBrokerProbe(new ConsoleProbeLogger(console)),
 		);
 		this.dialler = new NatsDialler(
 			dialServer,

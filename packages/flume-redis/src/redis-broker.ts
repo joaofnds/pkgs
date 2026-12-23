@@ -104,7 +104,7 @@ export class RedisBroker implements Broker {
 			instance.id,
 		);
 		this.probe = new GuardedBrokerProbe(
-			options.probe ?? new LoggingBrokerProbe(new ConsoleProbeLogger()),
+			options.probe ?? new LoggingBrokerProbe(new ConsoleProbeLogger(console)),
 		);
 		this.state = new RedisConnectionState(this.links, this.probe);
 		this.memoryGuard = new RedisMemoryGuard(

@@ -3,7 +3,7 @@ import { ProbeLogger } from "./probe-logger";
 export type ConsoleSink = Pick<Console, "info" | "warn" | "error">;
 
 export class ConsoleProbeLogger implements ProbeLogger {
-	constructor(private readonly sink: ConsoleSink = console) {}
+	constructor(private readonly sink: ConsoleSink) {}
 
 	info(event: string, fields: Record<string, unknown>): void {
 		this.sink.info(JSON.stringify({ event, ...fields }));

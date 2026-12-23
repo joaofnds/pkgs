@@ -81,7 +81,7 @@ export function parseFlumeOptions({
 	codec = new JsonCodec(),
 	clock = new SystemClock(),
 	random = new SystemRandom(),
-	probe = new LoggingProbe(new ConsoleProbeLogger()),
+	probe = new LoggingProbe(new ConsoleProbeLogger(console)),
 	publishDeadlineMs,
 	stopDeadlineMs = DEFAULT_STOP_DEADLINE_MS,
 	...unsupported
