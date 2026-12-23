@@ -1,6 +1,4 @@
-import { EnvelopeError } from "./envelope-error";
-
-export class InvalidEnvelopeError extends EnvelopeError {
+export class InvalidEnvelopeError extends Error {
 	constructor(
 		readonly field: string,
 		cause?: unknown,

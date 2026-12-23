@@ -12,12 +12,12 @@ import { envelopeBytes } from "../test-support/envelope-bytes";
 import { frameWithIdentity } from "../test-support/frame-with-identity";
 import { Envelope } from "./envelope";
 import { TIMESTAMP_OFFSET } from "./envelope-format";
-import { MAX_LIVE_FRAME_BYTES } from "./frame-limits";
+import { MAX_LIVE_FRAME_BYTES, MAX_PAYLOAD_BYTES } from "./frame-limits";
 
 describe(Envelope, () => {
 	const id = new EventId({ producer: "billing", value: "evt" });
 
-	it("round-trips version, dispatchedAt, and payload", () => {
+	it("round-trips its id, time and payload", () => {
 		const dispatchedAt = new Date("2026-06-18T00:00:00.000Z");
 		const payload = new Uint8Array([1, 2, 3]);
 
@@ -25,7 +25,6 @@ describe(Envelope, () => {
 			new Envelope({ id, dispatchedAt, payload }).toBytes(),
 		);
 
-		expect(parsed.version).toBe(3);
 		expect(parsed.id.key()).toBe(id.key());
 		expect(parsed.dispatchedAt).toEqual(dispatchedAt);
 		expect(parsed.payload).toEqual(payload);
@@ -41,6 +40,16 @@ describe(Envelope, () => {
 		expect(parsed.payload).toEqual(payload);
 	});
 
+	it("keeps its payload when a driver writes over the buffer it was read from", () => {
+		const payload = Uint8Array.of(1, 2, 3);
+		const received = Buffer.from(envelopeBytes(id, payload));
+
+		const parsed = Envelope.parse(received);
+		received.fill(0);
+
+		expect(parsed.payload).toEqual(payload);
+	});
+
 	it("round-trips a header-only frame with an empty payload", () => {
 		const dispatchedAt = new Date("2026-06-18T00:00:00.000Z");
 
@@ -48,7 +57,6 @@ describe(Envelope, () => {
 			new Envelope({ id, dispatchedAt, payload: new Uint8Array() }).toBytes(),
 		);
 
-		expect(parsed.version).toBe(3);
 		expect(parsed.dispatchedAt).toEqual(dispatchedAt);
 		expect(parsed.payload).toEqual(new Uint8Array());
 	});
@@ -161,15 +169,24 @@ describe(Envelope, () => {
 		expect(Envelope.parse(frame).dispatchedAt.getTime()).toBe(time);
 	});
 
-	it("refuses to frame an invalid date", () => {
-		const invalid = new Envelope({
-			id,
-			dispatchedAt: new Date(Number.NaN),
-			payload: new Uint8Array(),
-		});
+	it("refuses an invalid date at construction", () => {
+		const dispatchedAt = new Date(Number.NaN);
 
-		expect(() => invalid.toBytes()).toThrow(
-			anError(InvalidEnvelopeError, { field: "timestamp" }),
+		expect(
+			() => new Envelope({ id, dispatchedAt, payload: new Uint8Array() }),
+		).toThrow(anError(InvalidEnvelopeError, { field: "timestamp" }));
+	});
+
+	it("refuses a payload past its limit at construction", () => {
+		const payload = new Uint8Array(MAX_PAYLOAD_BYTES + 1);
+
+		expect(
+			() => new Envelope({ id, dispatchedAt: new Date(0), payload }),
+		).toThrow(
+			anError(FrameTooLargeError, {
+				size: MAX_PAYLOAD_BYTES + 1,
+				maximum: MAX_PAYLOAD_BYTES,
+			}),
 		);
 	});
 

@@ -20,39 +20,31 @@ const encoder = new TextEncoder();
 const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
 export class Envelope {
-	readonly version = VERSION;
 	readonly id: EventId;
 	readonly dispatchedAt: Date;
 	readonly payload: Uint8Array;
 
 	constructor(props: { id: EventId; dispatchedAt: Date; payload: Uint8Array }) {
+		if (Number.isNaN(props.dispatchedAt.getTime()))
+			throw new InvalidEnvelopeError("timestamp");
+
+		validateFrameSize(props.payload, MAX_PAYLOAD_BYTES);
+
 		this.id = props.id;
 		this.dispatchedAt = props.dispatchedAt;
 		this.payload = props.payload;
 	}
 
 	toBytes(): Uint8Array {
-		return Envelope.encode(this, this.payload);
-	}
-
-	static encode(
-		metadata: { id: EventId; dispatchedAt: Date },
-		payload: Uint8Array,
-	): Uint8Array {
-		validateFrameSize(payload, MAX_PAYLOAD_BYTES);
-
-		const dispatchedAt = metadata.dispatchedAt.getTime();
-
-		Envelope.validateTimestamp(dispatchedAt);
-
-		const { producer, value } = metadata.id;
+		const { payload } = this;
+		const { producer, value } = this.id;
 		const headerLength = FIXED_HEADER_BYTES + producer.length + value.length;
 		const frame = new Uint8Array(headerLength + payload.byteLength);
 		const view = new DataView(frame.buffer);
 
 		view.setUint8(0, VERSION);
 		view.setUint16(HEADER_LENGTH_OFFSET, headerLength);
-		view.setFloat64(TIMESTAMP_OFFSET, dispatchedAt);
+		view.setFloat64(TIMESTAMP_OFFSET, this.dispatchedAt.getTime());
 		view.setUint16(PRODUCER_LENGTH_OFFSET, producer.length);
 		view.setUint16(ID_LENGTH_OFFSET, value.length);
 		view.setUint16(PAYLOAD_LENGTH_OFFSET, payload.byteLength);
@@ -79,8 +71,7 @@ export class Envelope {
 
 		const headerLength = view.getUint16(HEADER_LENGTH_OFFSET);
 		const time = view.getFloat64(TIMESTAMP_OFFSET);
-
-		Envelope.validateTimestamp(time);
+		if (!Number.isInteger(time)) throw new InvalidEnvelopeError("timestamp");
 
 		const producerLength = view.getUint16(PRODUCER_LENGTH_OFFSET);
 		const valueLength = view.getUint16(ID_LENGTH_OFFSET);
@@ -95,23 +86,14 @@ export class Envelope {
 		)
 			throw new InvalidEnvelopeError("payload length");
 
-		const payload = bytes.subarray(headerLength);
-
-		validateFrameSize(payload, MAX_PAYLOAD_BYTES);
-
 		return new Envelope({
 			id: identity({
 				producer: bytes.subarray(FIXED_HEADER_BYTES, producerEnd),
 				value: bytes.subarray(producerEnd, identityEnd),
 			}),
 			dispatchedAt: new Date(time),
-			payload: new Uint8Array(payload),
+			payload: new Uint8Array(bytes.subarray(headerLength)),
 		});
-	}
-
-	private static validateTimestamp(time: number): void {
-		if (!Number.isInteger(time) || Number.isNaN(new Date(time).getTime()))
-			throw new InvalidEnvelopeError("timestamp");
 	}
 }
 

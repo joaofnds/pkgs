@@ -3,12 +3,10 @@ import { Envelope } from "@joaofnds/flume/testing";
 
 export function foreignFrame(payload: string): Buffer {
 	return Buffer.from(
-		Envelope.encode(
-			{
-				id: new EventId({ producer: "billing", value: "foreign" }),
-				dispatchedAt: new SystemClock().now(),
-			},
-			new TextEncoder().encode(payload),
-		),
+		new Envelope({
+			id: new EventId({ producer: "billing", value: "foreign" }),
+			dispatchedAt: new SystemClock().now(),
+			payload: new TextEncoder().encode(payload),
+		}).toBytes(),
 	);
 }

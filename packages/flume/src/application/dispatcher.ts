@@ -126,10 +126,11 @@ export class Dispatcher {
 
 	private frame(id: EventId, encodePayload: () => Bytes): Bytes {
 		try {
-			return Envelope.encode(
-				{ id, dispatchedAt: this.clock.now() },
-				encodePayload(),
-			);
+			return new Envelope({
+				id,
+				dispatchedAt: this.clock.now(),
+				payload: encodePayload(),
+			}).toBytes();
 		} catch (cause) {
 			if (
 				cause instanceof PayloadTooLargeError ||

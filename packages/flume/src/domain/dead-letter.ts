@@ -12,6 +12,7 @@ import { Topic } from "./topic";
 import { TruncatedDeadLetterError } from "./truncated-dead-letter-error";
 
 const VERSION = 4;
+const METADATA_LENGTH_OFFSET = 1;
 const HEADER_BYTES = 3;
 export const MAX_METADATA_BYTES =
 	MAX_PARKING_FRAME_BYTES - MAX_LIVE_FRAME_BYTES - HEADER_BYTES;
@@ -61,32 +62,18 @@ function readable(source: ParkingSource): source is ReadableSource {
 	return isOneOf(READABLE_CAUSES, source.cause);
 }
 
-function validText(value: unknown): boolean {
-	return typeof value === "string" && value.length > 0 && value.isWellFormed();
-}
-
-function validateSource(source: unknown): asserts source is ParkingSource {
-	if (!isRecord(source)) throw new InvalidDeadLetterError("source");
-
-	if (isOneOf(READABLE_CAUSES, source.cause)) return;
-
-	if (!isOneOf(UNREADABLE_CAUSES, source.cause))
-		throw new InvalidDeadLetterError("source");
-
-	if (!validText(source.brokerId))
-		throw new InvalidDeadLetterError("broker id");
-}
-
 function validateDetails(details: ParkingDetails): void {
-	validateSource(details.source);
+	const { source, deliveryCount, parkedAt } = details;
+	if (
+		!readable(source) &&
+		(source.brokerId === "" || !source.brokerId.isWellFormed())
+	)
+		throw new InvalidDeadLetterError("broker id");
 
-	if (!Number.isSafeInteger(details.deliveryCount) || details.deliveryCount < 1)
+	if (!Number.isSafeInteger(deliveryCount) || deliveryCount < 1)
 		throw new InvalidDeadLetterError("delivery count");
 
-	if (
-		!(details.parkedAt instanceof Date) ||
-		Number.isNaN(details.parkedAt.getTime())
-	)
+	if (Number.isNaN(parkedAt.getTime()))
 		throw new InvalidDeadLetterError("parked at");
 }
 
@@ -126,7 +113,7 @@ function readSource(metadata: Record<string, unknown>): ParkingSource {
 		throw new InvalidDeadLetterError("source");
 
 	if (typeof brokerId !== "string")
-		throw new InvalidDeadLetterError("metadata");
+		throw new InvalidDeadLetterError("broker id");
 
 	return { cause, brokerId };
 }
@@ -180,31 +167,11 @@ function readMetadata(metadata: unknown): ParkingDetails {
 	};
 }
 
-function encode(body: Uint8Array, details: ParkingDetails): Uint8Array {
-	const header = encoder.encode(JSON.stringify(writeMetadata(details)));
-
-	validateFrameSize(header, MAX_METADATA_BYTES);
-	validateFrameSize(
-		body,
-		MAX_PARKING_FRAME_BYTES - header.length - HEADER_BYTES,
-	);
-
-	const frame = new Uint8Array(HEADER_BYTES + header.length + body.length);
-	const view = new DataView(frame.buffer);
-
-	view.setUint8(0, VERSION);
-	view.setUint16(1, header.length);
-	frame.set(header, HEADER_BYTES);
-	frame.set(body, HEADER_BYTES + header.length);
-
-	return frame;
-}
-
 export class DeadLetter {
 	readonly body: Uint8Array;
 	readonly details: ParkingDetails;
 	readonly eventId?: EventId;
-	private readonly frame: Uint8Array;
+	private readonly metadata: Uint8Array;
 
 	constructor(props: { body: Uint8Array; details: ParkingDetails }) {
 		validateDetails(props.details);
@@ -212,13 +179,33 @@ export class DeadLetter {
 		if (readable(props.details.source))
 			this.eventId = envelopeIn(props.body).id;
 
-		this.frame = encode(props.body, props.details);
+		const metadata = encoder.encode(
+			JSON.stringify(writeMetadata(props.details)),
+		);
+
+		validateFrameSize(metadata, MAX_METADATA_BYTES);
+		validateFrameSize(
+			props.body,
+			MAX_PARKING_FRAME_BYTES - HEADER_BYTES - metadata.length,
+		);
+
 		this.body = props.body;
 		this.details = props.details;
+		this.metadata = metadata;
 	}
 
 	toBytes(): Uint8Array {
-		return this.frame;
+		const { body, metadata } = this;
+		const bodyOffset = HEADER_BYTES + metadata.length;
+		const frame = new Uint8Array(bodyOffset + body.length);
+		const view = new DataView(frame.buffer);
+
+		view.setUint8(0, VERSION);
+		view.setUint16(METADATA_LENGTH_OFFSET, metadata.length);
+		frame.set(metadata, HEADER_BYTES);
+		frame.set(body, bodyOffset);
+
+		return frame;
 	}
 
 	static parse(bytes: Uint8Array): DeadLetter {
@@ -231,7 +218,7 @@ export class DeadLetter {
 		if (view.getUint8(0) !== VERSION)
 			throw new InvalidDeadLetterError("version");
 
-		const metadataLength = view.getUint16(1);
+		const metadataLength = view.getUint16(METADATA_LENGTH_OFFSET);
 		const metadataEnd = HEADER_BYTES + metadataLength;
 		if (bytes.length < metadataEnd)
 			throw new TruncatedDeadLetterError(bytes.length);
@@ -242,7 +229,7 @@ export class DeadLetter {
 		const metadata = decodeMetadata(bytes.subarray(HEADER_BYTES, metadataEnd));
 
 		return new DeadLetter({
-			body: bytes.slice(metadataEnd),
+			body: new Uint8Array(bytes.subarray(metadataEnd)),
 			details: readMetadata(metadata),
 		});
 	}

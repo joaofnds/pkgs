@@ -66,7 +66,6 @@ export type {
 	UnreadableSource,
 } from "./domain/dead-letter";
 export { DeliveryMode } from "./domain/delivery-mode";
-export { EnvelopeError } from "./domain/envelope-error";
 export { Event } from "./domain/event";
 export type { EventHandler, HandlerContext } from "./domain/event-handler";
 export { EventId } from "./domain/event-id";

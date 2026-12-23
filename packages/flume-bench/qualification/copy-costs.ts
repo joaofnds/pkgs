@@ -19,7 +19,11 @@ export function copyCosts() {
 			}),
 			emitFrame: batchedNanos(
 				() =>
-					Envelope.encode({ id, dispatchedAt: new Date() }, body).byteLength,
+					new Envelope({
+						id,
+						dispatchedAt: new Date(),
+						payload: body,
+					}).toBytes().byteLength,
 			),
 		};
 	});

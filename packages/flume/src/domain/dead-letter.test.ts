@@ -14,7 +14,7 @@ import { deadLetterFrame } from "../test-support/dead-letter-frame";
 import { envelopeBytes } from "../test-support/envelope-bytes";
 import { parkingDetails } from "../test-support/parking-details";
 import { unreadableMetadata } from "../test-support/unreadable-metadata";
-import { DeadLetter, MAX_METADATA_BYTES } from "./dead-letter";
+import { DeadLetter, MAX_METADATA_BYTES, ParkingDetails } from "./dead-letter";
 import { MAX_LIVE_FRAME_BYTES, MAX_PARKING_FRAME_BYTES } from "./frame-limits";
 
 const eventId = new EventId({ producer: "billing", value: "order-42" });
@@ -87,6 +87,29 @@ describe(DeadLetter, () => {
 		});
 	});
 
+	it("keeps its body when a driver writes over the buffer it was read from", () => {
+		const body = envelopeBytes(eventId);
+		const received = Buffer.from(
+			new DeadLetter({ body, details: parkingDetails(destination) }).toBytes(),
+		);
+
+		const parsed = DeadLetter.parse(received);
+		received.fill(0);
+
+		expect(parsed.body).toEqual(body);
+	});
+
+	it("keeps its frame when a reader writes to the bytes it was given", () => {
+		const letter = new DeadLetter({
+			body: envelopeBytes(eventId),
+			details: parkingDetails(destination),
+		});
+
+		letter.toBytes().fill(0);
+
+		expect(DeadLetter.parse(letter.toBytes()).eventId).toEqual(eventId);
+	});
+
 	it.each<[string, Uint8Array, abstract new (...args: never[]) => Error]>([
 		["an empty body", new Uint8Array(), InvalidEnvelopeError],
 		[
@@ -113,9 +136,7 @@ describe(DeadLetter, () => {
 		},
 	);
 
-	it.each<[string, Record<string, unknown>, string]>([
-		["an unknown cause", { source: { cause: "expired" } }, "source"],
-		["a missing source", { source: undefined }, "source"],
+	it.each<[string, Partial<ParkingDetails>, string]>([
 		[
 			"an empty broker id",
 			{ source: { cause: "invalid-envelope", brokerId: "" } },
@@ -126,11 +147,6 @@ describe(DeadLetter, () => {
 			{ source: { cause: "unsupported-envelope-version", brokerId: "\udc00" } },
 			"broker id",
 		],
-		[
-			"a missing broker id",
-			{ source: { cause: "invalid-envelope" } },
-			"broker id",
-		],
 		["a delivery count of 0", { deliveryCount: 0 }, "delivery count"],
 		["a fractional delivery count", { deliveryCount: 1.5 }, "delivery count"],
 		[
@@ -139,13 +155,12 @@ describe(DeadLetter, () => {
 			"delivery count",
 		],
 		["an invalid parked time", { parkedAt: new Date(Number.NaN) }, "parked at"],
-		["a parked time that is not a date", { parkedAt: 42 }, "parked at"],
 	])("refuses %s at construction", (_, invalid, field) => {
 		expect(
 			() =>
 				new DeadLetter({
 					body: Uint8Array.of(2),
-					details: Object.assign(parkingDetails(destination), invalid),
+					details: parkingDetails(destination, invalid),
 				}),
 		).toThrow(anError(InvalidDeadLetterError, { field }));
 	});
@@ -315,7 +330,7 @@ describe(DeadLetter, () => {
 				4,
 				unreadableMetadata(storedDestination, { brokerId: 7 }),
 			),
-			"metadata",
+			"broker id",
 		],
 		[
 			"a destination that is not an object",
