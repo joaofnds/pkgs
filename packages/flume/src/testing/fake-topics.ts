@@ -18,7 +18,6 @@ export class FakeTopics {
 	private readonly settings = new Map<string, readonly BrokerSetting[]>();
 	private readonly retentions = new Map<string, Retention>();
 	private readonly held = new Map<string, readonly GroupEntry[]>();
-	private readonly lost = new Set<string>();
 	private readonly emitMarkers = new Map<string, number>();
 
 	constructor(private readonly options: TopicCaps) {}
@@ -27,7 +26,6 @@ export class FakeTopics {
 		this.settings.clear();
 		this.retentions.clear();
 		this.held.clear();
-		this.lost.clear();
 		this.emitMarkers.clear();
 	}
 
@@ -41,7 +39,6 @@ export class FakeTopics {
 	create(topic: Topic, retention: Retention): PresentTopic {
 		const settings = this.settings.get(topic.name) ?? [];
 
-		this.lost.delete(topic.name);
 		this.settings.set(topic.name, settings);
 		if (!this.retentions.has(topic.name))
 			this.retentions.set(topic.name, retention);
@@ -68,11 +65,10 @@ export class FakeTopics {
 		this.settings.delete(topic.name);
 		this.retentions.delete(topic.name);
 		this.held.delete(topic.name);
-		this.lost.add(topic.name);
 	}
 
-	isLost(topic: Topic): boolean {
-		return this.lost.has(topic.name);
+	has(topic: Topic): boolean {
+		return this.settings.has(topic.name);
 	}
 
 	removesAcknowledged(topic: Topic): boolean {

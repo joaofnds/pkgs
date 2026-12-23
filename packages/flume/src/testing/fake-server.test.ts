@@ -35,6 +35,12 @@ describe(FakeServer, () => {
 			expect(server.published).toEqual([]);
 		});
 
+		it("holds no topic", () => {
+			server.reset();
+
+			expect(server.hasTopic(orders)).toBe(false);
+		});
+
 		it("holds no message for a topic", () => {
 			server.reset();
 
@@ -73,6 +79,7 @@ describe(FakeServer, () => {
 			server.failPositionCreatesWith(new Error("refused"));
 
 			server.reset();
+			server.createTopic(orders);
 
 			expect(() => server.createPosition(charge, "new")).not.toThrow();
 		});
@@ -98,14 +105,6 @@ describe(FakeServer, () => {
 			expect(
 				server.replaceEntry(record, { current, next: Uint8Array.of(2) }),
 			).toBe(true);
-		});
-
-		it("forgets that a test deleted a topic", async () => {
-			server.deleteTopic(orders);
-
-			server.reset();
-
-			expect(server.isLost(orders)).toBe(false);
 		});
 
 		it("parks a dead letter a test made it refuse", () => {

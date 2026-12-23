@@ -200,8 +200,8 @@ export class FakeServerState {
 		this.topics.reconcile(topic, retention);
 	}
 
-	isLost(topic: Topic): boolean {
-		return this.topics.isLost(topic);
+	hasTopic(topic: Topic): boolean {
+		return this.topics.has(topic);
 	}
 
 	isFull(topic: Topic, body: Bytes): boolean {
@@ -337,7 +337,8 @@ export class FakeServerState {
 
 		if (this.positionCreateError !== undefined) throw this.positionCreateError;
 
-		if (this.isLost(topic)) throw new TopologyLostError({ lost: ["messages"] });
+		if (!this.hasTopic(topic))
+			throw new TopologyLostError({ lost: ["messages"] });
 
 		this.parkings.restore(subscription);
 

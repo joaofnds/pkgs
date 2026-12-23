@@ -39,6 +39,7 @@ describe(FakeBroker, () => {
 	beforeEach(async () => {
 		clock = new FakeClock();
 		server = new FakeServer();
+		server.createTopic(orders);
 		broker = await connectedBroker(server, { clock });
 		delivered = [];
 		await consumeDeclared(broker, sub, async (msg) => {
@@ -273,7 +274,7 @@ describe(FakeBroker, () => {
 			const audit = ordersSubscription("audit");
 
 			it("removes the message from an untilAcknowledged topic", async () => {
-				broker.server.createTopic(
+				server.reconcileTopic(
 					orders,
 					Retention.untilAcknowledged({ maxAgeMs: 60_000 }),
 				);
@@ -287,7 +288,7 @@ describe(FakeBroker, () => {
 			});
 
 			it("keeps the message on an untilAcknowledged topic while one subscription holds it", async () => {
-				broker.server.createTopic(
+				server.reconcileTopic(
 					orders,
 					Retention.untilAcknowledged({ maxAgeMs: 60_000 }),
 				);
@@ -301,10 +302,7 @@ describe(FakeBroker, () => {
 			});
 
 			it("keeps the message on a window topic", async () => {
-				broker.server.createTopic(
-					orders,
-					Retention.window({ maxAgeMs: 60_000 }),
-				);
+				server.reconcileTopic(orders, Retention.window({ maxAgeMs: 60_000 }));
 				await RecordingMember.join(broker, charge);
 				await RecordingMember.join(broker, audit);
 

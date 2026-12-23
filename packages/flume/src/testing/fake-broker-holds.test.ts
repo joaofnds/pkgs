@@ -212,6 +212,7 @@ describe(FakeBroker, () => {
 
 		beforeEach(async () => {
 			closed = new FakeServer();
+			closed.createTopic(broadcast.topic);
 
 			const closing = await connectedBroker(closed, { clock });
 			await closing.topology.createPosition(broadcast, "new");
@@ -425,6 +426,7 @@ describe(FakeBroker, () => {
 		afterEach(() => confirmHeld(broker));
 
 		it("records a held publish once it is confirmed", async () => {
+			server.createTopic(new Topic("a"));
 			const publishing = broker.publish(
 				new Topic("a"),
 				new Uint8Array([1]),

@@ -231,10 +231,8 @@ describe(FakeBroker, () => {
 
 		describe("when its position was deleted since it was prepared", () => {
 			it("ends a consumer as lost once it activates", async () => {
-				await broker.topology.createPosition(
-					ordersSubscription("charge"),
-					"new",
-				);
+				broker.server.createTopic(orders);
+				broker.server.createPosition(ordersSubscription("charge"), "new");
 				const prepared = await broker.prepare(
 					ordersSubscription("charge"),
 					{ leaseMs: DEFAULT_LEASE_MS, removesAcknowledged: false },

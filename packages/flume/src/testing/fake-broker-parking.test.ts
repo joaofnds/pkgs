@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 import { DEFAULT_LEASE_MS } from "../domain/subscription";
-import { SettlementUnconfirmedError, TopologyLostError } from "../index";
+import { SettlementUnconfirmedError, Topic, TopologyLostError } from "../index";
 import { RunningConsumer } from "../ports/consumer";
 import { anError } from "../test-support/an-error";
 import { connectedBroker } from "../test-support/connected-broker";
@@ -27,6 +27,7 @@ describe(FakeBroker, () => {
 	beforeEach(async () => {
 		clock = new FakeClock();
 		server = new FakeServer();
+		server.createTopic(new Topic("orders"));
 		broker = await connectedBroker(server, { clock });
 	});
 

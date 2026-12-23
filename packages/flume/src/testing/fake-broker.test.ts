@@ -176,6 +176,9 @@ describe(FakeBroker, () => {
 	});
 
 	it("records every published message", async () => {
+		server.createTopic(new Topic("a"));
+		server.createTopic(new Topic("b"));
+
 		await broker.publish(new Topic("a"), new Uint8Array([1]), eventId);
 		await broker.publish(new Topic("b"), new Uint8Array([2]), eventId);
 
@@ -183,12 +186,26 @@ describe(FakeBroker, () => {
 	});
 
 	it("finds the published messages of one topic", async () => {
+		server.createTopic(new Topic("a"));
+		server.createTopic(new Topic("b"));
 		await broker.publish(new Topic("a"), new Uint8Array([1]), eventId);
 		await broker.publish(new Topic("b"), new Uint8Array([2]), eventId);
 
 		expect(broker.publishedTo("b").map(({ body }) => body)).toEqual([
 			Uint8Array.of(2),
 		]);
+	});
+
+	it("rejects a publish to a topic that was never created as lost", async () => {
+		const publishing = broker.publish(
+			new Topic("a"),
+			new Uint8Array([1]),
+			eventId,
+		);
+
+		expect(await rejectionOf(publishing)).toEqual(
+			anError(PublishRejectedError, { reason: "lost", eventId }),
+		);
 	});
 
 	it("refuses publishes with the seeded cause and the event id, recording nothing", async () => {

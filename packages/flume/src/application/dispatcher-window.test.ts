@@ -32,6 +32,7 @@ describe(Dispatcher, () => {
 	beforeEach(async () => {
 		clock = new FakeClock(new Date("2026-06-18T12:00:00.000Z"));
 		broker = await connectedBroker(new FakeServer(), { clock });
+		broker.server.createTopic(topic);
 		probe = new FakeProbe();
 		options = dispatcherOptions(broker, { topic, clock, probe });
 	});

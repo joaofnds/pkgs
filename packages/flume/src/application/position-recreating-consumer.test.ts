@@ -39,6 +39,7 @@ describe(PositionRecreatingConsumer, () => {
 
 	beforeEach(async () => {
 		server = new FakeServer();
+		server.createTopic(orders);
 		clock = new FakeClock();
 		broker = await connectedBroker(server, { clock, id: INSTANCE_ID });
 		consumer = broker;

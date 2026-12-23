@@ -35,7 +35,8 @@ describe(LossCheckingConsumer, () => {
 	beforeEach(async () => {
 		clock = new FakeClock();
 		broker = await connectedBroker(new FakeServer(), { clock });
-		await broker.topology.createPosition(charge, "new");
+		broker.server.createTopic(charge.topic);
+		broker.server.createPosition(charge, "new");
 		ending = new ScriptedEnding();
 		consumer = new LossCheckingConsumer({
 			consumer: broker,

@@ -329,6 +329,7 @@ describe(Worker, () => {
 			const w = workers.create();
 
 			w.register(sub);
+			broker.server.createTopic(sub.topic);
 			await broker.topology.createPosition(sub, "new");
 			await w.start(
 				{

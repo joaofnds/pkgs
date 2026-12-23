@@ -13,6 +13,7 @@ export async function consumeDeclared(
 	deliver: (msg: DeliveredMessage) => Promise<void>,
 	terms?: ConsumerTerms,
 ): Promise<RunningConsumer> {
+	broker.server.createTopic(sub.topic);
 	await broker.topology.createPosition(sub, "new");
 
 	return consume(broker, sub, deliver, terms);

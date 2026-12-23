@@ -33,6 +33,7 @@ describe(FakeBroker, () => {
 	beforeEach(async () => {
 		clock = new FakeClock();
 		server = new FakeServer();
+		server.createTopic(orders);
 		broker = await connectedBroker(server, { clock });
 	});
 
