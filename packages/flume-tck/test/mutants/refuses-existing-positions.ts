@@ -1,13 +1,11 @@
 import {
-	Broker,
 	Subscription,
 	SubscriptionStart,
 	TopologyStore,
 } from "@joaofnds/flume";
-import { BrokerDecorator } from "../../src/broker-decorator";
 import { TopologyStoreDecorator } from "../../src/topology-store-decorator";
 
-class ExclusiveStore extends TopologyStoreDecorator {
+export class RefusesExistingPositions extends TopologyStoreDecorator {
 	constructor(
 		inner: TopologyStore,
 		private readonly created: Set<string>,
@@ -24,18 +22,5 @@ class ExclusiveStore extends TopologyStoreDecorator {
 
 		this.created.add(subscription.key());
 		await this.inner.createPosition(subscription, start);
-	}
-}
-
-export class RefusesExistingPositions extends BrokerDecorator {
-	constructor(
-		inner: Broker,
-		private readonly created: Set<string>,
-	) {
-		super(inner);
-	}
-
-	override get topology(): TopologyStore {
-		return new ExclusiveStore(this.inner.topology, this.created);
 	}
 }

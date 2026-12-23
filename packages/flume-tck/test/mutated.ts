@@ -1,5 +1,5 @@
 import { ContractCase } from "../src/contract-case";
-import { Mutant } from "./contract-mutants";
+import { Mutant } from "./mutant";
 
 /** Pairs each case of `cases` with its mutant in `registry`. */
 export function mutated<Name extends string>(

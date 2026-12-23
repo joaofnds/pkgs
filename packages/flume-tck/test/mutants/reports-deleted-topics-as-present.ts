@@ -1,9 +1,13 @@
-import { TopologyStore } from "@joaofnds/flume";
-import { BrokerDecorator } from "../../src/broker-decorator";
-import { DeletedTopicHidingStore } from "./deleted-topic-hiding-store";
+import { BrokerResource, TopicDeclaration } from "@joaofnds/flume";
+import { TopologyStoreDecorator } from "../../src/topology-store-decorator";
 
-export class ReportsDeletedTopicsAsPresent extends BrokerDecorator {
-	override get topology(): TopologyStore {
-		return new DeletedTopicHidingStore(this.inner.topology);
+export class ReportsDeletedTopicsAsPresent extends TopologyStoreDecorator {
+	override async inspectTopic(
+		declaration: TopicDeclaration,
+	): Promise<BrokerResource> {
+		const resource = await this.inner.inspectTopic(declaration);
+		if (resource.kind === "absent") return { kind: "present", settings: [] };
+
+		return resource;
 	}
 }

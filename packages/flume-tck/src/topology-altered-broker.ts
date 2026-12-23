@@ -2,14 +2,14 @@ import { Broker, TopologyStore } from "@joaofnds/flume";
 import { BrokerDecorator } from "./broker-decorator";
 
 export class TopologyAlteredBroker extends BrokerDecorator {
-	constructor(
-		inner: Broker,
-		private readonly alter: (store: TopologyStore) => TopologyStore,
-	) {
+	private readonly altered: TopologyStore;
+
+	constructor(inner: Broker, alter: (store: TopologyStore) => TopologyStore) {
 		super(inner);
+		this.altered = alter(inner.topology);
 	}
 
 	override get topology(): TopologyStore {
-		return this.alter(this.inner.topology);
+		return this.altered;
 	}
 }

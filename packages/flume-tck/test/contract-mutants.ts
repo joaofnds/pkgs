@@ -1,17 +1,21 @@
-import { Broker, SystemClock } from "@joaofnds/flume";
-import { FakeBroker, FakeServer } from "@joaofnds/flume/testing";
+import { SystemClock } from "@joaofnds/flume";
+import { FakeServer } from "@joaofnds/flume/testing";
 import { Deliver } from "../src/broker-decorator";
 import { CONTROL_REMOVED } from "../src/cases/retention-strategy-cases";
 import { ContractCaseName } from "../src/contract-cases";
+import { Mutant } from "./mutant";
 import { AckSettlesNothing } from "./mutants/ack-settles-nothing";
 import { AcknowledgesRedeliveredParks } from "./mutants/acknowledges-redelivered-parks";
 import { AcknowledgesRefusedParks } from "./mutants/acknowledges-refused-parks";
 import { AdmitsEveryRedrive } from "./mutants/admits-every-redrive";
 import { AllToFirstConsumer } from "./mutants/all-to-first-consumer";
 import { AnswersHeldWhenFenced } from "./mutants/answers-held-when-fenced";
-import { CapsTheFleet, FleetSeats } from "./mutants/caps-the-fleet";
+import { CapsTheFleet } from "./mutants/caps-the-fleet";
 import { ConnectsOnce } from "./mutants/connects-once";
-import { CountsAnotherSweepsRemovals } from "./mutants/counts-another-sweeps-removals";
+import {
+	CountsAnotherSweepsRemovals,
+	LastCount,
+} from "./mutants/counts-another-sweeps-removals";
 import { CountsEveryDeliveryAsFirst } from "./mutants/counts-every-delivery-as-first";
 import { CountsEveryRemovalAsNeverDelivered } from "./mutants/counts-every-removal-as-never-delivered";
 import { CountsFreshAsRedelivery } from "./mutants/counts-fresh-as-redelivery";
@@ -32,6 +36,7 @@ import { DropsPublishes } from "./mutants/drops-publishes";
 import { DropsRepeatedIds } from "./mutants/drops-repeated-ids";
 import { ExtendsNothing } from "./mutants/extends-nothing";
 import { FirstSubscriptionOnly } from "./mutants/first-subscription-only";
+import { FleetSeats } from "./mutants/fleet-seats";
 import { ForgetsIdsAfterASecond } from "./mutants/forgets-ids-after-a-second";
 import { ForgetsWhileOffline } from "./mutants/forgets-while-offline";
 import { HandsNothingBack } from "./mutants/hands-nothing-back";
@@ -88,102 +93,110 @@ import { StoresWhileDisconnected } from "./mutants/stores-while-disconnected";
 import { SwapsLagAndParked } from "./mutants/swaps-lag-and-parked";
 import { WritesEntriesOnlyForCreatedResources } from "./mutants/writes-entries-only-for-created-resources";
 import { WritesNoEntries } from "./mutants/writes-no-entries";
-
-export type Decorate = (healthy: FakeBroker) => Broker;
-
-export interface Mutant {
-	readonly decorator: () => Decorate;
-	readonly server?: () => FakeServer;
-	readonly failsOn: string;
-}
+import { retentionMutant } from "./retention-mutant";
+import { topologyMutant } from "./topology-mutant";
 
 export const mutants: Record<ContractCaseName, Mutant> = {
 	"shows in status() what each subscription has yet to receive as its lag and what its parking holds":
 		{
-			decorator: () => (healthy) => new SwapsLagAndParked(healthy),
+			decorator: () => retentionMutant((sweep) => new SwapsLagAndParked(sweep)),
 			failsOn:
 				"status() shows a subscription that parked every event with no lag and every event parked, and a subscription with no running instance with every event as its lag and none parked",
 		},
 	"counts each message the sweep removed before a subscription confirmed it, by whether the subscription had received it":
 		{
-			decorator: () => (healthy) =>
-				new CountsEveryRemovalAsNeverDelivered(healthy),
+			decorator: () =>
+				retentionMutant(
+					(sweep) => new CountsEveryRemovalAsNeverDelivered(sweep),
+				),
 			failsOn:
 				"a subscription's gaps count each removed message it had yet to receive as never delivered and each it held as removed while pending, each count under the broker's bound, the probes' gap events add up to the same counts, and the held delivery still settles",
 		},
 	"counts what the sweep removed before each broadcast instance confirmed it into the subscription's totals":
 		{
-			decorator: () => (healthy) =>
-				new CountsEveryRemovalAsNeverDelivered(healthy),
+			decorator: () =>
+				retentionMutant(
+					(sweep) => new CountsEveryRemovalAsNeverDelivered(sweep),
+				),
 			failsOn:
 				"the subscription's one set of totals counts what each broadcast instance had yet to receive and what each held, and the probes' gap events add up to the same counts",
 		},
 	"leaves the gap totals of a topic two instances sweep at once equal to what the sweeps removed":
 		{
 			decorator: () => {
-				const last = new Map();
+				const last = new Map<string, LastCount>();
 				const recounted = new Map<string, number>();
 
-				return (healthy) =>
-					new CountsAnotherSweepsRemovals(healthy, last, recounted);
+				return retentionMutant(
+					(sweep, healthy) =>
+						new CountsAnotherSweepsRemovals(sweep, healthy, last, recounted),
+				);
 			},
 			failsOn:
 				"two instances sweeping a topic at once leave each instance's totals and the gap events of both probes counting each removed message once",
 		},
 	"writes each entry of a first declaration with its owner and the server time":
 		{
-			decorator: () => (healthy) => new WritesNoEntries(healthy),
+			decorator: () => topologyMutant((store) => new WritesNoEntries(store)),
 			failsOn:
 				"each entry names its owner and a first-declared time read during the start",
 		},
 	"writes the entries of a topic and position that have none": {
-		decorator: () => (healthy) =>
-			new WritesEntriesOnlyForCreatedResources(healthy),
+		decorator: () =>
+			topologyMutant(
+				(store) => new WritesEntriesOnlyForCreatedResources(store),
+			),
 		failsOn: "the start writes an entry for each resource it adopts",
 	},
 	"reports each broker setting a topic created elsewhere holds as drift": {
-		decorator: () => (healthy) => new ReportsNoSettings(healthy),
+		decorator: () => topologyMutant((store) => new ReportsNoSettings(store)),
 		failsOn: "the start reports each differing broker setting as drift",
 	},
 	"reports what the record holds differently from a later declaration as drift without overwriting it":
 		{
-			decorator: () => (healthy) => new OverwritesEntries(healthy),
+			decorator: () => topologyMutant((store) => new OverwritesEntries(store)),
 			failsOn:
 				"the later start reports each setting the record holds differently, and the earlier instance, which matches the record, reports none",
 		},
 	"holds a subscription on an undeclared topic in starting until the owner declares it":
 		{
-			decorator: () => (healthy) => new ReadsEveryTopicEntryAsPresent(healthy),
+			decorator: () =>
+				topologyMutant((store) => new ReadsEveryTopicEntryAsPresent(store)),
 			failsOn:
 				"the start resolves with the subscription waiting in starting, and once admitted it handles the owner's event",
 		},
 	"rejects an emit to an undeclared topic as not declared until the owner declares it":
 		{
-			decorator: () => (healthy) => new ReadsEveryEntryAsAbsent(healthy),
+			decorator: () =>
+				topologyMutant((store) => new ReadsEveryEntryAsAbsent(store)),
 			failsOn:
 				"an emit is rejected as not declared before the owner declares the topic and stored after",
 		},
 	"starts a retained subscription on a window topic at the oldest message the topic holds":
 		{
-			decorator: () => (healthy) => new CreatesPositionsAtNew(healthy),
+			decorator: () =>
+				topologyMutant((store) => new CreatesPositionsAtNew(store)),
 			failsOn:
 				"the retained subscription handles what the topic held before its first declaration",
 		},
 	"refuses a retained start on an untilAcknowledged topic without creating its position":
 		{
-			decorator: () => (healthy) => new ReadsEveryEntryAsAbsent(healthy),
+			decorator: () =>
+				topologyMutant((store) => new ReadsEveryEntryAsAbsent(store)),
 			failsOn:
 				"the start is refused naming from, and the subscription has no position",
 		},
 	"starts a verifying instance over what a deploy step declared, leaving the entries as written":
 		{
-			decorator: () => (healthy) => new ReadsEveryEntryAsAbsent(healthy),
+			decorator: () =>
+				topologyMutant((store) => new ReadsEveryEntryAsAbsent(store)),
 			failsOn:
 				"the verifying start runs the subscription and leaves both entries as the deploy step wrote them",
 		},
 	"ends the subscriptions of a missing topic as not declared when verifying, creating nothing for them, and starts the rest":
 		{
-			decorator: () => (healthy) => new ReadsEveryTopicEntryAsPresent(healthy),
+			decorator: () =>
+				topologyMutant((store) => new ReadsEveryTopicEntryAsPresent(store)),
 			failsOn:
 				"the missing topic's subscription ends as not declared with no topic, position or entry created, and the declared topic's subscription runs",
 		},
@@ -191,79 +204,89 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 		{
 			decorator: () => {
 				const created = new Set<string>();
-				return (healthy) => new RefusesExistingPositions(healthy, created);
+				return topologyMutant(
+					(store) => new RefusesExistingPositions(store, created),
+				);
 			},
 			failsOn:
 				"both starts resolve, the topic and subscription each have an entry, and the instances handle each event once between them",
 		},
 	"records a declaration stating the defaults and one omitting them as the same entries, each subscription's owned by its namespace":
 		{
-			decorator: () => (healthy) => new OwnsSubscriptionEntriesAsTopic(healthy),
+			decorator: () =>
+				topologyMutant((store) => new OwnsSubscriptionEntriesAsTopic(store)),
 			failsOn:
 				"the declaration omitting the defaults reports no drift and leaves the entries as the stated one wrote them, and the billing subscription's entry is owned by billing",
 		},
 	"loses no pending or unread event when a racing first declaration creates the topic and its positions again":
 		{
-			decorator: () => (healthy) => new RecreatesExistingTopics(healthy),
+			decorator: () =>
+				topologyMutant((store) => new RecreatesExistingTopics(store)),
 			failsOn: "both subscriptions handle both events",
 		},
 	"writes an owned topic's reconciled settings to its entry, keeping its owner and first declaration time":
 		{
-			decorator: () => (healthy) =>
-				new ReportsReplacementsWithoutWriting(healthy),
+			decorator: () =>
+				topologyMutant((store) => new ReportsReplacementsWithoutWriting(store)),
 			failsOn:
 				"the reconciled entry holds the declared settings with the owner, first-declared time and state it had",
 		},
 	"refuses a reconciled strategy change with a topology mismatch, leaving the entry as it was":
 		{
-			decorator: () => (healthy) => new ReadsEveryEntryAsAbsent(healthy),
+			decorator: () =>
+				topologyMutant((store) => new ReadsEveryEntryAsAbsent(store)),
 			failsOn:
 				"the reconcile is refused naming the strategy, and the entry keeps the strategy it recorded",
 		},
 	"leaves a topic another namespace owns as it is on reconcile and reports its drift":
 		{
-			decorator: () => (healthy) => new ReadsEveryEntryAsAbsent(healthy),
+			decorator: () =>
+				topologyMutant((store) => new ReadsEveryEntryAsAbsent(store)),
 			failsOn:
 				"the entry keeps its owner's settings, and the reconcile reports each setting it holds differently as drift",
 		},
 	"writes a subscription's reconciled maximum attempts to its entry, keeping its first declaration time":
 		{
-			decorator: () => (healthy) =>
-				new ReportsReplacementsWithoutWriting(healthy),
+			decorator: () =>
+				topologyMutant((store) => new ReportsReplacementsWithoutWriting(store)),
 			failsOn:
 				"the reconciled subscription entry holds the declared maximum attempts with the first-declared time and state it had",
 		},
 	"brings a running instance's drift in line with a reconcile within one re-read period":
 		{
-			decorator: () => (healthy) => new KeepsFirstEntryReads(healthy),
+			decorator: () =>
+				topologyMutant((store) => new KeepsFirstEntryReads(store)),
 			failsOn:
 				"the running instance reports no drift once it re-reads the reconciled entry",
 		},
 	"ends a retired topic and its retired subscription on reconcile, leaving their tombstones and creating no stream":
 		{
-			decorator: () => (healthy) => new DeletesNoTopics(healthy),
+			decorator: () => topologyMutant((store) => new DeletesNoTopics(store)),
 			failsOn:
 				"the reconcile names the topic and the subscription retired, leaves both tombstones as they were, and creates no stream",
 		},
 	"names a topic whose stream was deleted outside flume as lost on reconcile, with its subscription, and reconciles the other topics":
 		{
-			decorator: () => (healthy) => new ReportsDeletedTopicsAsPresent(healthy),
+			decorator: () =>
+				topologyMutant((store) => new ReportsDeletedTopicsAsPresent(store)),
 			failsOn:
 				"the reconcile names the topic and the subscription lost, leaves both their entries as they were, and brings the other topic in line",
 		},
 	"refuses a reconciled delivery change with a topology mismatch, leaving the entry as it was":
 		{
-			decorator: () => (healthy) => new ReadsEveryEntryAsAbsent(healthy),
+			decorator: () =>
+				topologyMutant((store) => new ReadsEveryEntryAsAbsent(store)),
 			failsOn:
 				"the reconcile is refused naming the delivery, and the subscription entry keeps the delivery it recorded",
 		},
 	"recreates a lost position empty and keeps a present one with what it holds":
 		{
-			decorator: () => (healthy) => new CreatesNoPositions(healthy),
+			decorator: () => topologyMutant((store) => new CreatesNoPositions(store)),
 			failsOn: "both subscriptions handle the event emitted after the recreate",
 		},
 	"lets one of several writers holding the same read replace an entry": {
-		decorator: () => (healthy) => new ReplacesEntriesBlindly(healthy),
+		decorator: () =>
+			topologyMutant((store) => new ReplacesEntriesBlindly(store)),
 		failsOn: "exactly one of the writers that read the same entry replaces it",
 	},
 	"carries an emitted event to a competing handler": {
@@ -320,12 +343,13 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 	},
 	"holds a delivery for the lease its record holds, whatever lease the holder declares":
 		{
-			decorator: () => (healthy) => new ReportsTheDeclaredLease(healthy),
+			decorator: () =>
+				topologyMutant((store) => new ReportsTheDeclaredLease(store)),
 			failsOn:
 				"the event runs once, as attempt 1, through four of the recorded leases",
 		},
 	"stores a 30 s lease in the entry of a subscription declared with none": {
-		decorator: () => (healthy) => new StoresAnotherLease(healthy),
+		decorator: () => topologyMutant((store) => new StoresAnotherLease(store)),
 		failsOn:
 			"the subscription's entry holds the default settings, a lease of 30 s among them",
 	},
@@ -355,7 +379,8 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 	},
 	"hands a paused holder's delivery over once the lease a reconcile shortened ends":
 		{
-			decorator: () => (healthy) => new ReconcilesNoPositions(healthy),
+			decorator: () =>
+				topologyMutant((store) => new ReconcilesNoPositions(store)),
 			failsOn: "another instance claims the delivery once its lease ends",
 		},
 	"acknowledges what a holder paused past its lease finished": {
@@ -429,7 +454,8 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 		},
 	"retries a failing delivery its topic's age leaves time for, measured on the server's clock while the instance's clock runs ahead":
 		{
-			decorator: () => (healthy) => new ReportsServerTimeAMinuteAhead(healthy),
+			decorator: () =>
+				topologyMutant((store) => new ReportsServerTimeAMinuteAhead(store)),
 			failsOn:
 				"the failed delivery is retried and its retry acknowledged, not parked",
 		},
@@ -487,8 +513,8 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 		},
 	"ends as lost and counts an unknown number of expired parked messages, and no gap, for a subscription whose parking was deleted while no instance ran":
 		{
-			decorator: () => (healthy) =>
-				new ReportsLostParkingAsLostPosition(healthy),
+			decorator: () =>
+				topologyMutant((store) => new ReportsLostParkingAsLostPosition(store)),
 			failsOn: "the lost parking is counted",
 		},
 	"reports a refused park and leaves its delivery pending, then parks it on a later delivery once parking writes succeed":
@@ -503,7 +529,8 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 		},
 	"runs a failing delivery for the maximum attempts its record holds rather than the ones its instance declares, and reports the difference as drift":
 		{
-			decorator: () => (healthy) => new ReadsEveryEntryAsAbsent(healthy),
+			decorator: () =>
+				topologyMutant((store) => new ReadsEveryEntryAsAbsent(store)),
 			failsOn:
 				"the handler runs once per attempt the record allows, the delivery parks as exhausted on the last, and the instance reports the maximum attempts it declares differently",
 		},
@@ -658,12 +685,12 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 		},
 	"reports a gap of unknown size for a running subscription whose position is deleted, and none for its sibling":
 		{
-			decorator: () => (healthy) => new RecordsNoLosses(healthy),
+			decorator: () => retentionMutant((sweep) => new RecordsNoLosses(sweep)),
 			failsOn: "the subscription whose position was deleted reports its gap",
 		},
 	"reports a gap of unknown size for every running subscription of a topic whose stream is deleted":
 		{
-			decorator: () => (healthy) => new RecordsNoLosses(healthy),
+			decorator: () => retentionMutant((sweep) => new RecordsNoLosses(sweep)),
 			failsOn: "both subscriptions of the deleted topic report their gaps",
 		},
 	"rejects an emit to a topic whose stream was deleted as lost": {
@@ -671,18 +698,23 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 		failsOn: "the emit is rejected with reason lost",
 	},
 	"reads the length of a topic whose stream was deleted as zero": {
-		decorator: () => (healthy) => new RefusesLengthsOfDeletedTopics(healthy),
+		decorator: () =>
+			topologyMutant(
+				(store, healthy) => new RefusesLengthsOfDeletedTopics(store, healthy),
+			),
 		failsOn:
 			"the topic holds one message before its stream is deleted and none after",
 	},
 	"ends a subscription whose position was deleted as lost on the next start": {
-		decorator: () => (healthy) => new ReadsEveryEntryAsAbsent(healthy),
+		decorator: () =>
+			topologyMutant((store) => new ReadsEveryEntryAsAbsent(store)),
 		failsOn:
 			"the next start ends the subscription as lost with a TopologyLostError",
 	},
 	"rejects a declare naming a subscription whose position was deleted as lost, and leaves it deleted":
 		{
-			decorator: () => (healthy) => new ReadsEveryEntryAsAbsent(healthy),
+			decorator: () =>
+				topologyMutant((store) => new ReadsEveryEntryAsAbsent(store)),
 			failsOn:
 				"the declare rejects naming the subscription as lost and creates no position for it",
 		},
@@ -690,44 +722,48 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 		{
 			decorator: () => {
 				const created = new Set<string>();
-				return (healthy) => new CreatesTopicsOnce(healthy, created);
+				return topologyMutant((store) => new CreatesTopicsOnce(store, created));
 			},
 			failsOn: "the recreate of the topic and its subscription resolves",
 		},
 	"ends a subscription new to a topic whose stream was deleted as lost": {
-		decorator: () => (healthy) => new CreatesPositionsOnDeletedTopics(healthy),
+		decorator: () =>
+			topologyMutant(
+				(store, healthy) =>
+					new CreatesPositionsOnDeletedTopics(store, healthy.server),
+			),
 		failsOn:
 			"the start ends the new subscription as lost with a TopologyLostError",
 	},
 	"retires a subscription by writing its entry as a tombstone and deleting its position":
 		{
-			decorator: () => (healthy) => new DeletesNoPositions(healthy),
+			decorator: () => topologyMutant((store) => new DeletesNoPositions(store)),
 			failsOn:
 				"the entry keeps its settings, owner and first-declared time as a tombstone, and the position is gone",
 		},
 	"deletes the position of a subscription a crashed retire left tombstoned on a rerun":
 		{
-			decorator: () => (healthy) => new DeletesNoPositions(healthy),
+			decorator: () => topologyMutant((store) => new DeletesNoPositions(store)),
 			failsOn:
 				"the rerun deletes the position the crashed retire left, and the entry stays a tombstone",
 		},
 	"ends a retired subscription as retired on an instance that starts after the retire":
 		{
-			decorator: () => (healthy) =>
-				new ReportsReplacementsWithoutWriting(healthy),
+			decorator: () =>
+				topologyMutant((store) => new ReportsReplacementsWithoutWriting(store)),
 			failsOn:
 				"the instance that still registers the subscription ends it as retired at start",
 		},
 	"ends a subscription running on another instance as retired when it is retired":
 		{
-			decorator: () => (healthy) =>
-				new ReportsReplacementsWithoutWriting(healthy),
+			decorator: () =>
+				topologyMutant((store) => new ReportsReplacementsWithoutWriting(store)),
 			failsOn: "the running subscription ends as retired",
 		},
 	"reports no gap for a subscription retired while it runs, as it does for a sibling whose position is then deleted":
 		{
-			decorator: () => (healthy) =>
-				new ReportsReplacementsWithoutWriting(healthy),
+			decorator: () =>
+				topologyMutant((store) => new ReportsReplacementsWithoutWriting(store)),
 			failsOn:
 				"the retired subscription ends as retired with no gap, and only the lost sibling reports one",
 		},
@@ -738,28 +774,30 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 		},
 	"retires a topic whose subscriptions are all retired by writing its entry as a tombstone and deleting its stream":
 		{
-			decorator: () => (healthy) => new DeletesNoTopics(healthy),
+			decorator: () => topologyMutant((store) => new DeletesNoTopics(store)),
 			failsOn: "the topic entry is a tombstone and its stream is gone",
 		},
 	"deletes the stream of a topic a crashed retire left tombstoned on a rerun": {
-		decorator: () => (healthy) => new DeletesNoTopics(healthy),
+		decorator: () => topologyMutant((store) => new DeletesNoTopics(store)),
 		failsOn:
 			"the rerun deletes the stream the crashed retire left, and the entry stays a tombstone",
 	},
 	"refuses to retire a topic with an active subscription, leaving the topic as it was":
 		{
-			decorator: () => (healthy) => new ListsNoSubscriptions(healthy),
+			decorator: () =>
+				topologyMutant((store) => new ListsNoSubscriptions(store)),
 			failsOn:
 				"the retire is refused naming active subscriptions, and the topic keeps its entry and stream",
 		},
 	"refuses a topic retire from a namespace that does not own the topic": {
-		decorator: () => (healthy) => new ReadsEveryEntryAsAbsent(healthy),
+		decorator: () =>
+			topologyMutant((store) => new ReadsEveryEntryAsAbsent(store)),
 		failsOn:
 			"the retire is refused naming the owner, and the topic keeps its entry and stream",
 	},
 	"deletes within one sweep period a position a start created after the retire deleted it":
 		{
-			decorator: () => (healthy) => new DeletesNoPositions(healthy),
+			decorator: () => topologyMutant((store) => new DeletesNoPositions(store)),
 			failsOn: "a sweep deletes the position created after the retire",
 		},
 	"ends a subscription recreated between a sweep's read of its retired entry and its delete as lost, and a second recreate restores it":
@@ -770,60 +808,68 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 		},
 	"deletes within one sweep period every key of a retired topic a racing declaration created again":
 		{
-			decorator: () => (healthy) => new DeletesNoTopics(healthy),
+			decorator: () => topologyMutant((store) => new DeletesNoTopics(store)),
 			failsOn:
 				"a sweep deletes the stream and position created after the retire",
 		},
 	"rejects an emit to a retired topic as retired and stores nothing": {
-		decorator: () => (healthy) =>
-			new ReportsReplacementsWithoutWriting(healthy),
+		decorator: () =>
+			topologyMutant((store) => new ReportsReplacementsWithoutWriting(store)),
 		failsOn:
 			"the emit is rejected with reason retired and the topic has no stream",
 	},
 	"ends only the subscription whose stored entry lacks a field as an invalid record":
 		{
-			decorator: () => (healthy) => new ReplacesUnreadableEntries(healthy),
+			decorator: () =>
+				topologyMutant((store) => new ReplacesUnreadableEntries(store)),
 			failsOn:
 				"the subscription whose entry was written by another writer ends, and its sibling runs",
 		},
 	"ends only the subscription whose stored entry holds a field of the wrong type as an invalid record":
 		{
-			decorator: () => (healthy) => new ReplacesUnreadableEntries(healthy),
+			decorator: () =>
+				topologyMutant((store) => new ReplacesUnreadableEntries(store)),
 			failsOn:
 				"the subscription whose entry was written by another writer ends, and its sibling runs",
 		},
 	"ends only the subscription whose stored entry holds a setting outside its bound as an invalid record":
 		{
-			decorator: () => (healthy) => new ReplacesUnreadableEntries(healthy),
+			decorator: () =>
+				topologyMutant((store) => new ReplacesUnreadableEntries(store)),
 			failsOn:
 				"the subscription whose entry was written by another writer ends, and its sibling runs",
 		},
 	"ends only the subscription whose stored entry is of a version it does not support as unsupported":
 		{
-			decorator: () => (healthy) => new ReplacesUnreadableEntries(healthy),
+			decorator: () =>
+				topologyMutant((store) => new ReplacesUnreadableEntries(store)),
 			failsOn:
 				"the subscription whose entry was written by another writer ends, and its sibling runs",
 		},
 	"ends the subscriptions of a topic whose stored entry is invalid and starts those of another topic":
 		{
-			decorator: () => (healthy) => new ReplacesUnreadableEntries(healthy),
+			decorator: () =>
+				topologyMutant((store) => new ReplacesUnreadableEntries(store)),
 			failsOn:
 				"the subscription on the topic with the invalid entry ends as an invalid record, and the other topic's runs",
 		},
 	"sweeps nothing of a topic whose stored entry turns invalid while it runs, and sweeps every other topic":
 		{
-			decorator: () => (healthy) => new KeepsFirstEntryReads(healthy),
+			decorator: () =>
+				topologyMutant((store) => new KeepsFirstEntryReads(store)),
 			failsOn:
 				"the topic whose entry turned invalid keeps every message past its age, while the other topic is swept",
 		},
 	"rejects an emit to a topic whose stored entry holds a setting outside its bound as an invalid record":
 		{
-			decorator: () => (healthy) => new ReplacesUnreadableEntries(healthy),
+			decorator: () =>
+				topologyMutant((store) => new ReplacesUnreadableEntries(store)),
 			failsOn: "the emit is rejected with the cause the topic's entry gives",
 		},
 	"rejects an emit to a topic whose stored entry is of a version it does not support as unsupported":
 		{
-			decorator: () => (healthy) => new ReplacesUnreadableEntries(healthy),
+			decorator: () =>
+				topologyMutant((store) => new ReplacesUnreadableEntries(store)),
 			failsOn: "the emit is rejected with the cause the topic's entry gives",
 		},
 	"refuses to list or redrive the parked messages of a subscription whose stored entry holds a setting outside its bound as an invalid record":
@@ -839,14 +885,17 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 				"listing and redriving each refuse with the cause the subscription's entry gives, and its parked message stays parked",
 		},
 	"leaves each stored entry it cannot act on as it was stored": {
-		decorator: () => (healthy) => new ReplacesUnreadableEntries(healthy),
+		decorator: () =>
+			topologyMutant((store) => new ReplacesUnreadableEntries(store)),
 		failsOn: "the start leaves both entries as the other writer stored them",
 	},
 	"reads a stored entry holding fields it does not know as the entry it extends":
 		{
 			decorator: () => {
 				const slots = new Map<string, number>();
-				return (healthy) => new SizesEntriesAtFirstWrite(healthy, slots);
+				return topologyMutant(
+					(store) => new SizesEntriesAtFirstWrite(store, slots),
+				);
 			},
 			failsOn: "the subscription runs and the start reports no drift",
 		},
@@ -901,51 +950,60 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 			"one event id emitted by two namespaces is stored for each with deduplication on",
 	},
 	"refuses an emit as full once a topic holds maxEntries messages": {
-		decorator: () => (healthy) => new CreatesTopicsWithoutLimits(healthy),
+		decorator: () =>
+			topologyMutant((store) => new CreatesTopicsWithoutLimits(store)),
 		failsOn:
 			"an emit to a topic holding maxEntries messages is refused as full",
 	},
 	"refuses an emit as full when it would take a topic past maxBytes": {
-		decorator: () => (healthy) => new CreatesTopicsWithoutLimits(healthy),
+		decorator: () =>
+			topologyMutant((store) => new CreatesTopicsWithoutLimits(store)),
 		failsOn:
 			"an emit that would take the topic past maxBytes is refused as full, or the topic is refused naming retention.maxBytes by a broker that cannot cap bytes",
 	},
 	"admits an emit below the maxEntries a reconcile raised": {
-		decorator: () => (healthy) => new ReconcilesNoTopics(healthy),
+		decorator: () => topologyMutant((store) => new ReconcilesNoTopics(store)),
 		failsOn:
 			"an emit to a topic below the maxEntries a reconcile raised is stored",
 	},
 	"admits an emit within the maxBytes a reconcile raised": {
-		decorator: () => (healthy) => new ReconcilesNoTopics(healthy),
+		decorator: () => topologyMutant((store) => new ReconcilesNoTopics(store)),
 		failsOn:
 			"an emit within the maxBytes a reconcile raised is stored, or the topic is refused naming retention.maxBytes by a broker that cannot cap bytes",
 	},
 	"removes a message from an untilAcknowledged topic once every subscription acknowledged it":
 		{
-			decorator: () => (healthy) =>
-				new CreatesTopicsWithStrategy(healthy, "window"),
+			decorator: () =>
+				topologyMutant(
+					(store) => new CreatesTopicsWithStrategy(store, "window"),
+				),
 			failsOn: CONTROL_REMOVED,
 		},
 	"keeps an acknowledged message on a window topic": {
-		decorator: () => (healthy) =>
-			new CreatesTopicsWithStrategy(healthy, "untilAcknowledged"),
+		decorator: () =>
+			topologyMutant(
+				(store) => new CreatesTopicsWithStrategy(store, "untilAcknowledged"),
+			),
 		failsOn: "a window topic keeps a message every subscription acknowledged",
 	},
 	"keeps nothing on an untilAcknowledged topic no subscription reads": {
-		decorator: () => (healthy) =>
-			new CreatesTopicsWithStrategy(healthy, "window"),
+		decorator: () =>
+			topologyMutant((store) => new CreatesTopicsWithStrategy(store, "window")),
 		failsOn: "the topic holds 0 messages",
 	},
 	"keeps every message inside its age on a window topic no subscription reads":
 		{
-			decorator: () => (healthy) =>
-				new CreatesTopicsWithStrategy(healthy, "untilAcknowledged"),
+			decorator: () =>
+				topologyMutant(
+					(store) => new CreatesTopicsWithStrategy(store, "untilAcknowledged"),
+				),
 			failsOn:
 				"a window topic keeps every message inside its age while no subscription reads it",
 		},
 	"keeps every message inside its age by the server's clock while the instance's clock runs ten minutes ahead":
 		{
-			decorator: () => (healthy) => new ReportsServerTimeAMinuteAhead(healthy),
+			decorator: () =>
+				topologyMutant((store) => new ReportsServerTimeAMinuteAhead(store)),
 			failsOn:
 				"a window topic keeps every message the server's clock holds inside its age, whatever the instance's clock reads",
 		},

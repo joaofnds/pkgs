@@ -1,8 +1,8 @@
-import { PositionResource, Subscription, TopologyStore } from "@joaofnds/flume";
-import { BrokerDecorator } from "../../src/broker-decorator";
+import { PositionResource, Subscription } from "@joaofnds/flume";
 import { TopologyStoreDecorator } from "../../src/topology-store-decorator";
 
-class LostParkingAsLostPositionStore extends TopologyStoreDecorator {
+/** Reports a subscription whose parking is gone as one whose position is gone, so the start counts the loss as a gap of its messages. */
+export class ReportsLostParkingAsLostPosition extends TopologyStoreDecorator {
 	override async inspectPosition(
 		subscription: Subscription,
 	): Promise<PositionResource> {
@@ -10,12 +10,5 @@ class LostParkingAsLostPositionStore extends TopologyStoreDecorator {
 		if (resource.kind === "present") return resource;
 
 		return { kind: "absent", lost: ["messages"] };
-	}
-}
-
-/** Reports a subscription whose parking is gone as one whose position is gone, so the start counts the loss as a gap of its messages. */
-export class ReportsLostParkingAsLostPosition extends BrokerDecorator {
-	override get topology(): TopologyStore {
-		return new LostParkingAsLostPositionStore(this.inner.topology);
 	}
 }

@@ -3,12 +3,10 @@ import {
 	StoredEntry,
 	TopologyEntry,
 	TopologyEntryAddress,
-	TopologyStore,
 } from "@joaofnds/flume";
-import { BrokerDecorator } from "../../src/broker-decorator";
 import { TopologyStoreDecorator } from "../../src/topology-store-decorator";
 
-class UnreadableReplacingStore extends TopologyStoreDecorator {
+export class ReplacesUnreadableEntries extends TopologyStoreDecorator {
 	override async readEntry(
 		address: TopologyEntryAddress,
 	): Promise<StoredEntry> {
@@ -42,11 +40,5 @@ function readable(bytes: Bytes, address: TopologyEntryAddress): boolean {
 		return true;
 	} catch {
 		return false;
-	}
-}
-
-export class ReplacesUnreadableEntries extends BrokerDecorator {
-	override get topology(): TopologyStore {
-		return new UnreadableReplacingStore(this.inner.topology);
 	}
 }

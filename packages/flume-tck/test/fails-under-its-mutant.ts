@@ -1,9 +1,9 @@
 import { expect } from "bun:test";
 import { ContractCase } from "../src/contract-case";
 import { runContractCase } from "../src/run-contract-case";
-import { Mutant } from "./contract-mutants";
 import { failedOn } from "./failed-on";
 import { fakeBrokerServer } from "./fake-broker-server";
+import { Mutant } from "./mutant";
 import { rejectionOf } from "./rejection-of";
 
 export function failsUnderItsMutant({

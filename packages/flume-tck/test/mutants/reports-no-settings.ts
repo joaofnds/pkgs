@@ -1,12 +1,7 @@
-import {
-	BrokerResource,
-	TopicDeclaration,
-	TopologyStore,
-} from "@joaofnds/flume";
-import { BrokerDecorator } from "../../src/broker-decorator";
+import { BrokerResource, TopicDeclaration } from "@joaofnds/flume";
 import { TopologyStoreDecorator } from "../../src/topology-store-decorator";
 
-class SettinglessStore extends TopologyStoreDecorator {
+export class ReportsNoSettings extends TopologyStoreDecorator {
 	override async inspectTopic(
 		declaration: TopicDeclaration,
 	): Promise<BrokerResource> {
@@ -14,11 +9,5 @@ class SettinglessStore extends TopologyStoreDecorator {
 		if (resource.kind === "absent") return resource;
 
 		return { kind: "present", settings: [] };
-	}
-}
-
-export class ReportsNoSettings extends BrokerDecorator {
-	override get topology(): TopologyStore {
-		return new SettinglessStore(this.inner.topology);
 	}
 }

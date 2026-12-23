@@ -4,12 +4,10 @@ import {
 	SubscriptionStart,
 	TopicDeclaration,
 	TopologyEntryAddress,
-	TopologyStore,
 } from "@joaofnds/flume";
-import { BrokerDecorator } from "../../src/broker-decorator";
 import { TopologyStoreDecorator } from "../../src/topology-store-decorator";
 
-class CreatorOnlyStore extends TopologyStoreDecorator {
+export class WritesEntriesOnlyForCreatedResources extends TopologyStoreDecorator {
 	private readonly created = new Set<string>();
 
 	override async createTopic(declaration: TopicDeclaration): Promise<void> {
@@ -34,13 +32,5 @@ class CreatorOnlyStore extends TopologyStoreDecorator {
 				? address.topic.key()
 				: address.subscription.key();
 		if (this.created.has(key)) await this.inner.createEntry(address, entry);
-	}
-}
-
-export class WritesEntriesOnlyForCreatedResources extends BrokerDecorator {
-	private readonly store = new CreatorOnlyStore(this.inner.topology);
-
-	override get topology(): TopologyStore {
-		return this.store;
 	}
 }

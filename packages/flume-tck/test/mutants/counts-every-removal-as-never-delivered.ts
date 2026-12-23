@@ -1,8 +1,7 @@
-import { RetentionSweep, SubscriptionGaps, Topic } from "@joaofnds/flume";
-import { BrokerDecorator } from "../../src/broker-decorator";
+import { SubscriptionGaps, Topic } from "@joaofnds/flume";
 import { RetentionSweepDecorator } from "../../src/retention-sweep-decorator";
 
-class NeverDeliveredGaps extends RetentionSweepDecorator {
+export class CountsEveryRemovalAsNeverDelivered extends RetentionSweepDecorator {
 	override async gaps(topic: Topic): Promise<readonly SubscriptionGaps[]> {
 		const gaps = await this.inner.gaps(topic);
 
@@ -18,11 +17,5 @@ class NeverDeliveredGaps extends RetentionSweepDecorator {
 				unknown: totals.unknown,
 			},
 		}));
-	}
-}
-
-export class CountsEveryRemovalAsNeverDelivered extends BrokerDecorator {
-	override get retention(): RetentionSweep {
-		return new NeverDeliveredGaps(this.inner.retention);
 	}
 }

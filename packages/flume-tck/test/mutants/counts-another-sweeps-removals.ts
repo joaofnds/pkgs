@@ -6,16 +6,15 @@ import {
 	Topic,
 	TopicSweep,
 } from "@joaofnds/flume";
-import { BrokerDecorator } from "../../src/broker-decorator";
 import { RetentionSweepDecorator } from "../../src/retention-sweep-decorator";
 
-interface LastCount {
+export interface LastCount {
 	readonly by: Broker;
 	readonly gaps: readonly SweptGap[];
 }
 
 /** Counts again, on a sweep that removed nothing, what another instance's sweep of the topic counted, as two sweepers that each count the same removal. */
-class RecountingSweep extends RetentionSweepDecorator {
+export class CountsAnotherSweepsRemovals extends RetentionSweepDecorator {
 	constructor(
 		inner: RetentionSweep,
 		private readonly by: Broker,
@@ -76,24 +75,5 @@ class RecountingSweep extends RetentionSweepDecorator {
 				},
 			},
 		}));
-	}
-}
-
-export class CountsAnotherSweepsRemovals extends BrokerDecorator {
-	constructor(
-		inner: Broker,
-		private readonly last: Map<string, LastCount>,
-		private readonly recounted: Map<string, number>,
-	) {
-		super(inner);
-	}
-
-	override get retention(): RetentionSweep {
-		return new RecountingSweep(
-			this.inner.retention,
-			this.inner,
-			this.last,
-			this.recounted,
-		);
 	}
 }

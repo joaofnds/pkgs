@@ -1,15 +1,9 @@
-import {
-	Broker,
-	Retention,
-	TopicDeclaration,
-	TopologyStore,
-} from "@joaofnds/flume";
-import { BrokerDecorator } from "../../src/broker-decorator";
+import { Retention, TopicDeclaration, TopologyStore } from "@joaofnds/flume";
 import { TopologyStoreDecorator } from "../../src/topology-store-decorator";
 
 type Strategy = Retention["strategy"];
 
-class StrategyStore extends TopologyStoreDecorator {
+export class CreatesTopicsWithStrategy extends TopologyStoreDecorator {
 	constructor(
 		inner: TopologyStore,
 		private readonly strategy: Strategy,
@@ -27,18 +21,5 @@ class StrategyStore extends TopologyStoreDecorator {
 		return this.inner.createTopic(
 			new TopicDeclaration({ ...declaration, retention }),
 		);
-	}
-}
-
-export class CreatesTopicsWithStrategy extends BrokerDecorator {
-	constructor(
-		inner: Broker,
-		private readonly strategy: Strategy,
-	) {
-		super(inner);
-	}
-
-	override get topology(): TopologyStore {
-		return new StrategyStore(this.inner.topology, this.strategy);
 	}
 }

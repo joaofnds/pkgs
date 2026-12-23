@@ -1,12 +1,7 @@
-import {
-	EntryReplacement,
-	TopologyEntryAddress,
-	TopologyStore,
-} from "@joaofnds/flume";
-import { BrokerDecorator } from "../../src/broker-decorator";
+import { EntryReplacement, TopologyEntryAddress } from "@joaofnds/flume";
 import { TopologyStoreDecorator } from "../../src/topology-store-decorator";
 
-class BlindReplacementStore extends TopologyStoreDecorator {
+export class ReplacesEntriesBlindly extends TopologyStoreDecorator {
 	override async replaceEntry(
 		address: TopologyEntryAddress,
 		{ next }: EntryReplacement,
@@ -20,11 +15,5 @@ class BlindReplacementStore extends TopologyStoreDecorator {
 			)
 				return true;
 		}
-	}
-}
-
-export class ReplacesEntriesBlindly extends BrokerDecorator {
-	override get topology(): TopologyStore {
-		return new BlindReplacementStore(this.inner.topology);
 	}
 }

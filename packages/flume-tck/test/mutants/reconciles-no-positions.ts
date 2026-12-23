@@ -1,9 +1,5 @@
-import { TopologyStore } from "@joaofnds/flume";
-import { BrokerDecorator } from "../../src/broker-decorator";
-import { UnchangedPositionsStore } from "./unchanged-positions-store";
+import { TopologyStoreDecorator } from "../../src/topology-store-decorator";
 
-export class ReconcilesNoPositions extends BrokerDecorator {
-	override get topology(): TopologyStore {
-		return new UnchangedPositionsStore(this.inner.topology);
-	}
+export class ReconcilesNoPositions extends TopologyStoreDecorator {
+	override async reconcilePosition(): Promise<void> {}
 }

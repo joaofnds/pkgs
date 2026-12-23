@@ -1,10 +1,9 @@
-import { Bytes, TopologyEntryAddress, TopologyStore } from "@joaofnds/flume";
-import { BrokerDecorator } from "../../src/broker-decorator";
+import { Bytes, TopologyEntryAddress } from "@joaofnds/flume";
 import { TopologyStoreDecorator } from "../../src/topology-store-decorator";
 
 const ANOTHER_LEASE_MS = 60_000;
 
-class AnotherLeaseStore extends TopologyStoreDecorator {
+export class StoresAnotherLease extends TopologyStoreDecorator {
 	override createEntry(
 		address: TopologyEntryAddress,
 		entry: Bytes,
@@ -19,11 +18,5 @@ class AnotherLeaseStore extends TopologyStoreDecorator {
 			address,
 			new TextEncoder().encode(JSON.stringify(stored)),
 		);
-	}
-}
-
-export class StoresAnotherLease extends BrokerDecorator {
-	override get topology(): TopologyStore {
-		return new AnotherLeaseStore(this.inner.topology);
 	}
 }

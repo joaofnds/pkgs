@@ -4,12 +4,10 @@ import {
 	TopicDeclaration,
 	TopologyEntry,
 	TopologyEntryAddress,
-	TopologyStore,
 } from "@joaofnds/flume";
-import { BrokerDecorator } from "../../src/broker-decorator";
 import { TopologyStoreDecorator } from "../../src/topology-store-decorator";
 
-class PresentStore extends TopologyStoreDecorator {
+export class ReadsEveryTopicEntryAsPresent extends TopologyStoreDecorator {
 	override async readEntry(
 		address: TopologyEntryAddress,
 	): Promise<StoredEntry> {
@@ -27,11 +25,5 @@ class PresentStore extends TopologyStoreDecorator {
 			kind: "present",
 			bytes: TopologyEntry.forTopic(declaration, 0).encode(),
 		};
-	}
-}
-
-export class ReadsEveryTopicEntryAsPresent extends BrokerDecorator {
-	override get topology(): TopologyStore {
-		return new PresentStore(this.inner.topology);
 	}
 }

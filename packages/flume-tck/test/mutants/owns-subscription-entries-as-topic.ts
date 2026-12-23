@@ -1,8 +1,7 @@
-import { Bytes, TopologyEntryAddress, TopologyStore } from "@joaofnds/flume";
-import { BrokerDecorator } from "../../src/broker-decorator";
+import { Bytes, TopologyEntryAddress } from "@joaofnds/flume";
 import { TopologyStoreDecorator } from "../../src/topology-store-decorator";
 
-class TopicOwnedStore extends TopologyStoreDecorator {
+export class OwnsSubscriptionEntriesAsTopic extends TopologyStoreDecorator {
 	override async createEntry(
 		address: TopologyEntryAddress,
 		entry: Bytes,
@@ -22,11 +21,5 @@ class TopicOwnedStore extends TopologyStoreDecorator {
 			address,
 			new TextEncoder().encode(JSON.stringify(written)),
 		);
-	}
-}
-
-export class OwnsSubscriptionEntriesAsTopic extends BrokerDecorator {
-	override get topology(): TopologyStore {
-		return new TopicOwnedStore(this.inner.topology);
 	}
 }

@@ -1,8 +1,7 @@
-import { Retention, TopicDeclaration, TopologyStore } from "@joaofnds/flume";
-import { BrokerDecorator } from "../../src/broker-decorator";
+import { Retention, TopicDeclaration } from "@joaofnds/flume";
 import { TopologyStoreDecorator } from "../../src/topology-store-decorator";
 
-class UnlimitedStore extends TopologyStoreDecorator {
+export class CreatesTopicsWithoutLimits extends TopologyStoreDecorator {
 	override createTopic(declaration: TopicDeclaration): Promise<void> {
 		const { strategy, maxAgeMs } = declaration.retention;
 		const retention =
@@ -13,11 +12,5 @@ class UnlimitedStore extends TopologyStoreDecorator {
 		return this.inner.createTopic(
 			new TopicDeclaration({ ...declaration, retention }),
 		);
-	}
-}
-
-export class CreatesTopicsWithoutLimits extends BrokerDecorator {
-	override get topology(): TopologyStore {
-		return new UnlimitedStore(this.inner.topology);
 	}
 }
