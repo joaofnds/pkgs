@@ -1,4 +1,9 @@
-import { Flume } from "@joaofnds/flume";
+import {
+	Flume,
+	ParkingRejectedReason,
+	SubscriptionTarget,
+} from "@joaofnds/flume";
+import { EVERY_PARKED } from "../every-parked";
 import { outcomeOf } from "./outcome-of";
 
 export interface ParkingCalls {
@@ -8,17 +13,16 @@ export interface ParkingCalls {
 
 export async function parkingCalls(
 	app: Flume,
-	{
-		topic,
-		subscription,
-	}: { readonly topic: string; readonly subscription: string },
+	target: SubscriptionTarget,
 ): Promise<ParkingCalls> {
 	return {
-		listed: await outcomeOf(
-			app.parked({ topic, subscription }, { limit: 100 }),
-		),
-		redriven: await outcomeOf(
-			app.redrive({ topic, subscription }, { limit: 100 }),
-		),
+		listed: await outcomeOf(app.parked(target, EVERY_PARKED)),
+		redriven: await outcomeOf(app.redrive(target, EVERY_PARKED)),
 	};
+}
+
+export function refusedAs(reason: ParkingRejectedReason): ParkingCalls {
+	const refusal = `ParkingRejectedError: ${reason}`;
+
+	return { listed: refusal, redriven: refusal };
 }

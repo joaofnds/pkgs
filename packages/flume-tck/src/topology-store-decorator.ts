@@ -43,9 +43,9 @@ export class TopologyStoreDecorator implements TopologyStore {
 
 	replaceEntry(
 		address: TopologyEntryAddress,
-		{ current, next }: EntryReplacement,
+		replacement: EntryReplacement,
 	): Promise<boolean> {
-		return this.inner.replaceEntry(address, { current, next });
+		return this.inner.replaceEntry(address, replacement);
 	}
 
 	inspectTopic(declaration: TopicDeclaration): Promise<BrokerResource> {

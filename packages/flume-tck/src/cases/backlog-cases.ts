@@ -5,7 +5,7 @@ import { backlogOf } from "../readings/backlog-of";
 import { backlogSize } from "../readings/backlog-size";
 import { emitNumbered } from "../setups/emit-numbered";
 import { SHORTEST_WINDOW } from "../shortest-retention";
-import { LONGEST_SWEEP_PERIOD_MS } from "../sweep-period";
+import { SHORTEST_WINDOW_SWEEP_PERIOD_MS } from "../sweep-period";
 
 const EMITTED = 3;
 
@@ -16,16 +16,10 @@ export const backlogCases = {
 			app.topic(fixture.topic, {
 				retention: SHORTEST_WINDOW,
 			});
-			app.on(
-				{ topic: fixture.topic, subscription: "charge" },
-				fixture.handler(declines),
-			);
+			app.on(fixture.subscription("charge"), fixture.handler(declines));
 			await app.start();
 			const idle = fixture.instance();
-			idle.on(
-				{ topic: fixture.topic, subscription: "audit" },
-				fixture.handler(),
-			);
+			idle.on(fixture.subscription("audit"), fixture.handler());
 			await idle.declare();
 			await emitNumbered(app, fixture.topic, EMITTED);
 
@@ -34,7 +28,7 @@ export const backlogCases = {
 				() =>
 					backlogSize(backlogOf(app, "charge")) === EMITTED &&
 					backlogSize(backlogOf(app, "audit")) === EMITTED,
-				{ afterMs: LONGEST_SWEEP_PERIOD_MS },
+				{ afterMs: SHORTEST_WINDOW_SWEEP_PERIOD_MS },
 			);
 
 			assertClaim({

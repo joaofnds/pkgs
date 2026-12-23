@@ -2,13 +2,13 @@ import { Retention } from "@joaofnds/flume";
 import { MIN_RETENTION_AGE_MS } from "@joaofnds/flume/testing";
 import { assertClaim } from "../assert-claim";
 import { ContractFixture } from "../contract-fixture";
+import { HOUR_MS } from "../hour";
 import { emittedUnread } from "../setups/emitted-unread";
 import { PromptReader } from "../setups/prompt-reader";
 import { ShiftedClock } from "../shifted-clock";
 import { SHORTEST_WINDOW } from "../shortest-retention";
-import { LONGEST_SWEEP_PERIOD_MS } from "../sweep-period";
+import { SHORTEST_WINDOW_SWEEP_PERIOD_MS } from "../sweep-period";
 
-const HOUR_MS = 60 * 60 * 1000;
 const TEN_MINUTES_MS = 10 * 60 * 1000;
 const EMITTED = 3;
 
@@ -21,7 +21,7 @@ export const retentionStrategyCases = {
 				fixture,
 				Retention.untilAcknowledged({ maxAgeMs: HOUR_MS }),
 			);
-			prompt.app.on({ topic: fixture.topic, subscription: "held" }, held);
+			prompt.app.on(fixture.subscription("held"), held);
 			await prompt.app.start();
 			await prompt.emitAcknowledged();
 			await fixture.until(
@@ -72,18 +72,18 @@ export const retentionStrategyCases = {
 		});
 
 		await fixture.resources.topicLengthReaching(0, {
-			afterMs: LONGEST_SWEEP_PERIOD_MS,
+			afterMs: SHORTEST_WINDOW_SWEEP_PERIOD_MS,
 		});
 	},
 
 	"keeps every message inside its age on a window topic no subscription reads":
 		async (fixture: ContractFixture) => {
-			const sweptSinceEmits = await emittedUnread(fixture, {
+			const { untilSweptAgain } = await emittedUnread(fixture, {
 				retention: SHORTEST_WINDOW,
 				count: EMITTED,
 			});
 
-			await sweptSinceEmits();
+			await untilSweptAgain();
 
 			assertClaim({
 				claim:
@@ -95,13 +95,13 @@ export const retentionStrategyCases = {
 
 	"keeps every message inside its age by the server's clock while the instance's clock runs ten minutes ahead":
 		async (fixture: ContractFixture) => {
-			const sweptSinceEmits = await emittedUnread(fixture, {
+			const { untilSweptAgain } = await emittedUnread(fixture, {
 				retention: SHORTEST_WINDOW,
 				count: EMITTED,
-				clock: new ShiftedClock(TEN_MINUTES_MS),
+				clock: new ShiftedClock(fixture.clock, TEN_MINUTES_MS),
 			});
 
-			await sweptSinceEmits();
+			await untilSweptAgain();
 
 			assertClaim({
 				claim:

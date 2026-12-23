@@ -1,0 +1,15 @@
+import { Subscription } from "@joaofnds/flume";
+import { FakeServer } from "@joaofnds/flume/testing";
+
+export function positionParts(
+	server: FakeServer,
+	subscription: Subscription,
+): readonly string[] {
+	const position = server.inspectPosition(subscription);
+	const gone = position.kind === "absent" && position.lost.includes("messages");
+
+	return [
+		...(gone ? [] : ["position"]),
+		...(server.parkedBy(subscription).length > 0 ? ["parking"] : []),
+	];
+}

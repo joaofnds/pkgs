@@ -1,10 +1,11 @@
+import { DropCause } from "@joaofnds/flume";
 import { assertClaim } from "../assert-claim";
 import { ContractCase } from "../contract-case";
 import { refreshingCache } from "../setups/refreshing-cache";
 
 export function dropsOnBroadcastWithoutRunning(
 	frame: () => Uint8Array,
-	cause: string,
+	cause: DropCause,
 ): ContractCase {
 	return async (fixture) => {
 		const { app, probe, handler } = await refreshingCache(fixture);

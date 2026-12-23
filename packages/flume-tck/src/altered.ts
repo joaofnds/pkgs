@@ -1,4 +1,4 @@
-import { DeliveredMessage } from "@joaofnds/flume";
+import { Bytes, DeliveredMessage } from "@joaofnds/flume";
 
 export function altered(
 	msg: DeliveredMessage,
@@ -13,10 +13,10 @@ export function altered(
 		storedAtServerMs: msg.storedAtServerMs,
 		instanceId: msg.instanceId,
 		invalidFrame: msg.invalidFrame,
-		park: (frame, signal) => msg.park(frame, signal),
+		park: (frame: Bytes, signal: AbortSignal) => msg.park(frame, signal),
 		ack: () => msg.ack(),
-		nack: (delayMs) => msg.nack(delayMs),
+		nack: (delayMs?: number) => msg.nack(delayMs),
 		extend: () => msg.extend(),
 		...change,
-	};
+	} satisfies Record<keyof DeliveredMessage, unknown>;
 }

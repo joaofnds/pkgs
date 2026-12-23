@@ -8,6 +8,7 @@ import {
 } from "@joaofnds/flume";
 import { FakeBroker, FakeServer } from "@joaofnds/flume/testing";
 import { BrokerServer } from "../src";
+import { positionParts } from "./position-parts";
 
 const DRIFTED_TOPIC_SETTINGS: readonly BrokerSetting[] = [
 	{ field: "max_msgs", declared: -1, actual: 10 },
@@ -61,6 +62,11 @@ export function fakeBrokerServer(
 			subscription: Subscription,
 			instanceId: string,
 		) => server.instancePositionRemoved({ subscription, instanceId }),
+		topicHeld: async (topic: Topic) =>
+			server.inspectTopic(topic).kind === "present",
+		topicLength: async (topic: Topic) => server.topicLength(topic),
+		positionParts: async (subscription: Subscription) =>
+			positionParts(server, subscription),
 		pendingDeliveries: async (subscription: Subscription) =>
 			server.pendingDeliveries(subscription),
 		deleteParking: async (subscription: Subscription) =>

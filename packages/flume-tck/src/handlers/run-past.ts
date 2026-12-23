@@ -1,4 +1,5 @@
 import { Clock, Event } from "@joaofnds/flume";
+import { elapsed } from "@joaofnds/flume-test-support";
 import { Collector } from "../collector";
 
 export function runPast(
@@ -9,7 +10,7 @@ export function runPast(
 	}: { readonly clock: Clock; readonly finished: Collector<Event> },
 ): (event: Event) => Promise<void> {
 	return async (event) => {
-		await new Promise<void>((done) => clock.after(runMs, done));
+		await elapsed(runMs, clock);
 		finished.add(event);
 	};
 }

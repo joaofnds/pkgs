@@ -9,13 +9,9 @@ export async function charging(
 ): Promise<SubscriptionHealth> {
 	app.topic(fixture.topic);
 
-	const charge = app.on(
-		{ topic: fixture.topic, subscription: "charge" },
-		handler,
-		{
-			leaseMs: MIN_LEASE_MS,
-		},
-	);
+	const charge = app.on(fixture.subscription("charge"), handler, {
+		leaseMs: MIN_LEASE_MS,
+	});
 
 	await app.start();
 

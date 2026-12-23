@@ -15,12 +15,13 @@ export function refusalOf(error: unknown): unknown {
 		error instanceof ParkingRejectedError ||
 		error instanceof RetireRejectedError
 	)
-		return error.reason;
+		return `${error.name}: ${error.reason}`;
 
-	if (error instanceof InvalidDeclarationError) return error.field;
-
-	if (error instanceof TopologyMismatchError)
-		return { refused: error.name, field: error.field };
+	if (
+		error instanceof InvalidDeclarationError ||
+		error instanceof TopologyMismatchError
+	)
+		return `${error.name}: ${error.field}`;
 
 	if (error instanceof DeclarationIncompleteError) return error.targets;
 

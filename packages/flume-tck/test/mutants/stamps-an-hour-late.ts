@@ -1,8 +1,7 @@
 import { ConsumerTerms, PreparedConsumer, Subscription } from "@joaofnds/flume";
 import { altered } from "../../src/altered";
 import { BrokerDecorator, Deliver } from "../../src/broker-decorator";
-
-const HOUR_MS = 60 * 60 * 1000;
+import { HOUR_MS } from "../../src/hour";
 
 export class StampsAnHourLate extends BrokerDecorator {
 	override prepare(

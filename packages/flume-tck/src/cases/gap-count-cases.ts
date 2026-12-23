@@ -1,59 +1,28 @@
-import { FakeProbe, MIN_RETENTION_AGE_MS } from "@joaofnds/flume/testing";
+import { FakeProbe } from "@joaofnds/flume/testing";
 import { assertClaim } from "../assert-claim";
 import { ContractFixture } from "../contract-fixture";
-import { NO_GAP } from "../readings/gap-totals";
-import { gapTotalsOf } from "../readings/gap-totals-of";
-import { reportedGapTotals } from "../readings/reported-gap-totals";
+import { NO_GAP } from "../readings/delivery-gaps";
+import { deliveryGapsOf } from "../readings/delivery-gaps-of";
+import { removedCount } from "../readings/removed-count";
+import { reportedDeliveryGaps } from "../readings/reported-delivery-gaps";
 import { declareLateReader } from "../setups/declare-late-reader";
 import { emitNumbered } from "../setups/emit-numbered";
 import { holdingBroadcastInstance } from "../setups/holding-broadcast-instance";
+import { sweptWhileHeld } from "../setups/swept-while-held";
 import { SHORTEST_WINDOW } from "../shortest-retention";
-import { LONGEST_SWEEP_PERIOD_MS } from "../sweep-period";
+import {
+	AGE_PASSED_AND_SWEPT_MS,
+	SHORTEST_WINDOW_SWEEP_PERIOD_MS,
+} from "../sweep-period";
 
 const EMITTED = 3;
 const SWEEPERS = 2;
 const BROADCAST_INSTANCES = 2;
-/** Long enough for every message to pass its age and for two sweeps to run after that. */
-const AGE_PASSED_AND_SWEPT_MS =
-	MIN_RETENTION_AGE_MS + 2 * LONGEST_SWEEP_PERIOD_MS;
-
-export const exactGapCountCases = {
+export const gapCountCases = {
 	"counts each message the sweep removed before a subscription confirmed it, by whether the subscription had received it":
 		async (fixture: ContractFixture) => {
-			const gate = fixture.holds.gate();
-			const probe = new FakeProbe();
-			const app = fixture.instance({ probe });
-			app.topic(fixture.topic, {
-				retention: SHORTEST_WINDOW,
-			});
-			app.on(
-				{ topic: fixture.topic, subscription: "prompt" },
-				fixture.handler(),
-			);
-			const held = fixture.handler(() => gate.passed);
-			app.on({ topic: fixture.topic, subscription: "held" }, held, {
-				slots: 1,
-			});
-			await app.start();
-			await emitNumbered(app, fixture.topic, EMITTED);
-			await fixture.until(
-				"the held subscription receives the first event",
-				() => held.events.items.length === 1,
-			);
-			const lateProbe = new FakeProbe();
-			await declareLateReader(fixture, { probe: lateProbe });
+			const { app, probes } = await sweptWhileHeld(fixture, EMITTED);
 
-			await fixture.poll(
-				"the sweep counts what it removed",
-				() => gapTotalsOf(app, "late").neverDelivered.count > 0,
-				{ afterMs: AGE_PASSED_AND_SWEPT_MS },
-			);
-			gate.open();
-			await fixture.poll("the held subscription settles its delivery", () =>
-				probe.handledCalls.some(({ sub }) => sub.subscription === "held"),
-			);
-
-			const probes = [probe, lateProbe];
 			const expected = {
 				prompt: { neverDelivered: NO_GAP, removedWhilePending: NO_GAP },
 				held: {
@@ -68,25 +37,36 @@ export const exactGapCountCases = {
 
 			assertClaim({
 				claim:
-					"a subscription's gaps count each removed message it had yet to receive as never delivered and each it held as removed while pending, each count under the broker's bound, the probes' gap events add up to the same counts, and the held delivery still settles",
+					"a subscription's gaps count each removed message it had yet to receive as never delivered and each it held as removed while pending, each count under the broker's bound, and the probes' gap events add up to the same counts",
 				actual: {
 					totals: {
-						prompt: gapTotalsOf(app, "prompt"),
-						held: gapTotalsOf(app, "held"),
-						late: gapTotalsOf(app, "late"),
+						prompt: deliveryGapsOf(app, "prompt"),
+						held: deliveryGapsOf(app, "held"),
+						late: deliveryGapsOf(app, "late"),
 					},
 					reported: {
-						prompt: reportedGapTotals(probes, "prompt"),
-						held: reportedGapTotals(probes, "held"),
-						late: reportedGapTotals(probes, "late"),
+						prompt: reportedDeliveryGaps(probes, "prompt"),
+						held: reportedDeliveryGaps(probes, "held"),
+						late: reportedDeliveryGaps(probes, "late"),
 					},
-					settlementFailures: probe.ackFailedCalls.length,
 				},
-				expected: {
-					totals: expected,
-					reported: expected,
-					settlementFailures: 0,
-				},
+				expected: { totals: expected, reported: expected },
+			});
+		},
+
+	"acknowledges a delivery whose message the sweep removed while its handler ran":
+		async (fixture: ContractFixture) => {
+			const { gate, probe } = await sweptWhileHeld(fixture, EMITTED);
+
+			gate.open();
+			await fixture.poll("the held subscription settles its delivery", () =>
+				probe.handledCalls.some(({ sub }) => sub.subscription === "held"),
+			);
+
+			assertClaim({
+				claim: "the acknowledgement of the removed message goes through",
+				actual: probe.ackFailedCalls.map(({ error }) => error),
+				expected: [],
 			});
 		},
 
@@ -103,14 +83,18 @@ export const exactGapCountCases = {
 				instances.every(({ held }) => held.events.items.length === 1),
 			);
 
+			const probes = instances.map(({ probe }) => probe);
 			await fixture.poll(
-				"the sweep counts what it removed",
+				"the sweeps count and report every message they removed",
 				() =>
-					gapTotalsOf(instances[0].app, "refresh-cache").neverDelivered.count >
-					0,
+					[
+						deliveryGapsOf(instances[0].app, "refresh-cache"),
+						reportedDeliveryGaps(probes, "refresh-cache"),
+					].every(
+						(gaps) => removedCount(gaps) >= BROADCAST_INSTANCES * EMITTED,
+					),
 				{ afterMs: AGE_PASSED_AND_SWEPT_MS },
 			);
-			gate.open();
 
 			const expected = {
 				neverDelivered: {
@@ -131,11 +115,8 @@ export const exactGapCountCases = {
 						.status()
 						.gaps.filter(({ subscription }) => subscription === "refresh-cache")
 						.length,
-					totals: gapTotalsOf(instances[0].app, "refresh-cache"),
-					reported: reportedGapTotals(
-						instances.map(({ probe }) => probe),
-						"refresh-cache",
-					),
+					totals: deliveryGapsOf(instances[0].app, "refresh-cache"),
+					reported: reportedDeliveryGaps(probes, "refresh-cache"),
 				},
 				expected: { entries: 1, totals: expected, reported: expected },
 			});
@@ -159,14 +140,14 @@ export const exactGapCountCases = {
 
 			await fixture.poll(
 				"a sweep counts what it removed",
-				() => gapTotalsOf(sweepers[0], "late").neverDelivered.count > 0,
+				() => deliveryGapsOf(sweepers[0], "late").neverDelivered.count > 0,
 				{ afterMs: AGE_PASSED_AND_SWEPT_MS },
 			);
 			const counting = rendezvous.rounds;
 			await fixture.until(
 				"both instances sweep again and read the totals that sweep leaves",
 				() => rendezvous.finished.items.some((round) => round > counting + 1),
-				{ afterMs: 2 * LONGEST_SWEEP_PERIOD_MS },
+				{ afterMs: 2 * SHORTEST_WINDOW_SWEEP_PERIOD_MS },
 			);
 
 			const removed = {
@@ -178,8 +159,8 @@ export const exactGapCountCases = {
 				claim:
 					"two instances sweeping a topic at once leave each instance's totals and the gap events of both probes counting each removed message once",
 				actual: {
-					totals: sweepers.map((app) => gapTotalsOf(app, "late")),
-					reported: reportedGapTotals(probes, "late"),
+					totals: sweepers.map((app) => deliveryGapsOf(app, "late")),
+					reported: reportedDeliveryGaps(probes, "late"),
 				},
 				expected: {
 					totals: sweepers.map(() => removed),

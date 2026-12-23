@@ -1,11 +1,11 @@
-import { GapObservation } from "@joaofnds/flume";
+import { GapCount, GapObservation } from "@joaofnds/flume";
 import { FakeProbe } from "@joaofnds/flume/testing";
-import { GapCount, GapTotals } from "./gap-totals";
+import { DeliveryGaps } from "./delivery-gaps";
 
-export function reportedGapTotals(
+export function reportedDeliveryGaps(
 	probes: readonly FakeProbe[],
 	subscription: string,
-): GapTotals {
+): DeliveryGaps {
 	const gaps = probes
 		.flatMap((probe) => probe.gapCalls)
 		.filter((gap) => gap.subscription === subscription);

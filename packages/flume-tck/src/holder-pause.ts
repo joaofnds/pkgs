@@ -1,7 +1,7 @@
 import { Broker, DeliveredMessage, Hold } from "@joaofnds/flume";
 import { altered } from "./altered";
 import { Collector } from "./collector";
-import { PausedBroker } from "./paused-broker";
+import { DeliveryAlteredBroker } from "./delivery-altered-broker";
 
 export class HolderPause {
 	readonly extensions: Collector<Hold>;
@@ -27,7 +27,7 @@ export class HolderPause {
 	}
 
 	broker(inner: Broker): Broker {
-		return new PausedBroker(inner, (msg) => this.paused(msg));
+		return new DeliveryAlteredBroker(inner, (msg) => this.paused(msg));
 	}
 
 	private paused(msg: DeliveredMessage): DeliveredMessage {

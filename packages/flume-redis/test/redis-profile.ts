@@ -13,7 +13,10 @@ import {
 import { CHECK_INTERVAL_MS } from "../src/redis-liveness";
 import { positionOf } from "../src/redis-position";
 import { brokerUrl } from "./broker-url";
+import { positionParts } from "./support/position-parts";
+import { RedisClient } from "./support/redis-client";
 import { serverUser } from "./support/server-user";
+import { streamGroups } from "./support/stream-groups";
 
 const EVERYTHING = ["~*", "&*", "+@all"];
 
@@ -25,7 +28,7 @@ export const redis: BrokerProfile = {
 	capsTopicBytes: false,
 	server: async () => {
 		await using opening = new AsyncDisposableStack();
-		const inspector = createClient({ url: brokerUrl() });
+		const inspector: RedisClient = createClient({ url: brokerUrl() });
 
 		await inspector.connect();
 		opening.defer(() => inspector.close());
@@ -94,14 +97,19 @@ export const redis: BrokerProfile = {
 				subscription: Subscription,
 				instanceId: string,
 			) => {
-				const stream = topicStreamKey(subscription.topic);
-				if ((await inspector.exists(stream)) === 0) return true;
-
 				const { group } = positionOf(subscription, instanceId);
-				const groups = await inspector.xInfoGroups(stream);
+				const groups = await streamGroups(
+					inspector,
+					topicStreamKey(subscription.topic),
+				);
 
-				return !groups.some(({ name }) => name === group);
+				return !groups.includes(group);
 			},
+			topicHeld: async (topic: Topic) =>
+				(await inspector.exists(topicStreamKey(topic))) === 1,
+			topicLength: (topic: Topic) => inspector.xLen(topicStreamKey(topic)),
+			positionParts: (subscription: Subscription) =>
+				positionParts(inspector, subscription),
 			pendingDeliveries: async (subscription: Subscription) => {
 				const { pending } = await inspector.xPending(
 					topicStreamKey(subscription.topic),

@@ -1,4 +1,6 @@
+import { EVERY_PARKED } from "../every-parked";
 import { BrokerServer } from "../profile";
+import { ConditionWait } from "../wait";
 import { CaseNames } from "./case-names";
 import { DirectBrokers } from "./direct-brokers";
 
@@ -9,14 +11,19 @@ export class ParkingControl {
 		private readonly server: BrokerServer,
 		private readonly direct: DirectBrokers,
 		private readonly names: CaseNames,
+		private readonly wait: ConditionWait,
 	) {}
 
 	async count(name: string): Promise<number> {
 		const broker = await this.direct.broker();
-		const parked = await broker.parking.list(
-			this.names.subscription(name),
-			{ limit: 100 },
-			new AbortController().signal,
+		const parked = await this.wait.within(
+			`the parking of ${name} is listed`,
+			(signal) =>
+				broker.parking.list(
+					this.names.subscription(name),
+					EVERY_PARKED,
+					signal,
+				),
 		);
 
 		return parked.length;

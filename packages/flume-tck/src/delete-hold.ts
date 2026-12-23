@@ -1,9 +1,9 @@
-import { Broker, SubscriptionAddress } from "@joaofnds/flume";
+import { Broker } from "@joaofnds/flume";
 import { Collector } from "./collector";
-import { HeldPositionDeletes } from "./held-position-deletes";
+import { HeldDeletes } from "./held-deletes";
 import { TopologyAlteredBroker } from "./topology-altered-broker";
 
-export class PositionDeleteHold {
+export class DeleteHold {
 	private readonly released = Promise.withResolvers<void>();
 
 	constructor(readonly held: Collector<string>) {}
@@ -15,15 +15,12 @@ export class PositionDeleteHold {
 	broker(inner: Broker): Broker {
 		return new TopologyAlteredBroker(
 			inner,
-			(store) =>
-				new HeldPositionDeletes(store, (subscription) =>
-					this.holding(subscription),
-				),
+			(store) => new HeldDeletes(store, (name) => this.holding(name)),
 		);
 	}
 
-	private async holding(subscription: SubscriptionAddress): Promise<void> {
-		this.held.add(subscription.name);
+	private async holding(name: string): Promise<void> {
+		this.held.add(name);
 		await this.released.promise;
 	}
 }

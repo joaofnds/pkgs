@@ -17,7 +17,7 @@ export const routingCases = {
 				const app = fixture.instance();
 
 				app.topic(fixture.topic);
-				app.on({ topic: fixture.topic, subscription: "charge" }, handler, {
+				app.on(fixture.subscription("charge"), handler, {
 					slots: 1,
 				});
 
@@ -47,7 +47,7 @@ export const routingCases = {
 		const subscriptions = ["charge", "notify"].map((name) => {
 			const handler = fixture.handler();
 
-			app.on({ topic: fixture.topic, subscription: name }, handler);
+			app.on(fixture.subscription(name), handler);
 
 			return handler;
 		});
@@ -60,7 +60,7 @@ export const routingCases = {
 
 		assertClaim({
 			claim: "each subscription handles each event once",
-			actual: subscriptions.map((handler) => handler.payloads),
+			actual: subscriptions.map((handler) => handler.payloads.toSorted()),
 			expected: [
 				[1, 2],
 				[1, 2],

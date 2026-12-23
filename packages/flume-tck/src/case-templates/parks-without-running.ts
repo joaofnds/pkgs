@@ -1,6 +1,7 @@
 import { FakeProbe } from "@joaofnds/flume/testing";
 import { assertClaim } from "../assert-claim";
 import { ContractCase } from "../contract-case";
+import { EVERY_PARKED } from "../every-parked";
 import { parkedAsPublished } from "../readings/parked-as-published";
 
 export function parksWithoutRunning(
@@ -13,7 +14,7 @@ export function parksWithoutRunning(
 		const handler = fixture.handler();
 
 		app.topic(fixture.topic);
-		app.on({ topic: fixture.topic, subscription: "charge" }, handler);
+		app.on(fixture.subscription("charge"), handler);
 		await app.start();
 
 		const published = frame();
@@ -25,8 +26,8 @@ export function parksWithoutRunning(
 		);
 
 		const parked = await app.parked(
-			{ topic: fixture.topic, subscription: "charge" },
-			{ limit: 100 },
+			fixture.subscription("charge"),
+			EVERY_PARKED,
 		);
 
 		assertClaim({

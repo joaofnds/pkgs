@@ -16,13 +16,10 @@ export async function recreateCharge(
 
 	app.topic(fixture.topic, { retention: SHORTEST_WINDOW });
 
-	const charge = app.on(
-		{ topic: fixture.topic, subscription: "charge" },
-		fixture.handler(),
-	);
+	const charge = app.on(fixture.subscription("charge"), fixture.handler());
 
 	await app.declare({
-		recreate: [{ topic: fixture.topic, subscription: "charge" }],
+		recreate: [fixture.subscription("charge")],
 	});
 
 	return { app, charge };

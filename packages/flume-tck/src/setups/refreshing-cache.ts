@@ -25,13 +25,9 @@ export async function refreshingCache(
 
 	app.topic(fixture.topic, { retention });
 
-	const refresh = app.on(
-		{ topic: fixture.topic, subscription: "refresh-cache" },
-		handler,
-		{
-			delivery: DeliveryMode.Broadcast,
-		},
-	);
+	const refresh = app.on(fixture.subscription("refresh-cache"), handler, {
+		delivery: DeliveryMode.Broadcast,
+	});
 
 	await app.start();
 

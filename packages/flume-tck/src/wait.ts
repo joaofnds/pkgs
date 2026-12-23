@@ -16,7 +16,7 @@ export class ConditionWait {
 	until(
 		condition: string,
 		met: () => boolean,
-		{ afterMs = 0 }: { afterMs?: number } = {},
+		{ afterMs = 0 }: { readonly afterMs?: number } = {},
 	): Promise<void> {
 		if (met()) return Promise.resolve();
 
@@ -59,7 +59,7 @@ export class ConditionWait {
 	poll(
 		condition: string,
 		met: () => boolean | Promise<boolean>,
-		{ afterMs = 0 }: { afterMs?: number } = {},
+		{ afterMs = 0 }: { readonly afterMs?: number } = {},
 	): Promise<void> {
 		return pollUntil(condition, met, this.withinMs + afterMs, this.clock);
 	}

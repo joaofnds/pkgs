@@ -1,8 +1,7 @@
 import { Flume, Retention } from "@joaofnds/flume";
 import { FakeProbe } from "@joaofnds/flume/testing";
 import { ContractFixture } from "../contract-fixture";
-
-const HOUR_MS = 60 * 60 * 1000;
+import { HOUR_MS } from "../hour";
 
 export const CONTROL_REMOVED =
 	"a control topic removes the event its only subscription acknowledged";
@@ -23,10 +22,7 @@ export class PromptReader {
 		this.app.topic(this.control, {
 			retention: Retention.untilAcknowledged({ maxAgeMs: HOUR_MS }),
 		});
-		this.app.on(
-			{ topic: fixture.topic, subscription: "prompt" },
-			fixture.handler(),
-		);
+		this.app.on(fixture.subscription("prompt"), fixture.handler());
 		this.app.on(
 			{ topic: this.control, subscription: "prompt" },
 			fixture.handler(),

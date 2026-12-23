@@ -18,7 +18,7 @@ export async function stalledOnEveryRun(
 	const app = fixture.instance({ pause: fixture.holds.pause(), probe });
 
 	app.topic(fixture.topic);
-	app.on({ topic: fixture.topic, subscription: "charge" }, handler, {
+	app.on(fixture.subscription("charge"), handler, {
 		leaseMs: MIN_LEASE_MS,
 		slots: 1,
 		retry: new RetryPolicy({ maxAttempts }),

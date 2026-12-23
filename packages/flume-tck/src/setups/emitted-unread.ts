@@ -1,9 +1,12 @@
 import { Clock, Retention } from "@joaofnds/flume";
 import { ContractFixture } from "../contract-fixture";
-import { LONGEST_SWEEP_PERIOD_MS } from "../sweep-period";
+import { SHORTEST_WINDOW_SWEEP_PERIOD_MS } from "../sweep-period";
 import { emitNumbered } from "./emit-numbered";
 
-/** Returns a wait that ends once a sweep that began after the emits has ended. */
+export interface EmittedUnread {
+	readonly untilSweptAgain: () => Promise<void>;
+}
+
 export async function emittedUnread(
 	fixture: ContractFixture,
 	{
@@ -15,7 +18,7 @@ export async function emittedUnread(
 		readonly count: number;
 		readonly clock?: Clock;
 	},
-): Promise<() => Promise<void>> {
+): Promise<EmittedUnread> {
 	const sweeps = fixture.holds.sweepRendezvous(1);
 	const app = fixture.instance({ clock, sweeps });
 
@@ -25,11 +28,13 @@ export async function emittedUnread(
 
 	const begunBeforeEmitsEnded = sweeps.rounds;
 
-	return () =>
-		fixture.until(
-			"a sweep that began after the emits ends",
-			() =>
-				sweeps.finished.items.some((round) => round > begunBeforeEmitsEnded),
-			{ afterMs: 2 * LONGEST_SWEEP_PERIOD_MS },
-		);
+	return {
+		untilSweptAgain: () =>
+			fixture.until(
+				"a sweep that began after the emits ends",
+				() =>
+					sweeps.finished.items.some((round) => round > begunBeforeEmitsEnded),
+				{ afterMs: 2 * SHORTEST_WINDOW_SWEEP_PERIOD_MS },
+			),
+	};
 }

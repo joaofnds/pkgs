@@ -4,8 +4,6 @@ import { BrokerProfile } from "@joaofnds/flume-tck";
 import { dropNatsDeliveries, FaultProxy } from "@joaofnds/flume-test-support";
 import {
 	DiscardPolicy,
-	JetStreamApiCodes,
-	JetStreamApiError,
 	jetstream,
 	jetstreamManager,
 	RetentionPolicy,
@@ -15,6 +13,7 @@ import {
 	usernamePasswordAuthenticator,
 } from "@nats-io/transport-node";
 import { natsBroker } from "../src/index";
+import { unlessMissing } from "../src/jetstream-answers";
 import {
 	consumerName,
 	parkingStreamName,
@@ -25,6 +24,7 @@ import {
 } from "../src/nats-names";
 import { pullExpiryMs } from "../src/pull-expiry";
 import { brokerUrl } from "./broker-url";
+import { positionParts } from "./support/position-parts";
 
 export const nats: BrokerProfile = {
 	name: "NATS",
@@ -38,7 +38,8 @@ export const nats: BrokerProfile = {
 
 		opening.defer(() => connection.close());
 
-		const { streams, consumers } = await jetstreamManager(connection);
+		const manager = await jetstreamManager(connection);
+		const { streams, consumers } = manager;
 		const opened = opening.move();
 
 		return {
@@ -102,41 +103,42 @@ export const nats: BrokerProfile = {
 				subscription: Subscription,
 				instanceId: string,
 			) => {
-				try {
-					await consumers.delete(
+				await unlessMissing(() =>
+					consumers.delete(
 						topicStreamName(subscription.topic),
 						positionName(subscription, instanceId),
-					);
-				} catch (cause) {
-					if (
-						!(cause instanceof JetStreamApiError) ||
-						(cause.code !== JetStreamApiCodes.ConsumerNotFound &&
-							cause.code !== JetStreamApiCodes.StreamNotFound)
-					)
-						throw cause;
-				}
+					),
+				);
 			},
 			instancePositionRemoved: async (
 				subscription: Subscription,
 				instanceId: string,
 			) => {
-				try {
-					await consumers.info(
+				const position = await unlessMissing(() =>
+					consumers.info(
 						topicStreamName(subscription.topic),
 						positionName(subscription, instanceId),
-					);
-					return false;
-				} catch (cause) {
-					if (
-						cause instanceof JetStreamApiError &&
-						(cause.code === JetStreamApiCodes.ConsumerNotFound ||
-							cause.code === JetStreamApiCodes.StreamNotFound)
-					)
-						return true;
+					),
+				);
 
-					throw cause;
-				}
+				return position === undefined;
 			},
+			topicHeld: async (topic: Topic) => {
+				const stream = await unlessMissing(() =>
+					streams.info(topicStreamName(topic)),
+				);
+
+				return stream !== undefined;
+			},
+			topicLength: async (topic: Topic) => {
+				const stream = await unlessMissing(() =>
+					streams.info(topicStreamName(topic)),
+				);
+
+				return stream?.state.messages ?? 0;
+			},
+			positionParts: (subscription: Subscription) =>
+				positionParts(manager, subscription),
 			pendingDeliveries: async (subscription: Subscription) => {
 				const { num_ack_pending } = await consumers.info(
 					topicStreamName(subscription.topic),

@@ -3,6 +3,8 @@ import { AlteredSweep } from "./altered-sweep";
 import { Collector } from "./collector";
 import { RetentionAlteredBroker } from "./retention-altered-broker";
 
+type Arrival = number | "left";
+
 export class SweepRendezvous {
 	private waiting = Promise.withResolvers<number>();
 	private arrived = 0;
@@ -33,7 +35,7 @@ export class SweepRendezvous {
 		sweep: TopicSweep,
 	): Promise<void> {
 		const round = await this.arrive(sweep.signal);
-		if (round === undefined) return;
+		if (round === "left") return;
 
 		try {
 			await retention.sweep(sweep);
@@ -42,7 +44,7 @@ export class SweepRendezvous {
 		}
 	}
 
-	private arrive(signal: AbortSignal): Promise<number | undefined> {
+	private arrive(signal: AbortSignal): Promise<Arrival> {
 		const waiting = this.waiting;
 
 		this.arrived += 1;
@@ -60,7 +62,7 @@ export class SweepRendezvous {
 				if (this.waiting !== waiting) return;
 
 				this.arrived -= 1;
-				resolve(undefined);
+				resolve("left");
 			};
 
 			signal.addEventListener("abort", leave, { once: true });

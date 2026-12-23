@@ -1,28 +1,28 @@
 import { describe, it } from "bun:test";
 import { Broker } from "@joaofnds/flume";
-import { ContractCase } from "./contract-case";
-import { contractCases } from "./contract-cases";
+import { CaseGroups, casesFor } from "./contract-cases";
 import { BrokerProfile } from "./profile";
 import { runContractCase } from "./run-contract-case";
 
-/** Fits the longest case, which waits out the shortest retention age and two sweeps after it, with time to set up and tear down. */
 export const CONTRACT_CASE_TIMEOUT_MS = 120_000;
 
 export function brokerContractTests<B extends Broker>(
 	profile: BrokerProfile<B>,
 ): void {
-	contractCaseTests(profile, contractCases);
+	contractCaseTests(profile, casesFor(profile));
 }
 
 export function contractCaseTests<B extends Broker>(
 	profile: BrokerProfile<B>,
-	cases: Record<string, ContractCase>,
+	groups: CaseGroups,
 ): void {
 	describe(`${profile.name} broker contract`, () => {
-		it.concurrent.each(Object.entries(cases))(
-			"%s",
-			(_, contractCase) => runContractCase(profile, contractCase),
-			CONTRACT_CASE_TIMEOUT_MS,
-		);
+		describe.each(Object.entries(groups))("%s", (_, cases) => {
+			it.concurrent.each(Object.entries(cases))(
+				"%s",
+				(_name, contractCase) => runContractCase(profile, contractCase),
+				CONTRACT_CASE_TIMEOUT_MS,
+			);
+		});
 	});
 }

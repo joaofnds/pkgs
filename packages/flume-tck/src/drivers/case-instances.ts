@@ -8,9 +8,9 @@ import {
 	Random,
 } from "@joaofnds/flume";
 import { FakeProbe } from "@joaofnds/flume/testing";
+import { DeleteHold } from "../delete-hold";
 import { HolderPause } from "../holder-pause";
 import { ParkHold } from "../park-hold";
-import { PositionDeleteHold } from "../position-delete-hold";
 import { BrokerServer } from "../profile";
 import { ServerTimeAhead } from "../server-time-ahead";
 import { SweepRendezvous } from "../sweep-rendezvous";
@@ -24,7 +24,7 @@ export interface InstanceOptions {
 	readonly probe?: FakeProbe;
 	readonly pause?: HolderPause;
 	readonly parks?: ParkHold;
-	readonly positionDeletes?: PositionDeleteHold;
+	readonly deletes?: DeleteHold;
 	readonly sweeps?: SweepRendezvous;
 	readonly turns?: SweepTurns;
 	readonly serverTime?: ServerTimeAhead;
@@ -32,36 +32,48 @@ export interface InstanceOptions {
 	readonly stopDeadlineMs?: number;
 }
 
+export interface LosingInstance {
+	readonly app: Flume;
+	readonly readAgainWithinMs: number;
+}
+
 export class CaseInstances {
 	private readonly instances: Flume[] = [];
 
 	constructor(
-		private readonly server: BrokerServer,
-		private readonly names: CaseNames,
-		private readonly random: Random,
+		private readonly props: {
+			readonly server: BrokerServer;
+			readonly names: CaseNames;
+			readonly clock: Clock;
+			readonly random: Random;
+		},
 	) {}
 
 	connected(options: InstanceOptions): Flume {
+		const { server } = this.props;
+
 		return this.through(
 			(instance) =>
 				options.deduplication
-					? this.server.deduplicating(instance)
-					: this.server.broker(instance),
+					? server.deduplicating(instance)
+					: server.broker(instance),
 			options,
 		);
 	}
 
 	async refusingAcknowledgements(options: InstanceOptions): Promise<Flume> {
-		return this.through(await this.server.refusingAcknowledgements(), options);
+		return this.through(
+			await this.props.server.refusingAcknowledgements(),
+			options,
+		);
 	}
 
 	async losingADelivery(
 		name: string,
 		options: InstanceOptions,
-	): Promise<{ app: Flume; readAgainWithinMs: number }> {
-		const lost = await this.server.losingADelivery(
-			this.names.subscription(name),
-		);
+	): Promise<LosingInstance> {
+		const { server, names } = this.props;
+		const lost = await server.losingADelivery(names.subscription(name));
 
 		return {
 			app: this.through(lost.broker, options),
@@ -80,7 +92,7 @@ export class CaseInstances {
 		const layers = [
 			options.pause,
 			options.parks,
-			options.positionDeletes,
+			options.deletes,
 			options.sweeps,
 			options.turns,
 			options.serverTime,
@@ -94,8 +106,8 @@ export class CaseInstances {
 					connect(instance),
 				),
 			codec: options.codec ?? new JsonCodec(),
-			clock: options.clock,
-			random: this.random,
+			clock: options.clock ?? this.props.clock,
+			random: this.props.random,
 			probe: options.probe ?? new FakeProbe(),
 			stopDeadlineMs: options.stopDeadlineMs,
 		});

@@ -1,10 +1,10 @@
 import { Retention, TopicOptions } from "@joaofnds/flume";
 import { assertClaim } from "../assert-claim";
 import { ContractFixture } from "../contract-fixture";
+import { HOUR_MS } from "../hour";
 import { startedOwner } from "../setups/started-owner";
 import { startedProducer } from "../setups/started-producer";
 
-const HOUR_MS = 60 * 60 * 1000;
 const SHORT_WINDOW_MS = 1_000;
 const EVENT_ID = "x";
 const RETENTION = Retention.window({ maxAgeMs: HOUR_MS });

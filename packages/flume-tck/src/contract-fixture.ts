@@ -1,16 +1,22 @@
 import {
+	Clock,
 	CountBound,
 	DeliveredMessage,
 	Event,
 	Flume,
 	Random,
 	RunningConsumer,
+	SubscriptionTarget,
 } from "@joaofnds/flume";
 import { consume } from "@joaofnds/flume/testing";
 import { CollectingHandler } from "./collecting-handler";
 import { Collector } from "./collector";
 import { BrokerResources } from "./drivers/broker-resources";
-import { CaseInstances, InstanceOptions } from "./drivers/case-instances";
+import {
+	CaseInstances,
+	InstanceOptions,
+	LosingInstance,
+} from "./drivers/case-instances";
 import { CaseNames, SubscriptionOptions } from "./drivers/case-names";
 import { DirectBrokers } from "./drivers/direct-brokers";
 import { Holds } from "./drivers/holds";
@@ -23,17 +29,17 @@ import { ConditionWait } from "./wait";
 export interface ContractFixtureOptions {
 	readonly server: BrokerServer;
 	readonly wait: ConditionWait;
+	readonly clock: Clock;
 	readonly random: Random;
 	readonly retryLatenessMs: number;
 	readonly gapCountBound: CountBound;
-	readonly capsTopicBytes: boolean;
 }
 
 export class ContractFixture {
 	readonly topic: string;
+	readonly clock: Clock;
 	readonly retryLatenessMs: number;
 	readonly gapCountBound: CountBound;
-	readonly capsTopicBytes: boolean;
 	readonly resources: BrokerResources;
 	readonly records: RecordEntries;
 	readonly parking: ParkingControl;
@@ -47,19 +53,24 @@ export class ContractFixture {
 	constructor({
 		server,
 		wait,
+		clock,
 		random,
 		retryLatenessMs,
 		gapCountBound,
-		capsTopicBytes,
 	}: ContractFixtureOptions) {
 		this.topic = `tck.${random.id()}`;
+		this.clock = clock;
 		this.retryLatenessMs = retryLatenessMs;
 		this.gapCountBound = gapCountBound;
-		this.capsTopicBytes = capsTopicBytes;
 		this.wait = wait;
 		this.names = new CaseNames(this.topic);
-		this.instances = new CaseInstances(server, this.names, random);
-		this.direct = new DirectBrokers(server, wait, random);
+		this.instances = new CaseInstances({
+			server,
+			names: this.names,
+			clock,
+			random,
+		});
+		this.direct = new DirectBrokers({ server, wait, clock, random });
 		this.resources = new BrokerResources({
 			server,
 			direct: this.direct,
@@ -68,8 +79,12 @@ export class ContractFixture {
 			random,
 		});
 		this.records = new RecordEntries(this.direct, this.names);
-		this.parking = new ParkingControl(server, this.direct, this.names);
+		this.parking = new ParkingControl(server, this.direct, this.names, wait);
 		this.holds = new Holds(wait);
+	}
+
+	subscription(name: string): SubscriptionTarget {
+		return { topic: this.topic, subscription: name };
 	}
 
 	instance(options: InstanceOptions = {}): Flume {
@@ -85,7 +100,7 @@ export class ContractFixture {
 	instanceLosingADelivery(
 		name: string,
 		options: InstanceOptions = {},
-	): Promise<{ app: Flume; readAgainWithinMs: number }> {
+	): Promise<LosingInstance> {
 		return this.instances.losingADelivery(name, options);
 	}
 
@@ -120,7 +135,7 @@ export class ContractFixture {
 	until(
 		condition: string,
 		met: () => boolean,
-		options?: { afterMs?: number },
+		options?: { readonly afterMs?: number },
 	): Promise<void> {
 		return this.wait.until(condition, met, options);
 	}
@@ -128,7 +143,7 @@ export class ContractFixture {
 	poll(
 		condition: string,
 		met: () => boolean | Promise<boolean>,
-		options?: { afterMs?: number },
+		options?: { readonly afterMs?: number },
 	): Promise<void> {
 		return this.wait.poll(condition, met, options);
 	}

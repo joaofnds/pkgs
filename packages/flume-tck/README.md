@@ -41,19 +41,19 @@ writes, reaches nothing another case uses. After the case the kit stops every
 instance and consumer it started and then closes the server, whose `close` closes
 every broker it made.
 
-`deliveryTimeoutMs` bounds every wait for something the case expects, including
-a redelivery, so it must exceed the adapter's lease. A case never sleeps a fixed
-time. A wait that runs out rejects with flume-test-support's
+`deliveryTimeoutMs` is how long a delivery may take once the server can make it. The
+kit adds a lease or a delay to it where a case waits for one to end. A case never
+sleeps a fixed time. A wait that runs out rejects with flume-test-support's
 `ConditionUnmetError` naming what did not happen. A case that shows something did
 not happen, such as a second delivery, waits for a later event to arrive and then
 asserts on what arrived before it.
 
-Every adapter runs every case, and `brokerContractTests` takes no list of cases.
-Where adapters may differ, the profile states the difference and the case asserts
-through it. `retryLatenessMs` is how long after its delay a retry may start,
-`gapCountBound` is whether a sweep's gap counts are exact or bounds the removals
-did not exceed, and `capsTopicBytes` is whether the broker caps a topic's bytes. A
-broker that cannot cap them must refuse a declaration with `maxBytes`.
+`brokerContractTests` takes no list of cases, so an adapter cannot leave one out.
+Where adapters may differ, the profile states the difference. `retryLatenessMs` is
+how long after its delay a retry may start, and `gapCountBound` is whether a sweep's
+gap counts are exact or bounds the removals did not exceed. `capsTopicBytes` is
+whether the broker caps a topic's bytes. One that cannot runs a case in which it
+refuses a declaration with `maxBytes`, in place of the two about the cap.
 
 ## What it covers
 
@@ -67,8 +67,8 @@ package.
 Run `bun run nx test @joaofnds/flume-tck` from the repository root. The kit's
 own test runs every case on `FakeBroker`, where each must pass, and runs each case
 against a broker decorator built to break that one behavior, where it must fail at
-the check the test names. The mutant table is keyed on the case names, so a case
-added without a mutant does not compile.
+the check the test names. Each file in `test/group-mutants` is keyed on the names of
+one group of cases, so a case added without a mutant does not compile.
 
 ## License
 

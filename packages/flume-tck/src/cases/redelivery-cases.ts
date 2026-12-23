@@ -13,7 +13,7 @@ export const redeliveryCases = {
 		const app = fixture.instance();
 		const handler = fixture.handler(failsFirstAttempt);
 		app.topic(fixture.topic);
-		app.on({ topic: fixture.topic, subscription: "charge" }, handler);
+		app.on(fixture.subscription("charge"), handler);
 		await app.start();
 
 		await app.emit(fixture.topic, 1);
@@ -70,8 +70,8 @@ export const redeliveryCases = {
 		const failing = fixture.handler(fails);
 		const independent = fixture.handler();
 		app.topic(fixture.topic);
-		app.on({ topic: fixture.topic, subscription: "charge" }, failing);
-		app.on({ topic: fixture.topic, subscription: "notify" }, independent);
+		app.on(fixture.subscription("charge"), failing);
+		app.on(fixture.subscription("notify"), independent);
 		await app.start();
 		await app.emit(fixture.topic, 1);
 		await fixture.until(
@@ -92,7 +92,7 @@ export const redeliveryCases = {
 
 		assertClaim({
 			claim: "the independent subscription handles each event once",
-			actual: independent.payloads,
+			actual: independent.payloads.toSorted(),
 			expected: [1, 2],
 		});
 	},

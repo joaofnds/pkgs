@@ -58,18 +58,18 @@ export class BrokerResources {
 		return this.server.deleteTopic(this.names.topic);
 	}
 
-	async topicPresent(): Promise<boolean> {
-		const broker = await this.direct.broker();
-		const topic = await broker.topology.inspectTopic(
-			this.names.topicDeclaration,
-		);
-
-		return topic.kind === "present";
+	topicPresent(): Promise<boolean> {
+		return this.server.topicHeld(this.names.topic);
 	}
 
-	async topicLength(topic = this.names.topic.name): Promise<number> {
+	topicLength(topic = this.names.topic.name): Promise<number> {
+		return this.server.topicLength(new Topic(topic));
+	}
+
+	async reportedTopicLength(): Promise<number> {
 		const broker = await this.direct.broker();
-		return broker.topology.topicLength(new Topic(topic));
+
+		return broker.topology.topicLength(this.names.topic);
 	}
 
 	topicLengthReaching(
@@ -104,6 +104,10 @@ export class BrokerResources {
 
 	deletePosition(name: string): Promise<void> {
 		return this.server.deletePosition(this.names.subscription(name));
+	}
+
+	positionParts(name: string): Promise<readonly string[]> {
+		return this.server.positionParts(this.names.subscription(name));
 	}
 
 	async positionPresent(name: string): Promise<boolean> {

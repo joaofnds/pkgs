@@ -1,8 +1,8 @@
 import { Collector } from "../collector";
+import { DeleteHold } from "../delete-hold";
 import { Gate } from "../gate";
 import { HolderPause } from "../holder-pause";
 import { ParkHold } from "../park-hold";
-import { PositionDeleteHold } from "../position-delete-hold";
 import { SweepRendezvous } from "../sweep-rendezvous";
 import { SweepTurns } from "../sweep-turns";
 import { ConditionWait } from "../wait";
@@ -41,8 +41,8 @@ export class Holds {
 		return hold;
 	}
 
-	positionDeletes(): PositionDeleteHold {
-		const hold = new PositionDeleteHold(new Collector(this.wait));
+	deletes(): DeleteHold {
+		const hold = new DeleteHold(new Collector(this.wait));
 
 		this.releases.push(() => hold.release());
 

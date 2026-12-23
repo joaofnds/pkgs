@@ -4,15 +4,15 @@ import { assertClaim } from "../assert-claim";
 import { ContractFixture } from "../contract-fixture";
 import { ending } from "../readings/ending";
 import { unknownGapsOf } from "../readings/unknown-gaps-of";
-import { finishLossRecords } from "../setups/finish-loss-records";
 import { PausedRefresher } from "../setups/paused-refresher";
 import { refreshingCache } from "../setups/refreshing-cache";
 import { refreshingOnOneSlot } from "../setups/refreshing-on-one-slot";
-import { LONGEST_SWEEP_PERIOD_MS } from "../sweep-period";
+import { stopWithLossesRecorded } from "../setups/stop-with-losses-recorded";
+import { SHORTEST_WINDOW_SWEEP_PERIOD_MS } from "../sweep-period";
 
-/** A broadcast position goes dead after three leases without a read or an extension, and another instance's sweeps, a period apart, must see it so twice. */
+const SEEN_DEAD_BY_TWO_SWEEPS_MS = 2 * SHORTEST_WINDOW_SWEEP_PERIOD_MS;
 const DEAD_AND_REMOVED_WITHIN_MS =
-	broadcastThresholdMs(MIN_LEASE_MS) + 2 * LONGEST_SWEEP_PERIOD_MS;
+	broadcastThresholdMs(MIN_LEASE_MS) + SEEN_DEAD_BY_TWO_SWEEPS_MS;
 const ONE_UNKNOWN_GAP = [{ subscription: "refresh-cache", count: 1 }];
 
 export const broadcastRecreationCases = {
@@ -55,16 +55,14 @@ export const broadcastRecreationCases = {
 	"ends a broadcast subscription retired while its instance runs as retired once its position is deleted, with no gap":
 		async (fixture: ContractFixture) => {
 			const { app, probe, refresh } = await refreshingCache(fixture);
-			await fixture
-				.instance()
-				.retire([{ topic: fixture.topic, subscription: "refresh-cache" }]);
+			await fixture.instance().retire([fixture.subscription("refresh-cache")]);
 
 			await fixture.resources.deleteInstancePosition("refresh-cache", app);
 			await fixture.poll(
 				"the subscription ends",
 				() => refresh.state.status === "terminal",
 			);
-			await finishLossRecords(app);
+			await stopWithLossesRecorded(app);
 
 			assertClaim({
 				claim:
@@ -130,9 +128,7 @@ export const broadcastRecreationCases = {
 		async (fixture: ContractFixture) => {
 			const paused = await PausedRefresher.start(fixture);
 			await paused.hold("before");
-			await fixture
-				.instance()
-				.retire([{ topic: fixture.topic, subscription: "refresh-cache" }]);
+			await fixture.instance().retire([fixture.subscription("refresh-cache")]);
 			await fixture.poll(
 				"the retire removes the paused instance's position",
 				() =>
@@ -147,7 +143,7 @@ export const broadcastRecreationCases = {
 				"the resumed subscription ends",
 				() => paused.refresh.state.status === "terminal",
 			);
-			await finishLossRecords(paused.app);
+			await stopWithLossesRecorded(paused.app);
 
 			assertClaim({
 				claim:

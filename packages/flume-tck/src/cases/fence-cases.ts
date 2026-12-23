@@ -1,14 +1,21 @@
 import { MIN_LEASE_MS } from "@joaofnds/flume/testing";
 import { assertClaim } from "../assert-claim";
 import { ContractFixture } from "../contract-fixture";
+import { EVERY_PARKED } from "../every-parked";
+import { HolderRun } from "../handlers/gated-holder";
 import { listed } from "../readings/listed";
+import { RUNS_OUTLASTING_A_FIRST_RETRY, retryBudgetMs } from "../retry-curve";
 import { oneSlotCharge } from "../setups/one-slot-charge";
 import { pausedWhileAnotherClaims } from "../setups/paused-while-another-claims";
 
 const LONG_LEASE_MS = 60_000;
+const CLAIMED: HolderRun[] = [
+	{ holder: "paused", eventId: "order-1", deliveryCount: 1 },
+	{ holder: "claiming", eventId: "order-1", deliveryCount: 2 },
+];
 
 export const fenceCases = {
-	"fences a holder paused past its lease, which then hands nothing back":
+	"fences the extensions and the hand-back of a holder paused past its lease":
 		async (fixture: ContractFixture) => {
 			const delivery = await pausedWhileAnotherClaims(fixture);
 
@@ -19,23 +26,49 @@ export const fenceCases = {
 			);
 
 			assertClaim({
-				claim: "the claiming instance runs the delivery as attempt 2",
-				actual: delivery.runs.items,
-				expected: [
-					{ holder: "paused", deliveryCount: 1 },
-					{ holder: "claiming", deliveryCount: 2 },
-				],
+				claim:
+					"every extension the paused holder makes once it resumes, and its hand-back, finds the delivery fenced",
+				actual: {
+					extensions: [...new Set(delivery.pause.extensions.items)],
+					handBacks: delivery.pause.handBacks.items,
+				},
+				expected: { extensions: ["fenced"], handBacks: ["fenced"] },
 			});
+		},
+
+	"leaves a delivery with the instance that claimed it when a holder paused past its lease hands it back":
+		async (fixture: ContractFixture) => {
+			const delivery = await pausedWhileAnotherClaims(fixture);
+
+			delivery.paused.finish("fails");
+			await fixture.until(
+				"the paused holder's hand-back is answered",
+				() => delivery.pause.handBacks.items.length === 1,
+			);
+			await delivery.claimingApp.emit(fixture.topic, 2, { id: "order-2" });
+			await fixture.until(
+				"a later event runs again after a retry of the first would have",
+				() =>
+					delivery.runs.items.some(
+						({ eventId, deliveryCount }) =>
+							eventId === "order-2" &&
+							deliveryCount === RUNS_OUTLASTING_A_FIRST_RETRY,
+					),
+				{
+					afterMs: retryBudgetMs({
+						attempts: RUNS_OUTLASTING_A_FIRST_RETRY,
+						retryLatenessMs: fixture.retryLatenessMs,
+					}),
+				},
+			);
+
 			assertClaim({
 				claim:
-					"every extension the paused holder makes once it resumes finds the delivery fenced",
-				actual: [...new Set(delivery.pause.extensions.items)],
-				expected: ["fenced"],
-			});
-			assertClaim({
-				claim: "the paused holder's hand-back finds the delivery fenced",
-				actual: delivery.pause.handBacks.items,
-				expected: ["fenced"],
+					"the delivery runs once on the paused holder and once on the instance that claimed it, and never again",
+				actual: delivery.runs.items.filter(
+					({ eventId }) => eventId === "order-1",
+				),
+				expected: CLAIMED,
 			});
 		},
 
@@ -60,10 +93,7 @@ export const fenceCases = {
 				claim:
 					"the claiming instance runs the delivery as attempt 2 once the reconciled lease has passed",
 				actual: delivery.runs.items,
-				expected: [
-					{ holder: "paused", deliveryCount: 1 },
-					{ holder: "claiming", deliveryCount: 2 },
-				],
+				expected: CLAIMED,
 			});
 		},
 
@@ -109,10 +139,8 @@ export const fenceCases = {
 				() => delivery.claimingProbe.parkedCalls.length > 0,
 			);
 			const parked = await delivery.claimingApp.parked(
-				{ topic: fixture.topic, subscription: "charge" },
-				{
-					limit: 100,
-				},
+				fixture.subscription("charge"),
+				EVERY_PARKED,
 			);
 
 			assertClaim({

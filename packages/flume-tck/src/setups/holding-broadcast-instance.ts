@@ -20,7 +20,7 @@ export async function holdingBroadcastInstance(
 	const held = fixture.handler(() => gate.passed);
 
 	app.topic(fixture.topic, { retention: SHORTEST_WINDOW });
-	app.on({ topic: fixture.topic, subscription: "refresh-cache" }, held, {
+	app.on(fixture.subscription("refresh-cache"), held, {
 		delivery: DeliveryMode.Broadcast,
 		slots: 1,
 	});

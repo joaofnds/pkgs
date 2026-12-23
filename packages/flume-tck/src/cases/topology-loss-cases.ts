@@ -6,6 +6,8 @@ import { outcomeOf } from "../readings/outcome-of";
 import { reportedGaps } from "../readings/reported-gaps";
 import { unknownGapsOf } from "../readings/unknown-gaps-of";
 import { declared } from "../setups/declared";
+import { recreatedTopic } from "../setups/recreated-topic";
+import { startedCharge } from "../setups/started-charge";
 import { startedOwner } from "../setups/started-owner";
 import { SHORTEST_WINDOW } from "../shortest-retention";
 
@@ -18,12 +20,9 @@ export const topologyLossCases = {
 			const probe = new FakeProbe();
 			const app = fixture.instance({ probe });
 			app.topic(fixture.topic);
-			const charge = app.on(
-				{ topic: fixture.topic, subscription: "charge" },
-				fixture.handler(),
-			);
+			const charge = app.on(fixture.subscription("charge"), fixture.handler());
 			const auditHandler = fixture.handler();
-			app.on({ topic: fixture.topic, subscription: "audit" }, auditHandler);
+			app.on(fixture.subscription("audit"), auditHandler);
 			await app.start();
 
 			await fixture.resources.deletePosition("charge");
@@ -75,14 +74,8 @@ export const topologyLossCases = {
 		async (fixture: ContractFixture) => {
 			const app = fixture.instance();
 			app.topic(fixture.topic);
-			const charge = app.on(
-				{ topic: fixture.topic, subscription: "charge" },
-				fixture.handler(),
-			);
-			const audit = app.on(
-				{ topic: fixture.topic, subscription: "audit" },
-				fixture.handler(),
-			);
+			const charge = app.on(fixture.subscription("charge"), fixture.handler());
+			const audit = app.on(fixture.subscription("audit"), fixture.handler());
 			await app.start();
 
 			await fixture.resources.deleteTopic();
@@ -106,12 +99,9 @@ export const topologyLossCases = {
 			const probe = new FakeProbe();
 			const app = fixture.instance({ probe });
 			app.topic(fixture.topic);
-			app.on(
-				{ topic: fixture.topic, subscription: "charge" },
-				fixture.handler(),
-			);
+			app.on(fixture.subscription("charge"), fixture.handler());
 			const auditHandler = fixture.handler();
-			app.on({ topic: fixture.topic, subscription: "audit" }, auditHandler);
+			app.on(fixture.subscription("audit"), auditHandler);
 			await app.start();
 
 			await fixture.resources.deletePosition("charge");
@@ -144,14 +134,8 @@ export const topologyLossCases = {
 			const probe = new FakeProbe();
 			const app = fixture.instance({ probe });
 			app.topic(fixture.topic);
-			app.on(
-				{ topic: fixture.topic, subscription: "charge" },
-				fixture.handler(),
-			);
-			app.on(
-				{ topic: fixture.topic, subscription: "audit" },
-				fixture.handler(),
-			);
+			app.on(fixture.subscription("charge"), fixture.handler());
+			app.on(fixture.subscription("audit"), fixture.handler());
 			await app.start();
 
 			await fixture.resources.deleteTopic();
@@ -191,7 +175,7 @@ export const topologyLossCases = {
 		assertClaim({
 			claim: "the emit is rejected with reason lost",
 			actual: outcome,
-			expected: "lost",
+			expected: "PublishRejectedError: lost",
 		});
 	},
 
@@ -200,11 +184,11 @@ export const topologyLossCases = {
 	) => {
 		const app = await startedOwner(fixture, { retention: SHORTEST_WINDOW });
 		await app.emit(fixture.topic, "before");
-		const before = await fixture.resources.topicLength();
+		const before = await fixture.resources.reportedTopicLength();
 		await fixture.resources.deleteTopic();
 
 		const after = await fixture.resources
-			.topicLength()
+			.reportedTopicLength()
 			.catch((error: unknown) => error);
 
 		assertClaim({
@@ -221,10 +205,7 @@ export const topologyLossCases = {
 		await declared(fixture);
 		await fixture.resources.deleteTopic();
 		const app = fixture.instance();
-		const charge = app.on(
-			{ topic: fixture.topic, subscription: "charge" },
-			fixture.handler(),
-		);
+		const charge = app.on(fixture.subscription("charge"), fixture.handler());
 
 		await app.start();
 
@@ -240,17 +221,14 @@ export const topologyLossCases = {
 		async (fixture: ContractFixture) => {
 			const earlier = fixture.instance();
 			earlier.topic(fixture.topic);
-			earlier.on(
-				{ topic: fixture.topic, subscription: "charge" },
-				fixture.handler(),
-			);
+			earlier.on(fixture.subscription("charge"), fixture.handler());
 			await earlier.start();
 			await earlier.stop();
 			await fixture.resources.deletePosition("charge");
 			const later = fixture.instance();
 			later.topic(fixture.topic);
 			const charge = later.on(
-				{ topic: fixture.topic, subscription: "charge" },
+				fixture.subscription("charge"),
 				fixture.handler(),
 			);
 
@@ -268,72 +246,59 @@ export const topologyLossCases = {
 		async (fixture: ContractFixture) => {
 			await declared(fixture, { subscriptions: ["charge"] });
 			await fixture.resources.deletePosition("charge");
+			const left = await fixture.resources.positionParts("charge");
 			const later = fixture.instance();
 			later.topic(fixture.topic);
-			later.on(
-				{ topic: fixture.topic, subscription: "charge" },
-				fixture.handler(),
-			);
+			later.on(fixture.subscription("charge"), fixture.handler());
 
 			const refusal = await outcomeOf(later.declare());
 
 			assertClaim({
 				claim:
-					"the declare rejects naming the subscription as lost and creates no position for it",
+					"the declare rejects naming the subscription as lost and creates no part of its position again",
 				actual: {
 					refusal,
-					position: await fixture.resources.positionPresent("charge"),
+					position: await fixture.resources.positionParts("charge"),
 				},
 				expected: {
 					refusal: [
 						{ topic: fixture.topic, subscription: "charge", reason: "lost" },
 					],
-					position: false,
+					position: left,
 				},
 			});
 		},
 
-	"recreates a topic whose stream was deleted, and a subscription recreated beside it handles new events":
+	"recreates a topic whose stream was deleted and a subscription beside it":
 		async (fixture: ContractFixture) => {
-			await declared(fixture, { subscriptions: ["charge"] });
-			await fixture.resources.deleteTopic();
-			const recreating = fixture.instance();
-			recreating.topic(fixture.topic);
-			recreating.on(
-				{ topic: fixture.topic, subscription: "charge" },
-				fixture.handler(),
-			);
-
-			const recreated = await outcomeOf(
-				recreating.declare({
-					recreate: [
-						{ topic: fixture.topic },
-						{ topic: fixture.topic, subscription: "charge" },
-					],
-				}),
-			);
+			const outcome = await recreatedTopic(fixture);
 
 			assertClaim({
-				claim: "the recreate of the topic and its subscription resolves",
-				actual: recreated,
-				expected: "resolved",
+				claim: "the recreate resolves, and the topic and the position exist",
+				actual: {
+					outcome,
+					topic: await fixture.resources.topicPresent(),
+					position: await fixture.resources.positionPresent("charge"),
+				},
+				expected: { outcome: "resolved", topic: true, position: true },
 			});
+		},
 
-			const later = fixture.instance();
-			later.topic(fixture.topic);
-			const charge = fixture.handler();
-			later.on({ topic: fixture.topic, subscription: "charge" }, charge);
-			await later.start();
-			await later.emit(fixture.topic, "fresh", { id: "fresh-1" });
+	"runs a subscription recreated beside its deleted topic on the events emitted after":
+		async (fixture: ContractFixture) => {
+			await recreatedTopic(fixture);
+			const { app, handler } = await startedCharge(fixture);
+
+			await app.emit(fixture.topic, "fresh", { id: "fresh-1" });
 			await fixture.until(
 				"the recreated subscription handles the event emitted after the recreate",
-				() => charge.events.items.length > 0,
+				() => handler.events.items.length > 0,
 			);
 
 			assertClaim({
 				claim:
 					"the recreated subscription handles only the event emitted after the recreate",
-				actual: charge.ids,
+				actual: handler.ids,
 				expected: ["fresh-1"],
 			});
 		},

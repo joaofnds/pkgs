@@ -1,7 +1,7 @@
 import { Flume } from "@joaofnds/flume";
-import { GapTotals, NO_GAP } from "./gap-totals";
+import { DeliveryGaps, NO_GAP } from "./delivery-gaps";
 
-export function gapTotalsOf(app: Flume, subscription: string): GapTotals {
+export function deliveryGapsOf(app: Flume, subscription: string): DeliveryGaps {
 	const gaps = app
 		.status()
 		.gaps.find((entry) => entry.subscription === subscription);

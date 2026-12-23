@@ -41,6 +41,11 @@ export interface BrokerServer<B extends Broker = Broker> {
 		subscription: Subscription,
 		instanceId: string,
 	): Promise<boolean>;
+	topicHeld(topic: Topic): Promise<boolean>;
+	/** How many messages the topic holds, zero once it is gone. */
+	topicLength(topic: Topic): Promise<number>;
+	/** Each part of the subscription's position and parking that the backend holds, by the backend's own name for it. */
+	positionParts(subscription: Subscription): Promise<readonly string[]>;
 	pendingDeliveries(subscription: Subscription): Promise<number>;
 	deleteParking(subscription: Subscription): Promise<void>;
 	/**

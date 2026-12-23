@@ -10,7 +10,9 @@ import { CollectingHandler } from "../collecting-handler";
 import { ContractFixture } from "../contract-fixture";
 import { InstanceOptions } from "../drivers/case-instances";
 
-const MAX_ATTEMPTS = 3;
+export const BROADCAST_ATTEMPTS = 3;
+
+type RefresherOptions = Omit<InstanceOptions, "probe">;
 
 export class BroadcastRefresher {
 	readonly app: Flume;
@@ -20,7 +22,7 @@ export class BroadcastRefresher {
 	private constructor(
 		private readonly fixture: ContractFixture,
 		react: (event: Event) => Promise<void>,
-		options: InstanceOptions,
+		options: RefresherOptions,
 	) {
 		this.app = fixture.instance({ ...options, probe: this.probe });
 		this.handler = fixture.handler(react);
@@ -32,21 +34,17 @@ export class BroadcastRefresher {
 		{
 			retention,
 			...options
-		}: InstanceOptions & { readonly retention?: Retention } = {},
+		}: RefresherOptions & { readonly retention?: Retention } = {},
 	): Promise<BroadcastRefresher> {
 		const refresher = new BroadcastRefresher(fixture, react, options);
 
 		refresher.app.topic(fixture.topic, { retention });
-		refresher.app.on(
-			{ topic: fixture.topic, subscription: "refresh-cache" },
-			refresher.handler,
-			{
-				delivery: DeliveryMode.Broadcast,
-				leaseMs: MIN_LEASE_MS,
-				retry: new RetryPolicy({ maxAttempts: MAX_ATTEMPTS }),
-				slots: 2,
-			},
-		);
+		refresher.app.on(fixture.subscription("refresh-cache"), refresher.handler, {
+			delivery: DeliveryMode.Broadcast,
+			leaseMs: MIN_LEASE_MS,
+			retry: new RetryPolicy({ maxAttempts: BROADCAST_ATTEMPTS }),
+			slots: 2,
+		});
 		await refresher.app.start();
 
 		return refresher;

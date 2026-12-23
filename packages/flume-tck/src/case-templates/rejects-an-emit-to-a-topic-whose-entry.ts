@@ -7,7 +7,7 @@ import { startedProducer } from "../setups/started-producer";
 
 export function rejectsAnEmitToATopicWhoseEntry(
 	change: EntryChange,
-	cause: string,
+	rejection: string,
 ): ContractCase {
 	return async (fixture) => {
 		await declared(fixture);
@@ -20,7 +20,7 @@ export function rejectsAnEmitToATopicWhoseEntry(
 		assertClaim({
 			claim: "the emit is rejected with the cause the topic's entry gives",
 			actual: outcome,
-			expected: cause,
+			expected: rejection,
 		});
 	};
 }

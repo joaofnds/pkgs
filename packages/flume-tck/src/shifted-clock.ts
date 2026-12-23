@@ -1,19 +1,20 @@
-import { CancelTimer, Clock, SystemClock } from "@joaofnds/flume";
+import { CancelTimer, Clock } from "@joaofnds/flume";
 
 export class ShiftedClock implements Clock {
-	private readonly system = new SystemClock();
-
-	constructor(private readonly shiftMs: number) {}
+	constructor(
+		private readonly inner: Clock,
+		private readonly shiftMs: number,
+	) {}
 
 	now(): Date {
-		return new Date(this.system.now().getTime() + this.shiftMs);
+		return new Date(this.inner.now().getTime() + this.shiftMs);
 	}
 
 	monotonicNow(): number {
-		return this.system.monotonicNow();
+		return this.inner.monotonicNow();
 	}
 
 	after(delayMs: number, wake: () => void): CancelTimer {
-		return this.system.after(delayMs, wake);
+		return this.inner.after(delayMs, wake);
 	}
 }

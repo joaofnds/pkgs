@@ -19,34 +19,29 @@ export function readRecordEntry(stored: StoredEntry): RecordEntry {
 
 export function readPresentRecordEntry(bytes: Bytes): PresentRecordEntry {
 	const text = new TextDecoder().decode(bytes);
-	const value: unknown = JSON.parse(text);
+	const { owner, declaredAt, state, settings } = jsonObject(
+		JSON.parse(text),
+		text,
+	);
 	if (
-		typeof value === "object" &&
-		value !== null &&
-		"owner" in value &&
-		typeof value.owner === "string" &&
-		"declaredAt" in value &&
-		typeof value.declaredAt === "number" &&
-		"state" in value &&
-		typeof value.state === "string" &&
-		"settings" in value &&
-		typeof value.settings === "object" &&
-		value.settings !== null
+		typeof owner !== "string" ||
+		typeof declaredAt !== "number" ||
+		typeof state !== "string"
 	)
-		return {
-			kind: "present",
-			owner: value.owner,
-			declaredAt: value.declaredAt,
-			state: value.state,
-			settings: value.settings,
-		};
+		throw new ContractViolationError({
+			claim:
+				"a stored record entry carries its owner, first-declared time and state",
+			actual: text,
+			expected: "a string owner, a number declaredAt and a string state",
+		});
 
-	throw new ContractViolationError({
-		claim:
-			"a stored record entry carries its owner, first-declared time, state and settings",
-		actual: text,
-		expected: "a JSON object with owner, declaredAt, state and settings",
-	});
+	return {
+		kind: "present",
+		owner,
+		declaredAt,
+		state,
+		settings: jsonObject(settings, text),
+	};
 }
 
 export interface EntryChange {

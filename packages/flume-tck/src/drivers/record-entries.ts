@@ -42,6 +42,12 @@ export class RecordEntries {
 		);
 	}
 
+	async presentSubscription(name: string): Promise<PresentRecordEntry> {
+		return readPresentRecordEntry(
+			await this.presentBytes(this.names.subscriptionEntry(name)),
+		);
+	}
+
 	async storedText(name: string): Promise<readonly string[]> {
 		const broker = await this.direct.broker();
 		const addresses = [
@@ -87,14 +93,14 @@ export class RecordEntries {
 	async replaceTopicConcurrently(writers: number): Promise<number> {
 		const read = await this.presentBytes(this.names.topicEntry);
 
-		const replaced = await this.direct.withEach(writers, (brokers) =>
-			Promise.all(
-				brokers.map((writer, index) =>
-					writer.topology.replaceEntry(this.names.topicEntry, {
-						current: read,
-						next: new TextEncoder().encode(`writer-${index}`),
-					}),
-				),
+		const brokers = await this.direct.fresh(writers);
+
+		const replaced = await Promise.all(
+			brokers.map((writer, index) =>
+				writer.topology.replaceEntry(this.names.topicEntry, {
+					current: read,
+					next: new TextEncoder().encode(`writer-${index}`),
+				}),
 			),
 		);
 

@@ -7,8 +7,9 @@ import { ContractFixture } from "../contract-fixture";
 import { ending } from "../readings/ending";
 import { declared } from "../setups/declared";
 import { emitNumbered } from "../setups/emit-numbered";
+import { untilTwoSweepsEnd } from "../setups/until-two-sweeps-end";
 import { SHORTEST_WINDOW } from "../shortest-retention";
-import { LONGEST_SWEEP_PERIOD_MS } from "../sweep-period";
+import { SHORTEST_WINDOW_SWEEP_PERIOD_MS } from "../sweep-period";
 
 const OUTSIDE_ATTEMPTS_BOUND = 21;
 const OUTSIDE_RETENTION_BOUND_MS = 1;
@@ -45,10 +46,7 @@ export const recordEntryCases = {
 			const app = fixture.instance();
 			app.topic(fixture.topic);
 			app.topic(other);
-			const charge = app.on(
-				{ topic: fixture.topic, subscription: "charge" },
-				fixture.handler(),
-			);
+			const charge = app.on(fixture.subscription("charge"), fixture.handler());
 			const audit = app.on(
 				{ topic: other, subscription: "audit" },
 				fixture.handler(),
@@ -87,14 +85,9 @@ export const recordEntryCases = {
 			});
 			await fixture.resources.topicLengthReaching(0, {
 				topic: other,
-				afterMs: MIN_RETENTION_AGE_MS + LONGEST_SWEEP_PERIOD_MS,
+				afterMs: MIN_RETENTION_AGE_MS + SHORTEST_WINDOW_SWEEP_PERIOD_MS,
 			});
-			const endedBefore = turns.of(fixture.topic);
-			await fixture.until(
-				"two more sweeps of the topic whose entry turned invalid end",
-				() => turns.of(fixture.topic) >= endedBefore + 2,
-				{ afterMs: 2 * LONGEST_SWEEP_PERIOD_MS },
-			);
+			await untilTwoSweepsEnd(fixture, turns);
 
 			assertClaim({
 				claim:
@@ -107,25 +100,25 @@ export const recordEntryCases = {
 	"rejects an emit to a topic whose stored entry holds a setting outside its bound as an invalid record":
 		rejectsAnEmitToATopicWhoseEntry(
 			{ settings: { maxAgeMs: OUTSIDE_RETENTION_BOUND_MS } },
-			"invalid-record",
+			"PublishRejectedError: invalid-record",
 		),
 
 	"rejects an emit to a topic whose stored entry is of a version it does not support as unsupported":
 		rejectsAnEmitToATopicWhoseEntry(
 			{ fields: { version: UNSUPPORTED_VERSION } },
-			"unsupported-record-version",
+			"PublishRejectedError: unsupported-record-version",
 		),
 
 	"refuses to list or redrive the parked messages of a subscription whose stored entry holds a setting outside its bound as an invalid record":
 		refusesParkingCallsOnASubscriptionWhoseEntry(
 			{ settings: { maxAttempts: OUTSIDE_ATTEMPTS_BOUND } },
-			"invalid-record",
+			"ParkingRejectedError: invalid-record",
 		),
 
 	"refuses to list or redrive the parked messages of a subscription whose stored entry is of a version it does not support as unsupported":
 		refusesParkingCallsOnASubscriptionWhoseEntry(
 			{ fields: { version: UNSUPPORTED_VERSION } },
-			"unsupported-record-version",
+			"ParkingRejectedError: unsupported-record-version",
 		),
 
 	"leaves each stored entry it cannot act on as it was stored": async (
@@ -141,10 +134,7 @@ export const recordEntryCases = {
 		const stored = await fixture.records.storedText("charge");
 		const app = fixture.instance();
 		app.topic(fixture.topic);
-		const charge = app.on(
-			{ topic: fixture.topic, subscription: "charge" },
-			fixture.handler(),
-		);
+		const charge = app.on(fixture.subscription("charge"), fixture.handler());
 
 		await app.start();
 
@@ -171,10 +161,7 @@ export const recordEntryCases = {
 			});
 			const app = fixture.instance();
 			app.topic(fixture.topic);
-			const charge = app.on(
-				{ topic: fixture.topic, subscription: "charge" },
-				fixture.handler(),
-			);
+			const charge = app.on(fixture.subscription("charge"), fixture.handler());
 
 			await app.start();
 

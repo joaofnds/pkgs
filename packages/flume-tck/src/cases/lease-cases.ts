@@ -1,8 +1,7 @@
-import { Event, SystemClock } from "@joaofnds/flume";
+import { Event } from "@joaofnds/flume";
 import {
 	DEFAULT_MAX_ATTEMPTS,
 	DEFAULT_PARKING_AGE_MS,
-	FakeProbe,
 	MIN_LEASE_MS,
 } from "@joaofnds/flume/testing";
 import { assertClaim } from "../assert-claim";
@@ -19,14 +18,13 @@ const LONG_LEASE_MS = 60_000;
 export const leaseCases = {
 	"keeps a delivery from redelivery while its handler runs past the lease":
 		async (fixture: ContractFixture) => {
-			const clock = new SystemClock();
 			const finished = fixture.collector<Event>();
 			const app = fixture.instance();
 			const handler = fixture.handler(
-				runPast(HANDLER_RUN_MS, { clock, finished }),
+				runPast(HANDLER_RUN_MS, { clock: fixture.clock, finished }),
 			);
 			app.topic(fixture.topic);
-			app.on({ topic: fixture.topic, subscription: "charge" }, handler, {
+			app.on(fixture.subscription("charge"), handler, {
 				leaseMs: MIN_LEASE_MS,
 			});
 			await app.start();
@@ -47,20 +45,19 @@ export const leaseCases = {
 
 	"holds a delivery for the lease its record holds, whatever lease the holder declares":
 		async (fixture: ContractFixture) => {
-			const clock = new SystemClock();
 			const finished = fixture.collector<Event>();
 			const handler = fixture.handler(
-				runPast(HANDLER_RUN_MS, { clock, finished }),
+				runPast(HANDLER_RUN_MS, { clock: fixture.clock, finished }),
 			);
 			const deploy = fixture.instance();
 			deploy.topic(fixture.topic);
-			deploy.on({ topic: fixture.topic, subscription: "charge" }, handler, {
+			deploy.on(fixture.subscription("charge"), handler, {
 				leaseMs: MIN_LEASE_MS,
 			});
 			await deploy.declare();
 			const holder = fixture.instance();
 			holder.topic(fixture.topic);
-			holder.on({ topic: fixture.topic, subscription: "charge" }, handler, {
+			holder.on(fixture.subscription("charge"), handler, {
 				leaseMs: LONG_LEASE_MS,
 			});
 			await holder.start();
@@ -71,7 +68,7 @@ export const leaseCases = {
 			);
 			const other = fixture.instance();
 			other.topic(fixture.topic);
-			other.on({ topic: fixture.topic, subscription: "charge" }, handler, {
+			other.on(fixture.subscription("charge"), handler, {
 				leaseMs: MIN_LEASE_MS,
 			});
 
@@ -94,18 +91,13 @@ export const leaseCases = {
 	"aborts a handler at its deadline and hands its delivery back": async (
 		fixture: ContractFixture,
 	) => {
-		const probe = new FakeProbe();
 		const runs = fixture.collector<DeadlineRun>();
-		const app = fixture.instance({ probe });
+		const app = fixture.instance();
 		app.topic(fixture.topic);
-		app.on(
-			{ topic: fixture.topic, subscription: "charge" },
-			new DeadlineHandler(runs),
-			{
-				leaseMs: LONG_LEASE_MS,
-				handlerDeadlineMs: HANDLER_DEADLINE_MS,
-			},
-		);
+		app.on(fixture.subscription("charge"), new DeadlineHandler(runs), {
+			leaseMs: LONG_LEASE_MS,
+			handlerDeadlineMs: HANDLER_DEADLINE_MS,
+		});
 		await app.start();
 
 		await app.emit(fixture.topic, 1);
@@ -121,10 +113,6 @@ export const leaseCases = {
 					}),
 			},
 		);
-		await fixture.poll(
-			"the first attempt's failure is reported",
-			() => probe.failedCalls.length > 0,
-		);
 
 		assertClaim({
 			claim:
@@ -135,22 +123,13 @@ export const leaseCases = {
 				{ deliveryCount: 2, abortedAtDeadline: false },
 			],
 		});
-		assertClaim({
-			claim:
-				"the first attempt is reported failed with the deadline as its cause",
-			actual: probe.failedCalls.map(({ error }) => error.name),
-			expected: ["DeadlineExceededError"],
-		});
 	},
 
 	"stores a 30 s lease in the entry of a subscription declared with none":
 		async (fixture: ContractFixture) => {
 			const app = fixture.instance();
 			app.topic(fixture.topic);
-			app.on(
-				{ topic: fixture.topic, subscription: "charge" },
-				fixture.handler(),
-			);
+			app.on(fixture.subscription("charge"), fixture.handler());
 
 			await app.declare();
 

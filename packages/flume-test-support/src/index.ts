@@ -101,6 +101,7 @@ export type {
 	RevokedSubscriptionEvidence,
 } from "./revoked-subscription-scenario";
 export { revokedSubscriptionScenario } from "./revoked-subscription-scenario";
+export { runThenCleanUp } from "./run-then-clean-up";
 export { severInFlight } from "./sever-in-flight";
 export type { StoredEvent, StoredEvents } from "./stored-events";
 export { UnnamedConnectionError } from "./unnamed-connection-error";

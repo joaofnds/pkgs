@@ -5,13 +5,8 @@ export async function retiredCharge(fixture: ContractFixture): Promise<void> {
 	const declaring = fixture.instance();
 
 	declaring.topic(fixture.topic, { retention: SHORTEST_WINDOW });
-	declaring.on(
-		{ topic: fixture.topic, subscription: "charge" },
-		fixture.handler(),
-	);
+	declaring.on(fixture.subscription("charge"), fixture.handler());
 	await declaring.declare();
 
-	await fixture
-		.instance()
-		.retire([{ topic: fixture.topic, subscription: "charge" }]);
+	await fixture.instance().retire([fixture.subscription("charge")]);
 }

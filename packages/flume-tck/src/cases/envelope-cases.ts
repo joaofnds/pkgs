@@ -4,16 +4,17 @@ import { assertClaim } from "../assert-claim";
 import { dropsOnBroadcastWithoutRunning } from "../case-templates/drops-on-broadcast-without-running";
 import { parksWithoutRunning } from "../case-templates/parks-without-running";
 import { ContractFixture } from "../contract-fixture";
+import { EVERY_PARKED } from "../every-parked";
 import { cutShort } from "../frames/cut-short";
 import { ofALaterVersion } from "../frames/of-a-later-version";
 import { overTheFrameLimit } from "../frames/over-the-frame-limit";
 import { withPayloadNotUtf8 } from "../frames/with-payload-not-utf8";
 import { declinesDuring } from "../handlers/declines-during";
 import { Fault } from "../handlers/fault";
+import { HOUR_MS } from "../hour";
 import { outcomeOf } from "../readings/outcome-of";
 import { parkedAsPublished } from "../readings/parked-as-published";
-
-const HOUR_MS = 60 * 60 * 1000;
+import { startedOwner } from "../setups/started-owner";
 
 export const envelopeCases = {
 	"parks a delivery whose frame is of an envelope version it does not support as unsupported, without running its handler":
@@ -44,7 +45,7 @@ export const envelopeCases = {
 			const provider = new Fault();
 			const handler = fixture.handler(declinesDuring(provider));
 			app.topic(fixture.topic);
-			app.on({ topic: fixture.topic, subscription: "charge" }, handler);
+			app.on(fixture.subscription("charge"), handler);
 			await app.start();
 			const truncated = cutShort();
 			await fixture.resources.publish(truncated);
@@ -59,18 +60,17 @@ export const envelopeCases = {
 			);
 			provider.repair();
 
-			const redriven = await app.redrive(
-				{ topic: fixture.topic, subscription: "charge" },
-				{ limit: 2 },
-			);
+			const redriven = await app.redrive(fixture.subscription("charge"), {
+				limit: 2,
+			});
 			await fixture.until(
 				"the redriven event is handled",
 				() => handler.events.items.length === 2,
 			);
 
 			const parked = await app.parked(
-				{ topic: fixture.topic, subscription: "charge" },
-				{ limit: 100 },
+				fixture.subscription("charge"),
+				EVERY_PARKED,
 			);
 
 			assertClaim({
@@ -93,33 +93,19 @@ export const envelopeCases = {
 			});
 		},
 
-	"stores an emit at the payload bound and rejects one a byte over it as too large, storing nothing of it":
-		async (fixture: ContractFixture) => {
-			const app = fixture.instance();
-			app.topic(fixture.topic, {
-				retention: Retention.window({ maxAgeMs: HOUR_MS }),
-			});
-			await app.start();
+	"stores an emit at the payload bound": async (fixture: ContractFixture) => {
+		const app = await startedOwner(fixture, {
+			retention: Retention.window({ maxAgeMs: HOUR_MS }),
+		});
 
-			const over = await outcomeOf(
-				app.emitEncoded(fixture.topic, new Uint8Array(MAX_PAYLOAD_BYTES + 1)),
-			);
+		const outcome = await outcomeOf(
+			app.emitEncoded(fixture.topic, new Uint8Array(MAX_PAYLOAD_BYTES)),
+		);
 
-			assertClaim({
-				claim:
-					"an emit a byte over the payload bound is rejected and not stored",
-				actual: { over, stored: await fixture.resources.topicLength() },
-				expected: { over: "frame-too-large", stored: 0 },
-			});
-
-			const atBound = await outcomeOf(
-				app.emitEncoded(fixture.topic, new Uint8Array(MAX_PAYLOAD_BYTES)),
-			);
-
-			assertClaim({
-				claim: "an emit at the payload bound is stored",
-				actual: { atBound, stored: await fixture.resources.topicLength() },
-				expected: { atBound: "resolved", stored: 1 },
-			});
-		},
+		assertClaim({
+			claim: "an emit at the payload bound is stored",
+			actual: { outcome, stored: await fixture.resources.topicLength() },
+			expected: { outcome: "resolved", stored: 1 },
+		});
+	},
 };

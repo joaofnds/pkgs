@@ -7,6 +7,24 @@ import { startedCharge } from "../setups/started-charge";
 import { startedProducer } from "../setups/started-producer";
 
 export const deliveryCases = {
+	"carries an emitted event to a running subscription": async (
+		fixture: ContractFixture,
+	) => {
+		const { app, handler } = await startedCharge(fixture);
+
+		await app.emit(fixture.topic, "while running", { id: "order-1" });
+		await fixture.until(
+			"the running subscription handles the event",
+			() => handler.events.items.length > 0,
+		);
+
+		assertClaim({
+			claim: "the handler receives the emitted event, by id",
+			actual: handler.ids,
+			expected: ["order-1"],
+		});
+	},
+
 	"delivers a freshly published event with delivery count 1": async (
 		fixture: ContractFixture,
 	) => {
@@ -129,7 +147,7 @@ export const deliveryCases = {
 		});
 	},
 
-	"handles a published event exactly once": async (
+	"runs an event no second time once its handler succeeds": async (
 		fixture: ContractFixture,
 	) => {
 		const { app, handler } = await startedCharge(fixture);
@@ -141,7 +159,7 @@ export const deliveryCases = {
 
 		assertClaim({
 			claim: "each event is handled once",
-			actual: handler.payloads,
+			actual: handler.payloads.toSorted(),
 			expected: [1, 2],
 		});
 	},

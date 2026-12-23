@@ -8,6 +8,7 @@ type Ending = "succeeds" | "fails" | "parks";
 
 export interface HolderRun {
 	readonly holder: "paused" | "claiming";
+	readonly eventId: string;
 	readonly deliveryCount: number;
 }
 
@@ -20,8 +21,8 @@ export class GatedHolder implements EventHandler {
 		private readonly released: Gate,
 	) {}
 
-	async handle({ deliveryCount }: Event): Promise<void> {
-		this.runs.add({ holder: this.holder, deliveryCount });
+	async handle({ id, deliveryCount }: Event): Promise<void> {
+		this.runs.add({ holder: this.holder, eventId: id, deliveryCount });
 		await this.released.passed;
 
 		if (this.ending === "fails") await fails();

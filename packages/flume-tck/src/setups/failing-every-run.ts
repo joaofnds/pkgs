@@ -1,4 +1,3 @@
-import { SystemClock } from "@joaofnds/flume";
 import { DEFAULT_MAX_ATTEMPTS, FakeProbe } from "@joaofnds/flume/testing";
 import { Collector } from "../collector";
 import { ContractFixture } from "../contract-fixture";
@@ -8,18 +7,19 @@ import { TimedRun } from "../handlers/timed-run";
 import { retryBudgetMs } from "../retry-curve";
 import { charging } from "./charging";
 
+export interface FailingRuns {
+	readonly runs: Collector<TimedRun>;
+	readonly probe: FakeProbe;
+}
+
 export async function failingEveryRun(
 	fixture: ContractFixture,
-): Promise<{ runs: Collector<TimedRun>; probe: FakeProbe }> {
+): Promise<FailingRuns> {
 	const runs = fixture.collector<TimedRun>();
 	const probe = new FakeProbe();
 	const app = fixture.instance({ probe });
 
-	await charging(
-		fixture,
-		app,
-		new TimedHandler(new SystemClock(), runs, fails),
-	);
+	await charging(fixture, app, new TimedHandler(fixture.clock, runs, fails));
 	await app.emit(fixture.topic, 1);
 	await fixture.until(
 		"the handler runs on every attempt",

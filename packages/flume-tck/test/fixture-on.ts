@@ -25,9 +25,9 @@ export function fixtureOn(
 			new FakeServer({ clock: new SystemClock() }),
 		),
 		wait: new ConditionWait(clock, DELIVERY_TIMEOUT_MS),
+		clock: new SystemClock(),
 		random: new SystemRandom(),
 		retryLatenessMs: 0,
 		gapCountBound: "exact",
-		capsTopicBytes: true,
 	});
 }

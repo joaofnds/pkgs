@@ -1,20 +1,22 @@
-import { RetryPolicy, SystemClock } from "@joaofnds/flume";
+import { RetryPolicy } from "@joaofnds/flume";
 import { FakeProbe, MIN_LEASE_MS } from "@joaofnds/flume/testing";
 import { assertClaim } from "../assert-claim";
 import { ContractFixture } from "../contract-fixture";
+import { EVERY_PARKED } from "../every-parked";
 import { declinesOneFailsRest } from "../handlers/declines-one-fails-rest";
 import { fails } from "../handlers/fails";
 import { listed } from "../readings/listed";
 import { parksOf } from "../readings/parks-of";
-import { MEASUREMENT_MARGIN_MS, retryStarts } from "../readings/retry-starts";
+import { retryStarts } from "../readings/retry-starts";
 import {
 	latestRetryStartMs,
-	nominalRetryDelayMs,
+	RUNS_OUTLASTING_A_FIRST_RETRY,
 	retryBudgetMs,
 } from "../retry-curve";
 import { failingEveryRun } from "../setups/failing-every-run";
 import { oneSlotHoldingParks } from "../setups/one-slot-holding-parks";
 import { parkedAfterALostDelivery } from "../setups/parked-after-a-lost-delivery";
+import { retryingBeside } from "../setups/retrying-beside";
 import { stalledOnEveryRun } from "../setups/stalled-on-every-run";
 
 const RECORDED_ATTEMPTS = 5;
@@ -47,20 +49,16 @@ export const retryCases = {
 		async (fixture: ContractFixture) => {
 			const earlier = fixture.instance();
 			earlier.topic(fixture.topic);
-			earlier.on(
-				{ topic: fixture.topic, subscription: "charge" },
-				fixture.handler(),
-				{
-					leaseMs: MIN_LEASE_MS,
-					retry: new RetryPolicy({ maxAttempts: RECORDED_ATTEMPTS }),
-				},
-			);
+			earlier.on(fixture.subscription("charge"), fixture.handler(), {
+				leaseMs: MIN_LEASE_MS,
+				retry: new RetryPolicy({ maxAttempts: RECORDED_ATTEMPTS }),
+			});
 			await earlier.declare();
 			const probe = new FakeProbe();
 			const app = fixture.instance({ probe });
 			const handler = fixture.handler(fails);
 			app.topic(fixture.topic);
-			app.on({ topic: fixture.topic, subscription: "charge" }, handler, {
+			app.on(fixture.subscription("charge"), handler, {
 				leaseMs: MIN_LEASE_MS,
 				retry: new RetryPolicy({ maxAttempts: DECLARED_ATTEMPTS }),
 			});
@@ -100,31 +98,34 @@ export const retryCases = {
 
 	"runs each delivery within its maximum attempts while a park holds the subscription's only slot, and parks none it did not run":
 		async (fixture: ContractFixture) => {
-			const clock = new SystemClock();
-			const { app, runs, parks, probe } = await oneSlotHoldingParks(fixture, {
-				clock,
-				maxAttempts: HELD_PARK_ATTEMPTS,
-				react: declinesOneFailsRest("order-parked"),
-			});
+			const { app, handler, parks, probe } = await oneSlotHoldingParks(
+				fixture,
+				{
+					maxAttempts: HELD_PARK_ATTEMPTS,
+					react: declinesOneFailsRest("order-parked"),
+				},
+			);
+			const beside = await retryingBeside(fixture);
 
 			await app.emit(fixture.topic, 1, { id: "order-retried" });
 			await fixture.until(
 				"the retried event runs its first attempt",
-				() => runs.items.length === 1,
+				() => handler.events.items.length === 1,
 			);
-			const retryDueMs =
-				runs.items[0].startedAtMs +
-				nominalRetryDelayMs(1) +
-				MEASUREMENT_MARGIN_MS;
 			await app.emit(fixture.topic, 2, { id: "order-parked" });
 			await fixture.until(
 				"a park holds the only slot",
 				() => parks.held.items.length === 1,
 			);
-			await fixture.poll(
-				"the retried event's retry falls due while the park holds the slot",
-				() => clock.monotonicNow() >= retryDueMs,
-				{ afterMs: nominalRetryDelayMs(1) + MEASUREMENT_MARGIN_MS },
+			await fixture.until(
+				"another subscription's second retry of the event starts, after the first retry fell due behind the held park",
+				() => beside.deliveryCounts.includes(RUNS_OUTLASTING_A_FIRST_RETRY),
+				{
+					afterMs: retryBudgetMs({
+						attempts: RUNS_OUTLASTING_A_FIRST_RETRY,
+						retryLatenessMs: fixture.retryLatenessMs,
+					}),
+				},
 			);
 			parks.release();
 			await fixture.poll(
@@ -138,15 +139,18 @@ export const retryCases = {
 				},
 			);
 			const parked = await app.parked(
-				{ topic: fixture.topic, subscription: "charge" },
-				{ limit: 100 },
+				fixture.subscription("charge"),
+				EVERY_PARKED,
 			);
 
 			assertClaim({
 				claim:
 					"the retry that fell due behind the held park runs at its next attempt once the slot frees, and each event parks only after its handler ran",
 				actual: {
-					runs: runs.items.map((run) => [run.eventId, run.deliveryCount]),
+					runs: handler.events.items.map(({ id, deliveryCount }) => [
+						id,
+						deliveryCount,
+					]),
 					parked: parked.map(listed),
 				},
 				expected: {
@@ -199,8 +203,8 @@ export const retryCases = {
 				{ afterMs: leaseEndsMs },
 			);
 			const parked = await last.parked(
-				{ topic: fixture.topic, subscription: "charge" },
-				{ limit: 100 },
+				fixture.subscription("charge"),
+				EVERY_PARKED,
 			);
 
 			assertClaim({

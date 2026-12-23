@@ -6,7 +6,10 @@ import { declines } from "../handlers/declines";
 import { fails } from "../handlers/fails";
 import { retryBudgetMs } from "../retry-curve";
 import { ServerTimeAhead } from "../server-time-ahead";
-import { BroadcastRefresher } from "../setups/broadcast-refresher";
+import {
+	BROADCAST_ATTEMPTS,
+	BroadcastRefresher,
+} from "../setups/broadcast-refresher";
 
 const NEAR_AGE_MS = MIN_RETENTION_AGE_MS - MIN_LEASE_MS;
 const SHORTEST_UNTIL_ACKNOWLEDGED = Retention.untilAcknowledged({
@@ -21,7 +24,7 @@ export const broadcastDropCases = {
 			await refresher.app.emit(fixture.topic, "refresh");
 			await refresher.untilDropped({
 				afterMs: retryBudgetMs({
-					attempts: 3,
+					attempts: BROADCAST_ATTEMPTS,
 					retryLatenessMs: fixture.retryLatenessMs,
 				}),
 			});

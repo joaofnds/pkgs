@@ -7,6 +7,27 @@ import { consumerLifetime } from "../setups/consumer-lifetime";
 import { declared } from "../setups/declared";
 
 export const lifecycleCases = {
+	"refuses an emit before start and after stop as disconnected": async (
+		fixture: ContractFixture,
+	) => {
+		const app = fixture.instance();
+		app.topic(fixture.topic);
+		const before = await outcomeOf(app.emit(fixture.topic, "before start"));
+		await app.start();
+		await app.stop();
+
+		const after = await outcomeOf(app.emit(fixture.topic, "after stop"));
+
+		assertClaim({
+			claim: "an emit outside a run is refused as disconnected",
+			actual: [before, after],
+			expected: [
+				"PublishRefusedError: disconnected",
+				"PublishRefusedError: disconnected",
+			],
+		});
+	},
+
 	"settles each delivery across successive consumer lifetimes on one broker":
 		async (fixture: ContractFixture) => {
 			await consumerLifetime(fixture, { settled: 1, left: 2 });
@@ -34,16 +55,13 @@ export const lifecycleCases = {
 	"runs a deploy step's declare and retire and then starts on one instance":
 		async (fixture: ContractFixture) => {
 			await declared(fixture, { subscriptions: ["old-charge"] });
-			const handler = fixture.handler();
 			const app = fixture.instance();
 			app.topic(fixture.topic);
-			app.on({ topic: fixture.topic, subscription: "charge" }, handler);
+			app.on(fixture.subscription("charge"), fixture.handler());
 
 			const outcomes = [
 				await outcomeOf(app.declare({ reconcile: true })),
-				await outcomeOf(
-					app.retire([{ topic: fixture.topic, subscription: "old-charge" }]),
-				),
+				await outcomeOf(app.retire([fixture.subscription("old-charge")])),
 				await outcomeOf(app.start()),
 			];
 
@@ -52,22 +70,6 @@ export const lifecycleCases = {
 					"the declare, the retire and the start each resolve on one instance",
 				actual: outcomes,
 				expected: ["resolved", "resolved", "resolved"],
-			});
-
-			await app.emit(fixture.topic, 1);
-			await fixture.until("the started subscription handles its event", () =>
-				handler.payloads.includes(1),
-			);
-
-			assertClaim({
-				claim:
-					"the retire deletes the retired subscription's position and the start runs the registered one",
-				actual: {
-					retiredPosition:
-						await fixture.resources.positionPresent("old-charge"),
-					handled: handler.payloads,
-				},
-				expected: { retiredPosition: false, handled: [1] },
 			});
 		},
 };

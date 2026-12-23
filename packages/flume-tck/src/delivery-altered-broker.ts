@@ -7,10 +7,10 @@ import {
 } from "@joaofnds/flume";
 import { BrokerDecorator, Deliver } from "./broker-decorator";
 
-export class PausedBroker extends BrokerDecorator {
+export class DeliveryAlteredBroker extends BrokerDecorator {
 	constructor(
 		inner: Broker,
-		private readonly pause: (msg: DeliveredMessage) => DeliveredMessage,
+		private readonly alter: (msg: DeliveredMessage) => DeliveredMessage,
 	) {
 		super(inner);
 	}
@@ -24,7 +24,7 @@ export class PausedBroker extends BrokerDecorator {
 		return this.inner.prepare(
 			sub,
 			terms,
-			(msg) => deliver(this.pause(msg)),
+			(msg) => deliver(this.alter(msg)),
 			signal,
 		);
 	}

@@ -41,15 +41,13 @@ export const stopCases = {
 
 	"hands a competing delivery whose handler still runs at the stop cutoff to a surviving instance as its next attempt":
 		async (fixture: ContractFixture) => {
-			const { stopped, running, survivor } =
-				await stoppingWhileHandling(fixture);
+			const { stopped, survivor } = await stoppingWhileHandling(fixture);
 
 			await stopped.stop();
 			await fixture.until(
 				"the survivor receives the event",
 				() => survivor.events.items.length === 1,
 			);
-			running.open();
 
 			assertClaim({
 				claim: "the survivor receives the event as attempt 2",
@@ -100,7 +98,7 @@ export const stopCases = {
 				stopDeadlineMs: STOP_DEADLINE_MS,
 			});
 			app.topic(fixture.topic);
-			app.on({ topic: fixture.topic, subscription: "refresh-cache" }, handler, {
+			app.on(fixture.subscription("refresh-cache"), handler, {
 				delivery: DeliveryMode.Broadcast,
 			});
 			await app.start();
@@ -111,7 +109,6 @@ export const stopCases = {
 			);
 
 			await app.stop();
-			running.open();
 
 			assertClaim({
 				claim: "the stop drops the running broadcast delivery as stopped",

@@ -7,6 +7,8 @@ import {
 import { assertClaim } from "../assert-claim";
 import { ContractFixture } from "../contract-fixture";
 import { DECLARATION_REREAD_PERIOD_MS } from "../declaration-reread-period";
+import { NAMESPACE } from "../drivers/case-names";
+import { HOUR_MS } from "../hour";
 import { ending } from "../readings/ending";
 import { outcomeOf } from "../readings/outcome-of";
 import { ownerOf } from "../readings/owner-of";
@@ -17,17 +19,14 @@ import { emitNumbered } from "../setups/emit-numbered";
 import { startedOwner } from "../setups/started-owner";
 import { startedProducer } from "../setups/started-producer";
 
-const HOUR_MS = 3_600_000;
+const DAY_MS = 24 * HOUR_MS;
 
 export const declarationCases = {
 	"writes each entry of a first declaration with its owner and the server time":
 		async (fixture: ContractFixture) => {
 			const app = fixture.instance();
 			app.topic(fixture.topic);
-			app.on(
-				{ topic: fixture.topic, subscription: "charge" },
-				fixture.handler(),
-			);
+			app.on(fixture.subscription("charge"), fixture.handler());
 			await createdRecord(fixture);
 			const from = await fixture.resources.serverTime();
 
@@ -41,8 +40,8 @@ export const declarationCases = {
 					"each entry names its owner and a first-declared time read during the start",
 				actual: entries.map((entry) => ownershipOf(entry, { from, to })),
 				expected: [
-					{ owner: "tck", state: "active", declaredDuringStart: true },
-					{ owner: "tck", state: "active", declaredDuringStart: true },
+					{ owner: NAMESPACE, state: "active", declaredDuringStart: true },
+					{ owner: NAMESPACE, state: "active", declaredDuringStart: true },
 				],
 			});
 		},
@@ -53,7 +52,7 @@ export const declarationCases = {
 		await fixture.resources.createUnrecorded("charge");
 		const app = fixture.instance();
 		app.topic(fixture.topic);
-		app.on({ topic: fixture.topic, subscription: "charge" }, fixture.handler());
+		app.on(fixture.subscription("charge"), fixture.handler());
 
 		await app.start();
 
@@ -88,27 +87,19 @@ export const declarationCases = {
 		async (fixture: ContractFixture) => {
 			const earlier = fixture.instance();
 			earlier.topic(fixture.topic, {
-				retention: Retention.untilAcknowledged({ maxAgeMs: 3_600_000 }),
+				retention: Retention.untilAcknowledged({ maxAgeMs: HOUR_MS }),
 			});
-			earlier.on(
-				{ topic: fixture.topic, subscription: "charge" },
-				fixture.handler(),
-				{
-					retry: new RetryPolicy({ maxAttempts: 3 }),
-				},
-			);
+			earlier.on(fixture.subscription("charge"), fixture.handler(), {
+				retry: new RetryPolicy({ maxAttempts: 3 }),
+			});
 			await earlier.start();
 			const later = fixture.instance();
 			later.topic(fixture.topic, {
-				retention: Retention.untilAcknowledged({ maxAgeMs: 86_400_000 }),
+				retention: Retention.untilAcknowledged({ maxAgeMs: DAY_MS }),
 			});
-			later.on(
-				{ topic: fixture.topic, subscription: "charge" },
-				fixture.handler(),
-				{
-					retry: new RetryPolicy({ maxAttempts: 7 }),
-				},
-			);
+			later.on(fixture.subscription("charge"), fixture.handler(), {
+				retry: new RetryPolicy({ maxAttempts: 7 }),
+			});
 
 			await later.start();
 
@@ -124,12 +115,12 @@ export const declarationCases = {
 						{
 							topic: fixture.topic,
 							field: "maxAgeMs",
-							declared: 86_400_000,
-							actual: 3_600_000,
+							declared: DAY_MS,
+							actual: HOUR_MS,
 						},
 						{
 							topic: fixture.topic,
-							namespace: "tck",
+							namespace: NAMESPACE,
 							subscription: "charge",
 							field: "maxAttempts",
 							declared: 7,
@@ -146,10 +137,7 @@ export const declarationCases = {
 			const clock = new FakeClock();
 			const app = fixture.instance({ clock });
 			const handler = fixture.handler();
-			const charge = app.on(
-				{ topic: fixture.topic, subscription: "charge" },
-				handler,
-			);
+			const charge = app.on(fixture.subscription("charge"), handler);
 			await app.start();
 			const waiting = charge.state.status;
 			const owner = fixture.instance();
@@ -190,7 +178,7 @@ export const declarationCases = {
 				claim:
 					"an emit is rejected as not declared before the owner declares the topic and stored after",
 				actual: [before, after],
-				expected: ["not-declared", "resolved"],
+				expected: ["PublishRejectedError: not-declared", "resolved"],
 			});
 		},
 
@@ -202,7 +190,7 @@ export const declarationCases = {
 			await owner.emit(fixture.topic, "held", { id: "held-1" });
 			const app = fixture.instance();
 			const handler = fixture.handler();
-			app.on({ topic: fixture.topic, subscription: "archive" }, handler, {
+			app.on(fixture.subscription("archive"), handler, {
 				from: "retained",
 			});
 
@@ -226,19 +214,17 @@ export const declarationCases = {
 				retention: Retention.untilAcknowledged({ maxAgeMs: HOUR_MS }),
 			});
 			const app = fixture.instance();
-			app.on(
-				{ topic: fixture.topic, subscription: "archive" },
-				fixture.handler(),
-				{ from: "retained" },
-			);
+			app.on(fixture.subscription("archive"), fixture.handler(), {
+				from: "retained",
+			});
 
 			const refused = await outcomeOf(app.start());
 
 			assertClaim({
 				claim:
 					"the start is refused naming from, and the subscription has no position",
-				actual: [refused, await fixture.resources.positionPresent("archive")],
-				expected: ["from", false],
+				actual: [refused, await fixture.resources.positionParts("archive")],
+				expected: ["InvalidDeclarationError: from", []],
 			});
 		},
 
@@ -248,10 +234,7 @@ export const declarationCases = {
 			const written = await fixture.records.topicAnd("charge");
 			const app = fixture.instance();
 			app.topic(fixture.topic);
-			const charge = app.on(
-				{ topic: fixture.topic, subscription: "charge" },
-				fixture.handler(),
-			);
+			const charge = app.on(fixture.subscription("charge"), fixture.handler());
 
 			await app.start({ declare: "verify" });
 
@@ -280,10 +263,7 @@ export const declarationCases = {
 			const app = fixture.instance();
 			app.topic(fixture.topic);
 			app.topic(declaredTopic);
-			const charge = app.on(
-				{ topic: fixture.topic, subscription: "charge" },
-				fixture.handler(),
-			);
+			const charge = app.on(fixture.subscription("charge"), fixture.handler());
 			const audit = app.on(
 				{ topic: declaredTopic, subscription: "audit" },
 				fixture.handler(),
@@ -304,7 +284,7 @@ export const declarationCases = {
 					charge: ending(charge.state),
 					audit: ending(audit.state),
 					topic: await fixture.resources.topicPresent(),
-					position: await fixture.resources.positionPresent("charge"),
+					position: await fixture.resources.positionParts("charge"),
 					entries: (await fixture.records.topicAnd("charge")).map(
 						(entry) => entry.kind,
 					),
@@ -314,7 +294,7 @@ export const declarationCases = {
 					charge: { reason: "not-declared" },
 					audit: "running",
 					topic: false,
-					position: false,
+					position: [],
 					entries: ["absent", "absent"],
 				},
 			});
@@ -327,7 +307,7 @@ export const declarationCases = {
 				const app = fixture.instance();
 
 				app.topic(fixture.topic);
-				app.on({ topic: fixture.topic, subscription: "charge" }, handler);
+				app.on(fixture.subscription("charge"), handler);
 
 				return app;
 			});
@@ -365,7 +345,7 @@ export const declarationCases = {
 			const holding = fixture.holds.gate();
 			const charge = fixture.handler(() => holding.passed);
 			const app = fixture.instance();
-			app.on({ topic: fixture.topic, subscription: "charge" }, charge);
+			app.on(fixture.subscription("charge"), charge);
 			await app.start();
 			await emitNumbered(app, fixture.topic, 2);
 			await fixture.until(
@@ -379,7 +359,7 @@ export const declarationCases = {
 			holding.open();
 			const audit = fixture.handler();
 			const reader = fixture.instance();
-			reader.on({ topic: fixture.topic, subscription: "audit" }, audit);
+			reader.on(fixture.subscription("audit"), audit);
 			await reader.start();
 			await fixture.until(
 				"both subscriptions handle both events",
@@ -405,27 +385,17 @@ export const declarationCases = {
 					maxAgeMs: DEFAULT_RETENTION_AGE_MS,
 				}),
 			});
-			stated.on(
-				{ topic: fixture.topic, subscription: "charge" },
-				fixture.handler(),
-				{
-					retry: new RetryPolicy({ maxAttempts: DEFAULT_MAX_ATTEMPTS }),
-					delivery: DeliveryMode.Competing,
-				},
-			);
+			stated.on(fixture.subscription("charge"), fixture.handler(), {
+				retry: new RetryPolicy({ maxAttempts: DEFAULT_MAX_ATTEMPTS }),
+				delivery: DeliveryMode.Competing,
+			});
 			await stated.declare();
 			const written = await fixture.records.topicAnd("charge");
 			const omitted = fixture.instance();
 			omitted.topic(fixture.topic);
-			omitted.on(
-				{ topic: fixture.topic, subscription: "charge" },
-				fixture.handler(),
-			);
+			omitted.on(fixture.subscription("charge"), fixture.handler());
 			const billing = fixture.instance({ namespace: "billing" });
-			billing.on(
-				{ topic: fixture.topic, subscription: "charge" },
-				fixture.handler(),
-			);
+			billing.on(fixture.subscription("charge"), fixture.handler());
 
 			await omitted.declare();
 			await billing.declare();
