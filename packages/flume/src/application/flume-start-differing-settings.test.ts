@@ -26,6 +26,7 @@ import { RecordingHandler } from "../testing/recording-handler";
 
 describe(Flume, () => {
 	const lowestJitter = 0;
+	const SHORTEST_REREAD_MS = 48_000;
 	let server: FakeServer;
 	let clock: FakeClock;
 	let broker: FakeBroker;
@@ -176,13 +177,13 @@ describe(Flume, () => {
 				await deployment.reconciled(
 					ordersWith(["charge"], { leaseMs: 60_000 }),
 				);
-				await advanceInSteps(clock, { steps: 31, stepMs: 2_000 });
+				await advanceInSteps(clock, { steps: 25, stepMs: 2_000 });
 				const [held] = broker.deliveries;
 				const extendedUnderOldLease = held.extensions;
 
 				await advanceInSteps(clock, { steps: 6, stepMs: 10_000 });
 
-				expect([extendedUnderOldLease, held.extensions]).toEqual([31, 34]);
+				expect([extendedUnderOldLease, held.extensions]).toEqual([25, 28]);
 			});
 
 			it("extends a delivery it holds at once when a re-read finds a shorter lease, so the broker gives it to no one else", async () => {
@@ -192,7 +193,7 @@ describe(Flume, () => {
 				});
 				await flume.start();
 				await deployment.reconciled(ordersWith(["charge"], { leaseMs: 6_000 }));
-				await advanceInSteps(clock, { steps: 59, stepMs: 1_000 });
+				await advanceInSteps(clock, { steps: 47, stepMs: 1_000 });
 				await flume.emit("orders", 1);
 				await nextTurn();
 
@@ -346,7 +347,7 @@ describe(Flume, () => {
 					}).toEqual({ runs: 2, parked: [["exhausted", 2]] });
 				});
 
-				it("keeps the drift it read until a full period has passed", async () => {
+				it("keeps the drift it read until its next re-read", async () => {
 					await deployment.started(
 						ordersWith(["charge"], { retry: { maxAttempts: 3 } }),
 					);
@@ -355,7 +356,7 @@ describe(Flume, () => {
 						ordersWith(["charge"], { retry: { maxAttempts: 7 } }),
 					);
 
-					await elapse(clock, 59_999);
+					await elapse(clock, SHORTEST_REREAD_MS - 1);
 
 					expect(flume.status().drift).toEqual([
 						chargeAttemptsDrift({ declared: 7, actual: 3 }),
@@ -663,42 +664,6 @@ describe(Flume, () => {
 
 					it("leaves the subscriptions of other topics running", () => {
 						expect(bill.state).toEqual({ status: "running" });
-					});
-				});
-
-				describe("when a periodic re-read fails before it reads any entry", () => {
-					it("reports the broker's error", async () => {
-						await deployment.started(
-							ordersWith(["charge"], { retry: { maxAttempts: 3 } }),
-						);
-						await startCharge(flume, 7);
-						broker.failDeclaresWith(new Error("connection reset"));
-
-						await elapse(clock, 60_000);
-
-						expect(probe.topologyRereadFailures).toEqual([
-							{
-								cause: {
-									name: "Error",
-									message: "connection reset",
-									stack: expect.any(String),
-								},
-							},
-						]);
-					});
-
-					it("keeps the drift it read", async () => {
-						await deployment.started(
-							ordersWith(["charge"], { retry: { maxAttempts: 3 } }),
-						);
-						await startCharge(flume, 7);
-						broker.failDeclaresWith(new Error("connection reset"));
-
-						await elapse(clock, 60_000);
-
-						expect(flume.status().drift).toEqual([
-							chargeAttemptsDrift({ declared: 7, actual: 3 }),
-						]);
 					});
 				});
 

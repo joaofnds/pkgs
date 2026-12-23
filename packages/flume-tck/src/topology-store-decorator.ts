@@ -1,6 +1,7 @@
 import {
 	BrokerResource,
 	Bytes,
+	EntryAt,
 	EntryReplacement,
 	PositionResource,
 	StoredEntry,
@@ -36,8 +37,8 @@ export class TopologyStoreDecorator implements TopologyStore {
 		return this.inner.readEntry(address);
 	}
 
-	createEntry(address: TopologyEntryAddress, entry: Bytes): Promise<void> {
-		return this.inner.createEntry(address, entry);
+	createEntry(address: TopologyEntryAddress, entryAt: EntryAt): Promise<Bytes> {
+		return this.inner.createEntry(address, entryAt);
 	}
 
 	replaceEntry(

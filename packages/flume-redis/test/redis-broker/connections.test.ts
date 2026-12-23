@@ -51,7 +51,7 @@ describe(RedisBroker, () => {
 			]);
 		});
 
-		it("reads, publishes and writes first record entries each on the connection of that role", async () => {
+		it("reads and publishes each on the connection of that role, and writes first record entries on the control one", async () => {
 			const topic = uniqueTopic();
 			const instance = flumeInstance();
 			const broker = await brokers.connect({ instance });
@@ -85,7 +85,7 @@ describe(RedisBroker, () => {
 			}).toEqual({
 				reads: [`flume:${instance.id}:read:${topic.name}:shipping:label`],
 				publishes: [`flume:${instance.id}:publish`],
-				recordWrites: [`flume:${instance.id}:transaction`],
+				recordWrites: [`flume:${instance.id}:control`],
 			});
 		});
 

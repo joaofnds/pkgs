@@ -1,4 +1,4 @@
-import { SHORTEST_SWEEP_SHARE } from "@joaofnds/flume";
+import { SHORTEST_PERIOD_SHARE } from "@joaofnds/flume";
 
 /** An intent no older than this many periods may belong to a sweep that is still running. */
 const LIVE_INTENT_PERIODS = 2;
@@ -19,5 +19,5 @@ export function finishedRecently(
 	sweptAtMs: number,
 	{ nowMs, periodMs }: SweepClock,
 ): boolean {
-	return sweptAtMs > nowMs - SHORTEST_SWEEP_SHARE * periodMs;
+	return sweptAtMs > nowMs - SHORTEST_PERIOD_SHARE * periodMs;
 }

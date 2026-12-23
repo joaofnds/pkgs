@@ -3,8 +3,6 @@ import { SubscriptionAddress } from "../domain/subscription-address";
 import { Topic } from "../domain/topic";
 
 /** The least share of its period that passes between two sweeps of a topic by one instance. */
-export const SHORTEST_SWEEP_SHARE = 0.8;
-
 export interface TopicSweep {
 	readonly topic: Topic;
 	readonly strategy: RetentionStrategy;

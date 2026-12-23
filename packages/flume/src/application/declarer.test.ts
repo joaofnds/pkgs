@@ -70,10 +70,12 @@ describe(Declarer, () => {
 			});
 			await store.deletePosition(broadcast);
 
-			const outcome = await new Declarer(store).verify({
-				topics: [],
-				subscriptions: [broadcast],
-			});
+			const outcome = await new Declarer(store)
+				.settlerToStart("verify")
+				.settle({
+					topics: [],
+					subscriptions: [broadcast],
+				});
 
 			expect(outcome.drift).toEqual([
 				{
@@ -85,6 +87,24 @@ describe(Declarer, () => {
 					actual: 5_000,
 				},
 			]);
+		});
+	});
+
+	describe("when a declared topic's stream was deleted", () => {
+		it("ends the topic as lost on a verify", async () => {
+			const server = new FakeServer();
+			const store = new FakeTopologyStore(server, new FakeClock(), UNGUARDED);
+			await new Declarer(store).declare({
+				topics: [orders],
+				subscriptions: [],
+			});
+			server.deleteTopic(topic);
+
+			const { endedTopics } = await new Declarer(store)
+				.settlerToStart("verify")
+				.settle({ topics: [orders], subscriptions: [] });
+
+			expect(endedTopics).toEqual([{ topic, reason: "lost" }]);
 		});
 	});
 
@@ -140,10 +160,12 @@ describe(Declarer, () => {
 				subscriptions: [charge],
 			});
 
-			const { retentions } = await new Declarer(topology).verify({
-				topics: [],
-				subscriptions: [charge],
-			});
+			const { retentions } = await new Declarer(topology)
+				.settlerToStart("verify")
+				.settle({
+					topics: [],
+					subscriptions: [charge],
+				});
 
 			expect(retentions).toEqual(
 				new Map([[topic.key(), agedSettings(RECORDED_AGE_MS)]]),

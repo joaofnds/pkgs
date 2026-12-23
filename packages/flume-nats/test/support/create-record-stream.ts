@@ -1,7 +1,9 @@
 import { SystemClock, SystemRandom } from "@joaofnds/flume";
-import { createFlumeInstance } from "@joaofnds/flume/testing";
+import { createFlumeInstance, Declarer } from "@joaofnds/flume/testing";
 import { JetStreamSession } from "../../src/jetstream-session";
 import { NatsTopologyStore } from "../../src/nats-topology-store";
+import { declaration } from "./declaration";
+import { uniqueTestTopic } from "./unique-test-topic";
 
 export async function createRecordStream(
 	session: JetStreamSession,
@@ -15,5 +17,8 @@ export async function createRecordStream(
 		}),
 	});
 
-	await topology.serverTime();
+	await new Declarer(topology).declare({
+		topics: declaration(uniqueTestTopic().topic).topics,
+		subscriptions: [],
+	});
 }

@@ -224,7 +224,10 @@ describe(Flume, () => {
 		describe("when the declaration fails", () => {
 			const refused = new Error("declaration refused");
 
-			beforeEach(() => broker.failDeclaresWith(refused));
+			beforeEach(() => {
+				flume.topic("orders");
+				broker.failDeclaresWith(refused);
+			});
 
 			afterEach(() => broker.failClosesWith(undefined));
 
@@ -280,6 +283,30 @@ describe(Flume, () => {
 				expect(await rejectionOf(flume.start())).toEqual(
 					anError(FlumeAlreadyStartedError),
 				);
+			});
+		});
+
+		describe("when the server's time cannot be read", () => {
+			const unread = new Error("no time");
+
+			beforeEach(() => broker.failTimeReadsWith(unread));
+
+			it("rejects a start that has a subscription to run", async () => {
+				flume.topic("orders");
+				flume.on(
+					{ topic: "orders", subscription: "charge" },
+					new RecordingHandler(),
+				);
+
+				expect(await rejectionOf(flume.start())).toEqual(unread);
+			});
+
+			it("starts an instance that has none to run", async () => {
+				flume.topic("orders");
+
+				await flume.start();
+
+				expect(broker.connected).toBe(true);
 			});
 		});
 

@@ -38,11 +38,10 @@ export class TopologyObserver {
 		declaration: Declaration,
 		emitted: readonly Topic[],
 	): Promise<TopologyObservation> {
-		const declaredAt = await this.store.serverTime();
 		const entries = [
-			...declaration.topics.map((topic) => this.topic(topic, declaredAt)),
+			...declaration.topics.map((topic) => this.topic(topic)),
 			...declaration.subscriptions.map((subscription) =>
-				this.subscription(subscription, declaredAt),
+				this.subscription(subscription),
 			),
 			...undeclaredTopics(declaration, emitted).map((topic) =>
 				this.undeclaredTopic(topic),
@@ -70,10 +69,7 @@ export class TopologyObserver {
 		return { drift, unread, retired, terms, retentions };
 	}
 
-	private topic(
-		declaration: TopicDeclaration,
-		declaredAt: number,
-	): ObservedEntry {
+	private topic(declaration: TopicDeclaration): ObservedEntry {
 		const ref = topicEntry(declaration.topic);
 		const { address } = ref;
 
@@ -82,8 +78,8 @@ export class TopologyObserver {
 			key: declaration.topic.key(),
 			read: async () => {
 				const resource = await this.store.inspectTopic(declaration);
-				const recorded = await this.record.readable(ref);
-				const own = TopicEntry.of(declaration, declaredAt);
+				const recorded = await this.record.entry(ref);
+				const own = TopicEntry.settingsOf(declaration);
 
 				return {
 					drift: driftFrom(resource, { address, recorded, own }),
@@ -94,10 +90,7 @@ export class TopologyObserver {
 		};
 	}
 
-	private subscription(
-		subscription: Subscription,
-		declaredAt: number,
-	): ObservedEntry {
+	private subscription(subscription: Subscription): ObservedEntry {
 		const ref = subscriptionEntry(subscription);
 		const { address } = ref;
 
@@ -106,8 +99,8 @@ export class TopologyObserver {
 			key: subscription.key(),
 			read: async () => {
 				const position = await this.store.inspectPosition(subscription);
-				const recorded = await this.record.readable(ref);
-				const own = SubscriptionEntry.of(subscription, declaredAt);
+				const recorded = await this.record.entry(ref);
+				const own = SubscriptionEntry.settingsOf(subscription);
 
 				return {
 					drift: driftFrom(position, { address, recorded, own }),

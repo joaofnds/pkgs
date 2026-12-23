@@ -206,17 +206,20 @@ describe(Worker, () => {
 
 				await w.start(
 					{
-						waiting: [],
-						ended: [],
-						terms: new Map([
-							[sub.key(), { leaseMs: sub.leaseMs, maxAttempts: 3 }],
-						]),
-						retentions: new Map([
+						ready: new Map([
 							[
-								topic.key(),
-								{ strategy, maxAgeMs: 60_000, deduplicationWindowMs: 60_000 },
+								sub.key(),
+								{
+									terms: { leaseMs: sub.leaseMs, maxAttempts: 3 },
+									retention: {
+										strategy,
+										maxAgeMs: 60_000,
+										deduplicationWindowMs: 60_000,
+									},
+								},
 							],
 						]),
+						ended: [],
 					},
 					unboundedStart(),
 				);

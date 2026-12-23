@@ -57,13 +57,11 @@ describe(NatsBroker, () => {
 
 	describe("declare", () => {
 		it("creates the record stream holding one entry per subject", async () => {
+			const { topic } = uniqueTestTopic();
 			await record.delete();
 			const broker = await brokers.connect();
 
-			await new Declarer(broker.topology).declare({
-				topics: [],
-				subscriptions: [],
-			});
+			await new Declarer(broker.topology).declare(declaration(topic));
 
 			expect(await inspector.streamConfig("flume_topology")).toEqual(
 				expect.objectContaining({
@@ -394,10 +392,9 @@ describe(NatsBroker, () => {
 			async (_, subjectOf) => {
 				const { topic, token } = uniqueTestTopic();
 				const broker = await brokers.connect({ clock: new FakeClock() });
-				await new Declarer(broker.topology).declare({
-					topics: [],
-					subscriptions: [],
-				});
+				await new Declarer(broker.topology).declare(
+					declaration(uniqueTestTopic().topic),
+				);
 				const before = await record.serverTimeMs();
 
 				await new Declarer(broker.topology).declare(declaration(topic));

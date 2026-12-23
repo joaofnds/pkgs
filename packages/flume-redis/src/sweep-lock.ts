@@ -1,4 +1,4 @@
-import { SHORTEST_SWEEP_SHARE, Topic } from "@joaofnds/flume";
+import { SHORTEST_PERIOD_SHARE, Topic } from "@joaofnds/flume";
 import { RedisConnection } from "./redis-connection";
 import { sweepLockKey } from "./redis-keys";
 import { isErrorCode } from "./reply-codes";
@@ -24,7 +24,7 @@ export class SweepLock {
 					condition: "NX",
 					expiration: {
 						type: "PX",
-						value: Math.floor(SHORTEST_SWEEP_SHARE * periodMs),
+						value: Math.floor(SHORTEST_PERIOD_SHARE * periodMs),
 					},
 				},
 			);

@@ -1,5 +1,7 @@
-import { DeclarationMode } from "../application/declaration-mode";
-import { DeclarationWaitOptions } from "../application/declaration-wait";
+import {
+	DeclarationWaitOptions,
+	SubscriptionSettler,
+} from "../application/declaration-wait";
 import { TopologyEnd } from "../application/topology-end";
 import { Subscription } from "../index";
 import { TopologyDriftObservation } from "../ports/probe";
@@ -17,7 +19,7 @@ export class RecordedWait {
 	readonly drift: TopologyDriftObservation[] = [];
 	readonly handedOff: {
 		readonly subscription: Subscription;
-		readonly mode: DeclarationMode;
+		readonly settler: SubscriptionSettler;
 	}[] = [];
 	readonly endedElsewhere = new Set<Subscription>();
 	readonly reports: Pick<
@@ -25,8 +27,8 @@ export class RecordedWait {
 		"waits" | "handOff" | "admit" | "end" | "refuse" | "failed" | "drifted"
 	> = {
 		waits: (subscription) => !this.endedElsewhere.has(subscription),
-		handOff: (subscription, mode) => {
-			this.handedOff.push({ subscription, mode });
+		handOff: (subscription, settler) => {
+			this.handedOff.push({ subscription, settler });
 		},
 		admit: async (subscription) => {
 			this.admitted.push(subscription);

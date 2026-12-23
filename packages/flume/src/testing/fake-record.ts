@@ -28,11 +28,15 @@ export class FakeRecord {
 		return { kind: "present", bytes };
 	}
 
-	create(address: TopologyEntryAddress, entry: Bytes): void {
+	create(address: TopologyEntryAddress, entry: Bytes): Bytes {
 		if (address.kind === "subscription") this.index(address.subscription);
 
 		const key = entryKey(address);
-		if (!this.entries.has(key)) this.entries.set(key, entry);
+		const stored = this.entries.get(key) ?? entry;
+
+		this.entries.set(key, stored);
+
+		return stored;
 	}
 
 	replace(

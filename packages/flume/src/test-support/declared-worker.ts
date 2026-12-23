@@ -19,7 +19,12 @@ export class DeclaredWorker extends Worker {
 		const declared = this.registered.filter((sub) => !waiting.includes(sub));
 
 		return this.start(
-			{ waiting, ended: [], ...declaredSettings(...declared) },
+			{
+				ready: new Map(
+					declared.map((sub) => [sub.key(), declaredSettings(sub)]),
+				),
+				ended: [],
+			},
 			unboundedStart(),
 		);
 	}

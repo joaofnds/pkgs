@@ -172,6 +172,24 @@ describe(RedisBroker, () => {
 		});
 	});
 
+	describe("when two instances create one entry at once", () => {
+		it("gives both the entry stored", async () => {
+			const stores = [
+				(await brokers.connect()).topology,
+				(await brokers.connect()).topology,
+			];
+			const entry = { kind: "topic", topic: uniqueTopic() } as const;
+
+			const [first, second] = await Promise.all(
+				stores.map((store, writer) =>
+					store.createEntry(entry, () => Buffer.from([writer])),
+				),
+			);
+
+			expect(first).toEqual(second);
+		});
+	});
+
 	describe("when two compare-and-sets replace one entry at once", () => {
 		it("lets only one of them replace it", async () => {
 			const broker = await brokers.connect();
@@ -179,7 +197,7 @@ describe(RedisBroker, () => {
 			const [current, first, second] = ["current", "first", "second"].map(
 				(text) => new TextEncoder().encode(text),
 			);
-			await broker.topology.createEntry(entry, current);
+			await broker.topology.createEntry(entry, () => current);
 
 			const replaced = await Promise.all([
 				broker.topology.replaceEntry(entry, { current, next: first }),
@@ -208,7 +226,10 @@ describe(RedisBroker, () => {
 					() => "resolved",
 					() => "rejected",
 				);
-			await broker.topology.createEntry({ kind: "topic", topic: other }, one);
+			await broker.topology.createEntry(
+				{ kind: "topic", topic: other },
+				() => one,
+			);
 			await server.client.del(`flume:{${unreadable.name}}:topic`);
 
 			const replaced = await broker.topology.replaceEntry(

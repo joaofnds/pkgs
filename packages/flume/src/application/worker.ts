@@ -14,7 +14,7 @@ import { AttemptServices } from "./attempt-services";
 import { DuplicateSubscriptionError } from "./duplicate-subscription-error";
 import { GoverningTerms } from "./governing-terms";
 import { GuardedProbe } from "./guarded-probe";
-import { RecordedSettings } from "./recorded-settings";
+import { GoverningSettings, RecordedSettings } from "./recorded-settings";
 import { ServerClock } from "./server-clock";
 import { StartPlan, StartSignals } from "./start-plan";
 import { endedBy, failedBy, lostWith } from "./terminal-failure";
@@ -114,14 +114,14 @@ export class Worker {
 		}
 	}
 
-	async admit(sub: Subscription, recorded: RecordedSettings): Promise<void> {
+	async admit(sub: Subscription, settings: GoverningSettings): Promise<void> {
 		const binding = this.liveBinding(sub);
 		if (!binding) return;
 
 		const { signal } = this.shutdown;
 
 		try {
-			const startPulling = await this.prepare(binding, recorded, signal);
+			const startPulling = await this.prepare(binding, settings, signal);
 
 			startPulling(signal);
 		} catch (cause) {
@@ -185,9 +185,12 @@ export class Worker {
 		const signal = AbortSignal.any([this.shutdown.signal, cutoff]);
 		const starts: StartPulling[] = [];
 
-		for (const binding of this.installedBy(plan)) {
+		for (const binding of this.subscriptions.values()) {
+			const settings = plan.ready.get(binding.sub.key());
+			if (settings === undefined) continue;
+
 			try {
-				starts.push(await this.prepare(binding, plan, signal));
+				starts.push(await this.prepare(binding, settings, signal));
 			} catch (cause) {
 				if (!signal.aborted) binding.reportFailure(failedBy(cause));
 
@@ -205,23 +208,12 @@ export class Worker {
 		for (const startPulling of starts) startPulling(this.shutdown.signal);
 	}
 
-	private installedBy({ waiting, ended }: StartPlan): WorkerSubscription[] {
-		const held = new Set([
-			...waiting.map((sub) => sub.key()),
-			...ended.map(({ subscription }) => subscription.key()),
-		]);
-
-		return [...this.subscriptions.values()].filter(
-			({ sub }) => !held.has(sub.key()),
-		);
-	}
-
 	private prepare(
 		binding: WorkerSubscription,
-		recorded: RecordedSettings,
+		settings: GoverningSettings,
 		signal: AbortSignal,
 	): Promise<StartPulling> {
-		const terms = new GoverningTerms(binding.sub, recorded);
+		const terms = new GoverningTerms(binding.sub, settings);
 
 		return binding.prepare(
 			this.consumer,

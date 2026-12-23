@@ -6,12 +6,12 @@ import { GatedTopologyStore } from "../test-support/gated-topology-store";
 import { ordersOwnedBy } from "../test-support/orders-owned-by";
 import { ordersSubscription } from "../test-support/orders-subscription";
 import { FakeClock } from "../testing/fake-clock";
+import { FakeRandom } from "../testing/fake-random";
 import { FakeServer } from "../testing/fake-server";
 import { UNGUARDED } from "../testing/fake-topology-store";
 import { DECLARATION_REREAD_PERIOD_MS } from "./declaration-reread-period";
 import { Declarer } from "./declarer";
 import { EntryReread } from "./entry-reread";
-import { ServerClock } from "./server-clock";
 import { TopologyObservation } from "./topology-observation";
 import { TopologyObserver } from "./topology-observer";
 
@@ -28,7 +28,6 @@ describe(EntryReread, () => {
 	let clock: FakeClock;
 	let store: GatedTopologyStore;
 	let reads: TopologyObservation[];
-	let failures: unknown[];
 	let reread: EntryReread;
 
 	beforeEach(async () => {
@@ -42,10 +41,9 @@ describe(EntryReread, () => {
 			subscriptions: [ordersSubscription("charge", { maxAttempts: 3 })],
 		});
 		reads = [];
-		failures = [];
 		reread = new EntryReread({
 			clock,
-			serverClock: new ServerClock(store, clock),
+			random: new FakeRandom(),
 			observer: new TopologyObserver(store),
 			declaration: () => ({
 				topics: [],
@@ -54,9 +52,6 @@ describe(EntryReread, () => {
 			emitted: () => [],
 			read: (observation) => {
 				reads.push(observation);
-			},
-			failed: (cause) => {
-				failures.push(cause);
 			},
 		});
 	});
@@ -71,6 +66,16 @@ describe(EntryReread, () => {
 			[maxAttemptsDrift],
 			[maxAttemptsDrift],
 		]);
+	});
+
+	it("re-reads within the last fifth of a period, so instances started together do not read together", async () => {
+		reread.start();
+
+		await elapse(clock, 0.9 * DECLARATION_REREAD_PERIOD_MS - 1);
+		const early = reads.length;
+		await elapse(clock, 1);
+
+		expect({ early, read: reads.length }).toEqual({ early: 0, read: 1 });
 	});
 
 	describe("when an entry cannot be read", () => {
@@ -105,27 +110,6 @@ describe(EntryReread, () => {
 			await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
 
 			expect(reads[1]).toMatchObject({ drift: [maxAttemptsDrift], unread: [] });
-		});
-	});
-
-	describe("when a re-read fails before it reads any entry", () => {
-		const reset = new Error("connection reset");
-
-		beforeEach(async () => {
-			reread.start();
-			store.failNextServerTime(reset);
-
-			await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
-		});
-
-		it("hands over the error", () => {
-			expect(failures).toEqual([reset]);
-		});
-
-		it("re-reads again the next period", async () => {
-			await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
-
-			expect(reads).toHaveLength(1);
 		});
 	});
 

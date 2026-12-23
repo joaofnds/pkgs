@@ -7,6 +7,7 @@ import {
 } from "../domain/subscription-entry";
 import { Topic } from "../domain/topic";
 import { TopicSettings } from "../domain/topic-entry";
+import { UnreadableRecordEntryError } from "../domain/unreadable-record-entry-error";
 import { Clock } from "../ports/clock";
 import {
 	ParkedExpiry,
@@ -17,7 +18,6 @@ import {
 import { TopologyStore } from "../ports/topology-store";
 import { DeadPositions } from "./dead-positions";
 import { subscriptionEntry, topicEntry } from "./entry-ref";
-import { readableEntry } from "./readable-entry";
 import { ServerClock } from "./server-clock";
 import { TopologyRecord } from "./topology-record";
 
@@ -59,23 +59,19 @@ export class TopicCleanup {
 
 	async clean(turn: SweepTurn): Promise<void> {
 		const { topic } = turn;
-		const ref = topicEntry(topic);
-		const stored = await this.options.topology.readEntry(ref.address);
-		if (stored.kind === "present") {
-			const entry = readableEntry(ref, stored.bytes);
-			if (entry === undefined) return;
-
-			if (entry.state === "retired") return this.deleteRetired(topic);
-		}
+		const recorded = await this.record.entry(topicEntry(topic));
+		if (recorded?.state === "retired") return this.deleteRetired(topic);
 
 		const listed = await this.listed(topic);
 
 		for (const { subscription, entry } of listed)
-			if (entry?.state === "retired")
-				await this.deletePosition(topic, subscription);
+			if (entry?.state === "retired") await this.deletePosition(subscription);
 
 		await this.removeDeadPositions(topic, listed);
-		await this.removeExpired(turn, listed);
+		await this.removeExpired(
+			{ ...turn, retention: recorded?.settings ?? turn.retention },
+			listed,
+		);
 	}
 
 	private async deleteRetired(topic: Topic): Promise<void> {
@@ -92,23 +88,33 @@ export class TopicCleanup {
 
 		for (const subscription of await this.options.topology.listSubscriptions(
 			topic,
-		)) {
-			const entry = await this.record.readable(subscriptionEntry(subscription));
-
-			listed.push({ subscription, entry });
-		}
+		))
+			listed.push({ subscription, entry: await this.entryOf(subscription) });
 
 		return listed;
 	}
 
+	private async entryOf(
+		subscription: SubscriptionAddress,
+	): Promise<SubscriptionEntry | undefined> {
+		try {
+			return await this.record.entry(subscriptionEntry(subscription));
+		} catch (cause) {
+			if (!(cause instanceof UnreadableRecordEntryError)) throw cause;
+
+			this.options.failed(subscription.topic, cause);
+
+			return undefined;
+		}
+	}
+
 	private async deletePosition(
-		topic: Topic,
 		subscription: SubscriptionAddress,
 	): Promise<void> {
 		try {
 			await this.options.topology.deletePosition(subscription);
 		} catch (cause) {
-			this.options.failed(topic, cause);
+			this.options.failed(subscription.topic, cause);
 		}
 	}
 

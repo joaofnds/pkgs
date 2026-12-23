@@ -23,22 +23,23 @@ export type TopicSettings = {
 };
 
 export class TopicEntry extends TopologyEntry<TopicSettings> {
-	static of(
-		{ owner, retention, deduplicationWindowMs }: TopicDeclaration,
-		declaredAt: number,
-	): TopicEntry {
-		const { strategy, maxAgeMs } = retention;
-
+	static of(declaration: TopicDeclaration, declaredAt: number): TopicEntry {
 		return new TopicEntry(
 			declaredProps({
-				owner,
+				owner: declaration.owner,
 				declaredAt,
-				settings: withLimits(
-					{ strategy, maxAgeMs, deduplicationWindowMs },
-					retention,
-				),
+				settings: TopicEntry.settingsOf(declaration),
 			}),
 		);
+	}
+
+	static settingsOf({
+		retention,
+		deduplicationWindowMs,
+	}: TopicDeclaration): TopicSettings {
+		const { strategy, maxAgeMs } = retention;
+
+		return withLimits({ strategy, maxAgeMs, deduplicationWindowMs }, retention);
 	}
 
 	static decode(bytes: Uint8Array): TopicEntry {
@@ -53,19 +54,19 @@ export class TopicEntry extends TopologyEntry<TopicSettings> {
 		return new TopicEntry({ ...this.props(), state: "retired" });
 	}
 
-	requireSameStrategy(declared: TopologyEntry<TopicSettings>): void {
+	requireSameStrategy(declared: TopicSettings): void {
 		const { strategy } = this.settings;
-		if (strategy !== declared.settings.strategy)
+		if (strategy !== declared.strategy)
 			throw new TopologyMismatchError({
 				field: "strategy",
 				requirement: `the recorded ${strategy}, since a topic that needs another strategy is a new topic`,
 			});
 	}
 
-	reconciledTo(declared: TopologyEntry<TopicSettings>): TopicEntry {
+	reconciledTo(declared: TopicSettings): TopicEntry {
 		this.requireSameStrategy(declared);
 
-		return new TopicEntry({ ...this.props(), settings: declared.settings });
+		return new TopicEntry({ ...this.props(), settings: declared });
 	}
 }
 

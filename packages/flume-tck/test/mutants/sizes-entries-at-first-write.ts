@@ -1,5 +1,6 @@
 import {
 	Bytes,
+	EntryAt,
 	EntryReplacement,
 	TopologyEntryAddress,
 	TopologyStore,
@@ -19,12 +20,14 @@ export class SizesEntriesAtFirstWrite extends TopologyStoreDecorator {
 
 	override async createEntry(
 		address: TopologyEntryAddress,
-		entry: Bytes,
-	): Promise<void> {
-		if (!this.slots.has(entryKey(address)))
-			this.slots.set(entryKey(address), entry.byteLength);
+		entryAt: EntryAt,
+	): Promise<Bytes> {
+		const stored = await this.inner.createEntry(address, entryAt);
 
-		await this.inner.createEntry(address, entry);
+		if (!this.slots.has(entryKey(address)))
+			this.slots.set(entryKey(address), stored.byteLength);
+
+		return stored;
 	}
 
 	override replaceEntry(

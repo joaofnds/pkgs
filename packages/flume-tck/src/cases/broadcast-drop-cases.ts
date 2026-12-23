@@ -5,8 +5,8 @@ import { ContractFixture } from "../contract-fixture";
 import { declines } from "../handlers/declines";
 import { fails } from "../handlers/fails";
 import { retryBudgetMs } from "../retry-curve";
+import { ServerTimeAhead } from "../server-time-ahead";
 import { BroadcastRefresher } from "../setups/broadcast-refresher";
-import { ShiftedClock } from "../shifted-clock";
 
 const NEAR_AGE_MS = MIN_RETENTION_AGE_MS - MIN_LEASE_MS;
 const SHORTEST_UNTIL_ACKNOWLEDGED = Retention.untilAcknowledged({
@@ -51,12 +51,10 @@ export const broadcastDropCases = {
 
 	"drops a failing broadcast delivery as retention-deadline when its message is too close to its topic's age for a retry, and counts it":
 		async (fixture: ContractFixture) => {
-			const clock = new ShiftedClock();
 			const refresher = await BroadcastRefresher.start(fixture, fails, {
-				clock,
+				serverTime: new ServerTimeAhead(NEAR_AGE_MS),
 				retention: SHORTEST_UNTIL_ACKNOWLEDGED,
 			});
-			clock.shift(NEAR_AGE_MS);
 
 			await refresher.app.emit(fixture.topic, "refresh");
 			await refresher.untilDropped();

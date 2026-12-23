@@ -1,5 +1,6 @@
 import {
 	Bytes,
+	EntryAt,
 	Subscription,
 	SubscriptionStart,
 	TopicDeclaration,
@@ -25,12 +26,14 @@ export class WritesEntriesOnlyForCreatedResources extends TopologyStoreDecorator
 
 	override async createEntry(
 		address: TopologyEntryAddress,
-		entry: Bytes,
-	): Promise<void> {
+		entryAt: EntryAt,
+	): Promise<Bytes> {
 		const key =
 			address.kind === "topic"
 				? address.topic.key()
 				: address.subscription.key();
-		if (this.created.has(key)) await this.inner.createEntry(address, entry);
+		if (this.created.has(key)) return this.inner.createEntry(address, entryAt);
+
+		return entryAt(await this.inner.serverTime());
 	}
 }

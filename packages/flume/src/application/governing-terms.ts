@@ -2,7 +2,11 @@ import { RetryPolicy } from "../domain/retry-policy";
 import { Subscription } from "../domain/subscription";
 import { TopicSettings } from "../domain/topic-entry";
 import { ConsumerTerms } from "../ports/consumer";
-import { RecordedSettings, SubscriptionTerms } from "./recorded-settings";
+import {
+	GoverningSettings,
+	RecordedSettings,
+	SubscriptionTerms,
+} from "./recorded-settings";
 
 export class GoverningTerms implements ConsumerTerms {
 	private readonly leaseChanges = new Set<() => void>();
@@ -12,20 +16,10 @@ export class GoverningTerms implements ConsumerTerms {
 
 	constructor(
 		private readonly sub: Subscription,
-		{ terms, retentions }: RecordedSettings,
+		{ terms, retention }: GoverningSettings,
 	) {
-		const recorded = terms.get(sub.key());
-		if (recorded === undefined)
-			throw new Error(`the record read holds no terms for ${sub.key()}`);
-
-		const retention = retentions.get(sub.topic.key());
-		if (retention === undefined)
-			throw new Error(
-				`the record read holds no retention for ${sub.topic.key()}`,
-			);
-
-		this.terms = recorded;
-		this.policy = new RetryPolicy(recorded);
+		this.terms = terms;
+		this.policy = new RetryPolicy(terms);
 		this.retention = retention;
 	}
 

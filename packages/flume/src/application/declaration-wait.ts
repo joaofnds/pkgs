@@ -7,23 +7,28 @@ import {
 	refusedPermission,
 	TopologyReadRefusedError,
 } from "../ports/topology-read-refused-error";
-import { DeclarationMode } from "./declaration-mode";
-import { DeclarationOutcome } from "./declaration-outcome";
-import { Declarer } from "./declarer";
-import { TopologyEnd } from "./topology-end";
+import { PositionRefused, Waiting } from "./declaration-settlement";
+import { DeclarationSettler } from "./declaration-settler";
+import { GoverningSettings } from "./recorded-settings";
+import { endOf, TopologyEnd } from "./topology-end";
 
-export type WaitReason = "declaration" | "position";
+export type SubscriptionSettler = Pick<
+	DeclarationSettler,
+	"settleSubscription"
+>;
 
 export interface DeclarationWaitOptions {
 	readonly clock: Clock;
-	readonly keeps: WaitReason;
-	readonly handOff: (subscription: Subscription, mode: DeclarationMode) => void;
+	readonly keeps: (Waiting | PositionRefused)["kind"];
+	readonly handOff: (
+		subscription: Subscription,
+		settler: SubscriptionSettler,
+	) => void;
 	readonly delayMs: (failedSettles: number) => number;
-	readonly declarer: Declarer;
 	readonly waits: (subscription: Subscription) => boolean;
 	readonly admit: (
 		subscription: Subscription,
-		recorded: Pick<DeclarationOutcome, "terms" | "retentions">,
+		settings: GoverningSettings,
 	) => Promise<void>;
 	readonly end: (end: TopologyEnd) => void;
 	readonly refuse: (
@@ -34,6 +39,12 @@ export interface DeclarationWaitOptions {
 	readonly drifted: (drift: readonly TopologyDriftObservation[]) => void;
 }
 
+interface Batch {
+	readonly waiting: readonly Subscription[];
+	readonly settler: SubscriptionSettler;
+	readonly failedSettles: number;
+}
+
 export class DeclarationWait {
 	private readonly timers = new Set<CancelTimer>();
 	private readonly inFlight = new InFlightWork();
@@ -41,9 +52,9 @@ export class DeclarationWait {
 
 	constructor(private readonly options: DeclarationWaitOptions) {}
 
-	start(waiting: readonly Subscription[], mode: DeclarationMode): void {
+	start(waiting: readonly Subscription[], settler: SubscriptionSettler): void {
 		if (!this.stopped && waiting.length > 0)
-			this.schedule({ waiting, mode, failedSettles: 0 });
+			this.schedule({ waiting, settler, failedSettles: 0 });
 	}
 
 	stop(): void {
@@ -68,7 +79,11 @@ export class DeclarationWait {
 		this.timers.add(cancel);
 	}
 
-	private async reread({ waiting, mode, failedSettles }: Batch): Promise<void> {
+	private async reread({
+		waiting,
+		settler,
+		failedSettles,
+	}: Batch): Promise<void> {
 		const remaining: Subscription[] = [];
 
 		for (const subscription of waiting) {
@@ -76,37 +91,31 @@ export class DeclarationWait {
 
 			if (!this.options.waits(subscription)) continue;
 
-			if (await this.stillWaiting(subscription, mode))
+			if (await this.stillWaiting(subscription, settler))
 				remaining.push(subscription);
 		}
 
 		if (!this.stopped && remaining.length > 0)
 			this.schedule({
 				waiting: remaining,
-				mode,
+				settler,
 				failedSettles: failedSettles + 1,
 			});
 	}
 
 	private async stillWaiting(
 		subscription: Subscription,
-		mode: DeclarationMode,
+		settler: SubscriptionSettler,
 	): Promise<boolean> {
 		try {
-			const reason = await this.admitDeclared(subscription, mode);
-			if (reason === undefined) return false;
-
-			if (reason === this.options.keeps) return true;
-
-			this.options.handOff(subscription, mode);
-
-			return false;
+			return await this.settle(subscription, settler);
 		} catch (cause) {
 			if (
 				cause instanceof InvalidDeclarationError ||
 				refusedPermission(cause)
 			) {
 				this.options.refuse(subscription, cause);
+
 				return false;
 			}
 
@@ -116,32 +125,28 @@ export class DeclarationWait {
 		}
 	}
 
-	private async admitDeclared(
+	private async settle(
 		subscription: Subscription,
-		mode: DeclarationMode,
-	): Promise<WaitReason | undefined> {
-		const declaration = { topics: [], subscriptions: [subscription] };
-		const outcome =
-			mode === "verify"
-				? await this.options.declarer.verify(declaration)
-				: await this.options.declarer.declareToStart(declaration);
+		settler: SubscriptionSettler,
+	): Promise<boolean> {
+		const settlement = await settler.settleSubscription(subscription);
 
-		this.options.drifted(outcome.drift);
+		switch (settlement.kind) {
+			case "declared":
+				this.options.drifted(settlement.drift);
+				await this.options.admit(subscription, settlement.settings);
 
-		if (outcome.waiting.length > 0) return "declaration";
+				return false;
+			case "ended":
+				this.options.end(endOf(subscription, settlement));
 
-		if (outcome.refusedPositions.length > 0) return "position";
+				return false;
+			case this.options.keeps:
+				return true;
+			default:
+				this.options.handOff(subscription, settler);
 
-		const [end] = outcome.ended;
-		if (end) this.options.end(end);
-		else await this.options.admit(subscription, outcome);
-
-		return undefined;
+				return false;
+		}
 	}
-}
-
-interface Batch {
-	readonly waiting: readonly Subscription[];
-	readonly mode: DeclarationMode;
-	readonly failedSettles: number;
 }

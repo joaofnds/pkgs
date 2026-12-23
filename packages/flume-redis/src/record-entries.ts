@@ -1,5 +1,6 @@
 import {
 	Bytes,
+	EntryAt,
 	EntryReplacement,
 	StoredEntry,
 	SubscriptionAddress,
@@ -20,6 +21,7 @@ import {
 } from "./redis-keys";
 import { RedisTransactions } from "./redis-transactions";
 import { refusedForMemory } from "./reply-codes";
+import { serverTimeMs } from "./server-time";
 
 const BINARY_REPLIES = { [RESP_TYPES.BLOB_STRING]: Buffer };
 
@@ -36,12 +38,20 @@ export class RecordEntries {
 		return readStoredEntry(this.control, entryKey(address));
 	}
 
-	createIfAbsent(address: TopologyEntryAddress, entry: Bytes): Promise<void> {
+	createIfAbsent(
+		address: TopologyEntryAddress,
+		entryAt: EntryAt,
+	): Promise<Bytes> {
+		const key = entryKey(address);
+
 		return refusedForMemory(async () => {
 			if (address.kind === "subscription")
 				await this.index(address.subscription);
 
-			await this.putIfAbsent(entryKey(address), entry);
+			const stored = await readStoredEntry(this.control, key);
+			if (stored.kind === "present") return stored.bytes;
+
+			return this.putIfAbsent(key, entryAt(await serverTimeMs(this.control)));
 		});
 	}
 
@@ -79,12 +89,12 @@ export class RecordEntries {
 		await this.control.sAdd(index, member);
 	}
 
-	private async putIfAbsent(key: string, entry: Bytes): Promise<void> {
-		if ((await this.control.exists(key)) === 1) return;
+	private async putIfAbsent(key: string, entry: Bytes): Promise<Bytes> {
+		const earlier = await this.control
+			.withTypeMapping(BINARY_REPLIES)
+			.set(key, asBuffer(entry), { condition: "NX", GET: true });
 
-		await this.transactions.run((connection) =>
-			connection.set(key, asBuffer(entry), { condition: "NX" }),
-		);
+		return Buffer.isBuffer(earlier) ? earlier : entry;
 	}
 }
 

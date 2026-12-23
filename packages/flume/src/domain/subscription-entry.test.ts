@@ -47,9 +47,8 @@ describe(SubscriptionEntry, () => {
 				ordersSubscription("charge", { delivery: DeliveryMode.Competing }),
 				DECLARED_AT,
 			);
-			const declared = SubscriptionEntry.of(
+			const declared = SubscriptionEntry.settingsOf(
 				ordersSubscription("charge", { delivery: DeliveryMode.Broadcast }),
-				DECLARED_AT,
 			);
 
 			expect(() => recorded.reconciledTo(declared)).toThrow(

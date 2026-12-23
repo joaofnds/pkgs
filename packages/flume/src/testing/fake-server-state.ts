@@ -126,8 +126,8 @@ export class FakeServerState {
 		return this.topologyRecord.read(address);
 	}
 
-	createEntry(address: TopologyEntryAddress, entry: Bytes): void {
-		this.topologyRecord.create(address, entry);
+	createEntry(address: TopologyEntryAddress, entry: Bytes): Bytes {
+		return this.topologyRecord.create(address, entry);
 	}
 
 	replaceEntry(

@@ -2,6 +2,7 @@ import {
 	BrokerResource,
 	Bytes,
 	DeliveryMode,
+	EntryAt,
 	EntryReplacement,
 	PositionResource,
 	StoredEntry,
@@ -72,8 +73,8 @@ export class RedisTopologyStore implements TopologyStore {
 		return this.entries.read(address);
 	}
 
-	createEntry(address: TopologyEntryAddress, entry: Bytes): Promise<void> {
-		return this.entries.createIfAbsent(address, entry);
+	createEntry(address: TopologyEntryAddress, entryAt: EntryAt): Promise<Bytes> {
+		return this.entries.createIfAbsent(address, entryAt);
 	}
 
 	replaceEntry(

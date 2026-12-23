@@ -93,7 +93,7 @@ describe("NatsBroker on a three-server cluster", () => {
 		);
 	}, 60_000);
 
-	it("creates an entry several instances write at once so that each reads it back, whoever wrote it", async () => {
+	it("gives every instance that creates one entry at once the entry stored, whoever wrote it", async () => {
 		await using opened = new AsyncDisposableStack();
 		const stores = await Promise.all(
 			urls.map(async (url) => {
@@ -106,24 +106,25 @@ describe("NatsBroker on a three-server cluster", () => {
 				});
 			}),
 		);
-		await stores[0].serverTime();
-		const written = new TextEncoder().encode("entry");
 		const writers = [...stores, ...stores, ...stores, ...stores];
 		const addresses = Array.from({ length: 200 }, () => ({
 			kind: "topic" as const,
 			topic: new Topic(`orders.${random.id()}`),
 		}));
 
-		const read = await Array.fromAsync(addresses, (address) =>
+		const created = await Array.fromAsync(addresses, (address) =>
 			Promise.all(
-				writers.map(async (store) => {
-					await store.createEntry(address, written);
-					return store.readEntry(address);
-				}),
+				writers.map((store, writer) =>
+					store.createEntry(address, () => new Uint8Array([writer])),
+				),
 			),
 		);
 
-		expect(read.flat().filter(({ kind }) => kind === "absent")).toEqual([]);
+		const entriesPerAddress = created.map(
+			(entries) => new Set(entries.map(([writer]) => writer)).size,
+		);
+
+		expect(entriesPerAddress).toEqual(addresses.map(() => 1));
 	});
 
 	it.each(NatsCluster.servers.map((server) => ({ server })))(

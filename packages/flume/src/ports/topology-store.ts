@@ -11,6 +11,8 @@ export interface EntryReplacement {
 	readonly next: Bytes;
 }
 
+export type EntryAt = (serverTimeMs: number) => Bytes;
+
 export type TopologyEntryAddress =
 	| { readonly kind: "topic"; readonly topic: Topic }
 	| {
@@ -55,6 +57,7 @@ export interface TopologyStore {
 	readonly capsTopicEntries: boolean;
 	/** How many messages the topic's stream holds, zero when the stream is gone. Rejects with `TopologyReadRefusedError` when the broker refuses the read. */
 	topicLength(topic: Topic): Promise<number>;
+	/** Rejects with TopologyLostError when the broker tells its time only through the record, and the record is gone. */
 	serverTime(): Promise<number>;
 	/**
 	 * Rejects with TopologyReadRefusedError, reason disconnected without
@@ -62,8 +65,11 @@ export interface TopologyStore {
 	 * broker refuses the read to these credentials.
 	 */
 	readEntry(address: TopologyEntryAddress): Promise<StoredEntry>;
-	/** Writes the entry only where none exists. */
-	createEntry(address: TopologyEntryAddress, entry: Bytes): Promise<void>;
+	/**
+	 * Writes the entry `entryAt` gives for the server's time where none exists,
+	 * and resolves with the entry then stored.
+	 */
+	createEntry(address: TopologyEntryAddress, entryAt: EntryAt): Promise<Bytes>;
 	/**
 	 * Replaces the entry only while it still holds `current`. Resolves false
 	 * when another writer changed or removed it first.

@@ -10,7 +10,7 @@ import { sourceOf } from "./entry-source";
 interface ComparedEntry<S extends EntrySettings> {
 	readonly address: TopologyEntryAddress;
 	readonly recorded?: TopologyEntry<S>;
-	readonly own: TopologyEntry<S>;
+	readonly own: S;
 }
 
 export function driftFrom<S extends EntrySettings>(

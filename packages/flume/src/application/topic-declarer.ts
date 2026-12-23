@@ -1,17 +1,12 @@
 import { InvalidDeclarationError } from "../domain/invalid-declaration-error";
 import { TopicDeclaration } from "../domain/topic-declaration";
 import { TopicEntry } from "../domain/topic-entry";
+import { BrokerResource, TopologyStore } from "../ports/topology-store";
 import {
-	BrokerResource,
-	TopologyEntryAddress,
-	TopologyStore,
-} from "../ports/topology-store";
-import {
-	DeclaredEntry,
-	EndedEntry,
 	LOST,
 	NOT_DECLARED,
 	RETIRED,
+	TopicSettlement,
 } from "./declaration-settlement";
 import { topicEntry } from "./entry-ref";
 import { driftFrom } from "./topology-drift";
@@ -23,10 +18,7 @@ export class TopicDeclarer {
 		private readonly record: TopologyRecord,
 	) {}
 
-	async requireRecreatable(
-		declaration: TopicDeclaration,
-		declaredAt: number,
-	): Promise<void> {
+	async requireRecreatable(declaration: TopicDeclaration): Promise<void> {
 		const recorded = await this.record.readable(topicEntry(declaration.topic));
 		if (recorded === undefined) return;
 
@@ -36,48 +28,59 @@ export class TopicDeclarer {
 				requirement: `topics this namespace owns, and ${declaration.topic.name} is owned by ${recorded.owner}`,
 			});
 
-		recorded.requireSameStrategy(TopicEntry.of(declaration, declaredAt));
+		recorded.requireSameStrategy(TopicEntry.settingsOf(declaration));
 	}
 
-	async declare(
-		declaration: TopicDeclaration,
-		declaredAt: number,
-		{ recreating }: { readonly recreating: boolean },
-	): Promise<DeclaredEntry | EndedEntry> {
-		const ref = topicEntry(declaration.topic);
-		const own = TopicEntry.of(declaration, declaredAt);
-		const held = await this.record.read(ref);
-		if (
-			held?.entry.state === "retired" &&
-			!(recreating && (await this.record.reactivate(ref, held, own)))
-		)
-			return RETIRED;
+	async declare(declaration: TopicDeclaration): Promise<TopicSettlement> {
+		const recorded = await this.record.entry(topicEntry(declaration.topic));
+		if (recorded === undefined) return this.foundOrCreated(declaration);
 
-		const inspected = await this.store.inspectTopic(declaration);
-		if (!recreating && held !== undefined && inspected.kind === "absent")
-			return LOST;
-
-		const resource =
-			inspected.kind === "absent" ? await this.created(declaration) : inspected;
-		const recorded = await this.record.writeIfAbsent(ref, own);
-
-		return declared(resource, { address: ref.address, recorded, own });
+		return this.verified(declaration, recorded);
 	}
 
-	async verify(
-		declaration: TopicDeclaration,
-		declaredAt: number,
-	): Promise<DeclaredEntry | EndedEntry> {
-		const ref = topicEntry(declaration.topic);
-		const recorded = await this.record.entry(ref);
+	async verify(declaration: TopicDeclaration): Promise<TopicSettlement> {
+		const recorded = await this.record.entry(topicEntry(declaration.topic));
 		if (recorded === undefined) return NOT_DECLARED;
 
+		return this.verified(declaration, recorded);
+	}
+
+	async recreate(declaration: TopicDeclaration): Promise<TopicSettlement> {
+		const reactivated = await this.record.reactivate(
+			topicEntry(declaration.topic),
+			(declaredAt) => TopicEntry.of(declaration, declaredAt),
+		);
+		if (!reactivated) return RETIRED;
+
+		return this.foundOrCreated(declaration);
+	}
+
+	private async verified(
+		declaration: TopicDeclaration,
+		recorded: TopicEntry,
+	): Promise<TopicSettlement> {
 		if (recorded.state === "retired") return RETIRED;
 
 		const resource = await this.store.inspectTopic(declaration);
-		const own = TopicEntry.of(declaration, declaredAt);
+		if (resource.kind === "absent") return LOST;
 
-		return declared(resource, { address: ref.address, recorded, own });
+		return declared(declaration, resource, recorded);
+	}
+
+	private async foundOrCreated(
+		declaration: TopicDeclaration,
+	): Promise<TopicSettlement> {
+		const found = await this.store.inspectTopic(declaration);
+		const resource =
+			found.kind === "present" ? found : await this.created(declaration);
+		if (resource.kind === "absent") return LOST;
+
+		const recorded = await this.record.writeIfAbsent(
+			topicEntry(declaration.topic),
+			(declaredAt) => TopicEntry.of(declaration, declaredAt),
+		);
+
+		return declared(declaration, resource, recorded);
 	}
 
 	private async created(
@@ -89,19 +92,18 @@ export class TopicDeclarer {
 	}
 }
 
-interface TopicEntries {
-	readonly address: TopologyEntryAddress;
-	readonly recorded: TopicEntry;
-	readonly own: TopicEntry;
-}
-
 function declared(
+	declaration: TopicDeclaration,
 	resource: BrokerResource,
-	entries: TopicEntries,
-): DeclaredEntry {
+	recorded: TopicEntry,
+): TopicSettlement {
 	return {
 		kind: "declared",
-		drift: driftFrom(resource, entries),
-		topicRetention: entries.recorded.settings,
+		drift: driftFrom(resource, {
+			address: topicEntry(declaration.topic).address,
+			recorded,
+			own: TopicEntry.settingsOf(declaration),
+		}),
+		retention: recorded.settings,
 	};
 }

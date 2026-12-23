@@ -1,10 +1,10 @@
 import { Subscription } from "../domain/subscription";
 import { TopologyEntry } from "../domain/topology-entry";
+import { UnreadableRecordEntryError } from "../domain/unreadable-record-entry-error";
 import { Bytes } from "../ports/codec";
 import { TopologyStore } from "../ports/topology-store";
 import { endingUnreadable, LOST, RETIRED } from "./declaration-settlement";
 import { EntryRef, subscriptionEntry, topicEntry } from "./entry-ref";
-import { readableEntry } from "./readable-entry";
 import { TopologyEndReason } from "./topology-end";
 
 export interface RecordedEntry<E extends TopologyEntry> {
@@ -39,19 +39,24 @@ export class TopologyRecord {
 	async readable<E extends TopologyEntry>(
 		ref: EntryRef<E>,
 	): Promise<E | undefined> {
-		const stored = await this.store.readEntry(ref.address);
-		if (stored.kind === "absent") return undefined;
+		try {
+			return await this.entry(ref);
+		} catch (cause) {
+			if (cause instanceof UnreadableRecordEntryError) return undefined;
 
-		return readableEntry(ref, stored.bytes);
+			throw cause;
+		}
 	}
 
 	async writeIfAbsent<E extends TopologyEntry>(
-		ref: EntryRef<E>,
-		own: E,
+		{ address, decode }: EntryRef<E>,
+		entryAt: (declaredAt: number) => E,
 	): Promise<E> {
-		await this.store.createEntry(ref.address, own.encode());
-
-		return (await this.entry(ref)) ?? own;
+		return decode(
+			await this.store.createEntry(address, (serverTimeMs) =>
+				entryAt(serverTimeMs).encode(),
+			),
+		);
 	}
 
 	replace(
@@ -66,10 +71,14 @@ export class TopologyRecord {
 
 	async reactivate<E extends TopologyEntry>(
 		ref: EntryRef<E>,
-		retired: RecordedEntry<E>,
-		own: E,
+		entryAt: (declaredAt: number) => E,
 	): Promise<boolean> {
-		await this.replace(ref, { current: retired, next: own });
+		const current = await this.read(ref);
+		if (current?.entry.state !== "retired") return true;
+
+		const next = entryAt(await this.store.serverTime());
+
+		await this.replace(ref, { current, next });
 
 		return !(await this.isRetired(ref));
 	}

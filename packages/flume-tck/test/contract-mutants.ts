@@ -3,6 +3,7 @@ import { FakeServer } from "@joaofnds/flume/testing";
 import { Deliver } from "../src/broker-decorator";
 import { ContractCaseName } from "../src/contract-cases";
 import { CONTROL_REMOVED } from "../src/setups/prompt-reader";
+import { StoreWithServerTimeAhead } from "../src/store-with-server-time-ahead";
 import { Mutant } from "./mutant";
 import { AckSettlesNothing } from "./mutants/ack-settles-nothing";
 import { AcknowledgesRedeliveredParks } from "./mutants/acknowledges-redelivered-parks";
@@ -20,8 +21,8 @@ import { CountsEveryDeliveryAsFirst } from "./mutants/counts-every-delivery-as-f
 import { CountsEveryRemovalAsNeverDelivered } from "./mutants/counts-every-removal-as-never-delivered";
 import { CountsFreshAsRedelivery } from "./mutants/counts-fresh-as-redelivery";
 import { CountsOnlyDeliveriesItReceives } from "./mutants/counts-only-deliveries-it-receives";
-import { CreatesNoPositions } from "./mutants/creates-no-positions";
 import { CreatesPositionsAtNew } from "./mutants/creates-positions-at-new";
+import { CreatesPositionsAtRetained } from "./mutants/creates-positions-at-retained";
 import { CreatesPositionsOnDeletedTopics } from "./mutants/creates-positions-on-deleted-topics";
 import { CreatesTopicsOnce } from "./mutants/creates-topics-once";
 import { CreatesTopicsWithStrategy } from "./mutants/creates-topics-with-strategy";
@@ -50,7 +51,6 @@ import { ListsOnlyDeadLetters } from "./mutants/lists-only-dead-letters";
 import { ListsUnderTheJoinedName } from "./mutants/lists-under-the-joined-name";
 import { NackAcknowledges } from "./mutants/nack-acknowledges";
 import { NackReachesSibling } from "./mutants/nack-reaches-sibling";
-import { OverwritesEntries } from "./mutants/overwrites-entries";
 import { OwnsSubscriptionEntriesAsTopic } from "./mutants/owns-subscription-entries-as-topic";
 import { ParksAsFenced } from "./mutants/parks-as-fenced";
 import { ParksWithoutDeduplication } from "./mutants/parks-without-deduplication";
@@ -81,10 +81,10 @@ import { ReportsLostParkingAsLostPosition } from "./mutants/reports-lost-parking
 import { ReportsNoSettings } from "./mutants/reports-no-settings";
 import { ReportsParkingLossAsTopologyLoss } from "./mutants/reports-parking-loss-as-topology-loss";
 import { ReportsReplacementsWithoutWriting } from "./mutants/reports-replacements-without-writing";
-import { ReportsServerTimeAMinuteAhead } from "./mutants/reports-server-time-a-minute-ahead";
 import { ReportsTheDeclaredLease } from "./mutants/reports-the-declared-lease";
 import { RetriesAtOnce } from "./mutants/retries-at-once";
 import { RunsPastItsSlots } from "./mutants/runs-past-its-slots";
+import { SeesOnlyItsOwnEntries } from "./mutants/sees-only-its-own-entries";
 import { SizesEntriesAtFirstWrite } from "./mutants/sizes-entries-at-first-write";
 import { SpendsAttemptsBehindParks } from "./mutants/spends-attempts-behind-parks";
 import { StampsAnHourLate } from "./mutants/stamps-an-hour-late";
@@ -95,6 +95,8 @@ import { WritesEntriesOnlyForCreatedResources } from "./mutants/writes-entries-o
 import { WritesNoEntries } from "./mutants/writes-no-entries";
 import { retentionMutant } from "./retention-mutant";
 import { topologyMutant } from "./topology-mutant";
+
+const MINUTE_MS = 60_000;
 
 export const mutants: Record<ContractCaseName, Mutant> = {
 	"shows in status() what each subscription has yet to receive as its lag and what its parking holds":
@@ -154,7 +156,8 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 	},
 	"reports what the record holds differently from a later declaration as drift without overwriting it":
 		{
-			decorator: () => topologyMutant((store) => new OverwritesEntries(store)),
+			decorator: () =>
+				topologyMutant((store) => new SeesOnlyItsOwnEntries(store)),
 			failsOn:
 				"the later start reports each setting the record holds differently, and the earlier instance, which matches the record, reports none",
 		},
@@ -281,8 +284,10 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 		},
 	"recreates a lost position empty and keeps a present one with what it holds":
 		{
-			decorator: () => topologyMutant((store) => new CreatesNoPositions(store)),
-			failsOn: "both subscriptions handle the event emitted after the recreate",
+			decorator: () =>
+				topologyMutant((store) => new CreatesPositionsAtRetained(store)),
+			failsOn:
+				"the recreated subscription handles only the event emitted after it, and the kept one also handles the event it held",
 		},
 	"lets one of several writers holding the same read replace an entry": {
 		decorator: () =>
@@ -434,7 +439,8 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 	"reads past a parked frame cut short on redrive, leaving it parked and listed as skipped, and moves the message behind it":
 		{
 			decorator: () => (healthy) => new RedrivesUnreadableEntries(healthy),
-			failsOn: "the redriven event is handled",
+			failsOn:
+				"the redrive moves the whole event, lists the cut-short frame as skipped, and leaves it parked",
 		},
 	"parks a delivery its codec refuses with PermanentFailure on its first delivery without running its handler":
 		{
@@ -455,7 +461,9 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 	"retries a failing delivery its topic's age leaves time for, measured on the server's clock while the instance's clock runs ahead":
 		{
 			decorator: () =>
-				topologyMutant((store) => new ReportsServerTimeAMinuteAhead(store)),
+				topologyMutant(
+					(store) => new StoreWithServerTimeAhead(store, MINUTE_MS),
+				),
 			failsOn:
 				"the failed delivery is retried and its retry acknowledged, not parked",
 		},
@@ -530,7 +538,7 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 	"runs a failing delivery for the maximum attempts its record holds rather than the ones its instance declares, and reports the difference as drift":
 		{
 			decorator: () =>
-				topologyMutant((store) => new ReadsEveryEntryAsAbsent(store)),
+				topologyMutant((store) => new SeesOnlyItsOwnEntries(store)),
 			failsOn:
 				"the handler runs once per attempt the record allows, the delivery parks as exhausted on the last, and the instance reports the maximum attempts it declares differently",
 		},
@@ -1003,7 +1011,9 @@ export const mutants: Record<ContractCaseName, Mutant> = {
 	"keeps every message inside its age by the server's clock while the instance's clock runs ten minutes ahead":
 		{
 			decorator: () =>
-				topologyMutant((store) => new ReportsServerTimeAMinuteAhead(store)),
+				topologyMutant(
+					(store) => new StoreWithServerTimeAhead(store, MINUTE_MS),
+				),
 			failsOn:
 				"a window topic keeps every message the server's clock holds inside its age, whatever the instance's clock reads",
 		},

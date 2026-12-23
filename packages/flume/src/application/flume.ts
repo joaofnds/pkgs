@@ -12,7 +12,7 @@ import { ParkingPage } from "../ports/parking-store";
 import { whileConnected } from "./broker-connection";
 import { createFlumeInstance } from "./create-flume-instance";
 import { DeclarationIncompleteError } from "./declaration-incomplete-error";
-import { DeclarationOutcome } from "./declaration-outcome";
+import { DeclarationReport } from "./declaration-outcome";
 import { DeclareOptions, parseDeclareOptions } from "./declare-options";
 import { DeclaredTopics } from "./declared-topics";
 import { Declarer } from "./declarer";
@@ -270,17 +270,13 @@ export class Flume {
 			parseDeclareOptions(options);
 		const recreation = this.registrations.recreation(recreate);
 		const declaration = this.registrations.declaration();
+		const settle = reconcile
+			? () => this.reconciler.reconcile(declaration)
+			: () => this.declarer.recreate(declaration, recreation);
 
 		return this.whileConnected(
 			{ operation: "declare", deadlineMs, signal },
-			async () =>
-				this.requireDeclared(
-					reconcile
-						? await this.reconciler.reconcile(declaration)
-						: await this.declarer.declare(declaration, {
-								recreate: recreation,
-							}),
-				),
+			async () => this.requireDeclared(await settle()),
 		);
 	}
 
@@ -418,10 +414,10 @@ export class Flume {
 		);
 	}
 
-	private requireDeclared(outcome: DeclarationOutcome): void {
-		this.drift.add(outcome.drift);
+	private requireDeclared(report: DeclarationReport): void {
+		this.drift.add(report.drift);
 
-		const undeclared = undeclaredTargets(outcome);
+		const undeclared = undeclaredTargets(report);
 		if (undeclared.length > 0) throw new DeclarationIncompleteError(undeclared);
 	}
 }

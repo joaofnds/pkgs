@@ -3,11 +3,11 @@ import { sweepPeriodMs } from "../domain/sweep-period";
 import { Topic } from "../domain/topic";
 import { TopicSettings } from "../domain/topic-entry";
 import { InFlightWork } from "../mechanism/in-flight-work";
+import { jitteredPeriodMs } from "../mechanism/jittered-period";
 import { CancelTimer } from "../ports/clock";
 import { Random } from "../ports/random";
 import {
 	LostResource,
-	SHORTEST_SWEEP_SHARE,
 	SubscriptionBacklog,
 	SubscriptionGaps,
 } from "../ports/retention-sweep";
@@ -115,14 +115,12 @@ export class RetentionSweeper {
 		const retention = this.retentions.get(key);
 		if (!this.running || retention === undefined) return;
 
-		const share =
-			SHORTEST_SWEEP_SHARE +
-			(1 - SHORTEST_SWEEP_SHARE) * this.options.random.fraction();
-		const delayMs = sweepPeriodMs(retention.maxAgeMs) * share;
+		const { clock, random } = this.options;
+		const delayMs = jitteredPeriodMs(random, sweepPeriodMs(retention.maxAgeMs));
 
 		this.turns.set(
 			key,
-			this.options.clock.after(delayMs, () => {
+			clock.after(delayMs, () => {
 				void this.inFlight.track(this.turn(key));
 			}),
 		);

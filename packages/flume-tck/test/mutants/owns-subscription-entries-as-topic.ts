@@ -1,25 +1,31 @@
-import { Bytes, TopologyEntryAddress } from "@joaofnds/flume";
+import { Bytes, EntryAt, TopologyEntryAddress } from "@joaofnds/flume";
 import { TopologyStoreDecorator } from "../../src/topology-store-decorator";
 
 export class OwnsSubscriptionEntriesAsTopic extends TopologyStoreDecorator {
 	override async createEntry(
 		address: TopologyEntryAddress,
-		entry: Bytes,
-	): Promise<void> {
-		if (address.kind === "topic") return this.inner.createEntry(address, entry);
+		entryAt: EntryAt,
+	): Promise<Bytes> {
+		if (address.kind === "topic")
+			return this.inner.createEntry(address, entryAt);
 
 		const topic = await this.inner.readEntry({
 			kind: "topic",
 			topic: address.subscription.topic,
 		});
-		if (topic.kind === "absent") return this.inner.createEntry(address, entry);
+		if (topic.kind === "absent")
+			return this.inner.createEntry(address, entryAt);
 
 		const { owner } = JSON.parse(new TextDecoder().decode(topic.bytes));
-		const written = { ...JSON.parse(new TextDecoder().decode(entry)), owner };
 
-		await this.inner.createEntry(
-			address,
-			new TextEncoder().encode(JSON.stringify(written)),
+		return this.inner.createEntry(address, (serverTimeMs) =>
+			ownedBy(owner, entryAt(serverTimeMs)),
 		);
 	}
+}
+
+function ownedBy(owner: unknown, entry: Bytes): Bytes {
+	const written = { ...JSON.parse(new TextDecoder().decode(entry)), owner };
+
+	return new TextEncoder().encode(JSON.stringify(written));
 }

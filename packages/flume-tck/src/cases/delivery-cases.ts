@@ -1,6 +1,7 @@
 import { assertClaim } from "../assert-claim";
 import { ContractFixture } from "../contract-fixture";
 import { acknowledgingConsumer } from "../setups/acknowledging-consumer";
+import { createdRecord } from "../setups/created-record";
 import { emitNumbered } from "../setups/emit-numbered";
 import { startedCharge } from "../setups/started-charge";
 import { startedProducer } from "../setups/started-producer";
@@ -27,6 +28,7 @@ export const deliveryCases = {
 	"stamps a delivered message with the server time it was stored": async (
 		fixture: ContractFixture,
 	) => {
+		await createdRecord(fixture);
 		const { received } = await acknowledgingConsumer(fixture);
 
 		const beforeMs = await fixture.resources.serverTime();

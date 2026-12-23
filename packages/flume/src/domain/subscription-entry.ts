@@ -18,19 +18,25 @@ export type SubscriptionSettings = {
 };
 
 export class SubscriptionEntry extends TopologyEntry<SubscriptionSettings> {
-	static of(
-		{ namespace, delivery, leaseMs, retry, parkingAgeMs }: Subscription,
-		declaredAt: number,
-	): SubscriptionEntry {
-		const { maxAttempts } = retry;
-
+	static of(subscription: Subscription, declaredAt: number): SubscriptionEntry {
 		return new SubscriptionEntry(
 			declaredProps({
-				owner: namespace,
+				owner: subscription.namespace,
 				declaredAt,
-				settings: { delivery, leaseMs, maxAttempts, parkingAgeMs },
+				settings: SubscriptionEntry.settingsOf(subscription),
 			}),
 		);
+	}
+
+	static settingsOf({
+		delivery,
+		leaseMs,
+		retry,
+		parkingAgeMs,
+	}: Subscription): SubscriptionSettings {
+		const { maxAttempts } = retry;
+
+		return { delivery, leaseMs, maxAttempts, parkingAgeMs };
 	}
 
 	static decode(bytes: Uint8Array): SubscriptionEntry {
@@ -41,20 +47,15 @@ export class SubscriptionEntry extends TopologyEntry<SubscriptionSettings> {
 		return new SubscriptionEntry({ ...this.props(), state: "retired" });
 	}
 
-	reconciledTo(
-		declared: TopologyEntry<SubscriptionSettings>,
-	): SubscriptionEntry {
+	reconciledTo(declared: SubscriptionSettings): SubscriptionEntry {
 		const { delivery } = this.settings;
-		if (delivery !== declared.settings.delivery)
+		if (delivery !== declared.delivery)
 			throw new TopologyMismatchError({
 				field: "delivery",
 				requirement: `the recorded ${delivery}, since competing and broadcast positions are different broker resources`,
 			});
 
-		return new SubscriptionEntry({
-			...this.props(),
-			settings: declared.settings,
-		});
+		return new SubscriptionEntry({ ...this.props(), settings: declared });
 	}
 }
 

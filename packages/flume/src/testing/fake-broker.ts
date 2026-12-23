@@ -210,6 +210,14 @@ export class FakeBroker implements Broker {
 		this.topologyFaults.restoreLengthReads();
 	}
 
+	failTimeReadsWith(error: unknown): void {
+		this.topologyFaults.failTimeReadsWith(error);
+	}
+
+	restoreTimeReads(): void {
+		this.topologyFaults.restoreTimeReads();
+	}
+
 	holdParking(): void {
 		this.parkingStore.hold();
 	}

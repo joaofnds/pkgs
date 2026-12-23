@@ -77,12 +77,11 @@ describe(TopicEntry, () => {
 				}),
 				DECLARED_AT,
 			);
-			const declared = TopicEntry.of(
+			const declared = TopicEntry.settingsOf(
 				ordersCreatedDeclaration({
 					maxAgeMs: 3_600_000,
 					deduplicationWindowMs: 300_000,
 				}),
-				DECLARED_AT,
 			);
 
 			const differences = recorded.differencesFrom(declared);
@@ -121,7 +120,7 @@ describe(TopicEntry, () => {
 					limitedTopic(recordedLimits),
 					DECLARED_AT,
 				);
-				const own = TopicEntry.of(limitedTopic(declaredLimits), DECLARED_AT);
+				const own = TopicEntry.settingsOf(limitedTopic(declaredLimits));
 
 				const differences = recorded.differencesFrom(own);
 
@@ -138,7 +137,7 @@ describe(TopicEntry, () => {
 				ordersCreatedDeclaration({ maxAgeMs: 3_600_000 }),
 				DECLARED_AT,
 			);
-			const declared = TopicEntry.of(limitedTopic({}), DECLARED_AT);
+			const declared = TopicEntry.settingsOf(limitedTopic({}));
 
 			expect(() => recorded.reconciledTo(declared)).toThrow(
 				anError(TopologyMismatchError, { field: "strategy" }),

@@ -3,17 +3,18 @@ import { assertClaim } from "../assert-claim";
 import { ContractFixture } from "../contract-fixture";
 import { fails } from "../handlers/fails";
 import { failsFirstAttempt } from "../handlers/fails-first-attempt";
+import { succeeds } from "../handlers/succeeds";
+import { ServerTimeAhead } from "../server-time-ahead";
 import { AgedCharge } from "../setups/aged-charge";
 import { ShiftedClock } from "../shifted-clock";
 
 const NEAR_AGE_MS = MIN_RETENTION_AGE_MS - MIN_LEASE_MS;
+const nearAge = { serverTime: new ServerTimeAhead(NEAR_AGE_MS) };
 
 export const retentionDeadlineCases = {
 	"parks a failing delivery as retention-deadline when its message is too close to its topic's age for a retry":
 		async (fixture: ContractFixture) => {
-			const clock = new ShiftedClock();
-			const aged = await AgedCharge.start(fixture, clock, fails);
-			clock.shift(NEAR_AGE_MS);
+			const aged = await AgedCharge.start(fixture, fails, nearAge);
 
 			await aged.app.emit(fixture.topic, 1);
 			await aged.untilSettledOrRetried();
@@ -28,9 +29,7 @@ export const retentionDeadlineCases = {
 
 	"acknowledges a delivery whose handler succeeds when its message is close to its topic's age":
 		async (fixture: ContractFixture) => {
-			const clock = new ShiftedClock();
-			const aged = await AgedCharge.start(fixture, clock);
-			clock.shift(NEAR_AGE_MS);
+			const aged = await AgedCharge.start(fixture, succeeds, nearAge);
 
 			await aged.app.emit(fixture.topic, 1);
 			await aged.untilSettledOrRetried();
@@ -44,11 +43,9 @@ export const retentionDeadlineCases = {
 
 	"retries a failing delivery its topic's age leaves time for, measured on the server's clock while the instance's clock runs ahead":
 		async (fixture: ContractFixture) => {
-			const aged = await AgedCharge.start(
-				fixture,
-				new ShiftedClock(NEAR_AGE_MS),
-				failsFirstAttempt,
-			);
+			const aged = await AgedCharge.start(fixture, failsFirstAttempt, {
+				clock: new ShiftedClock(NEAR_AGE_MS),
+			});
 
 			await aged.app.emit(fixture.topic, 1);
 			await aged.untilHandledOrParkedAfter(0);
@@ -63,9 +60,7 @@ export const retentionDeadlineCases = {
 
 	"retries a failing redriven delivery whatever its topic's age, since its redrive route has none":
 		async (fixture: ContractFixture) => {
-			const clock = new ShiftedClock();
-			const aged = await AgedCharge.start(fixture, clock, failsFirstAttempt);
-			clock.shift(NEAR_AGE_MS);
+			const aged = await AgedCharge.start(fixture, failsFirstAttempt, nearAge);
 			await aged.app.emit(fixture.topic, 1);
 			await aged.untilParked();
 

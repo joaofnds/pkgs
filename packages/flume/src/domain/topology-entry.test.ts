@@ -60,7 +60,7 @@ describe(TopologyEntry, () => {
 			const retired = TopicEntry.of(declaration, DECLARED_AT).retire();
 
 			const reconciled = retired.reconciledTo(
-				TopicEntry.of(declaration, DECLARED_AT + 1),
+				TopicEntry.settingsOf(declaration),
 			);
 
 			expect(reconciled.state).toBe("retired");
@@ -99,9 +99,8 @@ describe(TopologyEntry, () => {
 			});
 
 			it("keeps them when it reconciles the entry to a declaration", () => {
-				const declared = TopicEntry.of(
+				const declared = TopicEntry.settingsOf(
 					ordersCreatedDeclaration({ maxAgeMs: 2 * MINUTE_MS }),
-					DECLARED_AT,
 				);
 
 				const reconciled = TopicEntry.decode(later).reconciledTo(declared);

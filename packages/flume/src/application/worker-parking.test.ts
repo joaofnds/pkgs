@@ -6,7 +6,6 @@ import {
 	JsonCodec,
 	SettlementUnconfirmedError,
 	Subscription,
-	Topic,
 	TopologyReadRefusedError,
 } from "../index";
 import { AlteringDeliveries } from "../test-support/altering-deliveries";
@@ -36,7 +35,6 @@ const PARKED = { acked: false, nacked: false, parked: true };
 const PENDING = { acked: false, nacked: false, parked: false };
 
 describe(Worker, () => {
-	const topic = new Topic("user.created");
 	let broker: FakeBroker;
 	let clock: FakeClock;
 	let probe: FakeProbe;
@@ -282,21 +280,20 @@ describe(Worker, () => {
 			w.register(sub);
 			await w.start(
 				{
-					waiting: [],
-					ended: [],
-					terms: new Map([
-						[sub.key(), { leaseMs, maxAttempts: sub.retry.maxAttempts }],
-					]),
-					retentions: new Map([
+					ready: new Map([
 						[
-							topic.key(),
+							sub.key(),
 							{
-								strategy: "untilAcknowledged",
-								maxAgeMs,
-								deduplicationWindowMs: maxAgeMs,
+								terms: { leaseMs, maxAttempts: sub.retry.maxAttempts },
+								retention: {
+									strategy: "untilAcknowledged",
+									maxAgeMs,
+									deduplicationWindowMs: maxAgeMs,
+								},
 							},
 						],
 					]),
+					ended: [],
 				},
 				unboundedStart(),
 			);

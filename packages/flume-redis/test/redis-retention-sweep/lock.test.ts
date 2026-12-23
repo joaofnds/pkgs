@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import { SHORTEST_SWEEP_SHARE } from "@joaofnds/flume";
+import { SHORTEST_PERIOD_SHARE } from "@joaofnds/flume";
 import { sweepLockKey } from "../../src/redis-keys";
 import { RedisRetentionSweep } from "../../src/redis-retention-sweep";
 import { chargeOf } from "../support/charge-of";
@@ -23,7 +23,7 @@ describe(RedisRetentionSweep, () => {
 		await harness.sweeps.run(topic);
 		const lock = sweepLockKey(topic);
 
-		const nextSweepDueMs = SHORTEST_SWEEP_SHARE * PERIOD_MS;
+		const nextSweepDueMs = SHORTEST_PERIOD_SHARE * PERIOD_MS;
 
 		expect(await harness.server.client.get(lock)).toBe(SWEEP_INSTANCE_ID);
 		expect(await harness.server.client.pTTL(lock)).toBeWithin(

@@ -12,6 +12,7 @@ import { HolderPause } from "../holder-pause";
 import { ParkHold } from "../park-hold";
 import { PositionDeleteHold } from "../position-delete-hold";
 import { BrokerServer } from "../profile";
+import { ServerTimeAhead } from "../server-time-ahead";
 import { SweepRendezvous } from "../sweep-rendezvous";
 import { SweepTurns } from "../sweep-turns";
 import { CaseNames, NAMESPACE } from "./case-names";
@@ -26,6 +27,7 @@ export interface InstanceOptions {
 	readonly positionDeletes?: PositionDeleteHold;
 	readonly sweeps?: SweepRendezvous;
 	readonly turns?: SweepTurns;
+	readonly serverTime?: ServerTimeAhead;
 	readonly deduplication?: boolean;
 	readonly stopDeadlineMs?: number;
 }
@@ -81,6 +83,7 @@ export class CaseInstances {
 			options.positionDeletes,
 			options.sweeps,
 			options.turns,
+			options.serverTime,
 		];
 
 		const app = new Flume({

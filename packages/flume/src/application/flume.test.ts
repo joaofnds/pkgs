@@ -287,7 +287,7 @@ describe(Flume, () => {
 			expect(aged.parkedCauses()).toEqual([]);
 		});
 
-		it("follows the server's clock on each periodic re-read", async () => {
+		it("follows the server's clock on each sweep", async () => {
 			await aged.declareAndStart();
 			clock.advance(60_000);
 			aged.serverClock.set(new Date(startedAt.getTime() + 60_000 - nearAgeMs));

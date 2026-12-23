@@ -4,6 +4,7 @@ import { Broker } from "../ports/consumer";
 import { closeAfter } from "./broker-connection";
 import { DeclarationMode } from "./declaration-mode";
 import { DeclarationOutcome } from "./declaration-outcome";
+import { DeclarationSettler } from "./declaration-settler";
 import { DeclaredTopics } from "./declared-topics";
 import { Declarer } from "./declarer";
 import { DriftRecord } from "./drift-record";
@@ -67,17 +68,23 @@ export class InstanceLifecycle {
 		timers: ReservedTimers,
 		signal: AbortSignal,
 	): Promise<void> {
-		const { broker, serverClock, work } = this.options;
+		const { broker, work, declarer, registrations, serverClock } = this.options;
+		const settler = declarer.settlerToStart(mode);
 
 		try {
 			await broker.connect(signal);
-			await untilAborted(serverClock.sample(), signal);
 
-			const outcome = await untilAborted(this.settled(mode), signal);
+			const outcome = await untilAborted(
+				settler.settle(registrations.declaration()),
+				signal,
+			);
 
 			this.record(outcome);
 
-			await this.consume(outcome, mode, {
+			if (outcome.ready.size > 0)
+				await untilAborted(serverClock.sample(), signal);
+
+			await this.consume(outcome, settler, {
 				cutoff: AbortSignal.any([signal, timers.cutoff]),
 				deadline: timers.deadline,
 			});
@@ -86,15 +93,6 @@ export class InstanceLifecycle {
 
 			await closeAfter(failure, broker, signal);
 		}
-	}
-
-	private settled(mode: DeclarationMode): Promise<DeclarationOutcome> {
-		const { declarer, registrations } = this.options;
-		const declaration = registrations.declaration();
-
-		return mode === "verify"
-			? declarer.verify(declaration)
-			: declarer.declareToStart(declaration);
 	}
 
 	private record(outcome: DeclarationOutcome): void {
@@ -109,20 +107,21 @@ export class InstanceLifecycle {
 
 	private async consume(
 		outcome: DeclarationOutcome,
-		mode: DeclarationMode,
+		settler: DeclarationSettler,
 		signals: StartSignals,
 	): Promise<void> {
 		const { worker, upkeep, sweeper } = this.options;
-		const { waiting, ended, terms, retentions } = outcome;
-		const refused = outcome.refusedPositions.map(
-			({ subscription }) => subscription,
-		);
 
-		await worker.start(
-			{ waiting: [...waiting, ...refused], ended, terms, retentions },
-			signals,
+		await worker.start(outcome, signals);
+		upkeep.start(
+			{
+				undeclaredTopic: outcome.waiting,
+				refusedPosition: outcome.refusedPositions.map(
+					({ subscription }) => subscription,
+				),
+			},
+			settler,
 		);
-		upkeep.start({ undeclared: waiting, refusedPosition: refused }, mode);
 		sweeper.start();
 	}
 

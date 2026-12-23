@@ -2,6 +2,7 @@ import {
 	BrokerResource,
 	Bytes,
 	DeliveryMode,
+	EntryAt,
 	EntryReplacement,
 	FlumeInstance,
 	PositionResource,
@@ -19,7 +20,6 @@ import { BroadcastPositions } from "./broadcast-positions";
 import { CompetingPositions } from "./competing-positions";
 import { JetStreamSession } from "./jetstream-session";
 import { RecordStream } from "./record-stream";
-import { serverTimeMs } from "./server-time";
 import { StreamReplicas } from "./stream-replicas";
 import { TopicConsumers } from "./topic-consumers";
 import { TopicStreams } from "./topic-streams";
@@ -62,16 +62,16 @@ export class NatsTopologyStore implements TopologyStore {
 		);
 	}
 
-	async serverTime(): Promise<number> {
-		return serverTimeMs(await this.record.info());
+	serverTime(): Promise<number> {
+		return this.record.serverTime();
 	}
 
 	readEntry(address: TopologyEntryAddress): Promise<StoredEntry> {
 		return this.record.read(address);
 	}
 
-	createEntry(address: TopologyEntryAddress, entry: Bytes): Promise<void> {
-		return this.record.create(address, entry);
+	createEntry(address: TopologyEntryAddress, entryAt: EntryAt): Promise<Bytes> {
+		return this.record.create(address, entryAt);
 	}
 
 	replaceEntry(

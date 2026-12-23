@@ -6,8 +6,8 @@ import {
 } from "@joaofnds/flume/testing";
 import { CollectingHandler } from "../collecting-handler";
 import { ContractFixture } from "../contract-fixture";
+import { InstanceOptions } from "../drivers/case-instances";
 import { latestRetryStartMs } from "../retry-curve";
-import { ShiftedClock } from "../shifted-clock";
 
 export class AgedCharge {
 	readonly app: Flume;
@@ -16,19 +16,19 @@ export class AgedCharge {
 
 	private constructor(
 		private readonly fixture: ContractFixture,
-		clock: ShiftedClock,
 		react: (event: Event) => Promise<void>,
+		options: InstanceOptions,
 	) {
-		this.app = fixture.instance({ clock, probe: this.probe });
+		this.app = fixture.instance({ ...options, probe: this.probe });
 		this.handler = fixture.handler(react);
 	}
 
 	static async start(
 		fixture: ContractFixture,
-		clock: ShiftedClock,
-		react?: (event: Event) => Promise<void>,
+		react: (event: Event) => Promise<void>,
+		options: InstanceOptions,
 	): Promise<AgedCharge> {
-		const aged = new AgedCharge(fixture, clock, react ?? (async () => {}));
+		const aged = new AgedCharge(fixture, react, options);
 
 		aged.app.topic(fixture.topic, {
 			retention: Retention.untilAcknowledged({

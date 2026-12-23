@@ -1,5 +1,6 @@
 import {
 	Bytes,
+	EntryAt,
 	StoredEntry,
 	SubscriptionEntry,
 	TopicEntry,
@@ -21,18 +22,17 @@ export class ReplacesUnreadableEntries extends TopologyStoreDecorator {
 
 	override async createEntry(
 		address: TopologyEntryAddress,
-		entry: Bytes,
-	): Promise<void> {
+		entryAt: EntryAt,
+	): Promise<Bytes> {
 		const stored = await this.inner.readEntry(address);
-		if (stored.kind === "present" && !readable(stored.bytes, address)) {
-			await this.inner.replaceEntry(address, {
-				current: stored.bytes,
-				next: entry,
-			});
-			return;
-		}
+		if (stored.kind === "absent" || readable(stored.bytes, address))
+			return this.inner.createEntry(address, entryAt);
 
-		await this.inner.createEntry(address, entry);
+		const next = entryAt(await this.inner.serverTime());
+
+		await this.inner.replaceEntry(address, { current: stored.bytes, next });
+
+		return next;
 	}
 }
 

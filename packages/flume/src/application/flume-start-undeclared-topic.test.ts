@@ -3,6 +3,7 @@ import {
 	Flume,
 	InvalidDeclarationError,
 	Retention,
+	type SubscriptionHealth,
 	TopologyReadRefusedError,
 } from "../index";
 import { anError } from "../test-support/an-error";
@@ -21,6 +22,7 @@ import { RecordingHandler } from "../testing/recording-handler";
 
 describe(Flume, () => {
 	const lowestJitter = 0;
+	const SHORTEST_REREAD_MS = 48_000;
 	let server: FakeServer;
 	let clock: FakeClock;
 	let broker: FakeBroker;
@@ -89,7 +91,7 @@ describe(Flume, () => {
 				]).toEqual([{ status: "running" }, true]);
 			});
 
-			it("leaves the subscription waiting until a full period has passed", async () => {
+			it("leaves the subscription waiting until its re-read is due", async () => {
 				const handler = new RecordingHandler();
 				const health = flume.on(
 					{ topic: "orders", subscription: "charge" },
@@ -98,7 +100,7 @@ describe(Flume, () => {
 				await flume.start();
 				await deployment.startedOwnerOf("orders");
 
-				await elapse(clock, 59_999);
+				await elapse(clock, SHORTEST_REREAD_MS - 1);
 
 				expect(health.state).toEqual({ status: "starting" });
 			});
@@ -177,6 +179,45 @@ describe(Flume, () => {
 					await elapse(clock, 60_000);
 
 					expect(health.state).toEqual({ status: "starting" });
+				});
+			});
+
+			describe("when the server's time cannot be read once the topic is declared", () => {
+				let health: SubscriptionHealth;
+
+				beforeEach(async () => {
+					health = flume.on(
+						{ topic: "orders", subscription: "charge" },
+						new RecordingHandler(),
+					);
+					await flume.start();
+					await deployment.startedOwnerOf("orders");
+					broker.failTimeReadsWith(new Error("connection reset"));
+
+					await elapse(clock, SHORTEST_REREAD_MS);
+				});
+
+				it("reports the subscription and the broker's error", () => {
+					expect(probe.topologyRereadFailures).toEqual([
+						{
+							topic: "orders",
+							namespace: "billing",
+							subscription: "charge",
+							cause: {
+								name: "Error",
+								message: "connection reset",
+								stack: expect.any(String),
+							},
+						},
+					]);
+				});
+
+				it("starts the subscription at the next re-read", async () => {
+					broker.restoreTimeReads();
+
+					await elapse(clock, SHORTEST_REREAD_MS);
+
+					expect(health.state).toEqual({ status: "running" });
 				});
 			});
 

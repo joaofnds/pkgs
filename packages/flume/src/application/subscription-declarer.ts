@@ -1,165 +1,113 @@
 import { DeliveryMode } from "../domain/delivery-mode";
-import { InvalidDeclarationError } from "../domain/invalid-declaration-error";
 import { Subscription } from "../domain/subscription";
 import { SubscriptionEntry } from "../domain/subscription-entry";
 import { SubscriptionStart } from "../domain/subscription-start";
-import { TopologyLostError } from "../ports/topology-lost-error";
+import { TopicSettings } from "../domain/topic-entry";
 import {
-	PositionResource,
-	TopologyEntryAddress,
-	TopologyStore,
-} from "../ports/topology-store";
-import { TopologyWriteRefusedError } from "../ports/topology-write-refused-error";
-import {
-	DeclaredEntry,
-	EndedEntry,
-	LOST,
-	lostWith,
+	DeclaredPosition,
 	NOT_DECLARED,
-	PositionRefused,
+	PositionSettlement,
 	RETIRED,
 } from "./declaration-settlement";
-import { subscriptionEntry, topicEntry } from "./entry-ref";
+import { subscriptionEntry } from "./entry-ref";
+import { PositionSource, PresentPosition } from "./position-source";
 import { recordedTerms } from "./recorded-terms";
+import { requireRetainingTopic } from "./retained-start";
 import { driftFrom } from "./topology-drift";
 import { TopologyRecord } from "./topology-record";
 
-/** A broadcast position belongs to one instance, so only an instance that starts reads its own. */
-export const NO_POSITION_READ: PositionResource = Object.freeze({
-	kind: "present",
-	settings: [],
-});
-
-type SubscriptionSettlement = DeclaredEntry | EndedEntry | PositionRefused;
-
-export interface SubscriptionDeclaring {
-	readonly recreating: boolean;
-	readonly startsInstance: boolean;
-}
-
 export class SubscriptionDeclarer {
 	constructor(
-		private readonly store: TopologyStore,
 		private readonly record: TopologyRecord,
+		private readonly positions: Readonly<Record<DeliveryMode, PositionSource>>,
 	) {}
 
 	async declare(
 		subscription: Subscription,
-		declaredAt: number,
-		{ recreating, startsInstance }: SubscriptionDeclaring,
-	): Promise<SubscriptionSettlement> {
-		const ref = subscriptionEntry(subscription);
-		const own = SubscriptionEntry.of(subscription, declaredAt);
-		const held = await this.record.read(ref);
-		if (
-			held?.entry.state === "retired" &&
-			!(recreating && (await this.record.reactivate(ref, held, own)))
-		)
-			return RETIRED;
+		topic: TopicSettings,
+	): Promise<PositionSettlement> {
+		const recorded = await this.record.entry(subscriptionEntry(subscription));
+		if (recorded === undefined) return this.first(subscription, topic);
 
-		const start = held === undefined ? subscription.from : "new";
-		if (start === "retained") await this.requireRetainingTopic(subscription);
-
-		const position = await this.declaredPosition(subscription, start, {
-			mustExist: held !== undefined && !recreating,
-			startsInstance,
-		});
-		if (position.kind === "ended" || position.kind === "position-refused")
-			return position;
-
-		const recorded = await this.record.writeIfAbsent(ref, own);
-
-		return declared(position, { address: ref.address, recorded, own });
+		return this.verified(subscription, recorded);
 	}
 
-	async verify(
-		subscription: Subscription,
-		declaredAt: number,
-	): Promise<SubscriptionSettlement> {
-		const ref = subscriptionEntry(subscription);
-		const recorded = await this.record.entry(ref);
+	async verify(subscription: Subscription): Promise<PositionSettlement> {
+		const recorded = await this.record.entry(subscriptionEntry(subscription));
 		if (recorded === undefined) return NOT_DECLARED;
 
+		return this.verified(subscription, recorded);
+	}
+
+	async recreate(
+		subscription: Subscription,
+		topic: TopicSettings,
+	): Promise<PositionSettlement> {
+		const ref = subscriptionEntry(subscription);
+		if ((await this.record.entry(ref)) === undefined)
+			return this.first(subscription, topic);
+
+		const reactivated = await this.record.reactivate(ref, (declaredAt) =>
+			SubscriptionEntry.of(subscription, declaredAt),
+		);
+		if (!reactivated) return RETIRED;
+
+		return this.foundOrCreated(subscription, "new");
+	}
+
+	private async verified(
+		subscription: Subscription,
+		recorded: SubscriptionEntry,
+	): Promise<PositionSettlement> {
 		if (recorded.state === "retired") return RETIRED;
 
-		const position = await this.declaredPosition(subscription, "new", {
-			mustExist: true,
-			startsInstance: true,
-		});
-		if (position.kind === "ended" || position.kind === "position-refused")
-			return position;
+		const position =
+			await this.positions[subscription.delivery].recorded(subscription);
+		if (position.kind !== "present") return position;
 
-		const own = SubscriptionEntry.of(subscription, declaredAt);
-
-		return declared(position, { address: ref.address, recorded, own });
+		return declared(subscription, position, recorded);
 	}
 
-	private async declaredPosition(
+	private async first(
+		subscription: Subscription,
+		topic: TopicSettings,
+	): Promise<PositionSettlement> {
+		if (subscription.from === "retained") requireRetainingTopic(topic);
+
+		return this.foundOrCreated(subscription, subscription.from);
+	}
+
+	private async foundOrCreated(
 		subscription: Subscription,
 		start: SubscriptionStart,
-		{
-			mustExist,
-			startsInstance,
-		}: { readonly mustExist: boolean; readonly startsInstance: boolean },
-	): Promise<PositionResource | EndedEntry | PositionRefused> {
-		const competing = subscription.delivery === DeliveryMode.Competing;
-		if (!competing && !startsInstance) return NO_POSITION_READ;
+	): Promise<PositionSettlement> {
+		const position = await this.positions[subscription.delivery].unrecorded(
+			subscription,
+			start,
+		);
+		if (position.kind !== "present") return position;
 
-		const inspected = await this.store.inspectPosition(subscription);
-		if (inspected.kind === "present") return inspected;
+		const recorded = await this.record.writeIfAbsent(
+			subscriptionEntry(subscription),
+			(declaredAt) => SubscriptionEntry.of(subscription, declaredAt),
+		);
 
-		if (competing && mustExist) return lostWith(inspected.lost);
-
-		return this.createdPosition(subscription, start);
+		return declared(subscription, position, recorded);
 	}
-
-	private async createdPosition(
-		subscription: Subscription,
-		start: SubscriptionStart,
-	): Promise<PositionResource | EndedEntry | PositionRefused> {
-		try {
-			await this.store.createPosition(subscription, start);
-		} catch (cause) {
-			if (cause instanceof TopologyLostError) return LOST;
-
-			if (
-				cause instanceof TopologyWriteRefusedError &&
-				subscription.delivery === DeliveryMode.Broadcast
-			)
-				return { kind: "position-refused", cause };
-
-			throw cause;
-		}
-
-		return this.store.inspectPosition(subscription);
-	}
-
-	private async requireRetainingTopic(
-		subscription: Subscription,
-	): Promise<void> {
-		const topic = await this.record.entry(topicEntry(subscription.topic));
-		if (!topic?.canStartFromRetained())
-			throw new InvalidDeclarationError({
-				field: "from",
-				requirement:
-					"new, or retained on a topic whose record entry holds the window strategy",
-			});
-	}
-}
-
-interface SubscriptionEntries {
-	readonly address: TopologyEntryAddress;
-	readonly recorded: SubscriptionEntry;
-	readonly own: SubscriptionEntry;
 }
 
 function declared(
-	position: PositionResource,
-	entries: SubscriptionEntries,
-): DeclaredEntry {
+	subscription: Subscription,
+	position: PresentPosition,
+	recorded: SubscriptionEntry,
+): DeclaredPosition {
 	return {
 		kind: "declared",
-		drift: driftFrom(position, entries),
-		terms: recordedTerms(position, entries.recorded),
+		drift: driftFrom(position, {
+			address: subscriptionEntry(subscription).address,
+			recorded,
+			own: SubscriptionEntry.settingsOf(subscription),
+		}),
+		terms: recordedTerms(position, recorded),
 	};
 }

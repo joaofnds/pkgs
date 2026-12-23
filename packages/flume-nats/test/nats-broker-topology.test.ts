@@ -11,6 +11,7 @@ import {
 	Broker,
 	DeliveryMode,
 	Topic,
+	TopologyLostError,
 	TopologyReadRefusedError,
 } from "@joaofnds/flume";
 import { Declarer, Retirer } from "@joaofnds/flume/testing";
@@ -38,6 +39,7 @@ import { JetStreamInspector } from "./support/jetstream-inspector";
 import { labelPrintOf } from "./support/label-print-of";
 import { labelPrintStreams } from "./support/label-print-streams";
 import { OpenedBrokers } from "./support/opened-brokers";
+import { OpenedFlumes } from "./support/opened-flumes";
 import { RecordStream } from "./support/record-stream";
 import { SubscriptionStreams } from "./support/subscription-streams";
 import { uniqueTestTopic } from "./support/unique-test-topic";
@@ -58,6 +60,29 @@ describe(NatsBroker, () => {
 	afterAll(() => inspector.close());
 
 	afterEach(() => brokers.close());
+
+	describe("when nothing is declared on the server", () => {
+		beforeEach(() => record.delete());
+
+		it("creates no record stream on a start that verifies", async () => {
+			await using flumes = new OpenedFlumes();
+			const { topic } = uniqueTestTopic();
+			const flume = flumes.open();
+			flume.topic(topic.name);
+
+			await flume.start({ declare: "verify" });
+
+			expect(await inspector.streamNames()).not.toContain(TOPOLOGY_STREAM);
+		});
+
+		it("rejects a read of the server's time as lost topology", async () => {
+			const broker = await brokers.connect();
+
+			expect(await rejectionOf(broker.topology.serverTime())).toBeInstanceOf(
+				TopologyLostError,
+			);
+		});
+	});
 
 	describe("retire", () => {
 		let topic: Topic;
@@ -474,9 +499,12 @@ describe(NatsBroker, () => {
 		it.each([
 			{
 				stream: "the record stream",
-				create: async (broker: Broker, _topic: Topic) => {
+				create: async (broker: Broker, topic: Topic) => {
 					await record.delete();
-					return broker.topology.serverTime();
+					return broker.topology.createEntry(
+						{ kind: "topic", topic },
+						() => new Uint8Array(),
+					);
 				},
 			},
 			{

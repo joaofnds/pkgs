@@ -11,6 +11,7 @@ import { ending } from "../readings/ending";
 import { outcomeOf } from "../readings/outcome-of";
 import { ownerOf } from "../readings/owner-of";
 import { ownershipOf } from "../readings/ownership-of";
+import { createdRecord } from "../setups/created-record";
 import { declared } from "../setups/declared";
 import { emitNumbered } from "../setups/emit-numbered";
 import { startedOwner } from "../setups/started-owner";
@@ -27,6 +28,7 @@ export const declarationCases = {
 				{ topic: fixture.topic, subscription: "charge" },
 				fixture.handler(),
 			);
+			await createdRecord(fixture);
 			const from = await fixture.resources.serverTime();
 
 			await app.start();

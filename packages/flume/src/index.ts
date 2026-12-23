@@ -127,6 +127,7 @@ export {
 	type Dialling,
 	dialUntilConnected,
 } from "./mechanism/dial-until-connected";
+export { SHORTEST_PERIOD_SHARE } from "./mechanism/jittered-period";
 export { observeSafely } from "./mechanism/observe-safely";
 export { pause } from "./mechanism/pause";
 export { PermittedSteps } from "./mechanism/permitted-steps";
@@ -217,7 +218,6 @@ export type {
 	SweptGap,
 	TopicSweep,
 } from "./ports/retention-sweep";
-export { SHORTEST_SWEEP_SHARE } from "./ports/retention-sweep";
 export { SettlementUnconfirmedError } from "./ports/settlement-unconfirmed-error";
 export type { SweepRefusedReason } from "./ports/sweep-refused-error";
 export { SweepRefusedError } from "./ports/sweep-refused-error";
@@ -227,6 +227,7 @@ export { TopologyReadRefusedError } from "./ports/topology-read-refused-error";
 export type {
 	BrokerResource,
 	BrokerSetting,
+	EntryAt,
 	EntryReplacement,
 	PositionResource,
 	SettingValue,

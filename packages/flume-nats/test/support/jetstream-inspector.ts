@@ -47,6 +47,10 @@ export class JetStreamInspector implements JetStreamSession, AsyncDisposable {
 		};
 	}
 
+	streamNames(): Promise<string[]> {
+		return Array.fromAsync(this.manager.streams.names());
+	}
+
 	async streamConfig(stream: string): Promise<StreamConfig> {
 		return (await this.manager.streams.info(stream)).config;
 	}

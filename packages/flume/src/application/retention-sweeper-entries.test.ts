@@ -1,6 +1,9 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 import { Topic } from "../domain/topic";
+import { UnsupportedRecordVersionError } from "../domain/unsupported-record-version-error";
+import { anError } from "../test-support/an-error";
 import { elapse } from "../test-support/elapse";
+import { jsonBytes } from "../test-support/json-bytes";
 import { ordersSubscription } from "../test-support/orders-subscription";
 import { recordSubscription } from "../test-support/record-subscription";
 import { recordTopic } from "../test-support/record-topic";
@@ -159,6 +162,65 @@ describe(RetentionSweeper, () => {
 				swept: store.sweeps.map((sweep) => sweep.topic.name),
 				position: server.inspectPosition(charge).kind,
 			}).toEqual({ swept: ["refunds"], position: "present" });
+		});
+	});
+
+	describe("when a reconcile records another age for the topic", () => {
+		it("sweeps at the recorded age", async () => {
+			sweeping.sweepOrdersKeptFor(MINUTE_MS);
+			recordTopic(server, orders, 2 * MINUTE_MS);
+
+			await elapse(clock, 4_800);
+
+			expect(store.sweeps.map(({ cutoffMs }) => cutoffMs)).toEqual([
+				clock.now().getTime() +
+					SweepingInstance.SERVER_AHEAD_MS -
+					2 * MINUTE_MS,
+			]);
+		});
+	});
+
+	describe("when a later release wrote the entry of a subscription the topic's index lists", () => {
+		beforeEach(async () => {
+			server.createEntry(
+				{ kind: "subscription", subscription: ordersSubscription("charge") },
+				jsonBytes({ version: 2 }),
+			);
+			sweeping.sweepOrdersKeptFor(MINUTE_MS);
+
+			await elapse(clock, 4_800);
+		});
+
+		it("reports that it cannot read the entry", () => {
+			expect(sweeping.failures).toEqual([
+				{
+					topic: orders,
+					cause: anError(UnsupportedRecordVersionError),
+				},
+			]);
+		});
+
+		it("still sweeps the topic", () => {
+			expect(store.sweeps.length).toBe(1);
+		});
+	});
+
+	describe("when a later release wrote the topic's entry", () => {
+		it("reports that it cannot read the entry and sweeps nothing of the topic", async () => {
+			server.createEntry(topicAddress("orders"), jsonBytes({ version: 2 }));
+			sweeping.sweepOrdersKeptFor(MINUTE_MS);
+
+			await elapse(clock, 4_800);
+
+			expect({ failures: sweeping.failures, sweeps: store.sweeps }).toEqual({
+				failures: [
+					{
+						topic: orders,
+						cause: anError(UnsupportedRecordVersionError),
+					},
+				],
+				sweeps: [],
+			});
 		});
 	});
 

@@ -1,9 +1,8 @@
-import { Subscription } from "../domain/subscription";
-import { RecordedSettings } from "./recorded-settings";
+import { GoverningSettings } from "./recorded-settings";
 import { TopologyEnd } from "./topology-end";
 
-export interface StartPlan extends RecordedSettings {
-	readonly waiting: readonly Subscription[];
+export interface StartPlan {
+	readonly ready: ReadonlyMap<string, GoverningSettings>;
 	readonly ended: readonly TopologyEnd[];
 }
 

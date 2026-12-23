@@ -1,11 +1,11 @@
 import { UndeclaredTarget } from "./declaration-incomplete-error";
-import { DeclarationOutcome } from "./declaration-outcome";
+import { DeclarationReport } from "./declaration-outcome";
 
 export function undeclaredTargets({
 	endedTopics,
 	ended,
 	waiting,
-}: DeclarationOutcome): readonly UndeclaredTarget[] {
+}: DeclarationReport): readonly UndeclaredTarget[] {
 	return [
 		...endedTopics.map(({ topic, reason }) => ({ topic: topic.name, reason })),
 		...ended.map(({ subscription, reason }) => ({

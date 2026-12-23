@@ -21,3 +21,13 @@ export type SubscriptionEnding =
 export type TopologyEnd = SubscriptionEnding & {
 	readonly subscription: Subscription;
 };
+
+export function endOf(
+	subscription: Subscription,
+	ending: SubscriptionEnding,
+): TopologyEnd {
+	if (ending.reason === "lost")
+		return { subscription, reason: ending.reason, lost: ending.lost };
+
+	return { subscription, reason: ending.reason };
+}

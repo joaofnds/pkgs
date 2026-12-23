@@ -76,12 +76,13 @@ export class TopicStreams {
 		);
 		if (info === undefined) return { kind: "absent" };
 
+		const settings = this.settings(declaration, info.config);
+		const record = await this.record.info();
+		if (record === undefined) return { kind: "present", settings };
+
 		return {
 			kind: "present",
-			settings: [
-				...this.settings(declaration, info.config),
-				...this.replicas.missing("record", await this.record.info()),
-			],
+			settings: [...settings, ...this.replicas.missing("record", record)],
 		};
 	}
 

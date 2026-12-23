@@ -1,155 +1,85 @@
-import { Subscription } from "../domain/subscription";
-import { TopicDeclaration } from "../domain/topic-declaration";
+import { DeliveryMode } from "../domain/delivery-mode";
 import { Declaration } from "../ports/declaration";
 import { TopologyStore } from "../ports/topology-store";
 import { DeclarationMode } from "./declaration-mode";
 import { DeclarationOutcome } from "./declaration-outcome";
-import {
-	DeclarationSettlement,
-	endedWith,
-	endingUnreadable,
-	NOT_DECLARED,
-	RETIRED,
-	WAITING,
-} from "./declaration-settlement";
-import { DeclarationTally } from "./declaration-tally";
-import { topicEntry } from "./entry-ref";
+import { NOT_DECLARED, WAITING } from "./declaration-settlement";
+import { DeclarationSettler } from "./declaration-settler";
+import { InstancePosition } from "./instance-position";
 import { Recreation } from "./recreation";
+import { SharedPosition } from "./shared-position";
 import { SubscriptionDeclarer } from "./subscription-declarer";
 import { TopicDeclarer } from "./topic-declarer";
 import { TopologyRecord } from "./topology-record";
-
-const NO_RECREATION: Recreation = Object.freeze({
-	topics: [],
-	subscriptions: [],
-});
-
-interface Declaring {
-	readonly mode: DeclarationMode;
-	readonly recreate: Recreation;
-	readonly startsInstance: boolean;
-}
-
-interface Settling extends Declaring {
-	readonly declaredAt: number;
-	readonly declaredTopics: ReadonlySet<string>;
-}
+import { UnreadPosition } from "./unread-position";
 
 export class Declarer {
 	private readonly record: TopologyRecord;
 	private readonly topics: TopicDeclarer;
-	private readonly subscriptions: SubscriptionDeclarer;
+	private readonly starting: SubscriptionDeclarer;
+	private readonly deploying: SubscriptionDeclarer;
 
-	constructor(private readonly store: TopologyStore) {
+	constructor(store: TopologyStore) {
+		const shared = new SharedPosition(store);
+
 		this.record = new TopologyRecord(store);
 		this.topics = new TopicDeclarer(store, this.record);
-		this.subscriptions = new SubscriptionDeclarer(store, this.record);
+		this.starting = new SubscriptionDeclarer(this.record, {
+			[DeliveryMode.Competing]: shared,
+			[DeliveryMode.Broadcast]: new InstancePosition(store),
+		});
+		this.deploying = new SubscriptionDeclarer(this.record, {
+			[DeliveryMode.Competing]: shared,
+			[DeliveryMode.Broadcast]: new UnreadPosition(),
+		});
 	}
 
-	declare(
+	declare(declaration: Declaration): Promise<DeclarationOutcome> {
+		return this.settlerToDeclare().settle(declaration);
+	}
+
+	async recreate(
 		declaration: Declaration,
-		{ recreate = NO_RECREATION }: { readonly recreate?: Recreation } = {},
+		{ topics, subscriptions }: Recreation,
 	): Promise<DeclarationOutcome> {
-		return this.settle(declaration, {
-			mode: "create",
-			recreate,
-			startsInstance: false,
-		});
+		for (const topic of topics) await this.topics.requireRecreatable(topic);
+
+		return new DeclarationSettler(this.record, {
+			topic: (topic) =>
+				topics.includes(topic)
+					? this.topics.recreate(topic)
+					: this.topics.declare(topic),
+			position: (subscription, topic) =>
+				subscriptions.includes(subscription)
+					? this.deploying.recreate(subscription, topic)
+					: this.deploying.declare(subscription, topic),
+			undeclaredTopic: WAITING,
+		}).settle(declaration);
 	}
 
-	declareToStart(declaration: Declaration): Promise<DeclarationOutcome> {
-		return this.settle(declaration, {
-			mode: "create",
-			recreate: NO_RECREATION,
-			startsInstance: true,
-		});
+	settlerToDeclare(): DeclarationSettler {
+		return this.settlerCreatingWith(this.deploying);
 	}
 
-	verify(declaration: Declaration): Promise<DeclarationOutcome> {
-		return this.settle(declaration, {
-			mode: "verify",
-			recreate: NO_RECREATION,
-			startsInstance: true,
-		});
-	}
-
-	private async settle(
-		declaration: Declaration,
-		declaring: Declaring,
-	): Promise<DeclarationOutcome> {
-		const settling: Settling = {
-			...declaring,
-			declaredAt: await this.store.serverTime(),
-			declaredTopics: new Set(
-				declaration.topics.map(({ topic }) => topic.key()),
-			),
-		};
-		const tally = new DeclarationTally();
-
-		for (const topic of declaring.recreate.topics)
-			await this.topics.requireRecreatable(topic, settling.declaredAt);
-
-		for (const declared of declaration.topics)
-			tally.topic(
-				declared.topic,
-				await endingUnreadable(() => this.settleTopic(declared, settling)),
-			);
-
-		for (const subscription of declaration.subscriptions) {
-			const topicEnd = tally.topicEnd(subscription.topic);
-			const settlement = topicEnd
-				? endedWith(topicEnd)
-				: await endingUnreadable(() =>
-						this.settleSubscription(subscription, settling),
-					);
-
-			tally.subscription(subscription, settlement);
-		}
-
-		return tally.outcome();
-	}
-
-	private settleTopic(
-		declaration: TopicDeclaration,
-		{ mode, recreate, declaredAt }: Settling,
-	): Promise<DeclarationSettlement> {
-		if (mode === "verify") return this.topics.verify(declaration, declaredAt);
-
-		return this.topics.declare(declaration, declaredAt, {
-			recreating: recreate.topics.includes(declaration),
-		});
-	}
-
-	private async settleSubscription(
-		subscription: Subscription,
-		settling: Settling,
-	): Promise<DeclarationSettlement> {
-		const { topic } = subscription;
-		if (settling.declaredTopics.has(topic.key()))
-			return this.settlePosition(subscription, settling);
-
-		const recorded = await this.record.entry(topicEntry(topic));
-		if (recorded === undefined)
-			return settling.mode === "verify" ? NOT_DECLARED : WAITING;
-
-		if (recorded.state === "retired") return RETIRED;
-
-		const settlement = await this.settlePosition(subscription, settling);
-		if (settlement.kind !== "declared") return settlement;
-
-		return { ...settlement, topicRetention: recorded.settings };
-	}
-
-	private settlePosition(
-		subscription: Subscription,
-		{ mode, recreate, startsInstance, declaredAt }: Settling,
-	): Promise<DeclarationSettlement> {
+	settlerToStart(mode: DeclarationMode): DeclarationSettler {
 		if (mode === "verify")
-			return this.subscriptions.verify(subscription, declaredAt);
+			return new DeclarationSettler(this.record, {
+				topic: (topic) => this.topics.verify(topic),
+				position: (subscription) => this.starting.verify(subscription),
+				undeclaredTopic: NOT_DECLARED,
+			});
 
-		return this.subscriptions.declare(subscription, declaredAt, {
-			recreating: recreate.subscriptions.includes(subscription),
-			startsInstance,
+		return this.settlerCreatingWith(this.starting);
+	}
+
+	private settlerCreatingWith(
+		subscriptions: SubscriptionDeclarer,
+	): DeclarationSettler {
+		return new DeclarationSettler(this.record, {
+			topic: (topic) => this.topics.declare(topic),
+			position: (subscription, topic) =>
+				subscriptions.declare(subscription, topic),
+			undeclaredTopic: WAITING,
 		});
 	}
 }

@@ -3,11 +3,13 @@ import { DEFAULT_PARKING_AGE_MS } from "../domain/subscription";
 import {
 	DeliveryMode,
 	Flume,
+	InvalidDeclarationError,
 	Retention,
 	RetryPolicy,
 	Topic,
 	TopologyMismatchError,
 } from "../index";
+import { anError } from "../test-support/an-error";
 import { Deployment } from "../test-support/deployment";
 import { ordersSubscription } from "../test-support/orders-subscription";
 import { ordersWith } from "../test-support/orders-with";
@@ -248,6 +250,35 @@ describe(Flume, () => {
 					await rejectionOf(flume.declare({ reconcile: true }));
 
 					expect(server.topicEntry("invoices")).toEqual(invoices);
+				});
+			});
+
+			describe("when a new subscription asks for messages its topic does not retain", () => {
+				const archive = { topic: "orders", subscription: "archive" };
+
+				it("refuses the reconcile naming the start", async () => {
+					flume.topic("orders", { retention: hourly });
+					flume.on(archive, new RecordingHandler(), { from: "retained" });
+
+					const failure = await rejectionOf(flume.declare({ reconcile: true }));
+
+					expect(failure).toEqual(
+						anError(InvalidDeclarationError, { field: "from" }),
+					);
+				});
+
+				it("writes no entry of the declaration", async () => {
+					await deployment.started(
+						(earlier) => earlier.topic("orders", { retention: hourly }),
+						{ clock },
+					);
+					const recorded = server.topicEntry("orders");
+					flume.topic("orders", { retention: daily });
+					flume.on(archive, new RecordingHandler(), { from: "retained" });
+
+					await rejectionOf(flume.declare({ reconcile: true }));
+
+					expect(server.topicEntry("orders")).toEqual(recorded);
 				});
 			});
 

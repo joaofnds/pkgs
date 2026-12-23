@@ -9,6 +9,7 @@ export class TopologyFaults implements TopologyGuards {
 	private holding = false;
 	private callError: unknown;
 	private lengthReadError: unknown;
+	private timeReadError: unknown;
 	private entryReadFailure?: EntryReadFailure;
 
 	constructor(
@@ -30,6 +31,14 @@ export class TopologyFaults implements TopologyGuards {
 
 	restoreLengthReads(): void {
 		this.lengthReadError = undefined;
+	}
+
+	failTimeReadsWith(error: unknown): void {
+		this.timeReadError = error;
+	}
+
+	restoreTimeReads(): void {
+		this.timeReadError = undefined;
 	}
 
 	failEntryReads(failure: EntryReadFailure): void {
@@ -55,6 +64,12 @@ export class TopologyFaults implements TopologyGuards {
 		if (this.lengthReadError !== undefined) throw this.lengthReadError;
 
 		await this.call();
+	}
+
+	async timeRead(): Promise<void> {
+		if (this.timeReadError !== undefined) throw this.timeReadError;
+
+		await this.everyOtherCall();
 	}
 
 	async everyOtherCall(): Promise<void> {
