@@ -61,14 +61,6 @@ export class RedisConsumer implements PreparedConsumer {
 		const { sub, terms, reading, control, transactions, instance } = options;
 		const reader = reading.connection;
 
-		this.sub = sub;
-		this.slots = new DeliverySlots(sub.slots);
-		this.deliver = options.deliver;
-		this.reading = reading;
-		this.reader = reader;
-		this.control = control;
-		this.instance = instance;
-		this.redeliveries = new RedeliveryCheck(instance.clock);
 		const context = {
 			sub,
 			position: positionOf(sub, instance.id),
@@ -82,6 +74,14 @@ export class RedisConsumer implements PreparedConsumer {
 			sweepFailed: (cause: unknown) => this.owner.sweepFailed(cause),
 		};
 
+		this.sub = sub;
+		this.slots = new DeliverySlots(sub.slots);
+		this.deliver = options.deliver;
+		this.reading = reading;
+		this.reader = reader;
+		this.control = control;
+		this.instance = instance;
+		this.redeliveries = new RedeliveryCheck(instance.clock);
 		this.topic = new RedisRoute("topic", context);
 		if (sub.delivery === DeliveryMode.Competing)
 			this.redrive = new RedisRoute("redrive", context);
@@ -209,7 +209,9 @@ export class RedisConsumer implements PreparedConsumer {
 
 		this.stopping = true;
 		void this.reading.end();
+
 		for (const route of this.routes) void route.stop();
+
 		this.owner.fail(reason, cause);
 	}
 

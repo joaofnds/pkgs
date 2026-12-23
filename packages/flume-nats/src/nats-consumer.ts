@@ -64,8 +64,21 @@ export class NatsConsumer implements PreparedConsumer {
 	private readonly deletePosition: () => Promise<void>;
 	private readonly topicBackoff: PullBackoff;
 	private readonly redriveBackoff: PullBackoff;
+	private readonly endingOnLoss: ParkingPublisher = {
+		publish: async (destination, frame, messageId) => {
+			try {
+				await this.parking.publish(destination, frame, messageId);
+			} catch (cause) {
+				if (cause instanceof TopologyLostError) this.end("lost", cause);
+
+				throw cause;
+			}
+		},
+	};
 
 	constructor(options: NatsConsumerOptions) {
+		const { clock, random } = options.instance;
+
 		this.sub = options.sub;
 		this.slots = new DeliverySlots(options.sub.slots);
 		this.terms = options.terms;
@@ -76,8 +89,6 @@ export class NatsConsumer implements PreparedConsumer {
 		this.flush = options.flush;
 		this.parking = options.parking;
 		this.deletePosition = options.deletePosition;
-		const { clock, random } = options.instance;
-
 		this.topicBackoff = new PullBackoff({ clock, random, terms: this.terms });
 		this.redriveBackoff = new PullBackoff({ clock, random, terms: this.terms });
 	}
@@ -136,6 +147,7 @@ export class NatsConsumer implements PreparedConsumer {
 			}
 
 			await this.pullRedriven();
+
 			if (
 				this.slots.free === 0 ||
 				this.stopping ||
@@ -174,6 +186,7 @@ export class NatsConsumer implements PreparedConsumer {
 		const woken = Promise.withResolvers<void>();
 
 		this.wake = woken.resolve;
+
 		const unwatch = this.connection.onChange(woken.resolve);
 		const cancel =
 			delayMs === undefined
@@ -188,7 +201,9 @@ export class NatsConsumer implements PreparedConsumer {
 	private halt(): void {
 		this.stopping = true;
 		this.wake();
+
 		for (const unwatch of this.unwatch) unwatch();
+
 		this.pull?.stop();
 	}
 
@@ -209,6 +224,7 @@ export class NatsConsumer implements PreparedConsumer {
 				batch,
 				expiresMs: pullExpiryMs(this.terms.leaseMs),
 			});
+
 			for await (const msg of this.pull)
 				this.slots.run(this.delivered(route, msg, pulledAtMs), this.deliver);
 
@@ -258,6 +274,7 @@ export class NatsConsumer implements PreparedConsumer {
 		if (this.stopping || this.lookingUp || !this.connection.connected) return;
 
 		this.lookingUp = true;
+
 		const loss = await this.lossOf(route);
 
 		this.lookingUp = false;
@@ -274,15 +291,4 @@ export class NatsConsumer implements PreparedConsumer {
 
 		return undefined;
 	}
-
-	private readonly endingOnLoss: ParkingPublisher = {
-		publish: async (destination, frame, messageId) => {
-			try {
-				await this.parking.publish(destination, frame, messageId);
-			} catch (cause) {
-				if (cause instanceof TopologyLostError) this.end("lost", cause);
-				throw cause;
-			}
-		},
-	};
 }
