@@ -33,6 +33,7 @@ export function connectionOptions(
 		timeout: DIAL_TIMEOUT_MS,
 		maxReconnectAttempts: -1,
 		ignoreAuthErrorAbort: true,
+		noAsyncTraces: true,
 		reconnectDelayHandler: () => 0,
 		reconnectToServer: (servers) => {
 			const [server] = servers;

@@ -41,6 +41,12 @@ describe(connectionOptions, () => {
 		expect(options.ignoreAuthErrorAbort).toBe(true);
 	});
 
+	it("records no stack trace of each request it sends", () => {
+		const options = connectionOptions({ servers }, new FakeRandom());
+
+		expect(options.noAsyncTraces).toBe(true);
+	});
+
 	it("requires TLS of tls: servers", () => {
 		const options = connectionOptions(
 			{ servers: ["tls://127.0.0.1:4222"] },
