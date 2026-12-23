@@ -17,7 +17,15 @@ export class ServerClock {
 		this.aheadMs = serverMs - this.clock.monotonicNow();
 	}
 
-	nowMs(): number {
+	agoMs(ageMs: number): number {
+		return this.nowMs() - ageMs;
+	}
+
+	remainingMs(untilServerMs: number): number {
+		return untilServerMs - this.nowMs();
+	}
+
+	private nowMs(): number {
 		return this.clock.monotonicNow() + this.aheadMs;
 	}
 }

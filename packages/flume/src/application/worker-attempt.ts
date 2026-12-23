@@ -149,8 +149,8 @@ export class WorkerAttempt {
 
 		if (msg.route === "redrive") return Number.POSITIVE_INFINITY;
 
-		return (
-			msg.storedAtServerMs + terms.maxAgeMs - this.services.serverClock.nowMs()
+		return this.services.serverClock.remainingMs(
+			msg.storedAtServerMs + terms.maxAgeMs,
 		);
 	}
 

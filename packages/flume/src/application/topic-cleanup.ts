@@ -9,24 +9,20 @@ import { Topic } from "../domain/topic";
 import { TopicSettings } from "../domain/topic-entry";
 import { UnreadableRecordEntryError } from "../domain/unreadable-record-entry-error";
 import { SweepPermissions } from "../mechanism/sweep-permissions";
-import { Clock } from "../ports/clock";
 import { refusedPermission } from "../ports/refused-permission";
 import {
 	ParkedExpiry,
-	ParkingSweep,
 	RetentionSweep,
 	SweptGap,
 } from "../ports/retention-sweep";
 import { TopologyStore } from "../ports/topology-store";
-import { DeadPositions } from "./dead-positions";
+import { DeadPositions, DeadPositionsOptions } from "./dead-positions";
 import { subscriptionEntry, topicEntry } from "./entry-ref";
 import { ServerClock } from "./server-clock";
 import { TopologyRecord } from "./topology-record";
 
-export interface TopicCleanupOptions {
-	readonly instanceId: string;
+export interface TopicCleanupOptions extends DeadPositionsOptions {
 	readonly store: RetentionSweep;
-	readonly clock: Clock;
 	readonly serverClock: ServerClock;
 	readonly topology: TopologyStore;
 	readonly failed: (topic: Topic, cause: unknown) => void;
@@ -43,7 +39,7 @@ export interface SweepTurn {
 
 interface ListedSubscription {
 	readonly subscription: SubscriptionAddress;
-	readonly entry?: SubscriptionEntry;
+	readonly entry: SubscriptionEntry;
 }
 
 interface ActiveSubscription {
@@ -60,7 +56,7 @@ interface PermittedDelete {
 export class TopicCleanup {
 	private readonly record: TopologyRecord;
 	private readonly permissions: SweepPermissions;
-	private readonly deadPositions = new DeadPositions();
+	private readonly deadPositions: DeadPositions;
 
 	constructor(private readonly options: TopicCleanupOptions) {
 		this.record = new TopologyRecord(options.topology);
@@ -68,6 +64,7 @@ export class TopicCleanup {
 			clock: options.clock,
 			deniedPermission: refusedPermission,
 		});
+		this.deadPositions = new DeadPositions(options);
 	}
 
 	async clean(turn: SweepTurn): Promise<void> {
@@ -83,7 +80,7 @@ export class TopicCleanup {
 		const listed = await this.listed(topic);
 
 		for (const { subscription, entry } of listed)
-			if (entry?.state === "retired")
+			if (entry.state === "retired")
 				await this.deleteRetiredPosition(subscription);
 
 		await this.removeDeadPositions(topic, listed);
@@ -107,8 +104,10 @@ export class TopicCleanup {
 
 		for (const subscription of await this.options.topology.listSubscriptions(
 			topic,
-		))
-			listed.push({ subscription, entry: await this.entryOf(subscription) });
+		)) {
+			const entry = await this.entryOf(subscription);
+			if (entry) listed.push({ subscription, entry });
+		}
 
 		return listed;
 	}
@@ -155,21 +154,14 @@ export class TopicCleanup {
 		topic: Topic,
 		listed: readonly ListedSubscription[],
 	): Promise<void> {
-		const { store, clock, instanceId, failed } = this.options;
-		const thresholds = broadcastThresholds(listed);
+		const { store, failed } = this.options;
 
 		try {
-			const atMs = clock.monotonicNow();
-			const observation = await store.observePositions(topic);
-			const dead = this.deadPositions.judge(
+			const dead = await this.deadPositions.find({
 				topic,
-				observation,
-				atMs,
-				(position) =>
-					position.instanceId === instanceId
-						? undefined
-						: thresholds.get(position.subscription.key()),
-			);
+				thresholds: broadcastThresholds(listed),
+				observe: () => store.observePositions(topic),
+			});
 
 			for (const position of dead) {
 				await store.deleteInstancePosition(position);
@@ -189,34 +181,25 @@ export class TopicCleanup {
 		try {
 			await serverClock.sample();
 
-			const nowMs = serverClock.nowMs();
-
 			await store.sweep({
 				topic,
 				strategy,
-				cutoffServerMs: nowMs - maxAgeMs,
+				cutoffServerMs: serverClock.agoMs(maxAgeMs),
 				periodMs,
 				signal,
 				counted,
-				parkings: parkings(listed, nowMs),
+				parkings: activeIn(listed, DeliveryMode.Competing).map(
+					({ subscription, settings }) => ({
+						subscription,
+						cutoffServerMs: serverClock.agoMs(settings.parkingAgeMs),
+					}),
+				),
 				expired,
 			});
 		} catch (cause) {
 			failed(topic, cause);
 		}
 	}
-}
-
-function parkings(
-	listed: readonly ListedSubscription[],
-	nowMs: number,
-): readonly ParkingSweep[] {
-	return activeIn(listed, DeliveryMode.Competing).map(
-		({ subscription, settings }) => ({
-			subscription,
-			cutoffServerMs: nowMs - settings.parkingAgeMs,
-		}),
-	);
 }
 
 function broadcastThresholds(
@@ -237,7 +220,7 @@ function activeIn(
 	delivery: DeliveryMode,
 ): readonly ActiveSubscription[] {
 	return listed.flatMap(({ subscription, entry }) =>
-		entry?.state === "active" && entry.settings.delivery === delivery
+		entry.state === "active" && entry.settings.delivery === delivery
 			? [{ subscription, settings: entry.settings }]
 			: [],
 	);
