@@ -60,7 +60,7 @@ describe(LoggingProbe, () => {
 		]);
 	});
 
-	it("logs a publish failure at error with the topic, class, cause and message", () => {
+	it("logs a publish failure at error with the topic, the error's message and the reason", () => {
 		probe.publishFailed(topic, {
 			name: "PublishRefusedError",
 			reason: "disconnected",
@@ -73,9 +73,8 @@ describe(LoggingProbe, () => {
 				event: "flume.publish_failed",
 				fields: {
 					topic: "user.created",
-					error: "PublishRefusedError",
+					error: "publish refused: disconnected",
 					reason: "disconnected",
-					message: "publish refused: disconnected",
 				},
 			},
 		]);

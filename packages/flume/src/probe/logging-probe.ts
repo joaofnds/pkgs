@@ -84,9 +84,8 @@ export class LoggingProbe implements Probe {
 	): void | PromiseLike<void> {
 		return this.logger.error("flume.publish_failed", {
 			topic: topic.name,
-			error: failure.name,
+			error: failure.message,
 			reason: failure.reason,
-			message: failure.message,
 		});
 	}
 
