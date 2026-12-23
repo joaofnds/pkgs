@@ -47,6 +47,8 @@ const COMMAND_KINDS: Record<ConnectionKind, readonly CommandKind[]> = {
 				"XPENDING redrive IDLE",
 				"XCLAIM stream",
 				"XCLAIM redrive",
+				"XPENDING stream range",
+				"XPENDING redrive range",
 				"XREADGROUP stream",
 				"XREADGROUP redrive",
 			],
@@ -93,8 +95,8 @@ const COMMAND_KINDS: Record<ConnectionKind, readonly CommandKind[]> = {
 			commands: ["XPENDING stream range", "XPENDING redrive range"],
 		},
 		{
-			name: "record reads",
-			commands: ["GET topic", "GET sub", "EXISTS topic", "EXISTS sub"],
+			name: "record reads and the first write of an entry",
+			commands: ["GET topic", "GET sub", "SET topic NX", "SET sub NX"],
 		},
 		{ name: "server-time samples", commands: ["TIME"] },
 		{ name: "memory reads", commands: ["INFO MEMORY"] },
@@ -186,10 +188,8 @@ const COMMAND_KINDS: Record<ConnectionKind, readonly CommandKind[]> = {
 	],
 	transaction: [
 		{
-			name: "record writes",
+			name: "record replacements",
 			commands: [
-				"SET topic NX",
-				"SET sub NX",
 				"WATCH topic",
 				"WATCH sub",
 				"watched GET topic",
@@ -204,6 +204,7 @@ const COMMAND_KINDS: Record<ConnectionKind, readonly CommandKind[]> = {
 			name: "the sweep's chunks and counts",
 			commands: [
 				"WATCH intent",
+				"XRANGE park",
 				"watched XRANGE intent",
 				"watched EXISTS stream",
 				"watched XINFO STREAM stream",
