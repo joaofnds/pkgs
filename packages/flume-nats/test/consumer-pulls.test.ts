@@ -14,6 +14,7 @@ import { AckPolicy } from "@nats-io/jetstream";
 import { headers, nanos, TimeoutError } from "@nats-io/transport-node";
 import { ConsumerPulls } from "../src/consumer-pulls";
 import { pullSubject } from "../src/nats-names";
+import { Pull } from "../src/pull-source";
 import { PullStatusError } from "../src/pull-status-error";
 import { consumerPullsOver } from "./support/consumer-pulls-over";
 import { deliveredBodies } from "./support/delivered-bodies";
@@ -222,7 +223,10 @@ describe(ConsumerPulls, () => {
 			},
 		);
 
-		describe("when stopped", () => {
+		describe.each([
+			{ when: "stopped", end: (pull: Pull) => pull.stop() },
+			{ when: "drained", end: (pull: Pull) => pull.drain() },
+		])("when $when", ({ end }) => {
 			it("ends without a failure", async () => {
 				const pull = consumerPullsOver(inspector.connection, {
 					kind: "waiting",
@@ -232,7 +236,7 @@ describe(ConsumerPulls, () => {
 				await server.nextRequest();
 				const bodies = deliveredBodies(pull);
 
-				pull.stop();
+				end(pull);
 
 				expect({ bodies: await bodies, timers: clock.pendingTimers }).toEqual({
 					bodies: [],

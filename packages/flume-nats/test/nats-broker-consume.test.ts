@@ -32,6 +32,7 @@ import {
 import { JetStreamApiError, JetStreamManager } from "@nats-io/jetstream";
 import { PermissionViolationError } from "@nats-io/transport-node";
 import { NatsBroker } from "../src/nats-broker";
+import { consumerName, pullSubject, topicStreamName } from "../src/nats-names";
 import { labelPrintSubscription } from "../src/test-support/label-print-subscription";
 import { ReceivedDelivery } from "../src/test-support/received-delivery";
 import { brokerUrl } from "./broker-url";
@@ -118,6 +119,42 @@ describe(NatsBroker, () => {
 				settled.filter(({ status }) => status === "fulfilled").length,
 				await topicPosition.ackPending(),
 			]).toEqual([20, 0]);
+		});
+
+		describe("when it stops while a delivery is on its way from the server", () => {
+			it("runs the delivery", async () => {
+				using proxy = await FaultProxy.start(brokerUrl());
+				const { topic, token } = uniqueTestTopic();
+				const { topicPosition } = labelPrintStreams(inspector, token);
+				const declared = declaration(topic);
+				const [sub] = declared.subscriptions;
+				const publisher = await brokers.connect();
+				const broker = await brokers.connect({ servers: [proxy.url] });
+				await new Declarer(broker.topology).declare(declared);
+				const received: Uint8Array[] = [];
+				void proxy.holdRepliesAfter(
+					pullSubject({
+						stream: topicStreamName(topic),
+						consumer: consumerName(sub),
+					}),
+				);
+				const consumer = await consumers.consume(broker, sub, async (msg) => {
+					received.push(msg.body);
+				});
+				await publishedEach(publisher, topic, [1]);
+				await pollUntil(
+					"the server has sent the delivery",
+					async () => (await topicPosition.ackPending()) === 1,
+					5_000,
+					systemClock,
+				);
+
+				const stopping = consumer.stop();
+				proxy.resume();
+				await stopping;
+
+				expect(received).toEqual([new Uint8Array([1])]);
+			});
 		});
 
 		describe("when its redrive route holds a message", () => {

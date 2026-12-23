@@ -7,7 +7,7 @@ import {
 	pollUntil,
 	tally,
 } from "@joaofnds/flume-test-support";
-import { RequestError, TimeoutError } from "@nats-io/transport-node";
+import { TimeoutError } from "@nats-io/transport-node";
 import { NatsBroker } from "../src/nats-broker";
 import {
 	consumerName,
@@ -272,10 +272,9 @@ describe(NatsBroker, () => {
 			});
 
 			describe("when it stops", () => {
-				it("reports the server's failure to confirm the end of its pull", async () => {
+				it("ends its pull once the connection drops before the server confirms it", async () => {
 					using proxy = await FaultProxy.start(brokerUrl());
 					await using subscription = await ProxiedSubscription.through(proxy);
-					const failures = new ReadFailures(subscription.consumer);
 					const confirming = proxy.stallOn("PING");
 
 					const stopping = subscription.consumer.stop();
@@ -284,7 +283,7 @@ describe(NatsBroker, () => {
 					proxy.sever();
 					await stopping;
 
-					expect(failures.causes).toEqual([expect.any(RequestError)]);
+					expect(subscription.consumer.lifetime.state.status).toBe("stopped");
 				});
 			});
 		});

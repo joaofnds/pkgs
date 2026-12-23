@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import {
+	DeliveredMessage,
 	DeliveryMode,
 	extensionIntervalMs,
 	MAX_LEASE_MS,
@@ -35,6 +36,7 @@ import { SpyPulls } from "./test-support/spy-pulls";
 import { StubArrivingPull } from "./test-support/stub-arriving-pull";
 import { StubEndedPull } from "./test-support/stub-ended-pull";
 import { StubJoinedPull } from "./test-support/stub-joined-pull";
+import { StubUnconfirmedPull } from "./test-support/stub-unconfirmed-pull";
 import { StubWaitingPull } from "./test-support/stub-waiting-pull";
 import { turnedAwayPull } from "./test-support/turned-away-pull";
 import { unconfirmedDelivery } from "./test-support/unconfirmed-delivery";
@@ -267,61 +269,38 @@ describe(NatsConsumer, () => {
 	});
 
 	describe("when stopped", () => {
-		it("resolves once the server has dropped its pull", async () => {
-			const events: string[] = [];
-			const confirmed = Promise.withResolvers<void>();
-			const pulls = new SpyPulls([
-				new StubWaitingPull(() => events.push("pull stopped")),
-			]);
+		it("runs a delivery that arrives before its pull has ended", async () => {
+			const arrival = Promise.withResolvers<JetStreamDelivery>();
+			const received: DeliveredMessage[] = [];
 			const subject = consumers.open({
-				topic: pulls,
-				flush: async () => {
-					events.push("flush sent");
-					await confirmed.promise;
-					events.push("server confirmed");
+				topic: new SpyPulls([new StubArrivingPull(arrival.promise)]),
+				deliver: async (msg) => {
+					received.push(msg);
 				},
 			});
 			await subject.activate();
 			await nextTurn();
 
-			const stopping = subject.stop().then(() => events.push("stopped"));
-			await nextTurn();
-			confirmed.resolve();
+			const stopping = subject.stop();
+			arrival.resolve(new SpyJetStreamDelivery());
 			await stopping;
 
-			expect(events).toEqual([
-				"pull stopped",
-				"flush sent",
-				"server confirmed",
-				"stopped",
-			]);
+			expect(received).toHaveLength(1);
 		});
 
-		it("resolves without a flush while disconnected, since the server dropped the pull with the connection", async () => {
-			const statuses = new FakeStatusFeed();
-			const subject = consumers.open({
-				topic: new SpyPulls([new StubWaitingPull()]),
-				statuses,
-			});
-			await subject.activate();
-			await statuses.push(DISCONNECT);
-
-			await subject.stop();
-
-			expect(consumers.flushes).toBe(0);
-		});
-
-		describe("when the connection drops before the server confirms", () => {
-			it("stops", async () => {
+		describe("when the connection drops before the server confirms the end of its pull", () => {
+			it("stops at once", async () => {
+				const statuses = new FakeStatusFeed();
 				const subject = consumers.open({
-					topic: new SpyPulls([new StubWaitingPull()]),
-					flush: async () => {
-						throw new RequestError("connection disconnected");
-					},
+					topic: new SpyPulls([new StubUnconfirmedPull()]),
+					statuses,
 				});
 				await subject.activate();
+				await nextTurn();
 
-				await subject.stop();
+				const stopping = subject.stop();
+				await statuses.push(DISCONNECT);
+				await stopping;
 
 				expect(subject.lifetime.state.status).toBe("stopped");
 			});

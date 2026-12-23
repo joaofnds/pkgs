@@ -8,5 +8,7 @@ export class StubArrivingPull implements Pull {
 		yield await this.arrival;
 	}
 
+	drain(): void {}
+
 	stop(): void {}
 }

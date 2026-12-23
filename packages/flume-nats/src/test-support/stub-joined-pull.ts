@@ -8,5 +8,7 @@ export class StubJoinedPull implements Pull {
 		for (const pull of this.pulls) yield* pull;
 	}
 
+	drain(): void {}
+
 	stop(): void {}
 }

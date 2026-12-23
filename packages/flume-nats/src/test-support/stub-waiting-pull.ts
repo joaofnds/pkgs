@@ -15,6 +15,10 @@ export class StubWaitingPull implements Pull {
 		};
 	}
 
+	drain(): void {
+		this.stopped.resolve();
+	}
+
 	stop(): void {
 		this.onStop();
 		this.stopped.resolve();

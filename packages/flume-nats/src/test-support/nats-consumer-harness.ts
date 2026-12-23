@@ -32,7 +32,6 @@ export interface NatsConsumerSettings {
 	readonly sub?: Subscription;
 	readonly terms?: ConsumerTerms;
 	readonly deliver?: (msg: DeliveredMessage) => Promise<void>;
-	readonly flush?: () => Promise<void>;
 	readonly parking?: SpyParkingPublisher;
 	readonly deletePosition?: () => Promise<void>;
 }
@@ -44,20 +43,11 @@ export class NatsConsumerHarness {
 		random: new FakeRandom(0.5),
 	});
 	private readonly opened: NatsConsumer[] = [];
-	private flushed = 0;
 	private deleted = 0;
-
-	private readonly countFlush = async (): Promise<void> => {
-		this.flushed += 1;
-	};
 
 	private readonly countDeletedPosition = async (): Promise<void> => {
 		this.deleted += 1;
 	};
-
-	get flushes(): number {
-		return this.flushed;
-	}
 
 	get deletedPositions(): number {
 		return this.deleted;
@@ -70,7 +60,6 @@ export class NatsConsumerHarness {
 		sub = labelPrintSubscription(),
 		terms = { leaseMs: sub.leaseMs, removesAcknowledged: false },
 		deliver = async () => {},
-		flush = this.countFlush,
 		parking = new SpyParkingPublisher(),
 		deletePosition = this.countDeletedPosition,
 	}: NatsConsumerSettings = {}): NatsConsumer {
@@ -84,7 +73,6 @@ export class NatsConsumerHarness {
 				new GuardedBrokerProbe(new RecordingBrokerProbe()),
 			),
 			instance: this.instance,
-			flush,
 			parking,
 			deletePosition,
 		});

@@ -1,6 +1,9 @@
 import { JetStreamDelivery } from "./nats-delivered-message";
 
 export interface Pull extends AsyncIterable<JetStreamDelivery> {
+	/** Ends the pull once the deliveries already on their way have arrived. */
+	drain(): void;
+	/** Ends the pull at once, so a delivery still on its way waits out its lease. */
 	stop(): void;
 }
 

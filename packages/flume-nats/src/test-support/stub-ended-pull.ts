@@ -14,5 +14,7 @@ export class StubEndedPull implements Pull {
 		};
 	}
 
+	drain(): void {}
+
 	stop(): void {}
 }

@@ -32,7 +32,6 @@ export interface NatsConsumerOptions {
 	readonly routes: Routes;
 	readonly connection: NatsConnectionState;
 	readonly instance: FlumeInstance;
-	readonly flush: () => Promise<void>;
 	readonly parking: ParkingPublisher;
 	readonly deletePosition: () => Promise<void>;
 }
@@ -48,13 +47,12 @@ export class NatsConsumer implements PreparedConsumer {
 	private pull?: Pull;
 	private reading?: Promise<void>;
 	private stopping = false;
-	private unwatch: (() => void)[] = [];
+	private watches: readonly (() => void)[] = [];
 
 	private readonly sub: Subscription;
 	private readonly deliver: (msg: DeliveredMessage) => Promise<void>;
 	private readonly connection: NatsConnectionState;
 	private readonly clock: Clock;
-	private readonly flush: () => Promise<void>;
 	private readonly deletePosition: () => Promise<void>;
 
 	constructor(options: NatsConsumerOptions) {
@@ -76,7 +74,6 @@ export class NatsConsumer implements PreparedConsumer {
 		this.deliver = options.deliver;
 		this.connection = connection;
 		this.clock = clock;
-		this.flush = options.flush;
 		this.deletePosition = options.deletePosition;
 		this.topic = new NatsRoute("topic", routes.topic, context);
 		this.topicBackoff = new PullBackoff(random, terms);
@@ -88,7 +85,7 @@ export class NatsConsumer implements PreparedConsumer {
 	}
 
 	async activate(): Promise<void> {
-		this.unwatch = [
+		this.watches = [
 			this.connection.onPublishDenied((denial) => {
 				if (this.needs(denial.subject)) this.end("failed", denial);
 			}),
@@ -102,14 +99,17 @@ export class NatsConsumer implements PreparedConsumer {
 	}
 
 	async stop(): Promise<void> {
-		this.halt();
+		this.stopping = true;
+		this.wake();
+		this.pull?.drain();
 
 		await this.reading;
-		await this.tidyOnServer(this.flush);
+		this.unwatch();
+
 		await this.slots.settled();
 
 		if (this.sub.delivery === DeliveryMode.Broadcast)
-			await this.tidyOnServer(this.deletePosition);
+			await this.leavePosition();
 
 		this.owner.stop();
 	}
@@ -120,11 +120,11 @@ export class NatsConsumer implements PreparedConsumer {
 		);
 	}
 
-	private async tidyOnServer(step: () => Promise<void>): Promise<void> {
+	private async leavePosition(): Promise<void> {
 		if (!this.connection.connected) return;
 
 		try {
-			await step();
+			await this.deletePosition();
 		} catch (cause) {
 			this.owner.readFailed(cause);
 		}
@@ -217,19 +217,18 @@ export class NatsConsumer implements PreparedConsumer {
 		unwatch();
 	}
 
-	private halt(): void {
-		this.stopping = true;
-		this.wake();
-
-		for (const unwatch of this.unwatch) unwatch();
-
-		this.pull?.stop();
+	private unwatch(): void {
+		for (const unwatch of this.watches) unwatch();
 	}
 
 	private end(reason: ConsumerFailureReason, cause: unknown): void {
 		if (this.stopping) return;
 
-		this.halt();
+		this.stopping = true;
+		this.wake();
+		this.pull?.stop();
+		this.unwatch();
+
 		this.owner.fail(reason, cause);
 	}
 

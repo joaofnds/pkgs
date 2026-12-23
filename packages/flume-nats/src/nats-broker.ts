@@ -19,7 +19,6 @@ import {
 import { connect } from "@nats-io/transport-node";
 import { AnsweredRequests } from "./answered-requests";
 import { ConsumerPulls, PullKind } from "./consumer-pulls";
-import { flushed } from "./flushed";
 import { GuardedBrokerProbe } from "./guarded-broker-probe";
 import { NatsSession } from "./jetstream-session";
 import { LoggingBrokerProbe } from "./logging-broker-probe";
@@ -168,7 +167,6 @@ export class NatsBroker implements Broker {
 			routes: this.routes(session, sub),
 			connection: session.state,
 			instance: this.instance,
-			flush: () => flushed(session.connection),
 			parking: new NatsParkingPublisher(session, this.instance),
 			deletePosition: () => this.topology.deleteOwnPosition(sub),
 		});

@@ -59,6 +59,10 @@ export class ConsumerPull implements Pull {
 		}
 	}
 
+	drain(): void {
+		if (!this.replies.isClosed()) void this.replies.drain();
+	}
+
 	stop(): void {
 		this.cancelSilenceLimit();
 		if (!this.replies.isClosed()) this.replies.unsubscribe();
