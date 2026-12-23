@@ -47,10 +47,6 @@ export class TopicEntry extends TopologyEntry<TopicSettings> {
 		return new TopicEntry(decodedProps(bytes, decodeSettings));
 	}
 
-	canStartFromRetained(): boolean {
-		return this.settings.strategy === "window";
-	}
-
 	retire(): TopicEntry {
 		return new TopicEntry({ ...this.props(), state: "retired" });
 	}
