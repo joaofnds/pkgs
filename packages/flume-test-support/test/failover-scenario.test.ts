@@ -31,6 +31,7 @@ import { repeatingDeliveries } from "./repeating-deliveries";
 import { settledAt } from "./settled-at";
 import { SettledRepeat } from "./settled-repeat";
 import { tappingHolderObservations } from "./tapping-holder-observations";
+import { TimedPositionCheck } from "./timed-position-check";
 
 describe(failoverScenario, () => {
 	let clock: FakeClock;
@@ -117,24 +118,11 @@ describe(failoverScenario, () => {
 	});
 
 	it("checks the claimant's broadcast position only once the holder has observed it twice after the failover, the dead-position threshold apart", async () => {
-		const observedAt: number[] = [];
-		let observedForMs = 0;
+		const check = new TimedPositionCheck(drill, clock);
 
-		await drill.run({
-			random: new FakeRandom(0.999),
-			broker: tappingHolderObservations(drill, async (read) => {
-				observedAt.push(clock.monotonicNow());
-				return read();
-			}),
-			positions: {
-				has: async (position) => {
-					observedForMs = Math.max(...observedAt) - Math.min(...observedAt);
-					return drill.controls.positions.has(position);
-				},
-			},
-		});
+		await drill.run({ ...check.controls, random: new FakeRandom(0.999) });
 
-		expect(observedForMs).toBeGreaterThanOrEqual(
+		expect(check.observedForMs).toBeGreaterThanOrEqual(
 			broadcastThresholdMs(drill.controls.leaseMs),
 		);
 	});

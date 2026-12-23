@@ -7,7 +7,6 @@ import { unknownGapsOf } from "../readings/unknown-gaps-of";
 import { PausedRefresher } from "../setups/paused-refresher";
 import { refreshingCache } from "../setups/refreshing-cache";
 import { refreshingOnOneSlot } from "../setups/refreshing-on-one-slot";
-import { stopWithLossesRecorded } from "../setups/stop-with-losses-recorded";
 import { SHORTEST_WINDOW_SWEEP_PERIOD_MS } from "../sweep-period";
 
 const SEEN_DEAD_BY_TWO_SWEEPS_MS = 2 * SHORTEST_WINDOW_SWEEP_PERIOD_MS;
@@ -62,7 +61,7 @@ export const broadcastRecreationCases = {
 				"the subscription ends",
 				() => refresh.state.status === "terminal",
 			);
-			await stopWithLossesRecorded(app);
+			await app.stop();
 
 			assertClaim({
 				claim:
@@ -143,7 +142,7 @@ export const broadcastRecreationCases = {
 				"the resumed subscription ends",
 				() => paused.refresh.state.status === "terminal",
 			);
-			await stopWithLossesRecorded(paused.app);
+			await paused.app.stop();
 
 			assertClaim({
 				claim:

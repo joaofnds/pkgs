@@ -1,4 +1,4 @@
-export const SIZES = [1024, 4096, 61440];
+const SIZES = [1024, 4096, 61440];
 
 /** Measured at once, each size would slow the others. */
 export async function bySize<T>(

@@ -1,7 +1,7 @@
 import { TimedRun } from "../handlers/timed-run";
 import { earliestRetryStartMs, latestRetryStartMs } from "../retry-curve";
 
-export const MEASUREMENT_MARGIN_MS = 500;
+const MEASUREMENT_MARGIN_MS = 500;
 
 export interface RetryStart {
 	readonly failedAttempt: number;

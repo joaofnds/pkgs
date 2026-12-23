@@ -7,9 +7,11 @@ export function mutated<Name extends string>(
 	mutants: Record<Name, Mutant>,
 	cases: Record<Name, ContractCase>,
 ): readonly MutatedCase[] {
-	return (Object.keys(mutants) as Name[]).map((name) => [
+	const casesByName: Readonly<Record<string, ContractCase>> = cases;
+
+	return Object.entries<Mutant>(mutants).map(([name, mutant]) => [
 		name,
-		mutants[name],
-		cases[name],
+		mutant,
+		casesByName[name],
 	]);
 }

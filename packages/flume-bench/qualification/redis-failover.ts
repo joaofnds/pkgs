@@ -48,8 +48,10 @@ async function promote(
 
 	await redis.killPrimary();
 	await redis.promoteReplica();
+
 	await redis.requireHeld("replica", replicated);
 	await redis.requireMissing("replica", primaryOnly);
+
 	await redis.add("replica", "after-promotion");
 	await redis.requirePending("replica", replicated);
 	await redis.acknowledge("replica", replicated);

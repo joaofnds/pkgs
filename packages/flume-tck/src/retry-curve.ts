@@ -7,7 +7,7 @@ const RETRY_INITIAL_MS = 1_000;
 const RETRY_MULTIPLIER = 2;
 const JITTER_LOWER_FRACTION = 0.5;
 
-export function nominalRetryDelayMs(failedAttempt: number): number {
+function nominalRetryDelayMs(failedAttempt: number): number {
 	return Math.min(
 		MIN_LEASE_MS,
 		RETRY_INITIAL_MS * RETRY_MULTIPLIER ** (failedAttempt - 1),

@@ -33,7 +33,7 @@ export type CaseGroups = Readonly<
 	Record<string, Readonly<Record<string, ContractCase>>>
 >;
 
-export const contractCases = {
+const contractCases = {
 	backlog: backlogCases,
 	broadcast: broadcastCases,
 	"broadcast drop": broadcastDropCases,

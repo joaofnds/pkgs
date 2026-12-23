@@ -487,11 +487,10 @@ describe(DeliveryLedger, () => {
 
 			ledger.observe(committed(charge));
 
-			expect(await rejectionOf(ledger.verifyNow())).toEqual(
-				missingAt(CHARGE_LABEL, [ORDER]),
-			);
-
+			const failure = await rejectionOf(ledger.verifyNow());
 			read.release();
+
+			expect(failure).toEqual(missingAt(CHARGE_LABEL, [ORDER]));
 		});
 
 		it("ends a waiting verification once the broker is read again", async () => {
