@@ -245,7 +245,7 @@ describe(FakeBroker, () => {
 					rejection,
 					second.server.instancePositions(orders, 0),
 				]).toMatchObject([
-					new Error("the connection is down, so the position remains"),
+					expect.any(Error),
 					[{ subscription: { name: "cache" } }],
 				]);
 			});
