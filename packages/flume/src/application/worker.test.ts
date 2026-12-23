@@ -3,13 +3,13 @@ import { MAX_PAYLOAD_BYTES } from "../domain/frame-limits";
 import {
 	DuplicateSubscriptionError,
 	InvalidDeliveryError,
-	JsonCodec,
 	Subscription,
 	Topic,
 } from "../index";
 import { anError } from "../test-support/an-error";
 import { CallbackConsumer } from "../test-support/callback-consumer";
 import { connectedBroker } from "../test-support/connected-broker";
+import { dispatcherOptions } from "../test-support/dispatcher-options";
 import { envelopeBytes } from "../test-support/envelope-bytes";
 import { JSON_EVENT_ID, jsonEnvelope } from "../test-support/json-envelope";
 import { nestingDepth } from "../test-support/nesting-depth";
@@ -18,17 +18,14 @@ import { RunningWorkers } from "../test-support/running-workers";
 import { sendEmail } from "../test-support/send-email";
 import { TermsRecordingConsumer } from "../test-support/terms-recording-consumer";
 import { unboundedStart } from "../test-support/unbounded-start";
-import { UNSWEPT_TOPICS } from "../test-support/unswept-topics";
 import { userCreatedDelivery } from "../test-support/user-created-delivery";
 import { utf8Bytes } from "../test-support/utf8-bytes";
 import { FakeBroker } from "../testing/fake-broker";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeDeliveredMessage } from "../testing/fake-delivered-message";
 import { FakeProbe } from "../testing/fake-probe";
-import { FakeRandom } from "../testing/fake-random";
 import { FakeServer } from "../testing/fake-server";
 import { RecordingHandler } from "../testing/recording-handler";
-import { DeclaredTopics } from "./declared-topics";
 import { Dispatcher } from "./dispatcher";
 import { Worker } from "./worker";
 
@@ -82,18 +79,9 @@ describe(Worker, () => {
 		beforeEach(async () => {
 			sub = sendEmail({ handler });
 			await workers.running(sub);
-			const topics = new DeclaredTopics(broker.topology, clock, UNSWEPT_TOPICS);
-
-			topics.add(topic);
-			const dispatcher = new Dispatcher({
-				publisher: broker,
-				topics,
-				codec: new JsonCodec(),
-				clock: new FakeClock(),
-				random: new FakeRandom(),
-				probe,
-				producer: "fixture",
-			});
+			const dispatcher = new Dispatcher(
+				dispatcherOptions(broker, { topic, clock, probe }),
+			);
 
 			await dispatcher.dispatch(topic, { foo: "bar" });
 			await dispatcher.dispatch(topic, { bar: "baz" });

@@ -5,7 +5,6 @@ import {
 	EventId,
 	InvalidEnvelopeError,
 	InvalidFlumeConfigurationError,
-	InvalidNameError,
 	JsonCodec,
 	PublishRefusedError,
 	PublishRejectedError,
@@ -35,6 +34,7 @@ import { ThrowingProbe } from "../testing/throwing-probe";
 import { DeclaredTopics } from "./declared-topics";
 import { Declarer } from "./declarer";
 import { Dispatcher, DispatcherOptions } from "./dispatcher";
+import { GuardedProbe } from "./guarded-probe";
 
 describe(Dispatcher, () => {
 	const topic = new Topic("user.created");
@@ -110,7 +110,10 @@ describe(Dispatcher, () => {
 	it("publishes before reporting the publish to the probe", async () => {
 		const counting = new PublishCountingProbe(broker);
 
-		await new Dispatcher({ ...options, probe: counting }).dispatch(topic, {
+		await new Dispatcher({
+			...options,
+			probe: new GuardedProbe(counting),
+		}).dispatch(topic, {
 			userId: "123",
 		});
 
@@ -120,7 +123,7 @@ describe(Dispatcher, () => {
 	it("resolves after a successful publish even when the probe throws", async () => {
 		const dispatched = new Dispatcher({
 			...options,
-			probe: new ThrowingProbe(),
+			probe: new GuardedProbe(new ThrowingProbe()),
 		}).dispatch(topic, { userId: "123" });
 
 		expect(await dispatched).toBeUndefined();
@@ -359,7 +362,7 @@ describe(Dispatcher, () => {
 			const emitted = new Dispatcher({
 				...options,
 				publisher: new FailingPublisher(boom),
-				probe: new ThrowingProbe(),
+				probe: new GuardedProbe(new ThrowingProbe()),
 			}).dispatch(topic, "order");
 
 			expect(await rejectionOf(emitted)).toEqual(
@@ -383,45 +386,17 @@ describe(Dispatcher, () => {
 		});
 	});
 
-	describe("when the producer is not a namespace name", () => {
-		it.each(["Billing", "bill:ing", ""])(
-			"refuses %p as its producer",
-			(producer) => {
-				expect(() => new Dispatcher({ ...options, producer })).toThrow(
-					anError(InvalidNameError, { kind: "namespace", value: producer }),
-				);
-			},
-		);
-	});
-
-	it("times a publish out after doc-55's default deadline of 5 s", async () => {
+	it("rejects as unknown with reason deadline when the publish outlasts its deadline", async () => {
 		broker.holdPublishes();
 		const emitted = rejectionOf(new Dispatcher(options).dispatch(topic, {}));
 		await broker.publishesHeld(1);
 
-		clock.advance(5_000);
+		clock.advance(publishDeadlineMs);
 
 		expect(await emitted).toEqual(
 			anError(PublishUnknownError, { reason: "deadline" }),
 		);
 	});
-
-	it.each([100, 10_000])(
-		"times a publish out after %p ms, at the edge of doc-55's 100 to 10000 ms",
-		async (publishDeadlineMs) => {
-			broker.holdPublishes();
-			const emitted = rejectionOf(
-				new Dispatcher({ ...options, publishDeadlineMs }).dispatch(topic, {}),
-			);
-			await broker.publishesHeld(1);
-
-			clock.advance(publishDeadlineMs);
-
-			expect(await emitted).toEqual(
-				anError(PublishUnknownError, { reason: "deadline" }),
-			);
-		},
-	);
 
 	it("resolves a publish the broker confirms in the last millisecond of its deadline", async () => {
 		broker.holdPublishes();
@@ -430,7 +405,7 @@ describe(Dispatcher, () => {
 			(error: unknown) => error,
 		);
 		await broker.publishesHeld(1);
-		clock.advance(5_000 - 1);
+		clock.advance(publishDeadlineMs - 1);
 
 		broker.heldPublishes[0].confirm();
 		const outcome = await emitted;
@@ -439,19 +414,6 @@ describe(Dispatcher, () => {
 			outcome: "confirmed",
 			unknown: [],
 		});
-	});
-
-	describe("when the publish deadline is outside 100 to 10000 ms", () => {
-		it.each([99, 10_001, 1_000.5, Number.NaN])(
-			"refuses %p as its publish deadline",
-			(publishDeadlineMs) => {
-				expect(() => new Dispatcher({ ...options, publishDeadlineMs })).toThrow(
-					anError(InvalidFlumeConfigurationError, {
-						field: "publishDeadlineMs",
-					}),
-				);
-			},
-		);
 	});
 
 	describe("when the topic's entry read outlasts the publish deadline", () => {

@@ -1,5 +1,6 @@
 import { DeclaredTopics } from "../application/declared-topics";
 import { DispatcherOptions } from "../application/dispatcher";
+import { GuardedProbe } from "../application/guarded-probe";
 import { JsonCodec, type Probe, Topic } from "../index";
 import { FakeBroker } from "../testing/fake-broker";
 import { FakeClock } from "../testing/fake-clock";
@@ -28,7 +29,8 @@ export function dispatcherOptions(
 		codec: new JsonCodec(),
 		clock,
 		random: new FakeRandom(),
-		probe,
+		probe: new GuardedProbe(probe),
 		producer: "test",
+		publishDeadlineMs: 5_000,
 	};
 }

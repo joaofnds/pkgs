@@ -3,6 +3,7 @@ import { Topic } from "../domain/topic";
 import { TopicSettings, TopologyEntry } from "../domain/topology-entry";
 import { UnreadableRecordEntryError } from "../domain/unreadable-record-entry-error";
 import { Clock } from "../ports/clock";
+import { PublishRefusedError } from "../ports/publish-refused-error";
 import { PublishRejectedError } from "../ports/publish-rejected-error";
 import { StoredEntry, TopologyStore } from "../ports/topology-store";
 import { publishFailureOfRead } from "./publish-failure-of-read";
@@ -69,20 +70,30 @@ export class DeclaredTopics {
 		return this.capacity.admit(topic, eventId);
 	}
 
+	/** Answers `retired` for a loss a retire explains, and the loss itself for any other or where the topic's entry cannot be read. */
 	async explainLoss(
 		topic: Topic,
 		loss: PublishRejectedError,
 	): Promise<PublishRejectedError> {
-		try {
-			if ((await this.entry(topic, loss.eventId))?.state !== "retired")
-				return loss;
-		} catch {
-			return loss;
-		}
+		if (!(await this.isRetired(topic, loss.eventId))) return loss;
 
 		this.forget(topic);
 
 		return new PublishRejectedError("retired", loss.eventId);
+	}
+
+	private async isRetired(topic: Topic, eventId: EventId): Promise<boolean> {
+		try {
+			return (await this.entry(topic, eventId))?.state === "retired";
+		} catch (cause) {
+			if (
+				cause instanceof PublishRefusedError ||
+				cause instanceof PublishRejectedError
+			)
+				return false;
+
+			throw cause;
+		}
 	}
 
 	private async entry(

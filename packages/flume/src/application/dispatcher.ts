@@ -1,15 +1,13 @@
 import { PayloadTooLargeError } from "../codec/payload-too-large-error";
 import { Envelope } from "../domain/envelope";
 import { EventId } from "../domain/event-id";
-import { MAX_PAYLOAD_BYTES, validateFrameSize } from "../domain/frame-limits";
+import { MAX_PAYLOAD_BYTES } from "../domain/frame-limits";
 import { FrameTooLargeError } from "../domain/frame-too-large-error";
 import { InvalidEnvelopeError } from "../domain/invalid-envelope-error";
 import { InvalidFlumeConfigurationError } from "../domain/invalid-flume-configuration-error";
-import { validateName } from "../domain/name";
 import { Topic } from "../domain/topic";
 import { Clock } from "../ports/clock";
 import { Bytes, Codec } from "../ports/codec";
-import { Probe } from "../ports/probe";
 import { PublishRefusedError } from "../ports/publish-refused-error";
 import { PublishRejectedError } from "../ports/publish-rejected-error";
 import { PublishUnknownError } from "../ports/publish-unknown-error";
@@ -24,19 +22,22 @@ export interface PublishOptions {
 	readonly id?: string;
 }
 
-export const DEFAULT_PUBLISH_DEADLINE_MS = 5_000;
-export const MIN_PUBLISH_DEADLINE_MS = 100;
-export const MAX_PUBLISH_DEADLINE_MS = 10_000;
-
 export interface DispatcherOptions {
 	readonly publisher: Publisher;
 	readonly topics: DeclaredTopics;
 	readonly codec: Codec;
 	readonly clock: Clock;
 	readonly random: Random;
-	readonly probe: Probe;
+	readonly probe: GuardedProbe;
 	readonly producer: string;
-	readonly publishDeadlineMs?: number;
+	readonly publishDeadlineMs: number;
+}
+
+interface Sending {
+	readonly topic: Topic;
+	readonly id: EventId;
+	readonly frame: Bytes;
+	readonly deadline: Deadline;
 }
 
 export class Dispatcher {
@@ -48,20 +49,18 @@ export class Dispatcher {
 	private readonly producer: string;
 	private readonly encodePayload?: Codec["encodeInto"];
 	private readonly publishDeadlineMs: number;
-	private readonly window: PublishWindow;
+	private readonly window = new PublishWindow();
 	private readonly payloadBuffer = new Uint8Array(MAX_PAYLOAD_BYTES);
 
 	constructor(props: DispatcherOptions) {
-		validateName(props.producer, "namespace");
 		this.publisher = props.publisher;
 		this.topics = props.topics;
 		this.clock = props.clock;
 		this.random = props.random;
 		this.producer = props.producer;
-		this.publishDeadlineMs = publishDeadline(props.publishDeadlineMs);
+		this.probe = props.probe;
+		this.publishDeadlineMs = props.publishDeadlineMs;
 		this.encodePayload = props.codec.encodeInto?.bind(props.codec);
-		this.window = new PublishWindow();
-		this.probe = new GuardedProbe(props.probe);
 	}
 
 	async dispatch(
@@ -70,13 +69,12 @@ export class Dispatcher {
 		options: PublishOptions = {},
 	): Promise<void> {
 		const encode = this.encodePayload;
-		if (encode === undefined) {
+		if (encode === undefined)
 			throw new InvalidFlumeConfigurationError({
 				field: "codec.encodeInto",
 				requirement:
 					"provided for emit; use emitEncoded with a decode-only codec",
 			});
-		}
 
 		return this.publish(topic, options, () => {
 			const written = encode(payload, this.payloadBuffer);
@@ -112,89 +110,81 @@ export class Dispatcher {
 
 		try {
 			const frame = this.frame(id, encodePayload);
+			const unread = () => new PublishRefusedError("record-unavailable", id);
 
 			if (!this.topics.declared(topic))
-				await this.within(
-					this.topics.confirm(topic, id),
-					deadline,
-					() => new PublishRefusedError("record-unavailable", id),
-				);
+				await this.within(this.topics.confirm(topic, id), deadline, unread);
+
 			if (this.topics.caps(topic))
-				await this.within(
-					this.topics.admit(topic, id),
-					deadline,
-					() => new PublishRefusedError("record-unavailable", id),
-				);
+				await this.within(this.topics.admit(topic, id), deadline, unread);
 
-			await this.send(topic, id, frame, deadline).catch((failure: unknown) =>
-				this.explained(topic, failure, deadline),
-			);
-		} catch (error) {
-			if (!isPublishFailure(error)) throw error;
+			await this.send({ topic, id, frame, deadline });
+		} catch (cause) {
+			if (!isPublishFailure(cause)) throw cause;
 
-			this.probe.publishFailed(topic, error);
-			throw error;
+			const failure = await this.explained(topic, cause, deadline);
+
+			this.probe.publishFailed(topic, failure);
+
+			throw failure;
 		}
+
 		this.probe.published(topic);
 	}
 
 	private frame(id: EventId, encodePayload: () => Bytes): Bytes {
-		let payload: Bytes;
 		try {
-			payload = encodePayload();
-			validateFrameSize(payload, MAX_PAYLOAD_BYTES);
-		} catch (error) {
+			return Envelope.encode(
+				{ id, dispatchedAt: this.clock.now() },
+				encodePayload(),
+			);
+		} catch (cause) {
 			if (
-				error instanceof PayloadTooLargeError ||
-				error instanceof FrameTooLargeError
+				cause instanceof PayloadTooLargeError ||
+				cause instanceof FrameTooLargeError
 			)
-				throw new PublishRejectedError("frame-too-large", id, error);
+				throw new PublishRejectedError("frame-too-large", id, cause);
 
-			throw error;
+			throw cause;
 		}
-
-		return Envelope.encode({ id, dispatchedAt: this.clock.now() }, payload);
 	}
 
-	private async send(
-		topic: Topic,
-		id: EventId,
-		bytes: Bytes,
-		deadline: Deadline,
-	): Promise<void> {
+	private async send({ topic, id, frame, deadline }: Sending): Promise<void> {
 		try {
 			const reservation = await this.window.admit(
-				bytes.byteLength,
+				frame.byteLength,
 				id,
 				deadline,
 			);
 			const sending = Promise.try(() =>
-				this.publisher.publish(topic, bytes, id),
+				this.publisher.publish(topic, frame, id),
 			);
+			const release = () => reservation.release();
 
-			sending.then(
-				() => reservation.release(),
-				() => reservation.release(),
-			);
+			sending.then(release, release);
+
 			await this.within(
 				sending,
 				deadline,
 				() => new PublishUnknownError("deadline", id),
 			);
-		} catch (error) {
-			throw publishFailure(error, id);
+		} catch (cause) {
+			if (isPublishFailure(cause)) throw cause;
+
+			throw new PublishUnknownError("unclassified", id, cause);
 		}
 	}
 
+	/** The failure to report, which for a lost topic is `retired` when its record entry says a retire removed it. */
 	private async explained(
 		topic: Topic,
-		failure: unknown,
+		failure: PublishFailure,
 		deadline: Deadline,
-	): Promise<never> {
+	): Promise<PublishFailure> {
 		if (!(failure instanceof PublishRejectedError) || failure.reason !== "lost")
-			throw failure;
+			return failure;
 
-		throw await this.within(
+		return this.within(
 			this.topics.explainLoss(topic, failure),
 			deadline,
 			() => failure,
@@ -208,6 +198,7 @@ export class Dispatcher {
 	): Promise<T> {
 		return new Promise((resolve, reject) => {
 			const cancelTimer = deadline.onExpiry(() => reject(expired()));
+
 			operation.then(
 				(value) => {
 					cancelTimer();
@@ -228,25 +219,4 @@ function isPublishFailure(error: unknown): error is PublishFailure {
 		error instanceof PublishRejectedError ||
 		error instanceof PublishUnknownError
 	);
-}
-
-function publishFailure(error: unknown, id: EventId): PublishFailure {
-	if (isPublishFailure(error)) return error;
-
-	return new PublishUnknownError("unclassified", id, error);
-}
-
-export function publishDeadline(input: number | undefined): number {
-	const deadline = input === undefined ? DEFAULT_PUBLISH_DEADLINE_MS : input;
-	if (
-		!Number.isSafeInteger(deadline) ||
-		deadline < MIN_PUBLISH_DEADLINE_MS ||
-		deadline > MAX_PUBLISH_DEADLINE_MS
-	)
-		throw new InvalidFlumeConfigurationError({
-			field: "publishDeadlineMs",
-			requirement: `an integer from ${MIN_PUBLISH_DEADLINE_MS} through ${MAX_PUBLISH_DEADLINE_MS} ms`,
-		});
-
-	return deadline;
 }

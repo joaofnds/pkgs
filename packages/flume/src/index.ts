@@ -9,7 +9,6 @@ export type {
 	RecreateTarget,
 } from "./application/declare-options";
 export type { PublishOptions } from "./application/dispatcher";
-export { MAX_PUBLISH_DEADLINE_MS } from "./application/dispatcher";
 export { DuplicateSubscriptionError } from "./application/duplicate-subscription-error";
 export type { RedriveResult } from "./application/flume";
 export { Flume } from "./application/flume";
@@ -32,6 +31,7 @@ export type { ParkedOptions } from "./application/parked-options";
 export { MAX_PARKED_LIMIT } from "./application/parked-options";
 export type { ParkingRejectedReason } from "./application/parking-rejected-error";
 export { ParkingRejectedError } from "./application/parking-rejected-error";
+export { MAX_PUBLISH_DEADLINE_MS } from "./application/publish-deadline";
 export { RegistrationClosedError } from "./application/registration-closed-error";
 export type { RetireOptions, RetireTarget } from "./application/retire-options";
 export type {
