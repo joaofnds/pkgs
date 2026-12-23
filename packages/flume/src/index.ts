@@ -162,7 +162,6 @@ export type {
 	RedriveOutcome,
 	RedriveRules,
 } from "./ports/parking-store";
-export { unlistedPosition } from "./ports/parking-store";
 export { PayloadTooLargeError } from "./ports/payload-too-large-error";
 export type {
 	DeliveryObservation,
@@ -234,6 +233,7 @@ export type {
 } from "./ports/topology-store";
 export type { TopologyWriteRefusedReason } from "./ports/topology-write-refused-error";
 export { TopologyWriteRefusedError } from "./ports/topology-write-refused-error";
+export { UnlistedPositionError } from "./ports/unlisted-position-error";
 export type { ConsoleSink } from "./probe/console-probe-logger";
 export { ConsoleProbeLogger } from "./probe/console-probe-logger";
 export { LoggingProbe } from "./probe/logging-probe";

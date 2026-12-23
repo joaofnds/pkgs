@@ -4,11 +4,8 @@ import {
 } from "../domain/subscription-address";
 import { Bytes } from "../ports/codec";
 import { ParkingLostError } from "../ports/parking-lost-error";
-import {
-	ParkedEntry,
-	ParkingPage,
-	unlistedPosition,
-} from "../ports/parking-store";
+import { ParkedEntry, ParkingPage } from "../ports/parking-store";
+import { UnlistedPositionError } from "../ports/unlisted-position-error";
 
 type SubscriptionIdentity = Pick<
 	SubscriptionAddress,
@@ -162,7 +159,7 @@ export class FakeParkings {
 function listedPosition(position: string): number {
 	const listed = Number(position);
 	if (!/^(0|[1-9][0-9]*)$/.test(position) || !Number.isSafeInteger(listed))
-		throw unlistedPosition();
+		throw new UnlistedPositionError(position);
 
 	return listed;
 }

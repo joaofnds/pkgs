@@ -9,7 +9,7 @@ import {
 	RedriveRules,
 	SubscriptionAddress,
 	TopologyLostError,
-	unlistedPosition,
+	UnlistedPositionError,
 	untilAborted,
 } from "@joaofnds/flume";
 import { asBuffer } from "./as-buffer";
@@ -192,7 +192,7 @@ async function readPage(
 
 function requireListedPosition({ after }: ParkingPage): void {
 	if (after !== undefined && !StreamId.canParse(after))
-		throw unlistedPosition();
+		throw new UnlistedPositionError(after);
 }
 
 function parkedEntry(

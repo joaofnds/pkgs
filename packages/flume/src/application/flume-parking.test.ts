@@ -265,6 +265,18 @@ describe(Flume, () => {
 			});
 		});
 
+		describe("when it starts after a position no listing returned", () => {
+			it("refuses, naming the option", async () => {
+				const refusal = await rejectionOf(
+					flume.parked(target, { limit: 1, after: "next" }),
+				);
+
+				expect(refusal).toEqual(
+					anError(InvalidFlumeConfigurationError, { field: "parked.after" }),
+				);
+			});
+		});
+
 		describe("when its limit is outside 1 to 100", () => {
 			it.each([0, 101, 1.5])("refuses %p", async (limit) => {
 				expect(await rejectionOf(flume.parked(target, { limit }))).toEqual(
@@ -541,6 +553,18 @@ describe(Flume, () => {
 						operation: "redrive",
 						deadlineMs: 1_000,
 					}),
+				);
+			});
+		});
+
+		describe("when it starts after a position no listing returned", () => {
+			it("refuses, naming the option", async () => {
+				const refusal = await rejectionOf(
+					flume.redrive(target, { limit: 1, after: "next" }),
+				);
+
+				expect(refusal).toEqual(
+					anError(InvalidFlumeConfigurationError, { field: "redrive.after" }),
 				);
 			});
 		});

@@ -1,11 +1,11 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
 import {
 	InvalidDeadLetterError,
-	InvalidFlumeConfigurationError,
 	ParkingLostError,
 	SystemClock,
 	SystemRandom,
 	TopologyReadRefusedError,
+	UnlistedPositionError,
 } from "@joaofnds/flume";
 import { cutOff, FaultProxy, rejectionOf } from "@joaofnds/flume-test-support";
 import { RedisBroker } from "../../src/redis-broker";
@@ -112,12 +112,7 @@ describe(RedisBroker, () => {
 				}),
 			);
 
-			expect(refusal).toEqual(
-				new InvalidFlumeConfigurationError({
-					field: "parked.after",
-					requirement: "a position a listing returned",
-				}),
-			);
+			expect(refusal).toEqual(new UnlistedPositionError("next"));
 		});
 
 		it("refuses as disconnected while the server is unreachable", async () => {

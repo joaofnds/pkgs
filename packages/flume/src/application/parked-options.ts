@@ -1,6 +1,7 @@
 import { InvalidFlumeConfigurationError } from "../domain/invalid-flume-configuration-error";
 import { isIntegerWithin } from "../domain/is-integer-within";
 import { refuseUnsupportedOptions } from "../domain/refuse-unsupported-options";
+import { UnlistedPositionError } from "../ports/unlisted-position-error";
 import { CallBounds, parseCallBounds } from "./call-bounds";
 
 export const MAX_PARKED_LIMIT = 100;
@@ -22,6 +23,18 @@ export function parseParkedOptions(
 	const bounds = parseCallBounds(operation, { signal, deadlineMs });
 
 	return { ...bounds, page: { limit, after } };
+}
+
+export function parkingRefusal(
+	operation: ParkingOperation,
+	cause: unknown,
+): unknown {
+	if (!(cause instanceof UnlistedPositionError)) return cause;
+
+	return new InvalidFlumeConfigurationError({
+		field: `${operation}.after`,
+		requirement: "a position a listing returned",
+	});
 }
 
 function requireParkedLimit(field: string, limit: number): void {

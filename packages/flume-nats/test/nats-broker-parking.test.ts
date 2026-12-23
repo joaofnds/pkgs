@@ -9,7 +9,6 @@ import {
 } from "bun:test";
 import {
 	Broker,
-	InvalidFlumeConfigurationError,
 	RedrivenEntries,
 	SystemClock,
 	SystemRandom,
@@ -17,6 +16,7 @@ import {
 	TopologyLostError,
 	TopologyReadRefusedError,
 	TopologyWriteRefusedError,
+	UnlistedPositionError,
 } from "@joaofnds/flume";
 import { Declarer, FakeClock } from "@joaofnds/flume/testing";
 import {
@@ -171,12 +171,7 @@ describe(NatsBroker, () => {
 				),
 			);
 
-			expect(refusal).toEqual(
-				expect.objectContaining({
-					constructor: InvalidFlumeConfigurationError,
-					field: "parked.after",
-				}),
-			);
+			expect(refusal).toEqual(new UnlistedPositionError(after));
 		});
 
 		it("refuses as disconnected while the server is unreachable", async () => {
@@ -566,12 +561,7 @@ describe(NatsBroker, () => {
 				),
 			);
 
-			expect(refusal).toEqual(
-				expect.objectContaining({
-					constructor: InvalidFlumeConfigurationError,
-					field: "parked.after",
-				}),
-			);
+			expect(refusal).toEqual(new UnlistedPositionError("next"));
 		});
 
 		it("refuses as disconnected while the server is unreachable", async () => {

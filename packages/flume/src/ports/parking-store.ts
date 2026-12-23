@@ -1,4 +1,3 @@
-import { InvalidFlumeConfigurationError } from "../domain/invalid-flume-configuration-error";
 import { SubscriptionAddress } from "../domain/subscription-address";
 import { Bytes } from "./codec";
 import { StoredEntry } from "./topology-store";
@@ -39,8 +38,8 @@ export interface RedriveOutcome {
 /** Each call settles within a bound of the adapter's own, whatever its signal does. */
 export interface ParkingStore {
 	/**
-	 * Rejects with `InvalidFlumeConfigurationError` when `after` is not a
-	 * position this broker lists, with `TopologyReadRefusedError` as a read of
+	 * Rejects with `UnlistedPositionError` when `after` is not a position this
+	 * broker lists, with `TopologyReadRefusedError` as a read of
 	 * `TopologyStore` does, and with the signal's reason once it aborts.
 	 */
 	list(
@@ -64,11 +63,4 @@ export interface ParkingStore {
 		rules: RedriveRules,
 		signal: AbortSignal,
 	): Promise<RedriveOutcome>;
-}
-
-export function unlistedPosition(): InvalidFlumeConfigurationError {
-	return new InvalidFlumeConfigurationError({
-		field: "parked.after",
-		requirement: "a position a listing returned",
-	});
 }

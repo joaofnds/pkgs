@@ -34,6 +34,7 @@ import { ParkedMessage, parkedMessage } from "./parked-message";
 import {
 	ParkedOptions,
 	ParkingOperation,
+	parkingRefusal,
 	parseParkedOptions,
 } from "./parked-options";
 import { PositionRecreatingConsumer } from "./position-recreating-consumer";
@@ -378,7 +379,11 @@ export class Flume {
 			async (bounded) => {
 				bounded.throwIfAborted();
 
-				return untilAborted(call(address, page, bounded), bounded);
+				try {
+					return await untilAborted(call(address, page, bounded), bounded);
+				} catch (cause) {
+					throw parkingRefusal(operation, cause);
+				}
 			},
 		);
 	}

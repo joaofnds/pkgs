@@ -7,7 +7,7 @@ import {
 	RedriveRules,
 	StoredEntry,
 	SubscriptionAddress,
-	unlistedPosition,
+	UnlistedPositionError,
 } from "@joaofnds/flume";
 import { StoredMsg } from "@nats-io/jetstream";
 import { untilAnswered } from "./jetstream-answers";
@@ -127,7 +127,7 @@ function rangeOf({ after, limit }: ParkingPage): ParkedRange {
 function sequenceAfter(position: string): number {
 	const sequence = Number(position);
 	if (!SEQUENCE.test(position) || !Number.isSafeInteger(sequence + 1))
-		throw unlistedPosition();
+		throw new UnlistedPositionError(position);
 
 	return sequence + 1;
 }
