@@ -27,13 +27,11 @@ export class RetentionSweeper {
 	private running = false;
 
 	constructor(private readonly options: RetentionSweeperOptions) {
-		const reporting = {
+		this.losses = new LossRecorder(options);
+		this.cleanup = new TopicCleanup({
 			...options,
-			failed: (topic: Topic, cause: unknown) => this.failed(topic, cause),
-		};
-
-		this.losses = new LossRecorder(reporting);
-		this.cleanup = new TopicCleanup(reporting);
+			failed: (topic, cause) => this.failed(topic, cause),
+		});
 	}
 
 	govern(retentions: ReadonlyMap<string, TopicSettings>): void {
@@ -103,12 +101,14 @@ export class RetentionSweeper {
 	}
 
 	private async readTotals(topic: Topic): Promise<void> {
-		try {
-			this.totals.set(topic.name, await this.options.store.gaps(topic));
-			this.backlogs.set(topic.name, await this.options.store.backlog(topic));
-		} catch (cause) {
-			this.failed(topic, cause);
-		}
+		const { store } = this.options;
+
+		await this.reporting(topic, async () => {
+			this.totals.set(topic.name, await store.gaps(topic));
+		});
+		await this.reporting(topic, async () => {
+			this.backlogs.set(topic.name, await store.backlog(topic));
+		});
 	}
 
 	private async sweep(turn: SweepTurn): Promise<void> {
@@ -116,13 +116,19 @@ export class RetentionSweeper {
 
 		await this.losses.recordPending(topic);
 
+		await this.reporting(topic, () => this.cleanup.clean(turn));
+		await this.readTotals(topic);
+	}
+
+	private async reporting(
+		topic: Topic,
+		step: () => Promise<void>,
+	): Promise<void> {
 		try {
-			await this.cleanup.clean(turn);
+			await step();
 		} catch (cause) {
 			this.failed(topic, cause);
 		}
-
-		await this.readTotals(topic);
 	}
 
 	private failed(topic: Topic, cause: unknown): void {

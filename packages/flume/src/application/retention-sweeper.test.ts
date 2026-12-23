@@ -381,6 +381,17 @@ describe(RetentionSweeper, () => {
 
 			expect(sweeping.failures).toEqual([{ topic: orders, cause: refused }]);
 		});
+
+		it("still reports the backlog the broker holds", async () => {
+			const backlog = { subscription: charge, lag: 4, parked: 2 };
+			store.failGapsWith(new Error("refused"));
+			store.holdBacklog([backlog]);
+
+			const started = sweeping.sweepOrdersKeptFor(MINUTE_MS);
+			await nextTurn();
+
+			expect(started.backlog()).toEqual([backlog]);
+		});
 	});
 
 	describe("when a subscription lost a resource deleted outside flume", () => {
@@ -593,6 +604,21 @@ describe(RetentionSweeper, () => {
 			await Promise.all([drained, recording]);
 
 			expect(drainedWhileRecording).toBe(false);
+		});
+
+		it("reports a loss record in progress that fails", async () => {
+			const refused = new Error("refused");
+			const release = Promise.withResolvers<void>();
+			store.holdUntil(release.promise);
+			store.failLossesWith(refused);
+			const started = sweeping.sweeper(0);
+			const recording = started.lost(charge, "messages");
+
+			started.stop();
+			release.resolve();
+			await recording;
+
+			expect(sweeping.failures).toEqual([{ topic: orders, cause: refused }]);
 		});
 
 		it("rejects with its signal's reason once the signal aborts while a sweep is in progress", async () => {

@@ -11,6 +11,7 @@ import { UnreadableRecordEntryError } from "../domain/unreadable-record-entry-er
 import { SweepPermissions } from "../mechanism/sweep-permissions";
 import { refusedPermission } from "../ports/refused-permission";
 import {
+	InstancePosition,
 	ParkedExpiry,
 	RetentionSweep,
 	SweptGap,
@@ -163,13 +164,28 @@ export class TopicCleanup {
 				observe: () => store.observePositions(topic),
 			});
 
-			for (const position of dead) {
-				await store.deleteInstancePosition(position);
-				this.deadPositions.deleted(topic, position);
-			}
+			for (const position of dead)
+				await this.deleteDeadPosition(topic, position);
 		} catch (cause) {
 			failed(topic, cause);
 		}
+	}
+
+	private async deleteDeadPosition(
+		topic: Topic,
+		position: InstancePosition,
+	): Promise<void> {
+		const { store, failed } = this.options;
+
+		try {
+			await store.deleteInstancePosition(position);
+		} catch (cause) {
+			failed(topic, cause);
+
+			return;
+		}
+
+		this.deadPositions.deleted(topic, position);
 	}
 
 	private async removeExpired(

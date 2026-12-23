@@ -27,13 +27,13 @@ export class ObservedBroadcast {
 	sweepWhile({
 		activity = () => ({ kind: "marked", mark: "1700000000000" }),
 		connection = () => "first",
-		instanceId = this.gone.instanceId,
+		instanceIds = [this.gone.instanceId],
 		declaredAs = this.props.subscription,
 		alsoSweeping = [],
 	}: {
 		readonly activity?: () => PositionActivity;
 		readonly connection?: () => string;
-		readonly instanceId?: string;
+		readonly instanceIds?: readonly string[];
 		readonly declaredAs?: Subscription;
 		readonly alsoSweeping?: readonly Topic[];
 	} = {}): void {
@@ -43,7 +43,11 @@ export class ObservedBroadcast {
 		recordSubscription(server, declaredAs);
 		store.showPositions(() => ({
 			connection: connection(),
-			positions: [{ ...this.gone, instanceId, activity: activity() }],
+			positions: instanceIds.map((instanceId) => ({
+				...this.gone,
+				instanceId,
+				activity: activity(),
+			})),
 		}));
 
 		sweeper.govern(

@@ -160,7 +160,7 @@ describe(RetentionSweeper, () => {
 
 		it("keeps its own instance's position", async () => {
 			broadcast.sweepWhile({
-				instanceId: SweepingInstance.ID,
+				instanceIds: [SweepingInstance.ID],
 			});
 
 			await advanceInSteps(clock, { steps: 10, stepMs: PERIOD_MS });
@@ -201,6 +201,21 @@ describe(RetentionSweeper, () => {
 
 			it("sweeps the topic each period", () => {
 				expect(store.sweeps).toHaveLength(6);
+			});
+		});
+
+		describe("when deleting the first of two dead positions fails", () => {
+			it("deletes the other at that observation", async () => {
+				store.failNextPositionDeleteWith(new Error("refused"));
+				broadcast.sweepWhile({
+					instanceIds: [broadcast.gone.instanceId, "00000000000000cc"],
+				});
+
+				await advanceInSteps(clock, { steps: 5, stepMs: PERIOD_MS });
+
+				expect(store.deletedPositions).toEqual([
+					{ ...broadcast.gone, instanceId: "00000000000000cc" },
+				]);
 			});
 		});
 
