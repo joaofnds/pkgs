@@ -59,8 +59,12 @@ describe(LoggingBrokerProbe, () => {
 		]);
 	});
 
-	it("logs an unknown stream node size at warn with the reason", () => {
-		probe.nodeSizeUnknown({ name: "Error", message: "NOPERM config" });
+	it("logs an unknown stream node size at warn with the reason, without the driver's stack", () => {
+		probe.nodeSizeUnknown({
+			name: "Error",
+			message: "NOPERM config",
+			stack: "Error: NOPERM config\n    at Decoder.write",
+		});
 
 		expect(logger.lines).toEqual([
 			{
@@ -83,8 +87,12 @@ describe(LoggingBrokerProbe, () => {
 		]);
 	});
 
-	it("logs an unknown memory at warn with the reason", () => {
-		probe.memoryUnknown({ name: "Error", message: "NOPERM info" });
+	it("logs an unknown memory at warn with the reason, without the driver's stack", () => {
+		probe.memoryUnknown({
+			name: "Error",
+			message: "NOPERM info",
+			stack: "Error: NOPERM info\n    at Decoder.write",
+		});
 
 		expect(logger.lines).toEqual([
 			{

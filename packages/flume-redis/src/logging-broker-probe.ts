@@ -5,7 +5,9 @@ export class LoggingBrokerProbe implements BrokerProbe {
 	constructor(private readonly logger: ProbeLogger) {}
 
 	nodeSizeUnknown(failure: FailureObservation) {
-		return this.logger.warn("flume.broker.node_size_unknown", { failure });
+		return this.logger.warn("flume.broker.node_size_unknown", {
+			failure: summaryOf(failure),
+		});
 	}
 
 	confirmUnreachable(unreachable: RedisUnreachableConfirmation) {
