@@ -214,7 +214,7 @@ describe(RedisBroker, () => {
 			).toBe(0);
 		});
 
-		it("deletes the topic stream, its subscription index, its retained start counter, its gap totals, its sweep intents and its sweep lock", async () => {
+		it("deletes the topic stream, its retained start counter, its gap totals, its sweep intents and its sweep lock", async () => {
 			const topic = uniqueTopic();
 			const retirer = await retiredLabel(await brokers.connect(), topic);
 			await server.client.incr(`flume:{${topic.name}}:starts`);
@@ -235,7 +235,6 @@ describe(RedisBroker, () => {
 			expect(
 				await server.client.exists([
 					`flume:{${topic.name}}:stream`,
-					`flume:{${topic.name}}:subs`,
 					`flume:{${topic.name}}:starts`,
 					`flume:{${topic.name}}:gaps`,
 					`flume:{${topic.name}}:intent`,
