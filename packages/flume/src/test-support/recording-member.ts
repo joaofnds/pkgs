@@ -4,9 +4,9 @@ import {
 	type RunningConsumer,
 	Subscription,
 } from "../index";
-import { consume } from "../testing/consume";
 import { FakeBroker } from "../testing/fake-broker";
 import { acks } from "./acks";
+import { consumeDeclared } from "./consume-declared";
 
 export class RecordingMember {
 	private constructor(
@@ -21,7 +21,7 @@ export class RecordingMember {
 		terms?: ConsumerTerms,
 	): Promise<RecordingMember> {
 		const seen: DeliveredMessage[] = [];
-		const running = await consume(
+		const running = await consumeDeclared(
 			broker,
 			sub,
 			async (msg) => {

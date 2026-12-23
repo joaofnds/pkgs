@@ -136,18 +136,9 @@ describe(Flume, () => {
 			});
 
 			it("writes a broadcast subscription's changed settings to its entry, which has no position in a deploy step", async () => {
-				const earlier = await deployment.started((earlier) => {
-					earlier.topic("orders");
-					earlier.on(
-						{ topic: "orders", subscription: "refresh" },
-						new RecordingHandler(),
-						{
-							delivery: DeliveryMode.Broadcast,
-						},
-					);
-				});
-				await earlier.stop();
-				server.deletePosition(ordersSubscription("refresh"));
+				await deployment.startedAndStopped(
+					ordersWith(["refresh"], { delivery: DeliveryMode.Broadcast }),
+				);
 				flume.topic("orders");
 				flume.on(
 					{ topic: "orders", subscription: "refresh" },

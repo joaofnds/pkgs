@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import {
-	JsonCodec,
 	type SubscriptionHealth,
 	TopologyLostError,
 	WorkerAlreadyStartedError,
 	WorkerStopFailedError,
 } from "../index";
 import { anError } from "../test-support/an-error";
+import { connectedBroker } from "../test-support/connected-broker";
 import { consumerBySubscription } from "../test-support/consumer-by-subscription";
 import { DeclaredWorker } from "../test-support/declared-worker";
 import { FailingUnsubscribes } from "../test-support/failing-unsubscribes";
@@ -19,27 +19,20 @@ import { rejectionOf } from "../test-support/rejection-of";
 import { RunningWorkers } from "../test-support/running-workers";
 import { ScriptedConsumer } from "../test-support/scripted-consumer";
 import { settlesWithinATurn } from "../test-support/settles-within-a-turn";
-import { FakeClock, FakeProbe, FakeRandom } from "../testing";
+import { FakeClock, FakeProbe } from "../testing";
+import { FakeServer } from "../testing/fake-server";
 import { ConsumerStopFailedError } from "./consumer-stop-failed-error";
-import { ServerClock } from "./server-clock";
 import { Worker } from "./worker";
 
 describe(Worker, () => {
 	describe("lifetime", () => {
 		let workers: RunningWorkers;
 
-		beforeEach(() => {
+		beforeEach(async () => {
 			const clock = new FakeClock();
+			const broker = await connectedBroker(new FakeServer(), { clock });
 
-			workers = new RunningWorkers({
-				consumer: consumerBySubscription({}),
-				codec: new JsonCodec(),
-				clock,
-				serverClock: new ServerClock({ serverTime: async () => 0 }, clock),
-				random: new FakeRandom(),
-				probe: new FakeProbe(),
-				lost: () => {},
-			});
+			workers = RunningWorkers.over(broker, { clock, probe: new FakeProbe() });
 		});
 
 		afterEach(() => workers.stop());

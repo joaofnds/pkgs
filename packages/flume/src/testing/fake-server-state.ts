@@ -34,7 +34,7 @@ import {
 import { FakeGapTotals } from "./fake-gap-totals";
 import { FakeGroup, GroupEntry, RemovedCount } from "./fake-group";
 import { FakeParkings, Park } from "./fake-parkings";
-import { FakePositions } from "./fake-positions";
+import { FakePositions, PositionAddress } from "./fake-positions";
 import { FakeRecord, SubscriptionNames } from "./fake-record";
 import { FakeTopics } from "./fake-topics";
 import { PublishedMessage } from "./published-message";
@@ -380,8 +380,8 @@ export class FakeServerState {
 		this.deletePosition(subscription);
 	}
 
-	group(subscription: Subscription, instanceId: string): FakeGroup {
-		return this.positions.group({ subscription, instanceId });
+	groupOf(position: PositionAddress): FakeGroup | undefined {
+		return this.positions.groupOf(position);
 	}
 
 	leavePosition(position: InstancePosition): void {

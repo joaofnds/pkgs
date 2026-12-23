@@ -13,12 +13,12 @@ import { anError } from "../test-support/an-error";
 import { billingSubscription } from "../test-support/billing-subscription";
 import { confirmHeld } from "../test-support/confirm-held";
 import { connectedBroker } from "../test-support/connected-broker";
+import { consumeDeclared } from "../test-support/consume-declared";
 import { MOVE_EVERY_FRAME } from "../test-support/move-every-frame";
 import { ordersSubscription } from "../test-support/orders-subscription";
 import { rejectionOf } from "../test-support/rejection-of";
 import { settlesWithinATurn } from "../test-support/settles-within-a-turn";
 import { windowSweep } from "../test-support/window-sweep";
-import { consume } from "./consume";
 import { FakeBroker } from "./fake-broker";
 import { FakeBrokerMisuseError } from "./fake-broker-misuse-error";
 import { FakeClock } from "./fake-clock";
@@ -41,7 +41,7 @@ describe(FakeBroker, () => {
 		clock = new FakeClock();
 		server = new FakeServer();
 		broker = await connectedBroker(server, { clock });
-		await consume(broker, sub, async () => {});
+		await consumeDeclared(broker, sub, async () => {});
 	});
 
 	it("refuses a close while a consumer it was never asked to stop runs", async () => {
@@ -147,7 +147,7 @@ describe(FakeBroker, () => {
 		beforeEach(async () => {
 			held = await connectedBroker(new FakeServer(), { clock });
 
-			const consumer = await consume(held, sub, async () => {});
+			const consumer = await consumeDeclared(held, sub, async () => {});
 
 			held.holdConsumerStops();
 			stopping = rejectionOf(consumer.stop());
@@ -212,6 +212,7 @@ describe(FakeBroker, () => {
 			closed = new FakeServer();
 
 			const closing = await connectedBroker(closed, { clock });
+			await closing.topology.createPosition(broadcast, "new");
 			const consumer = await closing.prepare(
 				broadcast,
 				{ leaseMs: broadcast.leaseMs, removesAcknowledged: false },

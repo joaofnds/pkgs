@@ -4,6 +4,7 @@ import { DEFAULT_LEASE_MS } from "../domain/subscription";
 import { DeliveryMode, Topic, TopologyLostError } from "../index";
 import { anError } from "../test-support/an-error";
 import { connectedBroker } from "../test-support/connected-broker";
+import { consumeDeclared } from "../test-support/consume-declared";
 import { holds } from "../test-support/holds";
 import { neverReturns } from "../test-support/never-returns";
 import { observedPositions } from "../test-support/observed-positions";
@@ -149,7 +150,9 @@ describe(FakeBroker, () => {
 			const broadcast = ordersSubscription("charge", {
 				delivery: DeliveryMode.Broadcast,
 			});
-			const first = await consume(broker, broadcast, (msg) => msg.ack());
+			const first = await consumeDeclared(broker, broadcast, (msg) =>
+				msg.ack(),
+			);
 			await first.stop();
 			await publishOrders(broker, 1);
 
@@ -164,7 +167,7 @@ describe(FakeBroker, () => {
 			const broadcast = ordersSubscription("charge", {
 				delivery: DeliveryMode.Broadcast,
 			});
-			const first = await consume(broker, broadcast, async () => {});
+			const first = await consumeDeclared(broker, broadcast, async () => {});
 			await publishOrders(broker, 1);
 			await first.stop();
 
@@ -236,7 +239,7 @@ describe(FakeBroker, () => {
 				const cache = ordersSubscription("cache", {
 					delivery: DeliveryMode.Broadcast,
 				});
-				const consumer = await consume(broker, cache, async () => {});
+				const consumer = await consumeDeclared(broker, cache, async () => {});
 				broker.dropConnection();
 
 				const rejection = await rejectionOf(consumer.stop());
@@ -251,25 +254,31 @@ describe(FakeBroker, () => {
 			});
 
 			it("hands a consumer started since nothing until the connection is restored", async () => {
+				const charge = ordersSubscription("charge");
+				const delivered: number[] = [];
+				await broker.topology.createPosition(charge, "new");
 				broker.dropConnection();
-				const atFirst = await RecordingMember.join(
-					broker,
-					ordersSubscription("charge"),
-				);
+				await consume(broker, charge, async (msg) => {
+					delivered.push(msg.body[0]);
+					await msg.ack();
+				});
 				await publishOrders(second, 1);
 				await broker.idle();
-				const whileDropped = atFirst.seen.length;
+				const whileDropped = [...delivered];
 
 				broker.restoreConnection();
 				await broker.idle();
 
-				expect(whileDropped).toBe(0);
-				expect(atFirst.bodies()).toEqual([1]);
+				expect([whileDropped, delivered]).toEqual([[], [1]]);
 			});
 
 			it("ends its consumer of a deleted position as lost only once the connection is restored", async () => {
 				const charge = ordersSubscription("charge");
-				const { lifetime } = await consume(broker, charge, async () => {});
+				const { lifetime } = await consumeDeclared(
+					broker,
+					charge,
+					async () => {},
+				);
 				broker.dropConnection();
 				second.server.deletePosition(charge);
 				const whileDropped = lifetime.state;
@@ -349,7 +358,7 @@ describe(FakeBroker, () => {
 			});
 
 			it("shows a position whose deliveries fill its slots idle since its last delivery, and one with a free slot as reading", async () => {
-				await consume(broker, broadcast, neverReturns);
+				await consumeDeclared(broker, broadcast, neverReturns);
 				await RecordingMember.join(second, broadcast);
 				await publishOrders(broker, 1);
 				await second.idle();
@@ -392,7 +401,7 @@ describe(FakeBroker, () => {
 			});
 
 			it("counts the idle time of a position whose deliveries fill its slots from its last delivery, though its connection is dropped since", async () => {
-				await consume(broker, broadcast, neverReturns);
+				await consumeDeclared(broker, broadcast, neverReturns);
 				await publishOrders(broker, 1);
 				clock.advance(3_000);
 
@@ -441,7 +450,7 @@ describe(FakeBroker, () => {
 					clock: ahead,
 					id: "0000000000000003",
 				});
-				await consume(third, broadcast, neverReturns);
+				await consumeDeclared(third, broadcast, neverReturns);
 				await publishOrders(broker, 1);
 
 				clock.advance(5_000);
@@ -462,8 +471,8 @@ describe(FakeBroker, () => {
 			});
 
 			it("ends only the consumer of the instance whose position it deletes as lost", async () => {
-				const first = await consume(broker, broadcast, async () => {});
-				const kept = await consume(second, broadcast, async () => {});
+				const first = await consumeDeclared(broker, broadcast, async () => {});
+				const kept = await consumeDeclared(second, broadcast, async () => {});
 
 				await second.retention.deleteInstancePosition({
 					subscription: broadcast,
@@ -486,13 +495,13 @@ describe(FakeBroker, () => {
 			});
 
 			it("remembers an instance's position as removed once deleted, though the instance creates it again", async () => {
-				await consume(broker, broadcast, async () => {});
+				await consumeDeclared(broker, broadcast, async () => {});
 				await second.retention.deleteInstancePosition({
 					subscription: broadcast,
 					instanceId: INSTANCE,
 				});
 
-				await consume(broker, broadcast, async () => {});
+				await consumeDeclared(broker, broadcast, async () => {});
 
 				expect(
 					broker.server.instancePositionRemoved({
@@ -503,7 +512,7 @@ describe(FakeBroker, () => {
 			});
 
 			it("shows a position no one deleted as not removed", async () => {
-				await consume(broker, broadcast, async () => {});
+				await consumeDeclared(broker, broadcast, async () => {});
 
 				expect(
 					broker.server.instancePositionRemoved({
@@ -514,8 +523,8 @@ describe(FakeBroker, () => {
 			});
 
 			it("shows each instance's position as removed once flume deletes the subscription's position", async () => {
-				await consume(broker, broadcast, async () => {});
-				await consume(second, broadcast, async () => {});
+				await consumeDeclared(broker, broadcast, async () => {});
+				await consumeDeclared(second, broadcast, async () => {});
 
 				await second.topology.deletePosition(broadcast);
 

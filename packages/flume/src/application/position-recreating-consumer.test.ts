@@ -42,7 +42,7 @@ describe(PositionRecreatingConsumer, () => {
 		clock = new FakeClock();
 		broker = await connectedBroker(server, { clock, id: INSTANCE_ID });
 		consumer = broker;
-		positions = new RecreatedPositions(clock);
+		positions = new RecreatedPositions(broker.topology, clock);
 	});
 
 	it("creates a lost broadcast position again and reads the messages published after it", async () => {
@@ -192,13 +192,7 @@ describe(PositionRecreatingConsumer, () => {
 		let release: () => void;
 
 		beforeEach(() => {
-			const held = Promise.withResolvers<void>();
-
-			release = held.resolve;
-			positions.recreate = async (sub) => {
-				await held.promise;
-				server.group(sub, INSTANCE_ID);
-			};
+			release = positions.holdRecreates();
 		});
 
 		it("waits for the creation before it ends", async () => {
@@ -234,7 +228,7 @@ describe(PositionRecreatingConsumer, () => {
 	});
 
 	describe("when stopped while the consumer of the new position is prepared", () => {
-		it("ends as stopped and leaves the preparation unfinished", async () => {
+		it("ends as stopped", async () => {
 			const handle = await positions.consumeThrough(consumer, refreshCache);
 			broker.holdPrepares(() => true);
 			endAsLost(broker, refreshCache);
@@ -311,7 +305,7 @@ describe(PositionRecreatingConsumer, () => {
 	describe("when creating the position fails", () => {
 		beforeEach(() => positions.failNextRecreate(new Error("connection reset")));
 
-		it("reports the failure and keeps the subscription running until the reconnect delay passes", async () => {
+		it("reports the failure and keeps the subscription running", async () => {
 			const handle = await positions.consumeThrough(consumer, refreshCache);
 			const failures: unknown[] = [];
 			handle.lifetime.observeReadFailures((cause) => failures.push(cause));

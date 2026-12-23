@@ -11,6 +11,7 @@ import {
 import { billingSubscription } from "../test-support/billing-subscription";
 import { confirmHeld } from "../test-support/confirm-held";
 import { connectedBroker } from "../test-support/connected-broker";
+import { consumeDeclared } from "../test-support/consume-declared";
 import { holds } from "../test-support/holds";
 import { ordersSubscription } from "../test-support/orders-subscription";
 import { publishOrders } from "../test-support/publish-orders";
@@ -30,6 +31,11 @@ describe(FakeBroker, () => {
 		name: "send-email",
 	});
 	const eventId = new EventId({ producer: "billing", value: "order-42" });
+	const lost = {
+		status: "terminal",
+		reason: "lost",
+		cause: expect.any(TopologyLostError),
+	} as const;
 	let clock: FakeClock;
 	let server: FakeServer;
 	let broker: FakeBroker;
@@ -38,7 +44,7 @@ describe(FakeBroker, () => {
 		clock = new FakeClock();
 		server = new FakeServer();
 		broker = await connectedBroker(server, { clock });
-		await consume(broker, sub, async () => {});
+		await consumeDeclared(broker, sub, async () => {});
 	});
 
 	describe("when flume deletes a topic", () => {
@@ -58,26 +64,22 @@ describe(FakeBroker, () => {
 	});
 
 	describe("when a resource is deleted outside flume", () => {
-		const lost = {
-			status: "terminal",
-			reason: "lost",
-			cause: expect.any(TopologyLostError),
-		} as const;
-
 		it("ends each consumer of a deleted topic as lost", async () => {
-			const sibling = await consume(
-				broker,
-				billingSubscription({ topic: "user.created", name: "audit" }),
-				async () => {},
-			);
+			const charge = ordersSubscription("charge");
+			const refund = ordersSubscription("refund");
+			const charging = await consumeDeclared(broker, charge, async () => {});
+			const refunding = await consumeDeclared(broker, refund, async () => {});
 
-			broker.server.deleteTopic(sub.topic);
+			broker.server.deleteTopic(orders);
 
-			expect(sibling.lifetime.state).toEqual(lost);
+			expect([charging.lifetime.state, refunding.lifetime.state]).toEqual([
+				lost,
+				lost,
+			]);
 		});
 
 		it("leaves the consumers of another topic running", async () => {
-			const other = await consume(
+			const other = await consumeDeclared(
 				broker,
 				ordersSubscription("charge"),
 				async () => {},
@@ -148,7 +150,7 @@ describe(FakeBroker, () => {
 		});
 
 		it("ends the consumers of a deleted position as lost", async () => {
-			const lostConsumer = await consume(
+			const lostConsumer = await consumeDeclared(
 				broker,
 				billingSubscription({ topic: "user.created", name: "charge" }),
 				async () => {},
@@ -162,12 +164,12 @@ describe(FakeBroker, () => {
 		});
 
 		it("leaves the consumers of a deleted position's siblings running", async () => {
-			const sibling = await consume(
+			const sibling = await consumeDeclared(
 				broker,
 				billingSubscription({ topic: "user.created", name: "audit" }),
 				async () => {},
 			);
-			await consume(
+			await consumeDeclared(
 				broker,
 				billingSubscription({ topic: "user.created", name: "charge" }),
 				async () => {},
@@ -181,6 +183,7 @@ describe(FakeBroker, () => {
 		});
 
 		it("ends a consumer as lost once it activates when its position was deleted since it was prepared", async () => {
+			await broker.topology.createPosition(ordersSubscription("charge"), "new");
 			const prepared = await broker.prepare(
 				ordersSubscription("charge"),
 				{ leaseMs: DEFAULT_LEASE_MS, removesAcknowledged: false },
@@ -220,7 +223,7 @@ describe(FakeBroker, () => {
 				topic: "user.created",
 				name: "charge",
 			});
-			const first = await consume(broker, charge, async () => {});
+			const first = await consumeDeclared(broker, charge, async () => {});
 			await first.stop();
 			await broker.publish(sub.topic, Uint8Array.of(1), eventId);
 			broker.server.deletePosition(charge);
@@ -240,53 +243,81 @@ describe(FakeBroker, () => {
 				lost: ["messages"],
 			});
 		});
+	});
 
-		describe("when a position starts from what its topic retains", () => {
-			const charge = billingSubscription({
-				topic: "user.created",
-				name: "charge",
+	describe("when a position starts from what its topic retains", () => {
+		const charge = billingSubscription({
+			topic: "user.created",
+			name: "charge",
+		});
+
+		it("offers what the topic holds", async () => {
+			broker.server.createTopic(sub.topic);
+			await broker.publish(sub.topic, Uint8Array.of(1), eventId);
+			broker.server.createPosition(charge, "retained");
+
+			const late = await RecordingMember.join(broker, charge, holds);
+
+			expect(late.attempts()).toEqual([[1, 1]]);
+		});
+
+		it("owes a broadcast position nothing the topic holds", async () => {
+			const broadcast = ordersSubscription("refresh-cache", {
+				delivery: DeliveryMode.Broadcast,
 			});
+			broker.server.createTopic(orders, Retention.window({ maxAgeMs: 60_000 }));
+			await publishOrders(broker, 1);
+			await broker.topology.createPosition(broadcast, "retained");
 
-			it("offers what the topic holds", async () => {
-				broker.server.createTopic(sub.topic);
-				await broker.publish(sub.topic, Uint8Array.of(1), eventId);
-				broker.server.createPosition(charge, "retained");
+			await broker.retention.sweep(
+				windowSweep(orders, clock.now().getTime() + 1),
+			);
 
-				const late = await RecordingMember.join(broker, charge, holds);
+			expect(await broker.retention.gaps(orders)).toMatchObject([
+				{ totals: { neverDelivered: { count: 0 } } },
+			]);
+		});
 
-				expect(late.attempts()).toEqual([[1, 1]]);
-			});
+		it("offers nothing a deleted topic held once it is created again", async () => {
+			broker.server.createTopic(sub.topic);
+			await broker.publish(sub.topic, Uint8Array.of(1), eventId);
+			broker.server.deleteTopic(sub.topic);
+			broker.server.createTopic(sub.topic);
+			broker.server.createPosition(charge, "retained");
 
-			it("owes a broadcast position nothing the topic holds", async () => {
-				const broadcast = ordersSubscription("refresh-cache", {
-					delivery: DeliveryMode.Broadcast,
-				});
-				broker.server.createTopic(
-					orders,
-					Retention.window({ maxAgeMs: 60_000 }),
-				);
-				await publishOrders(broker, 1);
-				await broker.topology.createPosition(broadcast, "retained");
+			const late = await RecordingMember.join(broker, charge, holds);
 
-				await broker.retention.sweep(
-					windowSweep(orders, clock.now().getTime() + 1),
-				);
+			expect(late.attempts()).toEqual([]);
+		});
+	});
 
-				expect(await broker.retention.gaps(orders)).toMatchObject([
-					{ totals: { neverDelivered: { count: 0 } } },
+	describe("when a consumer activates before its position exists", () => {
+		const charge = ordersSubscription("charge");
+
+		it("ends the consumer as lost", async () => {
+			const consumer = await consume(broker, charge, async () => {});
+
+			expect(consumer.lifetime.state).toEqual(lost);
+		});
+
+		it("creates no position", async () => {
+			await consume(broker, charge, async () => {});
+
+			expect(broker.server.inspectPosition(charge).kind).toBe("absent");
+		});
+
+		describe("when the connection is down", () => {
+			it("ends the consumer once the connection is restored", async () => {
+				broker.dropConnection();
+				const consumer = await consume(broker, charge, async () => {});
+				const whileDropped = consumer.lifetime.state;
+
+				broker.restoreConnection();
+
+				expect([whileDropped, consumer.lifetime.state]).toEqual([
+					{ status: "running" },
+					lost,
 				]);
-			});
-
-			it("offers nothing a deleted topic held once it is created again", async () => {
-				broker.server.createTopic(sub.topic);
-				await broker.publish(sub.topic, Uint8Array.of(1), eventId);
-				broker.server.deleteTopic(sub.topic);
-				broker.server.createTopic(sub.topic);
-				broker.server.createPosition(charge, "retained");
-
-				const late = await RecordingMember.join(broker, charge, holds);
-
-				expect(late.attempts()).toEqual([]);
 			});
 		});
 	});

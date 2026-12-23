@@ -2,6 +2,7 @@ import { GuardedProbe } from "../application/guarded-probe";
 import { ServerClock } from "../application/server-clock";
 import { WorkerOptions } from "../application/worker";
 import { JsonCodec, type Probe, Subscription } from "../index";
+import { TopologyStore } from "../ports/topology-store";
 import { FakeBroker } from "../testing/fake-broker";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeRandom } from "../testing/fake-random";
@@ -9,12 +10,13 @@ import { DeclaredWorker } from "./declared-worker";
 
 export type ObservedWorkerOptions = Omit<WorkerOptions, "probe"> & {
 	readonly probe: Probe;
+	readonly topology: TopologyStore;
 };
 
 export class RunningWorkers {
 	private readonly workers: DeclaredWorker[] = [];
 
-	constructor(private readonly defaults: ObservedWorkerOptions) {}
+	private constructor(private readonly defaults: ObservedWorkerOptions) {}
 
 	static over(
 		broker: FakeBroker,
@@ -22,6 +24,7 @@ export class RunningWorkers {
 	): RunningWorkers {
 		return new RunningWorkers({
 			consumer: broker,
+			topology: broker.topology,
 			codec: new JsonCodec(),
 			clock,
 			serverClock: new ServerClock(broker.topology, clock),
@@ -32,11 +35,11 @@ export class RunningWorkers {
 	}
 
 	create(options: Partial<ObservedWorkerOptions> = {}): DeclaredWorker {
-		const { probe, ...rest } = { ...this.defaults, ...options };
-		const worker = new DeclaredWorker({
-			...rest,
-			probe: new GuardedProbe(probe),
-		});
+		const { probe, topology, ...rest } = { ...this.defaults, ...options };
+		const worker = new DeclaredWorker(
+			{ ...rest, probe: new GuardedProbe(probe) },
+			topology,
+		);
 
 		this.workers.push(worker);
 

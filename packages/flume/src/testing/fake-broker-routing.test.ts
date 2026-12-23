@@ -10,6 +10,7 @@ import {
 import { acks } from "../test-support/acks";
 import { billingSubscription } from "../test-support/billing-subscription";
 import { connectedBroker } from "../test-support/connected-broker";
+import { consumeDeclared } from "../test-support/consume-declared";
 import { holds } from "../test-support/holds";
 import { nacksAttempt } from "../test-support/nacks-attempt";
 import { nextTurn } from "../test-support/next-turn";
@@ -18,7 +19,6 @@ import { publishOrders } from "../test-support/publish-orders";
 import { RecordingMember } from "../test-support/recording-member";
 import { settlesWithinATurn } from "../test-support/settles-within-a-turn";
 import { windowSweep } from "../test-support/window-sweep";
-import { consume } from "./consume";
 import { FakeBroker } from "./fake-broker";
 import { FakeClock } from "./fake-clock";
 import { FakeServer } from "./fake-server";
@@ -41,7 +41,7 @@ describe(FakeBroker, () => {
 		server = new FakeServer();
 		broker = await connectedBroker(server, { clock });
 		delivered = [];
-		await consume(broker, sub, async (msg) => {
+		await consumeDeclared(broker, sub, async (msg) => {
 			delivered.push(msg);
 		});
 	});

@@ -1,11 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import {
-	DeliveryMode,
 	Flume,
 	PermanentFailure,
 	PublishRejectedError,
 	RetryPolicy,
-	Subscription,
 	type SubscriptionHealth,
 	Topic,
 	TopologyLostError,
@@ -242,34 +240,6 @@ describe(Flume, () => {
 						reason: "lost",
 					}),
 				);
-			});
-
-			it("creates a broadcast subscription's missing position again", async () => {
-				await deployment.startedAndStopped(
-					ordersWith(["audit"], { delivery: DeliveryMode.Broadcast }),
-				);
-				server.deletePosition(
-					new Subscription({
-						topic: new Topic("orders"),
-						namespace: "billing",
-						name: "audit",
-						handler: new RecordingHandler(),
-						retry: new RetryPolicy({ maxAttempts: 1 }),
-						delivery: DeliveryMode.Broadcast,
-					}),
-				);
-				flume.topic("orders");
-				const audit = flume.on(
-					{ topic: "orders", subscription: "audit" },
-					new RecordingHandler(),
-					{
-						delivery: DeliveryMode.Broadcast,
-					},
-				);
-
-				await flume.start();
-
-				expect(audit.state).toEqual({ status: "running" });
 			});
 
 			describe("when the subscription's parking was deleted while no instance ran", () => {

@@ -4,13 +4,13 @@ import {
 	Flume,
 	PublishRejectedError,
 	RetryPolicy,
-	Subscription,
 	type SubscriptionHealth,
 	Topic,
 	TopologyLostError,
 } from "../index";
 import { anError } from "../test-support/an-error";
 import { Deployment } from "../test-support/deployment";
+import { nextTurn } from "../test-support/next-turn";
 import { ordersSubscription } from "../test-support/orders-subscription";
 import { ordersWith } from "../test-support/orders-with";
 import { rejectionOf } from "../test-support/rejection-of";
@@ -107,44 +107,34 @@ describe(Flume, () => {
 				});
 			});
 
-			describe("when a broadcast subscription's own position is missing", () => {
-				const notify = new Subscription({
-					topic: new Topic("orders"),
-					namespace: "billing",
-					name: "notify",
-					handler: new RecordingHandler(),
-					retry: new RetryPolicy({ maxAttempts: 1 }),
-					delivery: DeliveryMode.Broadcast,
-				});
+			describe("when the instance has no position of its own for a broadcast subscription", () => {
+				const broadcast = { delivery: DeliveryMode.Broadcast };
 				let health: SubscriptionHealth;
 
 				beforeEach(async () => {
-					await deployment.declared((deploy) => {
-						deploy.topic("orders");
-						deploy.on(
-							{ topic: "orders", subscription: "notify" },
-							new RecordingHandler(),
-							{
-								delivery: DeliveryMode.Broadcast,
-							},
-						);
-					});
-					server.deletePosition(notify);
+					await deployment.declared(ordersWith(["notify"], broadcast));
 					health = flume.on(
 						{ topic: "orders", subscription: "notify" },
 						new RecordingHandler(),
-						{
-							delivery: DeliveryMode.Broadcast,
-						},
+						broadcast,
 					);
 
 					await flume.start({ declare: "verify" });
 				});
 
 				it("creates it", () => {
-					expect(server.inspectPosition(notify, flume.instanceId).kind).toBe(
-						"present",
-					);
+					expect(
+						server.inspectPosition(
+							ordersSubscription("notify", broadcast),
+							flume.instanceId,
+						).kind,
+					).toBe("present");
+				});
+
+				it("reports no messages lost", async () => {
+					await nextTurn();
+
+					expect(probe.gapCalls).toEqual([]);
 				});
 
 				it("starts the subscription", () => {

@@ -3,6 +3,7 @@ import { DEFAULT_LEASE_MS } from "../domain/subscription";
 import { SettlementUnconfirmedError, TopologyLostError } from "../index";
 import { anError } from "../test-support/an-error";
 import { connectedBroker } from "../test-support/connected-broker";
+import { consumeDeclared } from "../test-support/consume-declared";
 import { holds } from "../test-support/holds";
 import { MOVE_EVERY_FRAME } from "../test-support/move-every-frame";
 import { ordersSubscription } from "../test-support/orders-subscription";
@@ -11,7 +12,6 @@ import { publishOrders } from "../test-support/publish-orders";
 import { RecordingMember } from "../test-support/recording-member";
 import { rejectionOf } from "../test-support/rejection-of";
 import { settlesWithinATurn } from "../test-support/settles-within-a-turn";
-import { consume } from "./consume";
 import { FakeBroker } from "./fake-broker";
 import { FakeClock } from "./fake-clock";
 import { FakeServer } from "./fake-server";
@@ -195,7 +195,7 @@ describe(FakeBroker, () => {
 			it("fails a park with TopologyLostError, ends its consumer as lost and redelivers the delivery once its lease ends", async () => {
 				const charge = ordersSubscription("charge");
 				const parks: unknown[] = [];
-				const parking = await consume(broker, charge, async (msg) => {
+				const parking = await consumeDeclared(broker, charge, async (msg) => {
 					parks.push(await rejectionOf(msg.park(msg.body, unbounded)));
 				});
 				server.deleteParking(charge);

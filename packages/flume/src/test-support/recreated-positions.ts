@@ -2,6 +2,7 @@ import { PositionRecreatingConsumer } from "../application/position-recreating-c
 import { TopologyEndReason } from "../application/topology-end";
 import { Subscription } from "../index";
 import { Consumer, DeliveredMessage, RunningConsumer } from "../ports/consumer";
+import { TopologyStore } from "../ports/topology-store";
 import { consume } from "../testing/consume";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeRandom } from "../testing/fake-random";
@@ -13,16 +14,12 @@ export class RecreatedPositions {
 	private ending: TopologyEndReason = "lost";
 	private refusal?: Error;
 	private endingRefusal?: Error;
-	recreate = async (sub: Subscription): Promise<void> => {
-		const refusal = this.refusal;
+	private released: Promise<void> = Promise.resolve();
 
-		this.refusal = undefined;
-		if (refusal !== undefined) throw refusal;
-
-		this.created.push(sub);
-	};
-
-	constructor(private readonly clock: FakeClock) {}
+	constructor(
+		private readonly topology: TopologyStore,
+		private readonly clock: FakeClock,
+	) {}
 
 	retireEach(): void {
 		this.ending = "retired";
@@ -32,14 +29,24 @@ export class RecreatedPositions {
 		this.refusal = refusal;
 	}
 
+	holdRecreates(): () => void {
+		const held = Promise.withResolvers<void>();
+
+		this.released = held.promise;
+
+		return held.resolve;
+	}
+
 	failNextEndingRead(refusal: Error): void {
 		this.endingRefusal = refusal;
 	}
 
-	consumeThrough(
+	async consumeThrough(
 		consumer: Consumer,
 		sub: Subscription,
 	): Promise<RunningConsumer> {
+		await this.topology.createPosition(sub, "new");
+
 		return consume(
 			new PositionRecreatingConsumer({
 				consumer,
@@ -52,6 +59,17 @@ export class RecreatedPositions {
 			sub,
 			(msg) => this.deliver(msg),
 		);
+	}
+
+	private async recreate(sub: Subscription): Promise<void> {
+		const refusal = this.refusal;
+
+		this.refusal = undefined;
+		if (refusal !== undefined) throw refusal;
+
+		await this.released;
+		await this.topology.createPosition(sub, "new");
+		this.created.push(sub);
 	}
 
 	private async readEnding(): Promise<TopologyEndReason> {

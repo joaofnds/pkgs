@@ -305,6 +305,7 @@ describe(Worker, () => {
 			const w = workers.create();
 
 			w.register(sub);
+			await broker.topology.createPosition(sub, "new");
 			await w.start(
 				{
 					ready: new Map([

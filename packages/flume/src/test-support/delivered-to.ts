@@ -1,9 +1,9 @@
 import { ObservedDelivery } from "../application/delivery-probe";
 import { Subscription } from "../index";
-import { consume } from "../testing/consume";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeServer } from "../testing/fake-server";
 import { connectedBroker } from "./connected-broker";
+import { consumeDeclared } from "./consume-declared";
 
 export async function deliveredTo(
 	sub: Subscription,
@@ -12,7 +12,7 @@ export async function deliveredTo(
 		clock: new FakeClock(),
 	});
 
-	await consume(broker, sub, async () => {});
+	await consumeDeclared(broker, sub, async () => {});
 
 	const msg = await broker.deliverFresh(sub, {
 		id: "1",

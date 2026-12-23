@@ -48,13 +48,13 @@ export class FakePositions {
 
 	seed(address: PositionAddress, settings: readonly BrokerSetting[]): void {
 		this.positions.set(positionKey(address), {
-			group: this.group(address),
+			group: this.groupOf(address) ?? this.opened(address),
 			settings,
 		});
 	}
 
 	create(address: PositionAddress, owed: readonly GroupEntry[]): void {
-		const group = this.group(address);
+		const group = this.opened(address);
 		const key = address.subscription.key();
 		const waiting =
 			group.instanceId === undefined ? this.waitingRedriven(key) : [];
@@ -92,21 +92,8 @@ export class FakePositions {
 		else position.group.offer(entry);
 	}
 
-	group(address: PositionAddress): FakeGroup {
-		const key = positionKey(address);
-		const existing = this.positions.get(key);
-		if (existing) return existing.group;
-
-		const { subscription, instanceId } = address;
-		const group = new FakeGroup({
-			sub: subscription,
-			instanceId: isBroadcast(subscription) ? instanceId : undefined,
-			acknowledged: (entry) => this.acknowledged(subscription.topic, entry),
-		});
-
-		this.positions.set(key, { group, settings: [] });
-
-		return group;
+	groupOf(address: PositionAddress): FakeGroup | undefined {
+		return this.positions.get(positionKey(address))?.group;
 	}
 
 	groupsOf(topic: Topic): readonly FakeGroup[] {
@@ -141,6 +128,19 @@ export class FakePositions {
 
 	wasRemoved(position: InstancePosition): boolean {
 		return this.removed.has(instanceKey(position));
+	}
+
+	private opened(address: PositionAddress): FakeGroup {
+		const { subscription, instanceId } = address;
+		const group = new FakeGroup({
+			sub: subscription,
+			instanceId: isBroadcast(subscription) ? instanceId : undefined,
+			acknowledged: (entry) => this.acknowledged(subscription.topic, entry),
+		});
+
+		this.positions.set(positionKey(address), { group, settings: [] });
+
+		return group;
 	}
 
 	private waitingRedriven(key: string): readonly GroupEntry[] {

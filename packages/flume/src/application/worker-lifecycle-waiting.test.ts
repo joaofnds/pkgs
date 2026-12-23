@@ -1,36 +1,29 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { InvalidDeclarationError } from "../domain/invalid-declaration-error";
 import {
-	JsonCodec,
 	type PreparedConsumer,
 	type SubscriptionHealth,
 	TopologyLostError,
 } from "../index";
+import { connectedBroker } from "../test-support/connected-broker";
 import { consumerBySubscription } from "../test-support/consumer-by-subscription";
 import { declaredSettings } from "../test-support/declared-settings";
 import { jobsSubscription } from "../test-support/jobs-subscription";
 import { preparedHandle } from "../test-support/prepared-handle";
 import { RunningWorkers } from "../test-support/running-workers";
-import { FakeClock, FakeProbe, FakeRandom } from "../testing";
-import { ServerClock } from "./server-clock";
+import { FakeClock, FakeProbe } from "../testing";
+import { FakeServer } from "../testing/fake-server";
 import { Worker } from "./worker";
 
 describe(Worker, () => {
 	describe("lifetime", () => {
 		let workers: RunningWorkers;
 
-		beforeEach(() => {
+		beforeEach(async () => {
 			const clock = new FakeClock();
+			const broker = await connectedBroker(new FakeServer(), { clock });
 
-			workers = new RunningWorkers({
-				consumer: consumerBySubscription({}),
-				codec: new JsonCodec(),
-				clock,
-				serverClock: new ServerClock({ serverTime: async () => 0 }, clock),
-				random: new FakeRandom(),
-				probe: new FakeProbe(),
-				lost: () => {},
-			});
+			workers = RunningWorkers.over(broker, { clock, probe: new FakeProbe() });
 		});
 
 		afterEach(() => workers.stop());

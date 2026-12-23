@@ -26,38 +26,36 @@ export interface FakeConsumerOptions {
 	readonly stops: StopFaults;
 }
 
+interface Membership {
+	readonly group: FakeGroup;
+	readonly member: GroupMember;
+}
+
 export class FakeConsumer implements PreparedConsumer {
 	readonly lifetime = new ConsumerLifetime("starting");
 	readonly sub: Subscription;
-	private readonly group: FakeGroup;
 	private readonly inFlight = new Set<Promise<void>>();
-	private member?: GroupMember;
+	private membership?: Membership;
 	private lost?: TopologyLostError;
 
 	constructor(private readonly options: FakeConsumerOptions) {
 		this.sub = options.sub;
-		this.group = options.server.group(options.sub, options.instanceId);
 	}
 
 	get reading(): GroupMember | undefined {
-		return this.member?.stopping ? undefined : this.member;
+		const member = this.membership?.member;
+
+		return member?.stopping ? undefined : member;
 	}
 
 	async activate(): Promise<void> {
 		if (this.lifetime.state.status !== "starting")
 			throw new Error("consumer cannot activate");
 
-		const { sub, terms, clock, connection, deliveries } = this.options;
-
-		this.member = this.group.join({
-			deliver: (msg, finished) => this.run(msg, finished),
-			message: (delivery, session) =>
-				deliveries.message(sub, delivery, session),
-			clock,
-			terms,
-			slots: sub.slots,
-			connected: connection.connected,
-		});
+		const { sub, instanceId, server, connection } = this.options;
+		const group = server.groupOf({ subscription: sub, instanceId });
+		if (group) this.join(group);
+		else this.markLost(new TopologyLostError({ lost: ["messages"] }));
 
 		this.lifetime.run();
 
@@ -67,7 +65,7 @@ export class FakeConsumer implements PreparedConsumer {
 	async stop(): Promise<void> {
 		const { stops } = this.options;
 
-		if (this.member) this.group.quiesce(this.member);
+		this.membership?.group.quiesce(this.membership.member);
 
 		await Promise.allSettled(this.inFlight);
 		stops.reportReadEnd(this.lifetime);
@@ -84,15 +82,16 @@ export class FakeConsumer implements PreparedConsumer {
 	}
 
 	disconnect(): void {
-		if (this.reading) this.group.disconnect(this.reading);
+		if (this.reading) this.membership?.group.disconnect(this.reading);
 	}
 
 	reconnect(): void {
-		if (this.reading) this.group.reconnect(this.reading);
+		if (this.reading) this.membership?.group.reconnect(this.reading);
 	}
 
 	readFailed(cause: unknown): void {
-		if (this.member?.stopped === false) this.lifetime.readFailed(cause);
+		if (this.membership?.member.stopped === false)
+			this.lifetime.readFailed(cause);
 	}
 
 	markLost(cause: TopologyLostError): void {
@@ -100,10 +99,26 @@ export class FakeConsumer implements PreparedConsumer {
 	}
 
 	endIfLost(): void {
-		if (this.member === undefined || this.lost === undefined) return;
+		if (this.lifetime.state.status !== "running" || this.lost === undefined)
+			return;
 
 		this.leaveGroup();
 		this.lifetime.fail("lost", this.lost);
+	}
+
+	private join(group: FakeGroup): void {
+		const { sub, terms, clock, connection, deliveries } = this.options;
+		const member = group.join({
+			deliver: (msg, finished) => this.run(msg, finished),
+			message: (delivery, session) =>
+				deliveries.message(sub, delivery, session),
+			clock,
+			terms,
+			slots: sub.slots,
+			connected: connection.connected,
+		});
+
+		this.membership = { group, member };
 	}
 
 	private run(msg: DeliveredMessage, finished: () => void): Promise<void> {
@@ -128,6 +143,6 @@ export class FakeConsumer implements PreparedConsumer {
 	}
 
 	private leaveGroup(): void {
-		if (this.member) this.group.leave(this.member);
+		this.membership?.group.leave(this.membership.member);
 	}
 }

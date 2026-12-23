@@ -56,7 +56,10 @@ describe(Worker, () => {
 				maxAttempts: 1,
 				delivery: DeliveryMode.Broadcast,
 			});
-			await workers.running(sub, { consumer: receiver });
+			await workers.running(sub, {
+				consumer: receiver,
+				topology: receiver.topology,
+			});
 
 			const delivering = receiver.deliverFresh(sub, {
 				id: "1",

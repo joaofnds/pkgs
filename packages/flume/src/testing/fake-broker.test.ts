@@ -9,9 +9,9 @@ import {
 import { anError } from "../test-support/an-error";
 import { billingSubscription } from "../test-support/billing-subscription";
 import { connectedBroker } from "../test-support/connected-broker";
+import { consumeDeclared } from "../test-support/consume-declared";
 import { ordersSubscription } from "../test-support/orders-subscription";
 import { rejectionOf } from "../test-support/rejection-of";
-import { consume } from "./consume";
 import { FakeBroker } from "./fake-broker";
 import { FakeBrokerMisuseError } from "./fake-broker-misuse-error";
 import { FakeClock } from "./fake-clock";
@@ -36,7 +36,7 @@ describe(FakeBroker, () => {
 		server = new FakeServer();
 		broker = await connectedBroker(server, { clock });
 		delivered = [];
-		await consume(broker, sub, async (msg) => {
+		await consumeDeclared(broker, sub, async (msg) => {
 			delivered.push(msg);
 		});
 	});
@@ -93,7 +93,7 @@ describe(FakeBroker, () => {
 
 	it("reports a stopped consumer as no longer consuming", async () => {
 		const audit = ordersSubscription("audit");
-		const running = await consume(broker, audit, async () => {});
+		const running = await consumeDeclared(broker, audit, async () => {});
 
 		await running.stop();
 
@@ -139,7 +139,7 @@ describe(FakeBroker, () => {
 
 	it("refuses to deliver to a stopped consumer", async () => {
 		const audit = ordersSubscription("audit");
-		const running = await consume(broker, audit, async () => {});
+		const running = await consumeDeclared(broker, audit, async () => {});
 		await running.stop();
 
 		expect(
@@ -230,7 +230,7 @@ describe(FakeBroker, () => {
 		let fresh: FakeDeliveredMessage;
 
 		beforeEach(async () => {
-			const member = await consume(broker, sub, async () => {});
+			const member = await consumeDeclared(broker, sub, async () => {});
 
 			old = await broker.deliverFresh(sub, { id: "1", body: new Uint8Array() });
 			await member.stop();
