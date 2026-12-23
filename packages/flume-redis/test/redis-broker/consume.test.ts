@@ -186,7 +186,7 @@ describe(RedisBroker, () => {
 			});
 
 			it("removes a parked entry from the topic stream", async () => {
-				const { topic, sub, msg } = await brokers.hold({
+				const { topic, msg } = await brokers.hold({
 					removesAcknowledged: true,
 				});
 

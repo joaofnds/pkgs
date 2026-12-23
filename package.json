@@ -9,7 +9,7 @@
 	},
 	"scripts": {
 		"build": "bun run nx run-many --target=build",
-		"check": "bun fmt --check && bun --bun biome check .",
+		"check": "bun fmt --check && bun --bun biome check --error-on-warnings .",
 		"lint": "bun --bun biome check --write --unsafe . && bun fmt",
 		"test": "bun run nx run-many --target=test",
 		"typecheck": "bun check --no-script -p tsconfig.json && bun run nx run-many --target=typecheck",
