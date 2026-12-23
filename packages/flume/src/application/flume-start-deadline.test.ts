@@ -12,6 +12,7 @@ import { anError } from "../test-support/an-error";
 import { chargingAndRefunding } from "../test-support/charging-and-refunding";
 import { Deployment } from "../test-support/deployment";
 import { nextTurn } from "../test-support/next-turn";
+import { registerCharge } from "../test-support/register-charge";
 import { rejectionOf } from "../test-support/rejection-of";
 import { settlesWithinATurn } from "../test-support/settles-within-a-turn";
 import { FakeBroker } from "../testing/fake-broker";
@@ -92,7 +93,7 @@ describe(Flume, () => {
 
 					caller.abort(reason);
 
-					expect(await starting).toEqual(reason);
+					expect(await starting).toBe(reason);
 				});
 
 				it("stops dialling the broker", async () => {
@@ -175,11 +176,7 @@ describe(Flume, () => {
 			let charge: SubscriptionHealth;
 
 			beforeEach(() => {
-				flume.topic("orders");
-				charge = flume.on(
-					{ topic: "orders", subscription: "charge" },
-					new RecordingHandler(),
-				);
+				charge = registerCharge(flume);
 				broker.holdPrepares((held) => held.name === "charge");
 			});
 

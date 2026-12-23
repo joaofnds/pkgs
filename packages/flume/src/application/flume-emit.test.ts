@@ -43,7 +43,7 @@ describe(Flume, () => {
 
 	afterEach(() => deployment.stop());
 
-	describe("event id", () => {
+	describe("an emitted event's id", () => {
 		it("hands the caller's id to the handler with the producing namespace", async () => {
 			const handler = new RecordingHandler();
 			flume.topic("orders");
@@ -103,7 +103,7 @@ describe(Flume, () => {
 		});
 	});
 
-	describe("when emitting", () => {
+	describe("emit", () => {
 		it.each(["*", ">", "orders:dead:billing", "Orders"])(
 			"refuses the ill-formed topic name %s",
 			async (topic) => {

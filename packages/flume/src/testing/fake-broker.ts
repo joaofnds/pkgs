@@ -123,6 +123,10 @@ export class FakeBroker implements Broker {
 		return this.connection.dialling;
 	}
 
+	get closing(): boolean {
+		return this.connection.closing;
+	}
+
 	get memory(): MemoryUse | undefined {
 		return this.memoryUse;
 	}

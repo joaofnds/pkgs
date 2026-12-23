@@ -13,7 +13,7 @@ export class FakeConnection {
 	private dial?: AbortController;
 	private holdingCloses = false;
 	private readonly closeHeld = Promise.withResolvers<void>();
-	private closing?: PromiseWithResolvers<void>;
+	private closeInProgress?: PromiseWithResolvers<void>;
 	private closeError: unknown;
 
 	constructor(private readonly instanceId: string) {}
@@ -24,6 +24,10 @@ export class FakeConnection {
 
 	get dialling(): boolean {
 		return this.dial !== undefined;
+	}
+
+	get closing(): boolean {
+		return this.closeInProgress !== undefined;
 	}
 
 	get name(): string {
@@ -85,14 +89,15 @@ export class FakeConnection {
 		if (this.closeError !== undefined) throw this.closeError;
 
 		if (this.holdingCloses && this.isConnected)
-			this.closing = Promise.withResolvers<void>();
+			this.closeInProgress = Promise.withResolvers<void>();
 
 		this.dial?.abort(new BrokerClosedError());
 		this.dial = undefined;
 		this.closed.abort(new BrokerClosedError());
 		this.isConnected = false;
 
-		if (this.closing) await this.closeAnswered(this.closing, signal);
+		if (this.closeInProgress)
+			await this.closeAnswered(this.closeInProgress, signal);
 	}
 
 	requireReadable(): void {
@@ -113,7 +118,7 @@ export class FakeConnection {
 			await untilAborted(closing.promise, signal);
 		} catch (cause) {
 			closing.resolve();
-			this.closing = undefined;
+			this.closeInProgress = undefined;
 
 			throw new CloseIncompleteError({
 				outstanding: ["fake connection"],

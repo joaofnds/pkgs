@@ -28,6 +28,70 @@ const broadcast = ordersSubscription("charge", {
 });
 
 describe(Declarer, () => {
+	describe("declare", () => {
+		const RECORDED_AGE_MS = 120_000;
+		const LATER_AGE_MS = 60_000;
+
+		let topology: FakeTopologyStore;
+
+		beforeEach(() => {
+			topology = new FakeTopologyStore(
+				new FakeServer(),
+				fakeInstance(new FakeClock()),
+			);
+		});
+
+		it("reports the retention recorded for a topic it declares, over its own", async () => {
+			await new Declarer(topology).declare({
+				topics: [agedTopic(topic, RECORDED_AGE_MS)],
+				subscriptions: [],
+			});
+
+			const { retentions } = await new Declarer(topology).declare({
+				topics: [agedTopic(topic, LATER_AGE_MS)],
+				subscriptions: [],
+			});
+
+			expect(retentions).toEqual(
+				new Map([[topic.name, agedSettings(RECORDED_AGE_MS)]]),
+			);
+		});
+
+		it("reports the retention recorded for the topic of a subscription it declares on another instance's topic", async () => {
+			await new Declarer(topology).declare({
+				topics: [agedTopic(topic, RECORDED_AGE_MS)],
+				subscriptions: [],
+			});
+
+			const { retentions } = await new Declarer(topology).declare({
+				topics: [],
+				subscriptions: [charge],
+			});
+
+			expect(retentions).toEqual(
+				new Map([[topic.name, agedSettings(RECORDED_AGE_MS)]]),
+			);
+		});
+
+		it("reports the retention recorded for the topic of a subscription it verifies", async () => {
+			await new Declarer(topology).declare({
+				topics: [agedTopic(topic, RECORDED_AGE_MS)],
+				subscriptions: [charge],
+			});
+
+			const { retentions } = await new Declarer(topology)
+				.settlerToStart("verify")
+				.settle({
+					topics: [],
+					subscriptions: [charge],
+				});
+
+			expect(retentions).toEqual(
+				new Map([[topic.name, agedSettings(RECORDED_AGE_MS)]]),
+			);
+		});
+	});
+
 	describe("when another writer creates each resource between its inspection and its create", () => {
 		let store: RacedTopologyStore;
 
@@ -112,70 +176,6 @@ describe(Declarer, () => {
 				.settle({ topics: [orders], subscriptions: [] });
 
 			expect(endedTopics).toEqual([{ topic, reason: "lost" }]);
-		});
-	});
-
-	describe("the topic retentions it reports", () => {
-		const RECORDED_AGE_MS = 120_000;
-		const LATER_AGE_MS = 60_000;
-
-		let topology: FakeTopologyStore;
-
-		beforeEach(() => {
-			topology = new FakeTopologyStore(
-				new FakeServer(),
-				fakeInstance(new FakeClock()),
-			);
-		});
-
-		it("reports the retention recorded for a topic it declares, over its own", async () => {
-			await new Declarer(topology).declare({
-				topics: [agedTopic(topic, RECORDED_AGE_MS)],
-				subscriptions: [],
-			});
-
-			const { retentions } = await new Declarer(topology).declare({
-				topics: [agedTopic(topic, LATER_AGE_MS)],
-				subscriptions: [],
-			});
-
-			expect(retentions).toEqual(
-				new Map([[topic.name, agedSettings(RECORDED_AGE_MS)]]),
-			);
-		});
-
-		it("reports the retention recorded for the topic of a subscription it declares on another instance's topic", async () => {
-			await new Declarer(topology).declare({
-				topics: [agedTopic(topic, RECORDED_AGE_MS)],
-				subscriptions: [],
-			});
-
-			const { retentions } = await new Declarer(topology).declare({
-				topics: [],
-				subscriptions: [charge],
-			});
-
-			expect(retentions).toEqual(
-				new Map([[topic.name, agedSettings(RECORDED_AGE_MS)]]),
-			);
-		});
-
-		it("reports the retention recorded for the topic of a subscription it verifies", async () => {
-			await new Declarer(topology).declare({
-				topics: [agedTopic(topic, RECORDED_AGE_MS)],
-				subscriptions: [charge],
-			});
-
-			const { retentions } = await new Declarer(topology)
-				.settlerToStart("verify")
-				.settle({
-					topics: [],
-					subscriptions: [charge],
-				});
-
-			expect(retentions).toEqual(
-				new Map([[topic.name, agedSettings(RECORDED_AGE_MS)]]),
-			);
 		});
 	});
 });

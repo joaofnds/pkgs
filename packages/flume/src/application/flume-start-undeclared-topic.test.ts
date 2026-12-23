@@ -9,6 +9,7 @@ import {
 import { anError } from "../test-support/an-error";
 import { auditOwner } from "../test-support/audit-owner";
 import { billingSubscription } from "../test-support/billing-subscription";
+import { chargeEntry } from "../test-support/charge-entry";
 import { Deployment } from "../test-support/deployment";
 import { elapse } from "../test-support/elapse";
 import { observedFailure } from "../test-support/observed-failure";
@@ -63,13 +64,9 @@ describe(Flume, () => {
 				await flume.start();
 
 				expect([
-					broker.isConsuming(ordersSubscription("charge")),
-					server.subscriptionEntry({
-						topic: "orders",
-						namespace: "billing",
-						name: "charge",
-					}),
-				]).toEqual([false, undefined]);
+					server.inspectPosition(ordersSubscription("charge")).kind,
+					chargeEntry(server),
+				]).toEqual(["absent", undefined]);
 			});
 
 			it("starts the subscription once the owner declares the topic and a period passes", async () => {
@@ -217,27 +214,33 @@ describe(Flume, () => {
 			});
 
 			describe("when the broker refuses a re-read of the waiting subscription for permission", () => {
-				it("ends the subscription with reason refused and the refusal", async () => {
-					const health = flume.on(
+				const refusal = new TopologyReadRefusedError(
+					"permission",
+					new Error("NOPERM"),
+				);
+				let health: SubscriptionHealth;
+
+				beforeEach(async () => {
+					health = flume.on(
 						{ topic: "orders", subscription: "charge" },
 						new RecordingHandler(),
 					);
 					await flume.start();
-					const refusal = new TopologyReadRefusedError(
-						"permission",
-						new Error("NOPERM"),
-					);
 					broker.failEntryReadsWith(refusal, { topic: "orders" });
 
 					await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
+				});
 
-					expect({
-						failures: probe.topologyRereadFailures,
-						state: health.state,
-					}).toEqual({
-						failures: [],
-						state: { status: "terminal", reason: "refused", cause: refusal },
+				it("ends the subscription with reason refused and the refusal", () => {
+					expect(health.state).toEqual({
+						status: "terminal",
+						reason: "refused",
+						cause: refusal,
 					});
+				});
+
+				it("reports no re-read failure for the refusal", () => {
+					expect(probe.topologyRereadFailures).toEqual([]);
 				});
 			});
 		});

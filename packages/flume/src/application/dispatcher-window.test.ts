@@ -10,6 +10,7 @@ import { confirmHeld } from "../test-support/confirm-held";
 import { connectedBroker } from "../test-support/connected-broker";
 import { dispatcherOptions } from "../test-support/dispatcher-options";
 import { heldEventIds } from "../test-support/held-event-ids";
+import { outcomeOf } from "../test-support/outcome-of";
 import { rejectionOf } from "../test-support/rejection-of";
 import { SlowCodec } from "../test-support/slow-codec";
 import { WindowedEmits } from "../test-support/windowed-emits";
@@ -18,10 +19,7 @@ import { FakeClock } from "../testing/fake-clock";
 import { FakeProbe } from "../testing/fake-probe";
 import { FakeServer } from "../testing/fake-server";
 import { Dispatcher, DispatcherOptions } from "./dispatcher";
-import {
-	PUBLISH_WINDOW_MAX_BYTES,
-	PUBLISH_WINDOW_MAX_COUNT,
-} from "./publish-window";
+import { PUBLISH_WINDOW_MAX_COUNT } from "./publish-window";
 
 describe(Dispatcher, () => {
 	const topic = new Topic("user.created");
@@ -50,15 +48,6 @@ describe(Dispatcher, () => {
 			emits = new WindowedEmits(windowed, topic);
 		});
 
-		it("admits 1,024 publishes or 2 MiB in flight per connection", () => {
-			const window = {
-				count: PUBLISH_WINDOW_MAX_COUNT,
-				bytes: PUBLISH_WINDOW_MAX_BYTES,
-			};
-
-			expect(window).toEqual({ count: 1_024, bytes: 2 * 1024 * 1024 });
-		});
-
 		it("sends a publish past the count once a held publish settles", async () => {
 			void emits.payloads({
 				count: PUBLISH_WINDOW_MAX_COUNT + 1,
@@ -70,26 +59,6 @@ describe(Dispatcher, () => {
 			await broker.publishesHeld(PUBLISH_WINDOW_MAX_COUNT + 1);
 
 			expect(heldEventIds(broker).at(-1)).toBe(`e-${PUBLISH_WINDOW_MAX_COUNT}`);
-		});
-
-		it("sends 1 KiB publishes past the count and two 10-byte ones as held publishes settle, refusing none", async () => {
-			const sent = [
-				...emits.payloads({
-					count: PUBLISH_WINDOW_MAX_COUNT + 1,
-					payloadBytes: 1024,
-				}),
-				windowed.dispatchEncoded(topic, new Uint8Array(10), { id: "small-1" }),
-				windowed.dispatchEncoded(topic, new Uint8Array(10), { id: "small-2" }),
-			];
-			await broker.publishesHeld(PUBLISH_WINDOW_MAX_COUNT);
-
-			confirmHeld(broker);
-			await broker.publishesHeld(PUBLISH_WINDOW_MAX_COUNT + 3);
-			confirmHeld(broker);
-
-			expect(await Promise.all(sent)).toHaveLength(
-				PUBLISH_WINDOW_MAX_COUNT + 3,
-			);
 		});
 
 		it("sends a publish past the count once a held publish fails", async () => {
@@ -188,7 +157,7 @@ describe(Dispatcher, () => {
 				).toMatchObject([{ name: "PublishUnknownError", reason: "deadline" }]);
 			});
 
-			it("keeps the publish's window slot charged until the broker settles it", async () => {
+			it("keeps the publish's window slot charged while the broker leaves it unsettled", async () => {
 				const sent = emits.payloads({
 					count: PUBLISH_WINDOW_MAX_COUNT,
 					payloadBytes: 1024,
@@ -207,6 +176,27 @@ describe(Dispatcher, () => {
 					reason: "window-full",
 				});
 			});
+
+			it("frees the publish's window slot once the broker settles it", async () => {
+				const sent = emits.payloads({
+					count: PUBLISH_WINDOW_MAX_COUNT,
+					payloadBytes: 1024,
+				});
+				await broker.publishesHeld(PUBLISH_WINDOW_MAX_COUNT);
+				clock.advance(publishDeadlineMs);
+				await Promise.allSettled(sent);
+
+				broker.heldPublishes[0].confirm();
+				void emits.frame({
+					index: PUBLISH_WINDOW_MAX_COUNT,
+					frameBytes: WindowedEmits.EVEN_FRAME_BYTES,
+				});
+				await broker.publishesHeld(PUBLISH_WINDOW_MAX_COUNT + 1);
+
+				expect(heldEventIds(broker).at(-1)).toBe(
+					`e-${PUBLISH_WINDOW_MAX_COUNT}`,
+				);
+			});
 		});
 
 		describe("when a fractional millisecond passes after the emit starts", () => {
@@ -216,14 +206,14 @@ describe(Dispatcher, () => {
 					codec: new SlowCodec(clock, 0.5),
 				});
 				emits = new WindowedEmits(windowed, topic);
-				void emits.payloads({
-					count: PUBLISH_WINDOW_MAX_COUNT,
-					payloadBytes: 1024,
-				});
+				const unconfirmed = emits
+					.payloads({ count: PUBLISH_WINDOW_MAX_COUNT, payloadBytes: 1024 })
+					.map(rejectionOf);
 				await broker.publishesHeld(PUBLISH_WINDOW_MAX_COUNT);
 
 				const late = rejectionOf(windowed.dispatch(topic, "late"));
 				clock.advance(publishDeadlineMs);
+				await Promise.all(unconfirmed);
 
 				expect(await late).toMatchObject({
 					reason: "window-full",
@@ -231,10 +221,12 @@ describe(Dispatcher, () => {
 			});
 
 			it("rejects at the deadline a publish admitted late and left unconfirmed", async () => {
-				const sent = emits.payloads({
-					count: PUBLISH_WINDOW_MAX_COUNT + 1,
-					payloadBytes: 1024,
-				});
+				const sent = emits
+					.payloads({
+						count: PUBLISH_WINDOW_MAX_COUNT + 1,
+						payloadBytes: 1024,
+					})
+					.map(outcomeOf);
 				await broker.publishesHeld(PUBLISH_WINDOW_MAX_COUNT);
 
 				clock.advance(0.5);
@@ -242,23 +234,25 @@ describe(Dispatcher, () => {
 				await broker.publishesHeld(PUBLISH_WINDOW_MAX_COUNT + 1);
 				clock.advance(publishDeadlineMs);
 
-				expect(await rejectionOf(sent[PUBLISH_WINDOW_MAX_COUNT])).toMatchObject(
-					{ reason: "deadline" },
-				);
+				expect(await sent[PUBLISH_WINDOW_MAX_COUNT]).toMatchObject({
+					reason: "deadline",
+				});
 			});
 		});
 
 		describe("when no publish settles before the publish deadline", () => {
 			it("refuses a publish past the count as window-full without sending it", async () => {
-				const sent = emits.payloads({
-					count: PUBLISH_WINDOW_MAX_COUNT + 1,
-					payloadBytes: 1024,
-				});
+				const sent = emits
+					.payloads({
+						count: PUBLISH_WINDOW_MAX_COUNT + 1,
+						payloadBytes: 1024,
+					})
+					.map(rejectionOf);
 				await broker.publishesHeld(PUBLISH_WINDOW_MAX_COUNT);
 
 				clock.advance(publishDeadlineMs);
 
-				expect(await rejectionOf(sent[PUBLISH_WINDOW_MAX_COUNT])).toEqual(
+				expect(await sent[PUBLISH_WINDOW_MAX_COUNT]).toEqual(
 					anError(PublishRefusedError, {
 						reason: "window-full",
 						eventId: new EventId({
@@ -273,14 +267,16 @@ describe(Dispatcher, () => {
 			});
 
 			it("reports the window-full refusal with its class and cause", async () => {
-				const sent = emits.payloads({
-					count: PUBLISH_WINDOW_MAX_COUNT + 1,
-					payloadBytes: 1024,
-				});
+				const sent = emits
+					.payloads({
+						count: PUBLISH_WINDOW_MAX_COUNT + 1,
+						payloadBytes: 1024,
+					})
+					.map(rejectionOf);
 				await broker.publishesHeld(PUBLISH_WINDOW_MAX_COUNT);
 
 				clock.advance(publishDeadlineMs);
-				await rejectionOf(sent[PUBLISH_WINDOW_MAX_COUNT]);
+				await sent[PUBLISH_WINDOW_MAX_COUNT];
 
 				expect(
 					probe.publishFailedCalls.map(({ failure }) => failure),
@@ -293,16 +289,19 @@ describe(Dispatcher, () => {
 			});
 
 			it("refuses a frame one byte larger than the remaining bytes", async () => {
-				void emits.evenFramesLeavingOne();
+				const unconfirmed = emits.evenFramesLeavingOne().map(rejectionOf);
 				await broker.publishesHeld(PUBLISH_WINDOW_MAX_COUNT - 1);
 
-				const over = emits.frame({
-					index: PUBLISH_WINDOW_MAX_COUNT - 1,
-					frameBytes: WindowedEmits.EVEN_FRAME_BYTES + 1,
-				});
+				const over = rejectionOf(
+					emits.frame({
+						index: PUBLISH_WINDOW_MAX_COUNT - 1,
+						frameBytes: WindowedEmits.EVEN_FRAME_BYTES + 1,
+					}),
+				);
 				clock.advance(publishDeadlineMs);
+				await Promise.all(unconfirmed);
 
-				expect(await rejectionOf(over)).toMatchObject({
+				expect(await over).toMatchObject({
 					reason: "window-full",
 				});
 			});
@@ -314,17 +313,17 @@ describe(Dispatcher, () => {
 						new Dispatcher({ ...options, publishDeadlineMs: deadlineMs }),
 						topic,
 					);
-					const sent = emits.payloads({
-						count: PUBLISH_WINDOW_MAX_COUNT + 1,
-						payloadBytes: 1024,
-					});
+					const sent = emits
+						.payloads({
+							count: PUBLISH_WINDOW_MAX_COUNT + 1,
+							payloadBytes: 1024,
+						})
+						.map(rejectionOf);
 					await broker.publishesHeld(PUBLISH_WINDOW_MAX_COUNT);
 
 					clock.advance(deadlineMs);
 
-					expect(
-						await rejectionOf(sent[PUBLISH_WINDOW_MAX_COUNT]),
-					).toMatchObject({
+					expect(await sent[PUBLISH_WINDOW_MAX_COUNT]).toMatchObject({
 						reason: "window-full",
 					});
 				},

@@ -11,16 +11,17 @@ import {
 	Topic,
 } from "../index";
 import { anError } from "../test-support/an-error";
+import { chargeEntry } from "../test-support/charge-entry";
 import { Deployment } from "../test-support/deployment";
 import { entryState } from "../test-support/entry-state";
 import { nextTurn } from "../test-support/next-turn";
 import { ordersSubscription } from "../test-support/orders-subscription";
 import { ordersWith } from "../test-support/orders-with";
+import { registerCharge } from "../test-support/register-charge";
 import { rejectionOf } from "../test-support/rejection-of";
 import { FakeBroker } from "../testing/fake-broker";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeServer } from "../testing/fake-server";
-import { RecordingHandler } from "../testing/recording-handler";
 
 describe(Flume, () => {
 	let server: FakeServer;
@@ -42,40 +43,31 @@ describe(Flume, () => {
 	describe("retire", () => {
 		const charge = { topic: "orders", subscription: "charge" };
 
-		it("writes the subscription's entry as retired and deletes its position", async () => {
+		it("writes the subscription's entry as retired", async () => {
 			await deployment.declared(ordersWith(["charge"]));
 
 			await flume.retire([charge]);
 
-			expect({
-				state: entryState(
-					server.subscriptionEntry({
-						topic: "orders",
-						namespace: "billing",
-						name: "charge",
-					}),
-				),
-				position: server.inspectPosition(ordersSubscription("charge")).kind,
-			}).toEqual({ state: "retired", position: "absent" });
+			expect(entryState(chargeEntry(server))).toBe("retired");
+		});
+
+		it("deletes the subscription's position", async () => {
+			await deployment.declared(ordersWith(["charge"]));
+
+			await flume.retire([charge]);
+
+			expect(server.inspectPosition(ordersSubscription("charge")).kind).toBe(
+				"absent",
+			);
 		});
 
 		it("keeps the entry's settings, owner and first declaration time", async () => {
 			await deployment.declared(ordersWith(["charge"]));
-			const first = server.subscriptionEntry({
-				topic: "orders",
-				namespace: "billing",
-				name: "charge",
-			});
+			const first = chargeEntry(server);
 
 			await flume.retire([charge]);
 
-			expect(
-				server.subscriptionEntry({
-					topic: "orders",
-					namespace: "billing",
-					name: "charge",
-				}),
-			).toEqual({
+			expect(chargeEntry(server)).toEqual({
 				...Object(first),
 				state: "retired",
 			});
@@ -85,11 +77,7 @@ describe(Flume, () => {
 			await deployment.declared(ordersWith(["charge"]));
 			await flume.retire([charge]);
 			const later = deployment.instance();
-			later.topic("orders");
-			const running = later.on(
-				{ topic: "orders", subscription: "charge" },
-				new RecordingHandler(),
-			);
+			const running = registerCharge(later);
 
 			await later.start();
 
@@ -99,11 +87,7 @@ describe(Flume, () => {
 		});
 
 		it("ends the subscription where it runs as retired", async () => {
-			flume.topic("orders");
-			const running = flume.on(
-				{ topic: "orders", subscription: "charge" },
-				new RecordingHandler(),
-			);
+			const running = registerCharge(flume);
 			await flume.start();
 			const retiring = deployment.instance();
 
@@ -154,18 +138,20 @@ describe(Flume, () => {
 		describe("a topic", () => {
 			const orders = { topic: "orders" };
 
-			it("writes the topic's entry as retired and deletes its stream once its subscriptions are retired", async () => {
+			it("writes the topic's entry as retired once its subscriptions are", async () => {
 				await deployment.declared(ordersWith(["charge"]));
 
 				await flume.retire([charge, orders]);
 
-				expect({
-					state: entryState(server.topicEntry("orders")),
-					stream: server.inspectTopic(new Topic("orders")).kind,
-				}).toEqual({
-					state: "retired",
-					stream: "absent",
-				});
+				expect(entryState(server.topicEntry("orders"))).toBe("retired");
+			});
+
+			it("deletes the topic's stream once its subscriptions are retired", async () => {
+				await deployment.declared(ordersWith(["charge"]));
+
+				await flume.retire([charge, orders]);
+
+				expect(server.inspectTopic(new Topic("orders")).kind).toBe("absent");
 			});
 
 			it("rejects an emit to it with reason retired", async () => {
@@ -279,15 +265,7 @@ describe(Flume, () => {
 
 				await flume.retire([charge]);
 
-				expect(
-					entryState(
-						server.subscriptionEntry({
-							topic: "orders",
-							namespace: "billing",
-							name: "charge",
-						}),
-					),
-				).toBe("retired");
+				expect(entryState(chargeEntry(server))).toBe("retired");
 			});
 		});
 
@@ -298,15 +276,7 @@ describe(Flume, () => {
 
 				await rejectionOf(flume.retire([charge]));
 
-				expect(
-					entryState(
-						server.subscriptionEntry({
-							topic: "orders",
-							namespace: "billing",
-							name: "charge",
-						}),
-					),
-				).toBe("retired");
+				expect(entryState(chargeEntry(server))).toBe("retired");
 			});
 
 			it("deletes the position on a rerun", async () => {
@@ -400,7 +370,7 @@ describe(Flume, () => {
 
 					caller.abort(reason);
 
-					expect(await retiring).toEqual(reason);
+					expect(await retiring).toBe(reason);
 				});
 
 				it("closes the broker", async () => {
@@ -463,15 +433,7 @@ describe(Flume, () => {
 
 				await rejectionOf(flume.retire([charge, target]));
 
-				expect(
-					entryState(
-						server.subscriptionEntry({
-							topic: "orders",
-							namespace: "billing",
-							name: "charge",
-						}),
-					),
-				).toBe("active");
+				expect(entryState(chargeEntry(server))).toBe("active");
 			});
 		});
 

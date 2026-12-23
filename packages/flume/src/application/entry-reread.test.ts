@@ -68,7 +68,7 @@ describe(EntryReread, () => {
 		]);
 	});
 
-	it("re-reads within the last fifth of a period, so instances started together do not read together", async () => {
+	it("re-reads at the share of the last fifth of a period that chance picks", async () => {
 		reread.start();
 
 		await elapse(clock, 0.9 * DECLARATION_REREAD_PERIOD_MS - 1);

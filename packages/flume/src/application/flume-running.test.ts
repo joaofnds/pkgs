@@ -6,6 +6,7 @@ import { elapse } from "../test-support/elapse";
 import { nextTurn } from "../test-support/next-turn";
 import { observedFailure } from "../test-support/observed-failure";
 import { ordersSubscription } from "../test-support/orders-subscription";
+import { registerCharge } from "../test-support/register-charge";
 import { retireSubscription } from "../test-support/retire-subscription";
 import { retireTopic } from "../test-support/retire-topic";
 import { FakeBroker } from "../testing/fake-broker";
@@ -55,12 +56,8 @@ describe(Flume, () => {
 			expect(Object.isFrozen(flume.status().memory)).toBe(true);
 		});
 
-		it("reports a read of a subscription that fails, and leaves the subscription running", async () => {
-			flume.topic("orders");
-			const charge = flume.on(
-				{ topic: "orders", subscription: "charge" },
-				new RecordingHandler(),
-			);
+		it("reports a read of a subscription that fails", async () => {
+			registerCharge(flume);
 			await flume.start();
 
 			broker.failReads(
@@ -68,31 +65,33 @@ describe(Flume, () => {
 				new Error("LOADING the dataset is loading"),
 			);
 
-			expect([probe.readFailedCalls, charge.state]).toEqual([
-				[
-					{
-						sub: {
-							topic: "orders",
-							namespace: "billing",
-							subscription: "charge",
-							delivery: DeliveryMode.Competing,
-						},
-						error: observedFailure({
-							name: "Error",
-							message: "LOADING the dataset is loading",
-						}),
+			expect(probe.readFailedCalls).toEqual([
+				{
+					sub: {
+						topic: "orders",
+						namespace: "billing",
+						subscription: "charge",
+						delivery: DeliveryMode.Competing,
 					},
-				],
-				{ status: "running" },
+					error: observedFailure({
+						name: "Error",
+						message: "LOADING the dataset is loading",
+					}),
+				},
 			]);
 		});
 
+		it("leaves a subscription running whose read fails", async () => {
+			const charge = registerCharge(flume);
+			await flume.start();
+
+			broker.failReads((sub) => sub.name === "charge", new Error("LOADING"));
+
+			expect(charge.state).toEqual({ status: "running" });
+		});
+
 		it("reports a read the broker refuses to end while the subscription stops", async () => {
-			flume.topic("orders");
-			flume.on(
-				{ topic: "orders", subscription: "charge" },
-				new RecordingHandler(),
-			);
+			registerCharge(flume);
 			await flume.start();
 			broker.refuseReadEndsWith(new Error("NOPERM CLIENT UNBLOCK"));
 
@@ -104,11 +103,7 @@ describe(Flume, () => {
 		});
 
 		it("ends a subscription whose position is deleted as lost while its entry is active", async () => {
-			flume.topic("orders");
-			const charge = flume.on(
-				{ topic: "orders", subscription: "charge" },
-				new RecordingHandler(),
-			);
+			const charge = registerCharge(flume);
 			await flume.start();
 
 			server.deletePosition(ordersSubscription("charge"));
@@ -122,11 +117,7 @@ describe(Flume, () => {
 		});
 
 		it("ends a subscription whose position a retire deleted as retired", async () => {
-			flume.topic("orders");
-			const charge = flume.on(
-				{ topic: "orders", subscription: "charge" },
-				new RecordingHandler(),
-			);
+			const charge = registerCharge(flume);
 			await flume.start();
 
 			retireSubscription(server, "charge");
@@ -138,11 +129,7 @@ describe(Flume, () => {
 		});
 
 		it("ends the subscriptions of a topic whose stream a retire deleted as retired", async () => {
-			flume.topic("orders");
-			const charge = flume.on(
-				{ topic: "orders", subscription: "charge" },
-				new RecordingHandler(),
-			);
+			const charge = registerCharge(flume);
 			await flume.start();
 
 			retireTopic(server, "orders");

@@ -13,6 +13,8 @@ import { Deployment } from "../test-support/deployment";
 import { nextTurn } from "../test-support/next-turn";
 import { ordersSubscription } from "../test-support/orders-subscription";
 import { ordersWith } from "../test-support/orders-with";
+import { registerCharge } from "../test-support/register-charge";
+import { RejectingHandler } from "../test-support/rejecting-handler";
 import { rejectionOf } from "../test-support/rejection-of";
 import { FakeBroker } from "../testing/fake-broker";
 import { FakeClock } from "../testing/fake-clock";
@@ -52,11 +54,7 @@ describe(Flume, () => {
 			it("ends a subscription whose position is gone as lost", async () => {
 				await deployment.startedAndStopped(ordersWith(["charge"]));
 				server.deletePosition(ordersSubscription("charge"));
-				flume.topic("orders");
-				const health = flume.on(
-					{ topic: "orders", subscription: "charge" },
-					new RecordingHandler(),
-				);
+				const health = registerCharge(flume);
 
 				await flume.start();
 
@@ -67,11 +65,7 @@ describe(Flume, () => {
 				await deployment.startedAndStopped(ordersWith(["charge"]));
 				const charge = ordersSubscription("charge");
 				server.deletePosition(charge);
-				flume.topic("orders");
-				flume.on(
-					{ topic: "orders", subscription: "charge" },
-					new RecordingHandler(),
-				);
+				registerCharge(flume);
 
 				await flume.start();
 
@@ -84,11 +78,7 @@ describe(Flume, () => {
 			it("reports the lost subscription's end to the probe", async () => {
 				await deployment.startedAndStopped(ordersWith(["charge"]));
 				server.deletePosition(ordersSubscription("charge"));
-				flume.topic("orders");
-				flume.on(
-					{ topic: "orders", subscription: "charge" },
-					new RecordingHandler(),
-				);
+				registerCharge(flume);
 
 				await flume.start();
 
@@ -104,11 +94,7 @@ describe(Flume, () => {
 			it("adds a gap of unknown size to the status of a subscription whose position is gone", async () => {
 				await deployment.startedAndStopped(ordersWith(["charge"]));
 				server.deletePosition(ordersSubscription("charge"));
-				flume.topic("orders");
-				flume.on(
-					{ topic: "orders", subscription: "charge" },
-					new RecordingHandler(),
-				);
+				registerCharge(flume);
 
 				await flume.start();
 				await nextTurn();
@@ -130,11 +116,7 @@ describe(Flume, () => {
 			it("reports the lost subscription's gap of unknown size to the probe", async () => {
 				await deployment.startedAndStopped(ordersWith(["charge"]));
 				server.deletePosition(ordersSubscription("charge"));
-				flume.topic("orders");
-				flume.on(
-					{ topic: "orders", subscription: "charge" },
-					new RecordingHandler(),
-				);
+				registerCharge(flume);
 
 				await flume.start();
 				await nextTurn();
@@ -154,11 +136,7 @@ describe(Flume, () => {
 			it("starts the subscriptions whose resources survive", async () => {
 				await deployment.startedAndStopped(ordersWith(["charge", "audit"]));
 				server.deletePosition(ordersSubscription("charge"));
-				flume.topic("orders");
-				flume.on(
-					{ topic: "orders", subscription: "charge" },
-					new RecordingHandler(),
-				);
+				registerCharge(flume);
 				const audit = flume.on(
 					{ topic: "orders", subscription: "audit" },
 					new RecordingHandler(),
@@ -172,11 +150,7 @@ describe(Flume, () => {
 			it("ends every subscription of a topic whose stream is gone as lost", async () => {
 				await deployment.startedAndStopped(ordersWith(["charge", "audit"]));
 				server.deleteTopic(new Topic("orders"));
-				flume.topic("orders");
-				const charge = flume.on(
-					{ topic: "orders", subscription: "charge" },
-					new RecordingHandler(),
-				);
+				const charge = registerCharge(flume);
 				const audit = flume.on(
 					{ topic: "orders", subscription: "audit" },
 					new RecordingHandler(),
@@ -248,11 +222,7 @@ describe(Flume, () => {
 				beforeEach(async () => {
 					await deployment.startedAndStopped(ordersWith(["charge"]));
 					server.deleteParking(ordersSubscription("charge"));
-					flume.topic("orders");
-					health = flume.on(
-						{ topic: "orders", subscription: "charge" },
-						new RecordingHandler(),
-					);
+					health = registerCharge(flume);
 				});
 
 				it("ends the subscription as its parking lost", async () => {
@@ -301,11 +271,9 @@ describe(Flume, () => {
 					flume.topic("orders");
 					flume.on(
 						{ topic: "orders", subscription: "charge" },
-						{
-							handle: async () => {
-								throw new PermanentFailure("the order cannot be charged");
-							},
-						},
+						new RejectingHandler(
+							new PermanentFailure("the order cannot be charged"),
+						),
 						{ retry: new RetryPolicy({ maxAttempts: 1 }) },
 					);
 					await flume.start();

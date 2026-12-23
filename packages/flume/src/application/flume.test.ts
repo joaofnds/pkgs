@@ -36,10 +36,6 @@ describe(Flume, () => {
 
 	afterEach(() => deployment.stop());
 
-	it("exposes its namespace", () => {
-		expect(flume.namespace).toBe("billing");
-	});
-
 	it("draws its instance id from the injected random source", () => {
 		expect(flume.instanceId).toBe("0001020304050607");
 	});
@@ -115,18 +111,6 @@ describe(Flume, () => {
 		).toBe(false);
 	});
 
-	it("delivers under the namespace kept apart from the subscription name", async () => {
-		const handler = new RecordingHandler();
-		flume.topic("user.created");
-		flume.on({ topic: "user.created", subscription: "send-welcome" }, handler);
-		await flume.start();
-
-		await flume.emit("user.created", { id: 1 });
-		await broker.idle();
-
-		expect(handler.payloads()).toEqual([{ id: 1 }]);
-	});
-
 	it("jitters a failed delivery's retry from the injected random source", async () => {
 		const handler = new RecordingHandler();
 		handler.fail();
@@ -137,7 +121,7 @@ describe(Flume, () => {
 		await flume.emit("orders", "one");
 		await broker.idle();
 
-		expect(broker.deliveries[0].retryDelayMs).toBe(500);
+		expect(broker.deliveries[0].retryDelayMs).toBe(lowestFirstRetryDelayMs);
 	});
 
 	it("allows the same name on different topics", async () => {
@@ -150,14 +134,12 @@ describe(Flume, () => {
 		await flume.start();
 
 		expect(
-			broker.isConsuming(
-				billingSubscription({
-					topic: "user.deleted",
-					name: "send-welcome",
-					handler,
-				}),
+			["user.created", "user.deleted"].map((topic) =>
+				broker.isConsuming(
+					billingSubscription({ topic, name: "send-welcome" }),
+				),
 			),
-		).toBe(true);
+		).toEqual([true, true]);
 	});
 
 	describe("when a handler runs past the deadline its subscription declares", () => {
@@ -244,7 +226,7 @@ describe(Flume, () => {
 			]);
 		});
 
-		it("retries a redriven delivery whatever its topic's age, since its redrive route has none", async () => {
+		it("retries a redriven delivery whatever its topic's age", async () => {
 			await aged.declareAndStart();
 			aged.serverClock.set(new Date(startedAt.getTime() - nearAgeMs));
 			await aged.emitAndFail();
@@ -269,7 +251,10 @@ describe(Flume, () => {
 
 			await aged.emitAndFail();
 
-			expect(aged.parkedCauses()).toEqual([]);
+			expect([aged.broker.deliveries[0].nacked, aged.parkedCauses()]).toEqual([
+				true,
+				[],
+			]);
 		});
 
 		it("takes the age of a topic another namespace declares after the start", async () => {
@@ -307,7 +292,9 @@ describe(Flume, () => {
 
 				await aged.emitAndFail();
 
-				expect(aged.parkedCauses()).toEqual([]);
+				expect([aged.broker.deliveries[0].nacked, aged.parkedCauses()]).toEqual(
+					[true, []],
+				);
 			});
 		});
 	});

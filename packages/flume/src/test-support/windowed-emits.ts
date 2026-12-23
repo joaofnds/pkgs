@@ -53,14 +53,10 @@ export class WindowedEmits {
 	}
 
 	private emit(id: string, payloadBytes: number): Promise<void> {
-		const emitted = this.dispatcher.dispatchEncoded(
+		return this.dispatcher.dispatchEncoded(
 			this.topic,
 			new Uint8Array(payloadBytes),
 			{ id },
 		);
-
-		emitted.catch(() => {});
-
-		return emitted;
 	}
 }

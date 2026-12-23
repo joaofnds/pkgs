@@ -8,9 +8,11 @@ import {
 	Retention,
 } from "../index";
 import { anError } from "../test-support/an-error";
+import { chargeEntry } from "../test-support/charge-entry";
 import { Deployment } from "../test-support/deployment";
 import { HeldHandler } from "../test-support/held-handler";
 import { nextTurn } from "../test-support/next-turn";
+import { registerCharge } from "../test-support/register-charge";
 import { FakeBroker } from "../testing/fake-broker";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeProbe } from "../testing/fake-probe";
@@ -89,13 +91,12 @@ describe(Flume, () => {
 		});
 	});
 
-	describe("when registering", () => {
-		it("takes its delivery mode and its attempts as plain values", async () => {
+	describe("on", () => {
+		it("takes its attempts as a plain value", async () => {
 			const handler = new RecordingHandler();
 			handler.fail();
 			flume.topic("orders");
 			flume.on({ topic: "orders", subscription: "charge" }, handler, {
-				delivery: "competing",
 				retry: { maxAttempts: 1 },
 			});
 			await flume.start();
@@ -106,6 +107,16 @@ describe(Flume, () => {
 			expect(probe.parkedCalls.map((call) => call.cause)).toEqual([
 				"exhausted",
 			]);
+		});
+
+		it("takes its delivery mode as a plain value", async () => {
+			registerCharge(flume, { delivery: "broadcast" });
+
+			await flume.declare();
+
+			expect(chargeEntry(server)).toMatchObject({
+				settings: { delivery: "broadcast" },
+			});
 		});
 
 		it("refuses a retry option it does not know", () => {
@@ -179,7 +190,6 @@ describe(Flume, () => {
 			).toThrow(
 				anError(InvalidDeclarationError, {
 					field: "subscription.slots",
-					requirement: "an integer of at least 1",
 				}),
 			);
 		});

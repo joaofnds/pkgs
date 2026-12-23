@@ -9,15 +9,17 @@ import {
 	FlumeBusyError,
 	InvalidFlumeConfigurationError,
 	RegistrationClosedError,
-	RetryPolicy,
 	RollbackFailedError,
 	Topic,
 } from "../index";
 import { anError } from "../test-support/an-error";
+import { chargeEntry } from "../test-support/charge-entry";
 import { Deployment } from "../test-support/deployment";
+import { entryState } from "../test-support/entry-state";
 import { nextTurn } from "../test-support/next-turn";
 import { ordersSubscription } from "../test-support/orders-subscription";
 import { ordersWith } from "../test-support/orders-with";
+import { registerCharge } from "../test-support/register-charge";
 import { rejectionOf } from "../test-support/rejection-of";
 import { retireSubscription } from "../test-support/retire-subscription";
 import { rewrittenEntry } from "../test-support/rewritten-entry";
@@ -65,39 +67,29 @@ describe(Flume, () => {
 			});
 		});
 
-		it.each([
+		describe.each([
 			["declares", {}],
 			["reconciles", { reconcile: true }],
-		])(
-			"writes a broadcast subscription's entry when it %s, and creates no position for an instance that never reads it",
-			async (_, options) => {
-				const refreshCache = ordersSubscription("refresh-cache", {
-					delivery: DeliveryMode.Broadcast,
-				});
-				flume.topic("orders");
-				flume.on(
-					{ topic: "orders", subscription: "refresh-cache" },
-					new RecordingHandler(),
-					{
-						delivery: DeliveryMode.Broadcast,
-					},
-				);
+		])("when it %s a broadcast subscription", (_, options) => {
+			beforeEach(async () => {
+				registerCharge(flume, { delivery: DeliveryMode.Broadcast });
 
 				await flume.declare(options);
+			});
 
-				expect({
-					entry: server.subscriptionEntry({
-						topic: "orders",
-						namespace: "billing",
-						name: "refresh-cache",
-					}),
-					position: server.inspectPosition(refreshCache).kind,
-				}).toEqual({
-					entry: expect.objectContaining({ state: "active" }),
-					position: "absent",
-				});
-			},
-		);
+			it("writes the subscription's entry", () => {
+				expect(entryState(chargeEntry(server))).toBe("active");
+			});
+
+			it("creates no position for an instance that never reads it", () => {
+				expect(
+					server.inspectPosition(
+						ordersSubscription("charge", { delivery: DeliveryMode.Broadcast }),
+						flume.instanceId,
+					).kind,
+				).toBe("absent");
+			});
+		});
 
 		it("closes the broker once declared", async () => {
 			flume.topic("orders");
@@ -192,11 +184,7 @@ describe(Flume, () => {
 			it("rejects naming a subscription whose position is gone as lost", async () => {
 				await deployment.declared(ordersWith(["charge"]));
 				server.deletePosition(charge);
-				flume.topic("orders");
-				flume.on(
-					{ topic: "orders", subscription: "charge" },
-					new RecordingHandler(),
-				);
+				registerCharge(flume);
 
 				expect(await rejectionOf(flume.declare())).toEqual(
 					anError(DeclarationIncompleteError, {
@@ -210,11 +198,7 @@ describe(Flume, () => {
 			it("declares every other target before it rejects", async () => {
 				await deployment.declared(ordersWith(["charge"]));
 				server.deletePosition(charge);
-				flume.topic("orders");
-				flume.on(
-					{ topic: "orders", subscription: "charge" },
-					new RecordingHandler(),
-				);
+				registerCharge(flume);
 				flume.on(
 					{ topic: "orders", subscription: "refund" },
 					new RecordingHandler(),
@@ -230,11 +214,7 @@ describe(Flume, () => {
 			it("rejects naming a retired subscription as retired", async () => {
 				await deployment.declared(ordersWith(["charge"]));
 				retireSubscription(server, "charge");
-				flume.topic("orders");
-				flume.on(
-					{ topic: "orders", subscription: "charge" },
-					new RecordingHandler(),
-				);
+				registerCharge(flume);
 
 				expect(await rejectionOf(flume.declare())).toEqual(
 					anError(DeclarationIncompleteError, {
@@ -267,11 +247,7 @@ describe(Flume, () => {
 			it("rejects naming a topic whose stream is gone, and its subscriptions, as lost", async () => {
 				await deployment.declared(ordersWith(["charge"]));
 				server.deleteTopic(new Topic("orders"));
-				flume.topic("orders");
-				flume.on(
-					{ topic: "orders", subscription: "charge" },
-					new RecordingHandler(),
-				);
+				registerCharge(flume);
 
 				expect(await rejectionOf(flume.declare())).toEqual(
 					anError(DeclarationIncompleteError, {
@@ -289,11 +265,7 @@ describe(Flume, () => {
 				rewrittenEntry(server, topicAddress("orders"), {
 					settings: { maxAgeMs: 3_600_000 },
 				});
-				flume.topic("orders");
-				flume.on(
-					{ topic: "orders", subscription: "charge" },
-					new RecordingHandler(),
-				);
+				registerCharge(flume);
 
 				await rejectionOf(flume.declare());
 
@@ -305,11 +277,7 @@ describe(Flume, () => {
 			it("rejects a reconcile naming a topic whose stream is gone, and its subscriptions, as lost", async () => {
 				await deployment.declared(ordersWith(["charge"]));
 				server.deleteTopic(new Topic("orders"));
-				flume.topic("orders");
-				flume.on(
-					{ topic: "orders", subscription: "charge" },
-					new RecordingHandler(),
-				);
+				registerCharge(flume);
 
 				expect(await rejectionOf(flume.declare({ reconcile: true }))).toEqual(
 					anError(DeclarationIncompleteError, {
@@ -321,49 +289,38 @@ describe(Flume, () => {
 				);
 			});
 
-			it("rejects a reconcile naming a subscription whose position is gone as lost, leaving its entry as it was", async () => {
+			it("rejects a reconcile naming a subscription whose position is gone as lost", async () => {
 				await deployment.declared(ordersWith(["charge"]));
 				server.deletePosition(charge);
-				const names = { topic: "orders", namespace: "billing", name: "charge" };
-				const recorded = server.subscriptionEntry(names);
-				flume.topic("orders");
-				flume.on(
-					{ topic: "orders", subscription: "charge" },
-					new RecordingHandler(),
-					{
-						retry: new RetryPolicy({ maxAttempts: 8 }),
-					},
-				);
+				registerCharge(flume);
 
-				const failure = await rejectionOf(flume.declare({ reconcile: true }));
-
-				expect({ failure, entry: server.subscriptionEntry(names) }).toEqual({
-					failure: anError(DeclarationIncompleteError, {
+				expect(await rejectionOf(flume.declare({ reconcile: true }))).toEqual(
+					anError(DeclarationIncompleteError, {
 						targets: [
 							{ topic: "orders", subscription: "charge", reason: "lost" },
 						],
 					}),
-					entry: recorded,
-				});
+				);
 			});
 
-			it("rejects a reconcile naming a topic whose entry it cannot decode, and reconciles the others", async () => {
+			it("leaves the entry of a subscription whose position is gone as it was", async () => {
+				await deployment.declared(ordersWith(["charge"]));
+				server.deletePosition(charge);
+				const recorded = chargeEntry(server);
+				registerCharge(flume, { retry: { maxAttempts: 8 } });
+
+				await rejectionOf(flume.declare({ reconcile: true }));
+
+				expect(chargeEntry(server)).toEqual(recorded);
+			});
+
+			it("rejects a reconcile naming a topic whose entry it cannot decode", async () => {
 				await deployment.declared(ordersWith(["charge"]));
 				rewrittenEntry(server, topicAddress("orders"), { version: 0 });
-				flume.topic("orders");
-				flume.on(
-					{ topic: "orders", subscription: "charge" },
-					new RecordingHandler(),
-				);
-				flume.topic("invoices");
+				registerCharge(flume);
 
-				const failure = await rejectionOf(flume.declare({ reconcile: true }));
-
-				expect({
-					failure,
-					invoices: server.inspectTopic(new Topic("invoices")).kind,
-				}).toEqual({
-					failure: anError(DeclarationIncompleteError, {
+				expect(await rejectionOf(flume.declare({ reconcile: true }))).toEqual(
+					anError(DeclarationIncompleteError, {
 						targets: [
 							{ topic: "orders", reason: "invalid-record" },
 							{
@@ -373,8 +330,18 @@ describe(Flume, () => {
 							},
 						],
 					}),
-					invoices: "present",
-				});
+				);
+			});
+
+			it("reconciles the topics beside one whose entry it cannot decode", async () => {
+				await deployment.declared(ordersWith([]));
+				rewrittenEntry(server, topicAddress("orders"), { version: 0 });
+				flume.topic("orders");
+				flume.topic("invoices");
+
+				await rejectionOf(flume.declare({ reconcile: true }));
+
+				expect(server.inspectTopic(new Topic("invoices")).kind).toBe("present");
 			});
 
 			it("rejects a reconcile naming a first subscription on another namespace's topic whose entry it cannot decode", async () => {
@@ -482,7 +449,7 @@ describe(Flume, () => {
 
 					caller.abort(reason);
 
-					expect(await declaring).toEqual(reason);
+					expect(await declaring).toBe(reason);
 				});
 
 				it("closes the broker", async () => {

@@ -10,7 +10,9 @@ import {
 	RollbackFailedError,
 } from "../index";
 import { anError } from "../test-support/an-error";
+import { chargeEntry } from "../test-support/charge-entry";
 import { Deployment } from "../test-support/deployment";
+import { registerCharge } from "../test-support/register-charge";
 import { rejectionOf } from "../test-support/rejection-of";
 import { FakeBroker } from "../testing/fake-broker";
 import { FakeClock } from "../testing/fake-clock";
@@ -19,6 +21,7 @@ import { RecordingHandler } from "../testing/recording-handler";
 
 describe(Flume, () => {
 	const startedAt = new Date("2026-06-18T12:00:00.000Z");
+	const defaultDeadlineMs = 30_000;
 	let server: FakeServer;
 	let clock: FakeClock;
 	let broker: FakeBroker;
@@ -63,21 +66,11 @@ describe(Flume, () => {
 		});
 
 		it("writes each registered subscription's record entry", async () => {
-			flume.topic("orders");
-			flume.on(
-				{ topic: "orders", subscription: "charge" },
-				new RecordingHandler(),
-			);
+			registerCharge(flume);
 
 			await flume.start();
 
-			expect(
-				server.subscriptionEntry({
-					topic: "orders",
-					namespace: "billing",
-					name: "charge",
-				}),
-			).toEqual({
+			expect(chargeEntry(server)).toEqual({
 				version: 1,
 				owner: "billing",
 				declaredAt: startedAt.getTime(),
@@ -92,43 +85,25 @@ describe(Flume, () => {
 		});
 
 		it("writes a subscription's declared lease to its record entry", async () => {
-			flume.topic("orders");
-			flume.on(
-				{ topic: "orders", subscription: "charge" },
-				new RecordingHandler(),
-				{ leaseMs: 5_000 },
-			);
+			registerCharge(flume, { leaseMs: 5_000 });
 
 			await flume.start();
 
-			expect(
-				server.subscriptionEntry({
-					topic: "orders",
-					namespace: "billing",
-					name: "charge",
-				}),
-			).toMatchObject({ settings: { leaseMs: 5_000 } });
+			expect(chargeEntry(server)).toMatchObject({
+				settings: { leaseMs: 5_000 },
+			});
 		});
 
 		it("writes a subscription's declared parking age to its record entry", async () => {
-			flume.topic("orders");
-			flume.on(
-				{ topic: "orders", subscription: "charge" },
-				new RecordingHandler(),
-				{
-					parkingAgeMs: 3_600_000,
-				},
-			);
+			registerCharge(flume, {
+				parkingAgeMs: 3_600_000,
+			});
 
 			await flume.start();
 
-			expect(
-				server.subscriptionEntry({
-					topic: "orders",
-					namespace: "billing",
-					name: "charge",
-				}),
-			).toMatchObject({ settings: { parkingAgeMs: 3_600_000 } });
+			expect(chargeEntry(server)).toMatchObject({
+				settings: { parkingAgeMs: 3_600_000 },
+			});
 		});
 
 		it("declares a topic with no retention as untilAcknowledged for 7 days", async () => {
@@ -227,23 +202,11 @@ describe(Flume, () => {
 			it("rejects with the broker's error", async () => {
 				const rejection = await rejectionOf(flume.start());
 
-				expect(rejection).toEqual(refused);
+				expect(rejection).toBe(refused);
 			});
 
 			it("closes the broker", async () => {
 				await rejectionOf(flume.start());
-
-				expect(broker.connected).toBe(false);
-			});
-
-			it("ends a close still going at the deadline", async () => {
-				broker.holdCloses();
-				const starting = rejectionOf(flume.start());
-				await broker.untilCloseHeld();
-
-				clock.advance(30_000);
-
-				await starting;
 
 				expect(broker.connected).toBe(false);
 			});
@@ -271,14 +234,24 @@ describe(Flume, () => {
 			});
 
 			describe("when the close is still going at the deadline", () => {
-				it("rejects with the broker's error", async () => {
+				let starting: Promise<unknown>;
+
+				beforeEach(async () => {
 					broker.holdCloses();
-					const starting = rejectionOf(flume.start());
+					starting = rejectionOf(flume.start());
 					await broker.untilCloseHeld();
 
-					clock.advance(30_000);
+					clock.advance(defaultDeadlineMs);
+				});
 
-					expect(await starting).toEqual(refused);
+				it("rejects with the broker's error", async () => {
+					expect(await starting).toBe(refused);
+				});
+
+				it("ends the close", async () => {
+					await starting;
+
+					expect(broker.closing).toBe(false);
 				});
 			});
 		});
@@ -289,13 +262,9 @@ describe(Flume, () => {
 			beforeEach(() => broker.failTimeReadsWith(unread));
 
 			it("rejects a start that has a subscription to run", async () => {
-				flume.topic("orders");
-				flume.on(
-					{ topic: "orders", subscription: "charge" },
-					new RecordingHandler(),
-				);
+				registerCharge(flume);
 
-				expect(await rejectionOf(flume.start())).toEqual(unread);
+				expect(await rejectionOf(flume.start())).toBe(unread);
 			});
 
 			it("starts an instance that has none to run", async () => {

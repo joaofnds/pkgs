@@ -4,6 +4,7 @@ import { InvalidDeclarationError } from "../domain/invalid-declaration-error";
 import { DEFAULT_RETENTION_AGE_MS } from "../domain/retention";
 import { TopologyReadRefusedError } from "../ports/topology-read-refused-error";
 import { TopologyWriteRefusedError } from "../ports/topology-write-refused-error";
+import { chargeEntry } from "../test-support/charge-entry";
 import { elapse } from "../test-support/elapse";
 import { fakeInstance } from "../test-support/fake-instance";
 import { GatedTopologyStore } from "../test-support/gated-topology-store";
@@ -83,11 +84,7 @@ describe(DeclarationWait, () => {
 
 		expect({
 			admitted: settled.admitted,
-			entry: server.subscriptionEntry({
-				topic: "orders",
-				namespace: "billing",
-				name: "charge",
-			}),
+			entry: chargeEntry(server),
 		}).toEqual({ admitted: [], entry: undefined });
 	});
 
@@ -113,7 +110,7 @@ describe(DeclarationWait, () => {
 	});
 
 	describe("when the server denies the credentials the subscription's position", () => {
-		it("refuses the subscription, which no wait clears", async () => {
+		it("refuses the subscription", async () => {
 			const denied = new TopologyWriteRefusedError("permission");
 			const refresh = ordersSubscription("refresh-cache", {
 				delivery: DeliveryMode.Broadcast,

@@ -44,6 +44,7 @@ describe(Flume, () => {
 	describe("sweep", () => {
 		const maxAgeMs = 60_000;
 		const firstSweepMs = 4_800;
+		const sweepsPastMaxAge = 14;
 		const firstSweepOfDefaultAgeMs = 48_000;
 		const refused = new TopologyReadRefusedError("disconnected");
 
@@ -61,7 +62,10 @@ describe(Flume, () => {
 			);
 			await late.declare();
 
-			await advanceInSteps(clock, { steps: 14, stepMs: firstSweepMs });
+			await advanceInSteps(clock, {
+				steps: sweepsPastMaxAge,
+				stepMs: firstSweepMs,
+			});
 
 			expect(flume.status().gaps).toEqual([
 				{
@@ -116,7 +120,10 @@ describe(Flume, () => {
 			);
 			await late.declare();
 
-			await advanceInSteps(clock, { steps: 14, stepMs: firstSweepMs });
+			await advanceInSteps(clock, {
+				steps: sweepsPastMaxAge,
+				stepMs: firstSweepMs,
+			});
 
 			expect(probe.gapCalls).toEqual([
 				{
@@ -147,14 +154,15 @@ describe(Flume, () => {
 		});
 
 		describe("when a parked message passes its subscription's parking age", () => {
-			const parkingAgeMs = 3_600_000;
+			const minuteMs = 60_000;
+			const minutesInParkingAge = 60;
 
 			beforeEach(async () => {
 				flume.topic("orders");
 				flume.on(
 					{ topic: "orders", subscription: "charge" },
 					new RejectingHandler(new PermanentFailure("the card is declined")),
-					{ parkingAgeMs },
+					{ parkingAgeMs: minutesInParkingAge * minuteMs },
 				);
 				await flume.start();
 				await flume.emit("orders", "one", { id: "one" });
@@ -162,7 +170,10 @@ describe(Flume, () => {
 			});
 
 			it("removes it from the subscription's parked messages", async () => {
-				await advanceInSteps(clock, { steps: 62, stepMs: 60_000 });
+				await advanceInSteps(clock, {
+					steps: minutesInParkingAge + 2,
+					stepMs: minuteMs,
+				});
 
 				expect(
 					await flume.parked(
@@ -173,7 +184,10 @@ describe(Flume, () => {
 			});
 
 			it("keeps it until its parking age has passed", async () => {
-				await advanceInSteps(clock, { steps: 59, stepMs: 60_000 });
+				await advanceInSteps(clock, {
+					steps: minutesInParkingAge - 1,
+					stepMs: minuteMs,
+				});
 
 				expect(
 					await flume.parked(
@@ -184,7 +198,10 @@ describe(Flume, () => {
 			});
 
 			it("counts it as parked in the subscription's backlog while it keeps it", async () => {
-				await advanceInSteps(clock, { steps: 59, stepMs: 60_000 });
+				await advanceInSteps(clock, {
+					steps: minutesInParkingAge - 1,
+					stepMs: minuteMs,
+				});
 
 				expect(flume.status().backlog).toEqual([
 					{
@@ -198,7 +215,10 @@ describe(Flume, () => {
 			});
 
 			it("no longer counts it as parked once its parking age has passed", async () => {
-				await advanceInSteps(clock, { steps: 62, stepMs: 60_000 });
+				await advanceInSteps(clock, {
+					steps: minutesInParkingAge + 2,
+					stepMs: minuteMs,
+				});
 
 				expect(flume.status().backlog).toEqual([
 					expect.objectContaining({ subscription: "charge", parked: 0 }),
@@ -206,7 +226,10 @@ describe(Flume, () => {
 			});
 
 			it("reports it in the subscription's status and through the probe", async () => {
-				await advanceInSteps(clock, { steps: 62, stepMs: 60_000 });
+				await advanceInSteps(clock, {
+					steps: minutesInParkingAge + 2,
+					stepMs: minuteMs,
+				});
 
 				expect({
 					gaps: flume.status().gaps,

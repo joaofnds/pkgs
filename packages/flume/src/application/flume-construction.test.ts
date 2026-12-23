@@ -28,6 +28,73 @@ describe(Flume, () => {
 		server = new FakeServer();
 	});
 
+	describe("constructor", () => {
+		let factory: RecordingBrokerFactory;
+
+		beforeEach(() => {
+			factory = new RecordingBrokerFactory();
+		});
+
+		it("builds one broker for its own clock, random source and instance id", () => {
+			const clock = new FakeClock(startedAt);
+			const random = new FakeRandom(lowestJitter);
+
+			const app = new Flume({
+				namespace: "billing",
+				broker: factory.connect,
+				clock,
+				random,
+				probe: new FakeProbe(),
+			});
+
+			expect(factory.built).toHaveLength(1);
+			expect(factory.built[0].id).toBe(app.instanceId);
+			expect(factory.built[0].clock).toBe(clock);
+			expect(factory.built[0].random).toBe(random);
+		});
+
+		it("builds no broker for a random source that returns the wrong number of bytes", () => {
+			expect(
+				() =>
+					new Flume({
+						namespace: "billing",
+						broker: factory.connect,
+						random: new ShortRandom(),
+					}),
+			).toThrow(
+				anError(InvalidFlumeConfigurationError, { field: "random.bytes" }),
+			);
+			expect(factory.built).toHaveLength(0);
+		});
+
+		describe("when the host passes none", () => {
+			it("builds its broker for the system clock and random source", () => {
+				new Flume({ namespace: "billing", broker: factory.connect });
+
+				expect(factory.built[0].clock).toBeInstanceOf(SystemClock);
+				expect(factory.built[0].random).toBeInstanceOf(SystemRandom);
+			});
+		});
+
+		describe("when its configuration is invalid", () => {
+			it("builds no broker", () => {
+				expect(
+					() =>
+						new Flume({
+							namespace: "billing",
+							broker: factory.connect,
+							publishDeadlineMs: 99,
+						}),
+				).toThrow(
+					anError(InvalidFlumeConfigurationError, {
+						field: "publishDeadlineMs",
+					}),
+				);
+				expect(factory.built).toHaveLength(0);
+			});
+		});
+	});
+
 	describe("when the namespace is ill-formed", () => {
 		it("refuses construction naming the namespace", () => {
 			expect(
@@ -75,86 +142,6 @@ describe(Flume, () => {
 					field: "publishDeadlineMs",
 				}),
 			);
-		});
-	});
-
-	describe("when built", () => {
-		let factory: RecordingBrokerFactory;
-
-		beforeEach(() => {
-			factory = new RecordingBrokerFactory();
-		});
-
-		it("builds one broker for its own clock, random source and instance id", () => {
-			const clock = new FakeClock(startedAt);
-			const random = new FakeRandom(lowestJitter);
-
-			const app = new Flume({
-				namespace: "billing",
-				broker: factory.connect,
-				clock,
-				random,
-				probe: new FakeProbe(),
-			});
-
-			expect(factory.built).toHaveLength(1);
-			expect(factory.built[0].id).toBe(app.instanceId);
-			expect(factory.built[0].clock).toBe(clock);
-			expect(factory.built[0].random).toBe(random);
-		});
-
-		it("refuses a random source that returns the wrong number of bytes", () => {
-			expect(
-				() =>
-					new Flume({
-						namespace: "billing",
-						broker: factory.connect,
-						random: new ShortRandom(),
-					}),
-			).toThrow(
-				anError(InvalidFlumeConfigurationError, { field: "random.bytes" }),
-			);
-		});
-
-		it("builds no broker for a random source that returns the wrong number of bytes", () => {
-			expect(
-				() =>
-					new Flume({
-						namespace: "billing",
-						broker: factory.connect,
-						random: new ShortRandom(),
-					}),
-			).toThrow(
-				anError(InvalidFlumeConfigurationError, { field: "random.bytes" }),
-			);
-			expect(factory.built).toHaveLength(0);
-		});
-
-		describe("when the host passes none", () => {
-			it("builds its broker for the system clock and random source", () => {
-				new Flume({ namespace: "billing", broker: factory.connect });
-
-				expect(factory.built[0].clock).toBeInstanceOf(SystemClock);
-				expect(factory.built[0].random).toBeInstanceOf(SystemRandom);
-			});
-		});
-
-		describe("when its configuration is invalid", () => {
-			it("builds no broker", () => {
-				expect(
-					() =>
-						new Flume({
-							namespace: "billing",
-							broker: factory.connect,
-							publishDeadlineMs: 99,
-						}),
-				).toThrow(
-					anError(InvalidFlumeConfigurationError, {
-						field: "publishDeadlineMs",
-					}),
-				);
-				expect(factory.built).toHaveLength(0);
-			});
 		});
 	});
 

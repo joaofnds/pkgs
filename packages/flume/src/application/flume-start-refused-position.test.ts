@@ -15,6 +15,7 @@ import { DECLARATION_REREAD_PERIOD_MS } from "./declaration-reread-period";
 const MIDDLE_JITTER = 0.5;
 
 describe(Flume, () => {
+	const memory = new TopologyWriteRefusedError("memory");
 	let server: FakeServer;
 	let clock: FakeClock;
 	let broker: FakeBroker;
@@ -44,7 +45,7 @@ describe(Flume, () => {
 
 				const rejection = await rejectionOf(flume.start());
 
-				expect(rejection).toEqual(refused);
+				expect(rejection).toBe(refused);
 			});
 
 			it("closes the broker", async () => {
@@ -63,19 +64,24 @@ describe(Flume, () => {
 		});
 
 		describe("when the server refuses a broadcast position for memory", () => {
-			const memory = new TopologyWriteRefusedError("memory");
-
-			it("resolves with the broadcast subscription waiting in starting, and runs the others", async () => {
-				const { charge, refresh } = await startOverMemory({
+			it("resolves with the broadcast subscription waiting in starting", async () => {
+				const { refresh } = await startOverMemory({
 					server,
 					deployment,
 					flume,
 				});
 
-				expect([charge.state, refresh.state]).toEqual([
-					{ status: "running" },
-					{ status: "starting" },
-				]);
+				expect(refresh.state).toEqual({ status: "starting" });
+			});
+
+			it("runs the other subscriptions", async () => {
+				const { charge } = await startOverMemory({
+					server,
+					deployment,
+					flume,
+				});
+
+				expect(charge.state).toEqual({ status: "running" });
 			});
 
 			it("creates the position and runs the subscription at the first retry after memory falls", async () => {
@@ -149,8 +155,44 @@ describe(Flume, () => {
 
 				expect(clock.pendingTimers).toBe(0);
 			});
+		});
 
-			it("lets a declaration through, since it creates no broadcast position", async () => {
+		describe("when the server refuses a competing position for memory", () => {
+			it("rejects with the refusal", async () => {
+				await deployment.startedOwnerOf("orders");
+				server.failPositionCreatesWith(memory);
+				flume.on(
+					{ topic: "orders", subscription: "charge" },
+					new RecordingHandler(),
+				);
+
+				const rejection = await rejectionOf(flume.start());
+
+				expect(rejection).toBe(memory);
+			});
+		});
+
+		describe("when the server refuses a broadcast position for permission", () => {
+			it("rejects with the refusal", async () => {
+				const denied = new TopologyWriteRefusedError("permission");
+				await deployment.startedOwnerOf("orders");
+				server.failPositionCreatesWith(denied);
+				flume.on(
+					{ topic: "orders", subscription: "refresh-cache" },
+					new RecordingHandler(),
+					{ delivery: DeliveryMode.Broadcast },
+				);
+
+				const rejection = await rejectionOf(flume.start());
+
+				expect(rejection).toBe(denied);
+			});
+		});
+	});
+
+	describe("declare", () => {
+		describe("when the server refuses a broadcast position for memory", () => {
+			it("writes the subscription's entry", async () => {
 				await deployment.startedOwnerOf("orders");
 				server.failPositionCreatesWith(memory);
 				flume.on(
@@ -170,38 +212,6 @@ describe(Flume, () => {
 						name: "refresh-cache",
 					}),
 				).toMatchObject({ state: "active" });
-			});
-
-			describe("when the refused position is a competing subscription's", () => {
-				it("rejects with the refusal", async () => {
-					await deployment.startedOwnerOf("orders");
-					server.failPositionCreatesWith(memory);
-					flume.on(
-						{ topic: "orders", subscription: "charge" },
-						new RecordingHandler(),
-					);
-
-					const rejection = await rejectionOf(flume.start());
-
-					expect(rejection).toBe(memory);
-				});
-			});
-		});
-
-		describe("when the server refuses a broadcast position for permission", () => {
-			it("rejects with the refusal, which no wait clears", async () => {
-				const denied = new TopologyWriteRefusedError("permission");
-				await deployment.startedOwnerOf("orders");
-				server.failPositionCreatesWith(denied);
-				flume.on(
-					{ topic: "orders", subscription: "refresh-cache" },
-					new RecordingHandler(),
-					{ delivery: DeliveryMode.Broadcast },
-				);
-
-				const rejection = await rejectionOf(flume.start());
-
-				expect(rejection).toBe(denied);
 			});
 		});
 	});

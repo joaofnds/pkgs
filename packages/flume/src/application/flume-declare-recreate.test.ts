@@ -9,9 +9,11 @@ import {
 	TopologyMismatchError,
 } from "../index";
 import { anError } from "../test-support/an-error";
+import { chargeEntry } from "../test-support/charge-entry";
 import { Deployment } from "../test-support/deployment";
 import { ordersSubscription } from "../test-support/orders-subscription";
 import { ordersWith } from "../test-support/orders-with";
+import { registerCharge } from "../test-support/register-charge";
 import { rejectionOf } from "../test-support/rejection-of";
 import { retireSubscription } from "../test-support/retire-subscription";
 import { retireTopic } from "../test-support/retire-topic";
@@ -19,7 +21,6 @@ import { rewrittenEntry } from "../test-support/rewritten-entry";
 import { topicAddress } from "../test-support/topic-address";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeServer } from "../testing/fake-server";
-import { RecordingHandler } from "../testing/recording-handler";
 
 describe(Flume, () => {
 	const startedAt = new Date("2026-06-18T12:00:00.000Z");
@@ -44,11 +45,7 @@ describe(Flume, () => {
 			it("creates a named subscription's lost position", async () => {
 				await deployment.declared(ordersWith(["charge"]));
 				server.deletePosition(charge);
-				flume.topic("orders");
-				flume.on(
-					{ topic: "orders", subscription: "charge" },
-					new RecordingHandler(),
-				);
+				registerCharge(flume);
 
 				await flume.declare({
 					recreate: [{ topic: "orders", subscription: "charge" }],
@@ -63,20 +60,12 @@ describe(Flume, () => {
 			it("lets a later start run the recreated subscription", async () => {
 				await deployment.declared(ordersWith(["charge"]));
 				server.deletePosition(charge);
-				flume.topic("orders");
-				flume.on(
-					{ topic: "orders", subscription: "charge" },
-					new RecordingHandler(),
-				);
+				registerCharge(flume);
 				await flume.declare({
 					recreate: [{ topic: "orders", subscription: "charge" }],
 				});
 				const later = deployment.instance();
-				later.topic("orders");
-				const health = later.on(
-					{ topic: "orders", subscription: "charge" },
-					new RecordingHandler(),
-				);
+				const health = registerCharge(later);
 
 				await later.start();
 
@@ -86,23 +75,13 @@ describe(Flume, () => {
 			it("writes a retired subscription's entry active again", async () => {
 				await deployment.declared(ordersWith(["charge"]));
 				retireSubscription(server, "charge");
-				flume.topic("orders");
-				flume.on(
-					{ topic: "orders", subscription: "charge" },
-					new RecordingHandler(),
-				);
+				registerCharge(flume);
 
 				await flume.declare({
 					recreate: [{ topic: "orders", subscription: "charge" }],
 				});
 
-				expect(
-					server.subscriptionEntry({
-						topic: "orders",
-						namespace: "billing",
-						name: "charge",
-					}),
-				).toEqual(
+				expect(chargeEntry(server)).toEqual(
 					expect.objectContaining({
 						declaredAt: startedAt.getTime(),
 						state: "active",
@@ -114,20 +93,12 @@ describe(Flume, () => {
 				await deployment.declared(ordersWith(["charge"]));
 				retireSubscription(server, "charge");
 				server.deletePosition(charge);
-				flume.topic("orders");
-				flume.on(
-					{ topic: "orders", subscription: "charge" },
-					new RecordingHandler(),
-				);
+				registerCharge(flume);
 				await flume.declare({
 					recreate: [{ topic: "orders", subscription: "charge" }],
 				});
 				const later = deployment.instance();
-				later.topic("orders");
-				const health = later.on(
-					{ topic: "orders", subscription: "charge" },
-					new RecordingHandler(),
-				);
+				const health = registerCharge(later);
 
 				await later.start();
 
@@ -140,11 +111,7 @@ describe(Flume, () => {
 					retireSubscription(server, "charge");
 					server.deletePosition(charge);
 					server.loseNextEntryReplacement();
-					flume.topic("orders");
-					flume.on(
-						{ topic: "orders", subscription: "charge" },
-						new RecordingHandler(),
-					);
+					registerCharge(flume);
 
 					const refusal = await rejectionOf(
 						flume.declare({
@@ -166,11 +133,7 @@ describe(Flume, () => {
 					retireSubscription(server, "charge");
 					server.deletePosition(charge);
 					server.loseNextEntryReplacement();
-					flume.topic("orders");
-					flume.on(
-						{ topic: "orders", subscription: "charge" },
-						new RecordingHandler(),
-					);
+					registerCharge(flume);
 
 					await rejectionOf(
 						flume.declare({
@@ -204,11 +167,7 @@ describe(Flume, () => {
 				it("lets a later start run a subscription recreated beside it", async () => {
 					await deployment.declared(ordersWith(["charge"]));
 					server.deleteTopic(orders);
-					flume.topic("orders");
-					flume.on(
-						{ topic: "orders", subscription: "charge" },
-						new RecordingHandler(),
-					);
+					registerCharge(flume);
 					await flume.declare({
 						recreate: [
 							{ topic: "orders" },
@@ -216,11 +175,7 @@ describe(Flume, () => {
 						],
 					});
 					const later = deployment.instance();
-					later.topic("orders");
-					const health = later.on(
-						{ topic: "orders", subscription: "charge" },
-						new RecordingHandler(),
-					);
+					const health = registerCharge(later);
 
 					await later.start();
 
@@ -345,11 +300,7 @@ describe(Flume, () => {
 				it("names the topic and the subscription as lost", async () => {
 					await deployment.declared(ordersWith(["charge"]));
 					server.deleteTopic(new Topic("orders"));
-					flume.topic("orders");
-					flume.on(
-						{ topic: "orders", subscription: "charge" },
-						new RecordingHandler(),
-					);
+					registerCharge(flume);
 
 					const refusal = await rejectionOf(
 						flume.declare({
@@ -370,11 +321,7 @@ describe(Flume, () => {
 				it("leaves the topic's stream missing", async () => {
 					await deployment.declared(ordersWith(["charge"]));
 					server.deleteTopic(new Topic("orders"));
-					flume.topic("orders");
-					flume.on(
-						{ topic: "orders", subscription: "charge" },
-						new RecordingHandler(),
-					);
+					registerCharge(flume);
 
 					await rejectionOf(
 						flume.declare({
@@ -451,11 +398,7 @@ describe(Flume, () => {
 
 			describe("when it runs with reconcile", () => {
 				it("refuses naming recreate", async () => {
-					flume.topic("orders");
-					flume.on(
-						{ topic: "orders", subscription: "charge" },
-						new RecordingHandler(),
-					);
+					registerCharge(flume);
 
 					const failure = await rejectionOf(
 						flume.declare({
@@ -470,11 +413,7 @@ describe(Flume, () => {
 				});
 
 				it("declares nothing", async () => {
-					flume.topic("orders");
-					flume.on(
-						{ topic: "orders", subscription: "charge" },
-						new RecordingHandler(),
-					);
+					registerCharge(flume);
 
 					await rejectionOf(
 						flume.declare({

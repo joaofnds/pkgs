@@ -1,19 +1,11 @@
 import { Flume, type SubscriptionHealth } from "../index";
-import { RecordingHandler } from "../testing/recording-handler";
+import { registerCharge } from "./register-charge";
 
 export async function startCharge(
 	flume: Flume,
 	maxAttempts: number,
 ): Promise<SubscriptionHealth> {
-	flume.topic("orders");
-
-	const charge = flume.on(
-		{ topic: "orders", subscription: "charge" },
-		new RecordingHandler(),
-		{
-			retry: { maxAttempts },
-		},
-	);
+	const charge = registerCharge(flume, { retry: { maxAttempts } });
 
 	await flume.start();
 

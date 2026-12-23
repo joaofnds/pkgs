@@ -14,6 +14,7 @@ import { chargingAndRefunding } from "../test-support/charging-and-refunding";
 import { Deployment } from "../test-support/deployment";
 import { elapse } from "../test-support/elapse";
 import { nextTurn } from "../test-support/next-turn";
+import { registerCharge } from "../test-support/register-charge";
 import { rejectionOf } from "../test-support/rejection-of";
 import { retireSubscription } from "../test-support/retire-subscription";
 import { settlesWithinATurn } from "../test-support/settles-within-a-turn";
@@ -30,6 +31,8 @@ describe(Flume, () => {
 	const permissionRefused = new Error(
 		"NOPERM this user has no permissions to run XGROUP",
 	);
+	const maxAgeMs = 60_000;
+	const firstSweepMs = 4_800;
 	let server: FakeServer;
 	let clock: FakeClock;
 	let broker: FakeBroker;
@@ -60,10 +63,7 @@ describe(Flume, () => {
 		});
 
 		it("stops its consumers before it closes the broker", async () => {
-			flume.on(
-				{ topic: "orders", subscription: "charge" },
-				new RecordingHandler(),
-			);
+			registerCharge(flume);
 			await flume.start();
 
 			await flume.stop();
@@ -309,11 +309,7 @@ describe(Flume, () => {
 				const held = deployment.unmanaged();
 
 				heldBroker = server.broker(held.instanceId);
-				held.topic("orders");
-				held.on(
-					{ topic: "orders", subscription: "charge" },
-					new RecordingHandler(),
-				);
+				registerCharge(held);
 				await held.start();
 				heldBroker.holdConsumerStops();
 				stopping = rejectionOf(held.stop());
@@ -384,11 +380,7 @@ describe(Flume, () => {
 			it("rejects naming the stop failure", async () => {
 				const failing = deployment.unmanaged();
 				const failingBroker = server.broker(failing.instanceId);
-				failing.topic("orders");
-				failing.on(
-					{ topic: "orders", subscription: "charge" },
-					new RecordingHandler(),
-				);
+				registerCharge(failing);
 				await failing.start();
 				failingBroker.failConsumerStopsWith(new Error("consumer stop failed"));
 
@@ -400,11 +392,7 @@ describe(Flume, () => {
 			it("still closes the broker", async () => {
 				const failing = deployment.unmanaged();
 				const failingBroker = server.broker(failing.instanceId);
-				failing.topic("orders");
-				failing.on(
-					{ topic: "orders", subscription: "charge" },
-					new RecordingHandler(),
-				);
+				registerCharge(failing);
 				await failing.start();
 				failingBroker.failConsumerStopsWith(new Error("consumer stop failed"));
 
@@ -417,11 +405,7 @@ describe(Flume, () => {
 				it("rejects with both failures", async () => {
 					const failing = deployment.unmanaged();
 					const failingBroker = server.broker(failing.instanceId);
-					failing.topic("orders");
-					failing.on(
-						{ topic: "orders", subscription: "charge" },
-						new RecordingHandler(),
-					);
+					registerCharge(failing);
 					await failing.start();
 					const closing = new Error("close failed");
 					failingBroker.failConsumerStopsWith(
@@ -444,7 +428,7 @@ describe(Flume, () => {
 					const failing = deployment.unmanaged();
 					const failingBroker = server.broker(failing.instanceId);
 					failing.topic("orders", {
-						retention: Retention.window({ maxAgeMs: 60_000 }),
+						retention: Retention.window({ maxAgeMs }),
 					});
 					failing.on(
 						{ topic: "orders", subscription: "charge" },
@@ -452,7 +436,7 @@ describe(Flume, () => {
 					);
 					await failing.start();
 					failingBroker.holdSweeps();
-					await elapse(clock, 4_800);
+					await elapse(clock, firstSweepMs);
 					failingBroker.failConsumerStopsWith(
 						new Error("consumer stop failed"),
 					);
@@ -483,11 +467,7 @@ describe(Flume, () => {
 				retireSubscription(server, "charge");
 				const stoppingProbe = new StoppingProbe();
 				const stoppedByProbe = deployment.unmanaged({ probe: stoppingProbe });
-				stoppedByProbe.topic("orders");
-				stoppedByProbe.on(
-					{ topic: "orders", subscription: "charge" },
-					new RecordingHandler(),
-				);
+				registerCharge(stoppedByProbe);
 				stoppingProbe.stopWhenEnded(stoppedByProbe);
 
 				await stoppedByProbe.start();

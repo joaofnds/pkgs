@@ -10,9 +10,11 @@ import {
 	TopologyMismatchError,
 } from "../index";
 import { anError } from "../test-support/an-error";
+import { chargeEntry } from "../test-support/charge-entry";
 import { Deployment } from "../test-support/deployment";
 import { ordersSubscription } from "../test-support/orders-subscription";
 import { ordersWith } from "../test-support/orders-with";
+import { registerCharge } from "../test-support/register-charge";
 import { rejectionOf } from "../test-support/rejection-of";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeServer } from "../testing/fake-server";
@@ -65,24 +67,13 @@ describe(Flume, () => {
 			it("writes a subscription's changed maximum attempts to its entry, keeping its first declaration time", async () => {
 				await deployment.started(ordersWith(["charge"]));
 				clock.advance(1_000);
-				flume.topic("orders");
-				flume.on(
-					{ topic: "orders", subscription: "charge" },
-					new RecordingHandler(),
-					{
-						retry: new RetryPolicy({ maxAttempts: 8 }),
-					},
-				);
+				registerCharge(flume, {
+					retry: new RetryPolicy({ maxAttempts: 8 }),
+				});
 
 				await flume.declare({ reconcile: true });
 
-				expect(
-					server.subscriptionEntry({
-						topic: "orders",
-						namespace: "billing",
-						name: "charge",
-					}),
-				).toEqual({
+				expect(chargeEntry(server)).toEqual({
 					version: 1,
 					owner: "billing",
 					declaredAt: startedAt.getTime(),
@@ -121,11 +112,7 @@ describe(Flume, () => {
 				server.seedPosition(charge, [
 					{ field: "ack_wait", declared: 60_000, actual: 30_000 },
 				]);
-				flume.topic("orders");
-				flume.on(
-					{ topic: "orders", subscription: "charge" },
-					new RecordingHandler(),
-				);
+				registerCharge(flume);
 
 				await flume.declare({ reconcile: true });
 
@@ -161,21 +148,13 @@ describe(Flume, () => {
 			});
 
 			it("declares a registered subscription that has no entry yet", async () => {
-				flume.topic("orders");
-				flume.on(
-					{ topic: "orders", subscription: "charge" },
-					new RecordingHandler(),
-				);
+				registerCharge(flume);
 
 				await flume.declare({ reconcile: true });
 
-				expect(
-					server.subscriptionEntry({
-						topic: "orders",
-						namespace: "billing",
-						name: "charge",
-					}),
-				).toMatchObject({ settings: { maxAttempts: 5 } });
+				expect(chargeEntry(server)).toMatchObject({
+					settings: { maxAttempts: 5 },
+				});
 			});
 
 			describe("when another writer wins its first write", () => {
@@ -259,14 +238,9 @@ describe(Flume, () => {
 			describe("when a subscription's delivery changes", () => {
 				it("refuses the reconcile with a topology mismatch naming the delivery", async () => {
 					await deployment.started(ordersWith(["charge"]));
-					flume.topic("orders");
-					flume.on(
-						{ topic: "orders", subscription: "charge" },
-						new RecordingHandler(),
-						{
-							delivery: DeliveryMode.Broadcast,
-						},
-					);
+					registerCharge(flume, {
+						delivery: DeliveryMode.Broadcast,
+					});
 
 					const failure = await rejectionOf(flume.declare({ reconcile: true }));
 

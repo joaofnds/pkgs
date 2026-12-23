@@ -9,10 +9,12 @@ import {
 	TopologyLostError,
 } from "../index";
 import { anError } from "../test-support/an-error";
+import { chargeEntry } from "../test-support/charge-entry";
 import { Deployment } from "../test-support/deployment";
 import { nextTurn } from "../test-support/next-turn";
 import { ordersSubscription } from "../test-support/orders-subscription";
 import { ordersWith } from "../test-support/orders-with";
+import { registerCharge } from "../test-support/register-charge";
 import { rejectionOf } from "../test-support/rejection-of";
 import { retireSubscription } from "../test-support/retire-subscription";
 import { retireTopic } from "../test-support/retire-topic";
@@ -50,11 +52,7 @@ describe(Flume, () => {
 
 			it("starts the subscriptions a deploy step declared", async () => {
 				await deployment.declared(ordersWith(["charge"]));
-				flume.topic("orders");
-				const health = flume.on(
-					{ topic: "orders", subscription: "charge" },
-					new RecordingHandler(),
-				);
+				const health = registerCharge(flume);
 
 				await flume.start({ declare: "verify" });
 
@@ -62,12 +60,16 @@ describe(Flume, () => {
 			});
 
 			describe("when the record holds a setting differently", () => {
+				let declared: unknown;
+
 				beforeEach(async () => {
 					await deployment.declared(
 						ordersWith(["charge"], {
 							retry: new RetryPolicy({ maxAttempts: 3 }),
 						}),
 					);
+					declared = chargeEntry(server);
+					clock.advance(1_000);
 					flume.on(
 						{ topic: "orders", subscription: "charge" },
 						new RecordingHandler(),
@@ -93,17 +95,7 @@ describe(Flume, () => {
 				});
 
 				it("leaves it as it was stored", () => {
-					expect(
-						server.subscriptionEntry({
-							topic: "orders",
-							namespace: "billing",
-							name: "charge",
-						}),
-					).toEqual(
-						expect.objectContaining({
-							settings: expect.objectContaining({ maxAttempts: 3 }),
-						}),
-					);
+					expect(chargeEntry(server)).toEqual(declared);
 				});
 			});
 
@@ -144,11 +136,7 @@ describe(Flume, () => {
 
 			describe("when nothing is declared", () => {
 				it("ends each subscription as not declared", async () => {
-					flume.topic("orders");
-					const health = flume.on(
-						{ topic: "orders", subscription: "charge" },
-						new RecordingHandler(),
-					);
+					const health = registerCharge(flume);
 
 					await flume.start({ declare: "verify" });
 
@@ -156,11 +144,7 @@ describe(Flume, () => {
 				});
 
 				it("creates no topic, position or entry", async () => {
-					flume.topic("orders");
-					flume.on(
-						{ topic: "orders", subscription: "charge" },
-						new RecordingHandler(),
-					);
+					registerCharge(flume);
 
 					await flume.start({ declare: "verify" });
 
@@ -168,11 +152,7 @@ describe(Flume, () => {
 						server.inspectTopic(new Topic("orders")),
 						server.inspectPosition(charge),
 						server.topicEntry("orders"),
-						server.subscriptionEntry({
-							topic: "orders",
-							namespace: "billing",
-							name: "charge",
-						}),
+						chargeEntry(server),
 					]).toEqual([
 						{ kind: "absent" },
 						{ kind: "absent", lost: ["messages"] },
@@ -300,11 +280,7 @@ describe(Flume, () => {
 				it("ends its subscriptions as lost", async () => {
 					await deployment.declared(ordersWith(["charge"]));
 					server.deleteTopic(new Topic("orders"));
-					flume.topic("orders");
-					const health = flume.on(
-						{ topic: "orders", subscription: "charge" },
-						new RecordingHandler(),
-					);
+					const health = registerCharge(flume);
 
 					await flume.start({ declare: "verify" });
 
@@ -338,11 +314,7 @@ describe(Flume, () => {
 				it("ends its subscriptions as retired", async () => {
 					await deployment.declared(ordersWith(["charge"]));
 					retireTopic(server, "orders");
-					flume.topic("orders");
-					const health = flume.on(
-						{ topic: "orders", subscription: "charge" },
-						new RecordingHandler(),
-					);
+					const health = registerCharge(flume);
 
 					await flume.start({ declare: "verify" });
 
