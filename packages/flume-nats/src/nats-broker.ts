@@ -64,7 +64,7 @@ import {
 import { repeatedWhileInProcess } from "./repeated-while-in-process";
 
 export function natsBroker(options: NatsBrokerOptions): BrokerFactory {
-	return (instance) => new NatsBroker(instance, options);
+	return (instance) => new NatsBroker(instance, options, connect);
 }
 
 interface Connecting {
@@ -93,7 +93,7 @@ export class NatsBroker implements Broker {
 	constructor(
 		readonly instance: FlumeInstance,
 		options: NatsBrokerOptions,
-		private readonly dialServer: typeof connect = connect,
+		private readonly dialServer: typeof connect,
 	) {
 		validateNatsBrokerOptions(options);
 		this.settings = {
