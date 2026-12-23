@@ -3,8 +3,8 @@ import { createInbox, NatsConnection, nanos } from "@nats-io/transport-node";
 import { ConsumerPull } from "./consumer-pull";
 import { Pull, PullRequest, PullSource } from "./nats-consumer";
 
-/** How long past its expiry a waiting pull may go without the server's word that it expired. */
-const EXPIRY_LATENESS_MS = 2_000;
+/** How long the server may stay silent past the moment it is due to end a pull. */
+const ANSWER_LATENESS_MS = 2_000;
 
 /** Whether a pull waits for messages to arrive, or takes only those the consumer holds ready. */
 export type PullKind = "waiting" | "ready";
@@ -33,7 +33,7 @@ export class ConsumerPulls implements PullSource {
 		const inbox = createInbox();
 		const pull = new ConsumerPull(connection.subscribe(inbox), {
 			batch,
-			answeredWithinMs: waits ? expiresMs + EXPIRY_LATENESS_MS : expiresMs,
+			silenceLimitMs: (waits ? expiresMs : 0) + ANSWER_LATENESS_MS,
 			clock,
 			connection,
 		});

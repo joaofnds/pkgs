@@ -16,27 +16,27 @@ const PULL_EXPIRED = 408;
 /** The replies to one pull request: up to its batch of messages, or fewer and then the status the server ended it with. */
 export class ConsumerPull implements Pull {
 	private unanswered?: TimeoutError;
-	private readonly cancelDeadline: CancelTimer;
+	private cancelSilenceLimit: CancelTimer;
 
 	constructor(
 		private readonly replies: Subscription,
 		private readonly props: {
 			readonly batch: number;
-			readonly answeredWithinMs: number;
+			/** The longest wait for each reply. */
+			readonly silenceLimitMs: number;
 			readonly clock: Clock;
 			readonly connection: NatsConnection;
 		},
 	) {
-		this.cancelDeadline = props.clock.after(props.answeredWithinMs, () => {
-			this.unanswered = new TimeoutError();
-			this.stop();
-		});
+		this.cancelSilenceLimit = this.limitSilence();
 	}
 
 	async *[Symbol.asyncIterator](): AsyncIterator<JetStreamDelivery> {
 		let delivered = 0;
 		try {
 			for await (const reply of this.replies) {
+				this.cancelSilenceLimit();
+				this.cancelSilenceLimit = this.limitSilence();
 				if (isStatus(reply)) {
 					const { code, description } = reply.headers;
 					if (code === NO_MESSAGES || code === PULL_EXPIRED) return;
@@ -55,8 +55,17 @@ export class ConsumerPull implements Pull {
 	}
 
 	stop(): void {
-		this.cancelDeadline();
+		this.cancelSilenceLimit();
 		if (!this.replies.isClosed()) this.replies.unsubscribe();
+	}
+
+	private limitSilence(): CancelTimer {
+		const { clock, silenceLimitMs } = this.props;
+
+		return clock.after(silenceLimitMs, () => {
+			this.unanswered = new TimeoutError();
+			this.stop();
+		});
 	}
 }
 

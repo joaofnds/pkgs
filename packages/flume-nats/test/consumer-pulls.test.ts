@@ -7,8 +7,9 @@ import {
 	expect,
 	it,
 } from "bun:test";
-import { SystemRandom } from "@joaofnds/flume";
+import { SystemClock, SystemRandom } from "@joaofnds/flume";
 import { FakeClock } from "@joaofnds/flume/testing";
+import { pollUntil } from "@joaofnds/flume-test-support";
 import {
 	AckPolicy,
 	JetStreamManager,
@@ -33,11 +34,10 @@ import { brokerUrl } from "./broker-url";
 import { rejectionOf } from "./rejection-of";
 
 const EXPIRES_MS = 3_000;
-const EXPIRY_LATENESS_MS = 2_000;
+const ANSWER_LATENESS_MS = 2_000;
 
-/** What a pull brings before it ends. */
-async function delivered(pull: Pull): Promise<string[]> {
-	const bodies: string[] = [];
+/** What a pull brings before it ends, each added to `bodies` as it arrives. */
+async function delivered(pull: Pull, bodies: string[] = []): Promise<string[]> {
 	for await (const delivery of pull)
 		bodies.push(new TextDecoder().decode(delivery.data));
 	return bodies;
@@ -45,6 +45,7 @@ async function delivered(pull: Pull): Promise<string[]> {
 
 describe(ConsumerPulls, () => {
 	const random = new SystemRandom();
+	const systemClock = new SystemClock();
 	let connection: NatsConnection;
 	let clock: FakeClock;
 
@@ -129,6 +130,40 @@ describe(ConsumerPulls, () => {
 				expect(await delivered(pull)).toEqual(["1", "2", "3"]);
 			},
 		);
+
+		it("fails a pull once the server has sent nothing for that long since its last message, and no sooner", async () => {
+			const silenceLimitMs = EXPIRES_MS + ANSWER_LATENESS_MS;
+			const pull = pulls("waiting", pullSubject({ stream, consumer })).pull({
+				batch: 5,
+				expiresMs: EXPIRES_MS,
+			});
+			const arrived: string[] = [];
+			let ended = false;
+			const ending = rejectionOf(delivered(pull, arrived)).finally(() => {
+				ended = true;
+			});
+			const arrival = (count: number) =>
+				pollUntil(
+					`message ${count} arrives`,
+					() => arrived.length === count,
+					1_000,
+					systemClock,
+				);
+			await arrival(3);
+
+			clock.advance(silenceLimitMs - 1);
+			await jetstream(connection).publish(stream, "4");
+			await arrival(4);
+			clock.advance(silenceLimitMs - 1);
+			await connection.flush();
+			const endedEarly = ended;
+			clock.advance(1);
+
+			expect({ endedEarly, failure: await ending }).toEqual({
+				endedEarly: false,
+				failure: expect.any(TimeoutError),
+			});
+		});
 	});
 
 	describe("from a server that answers by hand", () => {
@@ -183,8 +218,8 @@ describe(ConsumerPulls, () => {
 		});
 
 		it.each([
-			{ kind: "waiting" as const, withinMs: EXPIRES_MS + EXPIRY_LATENESS_MS },
-			{ kind: "ready" as const, withinMs: EXPIRES_MS },
+			{ kind: "waiting" as const, withinMs: EXPIRES_MS + ANSWER_LATENESS_MS },
+			{ kind: "ready" as const, withinMs: ANSWER_LATENESS_MS },
 		])(
 			"fails a $kind pull the server left unanswered for $withinMs ms, and no sooner",
 			async ({ kind, withinMs }) => {
