@@ -1,43 +1,44 @@
 import { DeliveryMode } from "../domain/delivery-mode";
+import { SubscriptionEntry } from "../domain/subscription-entry";
+import { TopicEntry } from "../domain/topic-entry";
 import { TopologyEntry } from "../domain/topology-entry";
 import { UnreadableRecordEntryError } from "../domain/unreadable-record-entry-error";
+import { Bytes } from "../ports/codec";
 import { RedrivenEntries } from "../ports/parking-store";
-import { StoredEntry, TopologyEntryAddress } from "../ports/topology-store";
+import { StoredEntry } from "../ports/topology-store";
 import { ParkingRejectedError } from "./parking-rejected-error";
 
 /** Throws `ParkingRejectedError` unless the entries hold the subscription active, competing and readable. */
 export function admitParking({ topic, subscription }: RedrivenEntries): void {
-	active(topic, "topic");
-	const sub = active(subscription, "subscription");
-	if (
-		"delivery" in sub.settings &&
-		sub.settings.delivery === DeliveryMode.Broadcast
-	)
+	active(topic, TopicEntry.decode);
+
+	const { settings } = active(subscription, SubscriptionEntry.decode);
+	if (settings.delivery === DeliveryMode.Broadcast)
 		throw new ParkingRejectedError("broadcast");
 }
 
-function active(
+function active<E extends TopologyEntry>(
 	stored: StoredEntry,
-	kind: TopologyEntryAddress["kind"],
-): TopologyEntry {
+	decode: (bytes: Bytes) => E,
+): E {
 	if (stored.kind === "absent") throw new ParkingRejectedError("not-declared");
 
-	const entry = decoded(stored.bytes, kind);
+	const entry = decoded(stored.bytes, decode);
 	if (entry.state === "retired") throw new ParkingRejectedError("retired");
 
 	return entry;
 }
 
-function decoded(
-	bytes: Uint8Array,
-	kind: TopologyEntryAddress["kind"],
-): TopologyEntry {
+function decoded<E extends TopologyEntry>(
+	bytes: Bytes,
+	decode: (bytes: Bytes) => E,
+): E {
 	try {
-		return TopologyEntry.decode(bytes, kind);
-	} catch (error) {
-		if (error instanceof UnreadableRecordEntryError)
-			throw new ParkingRejectedError(error.reason, error);
+		return decode(bytes);
+	} catch (cause) {
+		if (cause instanceof UnreadableRecordEntryError)
+			throw new ParkingRejectedError(cause.reason, cause);
 
-		throw error;
+		throw cause;
 	}
 }

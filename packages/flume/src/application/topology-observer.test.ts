@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from "bun:test";
 import { Retention } from "../domain/retention";
 import { Topic } from "../domain/topic";
 import { TopicDeclaration } from "../domain/topic-declaration";
-import { TopologyEntry } from "../domain/topology-entry";
+import { TopicEntry } from "../domain/topic-entry";
 import { agedSettings } from "../test-support/aged-settings";
 import { agedTopic } from "../test-support/aged-topic";
 import { ordersSubscription } from "../test-support/orders-subscription";
@@ -74,7 +74,7 @@ describe(TopologyObserver, () => {
 		server.createEntry({ kind: "topic", topic: orders }, utf8Bytes("{"));
 		server.createEntry(
 			{ kind: "topic", topic: refunds },
-			TopologyEntry.forTopic(
+			TopicEntry.of(
 				new TopicDeclaration({
 					topic: refunds,
 					owner: "billing",

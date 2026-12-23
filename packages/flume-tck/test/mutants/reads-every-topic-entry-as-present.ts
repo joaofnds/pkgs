@@ -2,7 +2,7 @@ import {
 	Retention,
 	StoredEntry,
 	TopicDeclaration,
-	TopologyEntry,
+	TopicEntry,
 	TopologyEntryAddress,
 } from "@joaofnds/flume";
 import { TopologyStoreDecorator } from "../../src/topology-store-decorator";
@@ -23,7 +23,7 @@ export class ReadsEveryTopicEntryAsPresent extends TopologyStoreDecorator {
 
 		return {
 			kind: "present",
-			bytes: TopologyEntry.forTopic(declaration, 0).encode(),
+			bytes: TopicEntry.of(declaration, 0).encode(),
 		};
 	}
 }

@@ -1,10 +1,12 @@
 import { Subscription } from "../domain/subscription";
+import { SubscriptionEntry } from "../domain/subscription-entry";
 import { Topic } from "../domain/topic";
 import { TopicDeclaration } from "../domain/topic-declaration";
-import { TopicSettings, TopologyEntry } from "../domain/topology-entry";
+import { TopicEntry, TopicSettings } from "../domain/topic-entry";
 import { Declaration } from "../ports/declaration";
 import { TopologyDriftObservation } from "../ports/probe";
 import { TopologyEntryAddress, TopologyStore } from "../ports/topology-store";
+import { subscriptionEntry, topicEntry } from "./entry-ref";
 import { sourceOf } from "./entry-source";
 import { SubscriptionTerms } from "./recorded-settings";
 import { recordedTerms } from "./recorded-terms";
@@ -14,7 +16,8 @@ import { TopologyRecord } from "./topology-record";
 
 interface EntryReading {
 	readonly drift: readonly TopologyDriftObservation[];
-	readonly recorded?: TopologyEntry;
+	readonly retired: boolean;
+	readonly retention?: TopicSettings;
 	readonly terms?: SubscriptionTerms;
 }
 
@@ -58,10 +61,9 @@ export class TopologyObserver {
 				const reading = await read();
 
 				drift.push(...reading.drift);
-				if (reading.recorded?.state === "retired") retired.push(address);
+				if (reading.retired) retired.push(address);
 				if (reading.terms) terms.set(key, reading.terms);
-				if (reading.recorded?.retention)
-					retentions.set(key, reading.recorded.retention);
+				if (reading.retention) retentions.set(key, reading.retention);
 			} catch (cause) {
 				unread.push({ address, source: sourceOf(address), cause });
 			}
@@ -74,23 +76,21 @@ export class TopologyObserver {
 		declaration: TopicDeclaration,
 		declaredAt: number,
 	): ObservedEntry {
-		const address = { kind: "topic", topic: declaration.topic } as const;
+		const ref = topicEntry(declaration.topic);
+		const { address } = ref;
 
 		return {
 			address,
 			key: declaration.topic.key(),
 			read: async () => {
 				const resource = await this.store.inspectTopic(declaration);
-				const recorded = await this.record.readable(address);
-				const own = TopologyEntry.forTopic(declaration, declaredAt);
+				const recorded = await this.record.readable(ref);
+				const own = TopicEntry.of(declaration, declaredAt);
 
 				return {
-					recorded,
-					drift: driftFrom(
-						resource,
-						recorded?.differencesFrom(own) ?? [],
-						sourceOf(address),
-					),
+					drift: driftFrom(resource, { address, recorded, own }),
+					retired: recorded?.state === "retired",
+					retention: recorded?.settings,
 				};
 			},
 		};
@@ -100,37 +100,41 @@ export class TopologyObserver {
 		subscription: Subscription,
 		declaredAt: number,
 	): ObservedEntry {
-		const address = { kind: "subscription", subscription } as const;
+		const ref = subscriptionEntry(subscription);
+		const { address } = ref;
 
 		return {
 			address,
 			key: subscription.key(),
 			read: async () => {
 				const position = await this.store.inspectPosition(subscription);
-				const recorded = await this.record.readable(address);
-				const own = TopologyEntry.forSubscription(subscription, declaredAt);
+				const recorded = await this.record.readable(ref);
+				const own = SubscriptionEntry.of(subscription, declaredAt);
 
 				return {
-					recorded,
-					terms: recordedTerms(position, recorded),
-					drift: driftFrom(
-						position,
-						recorded?.differencesFrom(own) ?? [],
-						sourceOf(address),
-					),
+					drift: driftFrom(position, { address, recorded, own }),
+					retired: recorded?.state === "retired",
+					terms: recorded && recordedTerms(position, recorded),
 				};
 			},
 		};
 	}
 
 	private undeclaredTopic(topic: Topic): ObservedEntry {
+		const ref = topicEntry(topic);
+
 		return {
-			address: { kind: "topic", topic },
+			address: ref.address,
 			key: topic.key(),
-			read: async () => ({
-				recorded: await this.record.topic(topic),
-				drift: [],
-			}),
+			read: async () => {
+				const recorded = await this.record.entry(ref);
+
+				return {
+					drift: [],
+					retired: recorded?.state === "retired",
+					retention: recorded?.settings,
+				};
+			},
 		};
 	}
 }

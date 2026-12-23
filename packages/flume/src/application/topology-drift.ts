@@ -1,14 +1,26 @@
-import { SettingDifference } from "../domain/topology-entry";
+import {
+	EntrySettings,
+	SettingDifference,
+	TopologyEntry,
+} from "../domain/topology-entry";
 import { TopologyDriftObservation } from "../ports/probe";
-import { BrokerResource } from "../ports/topology-store";
-import { EntrySource } from "./entry-source";
+import { BrokerResource, TopologyEntryAddress } from "../ports/topology-store";
+import { sourceOf } from "./entry-source";
+
+interface ComparedEntry<S extends EntrySettings> {
+	readonly address: TopologyEntryAddress;
+	readonly recorded?: TopologyEntry<S>;
+	readonly own: TopologyEntry<S>;
+}
 
 /** How the broker's resource and the record's entry each differ from what the instance declares. */
-export function driftFrom(
+export function driftFrom<S extends EntrySettings>(
 	resource: BrokerResource,
-	recordDrift: readonly SettingDifference[],
-	source: EntrySource,
+	{ address, recorded, own }: ComparedEntry<S>,
 ): readonly TopologyDriftObservation[] {
+	const source = sourceOf(address);
+	const recordDrift = recorded?.differencesFrom(own) ?? [];
+
 	return [...resourceDrift(resource), ...recordDrift].map((difference) =>
 		Object.freeze({ ...source, ...difference }),
 	);

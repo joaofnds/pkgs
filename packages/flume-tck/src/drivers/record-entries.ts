@@ -1,4 +1,9 @@
-import { Bytes, TopologyEntry, TopologyEntryAddress } from "@joaofnds/flume";
+import {
+	Bytes,
+	SubscriptionEntry,
+	TopicEntry,
+	TopologyEntryAddress,
+} from "@joaofnds/flume";
 import { ContractViolationError } from "../contract-violation-error";
 import {
 	changedRecordEntry,
@@ -68,11 +73,15 @@ export class RecordEntries {
 	}
 
 	tombstoneTopic(): Promise<void> {
-		return this.tombstone(this.names.topicEntry);
+		return this.rewrite(this.names.topicEntry, (stored) =>
+			TopicEntry.decode(stored).retire().encode(),
+		);
 	}
 
 	tombstoneSubscription(name: string): Promise<void> {
-		return this.tombstone(this.names.subscriptionEntry(name));
+		return this.rewrite(this.names.subscriptionEntry(name), (stored) =>
+			SubscriptionEntry.decode(stored).retire().encode(),
+		);
 	}
 
 	async replaceTopicConcurrently(writers: number): Promise<number> {
@@ -90,12 +99,6 @@ export class RecordEntries {
 		);
 
 		return replaced.filter(Boolean).length;
-	}
-
-	private tombstone(address: TopologyEntryAddress): Promise<void> {
-		return this.rewrite(address, (stored) =>
-			TopologyEntry.decode(stored, address.kind).retire().encode(),
-		);
 	}
 
 	private async rewrite(

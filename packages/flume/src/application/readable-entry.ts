@@ -1,13 +1,14 @@
-import { TopologyEntry, TopologyEntryKind } from "../domain/topology-entry";
+import { TopologyEntry } from "../domain/topology-entry";
 import { UnreadableRecordEntryError } from "../domain/unreadable-record-entry-error";
 import { Bytes } from "../ports/codec";
+import { EntryRef } from "./entry-ref";
 
-export function readableEntry(
+export function readableEntry<E extends TopologyEntry>(
+	{ decode }: EntryRef<E>,
 	bytes: Bytes,
-	kind: TopologyEntryKind,
-): TopologyEntry | undefined {
+): E | undefined {
 	try {
-		return TopologyEntry.decode(bytes, kind);
+		return decode(bytes);
 	} catch (cause) {
 		if (cause instanceof UnreadableRecordEntryError) return undefined;
 

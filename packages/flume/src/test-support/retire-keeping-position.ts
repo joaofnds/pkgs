@@ -1,4 +1,4 @@
-import { Subscription, TopologyEntry } from "../index";
+import { Subscription, SubscriptionEntry } from "../index";
 import { FakeServer } from "../testing/fake-server";
 import { recordSubscription } from "./record-subscription";
 
@@ -11,6 +11,6 @@ export function retireKeepingPosition(
 	recordSubscription(
 		server,
 		subscription,
-		TopologyEntry.forSubscription(subscription, 0).retire(),
+		SubscriptionEntry.of(subscription, 0).retire(),
 	);
 }

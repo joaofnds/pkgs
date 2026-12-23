@@ -6,7 +6,7 @@ import { Subscription } from "../domain/subscription";
 import { SubscriptionAddress } from "../domain/subscription-address";
 import { SubscriptionStart } from "../domain/subscription-start";
 import { Topic } from "../domain/topic";
-import { TopologyEntry } from "../domain/topology-entry";
+import { TopicEntry } from "../domain/topic-entry";
 import { Clock } from "../ports/clock";
 import { Bytes } from "../ports/codec";
 import {
@@ -211,16 +211,16 @@ export class FakeServerState {
 
 	/** Remembers `eventId` as stored on `topic` for the deduplication window its record entry holds. */
 	markStored(topic: Topic, eventId: EventId, nowMs: number): void {
-		const entry = this.readEntry({ kind: "topic", topic });
-		if (entry.kind === "absent") return;
+		const stored = this.readEntry({ kind: "topic", topic });
+		if (stored.kind === "absent") return;
 
-		const retention = TopologyEntry.decode(entry.bytes, "topic").retention;
-		if (retention !== undefined)
-			this.topics.markStored(
-				topic,
-				eventId,
-				nowMs + retention.deduplicationWindowMs,
-			);
+		const { settings } = TopicEntry.decode(stored.bytes);
+
+		this.topics.markStored(
+			topic,
+			eventId,
+			nowMs + settings.deduplicationWindowMs,
+		);
 	}
 
 	/** Removes what the topic holds from before the cutoff, and adds each removal a subscription owed to its gap totals. */

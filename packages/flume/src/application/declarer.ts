@@ -12,6 +12,7 @@ import {
 	RETIRED,
 	WAITING,
 } from "./declaration-settlement";
+import { topicEntry } from "./entry-ref";
 import { Recreation } from "./recreation";
 import { SubscriptionDeclarer } from "./subscription-declarer";
 import { TopicDeclarer } from "./topic-declarer";
@@ -128,7 +129,7 @@ export class Declarer {
 		if (settling.declaredTopics.has(topic.key()))
 			return this.settlePosition(subscription, settling);
 
-		const recorded = await this.record.topic(topic);
+		const recorded = await this.record.entry(topicEntry(topic));
 		if (recorded === undefined)
 			return settling.mode === "verify" ? NOT_DECLARED : WAITING;
 
@@ -137,7 +138,7 @@ export class Declarer {
 		const settlement = await this.settlePosition(subscription, settling);
 		if (settlement.kind !== "declared") return settlement;
 
-		return { ...settlement, topicRetention: recorded.retention };
+		return { ...settlement, topicRetention: recorded.settings };
 	}
 
 	private settlePosition(

@@ -1,8 +1,10 @@
 import {
 	Bytes,
 	StoredEntry,
-	TopologyEntry,
+	SubscriptionEntry,
+	TopicEntry,
 	TopologyEntryAddress,
+	UnreadableRecordEntryError,
 } from "@joaofnds/flume";
 import { TopologyStoreDecorator } from "../../src/topology-store-decorator";
 
@@ -35,10 +37,16 @@ export class ReplacesUnreadableEntries extends TopologyStoreDecorator {
 }
 
 function readable(bytes: Bytes, address: TopologyEntryAddress): boolean {
+	const decode =
+		address.kind === "topic" ? TopicEntry.decode : SubscriptionEntry.decode;
+
 	try {
-		TopologyEntry.decode(bytes, address.kind);
+		decode(bytes);
+
 		return true;
-	} catch {
-		return false;
+	} catch (cause) {
+		if (cause instanceof UnreadableRecordEntryError) return false;
+
+		throw cause;
 	}
 }

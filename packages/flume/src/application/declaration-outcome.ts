@@ -1,6 +1,6 @@
 import { Subscription } from "../domain/subscription";
 import { Topic } from "../domain/topic";
-import { TopicSettings } from "../domain/topology-entry";
+import { TopicSettings } from "../domain/topic-entry";
 import { TopologyDriftObservation } from "../ports/probe";
 import { TopologyWriteRefusedError } from "../ports/topology-write-refused-error";
 import { DeclarationSettlement } from "./declaration-settlement";

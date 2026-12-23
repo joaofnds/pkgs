@@ -1,4 +1,4 @@
-import { TopicSettings } from "../domain/topology-entry";
+import { TopicSettings } from "../domain/topic-entry";
 
 /** The flume-enforced settings of a subscription, as its record entry holds them. */
 export interface SubscriptionTerms {

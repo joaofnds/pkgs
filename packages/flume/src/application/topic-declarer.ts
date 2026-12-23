@@ -1,6 +1,6 @@
 import { InvalidDeclarationError } from "../domain/invalid-declaration-error";
 import { TopicDeclaration } from "../domain/topic-declaration";
-import { TopologyEntry } from "../domain/topology-entry";
+import { TopicEntry } from "../domain/topic-entry";
 import {
 	BrokerResource,
 	TopologyEntryAddress,
@@ -13,7 +13,7 @@ import {
 	NOT_DECLARED,
 	RETIRED,
 } from "./declaration-settlement";
-import { sourceOf } from "./entry-source";
+import { topicEntry } from "./entry-ref";
 import { driftFrom } from "./topology-drift";
 import { TopologyRecord } from "./topology-record";
 
@@ -28,7 +28,7 @@ export class TopicDeclarer {
 		declaration: TopicDeclaration,
 		declaredAt: number,
 	): Promise<void> {
-		const recorded = await this.record.readable(addressOf(declaration));
+		const recorded = await this.record.readable(topicEntry(declaration.topic));
 		if (recorded === undefined) return;
 
 		if (recorded.owner !== declaration.owner)
@@ -37,9 +37,7 @@ export class TopicDeclarer {
 				requirement: `topics this namespace owns, and ${declaration.topic.name} is owned by ${recorded.owner}`,
 			});
 
-		recorded.requireSameStrategy(
-			TopologyEntry.forTopic(declaration, declaredAt),
-		);
+		recorded.requireSameStrategy(TopicEntry.of(declaration, declaredAt));
 	}
 
 	async declare(
@@ -47,12 +45,12 @@ export class TopicDeclarer {
 		declaredAt: number,
 		{ recreating }: { readonly recreating: boolean },
 	): Promise<DeclaredEntry | EndedEntry> {
-		const address = addressOf(declaration);
-		const own = TopologyEntry.forTopic(declaration, declaredAt);
-		const held = await this.record.read(address);
+		const ref = topicEntry(declaration.topic);
+		const own = TopicEntry.of(declaration, declaredAt);
+		const held = await this.record.read(ref);
 		if (
 			held?.entry.state === "retired" &&
-			!(recreating && (await this.record.reactivate(address, held, own)))
+			!(recreating && (await this.record.reactivate(ref, held, own)))
 		)
 			return RETIRED;
 
@@ -62,25 +60,25 @@ export class TopicDeclarer {
 
 		const resource =
 			inspected.kind === "absent" ? await this.created(declaration) : inspected;
-		const recorded = await this.record.write(address, own);
+		const recorded = await this.record.write(ref, own);
 
-		return declared(resource, { address, recorded, own });
+		return declared(resource, { address: ref.address, recorded, own });
 	}
 
 	async verify(
 		declaration: TopicDeclaration,
 		declaredAt: number,
 	): Promise<DeclaredEntry | EndedEntry> {
-		const address = addressOf(declaration);
-		const recorded = await this.record.topic(declaration.topic);
+		const ref = topicEntry(declaration.topic);
+		const recorded = await this.record.entry(ref);
 		if (recorded === undefined) return NOT_DECLARED;
 
 		if (recorded.state === "retired") return RETIRED;
 
 		const resource = await this.store.inspectTopic(declaration);
-		const own = TopologyEntry.forTopic(declaration, declaredAt);
+		const own = TopicEntry.of(declaration, declaredAt);
 
-		return declared(resource, { address, recorded, own });
+		return declared(resource, { address: ref.address, recorded, own });
 	}
 
 	private async created(
@@ -94,25 +92,17 @@ export class TopicDeclarer {
 
 interface TopicEntries {
 	readonly address: TopologyEntryAddress;
-	readonly recorded: TopologyEntry;
-	readonly own: TopologyEntry;
-}
-
-function addressOf(declaration: TopicDeclaration): TopologyEntryAddress {
-	return { kind: "topic", topic: declaration.topic };
+	readonly recorded: TopicEntry;
+	readonly own: TopicEntry;
 }
 
 function declared(
 	resource: BrokerResource,
-	{ address, recorded, own }: TopicEntries,
+	entries: TopicEntries,
 ): DeclaredEntry {
 	return {
 		kind: "declared",
-		drift: driftFrom(
-			resource,
-			recorded.differencesFrom(own),
-			sourceOf(address),
-		),
-		topicRetention: recorded.retention,
+		drift: driftFrom(resource, entries),
+		topicRetention: entries.recorded.settings,
 	};
 }

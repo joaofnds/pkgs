@@ -1,5 +1,5 @@
 import { Topic } from "../domain/topic";
-import { TopicSettings } from "../domain/topology-entry";
+import { TopicSettings } from "../domain/topic-entry";
 
 export function windowSettings(
 	maxAgeMs: number,

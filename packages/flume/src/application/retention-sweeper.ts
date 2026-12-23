@@ -1,7 +1,7 @@
 import { SubscriptionAddress } from "../domain/subscription-address";
 import { sweepPeriodMs } from "../domain/sweep-period";
 import { Topic } from "../domain/topic";
-import { TopicSettings } from "../domain/topology-entry";
+import { TopicSettings } from "../domain/topic-entry";
 import { InFlightWork } from "../mechanism/in-flight-work";
 import { CancelTimer } from "../ports/clock";
 import { Random } from "../ports/random";

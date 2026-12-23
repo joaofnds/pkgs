@@ -40,12 +40,11 @@ export type PositionResource =
 			/** `messages` when the topic stream, the position or its redrive route is gone, and `parking` when its parking is. */
 			readonly lost: LostResources;
 	  }
-	| { readonly kind: "present"; readonly settings: readonly BrokerSetting[] }
 	| {
 			readonly kind: "present";
 			readonly settings: readonly BrokerSetting[];
-			/** The lease the broker enforces on the position's deliveries. */
-			readonly leaseMs: number;
+			/** The lease of the position's deliveries, on a broker that enforces one. */
+			readonly leaseMs?: number;
 	  };
 
 /**

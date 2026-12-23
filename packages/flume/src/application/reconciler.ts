@@ -1,13 +1,14 @@
 import { DeliveryMode } from "../domain/delivery-mode";
 import { Subscription } from "../domain/subscription";
-import { TopicDeclaration } from "../domain/topic-declaration";
-import { TopologyEntry } from "../domain/topology-entry";
-import { Declaration } from "../ports/declaration";
 import {
-	PositionResource,
-	TopologyEntryAddress,
-	TopologyStore,
-} from "../ports/topology-store";
+	SubscriptionEntry,
+	SubscriptionSettings,
+} from "../domain/subscription-entry";
+import { TopicDeclaration } from "../domain/topic-declaration";
+import { TopicEntry, TopicSettings } from "../domain/topic-entry";
+import { EntrySettings, TopologyEntry } from "../domain/topology-entry";
+import { Declaration } from "../ports/declaration";
+import { PositionResource, TopologyStore } from "../ports/topology-store";
 import { DeclarationOutcome, DeclarationTally } from "./declaration-outcome";
 import {
 	DeclarationSettlement,
@@ -17,7 +18,7 @@ import {
 	RETIRED,
 	WAITING,
 } from "./declaration-settlement";
-import { sourceOf } from "./entry-source";
+import { EntryRef, subscriptionEntry, topicEntry } from "./entry-ref";
 import {
 	NO_POSITION_READ,
 	SubscriptionDeclarer,
@@ -31,20 +32,20 @@ type ReconcileStep =
 	| { readonly kind: "create" }
 	| {
 			readonly kind: "replace";
-			readonly current: RecordedEntry;
+			readonly current: RecordedEntry<TopologyEntry>;
 			readonly next: TopologyEntry;
 	  };
 
-interface ReconcileTarget {
-	readonly address: TopologyEntryAddress;
-	readonly own: TopologyEntry;
+interface ReconcileTarget<S extends EntrySettings> {
+	readonly ref: EntryRef<TopologyEntry<S>>;
+	readonly own: TopologyEntry<S>;
 	readonly inspect: () => Promise<PositionResource>;
 	readonly create: () => Promise<DeclarationSettlement>;
 	readonly changeInPlace: () => Promise<void>;
 }
 
-interface EntryPlan {
-	readonly target: ReconcileTarget;
+interface EntryPlan<S extends EntrySettings> {
+	readonly target: ReconcileTarget<S>;
 	readonly step: ReconcileStep;
 }
 
@@ -62,8 +63,11 @@ export class Reconciler {
 
 	async reconcile(declaration: Declaration): Promise<DeclarationOutcome> {
 		const declaredAt = await this.store.serverTime();
-		const topicPlans = new Map<TopicDeclaration, EntryPlan>();
-		const subscriptionPlans = new Map<Subscription, EntryPlan>();
+		const topicPlans = new Map<TopicDeclaration, EntryPlan<TopicSettings>>();
+		const subscriptionPlans = new Map<
+			Subscription,
+			EntryPlan<SubscriptionSettings>
+		>();
 		const tally = new DeclarationTally();
 
 		for (const topic of declaration.topics)
@@ -94,10 +98,10 @@ export class Reconciler {
 	private topicTarget(
 		topic: TopicDeclaration,
 		declaredAt: number,
-	): ReconcileTarget {
+	): ReconcileTarget<TopicSettings> {
 		return {
-			address: { kind: "topic", topic: topic.topic },
-			own: TopologyEntry.forTopic(topic, declaredAt),
+			ref: topicEntry(topic.topic),
+			own: TopicEntry.of(topic, declaredAt),
 			inspect: async () => {
 				const resource = await this.store.inspectTopic(topic);
 				if (resource.kind === "absent")
@@ -114,10 +118,10 @@ export class Reconciler {
 	private subscriptionTarget(
 		subscription: Subscription,
 		declaredAt: number,
-	): ReconcileTarget {
+	): ReconcileTarget<SubscriptionSettings> {
 		return {
-			address: { kind: "subscription", subscription },
-			own: TopologyEntry.forSubscription(subscription, declaredAt),
+			ref: subscriptionEntry(subscription),
+			own: SubscriptionEntry.of(subscription, declaredAt),
 			inspect: async () =>
 				subscription.delivery === DeliveryMode.Competing
 					? this.store.inspectPosition(subscription)
@@ -131,7 +135,7 @@ export class Reconciler {
 		subscription: Subscription,
 		declaredAt: number,
 	): Promise<DeclarationSettlement> {
-		const topic = await this.record.topic(subscription.topic);
+		const topic = await this.record.entry(topicEntry(subscription.topic));
 		if (topic === undefined) return WAITING;
 
 		if (topic.state === "retired") return RETIRED;
@@ -142,19 +146,21 @@ export class Reconciler {
 		});
 	}
 
-	private async plan(target: ReconcileTarget): Promise<EntryPlan> {
+	private async plan<S extends EntrySettings>(
+		target: ReconcileTarget<S>,
+	): Promise<EntryPlan<S>> {
 		return {
 			target,
 			step: await endingUnreadable(() => this.nextStep(target)),
 		};
 	}
 
-	private async nextStep({
-		address,
+	private async nextStep<S extends EntrySettings>({
+		ref,
 		own,
 		inspect,
-	}: ReconcileTarget): Promise<ReconcileStep> {
-		const current = await this.record.read(address);
+	}: ReconcileTarget<S>): Promise<ReconcileStep> {
+		const current = await this.record.read(ref);
 		if (current === undefined) return { kind: "create" };
 
 		const recorded = current.entry;
@@ -169,24 +175,20 @@ export class Reconciler {
 
 		return {
 			kind: "declared",
-			drift: driftFrom(
-				resource,
-				recorded.differencesFrom(own),
-				sourceOf(address),
-			),
+			drift: driftFrom(resource, { address: ref.address, recorded, own }),
 		};
 	}
 
-	private carryOut({
+	private carryOut<S extends EntrySettings>({
 		target,
 		step,
-	}: EntryPlan): Promise<DeclarationSettlement> {
+	}: EntryPlan<S>): Promise<DeclarationSettlement> {
 		return endingUnreadable(() => this.settleFrom(step, target));
 	}
 
-	private async settleFrom(
+	private async settleFrom<S extends EntrySettings>(
 		first: ReconcileStep,
-		target: ReconcileTarget,
+		target: ReconcileTarget<S>,
 	): Promise<DeclarationSettlement> {
 		let step = first;
 
@@ -196,7 +198,7 @@ export class Reconciler {
 			if (step.kind !== "replace") return step;
 
 			await target.changeInPlace();
-			if (await this.record.replace(target.address, step.current, step.next))
+			if (await this.record.replace(target.ref, step))
 				return { kind: "declared", drift: [] };
 
 			step = await this.nextStep(target);

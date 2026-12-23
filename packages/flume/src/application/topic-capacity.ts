@@ -1,6 +1,6 @@
 import { EventId } from "../domain/event-id";
 import { Topic } from "../domain/topic";
-import { TopicSettings } from "../domain/topology-entry";
+import { TopicSettings } from "../domain/topic-entry";
 import { Clock } from "../ports/clock";
 import { PublishRefusedError } from "../ports/publish-refused-error";
 import { TopologyStore } from "../ports/topology-store";

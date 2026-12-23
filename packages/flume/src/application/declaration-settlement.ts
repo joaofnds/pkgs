@@ -1,4 +1,4 @@
-import { TopicSettings } from "../domain/topology-entry";
+import { TopicSettings } from "../domain/topic-entry";
 import { UnreadableRecordEntryError } from "../domain/unreadable-record-entry-error";
 import { TopologyDriftObservation } from "../ports/probe";
 import { LostResources } from "../ports/retention-sweep";

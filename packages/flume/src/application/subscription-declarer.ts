@@ -1,8 +1,8 @@
 import { DeliveryMode } from "../domain/delivery-mode";
 import { InvalidDeclarationError } from "../domain/invalid-declaration-error";
 import { Subscription } from "../domain/subscription";
+import { SubscriptionEntry } from "../domain/subscription-entry";
 import { SubscriptionStart } from "../domain/subscription-start";
-import { TopologyEntry } from "../domain/topology-entry";
 import { TopologyLostError } from "../ports/topology-lost-error";
 import {
 	PositionResource,
@@ -19,8 +19,8 @@ import {
 	PositionRefused,
 	RETIRED,
 } from "./declaration-settlement";
-import { sourceOf } from "./entry-source";
-import { requireRecordedTerms } from "./recorded-terms";
+import { subscriptionEntry, topicEntry } from "./entry-ref";
+import { recordedTerms } from "./recorded-terms";
 import { driftFrom } from "./topology-drift";
 import { TopologyRecord } from "./topology-record";
 
@@ -49,12 +49,12 @@ export class SubscriptionDeclarer {
 		declaredAt: number,
 		{ recreating, startsInstance }: SubscriptionDeclaring,
 	): Promise<SubscriptionSettlement> {
-		const address = { kind: "subscription", subscription } as const;
-		const own = TopologyEntry.forSubscription(subscription, declaredAt);
-		const held = await this.record.read(address);
+		const ref = subscriptionEntry(subscription);
+		const own = SubscriptionEntry.of(subscription, declaredAt);
+		const held = await this.record.read(ref);
 		if (
 			held?.entry.state === "retired" &&
-			!(recreating && (await this.record.reactivate(address, held, own)))
+			!(recreating && (await this.record.reactivate(ref, held, own)))
 		)
 			return RETIRED;
 
@@ -68,17 +68,17 @@ export class SubscriptionDeclarer {
 		if (position.kind === "ended" || position.kind === "position-refused")
 			return position;
 
-		const recorded = await this.record.write(address, own);
+		const recorded = await this.record.write(ref, own);
 
-		return declared(position, { address, recorded, own });
+		return declared(position, { address: ref.address, recorded, own });
 	}
 
 	async verify(
 		subscription: Subscription,
 		declaredAt: number,
 	): Promise<SubscriptionSettlement> {
-		const address = { kind: "subscription", subscription } as const;
-		const recorded = (await this.record.read(address))?.entry;
+		const ref = subscriptionEntry(subscription);
+		const recorded = await this.record.entry(ref);
 		if (recorded === undefined) return NOT_DECLARED;
 
 		if (recorded.state === "retired") return RETIRED;
@@ -90,9 +90,9 @@ export class SubscriptionDeclarer {
 		if (position.kind === "ended" || position.kind === "position-refused")
 			return position;
 
-		const own = TopologyEntry.forSubscription(subscription, declaredAt);
+		const own = SubscriptionEntry.of(subscription, declaredAt);
 
-		return declared(position, { address, recorded, own });
+		return declared(position, { address: ref.address, recorded, own });
 	}
 
 	/** The position the subscription reads from, created where it may be missing: a competing one is lost once it was declared, while a broadcast one is new for each instance. */
@@ -139,7 +139,7 @@ export class SubscriptionDeclarer {
 	private async requireRetainingTopic(
 		subscription: Subscription,
 	): Promise<void> {
-		const topic = await this.record.topic(subscription.topic);
+		const topic = await this.record.entry(topicEntry(subscription.topic));
 		if (!topic?.canStartFromRetained())
 			throw new InvalidDeclarationError({
 				field: "from",
@@ -151,21 +151,17 @@ export class SubscriptionDeclarer {
 
 interface SubscriptionEntries {
 	readonly address: TopologyEntryAddress;
-	readonly recorded: TopologyEntry;
-	readonly own: TopologyEntry;
+	readonly recorded: SubscriptionEntry;
+	readonly own: SubscriptionEntry;
 }
 
 function declared(
 	position: PositionResource,
-	{ address, recorded, own }: SubscriptionEntries,
+	entries: SubscriptionEntries,
 ): DeclaredEntry {
 	return {
 		kind: "declared",
-		drift: driftFrom(
-			position,
-			recorded.differencesFrom(own),
-			sourceOf(address),
-		),
-		terms: requireRecordedTerms(position, recorded),
+		drift: driftFrom(position, entries),
+		terms: recordedTerms(position, entries.recorded),
 	};
 }

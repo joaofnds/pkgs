@@ -1,4 +1,4 @@
-import { Topic, TopologyEntry } from "../index";
+import { Topic, TopicEntry } from "../index";
 import { FakeServer } from "../testing/fake-server";
 import { agedTopic } from "./aged-topic";
 
@@ -9,6 +9,6 @@ export function recordTopic(
 ): void {
 	server.createEntry(
 		{ kind: "topic", topic },
-		TopologyEntry.forTopic(agedTopic(topic, maxAgeMs), 0).encode(),
+		TopicEntry.of(agedTopic(topic, maxAgeMs), 0).encode(),
 	);
 }

@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 import { DeliveryMode } from "../domain/delivery-mode";
 import { SubscriptionAddress } from "../domain/subscription-address";
+import { SubscriptionEntry } from "../domain/subscription-entry";
 import { Topic } from "../domain/topic";
-import { TopologyEntry } from "../domain/topology-entry";
 import {
 	GapTotals,
 	ParkedExpiry,
@@ -105,16 +105,14 @@ describe(RetentionSweeper, () => {
 	it.each([
 		[
 			"a broadcast subscription, which parks nothing",
-			TopologyEntry.forSubscription(
+			SubscriptionEntry.of(
 				ordersSubscription("charge", { delivery: DeliveryMode.Broadcast }),
 				0,
 			).encode(),
 		],
 		[
 			"a retired subscription, whose parking the retire deleted",
-			TopologyEntry.forSubscription(ordersSubscription("charge"), 0)
-				.retire()
-				.encode(),
+			SubscriptionEntry.of(ordersSubscription("charge"), 0).retire().encode(),
 		],
 		["a subscription whose entry it cannot read", utf8Bytes("{}")],
 	])("sweeps no parking of %s", async (_, entry) => {

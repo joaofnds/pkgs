@@ -1,6 +1,6 @@
 import { RetryPolicy } from "../domain/retry-policy";
 import { Subscription } from "../domain/subscription";
-import { TopicSettings } from "../domain/topology-entry";
+import { TopicSettings } from "../domain/topic-entry";
 import { ConsumerTerms } from "../ports/consumer";
 import { RecordedSettings, SubscriptionTerms } from "./recorded-settings";
 

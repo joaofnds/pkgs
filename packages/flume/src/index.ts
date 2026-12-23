@@ -104,14 +104,15 @@ export { Retention } from "./domain/retention";
 export { RetryPolicy } from "./domain/retry-policy";
 export { MAX_LEASE_MS, Subscription } from "./domain/subscription";
 export { SubscriptionAddress } from "./domain/subscription-address";
+export type { SubscriptionSettings } from "./domain/subscription-entry";
+export { SubscriptionEntry } from "./domain/subscription-entry";
 export type { SubscriptionStart } from "./domain/subscription-start";
 export { Topic } from "./domain/topic";
 export { TopicDeclaration } from "./domain/topic-declaration";
+export type { TopicSettings } from "./domain/topic-entry";
+export { TopicEntry } from "./domain/topic-entry";
 export type {
 	SettingDifference,
-	TopicSettings,
-	TopologyEntryKind,
-	TopologyEntrySettings,
 	TopologyEntryState,
 } from "./domain/topology-entry";
 export { TopologyEntry } from "./domain/topology-entry";

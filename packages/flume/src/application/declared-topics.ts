@@ -1,6 +1,6 @@
 import { EventId } from "../domain/event-id";
 import { Topic } from "../domain/topic";
-import { TopicSettings, TopologyEntry } from "../domain/topology-entry";
+import { TopicEntry, TopicSettings } from "../domain/topic-entry";
 import { UnreadableRecordEntryError } from "../domain/unreadable-record-entry-error";
 import { Clock } from "../ports/clock";
 import { PublishRefusedError } from "../ports/publish-refused-error";
@@ -55,8 +55,7 @@ export class DeclaredTopics {
 		if (entry.state === "retired")
 			throw new PublishRejectedError("retired", eventId);
 
-		if (entry.retention !== undefined)
-			this.govern(new Map([[topic.key(), entry.retention]]));
+		this.govern(new Map([[topic.key(), entry.settings]]));
 		this.add(topic);
 	}
 
@@ -99,12 +98,12 @@ export class DeclaredTopics {
 	private async entry(
 		topic: Topic,
 		eventId: EventId,
-	): Promise<TopologyEntry | undefined> {
-		const entry = await this.read(topic, eventId);
-		if (entry.kind === "absent") return undefined;
+	): Promise<TopicEntry | undefined> {
+		const stored = await this.read(topic, eventId);
+		if (stored.kind === "absent") return undefined;
 
 		try {
-			return TopologyEntry.decode(entry.bytes, "topic");
+			return TopicEntry.decode(stored.bytes);
 		} catch (cause) {
 			if (cause instanceof UnreadableRecordEntryError)
 				throw new PublishRejectedError(cause.reason, eventId, cause);

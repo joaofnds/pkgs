@@ -8,7 +8,7 @@ import {
 	PublishRejectedError,
 	PublishUnknownError,
 	Topic,
-	TopologyEntry,
+	TopicEntry,
 	TopologyReadRefusedError,
 	UnreadableRecordEntryError,
 } from "@joaofnds/flume";
@@ -114,12 +114,9 @@ async function storeOnce(
 	if (stored.kind === "absent")
 		throw new PublishRejectedError("lost", emit.eventId);
 
-	const entry = TopologyEntry.decode(stored.bytes, "topic");
+	const entry = TopicEntry.decode(stored.bytes);
 	if (entry.state === "retired")
 		throw new PublishRejectedError("retired", emit.eventId);
-
-	if (entry.retention === undefined)
-		throw new PublishRejectedError("invalid-record", emit.eventId);
 
 	if (streamType !== "stream")
 		throw new PublishRejectedError("lost", emit.eventId);
@@ -129,7 +126,7 @@ async function storeOnce(
 	return appendedWithMarker(
 		connection,
 		emit,
-		entry.retention.deduplicationWindowMs,
+		entry.settings.deduplicationWindowMs,
 	);
 }
 

@@ -1,8 +1,12 @@
 import { broadcastThresholdMs } from "../domain/broadcast-threshold";
 import { DeliveryMode } from "../domain/delivery-mode";
 import { SubscriptionAddress } from "../domain/subscription-address";
+import {
+	SubscriptionEntry,
+	SubscriptionSettings,
+} from "../domain/subscription-entry";
 import { Topic } from "../domain/topic";
-import { TopicSettings, TopologyEntry } from "../domain/topology-entry";
+import { TopicSettings } from "../domain/topic-entry";
 import { Clock } from "../ports/clock";
 import {
 	ParkedExpiry,
@@ -12,6 +16,7 @@ import {
 } from "../ports/retention-sweep";
 import { TopologyStore } from "../ports/topology-store";
 import { DeadPositions } from "./dead-positions";
+import { subscriptionEntry, topicEntry } from "./entry-ref";
 import { readableEntry } from "./readable-entry";
 import { ServerClock } from "./server-clock";
 import { TopologyRecord } from "./topology-record";
@@ -37,7 +42,12 @@ export interface SweepTurn {
 
 interface ListedSubscription {
 	readonly subscription: SubscriptionAddress;
-	readonly entry?: TopologyEntry;
+	readonly entry?: SubscriptionEntry;
+}
+
+interface ActiveSubscription {
+	readonly subscription: SubscriptionAddress;
+	readonly settings: SubscriptionSettings;
 }
 
 /** Deletes from the broker what a topic no longer needs: what a retire left, the positions of dead instances, and what retention no longer keeps. */
@@ -52,12 +62,10 @@ export class TopicCleanup {
 	/** Cleans the topic once. A topic whose entry this version cannot read is left whole to an instance that can. */
 	async clean(turn: SweepTurn): Promise<void> {
 		const { topic } = turn;
-		const stored = await this.options.topology.readEntry({
-			kind: "topic",
-			topic,
-		});
+		const ref = topicEntry(topic);
+		const stored = await this.options.topology.readEntry(ref.address);
 		if (stored.kind === "present") {
-			const entry = readableEntry(stored.bytes, "topic");
+			const entry = readableEntry(ref, stored.bytes);
 			if (entry === undefined) return;
 
 			if (entry.state === "retired") return this.deleteRetired(topic);
@@ -88,10 +96,7 @@ export class TopicCleanup {
 		for (const subscription of await this.options.topology.listSubscriptions(
 			topic,
 		)) {
-			const entry = await this.record.readable({
-				kind: "subscription",
-				subscription,
-			});
+			const entry = await this.record.readable(subscriptionEntry(subscription));
 
 			listed.push({ subscription, entry });
 		}
@@ -171,43 +176,35 @@ function parkings(
 	listed: readonly ListedSubscription[],
 	nowMs: number,
 ): readonly ParkingSweep[] {
-	const parkings: ParkingSweep[] = [];
-
-	for (const { subscription, entry } of listed) {
-		const parkingAgeMs = entry === undefined ? undefined : parkingAgeOf(entry);
-		if (parkingAgeMs !== undefined)
-			parkings.push({ subscription, cutoffMs: nowMs - parkingAgeMs });
-	}
-
-	return parkings;
-}
-
-function parkingAgeOf(entry: TopologyEntry): number | undefined {
-	const { settings } = entry;
-	if (entry.state === "retired" || !("parkingAgeMs" in settings))
-		return undefined;
-
-	if (settings.delivery === DeliveryMode.Broadcast) return undefined;
-
-	return settings.parkingAgeMs;
+	return activeIn(listed, DeliveryMode.Competing).map(
+		({ subscription, settings }) => ({
+			subscription,
+			cutoffMs: nowMs - settings.parkingAgeMs,
+		}),
+	);
 }
 
 /** The broadcast threshold of each listed subscription whose active entry says it broadcasts, by subscription key. */
 function broadcastThresholds(
 	listed: readonly ListedSubscription[],
 ): ReadonlyMap<string, number> {
-	const thresholds = new Map<string, number>();
-
-	for (const { subscription, entry } of listed) {
-		if (entry === undefined || entry.state === "retired") continue;
-
-		const { settings } = entry;
-		if ("delivery" in settings && settings.delivery === DeliveryMode.Broadcast)
-			thresholds.set(
+	return new Map(
+		activeIn(listed, DeliveryMode.Broadcast).map(
+			({ subscription, settings }) => [
 				subscription.key(),
 				broadcastThresholdMs(settings.leaseMs),
-			);
-	}
+			],
+		),
+	);
+}
 
-	return thresholds;
+function activeIn(
+	listed: readonly ListedSubscription[],
+	delivery: DeliveryMode,
+): readonly ActiveSubscription[] {
+	return listed.flatMap(({ subscription, entry }) =>
+		entry?.state === "active" && entry.settings.delivery === delivery
+			? [{ subscription, settings: entry.settings }]
+			: [],
+	);
 }
