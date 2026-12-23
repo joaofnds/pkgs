@@ -72,7 +72,7 @@ export class NatsBroker implements Broker {
 	private readonly requests: AnsweredRequests;
 
 	constructor(
-		readonly instance: FlumeInstance,
+		private readonly instance: FlumeInstance,
 		options: ObservedNatsBrokerOptions,
 		dialServer: typeof connect,
 	) {

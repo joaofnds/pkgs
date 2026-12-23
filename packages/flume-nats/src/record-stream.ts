@@ -52,7 +52,7 @@ export class RecordStream {
 		address: TopologyEntryAddress,
 		entryAt: EntryAt,
 	): Promise<Bytes> {
-		const info = (await this.info()) ?? (await this.created());
+		const info = (await this.info()) ?? (await this.createStream());
 		const entry = entryAt(serverTimeMs(info));
 		if (await this.write(address, entry, { over: 0 })) return entry;
 
@@ -80,7 +80,7 @@ export class RecordStream {
 		return this.write(address, next, { over: stored.seq });
 	}
 
-	private created(): Promise<StreamInfo> {
+	private createStream(): Promise<StreamInfo> {
 		const { streams } = this.session().manager;
 
 		return this.requests.ensureExists({

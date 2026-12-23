@@ -77,16 +77,19 @@ export class GapRecordStore {
 	): Promise<void> {
 		const { clock, random } = this.instance;
 
-		for (let write = 1; write <= LOSS_RECORD_WRITES; write += 1) {
+		for (let write = 1; ; write += 1) {
 			if (await this.addLoss(subscription, resource)) return;
+
+			if (write === LOSS_RECORD_WRITES)
+				throw new LossRecordContendedError(
+					lossRecordSubject(subscription.topic),
+				);
 
 			await pause(jittered(LOSS_RETRY_DELAY_MS, random), {
 				clock,
 				signals: [],
 			});
 		}
-
-		throw new LossRecordContendedError(lossRecordSubject(subscription.topic));
 	}
 
 	async gaps(topic: Topic): Promise<readonly SubscriptionGaps[]> {

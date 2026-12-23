@@ -3,7 +3,7 @@ import { JetStreamApiCodes } from "@nats-io/jetstream";
 import { RequestError, TimeoutError } from "@nats-io/transport-node";
 import { isApiError } from "./is-api-error";
 import { jittered } from "./jittered";
-import { foundNoStream } from "./publish-failure";
+import { foundNoResponder } from "./publish-failure";
 
 export const UNANSWERED_FOR_MS = 30_000;
 
@@ -120,7 +120,7 @@ function foundUndecidedWrite(cause: unknown): boolean {
 function foundNoLeader(cause: unknown): boolean {
 	return (
 		isApiError(cause, SYSTEM_TEMPORARILY_UNAVAILABLE) ||
-		foundNoStream(cause) ||
+		foundNoResponder(cause) ||
 		(cause instanceof RequestError && cause.isNoResponders())
 	);
 }

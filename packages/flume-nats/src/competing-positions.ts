@@ -59,7 +59,6 @@ export class CompetingPositions {
 
 	async inspect(subscription: Subscription): Promise<PositionResource> {
 		const { topic } = subscription;
-
 		const position = await this.consumers.find(
 			topic,
 			consumerName(subscription),

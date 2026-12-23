@@ -1,7 +1,7 @@
 import { Bytes, FlumeInstance } from "@joaofnds/flume";
 import { JetStreamClient, PubAck } from "@nats-io/jetstream";
 import { MissingStreams } from "./missing-streams";
-import { foundNoStream } from "./publish-failure";
+import { foundNoResponder } from "./publish-failure";
 import { repeatedWhileInProcess } from "./repeated-while-in-process";
 
 export interface StreamMessage {
@@ -56,7 +56,7 @@ export class StreamPublisher {
 				{ clock, random, connection: state, signals },
 			);
 		} catch (cause) {
-			if (foundNoStream(cause) && (await this.missing.has(stream)))
+			if (foundNoResponder(cause) && (await this.missing.has(stream)))
 				throw missing(cause);
 
 			throw cause;

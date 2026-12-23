@@ -8,7 +8,7 @@ import {
 } from "@nats-io/transport-node";
 import {
 	deniedPermission,
-	foundNoStream,
+	foundNoResponder,
 	reachedStreamLimit,
 } from "./publish-failure";
 
@@ -20,9 +20,9 @@ const unanswered = new Error("jetstream is not enabled", {
 	}),
 });
 
-describe(foundNoStream, () => {
+describe(foundNoResponder, () => {
 	it("reads a publish no stream answered as having found no stream", () => {
-		expect(foundNoStream(unanswered)).toBe(true);
+		expect(foundNoResponder(unanswered)).toBe(true);
 	});
 
 	it.each([
@@ -36,7 +36,7 @@ describe(foundNoStream, () => {
 		},
 		{ failure: "an unrecognised error", cause: new Error("unexpected") },
 	])("reads $failure as not having found no stream", ({ cause }) => {
-		expect(foundNoStream(cause)).toBe(false);
+		expect(foundNoResponder(cause)).toBe(false);
 	});
 });
 

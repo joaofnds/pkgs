@@ -14,7 +14,7 @@ export function duplicateInProcess(cause: unknown): boolean {
 	return isApiError(cause, DUPLICATE_MESSAGE_IN_PROCESS);
 }
 
-export function foundNoStream(cause: unknown): boolean {
+export function foundNoResponder(cause: unknown): boolean {
 	return (
 		cause instanceof Error &&
 		cause.cause instanceof RequestError &&

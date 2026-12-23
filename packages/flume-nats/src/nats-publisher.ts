@@ -11,7 +11,7 @@ import { NatsSession } from "./jetstream-session";
 import { topicStreamName, topicSubject } from "./nats-names";
 import {
 	deniedPermission,
-	foundNoStream,
+	foundNoResponder,
 	reachedServerLimit,
 	reachedStreamLimit,
 } from "./publish-failure";
@@ -71,7 +71,7 @@ async function publishFailure(
 	if (reachedStreamLimit(cause) || reachedServerLimit(cause))
 		return new PublishRefusedError("full", eventId, cause);
 
-	if (foundNoStream(cause))
+	if (foundNoResponder(cause))
 		return new PublishRefusedError("unavailable", eventId, cause);
 
 	await Promise.allSettled([flushed(connection)]);
