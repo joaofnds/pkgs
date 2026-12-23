@@ -1,4 +1,4 @@
-import { StoredEntry, TopologyReadRefusedError } from "@joaofnds/flume";
+import { StoredEntry } from "@joaofnds/flume";
 import { RESP_TYPES } from "redis";
 import { RedisConnection } from "./redis-connection";
 import { isErrorCode } from "./reply-codes";
@@ -15,9 +15,6 @@ export async function readStoredEntry(
 		.get(key)
 		.catch((cause: unknown) => {
 			if (isErrorCode(cause, "WRONGTYPE")) return KEY_OF_ANOTHER_TYPE;
-
-			if (isErrorCode(cause, "NOPERM"))
-				throw new TopologyReadRefusedError("permission", cause);
 
 			throw cause;
 		});

@@ -9,7 +9,6 @@ import {
 	RedriveRules,
 	SubscriptionAddress,
 	TopologyLostError,
-	TopologyReadRefusedError,
 	unlistedPosition,
 	untilAborted,
 } from "@joaofnds/flume";
@@ -28,8 +27,9 @@ import {
 	unparkMarkKey,
 } from "./redis-keys";
 import { RedisTransactions } from "./redis-transactions";
-import { isErrorCode, refusedForMemory } from "./reply-codes";
+import { isErrorCode } from "./reply-codes";
 import { StreamId } from "./stream-id";
+import { topologyRead, topologyWrite } from "./topology-refusal";
 import { UnexpectedRedisTypeError } from "./unexpected-redis-type-error";
 
 const BINARY_REPLIES = { [RESP_TYPES.BLOB_STRING]: Buffer };
@@ -37,6 +37,11 @@ const BINARY_REPLIES = { [RESP_TYPES.BLOB_STRING]: Buffer };
 interface Move {
 	readonly position: string;
 	readonly envelope: Bytes;
+}
+
+interface Choices {
+	readonly moves: readonly Move[];
+	readonly skipped: readonly ParkedEntry[];
 }
 
 export class RedisParkingStore implements ParkingStore {
@@ -50,12 +55,14 @@ export class RedisParkingStore implements ParkingStore {
 		page: ParkingPage,
 		signal: AbortSignal,
 	): Promise<readonly ParkedEntry[]> {
-		if (!this.control.isReady)
-			throw new TopologyReadRefusedError("disconnected");
-
 		requireListedPosition(page);
 
-		return untilAborted(readPage(this.control, subscription, page), signal);
+		return untilAborted(
+			topologyRead(this.control, () =>
+				readPage(this.control, subscription, page),
+			),
+			signal,
+		);
 	}
 
 	async redrive(
@@ -64,18 +71,17 @@ export class RedisParkingStore implements ParkingStore {
 		rules: RedriveRules,
 		signal: AbortSignal,
 	): Promise<RedriveOutcome> {
-		if (!this.transactions.isReady)
-			throw new TopologyReadRefusedError("disconnected");
-
 		requireListedPosition(page);
 
 		// Only another removal from the parking or a write to a record entry
 		// aborts an attempt, so each retry follows work that committed.
 		for (;;) {
 			try {
-				return await this.transactions.run(
-					(connection) => redriveOnce(connection, subscription, page, rules),
-					signal,
+				return await topologyRead(this.transactions, () =>
+					this.transactions.run(
+						(connection) => redriveOnce(connection, subscription, page, rules),
+						signal,
+					),
 				);
 			} catch (cause) {
 				if (!(cause instanceof WatchError)) throw cause;
@@ -90,20 +96,36 @@ async function redriveOnce(
 	page: ParkingPage,
 	rules: RedriveRules,
 ): Promise<RedriveOutcome> {
-	const parking = parkingStreamKey(subscription);
-	const redrive = redriveStreamKey(subscription);
 	const topicEntry = topicEntryKey(subscription.topic);
 	const subscriptionEntry = subscriptionEntryKey(subscription);
-	const mark = unparkMarkKey(subscription);
 
-	await connection.watch([mark, topicEntry, subscriptionEntry]);
+	await connection.watch([
+		unparkMarkKey(subscription),
+		topicEntry,
+		subscriptionEntry,
+	]);
 
 	rules.admit({
 		topic: await readStoredEntry(connection, topicEntry),
 		subscription: await readStoredEntry(connection, subscriptionEntry),
 	});
 
-	const entries = await readPage(connection, subscription, page);
+	const { moves, skipped } = choicesOf(
+		await readPage(connection, subscription, page),
+		rules,
+	);
+	if (moves.length === 0) return { moved: 0, skipped };
+
+	await requireRedriveStream(connection, redriveStreamKey(subscription));
+	await topologyWrite(connection, () => move(connection, subscription, moves));
+
+	return { moved: moves.length, skipped };
+}
+
+function choicesOf(
+	entries: readonly ParkedEntry[],
+	rules: RedriveRules,
+): Choices {
 	const moves: Move[] = [];
 	const skipped: ParkedEntry[] = [];
 
@@ -114,30 +136,40 @@ async function redriveOnce(
 		else skipped.push(entry);
 	}
 
-	if (moves.length === 0) return { moved: 0, skipped };
+	return { moves, skipped };
+}
 
-	// MULTI does not roll back: an XADD failing on a key of another type would
-	// still let the XDEL drop the batch from the parking.
-	const type = await connection.type(redrive);
+/** `MULTI` does not roll back: an `XADD` failing on a key of another type would still let the `XDEL` drop the batch from the parking. */
+async function requireRedriveStream(
+	connection: RedisConnection,
+	key: string,
+): Promise<void> {
+	const type = await connection.type(key);
 	if (type !== "stream")
 		throw new TopologyLostError({
 			lost: ["messages"],
-			cause: new UnexpectedRedisTypeError({ key: redrive, type }),
+			cause: new UnexpectedRedisTypeError({ key, type }),
 		});
+}
 
+async function move(
+	connection: RedisConnection,
+	subscription: SubscriptionAddress,
+	moves: readonly Move[],
+): Promise<void> {
+	const redrive = redriveStreamKey(subscription);
 	const transaction = connection.multi();
 
 	for (const { envelope } of moves)
 		transaction.xAdd(redrive, "*", { [ENVELOPE_FIELD]: asBuffer(envelope) });
 
 	transaction.xDel(
-		parking,
+		parkingStreamKey(subscription),
 		moves.map(({ position }) => position),
 	);
-	transaction.set(mark, "", { PX: MARK_TTL_MS });
-	await refusedForMemory(() => transaction.exec());
+	transaction.set(unparkMarkKey(subscription), "", { PX: MARK_TTL_MS });
 
-	return { moved: moves.length, skipped };
+	await transaction.exec();
 }
 
 async function readPage(
@@ -156,9 +188,6 @@ async function readPage(
 			COUNT: page.limit,
 		})
 		.catch((cause: unknown) => {
-			if (isErrorCode(cause, "NOPERM"))
-				throw new TopologyReadRefusedError("permission", cause);
-
 			if (isErrorCode(cause, "WRONGTYPE")) throw new ParkingLostError(cause);
 
 			throw cause;

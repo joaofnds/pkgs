@@ -8,6 +8,7 @@ import {
 	SystemClock,
 	TopologyLostError,
 	TopologyReadRefusedError,
+	TopologyWriteRefusedError,
 } from "@joaofnds/flume";
 import {
 	FaultProxy,
@@ -370,6 +371,24 @@ describe(RedisBroker, () => {
 				expect.objectContaining({
 					constructor: TopologyReadRefusedError,
 					reason: "disconnected",
+				}),
+			);
+		});
+
+		it("refuses as unavailable when its connection breaks before the server answers the move", async () => {
+			using proxy = await FaultProxy.start(brokerUrl());
+			const charge = await server.parking.redrivable("1-0");
+			const broker = await brokers.connect({ url: proxy.url });
+			const committing = proxy.stallOn("EXEC");
+			const refusal = redriving(broker, charge, { limit: 1 });
+			await committing;
+
+			proxy.sever();
+
+			expect(await refusal).toEqual(
+				expect.objectContaining({
+					constructor: TopologyWriteRefusedError,
+					reason: "unavailable",
 				}),
 			);
 		});

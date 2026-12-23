@@ -13,7 +13,6 @@ import {
 	TopicDeclaration,
 	TopologyEntryAddress,
 	TopologyLostError,
-	TopologyReadRefusedError,
 	TopologyStore,
 } from "@joaofnds/flume";
 import { DeclaredStreams } from "./declared-streams";
@@ -32,9 +31,9 @@ import {
 } from "./redis-keys";
 import { instancePositionOfGroup, positionOf } from "./redis-position";
 import { RedisTransactions } from "./redis-transactions";
-import { isErrorCode, refusedForMemory } from "./reply-codes";
 import { serverTimeMs } from "./server-time";
 import { groupsOf } from "./stream-groups";
+import { topologyRead, topologyWrite } from "./topology-refusal";
 
 export class RedisTopologyStore implements TopologyStore {
 	readonly capsTopicBytes = false;
@@ -52,21 +51,13 @@ export class RedisTopologyStore implements TopologyStore {
 	}
 
 	serverTime(): Promise<number> {
-		return serverTimeMs(this.control);
+		return topologyRead(this.control, () => serverTimeMs(this.control));
 	}
 
-	async topicLength(topic: Topic): Promise<number> {
-		if (!this.control.isReady)
-			throw new TopologyReadRefusedError("disconnected");
-
-		try {
-			return await this.control.xLen(topicStreamKey(topic));
-		} catch (cause) {
-			if (isErrorCode(cause, "NOPERM"))
-				throw new TopologyReadRefusedError("permission", cause);
-
-			throw cause;
-		}
+	topicLength(topic: Topic): Promise<number> {
+		return topologyRead(this.control, () =>
+			this.control.xLen(topicStreamKey(topic)),
+		);
 	}
 
 	readEntry(address: TopologyEntryAddress): Promise<StoredEntry> {
@@ -89,24 +80,76 @@ export class RedisTopologyStore implements TopologyStore {
 	}
 
 	async inspectTopic({ topic }: TopicDeclaration): Promise<BrokerResource> {
-		if (await this.streams.has(topicStreamKey(topic)))
-			return { kind: "present", settings: [] };
+		const present = await topologyRead(this.control, () =>
+			this.streams.has(topicStreamKey(topic)),
+		);
+		if (present) return { kind: "present", settings: [] };
 
 		return { kind: "absent" };
 	}
 
 	createTopic({ topic }: TopicDeclaration): Promise<void> {
-		return refusedForMemory(() => this.streams.create(topicStreamKey(topic)));
+		return topologyWrite(this.control, () =>
+			this.streams.create(topicStreamKey(topic)),
+		);
 	}
 
 	async reconcileTopic(): Promise<void> {}
 
 	async reconcilePosition(): Promise<void> {}
 
-	async inspectPosition(subscription: Subscription): Promise<PositionResource> {
-		if (subscription.delivery === DeliveryMode.Broadcast)
-			return this.inspectBroadcastPosition(subscription);
+	inspectPosition(subscription: Subscription): Promise<PositionResource> {
+		return topologyRead(this.control, () =>
+			subscription.delivery === DeliveryMode.Broadcast
+				? this.inspectBroadcastPosition(subscription)
+				: this.inspectWorkerPosition(subscription),
+		);
+	}
 
+	createPosition(
+		subscription: Subscription,
+		start: SubscriptionStart,
+	): Promise<void> {
+		return topologyWrite(this.control, async () => {
+			try {
+				await this.createPositionAt(subscription, start);
+			} catch (cause) {
+				if (await this.streams.has(topicStreamKey(subscription.topic)))
+					throw cause;
+
+				throw new TopologyLostError({ lost: ["messages"], cause });
+			}
+		});
+	}
+
+	deletePosition(subscription: SubscriptionAddress): Promise<void> {
+		return topologyWrite(this.control, async () => {
+			for (const group of await this.positionGroups(subscription))
+				await this.destroyGroup(topicStreamKey(subscription.topic), group);
+
+			await this.control.unlink([
+				parkingStreamKey(subscription),
+				redriveStreamKey(subscription),
+			]);
+		});
+	}
+
+	async deleteTopic(topic: Topic): Promise<void> {
+		await topologyWrite(this.control, () =>
+			this.control.unlink([
+				topicStreamKey(topic),
+				subscriptionIndexKey(topic),
+				retainedStartsKey(topic),
+				gapsKey(topic),
+				sweepIntentKey(topic),
+				sweepLockKey(topic),
+			]),
+		);
+	}
+
+	private async inspectWorkerPosition(
+		subscription: Subscription,
+	): Promise<PositionResource> {
 		const reads = await this.canRead(subscription);
 		const parks = await this.streams.has(parkingStreamKey(subscription));
 
@@ -119,47 +162,12 @@ export class RedisTopologyStore implements TopologyStore {
 		return { kind: "absent", lost: ["messages", "parking"] };
 	}
 
-	createPosition(
-		subscription: Subscription,
-		start: SubscriptionStart,
-	): Promise<void> {
-		return refusedForMemory(async () => {
-			try {
-				await this.createPositionAt(subscription, start);
-			} catch (cause) {
-				if (await this.streams.has(topicStreamKey(subscription.topic)))
-					throw cause;
-
-				throw new TopologyLostError({ lost: ["messages"], cause });
-			}
-		});
-	}
-
-	async deletePosition(subscription: SubscriptionAddress): Promise<void> {
-		const stream = topicStreamKey(subscription.topic);
-
-		for (const group of await this.positionGroups(subscription))
-			try {
-				await this.control.xGroupDestroy(stream, group);
-			} catch (cause) {
-				if (await this.streams.has(stream)) throw cause;
-			}
-
-		await this.control.unlink([
-			parkingStreamKey(subscription),
-			redriveStreamKey(subscription),
-		]);
-	}
-
-	async deleteTopic(topic: Topic): Promise<void> {
-		await this.control.unlink([
-			topicStreamKey(topic),
-			subscriptionIndexKey(topic),
-			retainedStartsKey(topic),
-			gapsKey(topic),
-			sweepIntentKey(topic),
-			sweepLockKey(topic),
-		]);
+	private async destroyGroup(stream: string, group: string): Promise<void> {
+		try {
+			await this.control.xGroupDestroy(stream, group);
+		} catch (cause) {
+			if (await this.streams.has(stream)) throw cause;
+		}
 	}
 
 	private async inspectBroadcastPosition(

@@ -9,7 +9,6 @@ import {
 	PublishUnknownError,
 	Topic,
 	TopicEntry,
-	TopologyReadRefusedError,
 	UnreadableRecordEntryError,
 } from "@joaofnds/flume";
 import { WatchError } from "redis";
@@ -173,12 +172,6 @@ function rejectionOf(cause: unknown, eventId: EventId): unknown {
 
 	if (cause instanceof UnreadableRecordEntryError)
 		return new PublishRejectedError(cause.reason, eventId, cause);
-
-	if (
-		cause instanceof TopologyReadRefusedError &&
-		cause.reason === "permission"
-	)
-		return new PublishRejectedError("permission", eventId, cause.cause);
 
 	return publishFailureOf(cause, eventId);
 }

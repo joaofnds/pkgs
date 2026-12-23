@@ -1,7 +1,15 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
-import { SystemClock, TopologyReadRefusedError } from "@joaofnds/flume";
+import {
+	SystemClock,
+	TopologyReadRefusedError,
+	TopologyWriteRefusedError,
+} from "@joaofnds/flume";
 import { RecordingHandler } from "@joaofnds/flume/testing";
-import { FaultProxy, pollUntil } from "@joaofnds/flume-test-support";
+import {
+	FaultProxy,
+	pollUntil,
+	rejectionOf,
+} from "@joaofnds/flume-test-support";
 import { RedisBroker } from "../../src/redis-broker";
 import { brokerUrl } from "../broker-url";
 import { BillingInstances } from "../support/billing-instances";
@@ -67,6 +75,74 @@ describe(RedisBroker, () => {
 				expect.objectContaining({
 					constructor: TopologyReadRefusedError,
 					reason: "disconnected",
+				}),
+			);
+		});
+	});
+
+	describe("when its connection breaks before the server answers", () => {
+		it("refuses an entry read as disconnected", async () => {
+			using proxy = await FaultProxy.start(brokerUrl());
+			const broker = await brokers.connect({ url: proxy.url });
+			const asked = proxy.stallOn("GET");
+			const refusal = rejectionOf(
+				broker.topology.readEntry({ kind: "topic", topic: uniqueTopic() }),
+			);
+			await asked;
+
+			proxy.sever();
+
+			expect(await refusal).toEqual(
+				expect.objectContaining({
+					constructor: TopologyReadRefusedError,
+					reason: "disconnected",
+				}),
+			);
+		});
+
+		it("refuses an entry's creation as unavailable", async () => {
+			using proxy = await FaultProxy.start(brokerUrl());
+			const broker = await brokers.connect({ url: proxy.url });
+			const asked = proxy.stallOn("SET");
+			const refusal = rejectionOf(
+				broker.topology.createEntry(
+					{ kind: "topic", topic: uniqueTopic() },
+					() => Buffer.from("entry"),
+				),
+			);
+			await asked;
+
+			proxy.sever();
+
+			expect(await refusal).toEqual(
+				expect.objectContaining({
+					constructor: TopologyWriteRefusedError,
+					reason: "unavailable",
+				}),
+			);
+		});
+
+		it("refuses an entry's replacement as unavailable", async () => {
+			using proxy = await FaultProxy.start(brokerUrl());
+			const broker = await brokers.connect({ url: proxy.url });
+			const entry = { kind: "topic", topic: uniqueTopic() } as const;
+			const current = Buffer.from("current");
+			await broker.topology.createEntry(entry, () => current);
+			const asked = proxy.stallOn("EXEC");
+			const refusal = rejectionOf(
+				broker.topology.replaceEntry(entry, {
+					current,
+					next: Buffer.from("next"),
+				}),
+			);
+			await asked;
+
+			proxy.sever();
+
+			expect(await refusal).toEqual(
+				expect.objectContaining({
+					constructor: TopologyWriteRefusedError,
+					reason: "unavailable",
 				}),
 			);
 		});

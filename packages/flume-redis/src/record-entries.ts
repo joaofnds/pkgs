@@ -6,7 +6,6 @@ import {
 	SubscriptionAddress,
 	Topic,
 	TopologyEntryAddress,
-	TopologyReadRefusedError,
 } from "@joaofnds/flume";
 import { RESP_TYPES, WatchError } from "redis";
 import { asBuffer } from "./as-buffer";
@@ -20,8 +19,8 @@ import {
 	topicEntryKey,
 } from "./redis-keys";
 import { RedisTransactions } from "./redis-transactions";
-import { refusedForMemory } from "./reply-codes";
 import { serverTimeMs } from "./server-time";
+import { topologyRead, topologyWrite } from "./topology-refusal";
 
 const BINARY_REPLIES = { [RESP_TYPES.BLOB_STRING]: Buffer };
 
@@ -31,11 +30,10 @@ export class RecordEntries {
 		private readonly transactions: RedisTransactions,
 	) {}
 
-	async read(address: TopologyEntryAddress): Promise<StoredEntry> {
-		if (!this.control.isReady)
-			throw new TopologyReadRefusedError("disconnected");
-
-		return readStoredEntry(this.control, entryKey(address));
+	read(address: TopologyEntryAddress): Promise<StoredEntry> {
+		return topologyRead(this.control, () =>
+			readStoredEntry(this.control, entryKey(address)),
+		);
 	}
 
 	createIfAbsent(
@@ -44,7 +42,7 @@ export class RecordEntries {
 	): Promise<Bytes> {
 		const key = entryKey(address);
 
-		return refusedForMemory(async () => {
+		return topologyWrite(this.control, async () => {
 			if (address.kind === "subscription")
 				await this.index(address.subscription);
 
@@ -61,7 +59,7 @@ export class RecordEntries {
 	): Promise<boolean> {
 		const key = entryKey(address);
 
-		return refusedForMemory(() =>
+		return topologyWrite(this.transactions, () =>
 			this.transactions.run(async (connection) => {
 				await connection.watch(key);
 
@@ -76,7 +74,9 @@ export class RecordEntries {
 	}
 
 	async subscriptionsOf(topic: Topic): Promise<readonly SubscriptionAddress[]> {
-		const groups = await this.control.sMembers(subscriptionIndexKey(topic));
+		const groups = await topologyRead(this.control, () =>
+			this.control.sMembers(subscriptionIndexKey(topic)),
+		);
 
 		return groups.flatMap((group) => subscriptionOfGroup(topic, group) ?? []);
 	}
