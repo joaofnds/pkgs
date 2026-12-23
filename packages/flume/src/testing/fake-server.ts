@@ -427,6 +427,8 @@ export class FakeServer {
 	}
 
 	reconcilePosition(subscription: Subscription): void {
+		this.groups.get(subscription.key())?.reconcileLease(subscription.leaseMs);
+
 		const position = this.positions.get(subscription.key());
 		if (position)
 			this.seedPosition(

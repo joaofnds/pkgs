@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { Declarer } from "../application/declarer";
-import { DEFAULT_LEASE_MS } from "../domain/subscription";
+import { DEFAULT_LEASE_MS, MIN_LEASE_MS } from "../domain/subscription";
 import {
 	BrokerClosedError,
 	CloseIncompleteError,
@@ -37,7 +37,12 @@ const orders = new Topic("orders");
 
 function subscription(
 	name: string,
-	options: { topic?: Topic; delivery?: DeliveryMode; slots?: number } = {},
+	options: {
+		topic?: Topic;
+		delivery?: DeliveryMode;
+		slots?: number;
+		leaseMs?: number;
+	} = {},
 ): Subscription {
 	return new Subscription({
 		topic: options.topic ?? orders,
@@ -47,6 +52,7 @@ function subscription(
 		retry: new RetryPolicy({ maxAttempts: 1 }),
 		delivery: options.delivery ?? DeliveryMode.Competing,
 		slots: options.slots,
+		leaseMs: options.leaseMs,
 	});
 }
 
@@ -709,6 +715,25 @@ describe(FakeBroker, () => {
 				[1, 1],
 				[1, 2],
 			]);
+		});
+
+		describe("when a reconcile changed the subscription's lease", () => {
+			it("redelivers a delivery held past the new lease", async () => {
+				const charge = await member(subscription("charge"), hold);
+				await broker.topology.reconcilePosition(
+					subscription("charge", { leaseMs: MIN_LEASE_MS }),
+				);
+				await publish(1);
+				await broker.idle();
+
+				clock.advance(MIN_LEASE_MS);
+				await broker.idle();
+
+				expect(attempts(charge.seen)).toEqual([
+					[1, 1],
+					[1, 2],
+				]);
+			});
 		});
 
 		describe("when the next delivery is lost in transit", () => {

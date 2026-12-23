@@ -56,11 +56,19 @@ export class FakeGroup {
 	private readonly held = new Map<FakeDeliveredMessage, HeldDelivery>();
 	private readonly owed = new Set<string>();
 	private activeAtMs: number | undefined;
+	private leaseMs: number;
 
 	constructor(
 		readonly sub: Subscription,
 		private readonly acknowledged: (entry: GroupEntry) => void = () => {},
-	) {}
+	) {
+		this.leaseMs = sub.leaseMs;
+	}
+
+	/** Holds each later delivery and extension for `leaseMs`. */
+	reconcileLease(leaseMs: number): void {
+		this.leaseMs = leaseMs;
+	}
 
 	/** How long no member read the group or extended a delivery, where a connected member with a free slot reads all the time. */
 	idleMs(nowMs: number): number {
@@ -184,7 +192,7 @@ export class FakeGroup {
 
 	private dispatch(member: GroupMember, delivery: ReadyDelivery): void {
 		const lease = () =>
-			member.clock.after(this.sub.leaseMs, () => this.expire(msg, held));
+			member.clock.after(this.leaseMs, () => this.expire(msg, held));
 		const held: HeldDelivery = { ...delivery, member, cancelLease: lease() };
 		const msg = member.message(delivery, {
 			isCurrent: () => this.held.has(msg),
