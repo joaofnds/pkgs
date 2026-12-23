@@ -1,7 +1,7 @@
 import { Clock } from "../ports/clock";
 import { Random } from "../ports/random";
+import { pause } from "./pause";
 import { reconnectDelayMs } from "./reconnect-delay";
-import { untilAborted } from "./until-aborted";
 
 export interface Dialling<Connection> {
 	readonly dial: () => Promise<Connection>;
@@ -16,8 +16,9 @@ export interface Dialling<Connection> {
 
 /**
  * Dials until the server answers, waiting a longer delay after each failure.
- * Rejects with a permanent failure, and with the signal's reason once it
- * aborts and the dial in flight has settled.
+ * Rejects with a permanent failure. Once the signal aborts it dials no more: it
+ * resolves with the connection a dial in flight still opens, for the caller to
+ * close, and otherwise rejects with the signal's reason.
  */
 export async function dialUntilConnected<Connection>(
 	dialling: Dialling<Connection>,
@@ -33,20 +34,9 @@ export async function dialUntilConnected<Connection>(
 
 			dialling.failed(cause);
 		}
-		await waited(reconnectDelayMs(random, failures), clock, signal);
-	}
-}
-
-async function waited(
-	delayMs: number,
-	clock: Clock,
-	signal: AbortSignal,
-): Promise<void> {
-	const elapsed = Promise.withResolvers<void>();
-	const cancel = clock.after(delayMs, elapsed.resolve);
-	try {
-		await untilAborted(elapsed.promise, signal);
-	} finally {
-		cancel();
+		await pause(reconnectDelayMs(random, failures), {
+			clock,
+			signals: [signal],
+		});
 	}
 }

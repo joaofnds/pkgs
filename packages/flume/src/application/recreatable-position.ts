@@ -1,6 +1,7 @@
 import { Subscription } from "../domain/subscription";
 import { activateConsumer } from "../mechanism/activate-consumer";
 import { ConsumerLifetime } from "../mechanism/consumer-lifetime";
+import { pause } from "../mechanism/pause";
 import { reconnectDelayMs } from "../mechanism/reconnect-delay";
 import { Clock } from "../ports/clock";
 import {
@@ -147,23 +148,13 @@ export class RecreatablePosition implements PreparedConsumer {
 				if (this.stopping.signal.aborted) return undefined;
 
 				this.owner.readFailed(cause);
-				await this.pause(reconnectDelayMs(this.recreation.random, failed));
+				await pause(reconnectDelayMs(this.recreation.random, failed), {
+					clock: this.recreation.clock,
+					signals: [this.stopping.signal],
+				});
 			}
 		}
 		return undefined;
-	}
-
-	private pause(delayMs: number): Promise<void> {
-		const { signal } = this.stopping;
-		return new Promise((resolve) => {
-			const woken = () => {
-				cancel();
-				signal.removeEventListener("abort", woken);
-				resolve();
-			};
-			const cancel = this.recreation.clock.after(delayMs, woken);
-			signal.addEventListener("abort", woken);
-		});
 	}
 
 	private settle(outcome: ConsumerOutcome): void {

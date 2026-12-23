@@ -117,6 +117,17 @@ describe(dialUntilConnected, () => {
 			expect(clock.pendingTimers).toBe(0);
 		});
 
+		it("resolves with the connection a dial in flight still opens, for its caller to close", async () => {
+			const dial = server.holds();
+			const connected = dialling();
+			await nextTurn();
+
+			closing.abort(closed);
+			dial.resolve("session");
+
+			expect(await connected).toBe("session");
+		});
+
 		it("rejects with its reason once the dial in flight fails, and reports no failure", async () => {
 			const dial = server.holds();
 			const rejection = rejectionOf(dialling());
