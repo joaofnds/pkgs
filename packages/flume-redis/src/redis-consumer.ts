@@ -98,12 +98,10 @@ export class RedisConsumer implements PreparedConsumer {
 		this.stopping = true;
 		this.wake();
 
-		// Without it the server hands an entry added before it sees the socket
-		// close to this departed reader, and the entry waits out the lease.
 		await this.unblockReader();
+		await this.reads;
 		await this.reading.end();
 
-		await this.reads;
 		await this.slots.settled();
 		await Promise.all(this.routes.map((route) => route.stop()));
 
@@ -225,6 +223,7 @@ export class RedisConsumer implements PreparedConsumer {
 
 	private async readTopic(free: number): Promise<void> {
 		this.readerId ??= await this.reader.clientId();
+		if (this.stopping) return;
 
 		// BLOCK 0 waits without an end.
 		const blockMs = Math.max(SHORTEST_BLOCK_MS, this.redeliveries.dueInMs);

@@ -23,7 +23,7 @@ export class FaultProxy implements Disposable {
 	private stallTrigger?: { readonly marker: RequestMarker; held(): void };
 	private replyFault?: {
 		readonly marker: RequestMarker;
-		readonly dropped: () => void;
+		readonly intercept: (write: () => void) => void;
 		connection?: ConnectionPair;
 	};
 	private stalled = false;
@@ -90,14 +90,13 @@ export class FaultProxy implements Disposable {
 	}
 
 	dropRepliesAfter(pattern: string): Promise<void> {
-		const dropped = Promise.withResolvers<void>();
+		return this.interceptRepliesAfter(pattern, () => {});
+	}
 
-		this.replyFault = {
-			marker: new RequestMarker(pattern),
-			dropped: dropped.resolve,
-		};
-
-		return dropped.promise;
+	holdRepliesAfter(pattern: string): Promise<void> {
+		return this.interceptRepliesAfter(pattern, (write) =>
+			this.buffered.push(write),
+		);
 	}
 
 	resume(): void {
@@ -161,6 +160,23 @@ export class FaultProxy implements Disposable {
 		this.close();
 	}
 
+	private interceptRepliesAfter(
+		pattern: string,
+		intercept: (write: () => void) => void,
+	): Promise<void> {
+		const intercepted = Promise.withResolvers<void>();
+
+		this.replyFault = {
+			marker: new RequestMarker(pattern),
+			intercept: (write) => {
+				intercept(write);
+				intercepted.resolve();
+			},
+		};
+
+		return intercepted.promise;
+	}
+
 	private accept(client: net.Socket): void {
 		outliveErrors(client);
 
@@ -211,7 +227,7 @@ export class FaultProxy implements Disposable {
 			if (pair.silenced) return;
 
 			if (this.replyFault?.connection === pair) {
-				this.replyFault.dropped();
+				this.replyFault.intercept(writeTo(pair.client, chunk));
 				return;
 			}
 
@@ -233,13 +249,17 @@ export class FaultProxy implements Disposable {
 	private send(chunk: Buffer, destination: net.Socket): void {
 		if (chunk.length === 0) return;
 
-		const write = () => {
-			if (!destination.destroyed) destination.write(chunk);
-		};
+		const write = writeTo(destination, chunk);
 
 		if (this.stalled) this.buffered.push(write);
 		else write();
 	}
+}
+
+function writeTo(destination: net.Socket, chunk: Buffer): () => void {
+	return () => {
+		if (!destination.destroyed) destination.write(chunk);
+	};
 }
 
 function outliveErrors(socket: net.Socket): void {

@@ -199,6 +199,29 @@ describe(FaultProxy, () => {
 		});
 	});
 
+	describe("holdRepliesAfter", () => {
+		it("holds the reply to a forwarded command until resume", async () => {
+			const reading = await clients.connect(proxy.url);
+			const other = await clients.connect(proxy.url);
+			const held = proxy.holdRepliesAfter("read");
+			const replies: string[] = [];
+
+			const answered = reading
+				.echo("READ")
+				.then((reply) => replies.push(reply));
+			await held;
+			await other.echo("ping");
+			const whileHeld = [...replies];
+			proxy.resume();
+			await answered;
+
+			expect({ whileHeld, replies }).toEqual({
+				whileHeld: [],
+				replies: ["READ"],
+			});
+		});
+	});
+
 	describe("sever", () => {
 		it("closes every live connection", async () => {
 			const first = await clients.connect(proxy.url);

@@ -10,6 +10,8 @@ import { errorReply } from "../support/error-reply";
 import { InspectedServer } from "../support/inspected-server";
 import { isRead } from "../support/is-read";
 import { OpenedBrokers } from "../support/opened-brokers";
+import { publishEach } from "../support/publish-each";
+import { RecordingDeliveries } from "../support/recording-deliveries";
 import { waitingRead } from "../support/waiting-read";
 
 const systemClock = new SystemClock();
@@ -28,6 +30,49 @@ describe(RedisBroker, () => {
 	afterAll(() => server.disconnect());
 
 	describe("consume", () => {
+		describe("when it stops while a delivery is on its way from the server", () => {
+			it("runs the delivery", async () => {
+				using proxy = await FaultProxy.start(brokerUrl());
+				const { topic, broker, sub } = await brokers.declare({
+					url: proxy.url,
+				});
+				const deliveries = new RecordingDeliveries();
+				await publishEach(broker, topic, ["e-1"]);
+				const underWay = proxy.holdRepliesAfter("BLOCK");
+				const consumer = await brokers.consume(broker, sub, deliveries.deliver);
+				await underWay;
+
+				const stopped = consumer.stop();
+				await broker.topology.serverTime();
+				proxy.resume();
+				await stopped;
+
+				expect(deliveries.messages.map(({ body }) => body)).toEqual([
+					new Uint8Array([1]),
+				]);
+			});
+		});
+
+		describe("when it stops while it looks for redeliveries", () => {
+			it("begins no wait for a new entry", async () => {
+				using proxy = await FaultProxy.start(brokerUrl());
+				const { broker, sub } = await brokers.declare({ url: proxy.url });
+				const looking = proxy.holdRepliesAfter("XPENDING");
+				const consumer = await brokers.consume(broker, sub, async () => {});
+				await looking;
+
+				const commands = await monitored(server.client, async () => {
+					const stopped = consumer.stop();
+					proxy.resume();
+					await stopped;
+				});
+
+				expect(commands.filter(({ args }) => args.includes("BLOCK"))).toEqual(
+					[],
+				);
+			});
+		});
+
 		describe("when it stops while its read waits on the server", () => {
 			it("leaves no entry added afterwards pending on the stopped read", async () => {
 				using proxy = await FaultProxy.start(brokerUrl());
