@@ -119,14 +119,12 @@ export class Worker {
 		const { signal } = this.shutdown;
 
 		try {
-			await this.prepare(binding, recorded, signal);
+			const startPulling = await this.prepare(binding, recorded, signal);
+
+			startPulling(signal);
 		} catch (cause) {
 			if (!signal.aborted) binding.reportFailure(failedBy(cause));
-
-			return;
 		}
-
-		binding.startPulling(signal);
 	}
 
 	govern(recorded: RecordedSettings): void {
@@ -183,23 +181,26 @@ export class Worker {
 
 	private async install(plan: StartPlan, cutoff: AbortSignal): Promise<void> {
 		const signal = AbortSignal.any([this.shutdown.signal, cutoff]);
-		const installed = this.installedBy(plan);
+		const starts: ((until: AbortSignal) => void)[] = [];
 
-		for (const binding of installed) {
+		for (const binding of this.installedBy(plan)) {
 			try {
-				await this.prepare(binding, plan, signal);
+				starts.push(await this.prepare(binding, plan, signal));
 			} catch (cause) {
 				if (!signal.aborted) binding.reportFailure(failedBy(cause));
 
 				throw cause;
 			}
 		}
+
 		signal.throwIfAborted();
 
 		this.open = true;
 		this.activation.resolve();
+
 		for (const end of plan.ended) this.end(end);
-		for (const binding of installed) binding.startPulling(this.shutdown.signal);
+
+		for (const startPulling of starts) startPulling(this.shutdown.signal);
 	}
 
 	private installedBy({ waiting, ended }: StartPlan): WorkerSubscription[] {
@@ -217,7 +218,7 @@ export class Worker {
 		binding: WorkerSubscription,
 		recorded: RecordedSettings,
 		signal: AbortSignal,
-	): Promise<void> {
+	): Promise<(until: AbortSignal) => void> {
 		const terms = new GoverningTerms(binding.sub, recorded);
 
 		return binding.prepare(
@@ -273,6 +274,7 @@ export class Worker {
 		const { sub } = binding;
 
 		this.probe.subscriptionEnded(sub, failure);
+
 		if (failure.reason === "lost")
 			for (const resource of lostWith(failure)) this.lost(sub, resource);
 
@@ -287,6 +289,7 @@ export class Worker {
 			subscription: sub.name,
 			namespace: sub.namespace,
 		});
+
 		void Promise.allSettled([this.stop(AbortSignal.abort())]);
 	}
 
@@ -312,6 +315,7 @@ export class Worker {
 		const closed = await Promise.allSettled(
 			Array.from(this.subscriptions.values(), (binding) => binding.close()),
 		);
+
 		await Promise.allSettled([this.installation]);
 
 		const cleanupErrors = Object.freeze(rejections(closed));
@@ -320,6 +324,7 @@ export class Worker {
 			: { status: "stopped", cleanupErrors };
 
 		this.completion.resolve(Object.freeze(outcome));
+
 		if (cleanupErrors.length > 0)
 			throw new WorkerStopFailedError(cleanupErrors);
 	}

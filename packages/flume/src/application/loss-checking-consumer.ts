@@ -11,6 +11,8 @@ import { TopologyEndReason } from "./topology-end";
 
 export const LOSS_CHECK_DEADLINE_MS = 30_000;
 
+const UNEXPLAINED: TopologyEndReason = "lost";
+
 export class LossCheckingConsumer implements Consumer {
 	constructor(
 		private readonly consumer: Consumer,
@@ -41,10 +43,11 @@ export class LossCheckingConsumer implements Consumer {
 	private boundedEndingOf(sub: Subscription): Promise<TopologyEndReason> {
 		return new Promise((resolve) => {
 			const cancel = this.clock.after(LOSS_CHECK_DEADLINE_MS, () =>
-				resolve("lost"),
+				resolve(UNEXPLAINED),
 			);
+
 			this.endingOf(sub)
-				.then(resolve, () => resolve("lost"))
+				.then(resolve, () => resolve(UNEXPLAINED))
 				.finally(cancel);
 		});
 	}

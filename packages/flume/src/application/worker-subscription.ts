@@ -118,6 +118,7 @@ export class WorkerSubscription {
 
 	get acceptsDelivery(): boolean {
 		const { status } = this.state;
+
 		return this.active && (status === "starting" || status === "running");
 	}
 
@@ -125,12 +126,13 @@ export class WorkerSubscription {
 		this.terms?.govern(recorded);
 	}
 
+	/** Resolves once the subscription can deliver, with what starts its pulling. */
 	async prepare(
 		consumer: Consumer,
 		terms: GoverningTerms,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
 		signal: AbortSignal,
-	): Promise<void> {
+	): Promise<(until: AbortSignal) => void> {
 		this.terms = terms;
 		this.preparing = Promise.resolve().then(() => {
 			signal.throwIfAborted();
@@ -142,18 +144,20 @@ export class WorkerSubscription {
 				signal,
 			);
 		});
-		this.handle = await this.preparing;
-		this.handle.lifetime.observeReadFailures(this.reports.readFailed);
-		this.handle.lifetime.observeSweepFailures(this.reports.sweepFailed);
-		this.detach = this.handle.lifetime.observeTerminal((outcome) =>
+
+		const handle = await this.preparing;
+
+		this.handle = handle;
+		handle.lifetime.observeReadFailures(this.reports.readFailed);
+		handle.lifetime.observeSweepFailures(this.reports.sweepFailed);
+		this.detach = handle.lifetime.observeTerminal((outcome) =>
 			this.consumerEnded(outcome, signal),
 		);
+
+		return (until) => this.startPulling(handle, until);
 	}
 
-	startPulling(signal: AbortSignal): void {
-		const handle = this.handle;
-		if (!handle) throw new Error("subscription has not been prepared");
-
+	private startPulling(handle: PreparedConsumer, signal: AbortSignal): void {
 		this.active = true;
 		this.pulling = Promise.resolve()
 			.then(() => {
@@ -214,6 +218,7 @@ export class WorkerSubscription {
 			Promise.try(() => this.handle?.stop()),
 			this.pulling,
 		]);
+
 		await this.deliveries.settled();
 
 		const failures = rejections(disposed);
