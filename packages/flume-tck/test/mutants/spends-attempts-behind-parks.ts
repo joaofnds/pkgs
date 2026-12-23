@@ -22,8 +22,8 @@ export class SpendsAttemptsBehindParks extends BrokerDecorator {
 				return deliver(
 					altered(msg, {
 						deliveryCount: msg.deliveryCount + spent,
-						park: async (destination, frame) => {
-							const hold = await msg.park(destination, frame);
+						park: async (destination, frame, signal) => {
+							const hold = await msg.park(destination, frame, signal);
 
 							this.parkedSinceLastDelivery = true;
 							return hold;

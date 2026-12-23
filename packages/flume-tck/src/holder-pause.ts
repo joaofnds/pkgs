@@ -52,8 +52,8 @@ export class HolderPause {
 				this.handBacks.add(hold);
 				return hold;
 			},
-			park: async (destination, frame) => {
-				const hold = await msg.park(destination, frame);
+			park: async (destination, frame, signal) => {
+				const hold = await msg.park(destination, frame, signal);
 
 				this.parks.add(hold);
 				return hold;

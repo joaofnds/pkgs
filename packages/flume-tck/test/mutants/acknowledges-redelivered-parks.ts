@@ -15,8 +15,9 @@ export class AcknowledgesRedeliveredParks extends BrokerDecorator {
 			(msg) =>
 				deliver(
 					altered(msg, {
-						park: async (destination, frame) => {
-							if (msg.deliveryCount === 1) return msg.park(destination, frame);
+						park: async (destination, frame, signal) => {
+							if (msg.deliveryCount === 1)
+								return msg.park(destination, frame, signal);
 
 							await msg.ack();
 							return "held";

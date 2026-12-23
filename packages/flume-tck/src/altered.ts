@@ -13,7 +13,7 @@ export function altered(
 		storedAtMs: msg.storedAtMs,
 		instanceId: msg.instanceId,
 		invalidFrame: msg.invalidFrame,
-		park: (destination, frame) => msg.park(destination, frame),
+		park: (destination, frame, signal) => msg.park(destination, frame, signal),
 		ack: () => msg.ack(),
 		nack: (delayMs) => msg.nack(delayMs),
 		extend: () => msg.extend(),

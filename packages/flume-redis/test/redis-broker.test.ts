@@ -113,6 +113,7 @@ import { ServerFaults } from "./server-faults";
 import { connectionIdsNamed } from "./support/connection-ids-named";
 import { OpenedConnections } from "./support/opened-connections";
 
+const unbounded = new AbortController().signal;
 const HOUR_MS = 60 * 60 * 1000;
 const OUTAGE_SECONDS = 60;
 
@@ -2458,7 +2459,7 @@ describe("RedisBroker", () => {
 
 				await acknowledgedOnce(await connectedBroker(), topic, {
 					settle: (msg, sub) =>
-						msg.park(sub.parkingAddress(), new Uint8Array([7])),
+						msg.park(sub.parkingAddress(), new Uint8Array([7]), unbounded),
 				});
 
 				await pollUntil(
@@ -3114,7 +3115,7 @@ describe("RedisBroker", () => {
 			it("stores its dead letter in the subscription's parking stream and acknowledges it, together", async () => {
 				const { topic, msg, destination, parking } = await held();
 
-				const hold = await msg.park(destination, FRAME);
+				const hold = await msg.park(destination, FRAME, unbounded);
 
 				expect({
 					hold,
@@ -3138,7 +3139,7 @@ describe("RedisBroker", () => {
 						[msg.id],
 					);
 
-					const hold = await msg.park(destination, FRAME);
+					const hold = await msg.park(destination, FRAME, unbounded);
 
 					expect([
 						hold,
@@ -3153,7 +3154,9 @@ describe("RedisBroker", () => {
 					const { topic, consumer, msg, destination, parking } = await held();
 					await inspector.del(parking);
 
-					const parked = await msg.park(destination, FRAME).catch((e) => e);
+					const parked = await msg
+						.park(destination, FRAME, unbounded)
+						.catch((e) => e);
 
 					expect([
 						parked,
@@ -3179,7 +3182,9 @@ describe("RedisBroker", () => {
 					await inspector.del(parking);
 					await inspector.set(parking, "not a stream");
 
-					const parked = await msg.park(destination, FRAME).catch((e) => e);
+					const parked = await msg
+						.park(destination, FRAME, unbounded)
+						.catch((e) => e);
 
 					expect([
 						parked,
@@ -3233,9 +3238,9 @@ describe("RedisBroker", () => {
 					});
 					const other = await heldElsewhere(subscription);
 					const committing = proxy.stallOn("EXEC");
-					const parked = msg.park(destination, FRAME);
+					const parked = msg.park(destination, FRAME, unbounded);
 					await committing;
-					await other.park(destination, FRAME);
+					await other.park(destination, FRAME, unbounded);
 
 					proxy.resume();
 					const retried = proxy.stallOn("EXEC").then(() => "retried");
@@ -3253,7 +3258,7 @@ describe("RedisBroker", () => {
 						proxy.url,
 					);
 					const committing = proxy.stallOn("EXEC");
-					const parked = msg.park(destination, FRAME);
+					const parked = msg.park(destination, FRAME, unbounded);
 					await committing;
 					await inspector.xClaim(
 						topicStreamKey(topic),
@@ -3264,7 +3269,7 @@ describe("RedisBroker", () => {
 						{ IDLE: DEFAULT_LEASE_MS },
 					);
 					const claimed = await heldElsewhere(subscription);
-					await claimed.park(destination, new Uint8Array([1, 2, 3]));
+					await claimed.park(destination, new Uint8Array([1, 2, 3]), unbounded);
 
 					proxy.resume();
 
@@ -3283,7 +3288,7 @@ describe("RedisBroker", () => {
 						proxy.url,
 					);
 					const committing = proxy.stallOn("EXEC");
-					const parked = msg.park(destination, FRAME);
+					const parked = msg.park(destination, FRAME, unbounded);
 					await committing;
 					await inspector.del(parking);
 
@@ -3309,7 +3314,9 @@ describe("RedisBroker", () => {
 						proxy.url,
 					);
 					const watching = proxy.stallOn("\r\nTYPE\r\n");
-					const interrupted = rejectionOf(msg.park(destination, FRAME));
+					const interrupted = rejectionOf(
+						msg.park(destination, FRAME, unbounded),
+					);
 					await watching;
 					proxy.sever();
 					proxy.resume();
@@ -3321,7 +3328,7 @@ describe("RedisBroker", () => {
 						systemClock,
 					);
 
-					const hold = await msg.park(destination, FRAME);
+					const hold = await msg.park(destination, FRAME, unbounded);
 
 					expect({
 						hold,
@@ -3344,7 +3351,7 @@ describe("RedisBroker", () => {
 						proxy.url,
 					);
 					const committing = proxy.stallOn("EXEC");
-					const parked = msg.park(destination, FRAME);
+					const parked = msg.park(destination, FRAME, unbounded);
 					await committing;
 
 					clock.advance(DEFAULT_LEASE_MS);
@@ -3372,7 +3379,9 @@ describe("RedisBroker", () => {
 						next: FRAME,
 					});
 					await occupying;
-					const parked = msg.park(destination, FRAME).catch((e) => e);
+					const parked = msg
+						.park(destination, FRAME, unbounded)
+						.catch((e) => e);
 
 					clock.advance(DEFAULT_LEASE_MS);
 					const outcome = await parked;
@@ -3412,7 +3421,7 @@ describe("RedisBroker", () => {
 						frameMover,
 						new AbortController().signal,
 					);
-					const parked = msg.park(destination, FRAME);
+					const parked = msg.park(destination, FRAME, unbounded);
 
 					proxy.resume();
 
@@ -3658,7 +3667,11 @@ describe("RedisBroker", () => {
 				);
 				const msg = await delivered.promise;
 
-				const hold = await msg.park(sub.parkingAddress(), new Uint8Array([7]));
+				const hold = await msg.park(
+					sub.parkingAddress(),
+					new Uint8Array([7]),
+					unbounded,
+				);
 
 				expect({
 					hold,

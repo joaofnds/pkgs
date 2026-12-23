@@ -113,6 +113,7 @@ import { rejectionOf } from "./rejection-of";
 import { inProcessAnswers } from "./support/in-process-answers";
 import { storedAtMs } from "./support/stored-at-ms";
 
+const unbounded = new AbortController().signal;
 const HOUR_MS = 60 * 60 * 1000;
 const OUTAGE_SECONDS = 60;
 
@@ -3729,7 +3730,11 @@ describe("NatsBroker", () => {
 				const source = `flume__${token}__redrive`;
 				const storedAt = await storedAtMs(manager, source, Number(msg.id));
 
-				const hold = await msg.park(sub.parkingAddress(), new Uint8Array([7]));
+				const hold = await msg.park(
+					sub.parkingAddress(),
+					new Uint8Array([7]),
+					unbounded,
+				);
 
 				const parked = await manager.streams.getMessage(
 					`flume__${token}__park`,
@@ -3800,7 +3805,7 @@ describe("NatsBroker", () => {
 			it("stores its dead letter under its park id on the subscription's parking subject, then acknowledges it", async () => {
 				const { token, msg, destination, parkId } = await held();
 
-				const hold = await msg.park(destination, FRAME);
+				const hold = await msg.park(destination, FRAME, unbounded);
 
 				expect({
 					hold,
@@ -3825,7 +3830,7 @@ describe("NatsBroker", () => {
 						},
 					);
 
-					const hold = await msg.park(destination, FRAME);
+					const hold = await msg.park(destination, FRAME, unbounded);
 
 					expect({
 						hold,
@@ -3848,7 +3853,9 @@ describe("NatsBroker", () => {
 						subjects: [`flume.p.${token}.>`],
 					});
 
-					const parked = await msg.park(destination, FRAME).catch((e) => e);
+					const parked = await msg
+						.park(destination, FRAME, unbounded)
+						.catch((e) => e);
 
 					expect({
 						parked,
@@ -3869,7 +3876,9 @@ describe("NatsBroker", () => {
 						await connectedAs("nopark"),
 					);
 
-					const parked = await msg.park(destination, FRAME).catch((e) => e);
+					const parked = await msg
+						.park(destination, FRAME, unbounded)
+						.catch((e) => e);
 
 					expect({
 						cause: parked?.cause,
@@ -3890,7 +3899,9 @@ describe("NatsBroker", () => {
 					const { token, consumer, msg, destination } = await held();
 					await manager.streams.delete(`flume__${token}__park`);
 
-					const parked = await msg.park(destination, FRAME).catch((e) => e);
+					const parked = await msg
+						.park(destination, FRAME, unbounded)
+						.catch((e) => e);
 
 					expect([
 						parked,

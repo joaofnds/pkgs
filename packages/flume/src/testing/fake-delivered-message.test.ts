@@ -25,7 +25,9 @@ describe("FakeDeliveredMessage", () => {
 			subscription: "charge",
 		});
 
-		const failure = await rejectionOf(delivery.park(parking, new Uint8Array()));
+		const failure = await rejectionOf(
+			delivery.park(parking, new Uint8Array(), new AbortController().signal),
+		);
 
 		expect(failure).toEqual(anError(SettlementUnconfirmedError));
 		expect(delivery.parked).toBeUndefined();

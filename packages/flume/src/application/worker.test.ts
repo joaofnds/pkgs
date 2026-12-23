@@ -2666,6 +2666,49 @@ describe(Worker, () => {
 		});
 	});
 
+	describe("when the broker does not confirm the acknowledgement of a parked delivery", () => {
+		let sub: Subscription;
+		let w: Worker;
+		let parking: Promise<unknown>;
+
+		beforeEach(async () => {
+			sub = subscription({
+				handler: {
+					async handle() {
+						throw new PermanentFailure("account closed");
+					},
+				},
+			});
+			w = await running(sub);
+			broker.loseParkAcknowledgements();
+			parking = rejectionOf(
+				broker.deliverFresh(sub, { id: "1", body: envelopeBytes({}) }),
+			);
+			await nextTurn();
+		});
+
+		it("gives up at the stop cutoff", async () => {
+			const cutoff = new AbortController();
+			const stopping = w.stop(cutoff.signal);
+			await nextTurn();
+			const beforeCutoff = probe.parkFailedCalls.length;
+
+			cutoff.abort();
+			const stopped = await settlesWithinATurn(stopping);
+
+			expect({
+				stopped,
+				failures: [beforeCutoff, probe.parkFailedCalls.length],
+			}).toEqual({ stopped: true, failures: [0, 1] });
+		});
+
+		it("gives up once the subscription has ended", async () => {
+			w.refuse(sub, new TopologyReadRefusedError("permission"));
+
+			expect(await parking).toBeInstanceOf(SettlementUnconfirmedError);
+		});
+	});
+
 	describe("when the park fails", () => {
 		const parkError = new Error("parking refused");
 		let dead: FakeDeliveredMessage;

@@ -31,6 +31,7 @@ import { FakeRandom } from "./fake-random";
 import { FakeServer } from "./fake-server";
 import { RecordingHandler } from "./recording-handler";
 
+const unbounded = new AbortController().signal;
 const INSTANCE = "0000000000000001";
 const SECOND_INSTANCE = "0000000000000002";
 const orders = new Topic("orders");
@@ -136,7 +137,7 @@ describe(FakeBroker, () => {
 		});
 
 		it("parks nothing for the stopped member, which finds the delivery fenced", async () => {
-			expect(await old.park(parking, old.body)).toBe("fenced");
+			expect(await old.park(parking, old.body, unbounded)).toBe("fenced");
 			expect(broker.publishedTo(parking)).toHaveLength(0);
 		});
 
@@ -153,7 +154,9 @@ describe(FakeBroker, () => {
 				subscription: "another",
 			});
 
-			expect(await rejectionOf(fresh.park(foreign, fresh.body))).toEqual(
+			expect(
+				await rejectionOf(fresh.park(foreign, fresh.body, unbounded)),
+			).toEqual(
 				anError(FakeBrokerMisuseError, {
 					misuse: "foreign-parking-destination",
 				}),
@@ -162,7 +165,7 @@ describe(FakeBroker, () => {
 		});
 
 		it("parks the current delivery", async () => {
-			await fresh.park(parking, fresh.body);
+			await fresh.park(parking, fresh.body, unbounded);
 
 			expect(broker.publishedTo(parking)).toHaveLength(1);
 		});
@@ -239,9 +242,9 @@ describe(FakeBroker, () => {
 			body: new Uint8Array(),
 		});
 
-		expect(await rejectionOf(msg.park(sub.parkingAddress(), msg.body))).toBe(
-			seeded,
-		);
+		expect(
+			await rejectionOf(msg.park(sub.parkingAddress(), msg.body, unbounded)),
+		).toBe(seeded);
 		expect(broker.publishedTo(sub.parkingAddress())).toHaveLength(0);
 	});
 
@@ -792,7 +795,11 @@ describe(FakeBroker, () => {
 
 		it("never redelivers a parked delivery once its lease ends", async () => {
 			const charge = await member(subscription("charge"), async (msg) => {
-				await msg.park(subscription("charge").parkingAddress(), msg.body);
+				await msg.park(
+					subscription("charge").parkingAddress(),
+					msg.body,
+					unbounded,
+				);
 			});
 			await publish(1);
 			await broker.idle();
@@ -810,7 +817,9 @@ describe(FakeBroker, () => {
 			const parks: unknown[] = [];
 			const charging = await member(charge, async (msg) => {
 				parks.push(
-					await msg.park(charge.parkingAddress(), msg.body).catch((e) => e),
+					await msg
+						.park(charge.parkingAddress(), msg.body, unbounded)
+						.catch((e) => e),
 				);
 			});
 			await publish(1);
@@ -841,7 +850,9 @@ describe(FakeBroker, () => {
 			const parks: unknown[] = [];
 			const charging = await member(charge, async (msg) => {
 				parks.push(
-					await msg.park(charge.parkingAddress(), msg.body).catch((e) => e),
+					await msg
+						.park(charge.parkingAddress(), msg.body, unbounded)
+						.catch((e) => e),
 				);
 			});
 			await publish(1);
@@ -864,13 +875,43 @@ describe(FakeBroker, () => {
 			]);
 		});
 
+		it("keeps a delivery pending whose park's acknowledgement is lost, and fails the park only once its signal aborts", async () => {
+			const charge = subscription("charge");
+			broker.loseParkAcknowledgements();
+			const settling = new AbortController();
+			const charging = await member(charge, async () => {});
+			await publish(1);
+			await broker.idle();
+			const [msg] = charging.seen;
+
+			const park = rejectionOf(
+				msg.park(charge.parkingAddress(), msg.body, settling.signal),
+			);
+			const settledBefore = await settlesWithinATurn(park);
+			settling.abort();
+
+			expect({
+				settledBefore,
+				rejection: await park,
+				parked: broker.publishedTo(charge.parkingAddress()).length,
+				pending: broker.server.pendingDeliveries(charge),
+			}).toEqual({
+				settledBefore: false,
+				rejection: expect.any(SettlementUnconfirmedError),
+				parked: 1,
+				pending: 1,
+			});
+		});
+
 		describe("when the subscription's parking was deleted", () => {
 			it("fails a park with TopologyLostError, ends its consumer as lost and redelivers the delivery once its lease ends", async () => {
 				const charge = subscription("charge");
 				const parks: unknown[] = [];
 				const parking = await consume(broker, charge, async (msg) => {
 					parks.push(
-						await msg.park(charge.parkingAddress(), msg.body).catch((e) => e),
+						await msg
+							.park(charge.parkingAddress(), msg.body, unbounded)
+							.catch((e) => e),
 					);
 				});
 				server.deleteParking(charge);
@@ -896,7 +937,7 @@ describe(FakeBroker, () => {
 				const charge = subscription("charge");
 				server.createPosition(charge, "new");
 				await member(charge, async (msg) => {
-					await msg.park(charge.parkingAddress(), msg.body);
+					await msg.park(charge.parkingAddress(), msg.body, unbounded);
 				});
 				await publish(1);
 				await broker.idle();
@@ -921,7 +962,7 @@ describe(FakeBroker, () => {
 			it("deletes the subscription's parked messages", async () => {
 				const charge = subscription("charge");
 				await member(charge, async (msg) => {
-					await msg.park(charge.parkingAddress(), msg.body);
+					await msg.park(charge.parkingAddress(), msg.body, unbounded);
 				});
 				await publish(1);
 				await broker.idle();
@@ -953,7 +994,11 @@ describe(FakeBroker, () => {
 			[
 				"park",
 				(msg: DeliveredMessage) =>
-					msg.park(subscription("charge").parkingAddress(), new Uint8Array()),
+					msg.park(
+						subscription("charge").parkingAddress(),
+						new Uint8Array(),
+						unbounded,
+					),
 			],
 		] as const;
 
@@ -976,6 +1021,7 @@ describe(FakeBroker, () => {
 			await expired.park(
 				subscription("charge").parkingAddress(),
 				new Uint8Array(),
+				unbounded,
 			);
 
 			expect(expired).toMatchObject({
@@ -1067,7 +1113,11 @@ describe(FakeBroker, () => {
 			await publish(1);
 			await broker.idle();
 			const parking = rejectionOf(
-				holding.seen[0].park(charge.parkingAddress(), new Uint8Array()),
+				holding.seen[0].park(
+					charge.parkingAddress(),
+					new Uint8Array(),
+					unbounded,
+				),
 			);
 
 			broker.dropConnection();
@@ -1160,7 +1210,7 @@ describe(FakeBroker, () => {
 		it("parks a routed delivery on its subscription's parking address", async () => {
 			const charge = subscription("charge");
 			await member(charge, async (msg) => {
-				await msg.park(charge.parkingAddress(), msg.body);
+				await msg.park(charge.parkingAddress(), msg.body, unbounded);
 				await msg.ack();
 			});
 

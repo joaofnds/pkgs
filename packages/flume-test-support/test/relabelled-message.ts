@@ -27,8 +27,12 @@ export class RelabelledMessage implements DeliveredMessage {
 		this.storedAtMs = inner.storedAtMs;
 	}
 
-	park(destination: ParkingAddress, frame: Bytes): Promise<Hold> {
-		return this.inner.park(destination, frame);
+	park(
+		destination: ParkingAddress,
+		frame: Bytes,
+		signal: AbortSignal,
+	): Promise<Hold> {
+		return this.inner.park(destination, frame, signal);
 	}
 
 	ack(): Promise<void> {

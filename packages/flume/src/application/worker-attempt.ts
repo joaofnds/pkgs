@@ -332,7 +332,11 @@ export class WorkerAttempt {
 	): Promise<Hold> {
 		this.extension.hold();
 		try {
-			return await this.msg.park(destination, frame);
+			return await this.msg.park(
+				destination,
+				frame,
+				AbortSignal.any([this.signal, this.cutoff]),
+			);
 		} finally {
 			this.extension.release();
 		}

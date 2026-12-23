@@ -76,6 +76,7 @@ export class FakeBroker implements Broker {
 	private ackError: unknown;
 	private parkError: unknown;
 	private parkAcknowledgementError: unknown;
+	private losesParkAcknowledgements = false;
 	private parkRelease?: Promise<void>;
 	private declareError: unknown;
 	private closeError: unknown;
@@ -420,6 +421,11 @@ export class FakeBroker implements Broker {
 	/** Each park from now on stores its dead letter and then fails with `error`, leaving the delivery pending. */
 	failParkAcknowledgementsWith(error: unknown): void {
 		this.parkAcknowledgementError = error;
+	}
+
+	/** Each park from now on stores its dead letter and then acknowledges its delivery over and over, unconfirmed, until the park's signal aborts. */
+	loseParkAcknowledgements(): void {
+		this.losesParkAcknowledgements = true;
 	}
 
 	/** Holds each sweep from now on until the returned function runs. */
@@ -796,6 +802,7 @@ export class FakeBroker implements Broker {
 			delivered.holdParksUntil(this.parkRelease);
 		if (this.parkAcknowledgementError !== undefined)
 			delivered.failParkAcknowledgementWith(this.parkAcknowledgementError);
+		if (this.losesParkAcknowledgements) delivered.loseParkAcknowledgements();
 
 		return delivered;
 	}

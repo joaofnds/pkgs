@@ -15,9 +15,9 @@ export class AcknowledgesRefusedParks extends BrokerDecorator {
 			(msg) =>
 				deliver(
 					altered(msg, {
-						park: async (destination, frame) => {
+						park: async (destination, frame, signal) => {
 							try {
-								return await msg.park(destination, frame);
+								return await msg.park(destination, frame, signal);
 							} catch (refusal) {
 								await msg.ack();
 								throw refusal;

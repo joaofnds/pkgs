@@ -211,7 +211,11 @@ describe("NatsBroker holding deliveries", () => {
 		await consumeThrough(brokerThrough(brokerUrl()));
 		await published([1, 2, 3, 4]);
 		await held(SLOTS);
-		await deliveries.messages[0].park(sub.parkingAddress(), frame(1));
+		await deliveries.messages[0].park(
+			sub.parkingAddress(),
+			frame(1),
+			new AbortController().signal,
+		);
 		await manager.streams.delete(topicStreamName(sub.topic));
 		const again = declaration();
 		await new Declarer(publisher.topology).declare(again, { recreate: again });
@@ -220,7 +224,11 @@ describe("NatsBroker holding deliveries", () => {
 		await held(SLOTS + 1);
 		const created = deliveries.messages[SLOTS];
 
-		await created.park(sub.parkingAddress(), frame(5));
+		await created.park(
+			sub.parkingAddress(),
+			frame(5),
+			new AbortController().signal,
+		);
 
 		const parked = await publisher.parking.list(
 			sub,

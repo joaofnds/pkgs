@@ -97,6 +97,7 @@ describe("a NATS server's maximum payload", () => {
 		const hold = await msg.park(
 			sub.parkingAddress(),
 			new Uint8Array(MAX_PARKING_FRAME_BYTES),
+			unbounded,
 		);
 
 		expect(hold).toBe("held");

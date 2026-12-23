@@ -20,10 +20,10 @@ export class ParkHold {
 	broker(inner: Broker): Broker {
 		return new PausedBroker(inner, (msg) =>
 			altered(msg, {
-				park: async (destination, frame) => {
+				park: async (destination, frame, signal) => {
 					this.held.add(msg.id);
 					await this.released.promise;
-					return msg.park(destination, frame);
+					return msg.park(destination, frame, signal);
 				},
 			}),
 		);

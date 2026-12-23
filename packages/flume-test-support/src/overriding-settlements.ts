@@ -1,10 +1,10 @@
-import { Bytes, DeliveredMessage, Hold, ParkingAddress } from "@joaofnds/flume";
+import { DeliveredMessage, Hold } from "@joaofnds/flume";
 
 export interface SettlementOverrides {
 	readonly ack?: () => Promise<void>;
 	readonly nack?: (delayMs?: number) => Promise<Hold>;
 	readonly extend?: () => Promise<Hold>;
-	readonly park?: (destination: ParkingAddress, frame: Bytes) => Promise<Hold>;
+	readonly park?: DeliveredMessage["park"];
 }
 
 /** `message`, with the settlements `overrides` names replaced. */
@@ -23,7 +23,8 @@ export function overridingSettlements(
 		instanceId: message.instanceId,
 		park:
 			overrides.park ??
-			((destination, frame) => message.park(destination, frame)),
+			((destination, frame, signal) =>
+				message.park(destination, frame, signal)),
 		nack: overrides.nack ?? ((delayMs) => message.nack(delayMs)),
 		extend: overrides.extend ?? (() => message.extend()),
 		ack: overrides.ack ?? (() => message.ack()),

@@ -1,7 +1,9 @@
 import { ParkingAddress } from "../domain/parking-address";
 import { Topic } from "../domain/topic";
+import { untilAborted } from "../mechanism/until-aborted";
 import { Bytes } from "../ports/codec";
 import { DeliveredMessage, DeliveryRoute, Hold } from "../ports/consumer";
+import { SettlementUnconfirmedError } from "../ports/settlement-unconfirmed-error";
 import { PublishedMessage } from "./published-message";
 
 export interface DeliverySession {
@@ -44,6 +46,7 @@ export class FakeDeliveredMessage implements DeliveredMessage {
 	private ackError: unknown;
 	private parkError: unknown;
 	private parkAcknowledgementError: unknown;
+	private losesParkAcknowledgements = false;
 	private extensionError: unknown;
 	private extensionReply: Promise<void> = Promise.resolve();
 	private parkRelease: Promise<void> = Promise.resolve();
@@ -64,7 +67,11 @@ export class FakeDeliveredMessage implements DeliveredMessage {
 		this.claimedElsewhere = true;
 	}
 
-	async park(destination: ParkingAddress, frame: Bytes): Promise<Hold> {
+	async park(
+		destination: ParkingAddress,
+		frame: Bytes,
+		signal: AbortSignal,
+	): Promise<Hold> {
 		if (this.fenced()) return "fenced";
 		await this.parkRelease;
 		if (this.parkError !== undefined) throw this.parkError;
@@ -72,6 +79,7 @@ export class FakeDeliveredMessage implements DeliveredMessage {
 		await this.binding?.publish(destination, frame);
 		if (this.parkAcknowledgementError !== undefined)
 			throw this.parkAcknowledgementError;
+		if (this.losesParkAcknowledgements) await acknowledgedUnheardUntil(signal);
 
 		this.binding?.settle("parked");
 		this.parked = new PublishedMessage(destination, frame);
@@ -100,6 +108,11 @@ export class FakeDeliveredMessage implements DeliveredMessage {
 	/** Stores each park and then fails it with `error` before acknowledging the delivery, as a broker that parks in two steps does when the second fails. */
 	failParkAcknowledgementWith(error: unknown): void {
 		this.parkAcknowledgementError = error;
+	}
+
+	/** Stores each park and then acknowledges the delivery over and over, unconfirmed, until the park's signal aborts. */
+	loseParkAcknowledgements(): void {
+		this.losesParkAcknowledgements = true;
 	}
 
 	failAckWith(error: unknown): void {
@@ -139,5 +152,13 @@ export class FakeDeliveredMessage implements DeliveredMessage {
 
 	private fenced(): boolean {
 		return this.claimedElsewhere || this.binding?.isCurrent() === false;
+	}
+}
+
+async function acknowledgedUnheardUntil(signal: AbortSignal): Promise<void> {
+	try {
+		await untilAborted(Promise.withResolvers<void>().promise, signal);
+	} catch (cause) {
+		throw new SettlementUnconfirmedError(cause);
 	}
 }
