@@ -27,6 +27,7 @@ export class DeliverySettlement {
 
 		try {
 			this.requireRunning();
+
 			await acknowledge(lastCopy, {
 				leaseMs: terms.leaseMs,
 				clock,
@@ -61,6 +62,7 @@ export class DeliverySettlement {
 		if (!(await this.acknowledge())) return;
 
 		this.delivery.dropped();
+
 		this.probe.dropped(cause);
 	}
 

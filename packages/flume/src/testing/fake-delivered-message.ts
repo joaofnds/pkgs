@@ -71,6 +71,7 @@ export class FakeDeliveredMessage implements DeliveredMessage {
 		if (this.fenced()) return "fenced";
 
 		this.faults.throwIfParkFails();
+
 		await this.binding?.park(frame);
 		await this.faults.parkAcknowledged(signal);
 
@@ -98,6 +99,7 @@ export class FakeDeliveredMessage implements DeliveredMessage {
 
 	async ack(): Promise<void> {
 		this.faults.throwIfAckFails();
+
 		this.binding?.settle();
 		this.acked = true;
 	}

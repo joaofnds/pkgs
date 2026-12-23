@@ -88,6 +88,7 @@ export class Reconciler {
 			const settlement = await this.carryOut(plan);
 
 			if (settlement.kind === "ended") endedTopics.set(topic.name, settlement);
+
 			tally.topic(topic, settlement);
 		}
 

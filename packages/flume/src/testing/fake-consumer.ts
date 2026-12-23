@@ -58,6 +58,7 @@ export class FakeConsumer implements PreparedConsumer {
 			slots: sub.slots,
 			connected: connection.connected,
 		});
+
 		this.lifetime.run();
 
 		if (connection.connected) this.endIfLost();
@@ -67,6 +68,7 @@ export class FakeConsumer implements PreparedConsumer {
 		const { stops } = this.options;
 
 		if (this.member) this.group.quiesce(this.member);
+
 		await Promise.allSettled(this.inFlight);
 		stops.reportReadEnd(this.lifetime);
 

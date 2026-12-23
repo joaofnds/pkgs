@@ -65,6 +65,7 @@ export class FakeConnection {
 		await (this.holdingDials ? pendingUntil(cut) : Promise.resolve());
 
 		cut.throwIfAborted();
+
 		this.establish();
 	}
 
@@ -85,6 +86,7 @@ export class FakeConnection {
 
 		if (this.holdingCloses && this.isConnected)
 			this.closing = Promise.withResolvers<void>();
+
 		this.dial?.abort(new BrokerClosedError());
 		this.dial = undefined;
 		this.closed.abort(new BrokerClosedError());

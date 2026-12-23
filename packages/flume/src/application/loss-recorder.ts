@@ -31,6 +31,7 @@ export class LossRecorder {
 			await this.options.store.lost(loss.subscription, loss.resource);
 		} catch (cause) {
 			this.unrecorded.set(topic.name, [...this.pending(topic), loss]);
+
 			this.options.failed(topic, cause);
 
 			return false;

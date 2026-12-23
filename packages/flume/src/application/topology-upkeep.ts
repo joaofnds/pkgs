@@ -115,6 +115,7 @@ export class TopologyUpkeep {
 
 		worker.govern(observation);
 		topics.govern(retentions);
+
 		this.options.drift.replace(
 			drift,
 			unread.map(({ source }) => source),

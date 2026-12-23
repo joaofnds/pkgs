@@ -2,7 +2,7 @@ import { Probe } from "../ports/probe";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeProbe } from "../testing/fake-probe";
 
-export const SLOW_PROBE_CALL_MS = 1_000;
+const SLOW_PROBE_CALL_MS = 1_000;
 
 export class SlowProbe implements Probe {
 	readonly recorded = new FakeProbe();

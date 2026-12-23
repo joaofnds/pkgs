@@ -49,8 +49,10 @@ export class FakeRetentionSweep implements RetentionSweep {
 		expired,
 	}: TopicSweep): Promise<void> {
 		this.connection.requireReadable();
+
 		this.started += 1;
 		await this.released;
+
 		this.connection.requireReadable();
 
 		if (this.sweepError !== undefined) throw this.sweepError;

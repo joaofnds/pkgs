@@ -121,6 +121,7 @@ export class RecreatablePosition implements PreparedConsumer {
 		}
 
 		await this.retrying(() => recreate(sub));
+
 		signal.throwIfAborted();
 
 		lost(sub);

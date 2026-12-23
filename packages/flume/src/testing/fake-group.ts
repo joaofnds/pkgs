@@ -105,6 +105,7 @@ export class FakeGroup {
 
 			if (this.unread(id)) neverDelivered += 1;
 			else removedWhilePending += 1;
+
 			this.owed.delete(id);
 		}
 
@@ -222,6 +223,7 @@ export class FakeGroup {
 		this.activeAtMs = member.clock.monotonicNow();
 		member.inFlight += 1;
 		this.held.set(msg, held);
+
 		void member
 			.deliver(msg, () => {
 				member.inFlight -= 1;

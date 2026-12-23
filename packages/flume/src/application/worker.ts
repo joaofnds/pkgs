@@ -158,9 +158,11 @@ export class Worker {
 
 		this.stopping = barrier.promise;
 		this.open = false;
+
 		this.cutAt(cutoff);
 		this.shutdown.abort(this.failure && new WorkerEndedError(this.failure));
 		this.activation.resolve();
+
 		void this.close().then(barrier.resolve, barrier.reject);
 
 		return this.stopping;
