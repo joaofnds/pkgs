@@ -1,3 +1,4 @@
+import { Deadline } from "../mechanism/deadline";
 import { pause } from "../mechanism/pause";
 import { Clock } from "../ports/clock";
 import { DeliveredMessage } from "../ports/consumer";
@@ -31,8 +32,9 @@ async function acknowledgeWithinLease(
 	msg: DeliveredMessage,
 	{ leaseMs, clock, random, signals }: AcknowledgementTerms,
 ): Promise<void> {
-	const lastTryBeforeMs = clock.monotonicNow() + leaseMs;
+	const leaseEnd = new Deadline(clock, leaseMs);
 	let failure: unknown;
+
 	do {
 		try {
 			return await msg.ack();
@@ -43,10 +45,7 @@ async function acknowledgeWithinLease(
 		const delayMs = RETRY_DELAY_MS * (1 + random.fraction());
 
 		await pause(delayMs, { clock, signals });
-	} while (
-		!signals.some(({ aborted }) => aborted) &&
-		clock.monotonicNow() < lastTryBeforeMs
-	);
+	} while (!signals.some(({ aborted }) => aborted) && !leaseEnd.passed);
 
 	throw failure;
 }

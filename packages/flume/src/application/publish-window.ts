@@ -1,6 +1,6 @@
 import { EventId } from "../domain/event-id";
+import { Deadline } from "../mechanism/deadline";
 import { PublishRefusedError } from "../ports/publish-refused-error";
-import { Deadline } from "./deadline";
 
 export const PUBLISH_WINDOW_MAX_COUNT = 1_024;
 export const PUBLISH_WINDOW_MAX_BYTES = 2 * 1024 * 1024;

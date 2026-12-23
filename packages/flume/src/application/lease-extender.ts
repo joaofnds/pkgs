@@ -1,10 +1,11 @@
 import { extensionIntervalMs } from "../domain/lease-extension";
+import { Deadline } from "../mechanism/deadline";
 import { CancelTimer, Clock } from "../ports/clock";
 import { DeliveredMessage } from "../ports/consumer";
 import { GoverningTerms } from "./governing-terms";
 
 export class LeaseExtender {
-	private dueAtMs: number;
+	private due: Deadline;
 	private extending = false;
 	private fenced?: DeliveredMessage;
 	private cancelExtension: CancelTimer = () => {};
@@ -18,14 +19,14 @@ export class LeaseExtender {
 			readonly refused: (error: unknown) => void;
 		},
 	) {
-		this.dueAtMs = this.aThirdFromNow();
+		this.due = this.nextDue();
 	}
 
 	hold(): void {
 		this.schedule();
 		this.unwatchLease = this.props.lease.onLeaseChange(() => {
 			this.cancelExtension();
-			this.dueAtMs = this.props.clock.monotonicNow();
+			this.due = new Deadline(this.props.clock, 0);
 			this.schedule();
 		});
 	}
@@ -44,18 +45,15 @@ export class LeaseExtender {
 		}
 	}
 
-	private aThirdFromNow(): number {
+	private nextDue(): Deadline {
 		const { clock, lease } = this.props;
 
-		return clock.monotonicNow() + extensionIntervalMs(lease.leaseMs);
+		return new Deadline(clock, extensionIntervalMs(lease.leaseMs));
 	}
 
 	private schedule(): void {
-		const { clock } = this.props;
-		const remainingMs = Math.max(0, this.dueAtMs - clock.monotonicNow());
-
-		this.cancelExtension = clock.after(remainingMs, () => {
-			this.dueAtMs = this.aThirdFromNow();
+		this.cancelExtension = this.due.onExpiry(() => {
+			this.due = this.nextDue();
 			this.schedule();
 
 			if (!this.extending) void this.extend();

@@ -1,6 +1,7 @@
 import { EventId } from "../domain/event-id";
 import { Topic } from "../domain/topic";
 import { TopicSettings } from "../domain/topic-entry";
+import { Deadline } from "../mechanism/deadline";
 import { Clock } from "../ports/clock";
 import { PublishRefusedError } from "../ports/publish-refused-error";
 import { TopologyStore } from "../ports/topology-store";
@@ -9,7 +10,7 @@ import { publishFailureOfRead } from "./publish-failure-of-read";
 export const LENGTH_READ_PERIOD_MS = 1_000;
 
 interface LengthRead {
-	readonly readAtMs: number;
+	readonly expiry: Deadline;
 	readonly length: Promise<number>;
 }
 
@@ -57,13 +58,11 @@ export class TopicCapacity {
 
 	private length(topic: Topic): Promise<number> {
 		const key = topic.name;
-		const nowMs = this.clock.monotonicNow();
 		const last = this.reads.get(key);
-		if (last !== undefined && nowMs - last.readAtMs < LENGTH_READ_PERIOD_MS)
-			return last.length;
+		if (last !== undefined && !last.expiry.passed) return last.length;
 
 		const read: LengthRead = {
-			readAtMs: nowMs,
+			expiry: new Deadline(this.clock, LENGTH_READ_PERIOD_MS),
 			length: this.store.topicLength(topic),
 		};
 

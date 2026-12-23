@@ -1,32 +1,30 @@
 import { Clock } from "../ports/clock";
+import { Deadline } from "./deadline";
 
 export const REFUSED_STEP_REST_MS = 5 * 60_000;
 
 export class RefusedSteps {
-	private readonly refusedAtMs = new Map<string, number>();
+	private readonly restEnds = new Map<string, Deadline>();
 
 	constructor(private readonly clock: Clock) {}
 
 	get resting(): boolean {
-		return [...this.refusedAtMs.keys()].some((step) => this.rests(step));
+		return [...this.restEnds.values()].some((end) => !end.passed);
 	}
 
 	rests(step: string): boolean {
-		const refusedAtMs = this.refusedAtMs.get(step);
-		if (refusedAtMs === undefined) return false;
-
-		return this.clock.monotonicNow() - refusedAtMs < REFUSED_STEP_REST_MS;
+		return this.restEnds.get(step)?.passed === false;
 	}
 
 	includes(step: string): boolean {
-		return this.refusedAtMs.has(step);
+		return this.restEnds.has(step);
 	}
 
 	add(step: string): void {
-		this.refusedAtMs.set(step, this.clock.monotonicNow());
+		this.restEnds.set(step, new Deadline(this.clock, REFUSED_STEP_REST_MS));
 	}
 
 	remove(step: string): void {
-		this.refusedAtMs.delete(step);
+		this.restEnds.delete(step);
 	}
 }

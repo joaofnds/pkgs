@@ -3,6 +3,28 @@ import { FakeClock } from "../testing/fake-clock";
 import { Deadline } from "./deadline";
 
 describe(Deadline, () => {
+	it("counts down the time that remains, and stops at none", () => {
+		const clock = new FakeClock();
+		const deadline = new Deadline(clock, 100);
+
+		clock.advance(40);
+		const midway = deadline.remainingMs;
+		clock.advance(70);
+
+		expect([midway, deadline.remainingMs]).toEqual([60, 0]);
+	});
+
+	it("passes once its duration has", () => {
+		const clock = new FakeClock();
+		const deadline = new Deadline(clock, 100);
+
+		clock.advance(99);
+		const justBefore = deadline.passed;
+		clock.advance(1);
+
+		expect([justBefore, deadline.passed]).toEqual([false, true]);
+	});
+
 	it("wakes once its duration has passed", () => {
 		const clock = new FakeClock();
 		const deadline = new Deadline(clock, 100);

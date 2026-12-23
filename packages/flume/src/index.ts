@@ -110,6 +110,7 @@ export { UnreadableRecordEntryError } from "./domain/unreadable-record-entry-err
 export { UnsupportedEnvelopeVersionError } from "./domain/unsupported-envelope-version-error";
 export { UnsupportedRecordVersionError } from "./domain/unsupported-record-version-error";
 export { ConsumerLifetime } from "./mechanism/consumer-lifetime";
+export { Deadline } from "./mechanism/deadline";
 export { DeliverySlots } from "./mechanism/delivery-slots";
 export { SHORTEST_PERIOD_SHARE } from "./mechanism/jittered-period";
 export { observeSafely } from "./mechanism/observe-safely";
