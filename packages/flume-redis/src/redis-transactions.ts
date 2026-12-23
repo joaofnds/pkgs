@@ -5,10 +5,11 @@ type Start = () => Promise<void>;
 
 /**
  * Runs `WATCH` sections on the transaction connection one at a time. Redis
- * keeps a `WATCH` per connection, and any section's `EXEC` or `UNWATCH`
- * clears every key the connection watches. Queued sweep work starts only
- * once no other section is queued, so a park or a record write waits at most
- * for the section in progress.
+ * keeps a `WATCH` per connection, so each section starts by clearing what an
+ * earlier one left. The driver also remembers a watch across a lost
+ * connection, and would refuse the next section's `EXEC` as a conflict. Queued
+ * sweep work starts only once no other section is queued, so a park or a
+ * record write waits at most for the section in progress.
  */
 export class RedisTransactions<C extends WatchingConnection = RedisConnection> {
 	private readonly queuedAheadOfSweepWork: Start[] = [];
@@ -82,10 +83,7 @@ export class RedisTransactions<C extends WatchingConnection = RedisConnection> {
 	private async isolated<T>(
 		section: (connection: C) => Promise<T>,
 	): Promise<T> {
-		try {
-			return await section(this.connection);
-		} finally {
-			await this.connection.unwatch().catch(() => {});
-		}
+		await this.connection.unwatch();
+		return section(this.connection);
 	}
 }

@@ -3281,6 +3281,40 @@ describe("RedisBroker", () => {
 				});
 			});
 
+			describe("when the connection drops between its watch and its transaction", () => {
+				it("parks it once the connection is back", async () => {
+					using proxy = await FaultProxy.start(brokerUrl());
+					const { broker, topic, msg, destination, parking } = await held(
+						flumeInstance(),
+						proxy.url,
+					);
+					const watching = proxy.stallOn("\r\nTYPE\r\n");
+					const interrupted = rejectionOf(msg.park(destination, FRAME));
+					await watching;
+					proxy.sever();
+					proxy.resume();
+					await interrupted;
+					await pollUntil(
+						"the broker reads connected",
+						() => broker.connected,
+						5_000,
+						systemClock,
+					);
+
+					const hold = await msg.park(destination, FRAME);
+
+					expect({
+						hold,
+						parked: await parkedFrames(parking),
+						pending: await pendingEntry(topic, msg.id),
+					}).toEqual({
+						hold: "held",
+						parked: [{ "dead-letter": Buffer.from(FRAME) }],
+						pending: undefined,
+					});
+				});
+			});
+
 			describe("when one lease passes while its transaction runs", () => {
 				it("reports the outcome of its transaction", async () => {
 					using proxy = await FaultProxy.start(brokerUrl());
