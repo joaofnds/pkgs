@@ -1,65 +1,26 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
-import { SystemClock, SystemRandom } from "@joaofnds/flume";
-import { createFlumeInstance } from "@joaofnds/flume/testing";
-import { createClient } from "redis";
 import { RedisBroker } from "../../src/redis-broker";
 import { RecordingBrokerProbe } from "../../src/test-support/recording-broker-probe";
 import { UnsupportedNodeSizeError } from "../../src/unsupported-node-size-error";
-import { brokerUrl } from "../broker-url";
-import { serverUser } from "../support/server-user";
-
-const random = new SystemRandom();
+import { InspectedServer } from "../support/inspected-server";
+import { OpenedBrokers } from "../support/opened-brokers";
+import { serverConfig } from "../support/server-config";
 
 describe(RedisBroker, () => {
-	let inspector: ReturnType<typeof createClient>;
-	let brokers: RedisBroker[] = [];
+	let server: InspectedServer;
+	const brokers = new OpenedBrokers();
 
 	beforeAll(async () => {
-		inspector = createClient({ url: brokerUrl() });
-		await inspector.connect();
+		server = await InspectedServer.connect();
 	});
 
-	afterAll(() => inspector.destroy());
+	afterEach(() => brokers.close());
 
-	afterEach(async () => {
-		await Promise.all(
-			brokers.map((broker) => broker.close(new AbortController().signal)),
-		);
-		brokers = [];
-	});
-
-	function brokerAt(url: string, probe: RecordingBrokerProbe): RedisBroker {
-		const broker = new RedisBroker(
-			createFlumeInstance({
-				clock: new SystemClock(),
-				random,
-			}),
-			{
-				url,
-				probe,
-			},
-		);
-
-		brokers.push(broker);
-
-		return broker;
-	}
-
-	async function maxEntries(entries: string): Promise<AsyncDisposable> {
-		const previous = await inspector.configGet("stream-node-max-entries");
-
-		await inspector.configSet("stream-node-max-entries", entries);
-
-		return {
-			[Symbol.asyncDispose]: async () => {
-				await inspector.configSet(previous);
-			},
-		};
-	}
+	afterAll(() => server.disconnect());
 
 	it("starts silently on a server whose stream nodes are bounded", async () => {
 		const probe = new RecordingBrokerProbe();
-		const broker = brokerAt(brokerUrl(), probe);
+		const broker = brokers.build({ probe });
 
 		await broker.connect(new AbortController().signal);
 
@@ -70,8 +31,10 @@ describe(RedisBroker, () => {
 	});
 
 	it("refuses to start on a server whose stream nodes have no bound on entries", async () => {
-		await using _ = await maxEntries("0");
-		const broker = brokerAt(brokerUrl(), new RecordingBrokerProbe());
+		await using _ = await serverConfig(server.client, {
+			"stream-node-max-entries": "0",
+		});
+		const broker = brokers.build({ probe: new RecordingBrokerProbe() });
 
 		const refusal = await broker
 			.connect(new AbortController().signal)
@@ -88,15 +51,12 @@ describe(RedisBroker, () => {
 
 	describe("when its credentials cannot read the server's configuration", () => {
 		it("starts and warns once that the stream node size is unknown", async () => {
-			await using _ = await maxEntries("0");
-			await using user = await serverUser(inspector, [
-				"~*",
-				"&*",
-				"+@all",
-				"-config",
-			]);
+			await using _ = await serverConfig(server.client, {
+				"stream-node-max-entries": "0",
+			});
+			await using user = await server.userWithout("config");
 			const probe = new RecordingBrokerProbe();
-			const broker = brokerAt(user.url, probe);
+			const broker = brokers.build({ url: user.url, probe });
 
 			await broker.connect(new AbortController().signal);
 

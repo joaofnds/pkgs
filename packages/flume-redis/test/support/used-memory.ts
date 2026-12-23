@@ -1,5 +1,5 @@
 import { InfoReply } from "../../src/info-reply";
-import { RedisClient } from "./redis-reads";
+import { RedisClient } from "./redis-client";
 
 export async function usedMemory(client: RedisClient): Promise<number> {
 	const reported = new InfoReply(await client.info("memory")).field(

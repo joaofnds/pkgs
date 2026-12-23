@@ -1,16 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import {
-	DeliveryMode,
-	EventHandler,
-	Flume,
-	Retention,
-	SystemClock,
-	Topic,
-} from "@joaofnds/flume";
+import { Flume, SystemClock } from "@joaofnds/flume";
 import {
 	FakeProbe,
 	MIN_LEASE_MS,
-	RecordingHandler,
 	sweepPeriodMs,
 } from "@joaofnds/flume/testing";
 import {
@@ -18,15 +10,18 @@ import {
 	HeldHandler,
 	pollUntil,
 } from "@joaofnds/flume-test-support";
-import { createClient } from "redis";
-import { redisBroker } from "../src/index";
-import { topicStreamKey } from "../src/redis-keys";
+import { redisBroker } from "../src/redis-broker";
 import { brokerUrl } from "./broker-url";
+import { CacheGroups } from "./support/cache-groups";
+import { InspectedServer } from "./support/inspected-server";
+import {
+	CACHE_TOPIC_AGE_MS,
+	refreshingCache,
+} from "./support/refreshing-cache";
 import { uniqueTopic } from "./support/unique-topic";
 
-const AGE_MS = 60_000;
 const THRESHOLD_MS = 3 * MIN_LEASE_MS;
-const REMOVED_WITHIN_MS = THRESHOLD_MS + 4 * sweepPeriodMs(AGE_MS);
+const REMOVED_WITHIN_MS = THRESHOLD_MS + 4 * sweepPeriodMs(CACHE_TOPIC_AGE_MS);
 const GONE_INSTANCE = "00000000deadbeef";
 const NEVER_READ_INSTANCE = "00000000ceadbeef";
 
@@ -35,80 +30,17 @@ const systemClock = new SystemClock();
 describe.concurrent(
 	"RedisBroker when a broadcast instance is gone without stopping",
 	() => {
-		let inspector: ReturnType<typeof createClient>;
+		let server: InspectedServer;
+		let groups: CacheGroups;
 
 		beforeAll(async () => {
-			inspector = createClient({ url: brokerUrl() });
-			await inspector.connect();
+			server = await InspectedServer.connect();
+			groups = new CacheGroups(server.client);
 		});
 
-		afterAll(() => inspector.destroy());
+		afterAll(() => server.disconnect());
 
-		function refreshingCache({
-			topic,
-			url = brokerUrl(),
-			handler = new RecordingHandler(),
-			probe = new FakeProbe(),
-			slots,
-		}: {
-			readonly topic: Topic;
-			readonly url?: string;
-			readonly handler?: EventHandler;
-			readonly probe?: FakeProbe;
-			readonly slots?: number;
-		}): Flume {
-			const flume = new Flume({
-				namespace: "billing",
-				broker: redisBroker({ url }),
-				probe,
-			});
-
-			flume.topic(topic.name, {
-				retention: Retention.window({ maxAgeMs: AGE_MS }),
-			});
-			flume.on(topic.name, "refresh-cache", handler, {
-				delivery: DeliveryMode.Broadcast,
-				leaseMs: MIN_LEASE_MS,
-				slots,
-			});
-
-			return flume;
-		}
-
-		function groupOfInstance(instanceId: string): string {
-			return `billing:refresh-cache:b:${instanceId}`;
-		}
-
-		async function leftReading(
-			topic: Topic,
-			instanceId: string,
-		): Promise<string> {
-			const key = topicStreamKey(topic);
-			const group = groupOfInstance(instanceId);
-
-			await inspector.xGroupCreate(key, group, "$");
-			await inspector.xReadGroup(group, instanceId, { key, id: ">" });
-
-			return group;
-		}
-
-		async function leftUnread(
-			topic: Topic,
-			instanceId: string,
-		): Promise<string> {
-			const group = groupOfInstance(instanceId);
-
-			await inspector.xGroupCreate(topicStreamKey(topic), group, "$");
-
-			return group;
-		}
-
-		async function groupsOf(topic: Topic): Promise<string[]> {
-			const groups = await inspector.xInfoGroups(topicStreamKey(topic));
-			return groups.map(({ name }) => String(name)).sort();
-		}
-
-		it("destroys its position's group once two observations a threshold apart show it idle, and never the group of a live instance blocked in a read", async () => {
+		it("destroys its group once two observations a threshold apart show it idle, and never that of a live instance blocked in a read", async () => {
 			await using running = new AsyncDisposableStack();
 			const topic = uniqueTopic();
 			const probes = [new FakeProbe(), new FakeProbe()];
@@ -118,15 +50,15 @@ describe.concurrent(
 				),
 			);
 			await Promise.all(live.map((flume) => flume.start()));
-			const read = await leftReading(topic, GONE_INSTANCE);
-			const neverRead = await leftUnread(topic, NEVER_READ_INSTANCE);
+			const read = await groups.leaveRead(topic, GONE_INSTANCE);
+			const neverRead = await groups.leaveUnread(topic, NEVER_READ_INSTANCE);
 			const gone = systemClock.monotonicNow();
 
 			await pollUntil(
 				"the groups of the gone instances are destroyed",
 				async () => {
-					const groups = await groupsOf(topic);
-					return !groups.includes(read) && !groups.includes(neverRead);
+					const names = await groups.names(topic);
+					return !names.includes(read) && !names.includes(neverRead);
 				},
 				REMOVED_WITHIN_MS,
 				systemClock,
@@ -134,11 +66,11 @@ describe.concurrent(
 
 			expect({
 				waitedAThreshold: systemClock.monotonicNow() - gone >= THRESHOLD_MS,
-				groups: await groupsOf(topic),
+				groups: await groups.names(topic),
 				liveGaps: probes.flatMap((probe) => probe.gapCalls),
 			}).toEqual({
 				waitedAThreshold: true,
-				groups: live.map((flume) => groupOfInstance(flume.instanceId)).sort(),
+				groups: live.map((flume) => groups.nameOf(flume.instanceId)).sort(),
 				liveGaps: [],
 			});
 		}, 90_000);
@@ -150,7 +82,7 @@ describe.concurrent(
 				flume.stop(),
 			);
 			await live.start();
-			await leftUnread(topic, GONE_INSTANCE);
+			await groups.leaveUnread(topic, GONE_INSTANCE);
 			const retiring = running.adopt(
 				new Flume({
 					namespace: "billing",
@@ -164,10 +96,10 @@ describe.concurrent(
 				{ topic: topic.name, subscription: "refresh-cache" },
 			]);
 
-			expect(await groupsOf(topic)).toEqual([]);
+			expect(await groups.names(topic)).toEqual([]);
 		});
 
-		it("keeps the group of a live instance whose one slot stays busy past its threshold across a reconnect, and it delivers again once the slot frees", async () => {
+		it("keeps the group of a live instance busy past its threshold across a reconnect, and delivers to it again once its slot frees", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());
 			await using running = new AsyncDisposableStack();
 			const topic = uniqueTopic();
@@ -218,15 +150,15 @@ describe.concurrent(
 				10_000,
 				systemClock,
 			);
-			const gone = await leftReading(topic, GONE_INSTANCE);
+			const gone = await groups.leaveRead(topic, GONE_INSTANCE);
 
 			await pollUntil(
 				"the group of the gone instance is destroyed",
-				async () => !(await groupsOf(topic)).includes(gone),
+				async () => !(await groups.names(topic)).includes(gone),
 				REMOVED_WITHIN_MS,
 				systemClock,
 			);
-			const groups = await groupsOf(topic);
+			const kept = await groups.names(topic);
 			handler.release();
 			await busy.emit(topic.name, "refresh again");
 
@@ -239,7 +171,7 @@ describe.concurrent(
 			await busy.stop();
 
 			expect({
-				kept: groups.includes(groupOfInstance(busy.instanceId)),
+				kept: kept.includes(groups.nameOf(busy.instanceId)),
 				gaps: probes.flatMap((probe) => probe.gapCalls),
 			}).toEqual({ kept: true, gaps: [] });
 		}, 90_000);

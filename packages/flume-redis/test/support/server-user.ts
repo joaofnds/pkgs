@@ -22,7 +22,7 @@ export async function serverUser(
 
 	return {
 		name,
-		url: asUser(name, brokerUrl()),
+		url: asUser({ name, server: brokerUrl() }),
 		[Symbol.asyncDispose]: async () => {
 			await server.aclDelUser(name);
 		},

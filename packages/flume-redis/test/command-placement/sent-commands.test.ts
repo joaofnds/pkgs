@@ -1,15 +1,13 @@
 import { describe, expect, it } from "bun:test";
 import { monitorLine } from "../support/monitor-line";
 import { monitoredHandshake } from "../support/monitored-handshake";
+import { readHandshake } from "../support/read-handshake";
 import { SentCommands } from "./sent-commands";
 
 describe(SentCommands, () => {
 	it("names each command by the connection its handshake named", () => {
 		const sent = new SentCommands();
-		for (const shake of monitoredHandshake("10.0.0.1:5000", {
-			name: "flume:a1:control",
-		}))
-			sent.read(shake);
+		readHandshake(sent, "10.0.0.1:5000", { name: "flume:a1:control" });
 
 		const command = sent.read(monitorLine("10.0.0.1:5000", "TIME"));
 
@@ -107,11 +105,8 @@ describe(SentCommands, () => {
 
 	it("leaves a command unnamed when a connection whose handshake named none reuses the address", () => {
 		const sent = new SentCommands();
-		for (const shake of monitoredHandshake("10.0.0.1:5000", {
-			name: "flume:a1:control",
-		}))
-			sent.read(shake);
-		for (const shake of monitoredHandshake("10.0.0.1:5000")) sent.read(shake);
+		readHandshake(sent, "10.0.0.1:5000", { name: "flume:a1:control" });
+		readHandshake(sent, "10.0.0.1:5000");
 
 		const command = sent.read(monitorLine("10.0.0.1:5000", "TIME"));
 
@@ -177,10 +172,7 @@ describe(SentCommands, () => {
 		it("signs what a new connection on the address of one closed inside a transaction sends as sent outside it", () => {
 			const sent = new SentCommands();
 			const address = "10.0.0.1:5000";
-			for (const shake of monitoredHandshake(address, {
-				name: "flume:a1:transaction",
-			}))
-				sent.read(shake);
+			readHandshake(sent, address, { name: "flume:a1:transaction" });
 			sent.read(
 				monitorLine(address, "WATCH", "flume:{orders}:park:ns:billing"),
 			);

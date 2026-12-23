@@ -15,11 +15,13 @@ export function intercepting<T extends object>(
 			const value = Reflect.get(object, property, object);
 			if (typeof value !== "function") return value;
 
-			const bound = value.bind(object) as Original;
+			const original: Original = (...args) =>
+				Reflect.apply(value, object, args);
 
-			return property === name
-				? (...args: unknown[]) => around(bound, ...args)
-				: bound;
+			if (property === name)
+				return (...args: unknown[]) => around(original, ...args);
+
+			return value.bind(object);
 		},
 	});
 }

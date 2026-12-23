@@ -2,53 +2,36 @@ import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { SystemRandom } from "@joaofnds/flume";
 import { RedisConnection } from "../../src/redis-connection";
 import { trimAcknowledged } from "../../src/trim-acknowledged";
+import { InspectedServer } from "../support/inspected-server";
 import { OpenedConnections } from "../support/opened-connections";
+import { ONE_NODE, storeInNodes } from "../support/store-in-nodes";
 
 const random = new SystemRandom();
 
-/** Both settings at 0 let one node hold every entry of a stream. */
-const ONE_NODE = {
-	"stream-node-max-entries": "0",
-	"stream-node-max-bytes": "0",
-};
-
 describe(trimAcknowledged, () => {
 	const connections = new OpenedConnections();
+	let server: InspectedServer;
 	let control: RedisConnection;
 
 	beforeAll(async () => {
+		server = await InspectedServer.connect();
 		control = await connections.open("node-size-trim-test");
 	});
 
-	afterAll(() => connections.close());
-
-	/** Stores entries at the milliseconds 1 to `count` of a new stream in one node. */
-	async function oneNodeOf(count: number): Promise<string> {
-		const stream = `flume-node-size-trim:${random.id()}`;
-		const previous = await control.configGet(Object.keys(ONE_NODE));
-
-		await control.configSet(ONE_NODE);
-		try {
-			const adds = control.multi();
-
-			for (let ms = 1; ms <= count; ms += 1)
-				adds.xAdd(stream, `${ms}-0`, { envelope: `${ms}` });
-			await adds.exec();
-		} finally {
-			await control.configSet(previous);
-		}
-
-		return stream;
-	}
+	afterAll(async () => {
+		server.disconnect();
+		await connections.close();
+	});
 
 	it("removes what every group acknowledged when one node holds the stream", async () => {
-		const stream = await oneNodeOf(10_100);
-		await control.xGroupCreate(stream, "billing:charge", "10050-0");
+		const stream = `flume-node-size-trim:${random.id()}`;
+		await storeInNodes(server.client, ONE_NODE, { stream, count: 10_100 });
+		await server.client.xGroupCreate(stream, "billing:charge", "10050-0");
 
 		await trimAcknowledged(control, stream, "nothing");
 
-		const first = await control.xRange(stream, "-", "+", { COUNT: 1 });
+		const [first] = await server.streams.ids(stream);
 
-		expect(first?.map((entry) => entry?.id)).toEqual(["10051-0"]);
+		expect(first).toBe("10051-0");
 	});
 });

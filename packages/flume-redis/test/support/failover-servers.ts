@@ -8,7 +8,7 @@ import {
 } from "@joaofnds/flume-test-support";
 import { createClient } from "redis";
 import { topicStreamKey } from "../../src/redis-keys";
-import { RedisClient } from "./redis-reads";
+import { RedisClient } from "./redis-client";
 import { usedMemory } from "./used-memory";
 
 const REPLICATION_FILE = join(__dirname, "..", "..", "replication.yaml");

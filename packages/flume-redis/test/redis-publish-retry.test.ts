@@ -1,50 +1,41 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
 import {
-	Flume,
 	PublishUnknownError,
 	Retention,
 	SystemClock,
 	SystemRandom,
 	Topic,
 } from "@joaofnds/flume";
-import { FakeProbe } from "@joaofnds/flume/testing";
 import { FaultProxy, outcomeOf, pollUntil } from "@joaofnds/flume-test-support";
-import { createClient } from "redis";
-import { redisBroker } from "../src/index";
 import { topicStreamKey } from "../src/redis-keys";
 import { rejectionOf } from "../src/test-support/rejection-of";
 import { brokerUrl } from "./broker-url";
+import { BillingInstances } from "./support/billing-instances";
+import { InspectedServer } from "./support/inspected-server";
 
 const systemClock = new SystemClock();
 const random = new SystemRandom();
 const HOUR_MS = 60 * 60 * 1000;
 
 describe("RedisBroker retry after an unknown emit", () => {
-	let inspector: ReturnType<typeof createClient>;
-	let flumes: Flume[] = [];
+	let server: InspectedServer;
+	const instances = new BillingInstances();
 
 	beforeAll(async () => {
-		inspector = createClient({ url: brokerUrl() });
-		await inspector.connect();
+		server = await InspectedServer.connect();
 	});
 
-	afterAll(() => inspector.destroy());
+	afterAll(() => server.disconnect());
 
-	afterEach(async () => {
-		await Promise.all(flumes.map((flume) => flume.stop()));
-		flumes = [];
-	});
+	afterEach(() => instances.stop());
 
 	it("stores an event once when a retry after a reconnect repeats the id of an emit that went unknown with deduplication on", async () => {
 		using proxy = await FaultProxy.start(brokerUrl());
 		const topic = `orders.${random.id()}`;
-		const flume = new Flume({
-			namespace: "billing",
-			broker: redisBroker({ url: proxy.url, deduplication: true }),
-			probe: new FakeProbe(),
-			publishDeadlineMs: 1_000,
-		});
-		flumes.push(flume);
+		const flume = instances.open(
+			{ url: proxy.url, deduplication: true },
+			{ publishDeadlineMs: 1_000 },
+		);
 		flume.topic(topic, {
 			retention: Retention.window({ maxAgeMs: HOUR_MS }),
 		});
@@ -53,7 +44,7 @@ describe("RedisBroker retry after an unknown emit", () => {
 
 		const first = await rejectionOf(flume.emit(topic, 1, { id: "order-1" }));
 		await repliesDropped;
-		const storedBeforeRetry = await inspector.xLen(
+		const storedBeforeRetry = await server.client.xLen(
 			topicStreamKey(new Topic(topic)),
 		);
 		proxy.sever();
@@ -68,7 +59,7 @@ describe("RedisBroker retry after an unknown emit", () => {
 		expect({
 			first,
 			storedBeforeRetry,
-			stored: await inspector.xLen(topicStreamKey(new Topic(topic))),
+			stored: await server.client.xLen(topicStreamKey(new Topic(topic))),
 		}).toEqual({
 			first: expect.objectContaining({
 				constructor: PublishUnknownError,

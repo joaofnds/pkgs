@@ -1,3 +1,4 @@
+import { SystemRandom } from "@joaofnds/flume";
 import { createClient } from "redis";
 
 interface Barrier {
@@ -7,6 +8,7 @@ interface Barrier {
 
 export class MonitorRecording {
 	private readonly monitor: ReturnType<typeof createClient>;
+	private readonly random = new SystemRandom();
 	private lines: string[] = [];
 	private barrier?: Barrier;
 
@@ -20,7 +22,7 @@ export class MonitorRecording {
 	}
 
 	async take(): Promise<string[]> {
-		const token = `barrier-${crypto.randomUUID()}`;
+		const token = `barrier-${this.random.id()}`;
 		const reached = Promise.withResolvers<void>();
 
 		this.barrier = { token, reached: reached.resolve };

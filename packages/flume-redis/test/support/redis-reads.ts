@@ -5,12 +5,11 @@ import {
 	PendingDeliveries,
 	StoredEvents,
 } from "@joaofnds/flume-test-support";
-import { createClient, RESP_TYPES } from "redis";
+import { RESP_TYPES } from "redis";
 import { ENVELOPE_FIELD, topicStreamKey } from "../../src/redis-keys";
 import { instancePositionGroup } from "../../src/redis-position";
 import { groupOf } from "./group-of";
-
-export type RedisClient = ReturnType<typeof createClient>;
+import { RedisClient } from "./redis-client";
 
 export type RedisRead = <T>(
 	read: (client: RedisClient) => Promise<T>,

@@ -1,0 +1,284 @@
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
+import { EventId, SystemClock } from "@joaofnds/flume";
+import { DEFAULT_LEASE_MS, FakeClock } from "@joaofnds/flume/testing";
+import { FaultProxy, pollUntil } from "@joaofnds/flume-test-support";
+import { REDELIVERY_CHECK_PERIOD_MS } from "../../src/redelivery-check";
+import { RedisBroker } from "../../src/redis-broker";
+import { READ_BLOCK_MS } from "../../src/redis-connection";
+import { topicStreamKey } from "../../src/redis-keys";
+import { brokerUrl } from "../broker-url";
+import { monitored } from "../monitored-commands";
+import { abandonDelivery } from "../support/abandon-delivery";
+import { ClaimedDelivery } from "../support/claimed-delivery";
+import { connectionsRunning } from "../support/connections-running";
+import { deliverOnFreshInstances } from "../support/deliver-on-fresh-instances";
+import { DeliveryGate } from "../support/delivery-gate";
+import { flumeInstance } from "../support/flume-instance";
+import { InspectedServer } from "../support/inspected-server";
+import { OpenedBrokers } from "../support/opened-brokers";
+import { publishEach } from "../support/publish-each";
+import { RecordingDeliveries } from "../support/recording-deliveries";
+
+const systemClock = new SystemClock();
+
+describe(RedisBroker, () => {
+	let server: InspectedServer;
+	const brokers = new OpenedBrokers();
+
+	beforeAll(async () => {
+		server = await InspectedServer.connect();
+	});
+
+	afterEach(() => brokers.close());
+
+	afterAll(() => server.disconnect());
+
+	describe("consume", () => {
+		describe("when a delivery has idled past its lease", () => {
+			it("claims it as its next attempt before it reads a new entry", async () => {
+				const { topic, broker, sub } = await brokers.declare();
+				const group = server.groupOf(sub);
+				const id = await abandonDelivery(broker, topic, group);
+				await broker.publish(
+					topic,
+					new Uint8Array([2]),
+					new EventId({ producer: "billing", value: "fresh" }),
+				);
+				const deliveries = new RecordingDeliveries();
+
+				await brokers.consume(broker, sub, deliveries.deliver);
+				await deliveries.untilCount(2);
+
+				expect(
+					deliveries.messages.map(({ id, deliveryCount }) => ({
+						id,
+						deliveryCount,
+					})),
+				).toEqual([
+					{ id, deliveryCount: 2 },
+					{ id: expect.not.stringMatching(id), deliveryCount: 1 },
+				]);
+			});
+
+			it("claims every such delivery before it reads a new entry, however few its slots", async () => {
+				const { topic, broker, sub } = await brokers.declare({
+					instance: flumeInstance(new FakeClock()),
+					slots: 1,
+				});
+				const group = server.groupOf(sub);
+				const claimable = [
+					await abandonDelivery(broker, topic, group),
+					await abandonDelivery(broker, topic, group),
+				];
+				await publishEach(broker, topic, ["fresh-1", "fresh-2"]);
+				const deliveries = new RecordingDeliveries();
+
+				await brokers.consume(broker, sub, deliveries.deliver);
+				await deliveries.untilCount(4);
+
+				expect(deliveries.ids.slice(0, 2)).toEqual(claimable);
+			});
+
+			it("claims it ahead of a backlog once a second has passed since it last asked", async () => {
+				const clock = new FakeClock();
+				const { topic, broker, sub } = await brokers.declare({
+					instance: flumeInstance(clock),
+					slots: 1,
+				});
+				const group = server.groupOf(sub);
+				await publishEach(broker, topic, ["held"]);
+				const gate = new DeliveryGate();
+				await brokers.consume(broker, sub, gate.deliver);
+				await gate.deliveries.untilCount(1);
+				const claimable = await abandonDelivery(broker, topic, group);
+				await publishEach(broker, topic, ["fresh"]);
+
+				clock.advance(REDELIVERY_CHECK_PERIOD_MS);
+				gate.open();
+				await gate.deliveries.untilCount(3);
+
+				expect(gate.deliveries.ids[1]).toBe(claimable);
+			});
+
+			it("claims it within a second or so when its topic holds no new entry", async () => {
+				const { topic, broker, sub } = await brokers.declare({ slots: 1 });
+				const group = server.groupOf(sub);
+				await publishEach(broker, topic, ["held"]);
+				const gate = new DeliveryGate();
+				await brokers.consume(broker, sub, gate.deliver);
+				await gate.deliveries.untilCount(1);
+				const claimable = await abandonDelivery(broker, topic, group);
+
+				gate.open();
+				await gate.deliveries.untilCount(2, READ_BLOCK_MS - 1_000);
+
+				expect(gate.deliveries.ids[1]).toBe(claimable);
+			});
+
+			it("lists only entries idle past the lease, no more than its free slots", async () => {
+				const { topic, broker, sub } = await brokers.declare({ slots: 1 });
+				const group = server.groupOf(sub);
+				await abandonDelivery(broker, topic, group);
+				await abandonDelivery(broker, topic, group);
+				const deliveries = new RecordingDeliveries();
+
+				const commands = await monitored(server.client, async () => {
+					await brokers.consume(broker, sub, deliveries.deliver);
+					await pollUntil(
+						"a claimed entry is delivered",
+						() => deliveries.messages.length > 0,
+						10_000,
+						systemClock,
+					);
+				});
+
+				expect(
+					commands.find(
+						({ args }) =>
+							args[0] === "XPENDING" && args[1] === topicStreamKey(topic),
+					)?.args,
+				).toEqual([
+					"XPENDING",
+					topicStreamKey(topic),
+					"shipping:label",
+					"IDLE",
+					String(DEFAULT_LEASE_MS),
+					"-",
+					"+",
+					"1",
+				]);
+			});
+
+			it("claims on the reading connection and acknowledges on the control connection", async () => {
+				const instance = flumeInstance();
+				const { topic, broker, sub } = await brokers.declare({ instance });
+				const group = server.groupOf(sub);
+				await abandonDelivery(broker, topic, group);
+				const acknowledged = Promise.withResolvers<void>();
+
+				const commands = await monitored(server.client, async () => {
+					await brokers.consume(broker, sub, async (msg) => {
+						await msg.ack();
+						acknowledged.resolve();
+					});
+					await acknowledged.promise;
+				});
+
+				const reader = `flume:${instance.id}:read:${topic.name}:shipping:label`;
+
+				expect({
+					listings: connectionsRunning(commands, "XPENDING"),
+					claims: connectionsRunning(commands, "XCLAIM"),
+					acknowledgements: connectionsRunning(commands, "XACK"),
+				}).toEqual({
+					listings: [reader],
+					claims: [reader],
+					acknowledgements: [`flume:${instance.id}:control`],
+				});
+			});
+
+			it("drops a trimmed entry from the pending list without delivering it", async () => {
+				const { topic, broker, sub } = await brokers.declare();
+				const group = server.groupOf(sub);
+				const id = await abandonDelivery(broker, topic, group);
+				await server.client.xDel(topicStreamKey(topic), id);
+				const deliveries = new RecordingDeliveries();
+
+				await brokers.consume(broker, sub, deliveries.deliver);
+				await pollUntil(
+					"the pending list empties",
+					async () => (await group.pendingCount()) === 0,
+					10_000,
+					systemClock,
+				);
+
+				expect(deliveries.messages).toEqual([]);
+			});
+
+			it("keeps one consumer in its group across ten instance restarts", async () => {
+				const { topic, sub } = await brokers.declare();
+
+				await deliverOnFreshInstances(brokers, sub, 10);
+
+				const members = await server.client.xInfoConsumers(
+					topicStreamKey(topic),
+					"shipping:label",
+				);
+
+				expect(members.map(({ name }) => name)).toEqual(["competing"]);
+			});
+
+			describe("when another instance may hold it", () => {
+				const OTHER_CLAIM_IDLE_MS = 1_000;
+
+				it("finds a delivery it alone claimed held", async () => {
+					const delivery = await ClaimedDelivery.start({ server, brokers });
+					const msg = await delivery.first();
+
+					const holds = [await msg.extend(), await msg.nack()];
+
+					expect(holds).toEqual(["held", "held"]);
+				});
+
+				it("finds a delivery another instance claimed fenced, and leaves that claim in place", async () => {
+					const delivery = await ClaimedDelivery.start({ server, brokers });
+					const msg = await delivery.first();
+					await delivery.group.claim(delivery.id, {
+						idleMs: OTHER_CLAIM_IDLE_MS,
+					});
+
+					const holds = [await msg.extend(), await msg.nack()];
+
+					expect(holds).toEqual(["fenced", "fenced"]);
+
+					const entry = await delivery.group.pendingEntry(delivery.id);
+					const idle = entry?.millisecondsSinceLastDelivery;
+
+					expect(idle).toBeGreaterThanOrEqual(OTHER_CLAIM_IDLE_MS);
+					expect(idle).toBeLessThan(DEFAULT_LEASE_MS);
+				});
+
+				it("finds a delivery fenced once its entry left the pending list", async () => {
+					const delivery = await ClaimedDelivery.start({ server, brokers });
+					const msg = await delivery.first();
+					await delivery.group.acknowledge(delivery.id);
+
+					const hold = await msg.extend();
+
+					expect(hold).toBe("fenced");
+				});
+
+				it("counts its claim from its listing, so a claim by another instance between the two fences it from the start", async () => {
+					using proxy = await FaultProxy.start(brokerUrl());
+					const claiming = proxy.stallOn("XCLAIM");
+					const delivery = await ClaimedDelivery.start(
+						{ server, brokers },
+						proxy,
+					);
+					await claiming;
+					await delivery.group.claim(delivery.id, {
+						idleMs: OTHER_CLAIM_IDLE_MS,
+					});
+					await delivery.group.leaveIdle(delivery.id);
+
+					proxy.resume();
+					const msg = await delivery.first();
+
+					expect(msg.deliveryCount).toBe(2);
+					expect(await msg.extend()).toBe("fenced");
+				});
+
+				it("delivers again what a stale hand-back released, and fences the holder it released it from", async () => {
+					const delivery = await ClaimedDelivery.start({ server, brokers });
+					const first = await delivery.first();
+
+					await delivery.group.leaveIdle(delivery.id);
+					await delivery.untilDelivered(2);
+
+					expect(delivery.deliveryCounts).toEqual([2, 3]);
+					expect(await first.extend()).toBe("fenced");
+				});
+			});
+		});
+	});
+});

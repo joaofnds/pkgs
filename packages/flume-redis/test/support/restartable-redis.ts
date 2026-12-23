@@ -2,7 +2,7 @@ import { join } from "node:path";
 import { Random } from "@joaofnds/flume";
 import { ComposeProject } from "@joaofnds/flume-test-support";
 import { createClient } from "redis";
-import { RedisClient } from "./redis-reads";
+import { RedisClient } from "./redis-client";
 
 const RESTART_FILE = join(__dirname, "..", "..", "restart.yaml");
 const SERVICE = "redis";
@@ -40,6 +40,10 @@ export class RestartableRedis implements AsyncDisposable {
 		} finally {
 			client.destroy();
 		}
+	}
+
+	streamLength(stream: string): Promise<number> {
+		return this.withClient((client) => client.xLen(stream));
 	}
 
 	async [Symbol.asyncDispose](): Promise<void> {

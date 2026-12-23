@@ -1,0 +1,146 @@
+import {
+	Broker,
+	DeliveredMessage,
+	EventId,
+	FlumeInstance,
+	RunningConsumer,
+	Subscription,
+	Topic,
+} from "@joaofnds/flume";
+import { Declarer } from "@joaofnds/flume/testing";
+import { redisBroker } from "../../src/redis-broker";
+import { RedisBrokerOptions } from "../../src/redis-broker-options";
+import { brokerUrl } from "../broker-url";
+import { declaration } from "./declaration";
+import { flumeInstance } from "./flume-instance";
+import { uniqueTopic } from "./unique-topic";
+
+export interface BrokerSetup extends Partial<RedisBrokerOptions> {
+	readonly instance?: FlumeInstance;
+}
+
+export interface SubscriptionSetup extends BrokerSetup {
+	readonly topic?: Topic;
+	readonly slots?: number;
+}
+
+export interface HoldSetup extends SubscriptionSetup {
+	readonly removesAcknowledged?: boolean;
+}
+
+export interface DeclaredSubscription {
+	readonly topic: Topic;
+	readonly broker: Broker;
+	readonly sub: Subscription;
+}
+
+export interface HeldMessage extends DeclaredSubscription {
+	readonly consumer: RunningConsumer;
+	readonly msg: DeliveredMessage;
+}
+
+export class OpenedBrokers implements AsyncDisposable {
+	private readonly brokers: Broker[] = [];
+	private readonly consumers: RunningConsumer[] = [];
+
+	build({
+		instance = flumeInstance(),
+		url = brokerUrl(),
+		...options
+	}: BrokerSetup = {}): Broker {
+		const broker = redisBroker({ url, ...options })(instance);
+
+		this.brokers.push(broker);
+
+		return broker;
+	}
+
+	async connect(setup: BrokerSetup = {}): Promise<Broker> {
+		const broker = this.build(setup);
+
+		await broker.connect(new AbortController().signal);
+
+		return broker;
+	}
+
+	async declare({
+		topic = uniqueTopic(),
+		slots,
+		...setup
+	}: SubscriptionSetup = {}): Promise<DeclaredSubscription> {
+		const broker = await this.connect(setup);
+		const declared = declaration(topic, slots);
+
+		await new Declarer(broker.topology).declare(declared);
+
+		return { topic, broker, sub: declared.subscriptions[0] };
+	}
+
+	async consume(
+		broker: Broker,
+		sub: Subscription,
+		deliver: (msg: DeliveredMessage) => Promise<void>,
+		{
+			removesAcknowledged = false,
+		}: Pick<HoldSetup, "removesAcknowledged"> = {},
+	): Promise<RunningConsumer> {
+		const consumer = await broker.prepare(
+			sub,
+			{ leaseMs: sub.leaseMs, removesAcknowledged },
+			deliver,
+		);
+
+		this.consumers.push(consumer);
+		await consumer.activate();
+
+		return consumer;
+	}
+
+	async firstDelivery(
+		broker: Broker,
+		sub: Subscription,
+	): Promise<DeliveredMessage> {
+		const delivered = Promise.withResolvers<DeliveredMessage>();
+
+		await this.consume(broker, sub, async (msg) => delivered.resolve(msg));
+
+		return delivered.promise;
+	}
+
+	async hold({
+		removesAcknowledged,
+		...setup
+	}: HoldSetup = {}): Promise<HeldMessage> {
+		const { topic, broker, sub } = await this.declare(setup);
+		const delivered = Promise.withResolvers<DeliveredMessage>();
+		const consumer = await this.consume(
+			broker,
+			sub,
+			async (msg) => delivered.resolve(msg),
+			{ removesAcknowledged },
+		);
+
+		await broker.publish(
+			topic,
+			new Uint8Array([1]),
+			new EventId({ producer: "billing", value: "e-1" }),
+		);
+
+		return { topic, broker, sub, consumer, msg: await delivered.promise };
+	}
+
+	async close(): Promise<void> {
+		await Promise.all(
+			this.consumers.splice(0).map((consumer) => consumer.stop()),
+		);
+		await Promise.all(
+			this.brokers
+				.splice(0)
+				.map((broker) => broker.close(new AbortController().signal)),
+		);
+	}
+
+	[Symbol.asyncDispose](): Promise<void> {
+		return this.close();
+	}
+}

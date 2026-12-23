@@ -21,16 +21,15 @@ import {
 	revokedSubscriptionScenario,
 	severInFlight,
 } from "@joaofnds/flume-test-support";
-import { createClient, SimpleError } from "redis";
-import { redisBroker } from "../src/index";
+import { SimpleError } from "redis";
+import { redisBroker } from "../src/redis-broker";
 import { READ_BLOCK_MS, READ_SOCKET_TIMEOUT_MS } from "../src/redis-connection";
 import { topicStreamKey } from "../src/redis-keys";
 import { CHECK_INTERVAL_MS } from "../src/redis-liveness";
 import { RecordingBrokerProbe } from "../src/test-support/recording-broker-probe";
 import { brokerUrl } from "./broker-url";
-import { connectionIdsNamed } from "./support/connection-ids-named";
+import { InspectedServer } from "./support/inspected-server";
 import { pendingIn, positionsIn, storedEventsIn } from "./support/redis-reads";
-import { serverUser } from "./support/server-user";
 import { SlowEmits } from "./support/slow-emits";
 
 const systemClock = new SystemClock();
@@ -44,18 +43,17 @@ const POSITION_REMOVED_WITHIN_MS =
 	4 * sweepPeriodMs(PAUSED_BROADCAST_TOPIC_AGE_MS);
 
 describe.concurrent("RedisBroker under the fault scenarios", () => {
-	let inspector: ReturnType<typeof createClient>;
+	let server: InspectedServer;
 
 	beforeAll(async () => {
-		inspector = createClient({ url: brokerUrl() });
-		await inspector.connect();
+		server = await InspectedServer.connect();
 	});
 
-	afterAll(() => inspector.destroy());
+	afterAll(() => server.disconnect());
 
-	const storedEvents = storedEventsIn((read) => read(inspector));
-	const pending = pendingIn((read) => read(inspector));
-	const positions = positionsIn((read) => read(inspector));
+	const storedEvents = storedEventsIn((read) => read(server.client));
+	const pending = pendingIn((read) => read(server.client));
+	const positions = positionsIn((read) => read(server.client));
 
 	it.each([
 		{ interruptBeforeAck: false, interrupted: 0 },
@@ -64,6 +62,7 @@ describe.concurrent("RedisBroker under the fault scenarios", () => {
 		"reports each event settled once across a cut and a restart, interrupting a handler: $interruptBeforeAck",
 		async ({ interruptBeforeAck, interrupted }) => {
 			using proxy = await FaultProxy.start(brokerUrl());
+			const urls = { initial: proxy.url, restart: brokerUrl() };
 
 			const evidence = await deliveryEvidenceScenario({
 				clock: systemClock,
@@ -74,10 +73,7 @@ describe.concurrent("RedisBroker under the fault scenarios", () => {
 				interruptBeforeAck,
 				storedEvents,
 				pending,
-				broker: (phase) =>
-					redisBroker({
-						url: phase === "initial" ? proxy.url : brokerUrl(),
-					}),
+				broker: (phase) => redisBroker({ url: urls[phase] }),
 				cut: async () => {
 					proxy.refuseNew();
 					proxy.sever();
@@ -172,11 +168,11 @@ describe.concurrent("RedisBroker under the fault scenarios", () => {
 				positions,
 				fault: async () => {
 					const name = halfOpen.silence(named);
-					const silenced = await connectionIdsNamed(inspector, name);
+					const silenced = await server.connections.idsNamed(name);
 					await pollUntil(
 						`${name} is closed and dialled again`,
 						async () => {
-							const ids = await connectionIdsNamed(inspector, name);
+							const ids = await server.connections.idsNamed(name);
 							return (
 								ids.length > 0 && ids.every((id) => !silenced.includes(id))
 							);
@@ -198,7 +194,7 @@ describe.concurrent("RedisBroker under the fault scenarios", () => {
 		{ role: "publishing", suffix: ":publish", maxEntries: undefined },
 		{ role: "control", suffix: ":control", maxEntries: 1_000_000 },
 	])(
-		"dials a half-open $role connection again within its socket timeout while emits keep writing to it, reporting the broker disconnected and back",
+		"dials a half-open $role connection again within its socket timeout while emits write to it, reporting the outage and the return",
 		async ({ suffix, maxEntries }) => {
 			using proxy = await FaultProxy.start(brokerUrl());
 			const halfOpen = new HalfOpenRedisConnections();
@@ -212,12 +208,12 @@ describe.concurrent("RedisBroker under the fault scenarios", () => {
 				broker: redisBroker({ url: proxy.url, probe }),
 			});
 			const name = halfOpen.silence((named) => named.endsWith(suffix));
-			const silenced = await connectionIdsNamed(inspector, name);
+			const silenced = await server.connections.idsNamed(name);
 
 			await pollUntil(
 				`${name} is dialled again`,
 				async () => {
-					const ids = await connectionIdsNamed(inspector, name);
+					const ids = await server.connections.idsNamed(name);
 					return ids.length > 0 && ids.every((id) => !silenced.includes(id));
 				},
 				SOCKET_TIMEOUT_MS + CHECK_INTERVAL_MS + REDIAL_MS,
@@ -276,8 +272,9 @@ describe.concurrent("RedisBroker under the fault scenarios", () => {
 		);
 	}, 90_000);
 
-	it("hands a delivery its holder kept while paused past the lease to another instance, and the holder finds it fenced, extends it no more and acknowledges it", async () => {
+	it("gives a paused holder's delivery to another instance past the lease, and the fenced holder stops extending it and acknowledges it", async () => {
 		using proxy = await FaultProxy.start(brokerUrl());
+		const urls = { paused: proxy.url, other: brokerUrl() };
 
 		const evidence = await pausedHolderScenario({
 			clock: systemClock,
@@ -287,8 +284,7 @@ describe.concurrent("RedisBroker under the fault scenarios", () => {
 			settleWithinMs: LEASE_MS + 15_000,
 			storedEvents,
 			pending,
-			broker: (role) =>
-				redisBroker({ url: role === "paused" ? proxy.url : brokerUrl() }),
+			broker: (role) => redisBroker({ url: urls[role] }),
 			pause: async () => proxy.stall(),
 			resume: async () => proxy.resume(),
 		});
@@ -303,6 +299,7 @@ describe.concurrent("RedisBroker under the fault scenarios", () => {
 
 	it("recreates a broadcast position removed while its instance was paused, reports the gap, and delivers to it again", async () => {
 		using proxy = await FaultProxy.start(brokerUrl());
+		const urls = { paused: proxy.url, other: brokerUrl() };
 
 		const evidence = await pausedBroadcastScenario({
 			clock: systemClock,
@@ -313,8 +310,7 @@ describe.concurrent("RedisBroker under the fault scenarios", () => {
 			settleWithinMs: 15_000,
 			storedEvents,
 			positions,
-			broker: (role) =>
-				redisBroker({ url: role === "paused" ? proxy.url : brokerUrl() }),
+			broker: (role) => redisBroker({ url: urls[role] }),
 			pause: async () => proxy.stall(),
 			resume: async () => proxy.resume(),
 		});
@@ -332,8 +328,8 @@ describe.concurrent("RedisBroker under the fault scenarios", () => {
 		});
 	}, 120_000);
 
-	it("ends only the subscription whose topic's keys its user lost the rights to, with the server's refusal, and the other keeps taking events", async () => {
-		await using user = await serverUser(inspector, ["~*", "&*", "+@all"]);
+	it("ends only the subscription whose topic's keys its user may no longer use, with the server's refusal, while the other takes events", async () => {
+		await using user = await server.unrestrictedUser();
 		const topics = {
 			revoked: `orders.${random.id()}`,
 			kept: `invoices.${random.id()}`,
@@ -348,7 +344,7 @@ describe.concurrent("RedisBroker under the fault scenarios", () => {
 			pending,
 			broker: redisBroker({ url: user.url }),
 			revoke: async () => {
-				await inspector.aclSetUser(user.name, [
+				await server.client.aclSetUser(user.name, [
 					"resetkeys",
 					`~flume:{${topics.kept}}:*`,
 				]);
@@ -386,7 +382,7 @@ describe.concurrent("RedisBroker under the fault scenarios", () => {
 			storedEvents,
 			broker: redisBroker({ url: brokerUrl() }),
 			deleteTopology: async () => {
-				await inspector.del(topicStreamKey(new Topic(topic)));
+				await server.client.del(topicStreamKey(new Topic(topic)));
 			},
 		});
 

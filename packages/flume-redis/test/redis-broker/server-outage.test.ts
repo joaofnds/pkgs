@@ -1,0 +1,408 @@
+import {
+	afterAll,
+	afterEach,
+	beforeAll,
+	beforeEach,
+	describe,
+	expect,
+	it,
+} from "bun:test";
+import { EventId, PublishRefusedError, SystemClock } from "@joaofnds/flume";
+import {
+	createFlumeInstance,
+	FakeClock,
+	FakeRandom,
+	PUBLISH_WINDOW_MAX_COUNT,
+} from "@joaofnds/flume/testing";
+import {
+	FaultProxy,
+	HeldHandler,
+	pollUntil,
+	tally,
+} from "@joaofnds/flume-test-support";
+import { RedisBroker } from "../../src/redis-broker";
+import { topicStreamKey } from "../../src/redis-keys";
+import { RecordingBrokerProbe } from "../../src/test-support/recording-broker-probe";
+import { brokerUrl } from "../broker-url";
+import { BillingInstances } from "../support/billing-instances";
+import { cutOff } from "../support/cut-off";
+import { emitEachSecond } from "../support/emit-each-second";
+import { errorReply } from "../support/error-reply";
+import { flumeInstance } from "../support/flume-instance";
+import { GatedSubscription } from "../support/gated-subscription";
+import { InspectedServer } from "../support/inspected-server";
+import { OpenedBrokers } from "../support/opened-brokers";
+import { publishOutcome } from "../support/publish-outcome";
+import { RecordingDeliveries } from "../support/recording-deliveries";
+import { replyCodesOf } from "../support/reply-codes-of";
+import { uniqueTopic } from "../support/unique-topic";
+
+const OUTAGE_SECONDS = 60;
+const systemClock = new SystemClock();
+
+describe(RedisBroker, () => {
+	let server: InspectedServer;
+	const brokers = new OpenedBrokers();
+	const instances = new BillingInstances();
+
+	beforeAll(async () => {
+		server = await InspectedServer.connect();
+	});
+
+	afterEach(async () => {
+		await instances.stop();
+		await brokers.close();
+	});
+
+	afterAll(() => server.disconnect());
+
+	describe("when the server cannot serve for a while", () => {
+		it.each([
+			{
+				situation: "a script keeps it busy",
+				start: () => server.faults.busyScript(),
+				reply: "BUSY",
+			},
+			{
+				situation: "it reloads its dataset",
+				start: () => server.faults.slowReload(),
+				reply: "LOADING",
+			},
+		])(
+			"keeps running while $situation, reports each failed read with the reply, and delivers again on the same connections after",
+			async ({ start, reply }) => {
+				const instance = createFlumeInstance({
+					clock: systemClock,
+					random: new FakeRandom(0.5),
+				});
+				using subscription = await GatedSubscription.start(brokers, {
+					instance,
+				});
+				await subscription.holdFirst();
+				const before = await server.connections.of(instance.id);
+				await using fault = await start();
+				subscription.open();
+				await subscription.untilReadFails();
+				const whileFailing = subscription.status;
+
+				await fault.end();
+				await subscription.publish(2);
+				await subscription.untilReceived(2);
+
+				expect([
+					whileFailing,
+					subscription.received,
+					subscription.status,
+					await server.connections.of(instance.id),
+					replyCodesOf(subscription.failures),
+				]).toEqual([
+					"running",
+					[new Uint8Array([1]), new Uint8Array([2])],
+					"running",
+					before,
+					[reply],
+				]);
+			},
+		);
+
+		it("keeps the subscription running while it is a replica cut off from its primary, and delivers again once it is a primary", async () => {
+			using subscription = await GatedSubscription.start(brokers, {
+				instance: createFlumeInstance({
+					clock: systemClock,
+					random: new FakeRandom(0.5),
+				}),
+			});
+			await subscription.holdFirst();
+			await using fault = await server.faults.replicaOfMissingPrimary();
+			subscription.open();
+			await subscription.untilReadFails();
+			const whileFailing = subscription.status;
+
+			await fault.end();
+			await subscription.until(
+				"the broker is connected to a primary",
+				() => subscription.broker.connected,
+			);
+			await subscription.publish(2);
+			await subscription.untilReceived(2);
+
+			expect([
+				whileFailing,
+				subscription.received,
+				subscription.status,
+			]).toEqual([
+				"running",
+				[new Uint8Array([1]), new Uint8Array([2])],
+				"running",
+			]);
+		});
+
+		it.each([
+			{
+				situation: "a script keeps it busy",
+				start: () => server.faults.busyScript(),
+				reply: "BUSY",
+			},
+			{
+				situation: "it reloads its dataset",
+				start: () => server.faults.slowReload(),
+				reply: "LOADING",
+			},
+			{
+				situation: "it is a replica cut off from its primary",
+				start: () => server.faults.replicaOfMissingPrimary(),
+				reply: "READONLY",
+			},
+		])(
+			"refuses an emit as unavailable while $situation, keeping the server's reply and storing nothing",
+			async ({ start, reply }) => {
+				const { topic, broker } = await brokers.declare();
+				const eventId = new EventId({ producer: "billing", value: "e-1" });
+				const fault = await start();
+
+				const refusal = await publishOutcome(broker, topic, eventId);
+
+				await fault.end();
+
+				expect({
+					refusal,
+					stored: await server.client.xLen(topicStreamKey(topic)),
+				}).toEqual({
+					refusal: expect.objectContaining({
+						constructor: PublishRefusedError,
+						reason: "unavailable",
+						eventId,
+						cause: errorReply(reply),
+					}),
+					stored: 0,
+				});
+			},
+		);
+
+		describe("when its connections drop and reconnect into it", () => {
+			it.each([
+				{
+					situation: "a script keeps it busy",
+					start: () => server.faults.busyScript(),
+				},
+				{
+					situation: "it reloads its dataset",
+					start: () => server.faults.slowReload(),
+				},
+				{
+					situation: "it is a replica cut off from its primary",
+					start: () => server.faults.replicaOfMissingPrimary(),
+				},
+			])(
+				"keeps the subscription running while $situation and delivers again on connections of the same names once it can",
+				async ({ start }) => {
+					using proxy = await FaultProxy.start(brokerUrl());
+					const instance = flumeInstance();
+					const probe = new RecordingBrokerProbe();
+					const { topic, broker, sub } = await brokers.declare({
+						instance,
+						url: proxy.url,
+						probe,
+					});
+					const deliveries = new RecordingDeliveries();
+					const consumer = await brokers.consume(
+						broker,
+						sub,
+						deliveries.deliver,
+					);
+					const before = await server.connections.namesOf(instance.id);
+					await using fault = await start();
+					proxy.sever();
+					await pollUntil(
+						"the broker reports a disconnect",
+						() => probe.connectionEvents.includes("disconnected"),
+						5_000,
+						systemClock,
+					);
+
+					await fault.end();
+					await pollUntil(
+						"the broker reconnects",
+						() => broker.connected,
+						15_000,
+						systemClock,
+					);
+					await broker.publish(
+						topic,
+						new Uint8Array([2]),
+						new EventId({ producer: "billing", value: "e-2" }),
+					);
+					await deliveries.untilCount(1);
+
+					expect([
+						deliveries.messages[0].body,
+						consumer.lifetime.state.status,
+						await server.connections.namesOf(instance.id),
+					]).toEqual([new Uint8Array([2]), "running", before]);
+				},
+				30_000,
+			);
+		});
+
+		describe("when a read fails while the connection stays up", () => {
+			let clock: FakeClock;
+
+			beforeEach(() => {
+				clock = new FakeClock();
+			});
+
+			it("stops while it pauses", async () => {
+				using subscription = await GatedSubscription.start(brokers, {
+					instance: createFlumeInstance({
+						clock,
+						random: new FakeRandom(0.5),
+					}),
+				});
+				await using _ = await subscription.readFromBusyServer(server.faults);
+
+				await subscription.consumer.stop();
+
+				expect(subscription.status).toBe("stopped");
+			});
+
+			it("pauses for the first delay again after a successful read ends a run of failures", async () => {
+				using subscription = await GatedSubscription.start(brokers, {
+					instance: createFlumeInstance({
+						clock,
+						random: new FakeRandom(0.5),
+					}),
+				});
+				await using busy = await subscription.readFromBusyServer(server.faults);
+				clock.advance(125);
+				await subscription.until(
+					"the second failed read pauses",
+					() => clock.pendingTimers === 1,
+				);
+				await busy.end();
+				await subscription.publish(2);
+				clock.advance(250);
+				await subscription.untilReceived(2);
+				await using busyAgain = await server.faults.busyScript();
+				subscription.release();
+				await subscription.untilReadFails();
+				await busyAgain.end();
+				await subscription.publish(3);
+
+				clock.advance(125);
+
+				await subscription.untilReceived(3);
+			});
+
+			it("reads again as soon as its reading connection is back instead of waiting out its pause", async () => {
+				using proxy = await FaultProxy.start(brokerUrl());
+				using subscription = await GatedSubscription.start(brokers, {
+					url: proxy.url,
+					instance: createFlumeInstance({
+						clock,
+						random: new FakeRandom(0.5),
+					}),
+				});
+				await using busy = await subscription.readFromBusyServer(server.faults);
+				await busy.end();
+				await cutOff(proxy, subscription.broker);
+
+				proxy.acceptNew();
+
+				await subscription.until(
+					"the broker reconnects",
+					() => subscription.broker.connected,
+				);
+				await subscription.publish(2);
+				await subscription.untilReceived(2);
+
+				expect(subscription.status).toBe("running");
+			});
+		});
+	});
+
+	describe("when the server ends a waiting read with an error", () => {
+		it("delivers again on the same subscription", async () => {
+			const instance = flumeInstance();
+			const { topic, broker, sub } = await brokers.declare({ instance });
+			const deliveries = new RecordingDeliveries();
+			const consumer = await brokers.consume(broker, sub, deliveries.deliver);
+			const reader = await server.connections.readingIdOf(instance);
+			await pollUntil(
+				"the waiting read is unblocked",
+				async () => (await server.client.clientUnblock(reader, "ERROR")) === 1,
+				5_000,
+				systemClock,
+			);
+
+			await broker.publish(
+				topic,
+				new Uint8Array([2]),
+				new EventId({ producer: "billing", value: "e-2" }),
+			);
+			await deliveries.untilCount(1);
+
+			expect([
+				deliveries.messages[0].body,
+				consumer.lifetime.state.status,
+			]).toEqual([new Uint8Array([2]), "running"]);
+		});
+	});
+
+	describe("when the server is unreachable for a minute under publish load", () => {
+		it("refuses every emit as disconnected and stores none", async () => {
+			using proxy = await FaultProxy.start(brokerUrl());
+			const topic = uniqueTopic();
+			const handler = new HeldHandler();
+			const clock = new FakeClock();
+			const flume = instances.open({ url: proxy.url }, { clock });
+			flume.topic(topic.name);
+			flume.on(topic.name, "charge", handler);
+			await flume.start();
+			const slots = 4;
+			await Promise.all(
+				Array.from({ length: slots }, (_, order) =>
+					flume.emit(topic.name, { order }),
+				),
+			);
+			await pollUntil(
+				"every slot is held",
+				() => handler.running === slots,
+				5_000,
+				systemClock,
+			);
+
+			proxy.refuseNew();
+			proxy.sever();
+			await pollUntil(
+				"the broker reads disconnected",
+				() => !flume.status().connected,
+				5_000,
+				systemClock,
+			);
+			const outcomes = await emitEachSecond({
+				flume,
+				topic,
+				clock,
+				seconds: OUTAGE_SECONDS,
+			});
+			proxy.acceptNew();
+			await pollUntil(
+				"the broker reads connected",
+				() => flume.status().connected,
+				10_000,
+				systemClock,
+			);
+			const stored = await server.client.xLen(topicStreamKey(topic));
+			handler.release();
+			await flume.stop();
+
+			expect({
+				outcomes: tally(outcomes),
+				storedDuringOutage: stored - slots,
+			}).toEqual({
+				outcomes: { disconnected: OUTAGE_SECONDS * PUBLISH_WINDOW_MAX_COUNT },
+				storedDuringOutage: 0,
+			});
+		});
+	});
+});

@@ -1,0 +1,86 @@
+import { Clock, FlumeInstance } from "@joaofnds/flume";
+import { pollUntil } from "@joaofnds/flume-test-support";
+import { RedisClient } from "./redis-client";
+
+export interface NamedConnection {
+	readonly id: number;
+	readonly name: string;
+}
+
+export class ServerConnections {
+	constructor(
+		private readonly client: RedisClient,
+		private readonly clock: Clock,
+	) {}
+
+	async of(instanceId: string): Promise<NamedConnection[]> {
+		const clients = await this.client.clientList();
+		return clients
+			.filter(({ name }) => name.startsWith(`flume:${instanceId}:`))
+			.map(({ id, name }) => ({ id, name }))
+			.sort((a, b) => a.name.localeCompare(b.name));
+	}
+
+	async namesOf(instanceId: string): Promise<string[]> {
+		return (await this.of(instanceId)).map(({ name }) => name);
+	}
+
+	async idsNamed(name: string): Promise<number[]> {
+		const clients = await this.client.clientList();
+		return clients.filter((client) => client.name === name).map(({ id }) => id);
+	}
+
+	async readingIdOf(instance: FlumeInstance): Promise<number> {
+		const reader = (await this.of(instance.id)).find(({ name }) =>
+			name.startsWith(`flume:${instance.id}:read:`),
+		);
+		if (reader === undefined)
+			throw new Error(`${instance.id} has no reading connection`);
+
+		return reader.id;
+	}
+
+	async waitingReaderIdsOf(instance: FlumeInstance): Promise<number[]> {
+		const clients = await this.client.clientList();
+		return clients
+			.filter(
+				({ name, flags }) =>
+					name.startsWith(`flume:${instance.id}:read:`) && flags.includes("b"),
+			)
+			.map(({ id }) => id);
+	}
+
+	async untilReadWaits(
+		instance: FlumeInstance,
+		apartFrom: readonly number[] = [],
+	): Promise<void> {
+		await pollUntil(
+			"a read waits on the server",
+			async () =>
+				(await this.waitingReaderIdsOf(instance)).some(
+					(id) => !apartFrom.includes(id),
+				),
+			15_000,
+			this.clock,
+		);
+	}
+
+	async untilEmitWaitsForReplicas(): Promise<void> {
+		await pollUntil(
+			"an emit waits for its replicas",
+			async () =>
+				(await this.client.clientList()).some(
+					({ name, flags, cmd }) =>
+						/^flume:.*:publish(:\d+)?$/.test(name) &&
+						flags.includes("b") &&
+						cmd === "wait",
+				),
+			5_000,
+			this.clock,
+		);
+	}
+
+	async kill(id: number): Promise<void> {
+		await this.client.clientKill({ filter: "ID", id });
+	}
+}

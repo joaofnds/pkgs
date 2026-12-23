@@ -1,0 +1,306 @@
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
+import {
+	EventId,
+	MAX_PUBLISH_DEADLINE_MS,
+	PublishRefusedError,
+	PublishRejectedError,
+	PublishUnknownError,
+} from "@joaofnds/flume";
+import { Declarer, FakeClock } from "@joaofnds/flume/testing";
+import { FaultProxy } from "@joaofnds/flume-test-support";
+import { RedisBroker } from "../../src/redis-broker";
+import { deduplicationConnectionName } from "../../src/redis-connection-names";
+import {
+	ENVELOPE_FIELD,
+	publishMarkerKey,
+	topicEntryKey,
+	topicStreamKey,
+} from "../../src/redis-keys";
+import { rejectionOf } from "../../src/test-support/rejection-of";
+import { brokerUrl } from "../broker-url";
+import { monitored } from "../monitored-commands";
+import { connectionsWatchingTwice } from "../support/connections-watching-twice";
+import { declaration } from "../support/declaration";
+import { flumeInstance } from "../support/flume-instance";
+import { InspectedServer } from "../support/inspected-server";
+import { OpenedBrokers } from "../support/opened-brokers";
+import { publishOutcome } from "../support/publish-outcome";
+import { uniqueTopic } from "../support/unique-topic";
+
+describe(RedisBroker, () => {
+	let server: InspectedServer;
+	const brokers = new OpenedBrokers();
+
+	beforeAll(async () => {
+		server = await InspectedServer.connect();
+	});
+
+	afterEach(() => brokers.close());
+
+	afterAll(() => server.disconnect());
+
+	describe("publish with deduplication on", () => {
+		it("stores each of 500 events raced over 16 connections once", async () => {
+			const topic = uniqueTopic();
+			const racers = [
+				await brokers.connect({
+					deduplication: true,
+					deduplicationConnections: 8,
+				}),
+				await brokers.connect({
+					deduplication: true,
+					deduplicationConnections: 8,
+				}),
+			];
+			await new Declarer(racers[0].topology).declare(declaration(topic));
+			const ids = Array.from({ length: 500 }, (_, i) => `e-${i}`);
+
+			await Promise.all(
+				ids.flatMap((value) =>
+					racers.map((broker) =>
+						broker.publish(
+							topic,
+							new TextEncoder().encode(value),
+							new EventId({ producer: "billing", value }),
+						),
+					),
+				),
+			);
+
+			const stored = await server.client.xRange(
+				topicStreamKey(topic),
+				"-",
+				"+",
+			);
+
+			expect(
+				(stored ?? []).map(({ message }) => message[ENVELOPE_FIELD]).sort(),
+			).toEqual(ids.sort());
+		});
+
+		it("rejects an event and its retry as lost once its topic stream was deleted, though the first stored it", async () => {
+			const { topic, broker } = await brokers.declare({ deduplication: true });
+			const eventId = new EventId({ producer: "billing", value: "e-1" });
+			await broker.publish(topic, new Uint8Array([1]), eventId);
+			await server.client.del(topicStreamKey(topic));
+
+			const retry = await publishOutcome(broker, topic, eventId);
+			const fresh = await publishOutcome(
+				broker,
+				topic,
+				new EventId({ producer: "billing", value: "e-2" }),
+			);
+
+			expect({ retry, fresh }).toEqual({
+				retry: expect.objectContaining({
+					constructor: PublishRejectedError,
+					reason: "lost",
+					eventId,
+				}),
+				fresh: expect.objectContaining({
+					constructor: PublishRejectedError,
+					reason: "lost",
+				}),
+			});
+		});
+
+		it("rejects an event as retired once its topic's entry is a tombstone", async () => {
+			const { topic, broker } = await brokers.declare({ deduplication: true });
+			await server.entries.retire(topicEntryKey(topic));
+			const eventId = new EventId({ producer: "billing", value: "e-1" });
+
+			const rejection = await publishOutcome(broker, topic, eventId);
+
+			expect({
+				rejection,
+				stored: await server.client.xLen(topicStreamKey(topic)),
+			}).toEqual({
+				rejection: expect.objectContaining({
+					constructor: PublishRejectedError,
+					reason: "retired",
+					eventId,
+				}),
+				stored: 0,
+			});
+		});
+
+		it("rejects as permission when its user may not append to the topic, storing nothing and leaving no marker", async () => {
+			const topic = uniqueTopic();
+			await brokers.declare({ topic });
+			await using user = await server.userWithout("xadd");
+			const broker = await brokers.connect({
+				url: user.url,
+				deduplication: true,
+			});
+			const eventId = new EventId({ producer: "billing", value: "e-1" });
+
+			const rejection = await publishOutcome(broker, topic, eventId);
+
+			expect({
+				rejection,
+				stored: await server.client.xLen(topicStreamKey(topic)),
+				marker: await server.client.exists(publishMarkerKey(topic, eventId)),
+			}).toEqual({
+				rejection: expect.objectContaining({
+					constructor: PublishRejectedError,
+					reason: "permission",
+					eventId,
+				}),
+				stored: 0,
+				marker: 0,
+			});
+		});
+
+		it("publishes over its deduplication connections in place of the publishing connection", async () => {
+			const instance = flumeInstance();
+			await brokers.connect({
+				instance,
+				deduplication: true,
+				deduplicationConnections: 3,
+			});
+
+			expect(await server.connections.namesOf(instance.id)).toEqual([
+				`flume:${instance.id}:control`,
+				`flume:${instance.id}:publish:1`,
+				`flume:${instance.id}:publish:2`,
+				`flume:${instance.id}:publish:3`,
+				`flume:${instance.id}:transaction`,
+			]);
+		});
+
+		it("runs one deduplicated emit at a time on each deduplication connection under 32 concurrent emits", async () => {
+			const instance = flumeInstance();
+			const { topic, broker } = await brokers.declare({
+				instance,
+				deduplication: true,
+			});
+
+			const commands = await monitored(server.client, async () => {
+				await Promise.all(
+					Array.from({ length: 32 }, (_, order) =>
+						broker.publish(
+							topic,
+							new Uint8Array([order]),
+							new EventId({ producer: "billing", value: `e-${order}` }),
+						),
+					),
+				);
+			});
+
+			const pooled = commands.filter(({ connection }) =>
+				connection.startsWith(`flume:${instance.id}:publish:`),
+			);
+
+			expect({
+				emits: pooled.filter(({ args }) => args[0]?.toUpperCase() === "XADD")
+					.length,
+				connections: new Set(pooled.map(({ connection }) => connection)).size,
+				overlapping: connectionsWatchingTwice(pooled),
+			}).toEqual({ emits: 32, connections: 16, overlapping: [] });
+		});
+
+		it("opens 16 deduplication connections when the options name no number", async () => {
+			const instance = flumeInstance();
+			await brokers.connect({ instance, deduplication: true });
+
+			expect(
+				(await server.connections.namesOf(instance.id)).filter((name) =>
+					name.startsWith(`flume:${instance.id}:publish:`),
+				),
+			).toHaveLength(16);
+		});
+
+		describe("when writes to its topic's entry abort its transaction", () => {
+			it("stores it once on a later attempt", async () => {
+				using proxy = await FaultProxy.start(brokerUrl());
+				const { topic, broker } = await brokers.declare({
+					url: proxy.url,
+					deduplication: true,
+				});
+				const rewritten = proxy
+					.stallOn("EXEC")
+					.then(() => server.entries.rewrite(topicEntryKey(topic)));
+
+				const publishing = publishOutcome(
+					broker,
+					topic,
+					new EventId({ producer: "billing", value: "e-1" }),
+				);
+				await rewritten;
+				proxy.resume();
+
+				expect([
+					await publishing,
+					await server.client.xLen(topicStreamKey(topic)),
+				]).toEqual(["published", 1]);
+			});
+
+			it("rejects it as unknown once its attempts outlast the longest publish deadline, storing nothing", async () => {
+				using proxy = await FaultProxy.start(brokerUrl());
+				const clock = new FakeClock();
+				const topic = uniqueTopic();
+				const broker = await brokers.connect({
+					instance: flumeInstance(clock),
+					url: proxy.url,
+					deduplication: true,
+				});
+				await new Declarer(broker.topology).declare(declaration(topic));
+				const rewritten = proxy
+					.stallOn("EXEC")
+					.then(() => server.entries.rewrite(topicEntryKey(topic)));
+
+				const publishing = publishOutcome(
+					broker,
+					topic,
+					new EventId({ producer: "billing", value: "e-1" }),
+				);
+				await rewritten;
+				clock.advance(MAX_PUBLISH_DEADLINE_MS);
+				proxy.resume();
+
+				expect([
+					await publishing,
+					await server.client.xLen(topicStreamKey(topic)),
+				]).toEqual([
+					expect.objectContaining({
+						constructor: PublishUnknownError,
+						reason: "deadline",
+					}),
+					0,
+				]);
+			});
+		});
+
+		it("refuses as disconnected on a connection it reopened until the server has said it takes writes", async () => {
+			using proxy = await FaultProxy.start(brokerUrl());
+			const instance = flumeInstance();
+			const { topic, broker } = await brokers.declare({
+				instance,
+				url: proxy.url,
+				deduplication: true,
+				deduplicationConnections: 1,
+			});
+			const [publishing = 0] = await server.connections.idsNamed(
+				deduplicationConnectionName(instance, 1),
+			);
+			const unanswered = proxy.dropRepliesAfter("\r\nINFO\r\n");
+			await server.connections.kill(publishing);
+			await unanswered;
+
+			const refusal = await rejectionOf(
+				broker.publish(
+					topic,
+					new Uint8Array([1]),
+					new EventId({ producer: "billing", value: "e-1" }),
+				),
+			);
+
+			expect(refusal).toEqual(
+				expect.objectContaining({
+					constructor: PublishRefusedError,
+					reason: "disconnected",
+				}),
+			);
+		});
+	});
+});

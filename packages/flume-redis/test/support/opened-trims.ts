@@ -1,0 +1,50 @@
+import { Topic } from "@joaofnds/flume";
+import { FakeClock } from "@joaofnds/flume/testing";
+import { AcknowledgedTrim } from "../../src/acknowledged-trim";
+import { RedisConnection } from "../../src/redis-connection";
+import { flumeInstance } from "./flume-instance";
+
+export interface TrimSetup {
+	readonly control: RedisConnection;
+	readonly topic: Topic;
+	readonly stream: string;
+	readonly withoutGroups?: "everything" | "nothing";
+}
+
+export interface OpenedTrim {
+	readonly trim: AcknowledgedTrim;
+	readonly clock: FakeClock;
+	readonly failures: readonly unknown[];
+}
+
+export class OpenedTrims {
+	private readonly trims: AcknowledgedTrim[] = [];
+
+	open({ withoutGroups = "everything", ...setup }: TrimSetup): OpenedTrim {
+		const clock = new FakeClock();
+		const failures: unknown[] = [];
+		const trim = new AcknowledgedTrim({
+			...setup,
+			withoutGroups,
+			instance: flumeInstance(clock),
+			failed: (cause) => failures.push(cause),
+		});
+
+		this.trims.push(trim);
+
+		return { trim, clock, failures };
+	}
+
+	async run(setup: TrimSetup): Promise<OpenedTrim> {
+		const opened = this.open(setup);
+
+		opened.trim.acknowledged();
+		await opened.trim.stop();
+
+		return opened;
+	}
+
+	async stop(): Promise<void> {
+		await Promise.all(this.trims.splice(0).map((trim) => trim.stop()));
+	}
+}
