@@ -26,6 +26,7 @@ export interface ParkingPublisher {
 		subscription: SubscriptionAddress,
 		frame: Bytes,
 		messageId: string,
+		signal: AbortSignal,
 	): Promise<void>;
 }
 
@@ -117,6 +118,7 @@ export class NatsDeliveredMessage implements DeliveredMessage {
 				sequence: this.msg.seq,
 				storedAtServerMs: this.storedAtServerMs,
 			}),
+			signal,
 		);
 		await this.lease.acknowledge(() => this.ack(), signal);
 

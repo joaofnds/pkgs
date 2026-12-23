@@ -58,7 +58,7 @@ export class RedriveMoves {
 						expect: { streamName: stream },
 						timeout,
 					}),
-				{ clock, random, connection: state },
+				{ clock, random, connection: state, signals: [] },
 			);
 
 			return !ack.duplicate;

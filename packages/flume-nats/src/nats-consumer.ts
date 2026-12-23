@@ -65,9 +65,9 @@ export class NatsConsumer implements PreparedConsumer {
 	private readonly topicBackoff: PullBackoff;
 	private readonly redriveBackoff: PullBackoff;
 	private readonly endingOnLoss: ParkingPublisher = {
-		publish: async (subscription, frame, messageId) => {
+		publish: async (subscription, frame, messageId, signal) => {
 			try {
-				await this.parking.publish(subscription, frame, messageId);
+				await this.parking.publish(subscription, frame, messageId, signal);
 			} catch (cause) {
 				if (cause instanceof TopologyLostError) this.end("lost", cause);
 

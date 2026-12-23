@@ -48,7 +48,7 @@ export class NatsPublisher implements Publisher {
 						...expectations,
 						timeout,
 					}),
-				{ clock, random, connection: state },
+				{ clock, random, connection: state, signals: [] },
 			);
 		} catch (cause) {
 			throw await publishFailure(session, { stream, eventId }, cause);

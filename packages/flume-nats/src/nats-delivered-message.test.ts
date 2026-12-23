@@ -215,6 +215,18 @@ describe(NatsDeliveredMessage, () => {
 		});
 	});
 
+	describe("when its park's signal aborts before the server stored its dead letter", () => {
+		it("fails the park and leaves the delivery unacknowledged", async () => {
+			const stopped = new Error("stopped");
+			const stopping = new AbortController();
+			const park = rejectionOf(msg.park(FRAME, stopping.signal));
+
+			stopping.abort(stopped);
+
+			expect([await park, delivery.acknowledgements]).toEqual([stopped, 0]);
+		});
+	});
+
 	describe("when the server refuses to store its dead letter", () => {
 		it("fails the park with the refusal and leaves the delivery unacknowledged", async () => {
 			const refusal = new Error("parking refused");

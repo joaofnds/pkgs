@@ -15,12 +15,14 @@ export class ScriptedParkingPublisher implements ParkingPublisher {
 		subscription: SubscriptionAddress,
 		frame: Bytes,
 		messageId: string,
+		signal: AbortSignal,
 	): Promise<void> {
 		this.published.push({ subscription, frame, messageId });
 
 		const store = Promise.withResolvers<void>();
 
 		this.stores.push(store);
+		signal.addEventListener("abort", () => store.reject(signal.reason));
 
 		return store.promise;
 	}

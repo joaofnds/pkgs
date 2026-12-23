@@ -36,7 +36,7 @@ describe(repeatedWhileInProcess, () => {
 				timeouts.push(timeoutMs);
 				return "stored";
 			},
-			{ clock: new FakeClock(), random, connection },
+			{ clock: new FakeClock(), random, connection, signals: [] },
 		);
 
 		expect({ answer, timeouts }).toEqual({
@@ -57,6 +57,7 @@ describe(repeatedWhileInProcess, () => {
 			clock,
 			random,
 			connection,
+			signals: [],
 		});
 		await sendingAgainOn(clock);
 		clock.advance(delayMs - 1);
@@ -86,7 +87,7 @@ describe(repeatedWhileInProcess, () => {
 				timeouts.push(timeoutMs);
 				return publishes.send();
 			},
-			{ clock, random, connection },
+			{ clock, random, connection, signals: [] },
 		);
 		await sendingAgainOn(clock);
 		clock.advance(delayMs);
@@ -109,7 +110,12 @@ describe(repeatedWhileInProcess, () => {
 			});
 
 			const rejection = rejectionOf(
-				repeatedWhileInProcess(publishes.send, { clock, random, connection }),
+				repeatedWhileInProcess(publishes.send, {
+					clock,
+					random,
+					connection,
+					signals: [],
+				}),
 			);
 			await sendingAgainOn(clock);
 			clock.advance(delayMs);
@@ -131,6 +137,7 @@ describe(repeatedWhileInProcess, () => {
 				clock,
 				random,
 				connection,
+				signals: [],
 			}),
 		);
 		await sendingAgainOn(clock);
@@ -149,11 +156,34 @@ describe(repeatedWhileInProcess, () => {
 				clock,
 				random,
 				connection: dropping,
+				signals: [],
 			}),
 		);
 		await sendingAgainOn(clock);
 		dropping.connected = false;
 		clock.advance(delayMs);
+
+		expect({
+			rejection: await rejection,
+			sentAt: publishes.sentAt,
+		}).toEqual({ rejection: undecided(inProcess), sentAt: [0] });
+	});
+
+	it("rejects as undecided without a repeat once its caller stops waiting", async () => {
+		const clock = new FakeClock();
+		const caller = new AbortController();
+		const publishes = new UnansweredRequests({ clock, failure: inProcess });
+
+		const rejection = rejectionOf(
+			repeatedWhileInProcess(publishes.send, {
+				clock,
+				random,
+				connection,
+				signals: [caller.signal],
+			}),
+		);
+		await sendingAgainOn(clock);
+		caller.abort();
 
 		expect({
 			rejection: await rejection,
@@ -167,7 +197,12 @@ describe(repeatedWhileInProcess, () => {
 		const publishes = new UnansweredRequests({ clock, failure });
 
 		const rejection = await rejectionOf(
-			repeatedWhileInProcess(publishes.send, { clock, random, connection }),
+			repeatedWhileInProcess(publishes.send, {
+				clock,
+				random,
+				connection,
+				signals: [],
+			}),
 		);
 
 		expect({ rejection, sentAt: publishes.sentAt }).toEqual({

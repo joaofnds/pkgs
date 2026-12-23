@@ -17,10 +17,12 @@ export async function repeatedWhileInProcess<T>(
 		clock,
 		random,
 		connection,
+		signals,
 	}: {
 		readonly clock: Clock;
 		readonly random: Random;
 		readonly connection: { readonly connected: boolean };
+		readonly signals: readonly AbortSignal[];
 	},
 ): Promise<T> {
 	const startedAt = clock.monotonicNow();
@@ -35,13 +37,17 @@ export async function repeatedWhileInProcess<T>(
 
 			await pause(jittered(IN_PROCESS_RETRY_DELAY_MS, random), {
 				clock,
-				signals: [],
+				signals,
 			});
 
 			timeoutMs =
 				PUBLISH_REQUEST_TIMEOUT_MS - (clock.monotonicNow() - startedAt);
 
-			if (timeoutMs < SHORTEST_REQUEST_TIMEOUT_MS || !connection.connected)
+			if (
+				timeoutMs < SHORTEST_REQUEST_TIMEOUT_MS ||
+				!connection.connected ||
+				signals.some(({ aborted }) => aborted)
+			)
 				throw new PublishUndecidedError(cause);
 		}
 	}
