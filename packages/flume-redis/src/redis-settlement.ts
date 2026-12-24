@@ -146,7 +146,12 @@ export class RedisSettlement implements Settlement {
 
 		// Without it, an XADD that fails on a key of another type would still let
 		// the XACK drop the message.
-		if (parkingType !== "stream") throw this.lostParking();
+		if (parkingType !== "stream") {
+			const lost = new ParkingLostError();
+			this.options.lost(lost);
+
+			throw lost;
+		}
 
 		// NOMKSTREAM would drop the dead letter of a stream deleted since that
 		// check while the XACK commits.
@@ -162,14 +167,6 @@ export class RedisSettlement implements Settlement {
 		acknowledged();
 
 		return "held";
-	}
-
-	private lostParking(): ParkingLostError {
-		const lost = new ParkingLostError();
-
-		this.options.lost(lost);
-
-		return lost;
 	}
 }
 
