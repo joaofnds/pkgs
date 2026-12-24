@@ -166,7 +166,7 @@ describe(Worker, () => {
 		});
 	});
 
-	describe("when the prepared consumer ends during decode", () => {
+	describe("when the consumer fails during decode", () => {
 		let sub: Subscription;
 
 		beforeEach(async () => {
@@ -177,7 +177,7 @@ describe(Worker, () => {
 			await workers.running(sub, {
 				consumer,
 				codec: new DecodingCodec(() => {
-					consumer.lifetime.stop();
+					consumer.lifetime.fail("failed");
 					return "decoded";
 				}),
 			});
@@ -644,6 +644,7 @@ describe(Worker, () => {
 			await w.startDeclared();
 
 			const stopping = w.stop(AbortSignal.abort());
+			await nextTurn();
 			const secondConsumes = broker.isConsuming(second);
 			held.resolve();
 			await stopping;

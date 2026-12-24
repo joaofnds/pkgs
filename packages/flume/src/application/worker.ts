@@ -50,10 +50,9 @@ export class Worker {
 	private readonly subscriptions = new Map<string, WorkerSubscription>();
 	private readonly shutdown = new AbortController();
 	private readonly cut = new AbortController();
-	private readonly activation = Promise.withResolvers<void>();
 	private readonly completion = Promise.withResolvers<WorkerOutcome>();
 	readonly ended = this.completion.promise;
-	private installation?: Promise<void>;
+	private started = false;
 	private stopping?: Promise<void>;
 	private open = false;
 	private failure?: WorkerFailure;
@@ -98,12 +97,10 @@ export class Worker {
 	): Promise<void> {
 		this.requireUnused();
 
-		this.installation = Promise.resolve().then(() =>
-			this.install(plan, cutoff),
-		);
+		this.started = true;
 
 		try {
-			await this.installation;
+			await this.install(plan, cutoff);
 		} catch (failure) {
 			await this.rollBack(failure, deadline);
 
@@ -120,7 +117,7 @@ export class Worker {
 		try {
 			const startPulling = await this.prepare(workerSub, settings, signal);
 
-			startPulling(signal);
+			startPulling();
 		} catch (cause) {
 			if (!signal.aborted) workerSub.reportFailure(failedBy(cause));
 		}
@@ -151,20 +148,28 @@ export class Worker {
 	}
 
 	stop(cutoff: AbortSignal): Promise<void> {
-		if (this.stopping) return this.stopping;
-
-		const barrier = Promise.withResolvers<void>();
-
-		this.stopping = barrier.promise;
-		this.open = false;
-
-		this.cutAt(cutoff);
-		this.abortShutdown();
-		this.activation.resolve();
-
-		void this.close().then(barrier.resolve, barrier.reject);
+		this.stopping ??= this.shutDown(cutoff);
 
 		return this.stopping;
+	}
+
+	private async shutDown(cutoff: AbortSignal): Promise<void> {
+		this.cutAt(cutoff);
+		this.abortShutdown();
+
+		const closed = await Promise.allSettled(
+			Array.from(this.subscriptions.values(), (workerSub) => workerSub.close()),
+		);
+
+		const cleanupErrors = Object.freeze(rejections(closed));
+		const outcome: WorkerOutcome = this.failure
+			? { ...this.failure, cleanupErrors }
+			: { status: "stopped", cleanupErrors };
+
+		this.completion.resolve(Object.freeze(outcome));
+
+		if (cleanupErrors.length > 0)
+			throw new WorkerStopFailedError(cleanupErrors);
 	}
 
 	private abortShutdown(): void {
@@ -173,8 +178,7 @@ export class Worker {
 	}
 
 	private requireUnused(): void {
-		if (this.installation || this.stopping)
-			throw new WorkerAlreadyStartedError();
+		if (this.started || this.stopping) throw new WorkerAlreadyStartedError();
 	}
 
 	private live(sub: Subscription): WorkerSubscription | undefined {
@@ -206,11 +210,10 @@ export class Worker {
 		signal.throwIfAborted();
 
 		this.open = true;
-		this.activation.resolve();
 
 		for (const end of plan.ended) this.end(end);
 
-		for (const startPulling of starts) startPulling(this.shutdown.signal);
+		for (const startPulling of starts) startPulling();
 	}
 
 	private prepare(
@@ -233,8 +236,6 @@ export class Worker {
 		terms: GoverningTerms,
 		msg: DeliveredMessage,
 	): Promise<void> {
-		if (!this.open) await this.activation.promise;
-
 		if (!workerSub.acceptsDelivery) return this.handBackUnrun(workerSub, msg);
 
 		return workerSub.run(msg, (lastCopy) =>
@@ -271,8 +272,6 @@ export class Worker {
 		workerSub: WorkerSubscription,
 		failure: ConsumerFailure,
 	): void {
-		if (this.stopping) return;
-
 		const { sub, observation } = workerSub;
 
 		this.probe.subscriptionEnded(sub, failure);
@@ -306,23 +305,5 @@ export class Worker {
 
 		if (cutoff.aborted) cut();
 		else cutoff.addEventListener("abort", cut);
-	}
-
-	private async close(): Promise<void> {
-		const closed = await Promise.allSettled(
-			Array.from(this.subscriptions.values(), (workerSub) => workerSub.close()),
-		);
-
-		await Promise.allSettled([this.installation]);
-
-		const cleanupErrors = Object.freeze(rejections(closed));
-		const outcome: WorkerOutcome = this.failure
-			? { ...this.failure, cleanupErrors }
-			: { status: "stopped", cleanupErrors };
-
-		this.completion.resolve(Object.freeze(outcome));
-
-		if (cleanupErrors.length > 0)
-			throw new WorkerStopFailedError(cleanupErrors);
 	}
 }

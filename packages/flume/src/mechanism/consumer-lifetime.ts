@@ -39,13 +39,11 @@ export class ConsumerLifetime implements ConsumerObservation {
 		return this.current;
 	}
 
-	observeTerminal(listener: (outcome: ConsumerOutcome) => void): () => void {
+	observeTerminal(listener: (outcome: ConsumerOutcome) => void): void {
 		const state = this.current;
 
 		if (hasEnded(state)) observeSafely(() => listener(state));
 		else this.listeners.add(listener);
-
-		return () => this.listeners.delete(listener);
 	}
 
 	observeReadFailures(listener: (cause: unknown) => void): void {
@@ -77,14 +75,14 @@ export class ConsumerLifetime implements ConsumerObservation {
 	}
 
 	stop(): void {
-		this.finish({ status: "stopped" });
+		this.end({ status: "stopped" });
 	}
 
 	fail(reason: ConsumerFailureReason, cause?: unknown): void {
-		this.finish({ status: "terminal", reason, cause });
+		this.end({ status: "terminal", reason, cause });
 	}
 
-	private finish(outcome: ConsumerOutcome): void {
+	end(outcome: ConsumerOutcome): void {
 		if (hasEnded(this.current)) return;
 
 		const final = Object.freeze(outcome);

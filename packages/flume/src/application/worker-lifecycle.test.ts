@@ -18,6 +18,7 @@ import { DeclaredWorker } from "../test-support/declared-worker";
 import { DeliveringOnActivation } from "../test-support/delivering-on-activation";
 import { jobsSubscription } from "../test-support/jobs-subscription";
 import { jsonBytes } from "../test-support/json-bytes";
+import { nextTurn } from "../test-support/next-turn";
 import { preparedHandle } from "../test-support/prepared-handle";
 import { RecordingReader } from "../test-support/recording-reader";
 import { rejectionOf } from "../test-support/rejection-of";
@@ -37,13 +38,15 @@ const topic = new Topic("jobs");
 
 describe(Worker, () => {
 	describe("lifetime", () => {
+		let probe: FakeProbe;
 		let workers: RunningWorkers;
 
 		beforeEach(async () => {
 			const clock = new FakeClock();
 			const broker = await connectedBroker(new FakeServer(), { clock });
 
-			workers = RunningWorkers.over(broker, { clock, probe: new FakeProbe() });
+			probe = new FakeProbe();
+			workers = RunningWorkers.over(broker, { clock, probe });
 		});
 
 		afterEach(() => workers.stop());
@@ -204,7 +207,7 @@ describe(Worker, () => {
 			});
 		});
 
-		describe("when a prepared handle stops before commit", () => {
+		describe("when a prepared consumer fails before every consumer is prepared", () => {
 			let early: RecordingReader;
 			let later: PromiseWithResolvers<PreparedConsumer>;
 			let run: DeclaredWorker;
@@ -235,8 +238,8 @@ describe(Worker, () => {
 				await started;
 			});
 
-			it("fails the startup naming the stopped subscription", async () => {
-				early.lifetime.stop();
+			it("fails the startup naming its subscription", async () => {
+				early.lifetime.fail("refused");
 				later.resolve(preparedHandle());
 
 				const failure = await started;
@@ -244,29 +247,29 @@ describe(Worker, () => {
 				expect(failure).toEqual(
 					anError(WorkerEndedError, {
 						outcome: expect.objectContaining({
-							reason: "failed",
+							reason: "refused",
 							subscription: "first",
 						}),
 					}),
 				);
 			});
 
-			it("ends the worker naming the stopped subscription", async () => {
-				early.lifetime.stop();
+			it("ends the worker naming its subscription", async () => {
+				early.lifetime.fail("refused");
 				later.resolve(preparedHandle());
 
 				await started;
 
 				expect(await run.ended).toMatchObject({
 					status: "terminal",
-					reason: "failed",
+					reason: "refused",
 					subscription: "first",
 				});
 			});
 
 			it("never pulls from any consumer", async () => {
 				const second = new RecordingReader();
-				early.lifetime.stop();
+				early.lifetime.fail("refused");
 				later.resolve(second);
 
 				await started;
@@ -457,6 +460,26 @@ describe(Worker, () => {
 				it("keeps the earlier subscription running", () => {
 					expect(first.state.status).toBe("running");
 				});
+			});
+		});
+
+		describe("when a consumer that has ended fails to activate", () => {
+			it("reports only its ending", async () => {
+				const activated = Promise.withResolvers<void>();
+				const billing = preparedHandle({ activate: () => activated.promise });
+				const run = workers.create({
+					consumer: consumerBySubscription({ billing: () => billing }),
+				});
+				run.register(jobsSubscription("billing"));
+				await run.startDeclared();
+
+				billing.lifetime.fail("refused");
+				activated.reject(new Error("pull unavailable"));
+				await nextTurn();
+
+				expect(probe.subscriptionEndings).toMatchObject([
+					{ subscription: "billing", reason: "refused" },
+				]);
 			});
 		});
 

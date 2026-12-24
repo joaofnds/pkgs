@@ -9,7 +9,6 @@ import { anError } from "../test-support/an-error";
 import { connectedBroker } from "../test-support/connected-broker";
 import { consumerBySubscription } from "../test-support/consumer-by-subscription";
 import { DeclaredWorker } from "../test-support/declared-worker";
-import { FailingUnsubscribes } from "../test-support/failing-unsubscribes";
 import { HeldPreparation } from "../test-support/held-preparation";
 import { jobsSubscription } from "../test-support/jobs-subscription";
 import { LateCleanup } from "../test-support/late-cleanup";
@@ -17,7 +16,6 @@ import { nextTurn } from "../test-support/next-turn";
 import { preparedHandle } from "../test-support/prepared-handle";
 import { rejectionOf } from "../test-support/rejection-of";
 import { RunningWorkers } from "../test-support/running-workers";
-import { ScriptedConsumer } from "../test-support/scripted-consumer";
 import { settlesWithinATurn } from "../test-support/settles-within-a-turn";
 import { FakeClock, FakeProbe } from "../testing";
 import { FakeServer } from "../testing/fake-server";
@@ -250,9 +248,30 @@ describe(Worker, () => {
 			});
 		});
 
+		describe("when an outstanding activation fails during the stop", () => {
+			it("ends the subscription as stopped", async () => {
+				const activated = Promise.withResolvers<void>();
+				const run = workers.create({
+					consumer: consumerBySubscription({
+						billing: () =>
+							preparedHandle({ activate: () => activated.promise }),
+					}),
+				});
+				const billing = run.register(jobsSubscription("billing"));
+				await run.startDeclared();
+
+				const stopping = run.stop(AbortSignal.abort());
+				activated.reject(new Error("pull unavailable"));
+				await stopping;
+
+				expect(await billing.terminal).toMatchObject({ status: "stopped" });
+			});
+		});
+
 		describe("when a consumer with an outstanding activation throws on stop", () => {
 			const fault = new Error("close failed");
 			let release: PromiseWithResolvers<void>;
+			let billing: SubscriptionHealth;
 			let run: DeclaredWorker;
 
 			beforeEach(async () => {
@@ -273,7 +292,7 @@ describe(Worker, () => {
 							}),
 					}),
 				});
-				run.register(jobsSubscription("billing"));
+				billing = run.register(jobsSubscription("billing"));
 				await run.startDeclared();
 				await entered.promise;
 			});
@@ -297,122 +316,17 @@ describe(Worker, () => {
 					errors: [{ subscription: "billing", cause: fault }],
 				});
 			});
-		});
 
-		describe("when a subscription observer stops the worker after an activation failure", () => {
-			const fault = new Error("cannot pull");
-			let notifications: unknown[];
-			let sub: SubscriptionHealth;
-			let run: DeclaredWorker;
+			it("ends the subscription with the consumer's fault", async () => {
+				const stopping = rejectionOf(run.stop(AbortSignal.abort()));
 
-			beforeEach(() => {
-				notifications = [];
-				run = workers.create({
-					consumer: consumerBySubscription({
-						billing: () => new ScriptedConsumer({ activation: fault }),
-					}),
-				});
-				sub = run.register(jobsSubscription("billing"));
-				sub.observeTerminal((outcome) => {
-					notifications.push(outcome);
-					void run.stop(AbortSignal.abort());
-				});
-			});
+				release.resolve();
+				await stopping;
 
-			it("ends the subscription with the activation failure and the worker stopped, since the observer asked for the stop", async () => {
-				await run.startDeclared();
-
-				expect({
-					subscription: await sub.terminal,
-					worker: await run.ended,
-				}).toMatchObject({
-					subscription: {
-						status: "terminal",
-						cause: fault,
-						subscription: "billing",
-					},
-					worker: { status: "stopped" },
-				});
-			});
-
-			it("notifies the observer of the terminal outcome once", async () => {
-				await run.startDeclared();
-
-				expect(notifications).toEqual([await sub.terminal]);
-			});
-		});
-
-		describe("when a reentrant subscription observer stops the worker after a local failure", () => {
-			let local: ReturnType<typeof preparedHandle>;
-			let run: DeclaredWorker;
-
-			beforeEach(async () => {
-				local = preparedHandle();
-				run = workers.create({
-					consumer: consumerBySubscription({ billing: () => local }),
-				});
-
-				const sub = run.register(jobsSubscription("billing"));
-
-				sub.observeTerminal(() => run.stop(AbortSignal.abort()));
-				await run.startDeclared();
-			});
-
-			it("ends stopped, since the observer asked for the stop", async () => {
-				local.lifetime.fail("refused");
-
-				expect(await run.ended).toEqual({
-					status: "stopped",
-					cleanupErrors: [],
-				});
-			});
-		});
-
-		describe("when every subscription's unsubscribe callback throws", () => {
-			const fault = new Error("observer teardown failed");
-			let consumer: FailingUnsubscribes;
-			let run: DeclaredWorker;
-
-			beforeEach(async () => {
-				consumer = new FailingUnsubscribes(fault);
-				run = workers.create({ consumer });
-				run.register(jobsSubscription("a"));
-				run.register(jobsSubscription("b"));
-				await run.startDeclared();
-			});
-
-			it("rejects the stop with every unsubscribe fault", async () => {
-				const stopping = run.stop(AbortSignal.abort());
-
-				expect(await rejectionOf(stopping)).toMatchObject({
-					errors: [
-						{ subscription: "a", cause: fault },
-						{ subscription: "b", cause: fault },
-					],
-				});
-			});
-
-			it("disposes every native handle", async () => {
-				await rejectionOf(run.stop(AbortSignal.abort()));
-
-				expect(consumer.released).toEqual(["a", "b"]);
-			});
-
-			it("ends stopped, naming every unsubscribe fault among its cleanup errors", async () => {
-				await rejectionOf(run.stop(AbortSignal.abort()));
-
-				expect(await run.ended).toEqual({
-					status: "stopped",
-					cleanupErrors: [
-						anError(ConsumerStopFailedError, {
-							subscription: "a",
-							cause: fault,
-						}),
-						anError(ConsumerStopFailedError, {
-							subscription: "b",
-							cause: fault,
-						}),
-					],
+				expect(await billing.terminal).toMatchObject({
+					status: "terminal",
+					reason: "failed",
+					cause: fault,
 				});
 			});
 		});

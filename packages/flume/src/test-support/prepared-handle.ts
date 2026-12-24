@@ -2,7 +2,7 @@ import { ConsumerLifetime, type PreparedConsumer } from "../index";
 
 export function preparedHandle({
 	activate,
-	stop = async () => {},
+	stop,
 }: {
 	readonly activate?: () => Promise<void>;
 	readonly stop?: () => Promise<void>;
@@ -11,6 +11,6 @@ export function preparedHandle({
 	return {
 		lifetime,
 		activate: activate ?? (async () => lifetime.run()),
-		stop,
+		stop: stop ?? (async () => lifetime.stop()),
 	};
 }

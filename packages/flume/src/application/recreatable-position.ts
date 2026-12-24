@@ -1,6 +1,6 @@
 import { Subscription } from "../domain/subscription";
 import { activateConsumer } from "../mechanism/activate-consumer";
-import { ConsumerLifetime, hasEnded } from "../mechanism/consumer-lifetime";
+import { ConsumerLifetime } from "../mechanism/consumer-lifetime";
 import { retryUntilAborted } from "../mechanism/retry-until-aborted";
 import { Clock } from "../ports/clock";
 import {
@@ -10,10 +10,7 @@ import {
 	PreparedConsumer,
 	RunningConsumer,
 } from "../ports/consumer";
-import {
-	ConsumerObservation,
-	ConsumerOutcome,
-} from "../ports/consumer-observation";
+import { ConsumerOutcome } from "../ports/consumer-observation";
 import { Random } from "../ports/random";
 import { refusedPermission } from "../ports/refused-permission";
 import { TopologyLostError } from "../ports/topology-lost-error";
@@ -33,11 +30,11 @@ export interface PositionRecreation {
 }
 
 export class RecreatablePosition implements PreparedConsumer {
-	private readonly owner = new ConsumerLifetime("running");
+	private readonly owner = new ConsumerLifetime("starting");
+	readonly lifetime = this.owner.observation;
 	private readonly stopping = new AbortController();
 	private recovery: Promise<void> = Promise.resolve();
 	private current: RunningConsumer;
-	readonly lifetime: ConsumerObservation;
 
 	constructor(
 		private readonly first: PreparedConsumer,
@@ -45,31 +42,13 @@ export class RecreatablePosition implements PreparedConsumer {
 	) {
 		this.current = first;
 
-		const owner = this.owner;
-		const position = this;
-
-		this.lifetime = Object.freeze({
-			get state() {
-				const current = position.current.lifetime.state;
-
-				return owner.state.status === "running" && !hasEnded(current)
-					? current
-					: owner.state;
-			},
-			terminal: owner.terminal,
-			observeTerminal: (listener: (outcome: ConsumerOutcome) => void) =>
-				owner.observeTerminal(listener),
-			observeReadFailures: (listener: (cause: unknown) => void) =>
-				owner.observeReadFailures(listener),
-			observeSweepFailures: (listener: (cause: unknown) => void) =>
-				owner.observeSweepFailures(listener),
-		});
-
 		this.follow(first);
 	}
 
-	activate(): Promise<void> {
-		return this.first.activate();
+	async activate(): Promise<void> {
+		await this.first.activate();
+
+		this.owner.run();
 	}
 
 	async stop(): Promise<void> {
@@ -93,7 +72,7 @@ export class RecreatablePosition implements PreparedConsumer {
 
 	private ended(outcome: ConsumerOutcome): void {
 		if (this.stopping.signal.aborted || !isLoss(outcome)) {
-			this.settle(outcome);
+			this.owner.end(outcome);
 			return;
 		}
 
@@ -112,10 +91,7 @@ export class RecreatablePosition implements PreparedConsumer {
 
 	private async recreated(): Promise<void> {
 		const { sub, endingOf, recreate, lost } = this.recreation;
-		const { signal } = this.stopping;
 		const ending = await this.retrying(() => endingOf(sub));
-
-		signal.throwIfAborted();
 
 		if (ending === "retired") {
 			this.owner.fail("retired");
@@ -124,7 +100,7 @@ export class RecreatablePosition implements PreparedConsumer {
 
 		await this.retrying(() => recreate(sub));
 
-		signal.throwIfAborted();
+		this.stopping.signal.throwIfAborted();
 
 		lost(sub);
 
@@ -154,10 +130,5 @@ export class RecreatablePosition implements PreparedConsumer {
 			random,
 			signal: this.stopping.signal,
 		});
-	}
-
-	private settle(outcome: ConsumerOutcome): void {
-		if (outcome.status === "stopped") this.owner.stop();
-		else this.owner.fail(outcome.reason, outcome.cause);
 	}
 }

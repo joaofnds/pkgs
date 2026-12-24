@@ -14,6 +14,7 @@ import { endAsLost } from "../test-support/end-as-lost";
 import { LosingOnStop } from "../test-support/losing-on-stop";
 import { nextTurn } from "../test-support/next-turn";
 import { ordersSubscription } from "../test-support/orders-subscription";
+import { preparedHandle } from "../test-support/prepared-handle";
 import { RecreatedPositions } from "../test-support/recreated-positions";
 import { rejectionOf } from "../test-support/rejection-of";
 import { utf8Bytes } from "../test-support/utf8-bytes";
@@ -88,6 +89,22 @@ describe(PositionRecreatingConsumer, () => {
 			recreated: positions.created.length,
 			losses: positions.lost.length,
 		}).toEqual({ recreated: 2, losses: 2 });
+	});
+
+	it("passes on a failed read and a failed sweep", async () => {
+		const reading = preparedHandle();
+		const handle = await positions.consumeThrough(
+			{ prepare: async () => reading },
+			refreshCache,
+		);
+		const failures: unknown[] = [];
+		handle.lifetime.observeReadFailures((cause) => failures.push(cause));
+		handle.lifetime.observeSweepFailures((cause) => failures.push(cause));
+
+		reading.lifetime.readFailed("read cut off");
+		reading.lifetime.sweepFailed("sweep refused");
+
+		expect(failures).toEqual(["read cut off", "sweep refused"]);
 	});
 
 	it("leaves a competing consumer's loss to end it", async () => {
@@ -306,7 +323,11 @@ describe(PositionRecreatingConsumer, () => {
 				positions: server.instancePositions(orders, 0),
 				lost: positions.lost,
 				terminal: await handle.lifetime.terminal,
-			}).toEqual({ positions: [], lost: [], terminal: { status: "stopped" } });
+			}).toEqual({
+				positions: [],
+				lost: [],
+				terminal: { status: "stopped" },
+			});
 		});
 	});
 

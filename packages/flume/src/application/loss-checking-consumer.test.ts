@@ -1,25 +1,18 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 import { RunningConsumer } from "../ports/consumer";
-import { ConsumerOutcome } from "../ports/consumer-observation";
 import { TopologyLostError } from "../ports/topology-lost-error";
 import { TopologyReadRefusedError } from "../ports/topology-read-refused-error";
 import { anError } from "../test-support/an-error";
-import { connectedBroker } from "../test-support/connected-broker";
 import { elapse } from "../test-support/elapse";
-import { endAsLost } from "../test-support/end-as-lost";
 import { nextTurn } from "../test-support/next-turn";
 import { ordersSubscription } from "../test-support/orders-subscription";
+import { preparedHandle } from "../test-support/prepared-handle";
 import { ScriptedEnding } from "../test-support/scripted-ending";
 import { consume } from "../testing/consume";
-import { FakeBroker } from "../testing/fake-broker";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeRandom } from "../testing/fake-random";
-import { FakeServer } from "../testing/fake-server";
 import { DeadlineExceededError } from "./deadline-exceeded-error";
-import {
-	LOSS_CHECK_DEADLINE_MS,
-	LossCheckingConsumer,
-} from "./loss-checking-consumer";
+import { LossCheckingConsumer } from "./loss-checking-consumer";
 
 const MIDDLE_JITTER = 0.5;
 const FIRST_RETRY_DELAY_MS = 125;
@@ -27,19 +20,18 @@ const FIRST_RETRY_DELAY_MS = 125;
 const charge = ordersSubscription("charge");
 
 describe(LossCheckingConsumer, () => {
+	const loss = new TopologyLostError({ lost: ["messages"] });
 	let clock: FakeClock;
-	let broker: FakeBroker;
+	let reading: ReturnType<typeof preparedHandle>;
 	let ending: ScriptedEnding;
 	let consumer: LossCheckingConsumer;
 
-	beforeEach(async () => {
+	beforeEach(() => {
 		clock = new FakeClock();
-		broker = await connectedBroker(new FakeServer(), { clock });
-		broker.server.createTopic(charge.topic);
-		broker.server.createPosition(charge, "new");
+		reading = preparedHandle();
 		ending = new ScriptedEnding();
 		consumer = new LossCheckingConsumer({
-			consumer: broker,
+			consumer: { prepare: async () => reading },
 			endingOf: ending.read,
 			clock,
 			random: new FakeRandom(MIDDLE_JITTER),
@@ -49,44 +41,9 @@ describe(LossCheckingConsumer, () => {
 	it("shows the subscription running while it reads the record", async () => {
 		const handle = await consume(consumer, charge, async () => {});
 
-		endAsLost(broker, charge);
+		reading.lifetime.fail("lost", loss);
 
 		expect(handle.lifetime.state).toEqual({ status: "running" });
-	});
-
-	it("tells each terminal observer the checked ending", async () => {
-		const handle = await consume(consumer, charge, async () => {});
-		const observed: [string, ConsumerOutcome][] = [];
-		handle.lifetime.observeTerminal((outcome) =>
-			observed.push(["first", outcome]),
-		);
-		handle.lifetime.observeTerminal((outcome) =>
-			observed.push(["second", outcome]),
-		);
-		endAsLost(broker, charge);
-
-		ending.answers("retired");
-		await handle.lifetime.terminal;
-		await nextTurn();
-
-		const retired = { status: "terminal", reason: "retired" } as const;
-
-		expect(observed).toEqual([
-			["first", retired],
-			["second", retired],
-		]);
-	});
-
-	it("reads the record once for every observer", async () => {
-		const handle = await consume(consumer, charge, async () => {});
-		handle.lifetime.observeTerminal(() => {});
-		handle.lifetime.observeTerminal(() => {});
-		endAsLost(broker, charge);
-
-		ending.answers("retired");
-		await handle.lifetime.terminal;
-
-		expect(ending.reads).toBe(1);
 	});
 
 	it("passes a stop through without reading the record", async () => {
@@ -100,21 +57,32 @@ describe(LossCheckingConsumer, () => {
 		]);
 	});
 
-	describe("when an observer detaches during the read", () => {
-		it("tells it nothing", async () => {
+	it("passes on a failed read and a failed sweep", async () => {
+		const handle = await consume(consumer, charge, async () => {});
+		const failures: unknown[] = [];
+		handle.lifetime.observeReadFailures((cause) => failures.push(cause));
+		handle.lifetime.observeSweepFailures((cause) => failures.push(cause));
+
+		reading.lifetime.readFailed("read cut off");
+		reading.lifetime.sweepFailed("sweep refused");
+
+		expect(failures).toEqual(["read cut off", "sweep refused"]);
+	});
+
+	describe("when the consumer ends for a reason other than a loss", () => {
+		it("ends with that reason without reading the record", async () => {
+			const cause = new Error("delivery refused");
 			const handle = await consume(consumer, charge, async () => {});
-			const observed: ConsumerOutcome[] = [];
-			const detach = handle.lifetime.observeTerminal((outcome) =>
-				observed.push(outcome),
-			);
-			endAsLost(broker, charge);
 
-			detach();
-			ending.answers("retired");
-			await handle.lifetime.terminal;
-			await nextTurn();
+			reading.lifetime.fail("failed", cause);
 
-			expect(observed).toEqual([]);
+			expect({
+				terminal: await handle.lifetime.terminal,
+				reads: ending.reads,
+			}).toEqual({
+				terminal: { status: "terminal", reason: "failed", cause },
+				reads: 0,
+			});
 		});
 	});
 
@@ -127,7 +95,7 @@ describe(LossCheckingConsumer, () => {
 			handle = await consume(consumer, charge, async () => {});
 			failures = [];
 			handle.lifetime.observeReadFailures((cause) => failures.push(cause));
-			endAsLost(broker, charge);
+			reading.lifetime.fail("lost", loss);
 			await nextTurn();
 
 			ending.failsOnce(reset);
@@ -159,7 +127,7 @@ describe(LossCheckingConsumer, () => {
 			handle = await consume(consumer, charge, async () => {});
 			failures = [];
 			handle.lifetime.observeReadFailures((cause) => failures.push(cause));
-			endAsLost(broker, charge);
+			reading.lifetime.fail("lost", loss);
 			await nextTurn();
 
 			ending.failsOnce(denied);
@@ -178,7 +146,7 @@ describe(LossCheckingConsumer, () => {
 		});
 	});
 
-	describe("when the record read outlasts its deadline", () => {
+	describe("when the record has not answered for 30 seconds", () => {
 		let handle: RunningConsumer;
 		let failures: unknown[];
 
@@ -186,10 +154,10 @@ describe(LossCheckingConsumer, () => {
 			handle = await consume(consumer, charge, async () => {});
 			failures = [];
 			handle.lifetime.observeReadFailures((cause) => failures.push(cause));
-			endAsLost(broker, charge);
+			reading.lifetime.fail("lost", loss);
 			await nextTurn();
 
-			await elapse(clock, LOSS_CHECK_DEADLINE_MS);
+			await elapse(clock, 30_000);
 		});
 
 		it("ends as lost", async () => {
@@ -202,7 +170,7 @@ describe(LossCheckingConsumer, () => {
 			expect(failures).toEqual([
 				anError(DeadlineExceededError, {
 					operation: "loss-check",
-					deadlineMs: LOSS_CHECK_DEADLINE_MS,
+					deadlineMs: 30_000,
 				}),
 			]);
 		});
@@ -216,7 +184,7 @@ describe(LossCheckingConsumer, () => {
 			handle = await consume(consumer, charge, async () => {});
 			failures = [];
 			handle.lifetime.observeReadFailures((cause) => failures.push(cause));
-			endAsLost(broker, charge);
+			reading.lifetime.fail("lost", loss);
 			await nextTurn();
 
 			await handle.stop();
@@ -241,7 +209,7 @@ describe(LossCheckingConsumer, () => {
 	describe("when the record says the subscription is retired", () => {
 		it("ends as retired", async () => {
 			const handle = await consume(consumer, charge, async () => {});
-			endAsLost(broker, charge);
+			reading.lifetime.fail("lost", loss);
 
 			ending.answers("retired");
 
@@ -255,7 +223,7 @@ describe(LossCheckingConsumer, () => {
 	describe("when the record says the subscription is active", () => {
 		it("ends as lost", async () => {
 			const handle = await consume(consumer, charge, async () => {});
-			endAsLost(broker, charge);
+			reading.lifetime.fail("lost", loss);
 
 			ending.answers("lost");
 

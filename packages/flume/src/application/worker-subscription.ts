@@ -2,7 +2,6 @@ import { DeliveryMode } from "../domain/delivery-mode";
 import { Subscription } from "../domain/subscription";
 import { ConsumerLifetime } from "../mechanism/consumer-lifetime";
 import { InFlightWork } from "../mechanism/in-flight-work";
-import { rejections } from "../mechanism/rejections";
 import {
 	Consumer,
 	DeliveredMessage,
@@ -27,15 +26,9 @@ export interface SubscriptionHealth {
 	readonly identity: SubscriptionObservation;
 	readonly state: ConsumerState;
 	readonly terminal: Promise<TerminalOutcome>;
-	observeTerminal(listener: (outcome: TerminalOutcome) => void): () => void;
 }
 
-export type StartPulling = (until: AbortSignal) => void;
-
-interface AttachedConsumer {
-	readonly handle: PreparedConsumer;
-	readonly detach: () => void;
-}
+export type StartPulling = () => void;
 
 export interface SubscriptionReports {
 	readonly failed: (failure: ConsumerFailure) => void;
@@ -48,7 +41,6 @@ export class WorkerSubscription {
 	readonly signal: AbortSignal = this.shutdown.signal;
 	private readonly lifetime = new ConsumerLifetime("starting");
 	private preparing?: Promise<PreparedConsumer>;
-	private attached?: AttachedConsumer;
 	private pulling?: Promise<void>;
 	private closing?: Promise<void>;
 	private droppedCount = 0;
@@ -63,26 +55,20 @@ export class WorkerSubscription {
 	) {
 		const currentState = () => this.state;
 		const identity = observeSubscription(sub);
-		const identify = (outcome: ConsumerOutcome): TerminalOutcome =>
-			Object.freeze({ ...identity, ...outcome });
 
 		this.observation = Object.freeze({
 			identity,
 			get state() {
 				return currentState();
 			},
-			terminal: this.lifetime.terminal.then(identify),
-			observeTerminal: (listener: (outcome: TerminalOutcome) => void) =>
-				this.lifetime.observeTerminal((outcome) => listener(identify(outcome))),
+			terminal: this.lifetime.terminal.then((outcome) =>
+				Object.freeze({ ...identity, ...outcome }),
+			),
 		});
 	}
 
 	get state(): ConsumerState {
-		const state = this.lifetime.state;
-		if (state.status === "starting" && this.pulling && this.attached)
-			return this.attached.handle.lifetime.state;
-
-		return state;
+		return this.lifetime.state;
 	}
 
 	get dropped(): number {
@@ -103,10 +89,7 @@ export class WorkerSubscription {
 	get acceptsDelivery(): boolean {
 		const { status } = this.state;
 
-		return (
-			this.pulling !== undefined &&
-			(status === "starting" || status === "running")
-		);
+		return status === "starting" || status === "running";
 	}
 
 	govern(recorded: RecordedSettings): void {
@@ -120,7 +103,7 @@ export class WorkerSubscription {
 		signal: AbortSignal,
 	): Promise<StartPulling> {
 		this.terms = terms;
-		this.preparing = Promise.resolve().then(() => {
+		this.preparing = Promise.try(() => {
 			signal.throwIfAborted();
 
 			return consumer.prepare(
@@ -131,40 +114,25 @@ export class WorkerSubscription {
 			);
 		});
 
-		const handle = await this.preparing;
+		const prepared = await this.preparing;
 
-		handle.lifetime.observeReadFailures(this.reports.readFailed);
-		handle.lifetime.observeSweepFailures(this.reports.sweepFailed);
-		this.attached = {
-			handle,
-			detach: handle.lifetime.observeTerminal((outcome) =>
-				this.consumerEnded(outcome, signal),
-			),
+		prepared.lifetime.observeReadFailures(this.reports.readFailed);
+		prepared.lifetime.observeSweepFailures(this.reports.sweepFailed);
+		prepared.lifetime.observeTerminal((outcome) => {
+			if (outcome.status === "terminal") this.reportFailure(outcome);
+		});
+
+		return () => {
+			this.pulling = this.pull(prepared);
 		};
-
-		return (until) => this.startPulling(handle, until);
-	}
-
-	private startPulling(handle: PreparedConsumer, signal: AbortSignal): void {
-		this.pulling = Promise.resolve()
-			.then(() => {
-				if (!signal.aborted && this.acceptsDelivery) return handle.activate();
-			})
-			.catch((cause: unknown) => {
-				if (signal.aborted || this.lifetime.state.status === "terminal") return;
-
-				this.reportFailure(failedBy(cause));
-			});
 	}
 
 	reportFailure(failure: ConsumerFailure): void {
-		this.reports.failed(failure);
-		this.end(failure);
-	}
+		if (this.closing) return;
 
-	end(failure: ConsumerFailure): void {
+		this.reports.failed(failure);
 		this.shutdown.abort();
-		this.lifetime.fail(failure.reason, failure.cause);
+		this.lifetime.end(failure);
 	}
 
 	close(): Promise<void> {
@@ -173,54 +141,44 @@ export class WorkerSubscription {
 		return this.closing;
 	}
 
-	private consumerEnded(outcome: ConsumerOutcome, start: AbortSignal): void {
-		this.shutdown.abort();
+	private async pull(prepared: PreparedConsumer): Promise<void> {
+		if (!this.acceptsDelivery) return;
 
-		if (outcome.status === "terminal") {
-			this.reportFailure(outcome);
-			return;
+		try {
+			await prepared.activate();
+			this.lifetime.run();
+		} catch (cause) {
+			this.reportFailure(failedBy(cause));
 		}
-
-		if (this.pulling || start.aborted) {
-			this.lifetime.stop();
-			return;
-		}
-
-		this.reportFailure(
-			failedBy(new Error("prepared subscription stopped before activation")),
-		);
 	}
 
 	private async dispose(): Promise<void> {
 		this.lifetime.drain();
 
-		if (!this.attached) await Promise.allSettled([this.preparing]);
-
-		const disposed = await Promise.allSettled([
-			Promise.try(() => this.attached?.detach()),
-			Promise.try(() => this.attached?.handle.stop()),
+		const [stopped] = await Promise.allSettled([
+			this.stopConsumer(),
 			this.pulling,
 		]);
 
 		await this.deliveries.settled();
 
-		const failures = rejections(disposed);
-		if (failures.length === 0) {
+		if (stopped.status === "fulfilled") {
 			this.lifetime.stop();
 			return;
 		}
 
-		const cause =
-			failures.length === 1
-				? failures[0]
-				: new AggregateError(failures, "subscription shutdown failed");
-
-		this.lifetime.fail("failed", cause);
+		this.lifetime.fail("failed", stopped.reason);
 
 		throw new ConsumerStopFailedError({
 			topic: this.sub.topic.name,
 			subscription: this.sub.name,
-			cause,
+			cause: stopped.reason,
 		});
+	}
+
+	private async stopConsumer(): Promise<void> {
+		const [preparation] = await Promise.allSettled([this.preparing]);
+
+		if (preparation.status === "fulfilled") await preparation.value?.stop();
 	}
 }
