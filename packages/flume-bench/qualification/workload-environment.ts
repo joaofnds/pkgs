@@ -13,6 +13,8 @@ const FIXTURE_FILES = [
 	"qualification/nats-workload.conf",
 	"benchmark/nats-bench-users.conf",
 	"benchmark/run-bench.ts",
+	"benchmark/run-until-interrupted.ts",
+	"benchmark/until-replicated.ts",
 	"qualification/local-broker-lab.ts",
 ];
 
