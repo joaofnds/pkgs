@@ -32,12 +32,8 @@ export interface ReclaimOptions {
 	maxDeliveries: number;
 }
 
-export interface RedisOptions extends RedisClientOptions {
-	commandOptions?: { timeout?: number };
-}
-
 export interface Options {
-	redis: RedisOptions;
+	redis: RedisClientOptions;
 	stream: StreamOptions;
 	reclaim: ReclaimOptions;
 	receiveEvents: ReceivableEvent[];

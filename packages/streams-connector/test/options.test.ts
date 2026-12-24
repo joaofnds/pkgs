@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+import { RESP_TYPES } from "redis";
 import { StreamsConnectorOptions } from "../src";
 import { Options } from "../src/types";
 import { FakeApp } from "./fake-app";
@@ -40,14 +41,14 @@ describe(StreamsConnectorOptions, () => {
 	const limits = [
 		{
 			setting: "reclaim.maxDeliveries",
-			configure: (options: Options, value: number) => {
-				options.reclaim.maxDeliveries = value;
+			configure: (options: Options, value: unknown) => {
+				Object.assign(options.reclaim, { maxDeliveries: value });
 			},
 		},
 		{
 			setting: "reclaim.throughputThreshold",
-			configure: (options: Options, value: number) => {
-				options.reclaim.throughputThreshold = value;
+			configure: (options: Options, value: unknown) => {
+				Object.assign(options.reclaim, { throughputThreshold: value });
 			},
 		},
 	];
@@ -104,9 +105,9 @@ describe(StreamsConnectorOptions, () => {
 			expect(() => new StreamsConnectorOptions(options)).not.toThrow();
 		});
 
-		it("rejects NaN", () => {
+		it.each([Number.NaN, "5", undefined])("rejects %p", (value) => {
 			const options = FakeApp.withOwnStreams().options;
-			configure(options, Number.NaN);
+			configure(options, value);
 
 			expect(() => new StreamsConnectorOptions(options)).toThrow(RangeError);
 		});
@@ -117,6 +118,17 @@ describe(StreamsConnectorOptions, () => {
 			const app = new FakeApp({ name: "app", send: "event", receive: "event" });
 
 			expect(() => new StreamsConnectorOptions(app.options)).toThrow(Error);
+		});
+	});
+
+	describe("when the app asks for the replies of Redis in other types", () => {
+		it("rejects the options", () => {
+			const options = FakeApp.withOwnStreams().options;
+			options.redis.commandOptions = {
+				typeMapping: { [RESP_TYPES.BLOB_STRING]: Buffer },
+			};
+
+			expect(() => new StreamsConnectorOptions(options)).toThrow(Error);
 		});
 	});
 

@@ -1,9 +1,10 @@
+import { inspect } from "node:util";
 import { EventEmitter2 } from "@nestjs/event-emitter";
+import { RedisClientOptions } from "redis";
 import {
 	Options,
 	ReceivableEvent,
 	ReclaimOptions,
-	RedisOptions,
 	SendableEvent,
 	StreamOptions,
 } from "./types";
@@ -11,9 +12,9 @@ import {
 export class StreamsConnectorOptions {
 	private readonly COMMAND_TIMEOUT_MS = 5000;
 	private readonly PING_INTERVAL_MS = 5000;
-	// one timer runs for the sum of two, and Node ends one over 2 ** 31 - 1 ms at once
+	// the stop adds five seconds to `readTimeout`, and Node ends a timer over 2 ** 31 - 1 ms at once
 	private readonly LONGEST_DURATION_MS = 2 ** 30 - 1;
-	readonly redis: RedisOptions;
+	readonly redis: RedisClientOptions;
 	readonly stream: StreamOptions;
 	readonly reclaim: ReclaimOptions;
 	private readonly receiveEvents: ReceivableEvent[];
@@ -55,6 +56,7 @@ export class StreamsConnectorOptions {
 			"reclaim.maxDeliveries": reclaim.maxDeliveries,
 			"reclaim.throughputThreshold": reclaim.throughputThreshold,
 		});
+		this.requireRepliesAsText();
 		this.requireOneDirection();
 	}
 
@@ -74,6 +76,14 @@ export class StreamsConnectorOptions {
 		return this.receiveEvents.find((e) => e.name === stream);
 	}
 
+	private requireRepliesAsText() {
+		if (!this.redis.commandOptions?.typeMapping) return;
+
+		throw new Error(
+			"redis.commandOptions.typeMapping must not be set, because the connector reads the replies of Redis as text",
+		);
+	}
+
 	private requireOneDirection() {
 		for (const event of this.sendEvents) {
 			if (!this.streams.includes(event.name)) continue;
@@ -84,11 +94,11 @@ export class StreamsConnectorOptions {
 		}
 	}
 
-	private requireNumbers(settings: Record<string, number>) {
+	private requireNumbers(settings: Record<string, unknown>) {
 		for (const [name, value] of Object.entries(settings)) {
-			if (!Number.isNaN(value)) continue;
+			if (typeof value === "number" && !Number.isNaN(value)) continue;
 
-			throw new RangeError(`${name} must be a number, got ${value}`);
+			throw new RangeError(`${name} must be a number, got ${inspect(value)}`);
 		}
 	}
 
@@ -101,7 +111,7 @@ export class StreamsConnectorOptions {
 			if (Number.isInteger(value) && isInRange) continue;
 
 			throw new RangeError(
-				`${name} must be a whole number from ${range.from} to ${range.to}, got ${value}`,
+				`${name} must be a whole number from ${range.from} to ${range.to}, got ${inspect(value)}`,
 			);
 		}
 	}

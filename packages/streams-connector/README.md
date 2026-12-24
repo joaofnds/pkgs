@@ -74,14 +74,16 @@ The reclaim will only happen when the throughput in below the provided threshold
 `readTimeout`, `interval`, `count` and the `timeout` in `redis.commandOptions` must be whole
 numbers above zero, and `pingInterval` in `redis` can also be zero. The app does not start with
 another value, nor with a time longer than 2^30 - 1 milliseconds, which is about 12 days.
-It does not start either when `maxDeliveries` or `throughputThreshold` is `NaN`, which is what
-`Number` makes of an environment variable that is not set.
+`maxDeliveries` and `throughputThreshold` can be any number, `Infinity` included. The app does
+not start when one is `NaN`, which is what `Number` makes of an environment variable that is
+not set, nor when one is text, which is what Nest's `ConfigService` returns for a variable.
 
 An app cannot list one event under both `sendEvents` and `receiveEvents`. It emits each event it
 receives, so it would send that event again without end, and it does not start.
 
-The connector takes nothing but the `timeout` from `redis.commandOptions`. It reads the
-replies of Redis itself, so `deserialize` always gets text, whatever `typeMapping` says.
+The connector takes nothing but the `timeout` from `redis.commandOptions`. The app does not
+start with a `typeMapping` there, because the connector reads the replies of Redis itself and
+always gives `deserialize` text.
 
 The Redis user needs `PING`. On the streams the app receives it needs `XGROUP CREATE`,
 `XREADGROUP`, `XACK`, `XPENDING` and `XCLAIM`, on the ones it sends `XADD`, and on the
