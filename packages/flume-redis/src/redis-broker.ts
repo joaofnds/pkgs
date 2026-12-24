@@ -222,7 +222,7 @@ export class RedisBroker implements Broker {
 		try {
 			await reading.connect(signal);
 		} catch (cause) {
-			void this.endReading(reading);
+			this.readings.delete(reading);
 
 			throw cause;
 		}
