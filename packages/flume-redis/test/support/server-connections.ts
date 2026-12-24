@@ -86,10 +86,19 @@ export class ServerConnections {
 		await pollUntil(
 			"a read waits on the server",
 			async () =>
-				(await this.waitingReaderIdsOf(instance)).some(
+				(await this.waitingReaderIdsOf(instance.id)).some(
 					(id) => !apartFrom.includes(id),
 				),
 			15_000,
+			this.clock,
+		);
+	}
+
+	async untilNoReadWaits(instanceId: string): Promise<void> {
+		await pollUntil(
+			"no read waits on the server",
+			async () => (await this.waitingReaderIdsOf(instanceId)).length === 0,
+			5_000,
 			this.clock,
 		);
 	}
@@ -113,12 +122,12 @@ export class ServerConnections {
 		await this.client.clientKill({ filter: "ID", id });
 	}
 
-	private async waitingReaderIdsOf(instance: FlumeInstance): Promise<number[]> {
+	private async waitingReaderIdsOf(instanceId: string): Promise<number[]> {
 		const clients = await this.client.clientList();
 		return clients
 			.filter(
 				({ name, flags }) =>
-					name.startsWith(`flume:${instance.id}:read:`) && flags.includes("b"),
+					name.startsWith(`flume:${instanceId}:read:`) && flags.includes("b"),
 			)
 			.map(({ id }) => id);
 	}

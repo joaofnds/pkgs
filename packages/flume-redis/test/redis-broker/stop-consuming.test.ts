@@ -244,10 +244,7 @@ describe(RedisBroker, () => {
 				const groups = new CacheGroups(server.client);
 
 				const stopping = flume.stop();
-				await server.connections.untilOpen(
-					flume.instanceId,
-					BROKER_CONNECTIONS,
-				);
+				await server.connections.untilNoReadWaits(flume.instanceId);
 				await answeredPings(server.client, 10);
 				const whileRunning = await groups.names(topic);
 				handler.release();

@@ -101,8 +101,6 @@ export class RedisConsumer implements PreparedConsumer {
 
 		await this.unblockReader();
 		await this.reads;
-		await this.reading.end();
-
 		await this.slots.settled();
 		await Promise.all(this.routes.map((route) => route.stop()));
 
@@ -215,7 +213,6 @@ export class RedisConsumer implements PreparedConsumer {
 
 		this.stopping.abort();
 		this.wake();
-		void this.reading.end();
 
 		for (const route of this.routes) void route.stop();
 
