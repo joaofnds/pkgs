@@ -164,7 +164,7 @@ export class FakeGroup {
 
 	private dispatchReady(): void {
 		while (this.ready.length > 0) {
-			const member = this.freest();
+			const member = this.maybeFreest();
 			if (!member) return;
 
 			const next = this.ready.shift();
@@ -172,7 +172,7 @@ export class FakeGroup {
 		}
 	}
 
-	private freest(): GroupMember | undefined {
+	private maybeFreest(): GroupMember | undefined {
 		const free = this.members.filter((member) => this.canTake(member));
 		if (free.length === 0) return undefined;
 

@@ -162,7 +162,8 @@ export class Reconciler {
 		);
 		const settings = declared
 			? TopicEntry.settingsOf(declared)
-			: (await this.record.readable(topicEntry(subscription.topic)))?.settings;
+			: (await this.record.maybeReadableEntry(topicEntry(subscription.topic)))
+					?.settings;
 
 		if (settings !== undefined) requireRetainingTopic(settings);
 	}
@@ -183,7 +184,7 @@ export class Reconciler {
 		reconciled,
 		inspect,
 	}: ReconcileTarget<E, Created>): Promise<ReconcileStep> {
-		const current = await this.record.read(ref);
+		const current = await this.record.maybeRecordedEntry(ref);
 		if (current === undefined) return { kind: "create" };
 
 		const recorded = current.entry;

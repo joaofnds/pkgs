@@ -78,7 +78,7 @@ export class TopologyObserver {
 			key: declaration.topic.name,
 			read: async () => {
 				const resource = await this.store.inspectTopic(declaration);
-				const recorded = await this.record.entry(ref);
+				const recorded = await this.record.maybeEntry(ref);
 				const own = TopicEntry.settingsOf(declaration);
 
 				return {
@@ -99,7 +99,7 @@ export class TopologyObserver {
 			key: subscription.key(),
 			read: async () => {
 				const position = await this.store.inspectPosition(subscription);
-				const recorded = await this.record.entry(ref);
+				const recorded = await this.record.maybeEntry(ref);
 				const own = SubscriptionEntry.settingsOf(subscription);
 
 				return {
@@ -118,7 +118,7 @@ export class TopologyObserver {
 			address: ref.address,
 			key: topic.name,
 			read: async () => {
-				const recorded = await this.record.entry(ref);
+				const recorded = await this.record.maybeEntry(ref);
 
 				return {
 					drift: [],

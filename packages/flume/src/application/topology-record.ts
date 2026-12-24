@@ -20,7 +20,7 @@ interface EntryChange {
 export class TopologyRecord {
 	constructor(private readonly store: TopologyStore) {}
 
-	async read<E extends TopologyEntry>({
+	async maybeRecordedEntry<E extends TopologyEntry>({
 		address,
 		decode,
 	}: EntryRef<E>): Promise<RecordedEntry<E> | undefined> {
@@ -30,17 +30,17 @@ export class TopologyRecord {
 		return { entry: decode(stored.bytes), bytes: stored.bytes };
 	}
 
-	async entry<E extends TopologyEntry>(
+	async maybeEntry<E extends TopologyEntry>(
 		ref: EntryRef<E>,
 	): Promise<E | undefined> {
-		return (await this.read(ref))?.entry;
+		return (await this.maybeRecordedEntry(ref))?.entry;
 	}
 
-	async readable<E extends TopologyEntry>(
+	async maybeReadableEntry<E extends TopologyEntry>(
 		ref: EntryRef<E>,
 	): Promise<E | undefined> {
 		try {
-			return await this.entry(ref);
+			return await this.maybeEntry(ref);
 		} catch (cause) {
 			if (cause instanceof UnreadableRecordEntryError) return undefined;
 
@@ -73,7 +73,7 @@ export class TopologyRecord {
 		ref: EntryRef<E>,
 		entryAt: (declaredAt: number) => E,
 	): Promise<boolean> {
-		const current = await this.read(ref);
+		const current = await this.maybeRecordedEntry(ref);
 		if (current?.entry.state !== "retired") return true;
 
 		const next = entryAt(await this.store.serverTime());
@@ -96,6 +96,6 @@ export class TopologyRecord {
 	}
 
 	private async isRetired(ref: EntryRef<TopologyEntry>): Promise<boolean> {
-		return (await this.entry(ref))?.state === "retired";
+		return (await this.maybeEntry(ref))?.state === "retired";
 	}
 }

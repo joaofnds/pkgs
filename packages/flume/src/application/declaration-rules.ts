@@ -103,7 +103,7 @@ export class DeclarationRules {
 	}
 
 	private async recordedTopic(topic: Topic): Promise<TopicOutcome | Waiting> {
-		const recorded = await this.record.entry(topicEntry(topic));
+		const recorded = await this.record.maybeEntry(topicEntry(topic));
 		if (recorded === undefined) return this.entries.undeclaredTopic;
 
 		if (recorded.state === "retired") return RETIRED;

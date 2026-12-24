@@ -380,8 +380,8 @@ export class FakeServerState {
 		this.deletePosition(subscription);
 	}
 
-	groupOf(position: PositionAddress): FakeGroup | undefined {
-		return this.positions.groupOf(position);
+	maybeGroupOf(position: PositionAddress): FakeGroup | undefined {
+		return this.positions.maybeGroupOf(position);
 	}
 
 	leavePosition(position: InstancePosition): void {

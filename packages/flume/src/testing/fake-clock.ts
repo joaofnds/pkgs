@@ -61,7 +61,7 @@ export class FakeClock implements Clock {
 		const until = this.monotonicMs + ms;
 
 		while (true) {
-			const timer = this.nextDue(until);
+			const timer = this.maybeNextDue(until);
 			if (!timer) break;
 
 			this.timers.delete(timer);
@@ -72,7 +72,7 @@ export class FakeClock implements Clock {
 		this.moveTo(until);
 	}
 
-	private nextDue(until: number): FakeTimer | undefined {
+	private maybeNextDue(until: number): FakeTimer | undefined {
 		let next: FakeTimer | undefined;
 		for (const timer of this.timers)
 			if (timer.due <= until && (!next || timer.due < next.due)) next = timer;

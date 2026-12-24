@@ -19,7 +19,9 @@ export class TopicDeclarer {
 	) {}
 
 	async requireRecreatable(declaration: TopicDeclaration): Promise<void> {
-		const recorded = await this.record.readable(topicEntry(declaration.topic));
+		const recorded = await this.record.maybeReadableEntry(
+			topicEntry(declaration.topic),
+		);
 		if (recorded === undefined) return;
 
 		if (recorded.owner !== declaration.owner)
@@ -32,14 +34,18 @@ export class TopicDeclarer {
 	}
 
 	async declare(declaration: TopicDeclaration): Promise<TopicOutcome> {
-		const recorded = await this.record.entry(topicEntry(declaration.topic));
+		const recorded = await this.record.maybeEntry(
+			topicEntry(declaration.topic),
+		);
 		if (recorded === undefined) return this.foundOrCreated(declaration);
 
 		return this.verified(declaration, recorded);
 	}
 
 	async verify(declaration: TopicDeclaration): Promise<TopicOutcome> {
-		const recorded = await this.record.entry(topicEntry(declaration.topic));
+		const recorded = await this.record.maybeEntry(
+			topicEntry(declaration.topic),
+		);
 		if (recorded === undefined) return NOT_DECLARED;
 
 		return this.verified(declaration, recorded);

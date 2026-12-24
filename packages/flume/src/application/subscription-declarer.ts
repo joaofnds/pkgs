@@ -27,14 +27,18 @@ export class SubscriptionDeclarer {
 		subscription: Subscription,
 		topic: TopicSettings,
 	): Promise<PositionOutcome> {
-		const recorded = await this.record.entry(subscriptionEntry(subscription));
+		const recorded = await this.record.maybeEntry(
+			subscriptionEntry(subscription),
+		);
 		if (recorded === undefined) return this.first(subscription, topic);
 
 		return this.verified(subscription, recorded);
 	}
 
 	async verify(subscription: Subscription): Promise<PositionOutcome> {
-		const recorded = await this.record.entry(subscriptionEntry(subscription));
+		const recorded = await this.record.maybeEntry(
+			subscriptionEntry(subscription),
+		);
 		if (recorded === undefined) return NOT_DECLARED;
 
 		return this.verified(subscription, recorded);
@@ -45,7 +49,7 @@ export class SubscriptionDeclarer {
 		topic: TopicSettings,
 	): Promise<PositionOutcome> {
 		const ref = subscriptionEntry(subscription);
-		if ((await this.record.entry(ref)) === undefined)
+		if ((await this.record.maybeEntry(ref)) === undefined)
 			return this.first(subscription, topic);
 
 		const reactivated = await this.record.reactivate(ref, (declaredAt) =>

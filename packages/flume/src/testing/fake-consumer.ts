@@ -41,7 +41,7 @@ export class FakeConsumer implements PreparedConsumer {
 		this.sub = options.sub;
 	}
 
-	get reading(): GroupMember | undefined {
+	maybeReading(): GroupMember | undefined {
 		const member = this.membership?.member;
 
 		return member?.stopping ? undefined : member;
@@ -49,7 +49,7 @@ export class FakeConsumer implements PreparedConsumer {
 
 	async activate(): Promise<void> {
 		const { sub, instanceId, server, connection } = this.options;
-		const group = server.groupOf({ subscription: sub, instanceId });
+		const group = server.maybeGroupOf({ subscription: sub, instanceId });
 
 		if (group) this.join(group);
 		else this.markLost(new TopologyLostError({ lost: ["messages"] }));
@@ -79,11 +79,13 @@ export class FakeConsumer implements PreparedConsumer {
 	}
 
 	disconnect(): void {
-		if (this.reading) this.membership?.group.disconnect(this.reading);
+		const member = this.maybeReading();
+		if (member) this.membership?.group.disconnect(member);
 	}
 
 	reconnect(): void {
-		if (this.reading) this.membership?.group.reconnect(this.reading);
+		const member = this.maybeReading();
+		if (member) this.membership?.group.reconnect(member);
 	}
 
 	readFailed(cause: unknown): void {

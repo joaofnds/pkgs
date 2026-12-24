@@ -45,7 +45,7 @@ export class DeclaredTopics {
 	}
 
 	async confirm(topic: Topic, eventId: EventId): Promise<void> {
-		const entry = await this.entry(topic, eventId);
+		const entry = await this.maybeEntry(topic, eventId);
 		if (entry === undefined)
 			throw new PublishRejectedError("not-declared", eventId);
 
@@ -81,13 +81,13 @@ export class DeclaredTopics {
 		eventId: EventId,
 	): Promise<"active" | "retired" | "not-declared" | "unknown"> {
 		try {
-			return (await this.entry(topic, eventId))?.state ?? "not-declared";
+			return (await this.maybeEntry(topic, eventId))?.state ?? "not-declared";
 		} catch {
 			return "unknown";
 		}
 	}
 
-	private async entry(
+	private async maybeEntry(
 		topic: Topic,
 		eventId: EventId,
 	): Promise<TopicEntry | undefined> {

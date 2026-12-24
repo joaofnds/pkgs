@@ -11,7 +11,9 @@ export class FakeConsumers {
 	constructor(private readonly connection: FakeConnection) {}
 
 	get running(): boolean {
-		return this.prepared.some(({ reading }) => reading !== undefined);
+		return this.prepared.some(
+			(consumer) => consumer.maybeReading() !== undefined,
+		);
 	}
 
 	add(consumer: FakeConsumer): void {
@@ -43,14 +45,14 @@ export class FakeConsumers {
 	}
 
 	isReading(sub: Subscription): boolean {
-		return this.latest(sub) !== undefined;
+		return this.maybeLatest(sub) !== undefined;
 	}
 
 	receiving(sub: Subscription): GroupMember {
 		if (!this.prepared.some((consumer) => consumer.sub.key() === sub.key()))
 			throw new FakeBrokerMisuseError("unregistered-consumer", sub.key());
 
-		const member = this.latest(sub);
+		const member = this.maybeLatest(sub);
 		if (!member) throw new FakeBrokerMisuseError("stopped-consumer", sub.key());
 
 		if (!member.connected)
@@ -62,11 +64,11 @@ export class FakeConsumers {
 		return member;
 	}
 
-	private latest(sub: Subscription): GroupMember | undefined {
-		return this.prepared.findLast(
-			(consumer) =>
-				consumer.sub.key() === sub.key() && consumer.reading !== undefined,
-		)?.reading;
+	private maybeLatest(sub: Subscription): GroupMember | undefined {
+		return this.prepared
+			.filter((consumer) => consumer.sub.key() === sub.key())
+			.map((consumer) => consumer.maybeReading())
+			.findLast((member) => member !== undefined);
 	}
 
 	private endLost(): void {

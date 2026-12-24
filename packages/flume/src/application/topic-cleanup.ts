@@ -70,7 +70,7 @@ export class TopicCleanup {
 
 	async clean(turn: SweepTurn): Promise<void> {
 		const { topic } = turn;
-		const recorded = await this.record.entry(topicEntry(topic));
+		const recorded = await this.record.maybeEntry(topicEntry(topic));
 		if (recorded?.state === "retired")
 			return this.whilePermitted({
 				topic,
@@ -106,18 +106,18 @@ export class TopicCleanup {
 		for (const subscription of await this.options.topology.listSubscriptions(
 			topic,
 		)) {
-			const entry = await this.entryOf(subscription);
+			const entry = await this.maybeEntryOf(subscription);
 			if (entry) listed.push({ subscription, entry });
 		}
 
 		return listed;
 	}
 
-	private async entryOf(
+	private async maybeEntryOf(
 		subscription: SubscriptionAddress,
 	): Promise<SubscriptionEntry | undefined> {
 		try {
-			return await this.record.entry(subscriptionEntry(subscription));
+			return await this.record.maybeEntry(subscriptionEntry(subscription));
 		} catch (cause) {
 			if (!(cause instanceof UnreadableRecordEntryError)) throw cause;
 

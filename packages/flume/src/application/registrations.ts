@@ -64,7 +64,7 @@ export class Registrations {
 				topic.equals(address.topic),
 			);
 
-		const subscription = this.at(address.subscription);
+		const subscription = this.maybeSubscription(address.subscription);
 
 		return subscription === undefined ? [] : [subscription];
 	}
@@ -81,7 +81,7 @@ export class Registrations {
 	}
 
 	private registered(address: SubscriptionAddress): Subscription {
-		const subscription = this.at(address);
+		const subscription = this.maybeSubscription(address);
 		if (subscription === undefined)
 			throw new InvalidDeclarationError({
 				field: "recreate",
@@ -91,7 +91,9 @@ export class Registrations {
 		return subscription;
 	}
 
-	private at(address: SubscriptionAddress): Subscription | undefined {
+	private maybeSubscription(
+		address: SubscriptionAddress,
+	): Subscription | undefined {
 		return this.subscriptions.get(subscriptionKey(address));
 	}
 }

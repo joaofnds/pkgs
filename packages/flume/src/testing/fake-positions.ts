@@ -43,7 +43,7 @@ export class FakePositions {
 
 	seed(address: PositionAddress, settings: readonly BrokerSetting[]): void {
 		this.positions.set(positionKey(address), {
-			group: this.groupOf(address) ?? this.opened(address),
+			group: this.maybeGroupOf(address) ?? this.opened(address),
 			settings,
 		});
 	}
@@ -90,7 +90,7 @@ export class FakePositions {
 		else position.group.offer(entry);
 	}
 
-	groupOf(address: PositionAddress): FakeGroup | undefined {
+	maybeGroupOf(address: PositionAddress): FakeGroup | undefined {
 		return this.positions.get(positionKey(address))?.group;
 	}
 

@@ -25,7 +25,7 @@ export class Retirer {
 
 	async retireTopic(topic: Topic, namespace: string): Promise<void> {
 		const target = { topic: topic.name };
-		const recorded = await this.record.entry(topicEntry(topic));
+		const recorded = await this.record.maybeEntry(topicEntry(topic));
 		if (recorded !== undefined && recorded.owner !== namespace)
 			throw new RetireRejectedError("not-owner", target);
 
@@ -39,7 +39,9 @@ export class Retirer {
 
 	private async anySubscriptionActive(topic: Topic): Promise<boolean> {
 		for (const subscription of await this.store.listSubscriptions(topic)) {
-			const recorded = await this.record.entry(subscriptionEntry(subscription));
+			const recorded = await this.record.maybeEntry(
+				subscriptionEntry(subscription),
+			);
 			if (recorded?.state === "active") return true;
 		}
 
@@ -51,7 +53,7 @@ export class Retirer {
 		target: TopologyTarget,
 	): Promise<void> {
 		for (;;) {
-			const current = await this.record.read(ref);
+			const current = await this.record.maybeRecordedEntry(ref);
 			if (current === undefined)
 				throw new RetireRejectedError("not-declared", target);
 
