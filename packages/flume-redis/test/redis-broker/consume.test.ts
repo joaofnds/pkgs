@@ -324,6 +324,20 @@ describe(RedisBroker, () => {
 			},
 		];
 
+		it("hands over the entry's fields as the array Redis replies with", async () => {
+			const { broker, sub } = await brokers.declare();
+			await server.client.xAdd(topicStreamKey(sub.topic), "*", {
+				note: "héllo",
+				from: "",
+			});
+
+			const { body } = await brokers.firstDelivery(broker, sub);
+
+			expect(Buffer.from(body).toString()).toBe(
+				"*4\r\n$4\r\nnote\r\n$6\r\nhéllo\r\n$4\r\nfrom\r\n$0\r\n\r\n",
+			);
+		});
+
 		it.each(foreign)(
 			"parks an entry with $shape once as invalid-envelope and acknowledges it without running its handler",
 			async ({ fields }) => {

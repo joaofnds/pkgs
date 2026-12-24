@@ -7,6 +7,7 @@ import {
 } from "@joaofnds/flume";
 import { InvalidRedisEntryError } from "./invalid-redis-entry-error";
 import { ENVELOPE_FIELD } from "./redis-keys";
+import { respArray } from "./resp-array";
 import { StreamId } from "./stream-id";
 
 export interface HeldEntry {
@@ -57,7 +58,7 @@ export class RedisDeliveredMessage implements DeliveredMessage {
 		readonly topic: Topic;
 		readonly route: DeliveryRoute;
 		readonly id: string;
-		readonly fields: Readonly<Record<string, unknown>>;
+		readonly fields: Readonly<Record<string, Buffer>>;
 		readonly deliveryCount: number;
 		readonly settlement: Settlement;
 		readonly instanceId?: string;
@@ -65,12 +66,14 @@ export class RedisDeliveredMessage implements DeliveredMessage {
 		const { fields, ...delivery } = entry;
 		const envelope = fields[ENVELOPE_FIELD];
 		const names = Object.keys(fields);
-		if (envelope instanceof Uint8Array && names.length === 1)
+		if (envelope !== undefined && names.length === 1)
 			return new RedisDeliveredMessage({ ...delivery, body: envelope });
+
+		const strings = names.flatMap((name) => [Buffer.from(name), fields[name]]);
 
 		return new RedisDeliveredMessage({
 			...delivery,
-			body: new Uint8Array(),
+			body: respArray(strings),
 			invalidFrame: {
 				cause: new InvalidRedisEntryError(names),
 			},

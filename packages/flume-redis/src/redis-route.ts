@@ -136,7 +136,7 @@ export class RedisRoute {
 
 	private message(
 		id: string,
-		fields: Record<string, unknown>,
+		fields: Record<string, Buffer>,
 		deliveryCount: number,
 	): RedisDeliveredMessage {
 		return RedisDeliveredMessage.read({
