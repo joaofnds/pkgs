@@ -154,12 +154,16 @@ describe(NatsBroker, () => {
 					5_000,
 					systemClock,
 				);
+				const receivedBeforeStop = [...received];
 
 				const stopping = consumer.stop();
 				proxy.resume();
 				await stopping;
 
-				expect(received).toEqual([new Uint8Array([1])]);
+				expect({ receivedBeforeStop, received }).toEqual({
+					receivedBeforeStop: [],
+					received: [new Uint8Array([1])],
+				});
 			});
 		});
 
