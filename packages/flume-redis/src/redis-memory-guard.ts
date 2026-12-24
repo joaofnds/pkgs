@@ -11,7 +11,7 @@ import { InfoReply } from "./info-reply";
 import { UnreadableMemoryInfoError } from "./unreadable-memory-info-error";
 import { UnsupportedEvictionPolicyError } from "./unsupported-eviction-policy-error";
 
-export const MEMORY_READ_INTERVAL_MS = 1_000;
+const MEMORY_READ_INTERVAL_MS = 1_000;
 const MEMORY_THRESHOLD = 0.9;
 
 interface MemoryReading {

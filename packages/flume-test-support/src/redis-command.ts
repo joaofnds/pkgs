@@ -10,7 +10,7 @@ export interface RedisCommand extends Framed {
 function lineAt(
 	bytes: Buffer,
 	offset: number,
-): { text: string; next: number } | undefined {
+): { readonly text: string; readonly next: number } | undefined {
 	const end = bytes.indexOf(LINE_END, offset);
 	if (end < 0) return undefined;
 

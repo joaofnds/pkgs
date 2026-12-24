@@ -59,7 +59,7 @@ export async function jetStreamFailover(lab: LocalBrokerLab) {
 async function writeAfterElection(
 	jobs: ReplicatedJetStream,
 	{ leader, first }: { readonly leader: string; readonly first: StoredJob },
-): Promise<{ second: StoredJob; electedWriteMs: number }> {
+): Promise<{ readonly second: StoredJob; readonly electedWriteMs: number }> {
 	const killedAt = performance.now();
 
 	await jobs.kill(leader);
@@ -82,7 +82,10 @@ async function restore(
 		readonly nodes: readonly string[];
 		readonly confirmed: readonly StoredJob[];
 	},
-): Promise<{ durableAckFloor: number; restoredConsumerMs: number }> {
+): Promise<{
+	readonly durableAckFloor: number;
+	readonly restoredConsumerMs: number;
+}> {
 	const startedAt = performance.now();
 
 	await jobs.start(...nodes);

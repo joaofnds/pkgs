@@ -130,7 +130,7 @@ describe(NatsCluster, () => {
 			whilePaused,
 			afterwards: (
 				await n2.connection.request("$JS.API.INFO", "", { timeout: 5_000 })
-			).json<{ type: string }>().type,
+			).json<{ readonly type: string }>().type,
 		}).toEqual({
 			whilePaused: expect.any(TimeoutError),
 			afterwards: "io.nats.jetstream.api.v1.account_info_response",

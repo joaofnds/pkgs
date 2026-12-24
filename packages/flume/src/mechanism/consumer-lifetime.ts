@@ -6,7 +6,7 @@ import {
 } from "../ports/consumer-observation";
 import { observeSafely } from "./observe-safely";
 
-export function hasEnded(state: ConsumerState): state is ConsumerOutcome {
+function hasEnded(state: ConsumerState): state is ConsumerOutcome {
 	return state.status === "stopped" || state.status === "terminal";
 }
 

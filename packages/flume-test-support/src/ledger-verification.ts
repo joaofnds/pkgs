@@ -45,7 +45,10 @@ export class LedgerVerification {
 		this.quiet ??= this.beginQuiet();
 	}
 
-	private beginQuiet(): { end: Deadline; cancel: CancelTimer } {
+	private beginQuiet(): {
+		readonly end: Deadline;
+		readonly cancel: CancelTimer;
+	} {
 		const end = new Deadline(this.clock, this.quietFor);
 		const cancel = end.onExpiry(() =>
 			this.settle(() => this.outcome.resolve()),

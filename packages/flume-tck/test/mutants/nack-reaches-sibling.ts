@@ -6,7 +6,10 @@ import {
 } from "@joaofnds/flume-test-support";
 
 export class NackReachesSibling extends BrokerDecorator {
-	private readonly consumers: { sub: Subscription; deliver: Deliver }[] = [];
+	private readonly consumers: {
+		readonly sub: Subscription;
+		readonly deliver: Deliver;
+	}[] = [];
 
 	override prepare(
 		sub: Subscription,

@@ -53,7 +53,10 @@ export class RefusedBesideHealthy implements AsyncDisposable {
 		});
 	}
 
-	async healthyReceives(): Promise<{ body: Uint8Array; status: string }> {
+	async healthyReceives(): Promise<{
+		readonly body: Uint8Array;
+		readonly status: string;
+	}> {
 		await this.broker.publish(
 			this.healthyTopic,
 			new Uint8Array([2]),

@@ -11,8 +11,8 @@ import { ThrowingBrokerProbe } from "./test-support/throwing-broker-probe";
 
 const calls: {
 	readonly call: string;
-	invoke: (probe: GuardedBrokerProbe) => void;
-	recorded: (delegate: RecordingBrokerProbe) => unknown;
+	readonly invoke: (probe: GuardedBrokerProbe) => void;
+	readonly recorded: (delegate: RecordingBrokerProbe) => unknown;
 	readonly expected: unknown;
 }[] = [
 	{

@@ -11,7 +11,7 @@ import { acknowledgedTrimKey } from "./redis-keys";
 import { sweepPermissions } from "./sweep-permissions";
 import { trimAcknowledged } from "./trim-acknowledged";
 
-export const ACKNOWLEDGED_TRIM_PERIOD_MS = 1_000;
+const ACKNOWLEDGED_TRIM_PERIOD_MS = 1_000;
 
 export interface AcknowledgedTrimOptions {
 	readonly control: RedisConnection;

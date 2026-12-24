@@ -171,7 +171,9 @@ describe(NatsRetentionSweep, () => {
 		await retention.sweep(topicSweep(topic, cutoffServerMs));
 
 		expect({
-			recorded: Object.keys((await gaps.read<{ totals: object }>()).totals),
+			recorded: Object.keys(
+				(await gaps.read<{ readonly totals: object }>()).totals,
+			),
 			charge: await totalsOf(retention, charge.address),
 		}).toEqual({
 			recorded: [charge.consumer],

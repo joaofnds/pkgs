@@ -80,7 +80,7 @@ export class ConsumerPull implements Pull {
 
 function isStatus(
 	reply: Msg,
-): reply is Msg & { headers: NonNullable<Msg["headers"]> } {
+): reply is Msg & { readonly headers: NonNullable<Msg["headers"]> } {
 	return (
 		reply.headers !== undefined &&
 		reply.headers.code !== 0 &&

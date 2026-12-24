@@ -7,7 +7,11 @@ import {
 import { StubReply } from "./stub-reply";
 
 export class SpyRequests implements Pick<NatsConnection, "request"> {
-	readonly sent: { subject: string; payload: string; timeout: number }[] = [];
+	readonly sent: {
+		readonly subject: string;
+		readonly payload: string;
+		readonly timeout: number;
+	}[] = [];
 
 	constructor(
 		private readonly answer: () => Promise<Msg> = async () => new StubReply(),

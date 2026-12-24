@@ -259,7 +259,7 @@ describe(NatsRetentionSweep, () => {
 
 			expect({
 				remaining: await orders.remaining(),
-				intent: (await gaps.read<{ intent: unknown }>()).intent,
+				intent: (await gaps.read<{ readonly intent: unknown }>()).intent,
 			}).toEqual({ remaining: [1, 2, 3, 4, 5], intent });
 		});
 
@@ -294,7 +294,7 @@ describe(NatsRetentionSweep, () => {
 
 			expect({
 				parked: await charge.stillParked(),
-				intent: (await gaps.read<{ intent: unknown }>()).intent,
+				intent: (await gaps.read<{ readonly intent: unknown }>()).intent,
 			}).toEqual({ parked: sequences, intent });
 		});
 
