@@ -32,7 +32,7 @@ Node.
 The first instance to declare a topic or subscription records its settings, and every
 instance applies the recorded ones. During a deploy, settings read from each version's
 code would make them disagree on when to park or remove. How many handlers an instance
-runs, and for how long, concerns that instance alone and is not recorded.
+runs, and for how long, is its own and not recorded.
 
 The record is also what tells a deleted topic from a new one. Without it, a restart after
 a deletion would create the topic again, empty, and nobody would hear of the loss.
@@ -48,9 +48,10 @@ A lease is extended every third of it while the handler runs. The lease therefor
 how soon a crashed instance's events move, and the handler deadline how long work may
 take.
 
-An instance paused past its lease finds that another took its event. It stops extending,
-and never parks or hands the event back. It still acknowledges if its handler succeeds,
-because the work is done.
+An instance paused past its lease checks whether another took its event. If so, it stops
+extending, and never parks or hands the event back. An event taken right after that check
+can run twice. The instance still acknowledges if its handler succeeds, because the work
+is done.
 
 ## The server counts attempts
 
@@ -69,15 +70,15 @@ retries it in place.
 ## A broadcast position ends with its instance
 
 Keeping it across restarts would need a stable name for each instance and a way to stop
-two processes using one name, and neither server offers that.
+two processes sharing one, which neither server offers.
 
 ## The instances remove old events, because a server would not say what it removed
 
-A server that removes an event keeps no trace of who had not read it, while Flume counts
-those and reports them as a gap. Before each removal it stores what it is about to do, so
-a crash in the middle becomes a gap of unknown size and never an unreported one.
+A server that removes an event keeps no trace of who had not read it, while Flume
+reports those as a gap. Before each removal it stores what it is about to do, so
+a crash midway becomes a gap of unknown size, never an unreported one.
 
-The same reason rules out every limit that drops the oldest events. A full topic refuses
+That also rules out every limit that drops the oldest events. A full topic refuses
 new ones, which keeps the problem in front of the service that causes it.
 
 `Retention.untilAcknowledged` is the default because Redis holds every topic in memory,
@@ -109,8 +110,8 @@ and on NATS by the instance's as well, since that server does not say when one i
 
 ## A format change takes two releases
 
-Services upgrade at different times. A reader ignores a field it does not know. It parks an
-event of a version it does not know, which a redrive delivers after the upgrade. So a new
+Services upgrade at different times. A reader ignores a field it does not know and parks an
+event of an unknown version, which a redrive delivers after the upgrade. So a new
 version ships in two releases, the first to read it and the second to write it.
 
 ## Tried and ruled out
