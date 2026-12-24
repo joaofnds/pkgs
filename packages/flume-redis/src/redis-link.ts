@@ -99,6 +99,7 @@ export class RedisLink<Connection extends LinkedConnection = LinkedConnection> {
 	async close(): Promise<void> {
 		if (!this.isOpen) return this.end();
 
+		this.established = false;
 		this.closing.abort(new BrokerClosedError());
 		this.settling = Promise.allSettled([
 			this.settling,

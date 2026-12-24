@@ -513,6 +513,28 @@ describe(RedisLink, () => {
 			});
 		});
 
+		it("dials once, though the connection still closing breaks", async () => {
+			await link.connect(unaborted);
+			client.fallSilent();
+			const closing = link.close();
+			await nextTurn();
+			const connected = link.connect(unaborted);
+
+			client.drop(reset);
+			await Promise.all([closing, connected]);
+			await nextTurn();
+
+			expect({
+				isReady: client.isReady,
+				dials: client.dials,
+				events: observer.events,
+			}).toEqual({
+				isReady: true,
+				dials: 2,
+				events: [["ready"], ["ready"]],
+			});
+		});
+
 		it("dials only once the dial it was ended in has closed", async () => {
 			const dial = client.holdDial();
 			void rejectionOf(link.connect(unaborted));
