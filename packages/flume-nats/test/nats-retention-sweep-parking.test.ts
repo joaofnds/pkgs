@@ -180,7 +180,7 @@ describe(NatsRetentionSweep, () => {
 			await orders.store();
 			const charged = await charge.park();
 			const audited = await audit.park();
-			const cutoffServerMs = systemClock.now().getTime();
+			const cutoffServerMs = await audit.pastLastParked();
 			const period = new AbortController();
 			const cutShort = interruptedAtPurgeOf(parkingStreamName(topic), {
 				inspector,
@@ -214,7 +214,7 @@ describe(NatsRetentionSweep, () => {
 			const parkings = [
 				{
 					subscription: charge.address,
-					cutoffServerMs: systemClock.now().getTime(),
+					cutoffServerMs: await charge.pastLastParked(),
 				},
 			];
 			const period = new AbortController();
@@ -279,7 +279,7 @@ describe(NatsRetentionSweep, () => {
 						parkings: [
 							{
 								subscription: charge.address,
-								cutoffServerMs: systemClock.now().getTime(),
+								cutoffServerMs: await charge.pastLastParked(),
 							},
 						],
 					}),
