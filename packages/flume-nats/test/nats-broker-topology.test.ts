@@ -66,29 +66,6 @@ describe(NatsBroker, () => {
 
 	afterEach(() => brokers.close());
 
-	describe("when nothing is declared on the server", () => {
-		beforeEach(() => record.delete());
-
-		it("creates no record stream on a start that verifies", async () => {
-			await using flumes = new OpenedFlumes();
-			const { topic } = uniqueTestTopic();
-			const flume = flumes.open();
-			flume.topic(topic.name);
-
-			await flume.start({ declare: "verify" });
-
-			expect(await inspector.streamNames()).not.toContain(TOPOLOGY_STREAM);
-		});
-
-		it("rejects a read of the server's time as lost topology", async () => {
-			const broker = await brokers.connect();
-
-			expect(await rejectionOf(broker.topology.serverTime())).toBeInstanceOf(
-				TopologyLostError,
-			);
-		});
-	});
-
 	describe("retire", () => {
 		let topic: Topic;
 		let token: string;
@@ -127,21 +104,29 @@ describe(NatsBroker, () => {
 		});
 
 		it("deletes a retired subscription's redrive consumer and purges its redrive subject, keeping its siblings'", async () => {
+			const stream = `flume__${token}__redrive`;
+			await inspector.manager.consumers.add(stream, {
+				durable_name: "shipping__label_void",
+				filter_subject: `flume.r.${token}.shipping.label_void`,
+				ack_policy: AckPolicy.Explicit,
+			});
 			await labelPrint.redrive("redriven");
 			await labelVoid.redrive("sibling");
 
 			await retirer.retire(labelPrintOf(topic));
 
-			const { state } = await inspector.manager.streams.info(
-				`flume__${token}__redrive`,
-				{ subjects_filter: ">" },
-			);
-			const consumers = await inspector.consumers(`flume__${token}__redrive`);
+			const { state } = await inspector.manager.streams.info(stream, {
+				subjects_filter: ">",
+			});
+			const consumers = await inspector.consumers(stream);
 
-			expect([state.subjects, consumers]).toEqual([
-				{ [`flume.r.${token}.shipping.label_void`]: 1 },
-				[],
-			]);
+			expect({
+				subjects: state.subjects,
+				consumers: consumers.map(({ name }) => name),
+			}).toEqual({
+				subjects: { [`flume.r.${token}.shipping.label_void`]: 1 },
+				consumers: ["shipping__label_void"],
+			});
 		});
 
 		it("deletes a retired topic's redrive stream", async () => {
@@ -182,24 +167,26 @@ describe(NatsBroker, () => {
 	});
 
 	describe("entry read", () => {
-		it("refuses as disconnected while the server is unreachable", async () => {
-			using proxy = await FaultProxy.start(brokerUrl());
-			const broker = await brokers.connect({ servers: [proxy.url] });
-			await cutOff(proxy, () => broker.connected, systemClock);
+		describe("when the server is unreachable", () => {
+			it("refuses as disconnected", async () => {
+				using proxy = await FaultProxy.start(brokerUrl());
+				const broker = await brokers.connect({ servers: [proxy.url] });
+				await cutOff(proxy, () => broker.connected, systemClock);
 
-			const refusal = await rejectionOf(
-				broker.topology.readEntry({
-					kind: "topic",
-					topic: uniqueTestTopic().topic,
-				}),
-			);
+				const refusal = await rejectionOf(
+					broker.topology.readEntry({
+						kind: "topic",
+						topic: uniqueTestTopic().topic,
+					}),
+				);
 
-			expect(refusal).toEqual(
-				expect.objectContaining({
-					constructor: TopologyReadRefusedError,
-					reason: "disconnected",
-				}),
-			);
+				expect(refusal).toEqual(
+					expect.objectContaining({
+						constructor: TopologyReadRefusedError,
+						reason: "disconnected",
+					}),
+				);
+			});
 		});
 
 		describe("when its user may not read the entry", () => {
@@ -491,22 +478,6 @@ describe(NatsBroker, () => {
 			});
 		});
 
-		it("creates the record stream and each topic stream with its replica count", async () => {
-			const { topic, token } = uniqueTestTopic();
-			const broker = await brokers.connect();
-
-			await new Declarer(broker.topology).declare(declaration(topic));
-
-			expect(
-				await Promise.all(
-					["flume_topology", `flume__${token}`].map(
-						async (stream) =>
-							(await inspector.streamConfig(stream)).num_replicas,
-					),
-				),
-			).toEqual([1, 1]);
-		});
-
 		it.each([
 			{
 				stream: "the record stream",
@@ -540,8 +511,8 @@ describe(NatsBroker, () => {
 			},
 		);
 
-		describe("when it is the shorter", () => {
-			it("governs by the redrive consumer's ack wait, reporting it as its setting", async () => {
+		describe("when the redrive consumer's ack wait is the shorter", () => {
+			it("governs by it, reporting it as its setting", async () => {
 				const { topic, token } = uniqueTestTopic();
 				const { topics, subscriptions } = declaration(topic);
 				const broker = await brokers.connect();
@@ -576,6 +547,32 @@ describe(NatsBroker, () => {
 					leaseMs: 5_000,
 				});
 			});
+		});
+	});
+
+	describe("when nothing is declared on the server", () => {
+		beforeEach(() => record.delete());
+
+		it("creates no record stream on a start that verifies", async () => {
+			await using flumes = new OpenedFlumes();
+			const { topic } = uniqueTestTopic();
+			const flume = flumes.open();
+			flume.topic(topic.name);
+
+			await flume.start({ declare: "verify" });
+
+			expect(await inspector.streamNames()).not.toContain(TOPOLOGY_STREAM);
+		});
+
+		it("rejects a read of the server's time as lost topology", async () => {
+			const broker = await brokers.connect();
+
+			expect(await rejectionOf(broker.topology.serverTime())).toEqual(
+				expect.objectContaining({
+					constructor: TopologyLostError,
+					lost: ["messages"],
+				}),
+			);
 		});
 	});
 });

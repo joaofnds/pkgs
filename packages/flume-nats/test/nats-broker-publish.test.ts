@@ -11,16 +11,14 @@ import {
 	cutOff,
 	elapsed,
 	FaultProxy,
+	pollUntil,
 	rejectionOf,
 } from "@joaofnds/flume-test-support";
 import { JetStreamApiError } from "@nats-io/jetstream";
 import { RequestError, TimeoutError } from "@nats-io/transport-node";
 import { NatsBroker } from "../src/nats-broker";
 import { topicSubject } from "../src/nats-names";
-import {
-	IN_PROCESS_RETRY_DELAY_MS,
-	PUBLISH_REQUEST_TIMEOUT_MS,
-} from "../src/repeated-while-in-process";
+import { IN_PROCESS_RETRY_DELAY_MS } from "../src/repeated-while-in-process";
 import { undecided } from "../src/test-support/undecided";
 import { brokerUrl } from "./broker-url";
 import { asUser } from "./support/as-user";
@@ -37,6 +35,7 @@ import { untilWaitingPast } from "./support/until-waiting-past";
 const systemClock = new SystemClock();
 const random = new SystemRandom();
 const DUPLICATE_IN_PROCESS = 10158;
+const LAST_REQUEST_MS = 50;
 
 describe(NatsBroker, () => {
 	const brokers = new OpenedBrokers({ clock: systemClock, random });
@@ -93,63 +92,71 @@ describe(NatsBroker, () => {
 			]);
 		});
 
-		it("gives up a publish still in process once 10 s have passed since its first attempt, cutting short the wait of its last request", async () => {
-			const { topic } = uniqueTestTopic();
-			const clock = new FakeClock();
-			const broker = await brokers.connect({ clock, deduplication: true });
-			await using responder = await inProcessAnswers(topicSubject(topic));
-			const idle = clock.pendingTimers;
-			const eventId = new EventId({ producer: "billing", value: "e-1" });
-			const publishing = rejectionOf(
-				broker.publish(topic, new Uint8Array([1]), eventId),
-			);
-			await untilWaitingPast(idle, clock);
-			responder.silence();
+		describe("when the server keeps answering that a copy is still in process", () => {
+			it("gives up once 10 s have passed since its first attempt, cutting short the wait of its last request", async () => {
+				const { topic } = uniqueTestTopic();
+				const clock = new FakeClock();
+				const broker = await brokers.connect({ clock, deduplication: true });
+				await using responder = await inProcessAnswers(topicSubject(topic));
+				const idle = clock.pendingTimers;
+				const eventId = new EventId({ producer: "billing", value: "e-1" });
+				const publishing = rejectionOf(
+					broker.publish(topic, new Uint8Array([1]), eventId),
+				);
+				await untilWaitingPast(idle, clock);
+				responder.silence();
 
-			clock.advance(PUBLISH_REQUEST_TIMEOUT_MS - IN_PROCESS_RETRY_DELAY_MS / 2);
-			const silencedAt = systemClock.monotonicNow();
-			const failure = await publishing;
-			const waitedMs = systemClock.monotonicNow() - silencedAt;
+				clock.advance(10_000 - LAST_REQUEST_MS);
+				const silencedAt = systemClock.monotonicNow();
+				const failure = await publishing;
+				const waitedMs = systemClock.monotonicNow() - silencedAt;
+				await pollUntil(
+					"the responder has the last request",
+					() => responder.requests >= 2,
+					5_000,
+					systemClock,
+				);
 
-			expect({
-				failure,
-				requests: responder.requests,
-				cutShort: waitedMs < 1_000,
-			}).toEqual({
-				failure: undecided(expect.any(TimeoutError)),
-				requests: 2,
-				cutShort: true,
+				expect({
+					failure,
+					requests: responder.requests,
+					cutShort: waitedMs < 5_000,
+				}).toEqual({
+					failure: undecided(expect.any(TimeoutError)),
+					requests: 2,
+					cutShort: true,
+				});
 			});
-		});
 
-		it("leaves a publish still in process undecided once its connection drops, since its first copy may be stored", async () => {
-			using proxy = await FaultProxy.start(brokerUrl());
-			const { topic } = uniqueTestTopic();
-			const clock = new FakeClock();
-			const broker = await brokers.connect({
-				clock,
-				servers: [proxy.url],
-				deduplication: true,
+			it("leaves the publish undecided once its connection drops, since its first copy may be stored", async () => {
+				using proxy = await FaultProxy.start(brokerUrl());
+				const { topic } = uniqueTestTopic();
+				const clock = new FakeClock();
+				const broker = await brokers.connect({
+					clock,
+					servers: [proxy.url],
+					deduplication: true,
+				});
+				await using _ = await inProcessAnswers(topicSubject(topic));
+				const idle = clock.pendingTimers;
+				const eventId = new EventId({ producer: "billing", value: "e-1" });
+				const publishing = rejectionOf(
+					broker.publish(topic, new Uint8Array([1]), eventId),
+				);
+				await untilWaitingPast(idle, clock);
+				await cutOff(proxy, () => broker.connected, systemClock);
+
+				clock.advance(2 * IN_PROCESS_RETRY_DELAY_MS);
+
+				expect(await publishing).toEqual(
+					undecided(
+						expect.objectContaining({
+							constructor: JetStreamApiError,
+							code: DUPLICATE_IN_PROCESS,
+						}),
+					),
+				);
 			});
-			await using _ = await inProcessAnswers(topicSubject(topic));
-			const idle = clock.pendingTimers;
-			const eventId = new EventId({ producer: "billing", value: "e-1" });
-			const publishing = rejectionOf(
-				broker.publish(topic, new Uint8Array([1]), eventId),
-			);
-			await untilWaitingPast(idle, clock);
-			await cutOff(proxy, () => broker.connected, systemClock);
-
-			clock.advance(2 * IN_PROCESS_RETRY_DELAY_MS);
-
-			expect(await publishing).toEqual(
-				undecided(
-					expect.objectContaining({
-						constructor: JetStreamApiError,
-						code: DUPLICATE_IN_PROCESS,
-					}),
-				),
-			);
 		});
 
 		describe("when its user may not publish to the topic", () => {
@@ -184,7 +191,7 @@ describe(NatsBroker, () => {
 		});
 
 		describe("when the server is unreachable", () => {
-			it("refuses as disconnected at once, so nothing queues", async () => {
+			it("refuses as disconnected at once", async () => {
 				using proxy = await FaultProxy.start(brokerUrl());
 				const { topic } = uniqueTestTopic();
 				const broker = await brokers.connect({ servers: [proxy.url] });

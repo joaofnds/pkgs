@@ -1,25 +1,28 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { quotedSubjects } from "./quoted-subjects";
-import { UserPermissions } from "./user-permissions";
+import { PermissionsByUser } from "./user-permissions";
 
 const CONFIGURATION = join(__dirname, "../nats.conf");
 
-export async function grantedPermissions(): Promise<UserPermissions> {
+export async function grantedPermissions(): Promise<PermissionsByUser> {
 	const configuration = await readFile(CONFIGURATION, "utf8");
-	const publishedBy = (user: string) => {
-		const [, after] = configuration.split(`{ user: ${user},`);
-		const [, publish] = after.split("publish: [");
-		const [subjects] = publish.split("]");
+	const permissionsOf = (user: string) => {
+		const [, permissions] = configuration.split(`{ user: ${user},`);
+		const [, subscribe] = permissions.split("subscribe: [");
+		const [, publish] = permissions.split("publish: [");
 
-		return quotedSubjects(subjects);
+		return {
+			publish: quotedSubjects(publish.split("]")[0]),
+			subscribe: quotedSubjects(subscribe.split("]")[0]),
+		};
 	};
 
 	return {
-		deployer: publishedBy("deployer"),
-		emitter: publishedBy("emitter"),
-		handler: publishedBy("handler"),
-		broadcaster: publishedBy("broadcaster"),
-		sweeper: publishedBy("sweeper"),
+		deployer: permissionsOf("deployer"),
+		emitter: permissionsOf("emitter"),
+		handler: permissionsOf("handler"),
+		broadcaster: permissionsOf("broadcaster"),
+		sweeper: permissionsOf("sweeper"),
 	};
 }

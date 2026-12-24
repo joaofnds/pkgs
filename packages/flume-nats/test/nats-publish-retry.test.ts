@@ -45,6 +45,7 @@ describe(NatsBroker, () => {
 			await repliesDropped;
 			const beforeRetry = await inspector.manager.streams.info(stream);
 			proxy.sever();
+
 			await untilStored(
 				() => flume.emit(topic, 1, { id: "order-1" }),
 				10_000,

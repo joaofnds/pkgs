@@ -22,7 +22,7 @@ export class ProxiedSubscription implements AsyncDisposable {
 	readonly consumer: RunningConsumer;
 	private readonly topic: Topic;
 	private readonly publisher: Broker;
-	private readonly brokers: OpenedBrokers;
+	private readonly opened: AsyncDisposableStack;
 	private readonly probe: RecordingBrokerProbe;
 	private readonly delivery: ReceivedDelivery;
 
@@ -31,7 +31,7 @@ export class ProxiedSubscription implements AsyncDisposable {
 		readonly consumer: RunningConsumer;
 		readonly topic: Topic;
 		readonly publisher: Broker;
-		readonly brokers: OpenedBrokers;
+		readonly opened: AsyncDisposableStack;
 		readonly probe: RecordingBrokerProbe;
 		readonly delivery: ReceivedDelivery;
 	}) {
@@ -39,7 +39,7 @@ export class ProxiedSubscription implements AsyncDisposable {
 		this.consumer = props.consumer;
 		this.topic = props.topic;
 		this.publisher = props.publisher;
-		this.brokers = props.brokers;
+		this.opened = props.opened;
 		this.probe = props.probe;
 		this.delivery = props.delivery;
 	}
@@ -47,26 +47,29 @@ export class ProxiedSubscription implements AsyncDisposable {
 	static async through(proxy: FaultProxy): Promise<ProxiedSubscription> {
 		const { topic } = uniqueTestTopic();
 		const declared = declaration(topic);
-		const brokers = new OpenedBrokers({ clock: systemClock, random });
 		const probe = new RecordingBrokerProbe();
 		const delivery = new ReceivedDelivery();
+
+		await using opening = new AsyncDisposableStack();
+		const brokers = opening.use(
+			new OpenedBrokers({ clock: systemClock, random }),
+		);
 		const publisher = await brokers.connect({
 			probe: new RecordingBrokerProbe(),
 		});
 		const broker = await brokers.connect({ servers: [proxy.url], probe });
-
 		await new Declarer(broker.topology).declare(declared);
+		const consumer = opening.adopt(
+			await consume(broker, declared.subscriptions[0], delivery.receive),
+			(running) => running.stop(),
+		);
 
 		return new ProxiedSubscription({
 			broker,
-			consumer: await consume(
-				broker,
-				declared.subscriptions[0],
-				delivery.receive,
-			),
+			consumer,
 			topic,
 			publisher,
-			brokers,
+			opened: opening.move(),
 			probe,
 			delivery,
 		});
@@ -91,8 +94,7 @@ export class ProxiedSubscription implements AsyncDisposable {
 		return (await this.delivery.message).body;
 	}
 
-	async [Symbol.asyncDispose](): Promise<void> {
-		await this.consumer.stop();
-		await this.brokers.close();
+	[Symbol.asyncDispose](): Promise<void> {
+		return this.opened.disposeAsync();
 	}
 }

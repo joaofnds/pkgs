@@ -1,24 +1,27 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { quotedSubjects } from "./quoted-subjects";
-import { UserPermissions } from "./user-permissions";
+import { PermissionsByUser } from "./user-permissions";
 
 const README = join(__dirname, "../../README.md");
 
-export async function documentedPermissions(): Promise<UserPermissions> {
+export async function documentedPermissions(): Promise<PermissionsByUser> {
 	const readme = await readFile(README, "utf8");
 	const [, section] = readme.split("\n## Permissions\n");
 	const [permissions] = section.split("\n## ");
 	const lists = [...permissions.matchAll(/```\n([^`]+)```/g)].map(([, list]) =>
 		quotedSubjects(list),
 	);
+	const subscribe = [...permissions.matchAll(/subscribe\s+to `([^`]+)`/g)].map(
+		([, subject]) => subject,
+	);
 	const [deployer, reads, emitter, handler, broadcaster, sweeper] = lists;
 
 	return {
-		deployer,
-		emitter: [...reads, ...emitter],
-		handler: [...reads, ...handler],
-		broadcaster: [...reads, ...broadcaster],
-		sweeper: [...reads, ...sweeper],
+		deployer: { publish: deployer, subscribe },
+		emitter: { publish: [...reads, ...emitter], subscribe },
+		handler: { publish: [...reads, ...handler], subscribe },
+		broadcaster: { publish: [...reads, ...broadcaster], subscribe },
+		sweeper: { publish: [...reads, ...sweeper], subscribe },
 	};
 }

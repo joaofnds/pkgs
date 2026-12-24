@@ -21,6 +21,7 @@ import { NatsBroker } from "../src/nats-broker";
 import {
 	parkingStreamName,
 	parkingSubject,
+	TOPOLOGY_STREAM,
 	topicStreamName,
 } from "../src/nats-names";
 import { MAX_PULL_EXPIRY_MS } from "../src/pull-expiry";
@@ -65,14 +66,39 @@ describe(NatsBroker, () => {
 	});
 
 	describe("with the permissions of a deploy step", () => {
-		it("declares a topic with its subscriptions and retires them", async () => {
+		const deployer = { broker: { authenticator: asUser("deployer") } };
+
+		it("declares a topic with its subscriptions", async () => {
 			const { topic, token } = uniqueTestTopic();
-			const charge = { topic: topic.name, subscription: "charge" };
-			const deployer = { broker: { authenticator: asUser("deployer") } };
 			const deploy = flumes.open(deployer);
 			deploy.topic(topic.name);
-			deploy.on(charge, new RecordingHandler());
+			deploy.on(
+				{ topic: topic.name, subscription: "charge" },
+				new RecordingHandler(),
+			);
+
 			await deploy.declare({ reconcile: true });
+
+			expect(await topicLeftovers(inspector, token)).toEqual({
+				streams: [
+					`flume__${token}`,
+					`flume__${token}__park`,
+					`flume__${token}__redrive`,
+				],
+				record: {
+					[`flume_topology.topic.${token}`]: "active",
+					[`flume_topology.sub.${token}.billing.charge`]: "active",
+				},
+			});
+		});
+
+		it("retires a topic with its subscriptions", async () => {
+			const { topic, token } = uniqueTestTopic();
+			const charge = { topic: topic.name, subscription: "charge" };
+			const deploy = flumes.open();
+			deploy.topic(topic.name);
+			deploy.on(charge, new RecordingHandler());
+			await deploy.declare();
 
 			await flumes.open(deployer).retire([charge, { topic: topic.name }]);
 
@@ -110,6 +136,9 @@ describe(NatsBroker, () => {
 
 		beforeEach(async () => {
 			await inspector.manager.streams.purge(topicStreamName(ORDERS));
+			await inspector.manager.streams.purge(TOPOLOGY_STREAM, {
+				filter: "flume_topology.losses.*",
+			});
 			probe = new FakeProbe();
 			operator = flumes.open();
 			await operator.start({ declare: "verify" });
