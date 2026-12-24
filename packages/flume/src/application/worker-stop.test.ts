@@ -276,6 +276,35 @@ describe(Worker, () => {
 		});
 	});
 
+	describe("when a handler has returned", () => {
+		it.each([
+			{
+				event: "the worker stops",
+				end: (w: DeclaredWorker) => w.stop(AbortSignal.abort()),
+			},
+			{
+				event: "its subscription is refused",
+				end: (w: DeclaredWorker, sub: Subscription) =>
+					w.refuse(sub, new TopologyReadRefusedError("permission")),
+			},
+		])("leaves its signal as it was once $event", async ({ end }) => {
+			const held = new HeldHandler();
+			const sub = sendEmail({ handler: held });
+			const w = await workers.running(sub);
+			const delivering = broker.deliverFresh(sub, {
+				id: "1",
+				body: jsonEnvelope({}),
+			});
+			const signal = await held.entered;
+			held.release();
+			await delivering;
+
+			await end(w, sub);
+
+			expect(signal.aborted).toBe(false);
+		});
+	});
+
 	describe("when stopped while a handler runs", () => {
 		let held: HeldHandler;
 		let signal: AbortSignal;
@@ -405,7 +434,9 @@ describe(Worker, () => {
 
 	describe("when its subscription is refused while a handler runs", () => {
 		const unconfirmed = [{ error: { name: SettlementUnconfirmedError.name } }];
+		const refusal = new TopologyReadRefusedError("permission");
 		let held: HeldHandler;
+		let signal: AbortSignal;
 		let delivery: FakeDeliveredMessage;
 		let settled: Promise<unknown>;
 
@@ -420,9 +451,18 @@ describe(Worker, () => {
 			});
 
 			settled = Promise.allSettled([pending]);
-			await held.entered;
+			signal = await held.entered;
 			delivery = broker.deliveries[0];
-			w.refuse(sub, new TopologyReadRefusedError("permission"));
+			w.refuse(sub, refusal);
+		});
+
+		afterEach(async () => {
+			held.release();
+			await settled;
+		});
+
+		it("aborts the handler's signal with the refusal", () => {
+			expect(signal.reason).toBe(refusal);
 		});
 
 		describe("when the handler finishes", () => {
@@ -493,7 +533,11 @@ describe(Worker, () => {
 
 			await held.entered;
 
-			const stopping = w.stop(AbortSignal.abort());
+			const stopping = w.stop(
+				AbortSignal.abort(
+					new DeadlineExceededError({ operation: "stop", deadlineMs: 1_000 }),
+				),
+			);
 
 			delivery = await pending;
 			await stopping;
@@ -511,6 +555,12 @@ describe(Worker, () => {
 				dropped: ["stopped"],
 				counted: [1],
 			});
+		});
+
+		it("reports the attempt failed by the cutoff", () => {
+			expect(probe.failedCalls.map(({ error }) => error.name)).toEqual([
+				"DeadlineExceededError",
+			]);
 		});
 
 		describe("when the handler finishes after the drop", () => {

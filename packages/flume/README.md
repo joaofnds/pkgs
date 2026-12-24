@@ -96,7 +96,8 @@ parked, which stores it apart from the topic until you
 remove it before the next attempt, and when Flume cannot read it.
 
 `signal` aborts at the handler's deadline, when the subscription ends, and when `stop()`
-runs out of time. A handler that ignores it keeps its slot until it returns.
+runs out of time, with a reason that says which. A handler that ignores it keeps its slot
+until it returns.
 
 An attempt is a delivery by the server. One that is lost with its connection counts,
 so an event can be parked after fewer runs than its maximum.

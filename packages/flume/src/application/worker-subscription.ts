@@ -131,7 +131,7 @@ export class WorkerSubscription {
 		if (this.closing) return;
 
 		this.reports.failed(failure);
-		this.shutdown.abort();
+		this.shutdown.abort(failure.cause);
 		this.lifetime.end(failure);
 	}
 
