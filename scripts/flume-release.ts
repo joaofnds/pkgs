@@ -27,11 +27,7 @@ function publicationIn(args: readonly string[]): Publication {
 	if (registry === undefined || tag === undefined)
 		throw new ReleaseRefusedError("publish needs a --registry and a --tag");
 
-	return {
-		registry,
-		tag,
-		dryRun: dryRun === "true" || process.env.NX_DRY_RUN === "true",
-	};
+	return { registry, tag, dryRun: dryRun === "true" };
 }
 
 async function main([operation, ...args]: readonly string[]): Promise<void> {

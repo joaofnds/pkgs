@@ -42,7 +42,21 @@
 	},
 	"plugins": [],
 	"release": {
-		"projectsRelationship": "independent",
+		"groups": {
+			"flume": {
+				"projects": [
+					"@joaofnds/flume",
+					"@joaofnds/flume-redis",
+					"@joaofnds/flume-nats"
+				],
+				"projectsRelationship": "fixed",
+				"releaseTag": { "pattern": "flume@{version}" }
+			},
+			"others": {
+				"projects": ["*", "!@joaofnds/flume*"],
+				"projectsRelationship": "independent"
+			}
+		},
 		"changelog": {
 			"workspaceChangelog": false,
 			"projectChangelogs": false

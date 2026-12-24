@@ -29,11 +29,9 @@ class ReleaseDirectory {
 
 	/** The archives a release is about to publish, or the ones packed now when no release runs. */
 	static async shipped() {
-		const released = process.env.FLUME_RELEASE_DIRECTORY;
+		const { FLUME_RELEASE_DIRECTORY: path } = process.env;
 
-		return released
-			? ReleaseDirectory.#copyOf(released)
-			: ReleaseDirectory.packed();
+		return path ? ReleaseDirectory.#copyOf(path) : ReleaseDirectory.packed();
 	}
 
 	static #copyOf(path) {

@@ -182,13 +182,12 @@ jobs:
     permissions:
       packages: write # to publish to GitHub Packages
       contents: write # to push the release commit and its tags
-    env:
-      NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
           filter: tree:0
+          persist-credentials: false
 
       - uses: oven-sh/setup-bun@v2.2.0
         with:
@@ -212,8 +211,14 @@ jobs:
       - run: bun run check:node
       - name: push the release commit and tags
         if: inputs.publish
-        run: git push --atomic --follow-tags
+        run: gh auth setup-git && git push --atomic --follow-tags
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - if: inputs.publish
         run: bun run publish
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       - if: "!inputs.publish"
         run: bun run publish --dry-run
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
