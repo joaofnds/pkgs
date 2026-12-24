@@ -46,9 +46,9 @@ describe(DeadLetter, () => {
 				new DeadLetter({ body, details: written }).toBytes(),
 			);
 
-			expect(parsed.eventId).toEqual(eventId);
-			expect(parsed.body).toEqual(body);
-			expect(parsed.details).toEqual(written);
+			expect(parsed).toEqual(
+				expect.objectContaining({ eventId, body, details: written }),
+			);
 		},
 	);
 
@@ -63,9 +63,13 @@ describe(DeadLetter, () => {
 				new DeadLetter({ body: Uint8Array.of(2), details: written }).toBytes(),
 			);
 
-			expect(parsed.eventId).toBeUndefined();
-			expect(parsed.details).toEqual(written);
-			expect(parsed.body).toEqual(Uint8Array.of(2));
+			expect(parsed).toEqual(
+				expect.objectContaining({
+					eventId: undefined,
+					body: Uint8Array.of(2),
+					details: written,
+				}),
+			);
 		},
 	);
 
@@ -172,8 +176,12 @@ describe(DeadLetter, () => {
 					new DeadLetter({ body, details }).toBytes(),
 				);
 
-				expect(parked.body).toEqual(new Uint8Array(room).fill(1));
-				expect(parked.size).toBe(SIZE);
+				expect(parked).toEqual(
+					expect.objectContaining({
+						body: new Uint8Array(room).fill(1),
+						size: SIZE,
+					}),
+				);
 			});
 		});
 	});
@@ -207,8 +215,9 @@ describe(DeadLetter, () => {
 				new DeadLetter({ body, details: written }).toBytes(),
 			);
 
-			expect(parked.details).toEqual(written);
-			expect(parked.body).toEqual(body);
+			expect(parked).toEqual(
+				expect.objectContaining({ body, details: written }),
+			);
 		});
 	});
 

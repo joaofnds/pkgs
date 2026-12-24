@@ -124,8 +124,10 @@ describe(Flume, () => {
 		it("lists each original as the broker delivered it", async () => {
 			const listed = await flume.parked(target, { limit: 100 });
 
-			expect(listed).toMatchObject(
-				broker.published.map(({ body }) => ({ kind: "dead-letter", body })),
+			expect(listed).toEqual(
+				broker.published.map(({ body }) =>
+					expect.objectContaining({ kind: "dead-letter", body }),
+				),
 			);
 		});
 
@@ -167,10 +169,12 @@ describe(Flume, () => {
 
 				const listed = await flume.parked(target, { limit: 100 });
 
-				expect(listed.at(-1)).toMatchObject({
-					size: 200_000,
-					body: kept.body,
-				});
+				expect(listed.at(-1)).toEqual(
+					expect.objectContaining({
+						size: 200_000,
+						body: kept.body,
+					}),
+				);
 			});
 		});
 

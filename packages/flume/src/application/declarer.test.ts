@@ -245,6 +245,7 @@ describe(Declarer, () => {
 				kind: "subscription",
 				subscription: broadcast,
 			});
+
 			expect({ ended, entry }).toEqual({
 				ended: [
 					{ subscription: broadcast, reason: "lost", lost: ["messages"] },

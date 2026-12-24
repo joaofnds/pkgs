@@ -47,10 +47,7 @@ describe(Flume, () => {
 				probe: new FakeProbe(),
 			});
 
-			expect(factory.built).toHaveLength(1);
-			expect(factory.built[0].id).toBe(app.instanceId);
-			expect(factory.built[0].clock).toBe(clock);
-			expect(factory.built[0].random).toBe(random);
+			expect(factory.built).toEqual([{ id: app.instanceId, clock, random }]);
 		});
 
 		it("builds no broker for a random source that returns the wrong number of bytes", () => {
@@ -71,8 +68,13 @@ describe(Flume, () => {
 			it("builds its broker for the system clock and random source", () => {
 				new Flume({ namespace: "billing", broker: factory.connect });
 
-				expect(factory.built[0].clock).toBeInstanceOf(SystemClock);
-				expect(factory.built[0].random).toBeInstanceOf(SystemRandom);
+				expect(factory.built).toEqual([
+					{
+						id: expect.any(String),
+						clock: expect.any(SystemClock),
+						random: expect.any(SystemRandom),
+					},
+				]);
 			});
 		});
 

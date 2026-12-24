@@ -316,12 +316,13 @@ describe(GuardedProbe, () => {
 
 		probe.delivery(delivered).handled(timing);
 
-		const observation = delegate.handledCalls[0];
-
-		expect(observation.msg).not.toHaveProperty("ack");
-		expect(observation.msg).not.toHaveProperty("nack");
-		expect(observation.msg).not.toHaveProperty("body");
-		expect(observation.sub).not.toHaveProperty("handler");
+		expect(delegate.handledCalls).toStrictEqual([
+			{
+				sub: source,
+				msg: { ...observedDelivery, instanceId: undefined, stage: "ack" },
+				timing,
+			},
+		]);
 	});
 
 	it("reports immutable metadata", async () => {
@@ -329,11 +330,14 @@ describe(GuardedProbe, () => {
 
 		probe.delivery(delivered).handled(timing);
 
-		const observation = delegate.handledCalls[0];
+		const [{ msg, sub: subscription, timing: reported }] =
+			delegate.handledCalls;
 
-		expect(Object.isFrozen(observation.msg)).toBe(true);
-		expect(Object.isFrozen(observation.sub)).toBe(true);
-		expect(Object.isFrozen(observation.timing)).toBe(true);
+		expect({
+			msg: Object.isFrozen(msg),
+			sub: Object.isFrozen(subscription),
+			timing: Object.isFrozen(reported),
+		}).toEqual({ msg: true, sub: true, timing: true });
 	});
 
 	it("contains a rejected async callback after returning to the caller", () => {

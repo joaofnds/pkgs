@@ -143,21 +143,24 @@ describe(Flume, () => {
 		});
 
 		describe("while a declare runs", () => {
-			beforeEach(() => broker.holdConnects());
+			let declaring: Promise<unknown>;
+
+			beforeEach(() => {
+				broker.holdConnects();
+				declaring = rejectionOf(flume.declare());
+			});
+
+			afterEach(async () => {
+				await flume.stop();
+				await declaring;
+			});
 
 			it.each([
 				["declare", (flume: Flume) => flume.declare()],
 				["retire", (flume: Flume) => flume.retire([{ topic: "orders" }])],
 				["start", (flume: Flume) => flume.start()],
 			])("refuses a %s as busy", async (_, call) => {
-				const declaring = rejectionOf(flume.declare());
-
-				const refusal = await rejectionOf(call(flume));
-
-				expect(refusal).toEqual(anError(FlumeBusyError));
-
-				await flume.stop();
-				await declaring;
+				expect(await rejectionOf(call(flume))).toEqual(anError(FlumeBusyError));
 			});
 		});
 
@@ -512,15 +515,19 @@ describe(Flume, () => {
 		});
 
 		describe("when something registers once it is called", () => {
+			let declaring: Promise<void>;
+
+			beforeEach(() => {
+				declaring = flume.declare();
+			});
+
+			afterEach(() => declaring);
+
 			it.each([
 				["topic", (flume: Flume) => flume.topic("orders")],
 				["subscription", (flume: Flume) => subscribeToOrders(flume, "charge")],
-			])("refuses the %s", async (_, register) => {
-				const declaring = flume.declare();
-
+			])("refuses the %s", (_, register) => {
 				expect(() => register(flume)).toThrow(RegistrationClosedError);
-
-				await declaring;
 			});
 		});
 	});

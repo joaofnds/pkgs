@@ -167,6 +167,7 @@ describe(Flume, () => {
 					later.on(archive, handler, { from: "retained" });
 					await later.start();
 					await server.broker(later.instanceId).idle();
+
 					expect(handler.payloads()).toEqual(["held"]);
 				});
 			});

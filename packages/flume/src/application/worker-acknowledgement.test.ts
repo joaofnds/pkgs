@@ -201,12 +201,19 @@ describe(Worker, () => {
 			await advanceInSteps(clock, A_LEASE);
 			await pending;
 
-			expect(handler.events).toHaveLength(1);
-			expect(probe.ackFailedCalls).toMatchObject([
-				{ error: { name: ackError.name, message: ackError.message } },
-			]);
-			expect(probe.failedCalls).toHaveLength(0);
-			expect(probe.handledCalls).toHaveLength(0);
+			expect({
+				runs: handler.events.length,
+				ackFailed: probe.ackFailedCalls,
+				failed: probe.failedCalls,
+				handled: probe.handledCalls,
+			}).toMatchObject({
+				runs: 1,
+				ackFailed: [
+					{ error: { name: ackError.name, message: ackError.message } },
+				],
+				failed: [],
+				handled: [],
+			});
 		});
 
 		it("gives up at the stop cutoff", async () => {

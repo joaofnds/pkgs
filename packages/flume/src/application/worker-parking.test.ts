@@ -87,13 +87,18 @@ describe(Worker, () => {
 			const delivery = await broker.deliverFresh(sub, { id: "native-9", body });
 
 			expect(settlementOf(delivery)).toEqual(PARKED);
-
-			const record = parkedRecord(broker, sub);
-
-			expect(record.eventId).toEqual(JSON_EVENT_ID);
-			expect(record.body).toEqual(body);
-			expect(record.details.source).toEqual({ cause: "permanent-failure" });
-			expect(record.details.deliveryCount).toBe(1);
+			expect(parkedRecord(broker, sub)).toEqual(
+				expect.objectContaining({
+					eventId: JSON_EVENT_ID,
+					body,
+					details: {
+						source: { cause: "permanent-failure" },
+						destination: new SubscriptionAddress(sub),
+						deliveryCount: 1,
+						parkedAt: clock.now(),
+					},
+				}),
+			);
 		},
 	);
 
@@ -110,15 +115,18 @@ describe(Worker, () => {
 		});
 
 		it("parks it with its message id and no logical ID", () => {
-			const parked = parkedRecord(broker, sub);
-
-			expect(parked.eventId).toBeUndefined();
-			expect(parked.details.source).toEqual({
-				cause: "invalid-envelope",
-				messageId: "7",
-				size: 1,
-			});
-			expect(parked.body).toEqual(body);
+			expect(parkedRecord(broker, sub)).toEqual(
+				expect.objectContaining({
+					eventId: undefined,
+					body,
+					details: {
+						source: { cause: "invalid-envelope", messageId: "7", size: 1 },
+						destination: new SubscriptionAddress(sub),
+						deliveryCount: 2,
+						parkedAt: clock.now(),
+					},
+				}),
+			);
 		});
 
 		it("settles it through the park alone", () => {
@@ -151,18 +159,22 @@ describe(Worker, () => {
 		});
 
 		it("parks its native bytes under its message id", () => {
-			const parked = parkedRecord(broker, sub);
-
-			expect(parked.body).toEqual(body);
-			expect(parked.eventId).toBeUndefined();
-			expect(parked.details).toMatchObject({
-				source: {
-					cause: "invalid-envelope",
-					messageId: "619",
-				},
-				destination: new SubscriptionAddress(sub),
-				deliveryCount: 1,
-			});
+			expect(parkedRecord(broker, sub)).toEqual(
+				expect.objectContaining({
+					eventId: undefined,
+					body,
+					details: {
+						source: {
+							cause: "invalid-envelope",
+							messageId: "619",
+							size: body.byteLength,
+						},
+						destination: new SubscriptionAddress(sub),
+						deliveryCount: 1,
+						parkedAt: clock.now(),
+					},
+				}),
+			);
 		});
 
 		it("settles it through the park alone", () => {
@@ -214,17 +226,21 @@ describe(Worker, () => {
 			});
 
 			expect(settlementOf(delivery)).toEqual(PARKED);
-			expect(parkedRecord(broker, sub).details).toEqual({
-				source: {
-					cause: "invalid-envelope",
-					messageId: "1",
-					size: body.byteLength,
-				},
-				destination: new SubscriptionAddress(sub),
-				deliveryCount: 1,
-				parkedAt: clock.now(),
-			});
-			expect(parkedRecord(broker, sub).body).toEqual(body);
+			expect(parkedRecord(broker, sub)).toEqual(
+				expect.objectContaining({
+					body,
+					details: {
+						source: {
+							cause: "invalid-envelope",
+							messageId: "1",
+							size: body.byteLength,
+						},
+						destination: new SubscriptionAddress(sub),
+						deliveryCount: 1,
+						parkedAt: clock.now(),
+					},
+				}),
+			);
 		});
 	});
 
@@ -260,13 +276,17 @@ describe(Worker, () => {
 			});
 
 			expect(settlementOf(delivery)).toEqual(PARKED);
-			expect(parkedRecord(broker, sub).details).toEqual({
-				source: { cause, messageId: "1", size: body.byteLength },
-				destination: new SubscriptionAddress(sub),
-				deliveryCount: 1,
-				parkedAt: clock.now(),
-			});
-			expect(parkedRecord(broker, sub).body).toEqual(body);
+			expect(parkedRecord(broker, sub)).toEqual(
+				expect.objectContaining({
+					body,
+					details: {
+						source: { cause, messageId: "1", size: body.byteLength },
+						destination: new SubscriptionAddress(sub),
+						deliveryCount: 1,
+						parkedAt: clock.now(),
+					},
+				}),
+			);
 		});
 	});
 
@@ -277,16 +297,24 @@ describe(Worker, () => {
 			const body = Buffer.alloc(MAX_PARKING_FRAME_BYTES * 2, "0123456789a");
 
 			const delivery = await broker.deliverFresh(sub, { id: "1", body });
+
 			const record = parkedRecord(broker, sub);
 
-			expect(settlementOf(delivery)).toEqual(PARKED);
-			expect(broker.parkedBy(sub)[0].byteLength).toBe(MAX_PARKING_FRAME_BYTES);
-			expect(record.details.source).toEqual({
-				cause: "invalid-envelope",
-				messageId: "1",
-				size: MAX_PARKING_FRAME_BYTES * 2,
+			expect({
+				settlement: settlementOf(delivery),
+				frameBytes: broker.parkedBy(sub)[0].byteLength,
+				source: record.details.source,
+				body: record.body,
+			}).toEqual({
+				settlement: PARKED,
+				frameBytes: MAX_PARKING_FRAME_BYTES,
+				source: {
+					cause: "invalid-envelope",
+					messageId: "1",
+					size: MAX_PARKING_FRAME_BYTES * 2,
+				},
+				body: new Uint8Array(body.subarray(0, record.body.length)),
 			});
-			expect(record.body).toEqual(body.subarray(0, record.body.length));
 		});
 	});
 

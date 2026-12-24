@@ -10,6 +10,7 @@ import { nestingDepth } from "../test-support/nesting-depth";
 import { RawBytesCodec } from "../test-support/raw-bytes-codec";
 import { RunningWorkers } from "../test-support/running-workers";
 import { sendEmail } from "../test-support/send-email";
+import { settlementOf } from "../test-support/settlement-of";
 import { TermsRecordingConsumer } from "../test-support/terms-recording-consumer";
 import { unboundedStart } from "../test-support/unbounded-start";
 import { utf8Bytes } from "../test-support/utf8-bytes";
@@ -62,14 +63,16 @@ describe(Worker, () => {
 
 		await broker.deliverFresh(sub, { id: "42-0", body });
 
-		expect(handler.events[0]).toMatchObject({
-			id: JSON_EVENT_ID.value,
-			producer: JSON_EVENT_ID.producer,
-			deliveryCount: 1,
-			dispatchedAt,
-			topic: { name: "user.created" },
-			payload: { a: 1 },
-		});
+		expect(handler.events[0]).toEqual(
+			expect.objectContaining({
+				id: JSON_EVENT_ID.value,
+				producer: JSON_EVENT_ID.producer,
+				deliveryCount: 1,
+				dispatchedAt,
+				topic: sub.topic,
+				payload: { a: 1 },
+			}),
+		);
 	});
 
 	it("delivers a non-UTF-8 payload through the codec unchanged", async () => {
@@ -155,8 +158,11 @@ describe(Worker, () => {
 		});
 
 		it("acks it", () => {
-			expect(msg.acked).toBe(true);
-			expect(msg.nacked).toBe(false);
+			expect(settlementOf(msg)).toEqual({
+				acked: true,
+				nacked: false,
+				parked: false,
+			});
 		});
 
 		it("reports it handled", () => {
@@ -219,11 +225,19 @@ describe(Worker, () => {
 			const msgOne = await broker.deliverFresh(subOne, { id: "1", body });
 			const msgTwo = await broker.deliverFresh(subTwo, { id: "1", body });
 
-			expect(handlerOne.payloads()).toEqual([{ foo: "bar" }]);
-			expect(handlerTwo.payloads()).toEqual([{ foo: "bar" }]);
-			expect(msgOne.acked).toBe(true);
-			expect(msgTwo.nacked).toBe(true);
-			expect(msgTwo.acked).toBe(false);
+			expect({
+				one: { ran: handlerOne.payloads(), settlement: settlementOf(msgOne) },
+				two: { ran: handlerTwo.payloads(), settlement: settlementOf(msgTwo) },
+			}).toEqual({
+				one: {
+					ran: [{ foo: "bar" }],
+					settlement: { acked: true, nacked: false, parked: false },
+				},
+				two: {
+					ran: [{ foo: "bar" }],
+					settlement: { acked: false, nacked: true, parked: false },
+				},
+			});
 		});
 	});
 });

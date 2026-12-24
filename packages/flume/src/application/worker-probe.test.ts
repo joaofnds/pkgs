@@ -136,8 +136,11 @@ describe(Worker, () => {
 		it("leaves the failed delivery nacked and unacknowledged", async () => {
 			const first = await broker.deliverFresh(sub, { id: "1", body });
 
-			expect(first.acked).toBe(false);
-			expect(first.nacked).toBe(true);
+			expect(settlementOf(first)).toEqual({
+				acked: false,
+				nacked: true,
+				parked: false,
+			});
 		});
 
 		it("redelivers the original bytes", async () => {

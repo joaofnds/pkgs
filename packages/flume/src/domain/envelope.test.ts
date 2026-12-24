@@ -25,9 +25,7 @@ describe(Envelope, () => {
 			new Envelope({ id, dispatchedAt, payload }).toBytes(),
 		);
 
-		expect(parsed.id.key()).toBe(id.key());
-		expect(parsed.dispatchedAt).toEqual(dispatchedAt);
-		expect(parsed.payload).toEqual(payload);
+		expect(parsed).toEqual(new Envelope({ id, dispatchedAt, payload }));
 	});
 
 	it("preserves a non-UTF-8 payload byte for byte", () => {
@@ -47,8 +45,9 @@ describe(Envelope, () => {
 			new Envelope({ id, dispatchedAt, payload: new Uint8Array() }).toBytes(),
 		);
 
-		expect(parsed.dispatchedAt).toEqual(dispatchedAt);
-		expect(parsed.payload).toEqual(new Uint8Array());
+		expect(parsed).toEqual(
+			new Envelope({ id, dispatchedAt, payload: new Uint8Array() }),
+		);
 	});
 
 	it("writes the version, header length, time, identity lengths and payload length before the identity and the payload", () => {
@@ -68,11 +67,13 @@ describe(Envelope, () => {
 			"030017409770000000000000010001000170650a0b0c0dff",
 		);
 
-		const envelope = Envelope.parse(bytes);
-
-		expect(envelope.id).toEqual(new EventId({ producer: "p", value: "e" }));
-		expect(envelope.dispatchedAt).toEqual(new Date(1500));
-		expect(envelope.payload).toEqual(Uint8Array.of(0xff));
+		expect(Envelope.parse(bytes)).toEqual(
+			new Envelope({
+				id: new EventId({ producer: "p", value: "e" }),
+				dispatchedAt: new Date(1500),
+				payload: Uint8Array.of(0xff),
+			}),
+		);
 	});
 
 	it.each([

@@ -107,19 +107,25 @@ describe(Worker, () => {
 				broker.deliverFresh(sub, { id: "1", body: jsonEnvelope({}) }),
 			);
 
-			expect(probe.failedCalls).toMatchObject([
-				{
-					msg: { stage: "handler", handlerInvoked: true },
-					error: { message: "retryable failure" },
-				},
-			]);
-			expect(probe.handBackFailedCalls).toMatchObject([
-				{
-					msg: { stage: "nack", handlerInvoked: true },
-					error: { message: "nack unconfirmed" },
-				},
-			]);
-			expect(probe.handledCalls).toHaveLength(0);
+			expect({
+				failed: probe.failedCalls,
+				handBackFailed: probe.handBackFailedCalls,
+				handled: probe.handledCalls,
+			}).toMatchObject({
+				failed: [
+					{
+						msg: { stage: "handler", handlerInvoked: true },
+						error: { message: "retryable failure" },
+					},
+				],
+				handBackFailed: [
+					{
+						msg: { stage: "nack", handlerInvoked: true },
+						error: { message: "nack unconfirmed" },
+					},
+				],
+				handled: [],
+			});
 		});
 	});
 
@@ -140,8 +146,11 @@ describe(Worker, () => {
 		});
 
 		it("nacks the delivery", () => {
-			expect(msg.nacked).toBe(true);
-			expect(msg.acked).toBe(false);
+			expect(settlementOf(msg)).toEqual({
+				acked: false,
+				nacked: true,
+				parked: false,
+			});
 		});
 
 		it("reports a failure instead of a processing", () => {
@@ -171,10 +180,12 @@ describe(Worker, () => {
 
 			it("parks the event", () => {
 				expect(broker.parkedBy(sub)).toHaveLength(1);
-				expect(parkedRecord(broker, sub)).toMatchObject({
-					eventId: JSON_EVENT_ID,
-					body,
-				});
+				expect(parkedRecord(broker, sub)).toEqual(
+					expect.objectContaining({
+						eventId: JSON_EVENT_ID,
+						body,
+					}),
+				);
 			});
 
 			it("settles the delivery through the park alone", () => {

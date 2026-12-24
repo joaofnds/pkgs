@@ -193,9 +193,11 @@ describe(Worker, () => {
 				});
 
 				it("reports neither a parking nor a failed settlement", () => {
-					expect(probe.parkedCalls).toEqual([]);
-					expect(probe.parkFailedCalls).toEqual([]);
-					expect(probe.ackFailedCalls).toEqual([]);
+					expect({
+						parked: probe.parkedCalls,
+						parkFailed: probe.parkFailedCalls,
+						ackFailed: probe.ackFailedCalls,
+					}).toEqual({ parked: [], parkFailed: [], ackFailed: [] });
 				});
 			});
 		});
