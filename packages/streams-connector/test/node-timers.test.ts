@@ -1,4 +1,4 @@
-import { describe, expect, it } from "bun:test";
+import { beforeEach, describe, expect, it } from "bun:test";
 import { NodeTimers } from "../src/node-timers";
 
 describe(NodeTimers, () => {
@@ -10,18 +10,28 @@ describe(NodeTimers, () => {
 		expect(await timers.pause(1, signal)).toBeUndefined();
 	});
 
-	it("spreads the retries of callers that failed together", async () => {
-		const { signal } = new AbortController();
+	describe("when many callers pause before a retry", () => {
 		const callers = Array.from({ length: 50 });
+		let startedAt: number;
+		let pauses: Promise<void>[];
 
-		const retriedAt = await Promise.all(
-			callers.map(() =>
-				timers.pauseBeforeRetry(20, signal).then(() => performance.now()),
-			),
-		);
+		beforeEach(() => {
+			const { signal } = new AbortController();
+			startedAt = performance.now();
+			pauses = callers.map(() => timers.pauseBeforeRetry(20, signal));
+		});
 
-		const spread = Math.max(...retriedAt) - Math.min(...retriedAt);
-		expect(spread).toBeGreaterThan(10);
+		it("lets none retry early", async () => {
+			await Promise.race(pauses);
+
+			expect(performance.now() - startedAt).toBeGreaterThan(18);
+		});
+
+		it("lets some retry later than others", async () => {
+			await Promise.all(pauses);
+
+			expect(performance.now() - startedAt).toBeGreaterThan(30);
+		});
 	});
 
 	describe("when the signal aborts", () => {
