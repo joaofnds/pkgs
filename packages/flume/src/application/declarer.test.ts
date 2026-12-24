@@ -3,11 +3,18 @@ import { DeliveryMode } from "../domain/delivery-mode";
 import { Retention } from "../domain/retention";
 import { Topic } from "../domain/topic";
 import { TopicDeclaration } from "../domain/topic-declaration";
+import { TopologyReadRefusedError } from "../ports/topology-read-refused-error";
+import { TopologyWriteRefusedError } from "../ports/topology-write-refused-error";
 import { agedSettings } from "../test-support/aged-settings";
 import { agedTopic } from "../test-support/aged-topic";
 import { fakeInstance } from "../test-support/fake-instance";
+import { GatedTopologyStore } from "../test-support/gated-topology-store";
 import { ordersSubscription } from "../test-support/orders-subscription";
 import { RacedTopologyStore } from "../test-support/raced-topology-store";
+import { recordTopic } from "../test-support/record-topic";
+import { refusingWrites } from "../test-support/refusing-writes";
+import { rejectionOf } from "../test-support/rejection-of";
+import { retireTopic } from "../test-support/retire-topic";
 import { StaleTopologyStore } from "../test-support/stale-topology-store";
 import { VanishingTopologyStore } from "../test-support/vanishing-topology-store";
 import { FakeClock } from "../testing/fake-clock";
@@ -210,24 +217,88 @@ describe(Declarer, () => {
 		});
 	});
 
-	describe("when a declared topic's stream was deleted", () => {
-		it("ends the topic as lost on a verify", async () => {
-			const server = new FakeServer();
-			const store = new FakeTopologyStore(
-				server,
-				fakeInstance(new FakeClock()),
-			);
-			await new Declarer(store).declare({
-				topics: [orders],
-				subscriptions: [],
-			});
-			server.deleteTopic(topic);
+	describe("when a recorded topic has no stream", () => {
+		let server: FakeServer;
+		let store: FakeTopologyStore;
 
+		beforeEach(() => {
+			server = new FakeServer();
+			store = new FakeTopologyStore(server, fakeInstance(new FakeClock()));
+			recordTopic(server, topic, 60_000);
+		});
+
+		it("ends the topic as lost on a verify", async () => {
 			const { endedTopics } = await new Declarer(store)
 				.rulesToStart("verify")
 				.apply({ topics: [orders], subscriptions: [] });
 
 			expect(endedTopics).toEqual([{ topic, reason: "lost" }]);
+		});
+
+		it("ends a new subscription of the topic as lost too, recording no entry for it", async () => {
+			const { ended } = await new Declarer(store).declare({
+				topics: [orders],
+				subscriptions: [broadcast],
+			});
+
+			const entry = server.readEntry({
+				kind: "subscription",
+				subscription: broadcast,
+			});
+			expect({ ended, entry }).toEqual({
+				ended: [
+					{ subscription: broadcast, reason: "lost", lost: ["messages"] },
+				],
+				entry: { kind: "absent" },
+			});
+		});
+	});
+
+	describe("when the broker refuses to create a topic's stream", () => {
+		it("rejects with the refusal instead of reporting the topic lost", async () => {
+			const refusal = new TopologyWriteRefusedError("memory");
+			const store = refusingWrites(new FakeServer(), refusal);
+
+			const rejection = await rejectionOf(
+				new Declarer(store).declare({ topics: [orders], subscriptions: [] }),
+			);
+
+			expect(rejection).toBe(refusal);
+		});
+	});
+
+	describe("when it recreates a topic", () => {
+		const recreation = { topics: [orders], subscriptions: [] };
+
+		it("rejects with the failure of the read that looks for its owner", async () => {
+			const failure = new TopologyReadRefusedError("disconnected");
+			const store = new GatedTopologyStore(
+				new FakeServer(),
+				fakeInstance(new FakeClock()),
+			);
+			store.failNextRead(failure);
+
+			const rejection = await rejectionOf(
+				new Declarer(store).declare(recreation, recreation),
+			);
+
+			expect(rejection).toBe(failure);
+		});
+
+		it("rejects with the refusal of the write that makes its retired entry active", async () => {
+			const refusal = new TopologyWriteRefusedError("permission");
+			const server = new FakeServer();
+			recordTopic(server, topic, 60_000);
+			retireTopic(server, "orders");
+
+			const rejection = await rejectionOf(
+				new Declarer(refusingWrites(server, refusal)).declare(
+					recreation,
+					recreation,
+				),
+			);
+
+			expect(rejection).toBe(refusal);
 		});
 	});
 });

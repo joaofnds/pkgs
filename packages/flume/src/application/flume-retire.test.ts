@@ -294,7 +294,10 @@ describe(Flume, () => {
 					rejection,
 					position: server.inspectPosition(ordersSubscription("charge")).kind,
 				}).toEqual({
-					rejection: anError(RetireRejectedError, { reason: "not-declared" }),
+					rejection: anError(RetireRejectedError, {
+						reason: "not-declared",
+						target: charge,
+					}),
 					position: "present",
 				});
 			});

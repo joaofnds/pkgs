@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { DEFAULT_PARKING_AGE_MS } from "../domain/subscription";
 import {
+	DeclarationIncompleteError,
 	DeliveryMode,
 	Flume,
 	InvalidDeclarationError,
@@ -12,10 +13,12 @@ import {
 import { anError } from "../test-support/an-error";
 import { chargeEntry } from "../test-support/charge-entry";
 import { Deployment } from "../test-support/deployment";
+import { entryState } from "../test-support/entry-state";
 import { ordersSubscription } from "../test-support/orders-subscription";
 import { ordersWith } from "../test-support/orders-with";
 import { registerCharge } from "../test-support/register-charge";
 import { rejectionOf } from "../test-support/rejection-of";
+import { retireSubscription } from "../test-support/retire-subscription";
 import { subscribeToOrders } from "../test-support/subscribe-to-orders";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeServer } from "../testing/fake-server";
@@ -201,6 +204,41 @@ describe(Flume, () => {
 					await rejectionOf(flume.declare({ reconcile: true }));
 
 					expect(server.topicEntry("invoices")).toEqual(invoices);
+				});
+			});
+
+			describe("when a declared subscription asks for messages its topic does not retain", () => {
+				it("changes its settings all the same, since it starts from its position", async () => {
+					await deployment.started(ordersWith(["charge"]));
+					registerCharge(flume, {
+						from: "retained",
+						retry: new RetryPolicy({ maxAttempts: 8 }),
+					});
+
+					await flume.declare({ reconcile: true });
+
+					expect(chargeEntry(server)).toMatchObject({
+						settings: { maxAttempts: 8 },
+					});
+				});
+			});
+
+			describe("when a subscription is retired and its position still exists", () => {
+				it("names the subscription as retired, leaving its entry so", async () => {
+					await deployment.declared(ordersWith(["charge"]));
+					retireSubscription(server, "charge");
+					registerCharge(flume);
+
+					const refusal = await rejectionOf(flume.declare({ reconcile: true }));
+
+					expect({ refusal, state: entryState(chargeEntry(server)) }).toEqual({
+						refusal: anError(DeclarationIncompleteError, {
+							targets: [
+								{ topic: "orders", subscription: "charge", reason: "retired" },
+							],
+						}),
+						state: "retired",
+					});
 				});
 			});
 

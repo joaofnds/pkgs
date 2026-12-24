@@ -21,6 +21,7 @@ import { rewrittenEntry } from "../test-support/rewritten-entry";
 import { topicAddress } from "../test-support/topic-address";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeServer } from "../testing/fake-server";
+import { RecordingHandler } from "../testing/recording-handler";
 
 describe(Flume, () => {
 	const startedAt = new Date("2026-06-18T12:00:00.000Z");
@@ -148,6 +149,28 @@ describe(Flume, () => {
 				});
 			});
 
+			describe("when the subscription it names was never declared", () => {
+				it("creates the position where the subscription asks to start", async () => {
+					const archive = { topic: "orders", subscription: "archive" };
+					const handler = new RecordingHandler();
+					const owner = await deployment.started((instance) =>
+						instance.topic("orders", {
+							retention: Retention.window({ maxAgeMs: 3_600_000 }),
+						}),
+					);
+					await owner.emit("orders", "held");
+					flume.on(archive, new RecordingHandler(), { from: "retained" });
+
+					await flume.declare({ recreate: [archive] });
+
+					const later = deployment.instance();
+					later.on(archive, handler, { from: "retained" });
+					await later.start();
+					await server.broker(later.instanceId).idle();
+					expect(handler.payloads()).toEqual(["held"]);
+				});
+			});
+
 			describe("when it names a topic", () => {
 				const orders = new Topic("orders");
 
@@ -195,6 +218,27 @@ describe(Flume, () => {
 							state: "active",
 						}),
 					);
+				});
+
+				describe("when another writer changes the topic's retired entry first", () => {
+					it("names the topic as retired and creates no stream", async () => {
+						await deployment.declared(ordersWith([]));
+						retireTopic(server, "orders");
+						server.deleteTopic(orders);
+						server.loseNextEntryReplacement();
+						flume.topic("orders");
+
+						const refusal = await rejectionOf(
+							flume.declare({ recreate: [{ topic: "orders" }] }),
+						);
+
+						expect({ refusal, stream: server.inspectTopic(orders) }).toEqual({
+							refusal: anError(DeclarationIncompleteError, {
+								targets: [{ topic: "orders", reason: "retired" }],
+							}),
+							stream: { kind: "absent" },
+						});
+					});
 				});
 
 				describe("when another namespace owns the topic", () => {
