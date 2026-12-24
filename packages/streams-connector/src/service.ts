@@ -113,7 +113,17 @@ export class StreamsService
 		for (const entry of entries) {
 			if (entry === null) continue;
 
-			if (await this.isDead(stream, entry.id)) {
+			const [pending] = await this.connection.reclaimClient.xPendingRange(
+				stream,
+				this.options.stream.group,
+				entry.id,
+				entry.id,
+				1,
+			);
+			const isFinished = pending === undefined;
+			if (isFinished) continue;
+
+			if (pending.deliveriesCounter >= this.options.reclaim.maxDeliveries) {
 				const isStored = await this.giveUpOn(stream, entry);
 				if (!isStored) refused++;
 			} else {
@@ -123,18 +133,6 @@ export class StreamsService
 		}
 
 		return refused;
-	}
-
-	private async isDead(stream: string, messageID: string) {
-		const [pending] = await this.connection.reclaimClient.xPendingRange(
-			stream,
-			this.options.stream.group,
-			messageID,
-			messageID,
-			1,
-		);
-
-		return pending.deliveriesCounter >= this.options.reclaim.maxDeliveries;
 	}
 
 	private async giveUpOn(stream: string, entry: Message) {

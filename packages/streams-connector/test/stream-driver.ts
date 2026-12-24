@@ -30,6 +30,10 @@ export class StreamDriver {
 		return this.client.xAdd(this.stream, id, fields);
 	}
 
+	async acknowledge(id: string) {
+		await this.client.xAck(this.stream, this.group, id);
+	}
+
 	async untilDelivered(id: string, times: number) {
 		await this.untilPending(
 			id,

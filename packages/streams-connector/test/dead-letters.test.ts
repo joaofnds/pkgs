@@ -124,6 +124,20 @@ describe("dead letters", () => {
 
 			expect(announced).toEqual(["A"]);
 		});
+
+		it("skips an event that another consumer finished meanwhile", async () => {
+			app.options.reclaim.count = 3;
+			await stream.add({ payload: "A" });
+			const finished = await stream.add({ payload: "B" });
+			const last = await stream.add({ payload: "C" });
+			await stream.untilDelivered(last, 1);
+			app.eventEmitter.once(deadEvent, () => stream.acknowledge(finished));
+
+			app.resumeReclaim();
+			await stream.untilAcknowledged(last);
+
+			expect(announced).toEqual(["A", "C"]);
+		});
 	});
 
 	describe("when a later event was dead-lettered first", () => {
