@@ -1,10 +1,14 @@
 const { once } = require("node:events");
+const { mkdtempSync, rmSync, writeFileSync } = require("node:fs");
 const { createServer } = require("node:http");
+const { tmpdir } = require("node:os");
+const { join } = require("node:path");
 const { buffer } = require("node:stream/consumers");
 
 class FakeRegistry {
 	published = [];
 	#versions = new Map();
+	#directory = mkdtempSync(join(tmpdir(), "flume-release-test-"));
 	#server = createServer((request, response) =>
 		this.#answer(request, response),
 	);
@@ -14,12 +18,17 @@ class FakeRegistry {
 
 		registry.#server.listen(0, "127.0.0.1");
 		await once(registry.#server, "listening");
+		writeFileSync(registry.settings, settingsFor(registry.url));
 
 		return registry;
 	}
 
 	get url() {
 		return `http://127.0.0.1:${this.#server.address().port}`;
+	}
+
+	get settings() {
+		return join(this.#directory, ".npmrc");
 	}
 
 	holds(name, version) {
@@ -34,6 +43,7 @@ class FakeRegistry {
 	async stop() {
 		this.#server.close();
 		await once(this.#server, "close");
+		rmSync(this.#directory, { recursive: true, force: true });
 	}
 
 	async #answer(request, response) {
@@ -50,6 +60,14 @@ class FakeRegistry {
 		if (version === undefined) response.writeHead(404).end("{}");
 		else response.end(JSON.stringify(metadataOf(name, version)));
 	}
+}
+
+function settingsFor(url) {
+	return [
+		`//${new URL(url).host}/:_authToken=\${NODE_AUTH_TOKEN}`,
+		`@joaofnds:registry=${url}`,
+		"",
+	].join("\n");
 }
 
 async function publicationIn(request) {

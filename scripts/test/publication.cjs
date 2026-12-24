@@ -8,7 +8,8 @@ function publication({ directory, registry, library = "flume", args = [] }) {
 		{
 			...directory.env,
 			NX_TASK_TARGET_PROJECT: scoped(library),
-			NPM_CONFIG_TOKEN: TOKEN,
+			NPM_CONFIG_USERCONFIG: registry.settings,
+			NODE_AUTH_TOKEN: TOKEN,
 		},
 	];
 }
