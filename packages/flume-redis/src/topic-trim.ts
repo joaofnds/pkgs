@@ -60,7 +60,7 @@ export class TopicTrim {
 
 		while (!signal.aborted) {
 			const chunk = await this.trimOnce(topic, { ageCutoff, nothingTrimmedAt });
-			if (chunk === undefined) return;
+			if (chunk === "nothing-aged") return;
 
 			const { plan, removed, intent, gaps } = chunk;
 			const recorded = await this.intents.settle(
@@ -80,18 +80,18 @@ export class TopicTrim {
 	private async trimOnce(
 		topic: Topic,
 		bounds: TrimBounds,
-	): Promise<TrimmedChunk | undefined> {
+	): Promise<TrimmedChunk | "nothing-aged"> {
 		try {
 			return await this.transactions.runSweepWork(async (connection) => {
 				const plan = await planChunk(connection, topic, bounds);
-				if (plan === undefined) return undefined;
+				if (plan === "nothing-aged") return plan;
 
 				return trimChunk(connection, topic, plan);
 			});
 		} catch (cause) {
 			await requireDeleted(this.control, topicStreamKey(topic), cause);
 
-			return undefined;
+			return "nothing-aged";
 		}
 	}
 }
@@ -100,16 +100,16 @@ async function planChunk(
 	connection: RedisConnection,
 	topic: Topic,
 	{ ageCutoff, nothingTrimmedAt }: TrimBounds,
-): Promise<ChunkPlan | undefined> {
+): Promise<ChunkPlan | "nothing-aged"> {
 	const stream = topicStreamKey(topic);
 
 	await connection.watch([sweepIntentKey(topic), retainedStartsKey(topic)]);
 
-	if (await streamDeleted(connection, stream)) return undefined;
+	if (await streamDeleted(connection, stream)) return "nothing-aged";
 
 	const info = await connection.xInfoStream(stream);
 	const first = firstEntry(info);
-	if (first === undefined || !first.isBefore(ageCutoff)) return undefined;
+	if (first === undefined || !first.isBefore(ageCutoff)) return "nothing-aged";
 
 	const positions = groupPositions(await connection.xInfoGroups(stream));
 	const cutoff = chunkCutoff(positions, { first, ageCutoff });

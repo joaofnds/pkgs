@@ -228,9 +228,9 @@ const KINDS_BY_PURPOSE: readonly (readonly [RegExp, ConnectionKind])[] = [
 
 function connectionKindOf(
 	name: string,
-): ConnectionKind | "unknown" | undefined {
+): ConnectionKind | "unknown" | "foreign" {
 	const purpose = FLUME_CONNECTION.exec(name)?.[1];
-	if (purpose === undefined) return undefined;
+	if (purpose === undefined) return "foreign";
 
 	const known = KINDS_BY_PURPOSE.find(([pattern]) => pattern.test(purpose));
 	if (known === undefined) return "unknown";
@@ -253,7 +253,7 @@ export function misplacedCommands(
 
 	for (const { connection, signature } of sent) {
 		const kind = connectionKindOf(connection);
-		if (kind === undefined || runs(kind, signature)) continue;
+		if (kind === "foreign" || runs(kind, signature)) continue;
 
 		misplaced.set(`${kind} ${signature}`, { kind, signature });
 	}

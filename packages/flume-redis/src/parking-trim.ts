@@ -46,7 +46,7 @@ export class ParkingTrim {
 			const chunk = await this.transactions.runSweepWork((connection) =>
 				trimAged(connection, subscription, { cutoff, trims }),
 			);
-			if (chunk === undefined) return;
+			if (chunk === "nothing-aged") return;
 
 			const { removed, intent } = chunk;
 			const recorded = await this.intents.settle(
@@ -68,7 +68,7 @@ async function trimAged(
 	connection: RedisConnection,
 	subscription: SubscriptionAddress,
 	chunk: ChunkTrim,
-): Promise<TrimmedChunk | undefined> {
+): Promise<TrimmedChunk | "nothing-aged"> {
 	// Without this read, a trim that fails on a key of another type would still
 	// commit an intent that counts a message no one parked.
 	const aged = await connection.xRange(
@@ -77,7 +77,7 @@ async function trimAged(
 		`(${chunk.cutoff}`,
 		{ COUNT: 1 },
 	);
-	if ((aged ?? []).length === 0) return undefined;
+	if ((aged ?? []).length === 0) return "nothing-aged";
 
 	return trimChunk(connection, subscription, chunk);
 }

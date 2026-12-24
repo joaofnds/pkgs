@@ -14,6 +14,8 @@ import { UnsupportedEvictionPolicyError } from "./unsupported-eviction-policy-er
 const MEMORY_READ_INTERVAL_MS = 1_000;
 const MEMORY_THRESHOLD = 0.9;
 
+type Admission = "admitted" | PublishRefusedReason;
+
 interface MemoryReading {
 	readonly usedBytes: number;
 	readonly maxBytes: number | "unbounded";
@@ -22,7 +24,7 @@ interface MemoryReading {
 }
 
 export class RedisMemoryGuard {
-	private refusal?: PublishRefusedReason;
+	private admission: Admission = "admitted";
 	private use?: MemoryUse;
 	private unknown = false;
 	private running?: object;
@@ -60,12 +62,12 @@ export class RedisMemoryGuard {
 	}
 
 	refuse(eventId: EventId): void {
-		if (this.refusal !== undefined)
-			throw new PublishRefusedError(this.refusal, eventId);
+		if (this.admission !== "admitted")
+			throw new PublishRefusedError(this.admission, eventId);
 	}
 
 	private settle(reading: MemoryReading): void {
-		this.refusal = refusalOf(reading);
+		this.admission = admissionUnder(reading);
 		this.use = { usedBytes: reading.usedBytes, maxBytes: reading.maxBytes };
 	}
 
@@ -140,7 +142,7 @@ function isEvicting(policy: string): boolean {
 	return policy.startsWith("allkeys-");
 }
 
-function refusalOf(reading: MemoryReading): PublishRefusedReason | undefined {
+function admissionUnder(reading: MemoryReading): Admission {
 	if (isEvicting(reading.policy)) return "eviction-policy";
 
 	if (
@@ -149,5 +151,5 @@ function refusalOf(reading: MemoryReading): PublishRefusedReason | undefined {
 	)
 		return "memory";
 
-	return undefined;
+	return "admitted";
 }
