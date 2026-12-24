@@ -10,7 +10,6 @@ import { missPings } from "./miss-pings";
 import { PingRefuser } from "./ping-refuser";
 import { stopOnLastRead } from "./stop-on-last-read";
 import { StreamDriver } from "./stream-driver";
-import { until } from "./until";
 
 describe("connection to Redis", () => {
 	const redisUrl =
@@ -64,14 +63,20 @@ describe("connection to Redis", () => {
 		});
 	});
 
-	describe("when Redis accepts connections and answers them later", () => {
+	describe("when Redis accepts connections and answers them a minute later", () => {
+		afterEach(() => {
+			jest.useRealTimers();
+		});
+
 		it("starts once Redis answers", async () => {
 			const late = FakeApp.withOwnStreams();
 			late.options.redis.url = proxy.url;
-			proxy.stall();
+			const greeted = proxy.stallOn("HELLO");
+			jest.useFakeTimers();
 			const starting = late.start();
-			await until(() => proxy.activeConnections === 2 * app.CLIENT_COUNT);
+			await greeted;
 
+			jest.advanceTimersByTime(60_000);
 			proxy.resume();
 			const started = await starting;
 			await late.stop();
