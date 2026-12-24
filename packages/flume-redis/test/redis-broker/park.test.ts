@@ -214,6 +214,33 @@ describe(RedisBroker, () => {
 				});
 			});
 
+			describe("when another holder parks it and one lease passes while its transaction waits", () => {
+				it("reports it fenced", async () => {
+					using proxy = await FaultProxy.start(brokerUrl());
+					const clock = new FakeClock();
+					const { sub, msg } = await brokers.hold({
+						instance: createFlumeInstance({ clock, random }),
+						url: proxy.url,
+					});
+					const committing = proxy.stallOn("EXEC");
+					const parked = msg.park(FRAME, unbounded);
+					await committing;
+					await server
+						.groupOf(sub)
+						.claim(msg.id, { by: "paused", idleMs: DEFAULT_LEASE_MS });
+					const claimed = await brokers.firstDelivery(
+						await brokers.connect(),
+						sub,
+					);
+					await claimed.park(new Uint8Array([1, 2, 3]), unbounded);
+					clock.advance(DEFAULT_LEASE_MS);
+
+					proxy.resume();
+
+					expect(await parked).toBe("fenced");
+				});
+			});
+
 			describe("when its parking stream is deleted while its transaction waits", () => {
 				it("stores its dead letter in a new parking stream", async () => {
 					using proxy = await FaultProxy.start(brokerUrl());
