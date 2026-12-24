@@ -1,15 +1,15 @@
 import { CancelTimer, Clock } from "../ports/clock";
 import { AttemptDelivery } from "./attempt-delivery";
 import { DeadlineExceededError } from "./deadline-exceeded-error";
-import { HandlerCut } from "./handler-outcome";
+import { HandlerCut, HandlerEnding } from "./handler-outcome";
 import { LeaseExtender } from "./lease-extender";
+
+type CutRun = Omit<HandlerCut, "handling">;
 
 export class HandlerRun {
 	private readonly aborting = new AbortController();
 	readonly signal: AbortSignal = this.aborting.signal;
-	private readonly cutting =
-		Promise.withResolvers<Omit<HandlerCut, "handling">>();
-	readonly cut = this.cutting.promise;
+	private readonly cutting = Promise.withResolvers<CutRun>();
 	private readonly cancelDeadline: CancelTimer;
 	private exceeded?: DeadlineExceededError;
 
@@ -34,11 +34,19 @@ export class HandlerRun {
 		extension.hold();
 	}
 
-	get deadlineError(): DeadlineExceededError | undefined {
-		return this.exceeded;
+	async ended(
+		handling: Promise<HandlerEnding>,
+	): Promise<HandlerEnding | CutRun> {
+		const ending = await Promise.race([handling, this.cutting.promise]);
+
+		this.release();
+
+		if (ending.status === "cut" || this.exceeded === undefined) return ending;
+
+		return { status: "failed", cause: this.exceeded };
 	}
 
-	end(): void {
+	private release(): void {
 		const { signal, cutoff } = this.delivery;
 
 		this.extension.release();

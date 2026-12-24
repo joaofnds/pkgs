@@ -48,14 +48,9 @@ export class HandlerCall {
 		this.probe.handlerInvoked(event.deliveryCount);
 
 		const handling = this.handle(event, run.signal);
-		const ending = await Promise.race([handling, run.cut]);
-
-		run.end();
+		const ending = await run.ended(handling);
 
 		if (ending.status === "cut") return { ...ending, handling };
-
-		if (run.deadlineError)
-			return { status: "failed", cause: run.deadlineError };
 
 		if (ending.status !== "returned") return ending;
 

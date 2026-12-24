@@ -232,9 +232,11 @@ export class Flume {
 	}
 
 	status(): FlumeStatus {
+		const { connected, memory } = this.broker;
+
 		return {
-			connected: this.broker.connected,
-			memory: memoryStatus(this.broker.memory),
+			connected,
+			memory: memory && memoryStatus(memory),
 			drift: this.drift.current(),
 			gaps: this.sweeper.gaps().map(gapStatus),
 			backlog: this.sweeper.backlog().map(backlogStatus),

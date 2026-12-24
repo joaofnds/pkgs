@@ -70,12 +70,6 @@ export function backlogStatus({
 	});
 }
 
-export function memoryStatus(
-	memory: MemoryUse | undefined,
-): MemoryUse | undefined {
-	if (memory === undefined) return undefined;
-
-	const { usedBytes, maxBytes } = memory;
-
+export function memoryStatus({ usedBytes, maxBytes }: MemoryUse): MemoryUse {
 	return Object.freeze({ usedBytes, maxBytes });
 }
