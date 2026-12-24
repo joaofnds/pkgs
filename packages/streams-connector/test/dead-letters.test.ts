@@ -196,6 +196,9 @@ describe("dead letters", () => {
 			expect(await otherStream.deadLetters()).toEqual([
 				{ id, fields: { payload: "A", messageID: id } },
 			]);
+			expect(app.logger.errors).toContain(
+				`failed to reclaim events of ${app.receive}`,
+			);
 		});
 
 		describe("when many events that are not idle wait between idle ones", () => {
@@ -233,6 +236,33 @@ describe("dead letters", () => {
 
 				expect(announced).toEqual(["A", "B"]);
 			});
+		});
+	});
+
+	describe("when the reclaim of one stream takes long", () => {
+		let lastRefused: string;
+
+		beforeEach(async () => {
+			await app.stop();
+			await stream.refuseDeadLetters();
+			lastRefused = await stream.addDelivered(1000);
+
+			app.options.reclaim.interval = 10;
+			app.options.reclaim.count = 1;
+			app.options.reclaim.minIdleTime = 0;
+			app.pauseReclaim();
+			await app.start();
+		});
+
+		it("goes on with the other streams", async () => {
+			await otherStream.add({ payload: "B" });
+			const last = await otherStream.add({ payload: "C" });
+			await otherStream.untilDelivered(last, 1);
+
+			app.resumeReclaim();
+			await otherStream.untilAcknowledged(last);
+
+			expect(await stream.deliveries(lastRefused)).toBe(1);
 		});
 	});
 

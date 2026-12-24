@@ -22,8 +22,8 @@ export class StreamsService
 	private readonly READ_RETRY_DELAY_MS = 1000;
 	private readonly logger = new Logger(StreamsService.name);
 	private readonly throughput = new Throughput(60, 1000);
+	private readonly reclaiming = new Set<string>();
 	private reclaimIntervalID?: ReturnType<typeof setInterval>;
-	private isReclaiming = false;
 	private isStopping = false;
 
 	constructor(
@@ -89,23 +89,24 @@ export class StreamsService
 		);
 	}
 
-	private async reclaim() {
-		if (this.isReclaiming || !this.shouldReclaim()) return;
+	private reclaim() {
+		if (!this.shouldReclaim()) return;
 
-		this.isReclaiming = true;
-		await Promise.all(
-			this.options.streams.map((stream) => this.reclaimStream(stream)),
-		);
-		this.isReclaiming = false;
+		for (const stream of this.options.streams) this.reclaimStream(stream);
 	}
 
 	private async reclaimStream(stream: string) {
+		if (this.reclaiming.has(stream)) return;
+
+		this.reclaiming.add(stream);
 		try {
 			await this.retryIdleEvents(stream);
 		} catch (error) {
 			if (this.isStopping) return;
 
 			this.logger.error(`failed to reclaim events of ${stream}`, error);
+		} finally {
+			this.reclaiming.delete(stream);
 		}
 	}
 

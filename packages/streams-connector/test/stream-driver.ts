@@ -40,6 +40,20 @@ export class StreamDriver {
 		return this.client.xAdd(this.stream, id, fields);
 	}
 
+	async addDelivered(count: number) {
+		const ids = await Promise.all(
+			Array.from({ length: count }, () => this.add({ payload: "A" })),
+		);
+		await this.client.xReadGroup(
+			this.group,
+			this.consumer,
+			{ key: this.stream, id: ">" },
+			{ COUNT: count },
+		);
+
+		return ids[ids.length - 1];
+	}
+
 	async payloads() {
 		const entries = await this.client.xRange(this.stream, "-", "+");
 
