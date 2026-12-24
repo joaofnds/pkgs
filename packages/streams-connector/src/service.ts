@@ -54,7 +54,10 @@ export class StreamsService
 				if (this.stopping.signal.aborted) return;
 
 				this.logger.error("failed to read events", error);
-				await this.timers.pause(this.READ_RETRY_DELAY_MS, this.stopping.signal);
+				await this.timers.pauseBeforeRetry(
+					this.READ_RETRY_DELAY_MS,
+					this.stopping.signal,
+				);
 			}
 		}
 	}

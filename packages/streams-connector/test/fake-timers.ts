@@ -20,6 +20,10 @@ export class FakeTimers implements Timers {
 		await promise.finally(() => signal.removeEventListener("abort", end));
 	}
 
+	async pauseBeforeRetry(ms: number, signal: AbortSignal) {
+		await this.pause(ms, signal);
+	}
+
 	async untilPaused(ms: number, times = 1) {
 		while (this.pausesOf(ms).length < times) await once(this.events, "paused");
 	}
