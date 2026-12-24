@@ -13,8 +13,8 @@ export interface HandlerCut {
 	readonly handling: Promise<HandlerEnding>;
 }
 
-export interface UnhandledEvent {
-	readonly status: "not-admitted" | "undecodable";
+export interface UndecodableEvent {
+	readonly status: "undecodable";
 	readonly cause: unknown;
 }
 
@@ -24,4 +24,4 @@ export interface HandledEvent {
 }
 
 export type HandlerOutcome =
-	HandledEvent | UnhandledEvent | HandlerCut | HandlerFailure;
+	HandledEvent | UndecodableEvent | HandlerCut | HandlerFailure;

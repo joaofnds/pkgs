@@ -82,9 +82,6 @@ export class WorkerAttempt {
 					this.probe.handled(outcome.timing);
 
 				return;
-			case "not-admitted":
-				this.probe.failed(outcome.cause, "admission");
-				throw outcome.cause;
 			case "undecodable":
 				return this.giveUpUnreadable(outcome.cause, "decode");
 			case "cut":

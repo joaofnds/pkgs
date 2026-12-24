@@ -29,7 +29,7 @@ export class BroadcastEnding implements DeliveryEnding {
 			pause(delayMs, { clock, signals: [signal, cutoff] }),
 		);
 
-		if (!cutoff.aborted) return "run-again";
+		if (!signal.aborted && !cutoff.aborted) return "run-again";
 
 		await settlement.drop("stopped");
 

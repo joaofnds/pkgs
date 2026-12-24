@@ -14,10 +14,8 @@ import { CallbackConsumer } from "../test-support/callback-consumer";
 import { connectedBroker } from "../test-support/connected-broker";
 import { consumerStopFailure } from "../test-support/consumer-stop-failure";
 import { DeclaredWorker } from "../test-support/declared-worker";
-import { DecodingCodec } from "../test-support/decoding-codec";
 import { HeldHandler } from "../test-support/held-handler";
 import { jsonEnvelope } from "../test-support/json-envelope";
-import { LifetimeOverridingConsumer } from "../test-support/lifetime-overriding-consumer";
 import { nextTurn } from "../test-support/next-turn";
 import { RefusingConsumer } from "../test-support/refusing-consumer";
 import { rejectionOf } from "../test-support/rejection-of";
@@ -99,119 +97,6 @@ describe(Worker, () => {
 			false,
 			true,
 		]);
-	});
-
-	describe("when decoding synchronously stops the worker", () => {
-		let sub: Subscription;
-		let w: DeclaredWorker;
-
-		beforeEach(async () => {
-			sub = sendEmail({ handler });
-			w = workers.create({
-				codec: new DecodingCodec(() => {
-					void w.stop(AbortSignal.abort());
-					return "decoded";
-				}),
-			});
-			w.register(sub);
-			await w.startDeclared();
-		});
-
-		it("rejects the delivery with an abort", async () => {
-			const delivering = broker.deliverFresh(sub, {
-				id: "1",
-				body: jsonEnvelope({}),
-			});
-
-			expect(await rejectionOf(delivering)).toEqual(
-				anError(DOMException, { name: "AbortError" }),
-			);
-		});
-
-		it("keeps the original pending", async () => {
-			await rejectionOf(
-				broker.deliverFresh(sub, { id: "1", body: jsonEnvelope({}) }),
-			);
-
-			await w.ended;
-
-			expect(broker.deliveries).toMatchObject([
-				{ acked: false, nacked: false, parked: undefined },
-			]);
-		});
-
-		it("never invokes the handler", async () => {
-			await rejectionOf(
-				broker.deliverFresh(sub, { id: "1", body: jsonEnvelope({}) }),
-			);
-
-			await w.ended;
-
-			expect(handler.events).toHaveLength(0);
-			expect(probe.handledCalls).toHaveLength(0);
-		});
-
-		it("reports an admission failure", async () => {
-			await rejectionOf(
-				broker.deliverFresh(sub, { id: "1", body: jsonEnvelope({}) }),
-			);
-
-			await w.ended;
-
-			expect(probe.failedCalls[0].msg).toMatchObject({
-				stage: "admission",
-				handlerInvoked: false,
-				deliveryCount: 1,
-			});
-		});
-	});
-
-	describe("when the consumer fails during decode", () => {
-		let sub: Subscription;
-
-		beforeEach(async () => {
-			sub = sendEmail({ handler });
-
-			const consumer = new LifetimeOverridingConsumer(broker);
-
-			await workers.running(sub, {
-				consumer,
-				codec: new DecodingCodec(() => {
-					consumer.lifetime.fail("failed");
-					return "decoded";
-				}),
-			});
-		});
-
-		it("rejects the delivery with an abort", async () => {
-			const delivering = broker.deliverFresh(sub, {
-				id: "1",
-				body: jsonEnvelope({}),
-			});
-
-			expect(await rejectionOf(delivering)).toEqual(
-				anError(DOMException, { name: "AbortError" }),
-			);
-		});
-
-		it("refuses handler entry", async () => {
-			await rejectionOf(
-				broker.deliverFresh(sub, { id: "1", body: jsonEnvelope({}) }),
-			);
-
-			expect(handler.events).toHaveLength(0);
-		});
-
-		it("reports an admission failure", async () => {
-			await rejectionOf(
-				broker.deliverFresh(sub, { id: "1", body: jsonEnvelope({}) }),
-			);
-
-			expect(probe.failedCalls[0].msg).toMatchObject({
-				stage: "admission",
-				handlerInvoked: false,
-			});
-		});
 	});
 
 	describe("when a delivery arrives as the stop begins", () => {

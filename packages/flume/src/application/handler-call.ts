@@ -4,11 +4,7 @@ import { PermanentFailure } from "../domain/permanent-failure";
 import { AttemptDelivery } from "./attempt-delivery";
 import { AttemptServices } from "./attempt-services";
 import { DeliveryProbe } from "./delivery-probe";
-import {
-	HandlerEnding,
-	HandlerOutcome,
-	UnhandledEvent,
-} from "./handler-outcome";
+import { HandlerEnding, HandlerOutcome } from "./handler-outcome";
 import { HandlerRun } from "./handler-run";
 import { LeaseExtender } from "./lease-extender";
 
@@ -28,24 +24,7 @@ export class HandlerCall {
 			return { status: "undecodable", cause };
 		}
 
-		if (this.stopped) return this.notAdmitted();
-
 		return this.invoke(event, envelope.dispatchedAt.getTime());
-	}
-
-	private get stopped(): boolean {
-		const { signal, cutoff } = this.delivery;
-
-		return signal.aborted || cutoff.aborted;
-	}
-
-	private notAdmitted(): UnhandledEvent {
-		const { signal, cutoff } = this.delivery;
-
-		return {
-			status: "not-admitted",
-			cause: signal.aborted ? signal.reason : cutoff.reason,
-		};
 	}
 
 	private eventOf(envelope: Envelope, attempt: number): Event {

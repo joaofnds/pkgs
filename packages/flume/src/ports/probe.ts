@@ -26,7 +26,6 @@ export type DeliveryStage =
 	| "envelope"
 	| "decode"
 	| "handler"
-	| "admission"
 	| "park"
 	| "drop"
 	| "nack"

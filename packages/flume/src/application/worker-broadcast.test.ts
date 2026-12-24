@@ -1,6 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { PermanentFailure } from "../domain/permanent-failure";
-import { DeliveryMode, Subscription, TopologyReadRefusedError } from "../index";
+import {
+	DeliveryMode,
+	SettlementUnconfirmedError,
+	Subscription,
+	TopologyReadRefusedError,
+} from "../index";
 import { advanceInSteps } from "../test-support/clock-steps";
 import { connectedBroker } from "../test-support/connected-broker";
 import { DeliveringOnActivation } from "../test-support/delivering-on-activation";
@@ -10,7 +15,6 @@ import { heldOrdersDelivery } from "../test-support/held-orders-delivery";
 import { jsonEnvelope } from "../test-support/json-envelope";
 import { nextTurn } from "../test-support/next-turn";
 import { ordersSubscription } from "../test-support/orders-subscription";
-import { rejectionOf } from "../test-support/rejection-of";
 import { RunningWorkers } from "../test-support/running-workers";
 import { sendEmail } from "../test-support/send-email";
 import { settlementOf } from "../test-support/settlement-of";
@@ -352,7 +356,7 @@ describe(Worker, () => {
 		});
 
 		describe("when its subscription ends during the retry delay", () => {
-			it("lets go of it at once", async () => {
+			it("lets go of it at once, reporting that it could not settle it", async () => {
 				const sub = sendEmail({
 					handler,
 					maxAttempts: 3,
@@ -360,15 +364,23 @@ describe(Worker, () => {
 				});
 				const w = await workers.running(sub);
 				handler.fail();
-				const delivering = rejectionOf(
-					broker.deliverFresh(sub, { id: "1", body: jsonEnvelope({}) }),
-				);
+				const delivering = broker.deliverFresh(sub, {
+					id: "1",
+					body: jsonEnvelope({}),
+				});
 				await nextTurn();
 
 				w.refuse(sub, new TopologyReadRefusedError("permission"));
 
-				expect(await settlesWithinATurn(delivering)).toBe(true);
-				expect(handler.events).toHaveLength(1);
+				expect({
+					released: await settlesWithinATurn(delivering),
+					attempts: handler.events.length,
+					unsettled: probe.ackFailedCalls.map(({ error }) => error.name),
+				}).toEqual({
+					released: true,
+					attempts: 1,
+					unsettled: [SettlementUnconfirmedError.name],
+				});
 			});
 		});
 	});

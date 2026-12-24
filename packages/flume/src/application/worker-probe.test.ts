@@ -3,12 +3,13 @@ import { DEFAULT_LEASE_MS } from "../domain/subscription";
 import { type Bytes, Subscription } from "../index";
 import { advanceInSteps } from "../test-support/clock-steps";
 import { connectedBroker } from "../test-support/connected-broker";
+import { consumerBySubscription } from "../test-support/consumer-by-subscription";
 import { jsonEnvelope } from "../test-support/json-envelope";
-import { LifetimeOverridingConsumer } from "../test-support/lifetime-overriding-consumer";
 import { MeddlingProbe } from "../test-support/meddling-probe";
 import { observedFailure } from "../test-support/observed-failure";
 import { OrderProbe } from "../test-support/order-probe";
 import { RunningWorkers } from "../test-support/running-workers";
+import { ScriptedConsumer } from "../test-support/scripted-consumer";
 import { sendEmail } from "../test-support/send-email";
 import { settlementOf } from "../test-support/settlement-of";
 import { SlowHandler } from "../test-support/slow-handler";
@@ -56,10 +57,12 @@ describe(Worker, () => {
 	});
 
 	it("reports a sweep step its subscription's consumer failed", async () => {
-		const consumer = new LifetimeOverridingConsumer(broker);
-		await workers.running(sendEmail({ handler }), { consumer });
+		const prepared = new ScriptedConsumer();
+		await workers.running(sendEmail({ handler }), {
+			consumer: consumerBySubscription({ "send-email": () => prepared }),
+		});
 
-		consumer.lifetime.sweepFailed(new Error("NOPERM XTRIM"));
+		prepared.lifetime.sweepFailed(new Error("NOPERM XTRIM"));
 
 		expect(probe.sweepFailedCalls).toEqual([
 			{
