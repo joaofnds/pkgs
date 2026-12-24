@@ -4,6 +4,7 @@ import { Mutant } from "../mutant";
 import { AdmitsEveryRedrive } from "../mutants/admits-every-redrive";
 import { AllToFirstConsumer } from "../mutants/all-to-first-consumer";
 import { KeepsStoppedBroadcastGroups } from "../mutants/keeps-stopped-broadcast-groups";
+import { namesAnotherInstance } from "../mutants/names-another-instance";
 
 export const broadcastMutants: Record<keyof typeof broadcastCases, Mutant> = {
 	"delivers each broadcast message to every instance running when it was published":
@@ -14,6 +15,10 @@ export const broadcastMutants: Record<keyof typeof broadcastCases, Mutant> = {
 			},
 			failsOn: "every instance handles the second message",
 		},
+	"names the instance a broadcast delivery went to": {
+		decorator: () => namesAnotherInstance,
+		failsOn: "each instance's delivery names that instance",
+	},
 	"deletes an instance's broadcast position when it stops, so the position holds back no later message":
 		{
 			decorator: () => (healthy) => healthy,

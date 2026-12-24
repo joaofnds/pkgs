@@ -6,6 +6,7 @@ import { decodesBodiesAsText } from "../mutants/decodes-bodies-as-text";
 import { DropsPublishes } from "../mutants/drops-publishes";
 import { ForgetsWhileOffline } from "../mutants/forgets-while-offline";
 import { IgnoresStop } from "../mutants/ignores-stop";
+import { namesAnotherInstance } from "../mutants/names-another-instance";
 import { PublishesTwice } from "../mutants/publishes-twice";
 import { ReplaysHistoryToNewSubscription } from "../mutants/replays-history-to-new-subscription";
 import { stampsAnHourLate } from "../mutants/stamps-an-hour-late";
@@ -14,6 +15,10 @@ export const deliveryMutants: Record<keyof typeof deliveryCases, Mutant> = {
 	"delivers a freshly published event with delivery count 1": {
 		decorator: () => countsFreshAsRedelivery,
 		failsOn: "the fresh delivery counts as attempt 1",
+	},
+	"names no instance on a delivery any instance could have taken": {
+		decorator: () => namesAnotherInstance,
+		failsOn: "the competing delivery names no instance",
 	},
 	"stamps a delivered message with the server time it was stored": {
 		decorator: () => stampsAnHourLate,

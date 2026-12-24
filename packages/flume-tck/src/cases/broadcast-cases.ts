@@ -27,6 +27,28 @@ export const broadcastCases = {
 			});
 		},
 
+	"names the instance a broadcast delivery went to": async (
+		fixture: ContractFixture,
+	) => {
+		const caches = [
+			await refreshingCache(fixture),
+			await refreshingCache(fixture),
+		];
+
+		await caches[0].app.emit(fixture.topic, "refresh");
+		await fixture.poll("both instances report the message handled", () =>
+			caches.every(({ probe }) => probe.handledCalls.length > 0),
+		);
+
+		assertClaim({
+			claim: "each instance's delivery names that instance",
+			actual: caches.map(({ probe }) =>
+				probe.handledCalls.map(({ msg }) => msg.instanceId),
+			),
+			expected: caches.map(({ app }) => [app.instanceId]),
+		});
+	},
+
 	"deletes an instance's broadcast position when it stops, so the position holds back no later message":
 		async (fixture: ContractFixture) => {
 			const retention = Retention.untilAcknowledged({ maxAgeMs: HOUR_MS });

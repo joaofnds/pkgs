@@ -43,6 +43,24 @@ export const deliveryCases = {
 		});
 	},
 
+	"names no instance on a delivery any instance could have taken": async (
+		fixture: ContractFixture,
+	) => {
+		const { received } = await acknowledgingConsumer(fixture);
+
+		await fixture.resources.publish(new Uint8Array([1]));
+		await fixture.until(
+			"the message is delivered",
+			() => received.items.length === 1,
+		);
+
+		assertClaim({
+			claim: "the competing delivery names no instance",
+			actual: received.items.map(({ instanceId }) => instanceId),
+			expected: [undefined],
+		});
+	},
+
 	"stamps a delivered message with the server time it was stored": async (
 		fixture: ContractFixture,
 	) => {
