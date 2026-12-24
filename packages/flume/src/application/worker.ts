@@ -109,8 +109,8 @@ export class Worker {
 	}
 
 	async admit(sub: Subscription, settings: GoverningSettings): Promise<void> {
-		const workerSub = this.live(sub);
-		if (!workerSub) return;
+		const workerSub = this.subscriptions.get(sub.key());
+		if (workerSub?.state.status !== "starting") return;
 
 		const { signal } = this.shutdown;
 
@@ -119,7 +119,7 @@ export class Worker {
 
 			startPulling();
 		} catch (cause) {
-			if (!signal.aborted) workerSub.reportFailure(failedBy(cause));
+			workerSub.reportFailure(failedBy(cause));
 		}
 	}
 
@@ -129,18 +129,18 @@ export class Worker {
 	}
 
 	waits(sub: Subscription): boolean {
-		return this.live(sub)?.state.status === "starting";
+		return this.subscriptions.get(sub.key())?.state.status === "starting";
 	}
 
 	end(end: TopologyEnd): void {
-		this.live(end.subscription)?.reportFailure(endedBy(end));
+		this.subscriptions.get(end.subscription.key())?.reportFailure(endedBy(end));
 	}
 
 	refuse(
 		sub: Subscription,
 		cause: InvalidDeclarationError | PermissionRefusal,
 	): void {
-		this.live(sub)?.reportFailure({
+		this.subscriptions.get(sub.key())?.reportFailure({
 			status: "terminal",
 			reason: "refused",
 			cause,
@@ -179,15 +179,6 @@ export class Worker {
 
 	private requireUnused(): void {
 		if (this.started || this.stopping) throw new WorkerAlreadyStartedError();
-	}
-
-	private live(sub: Subscription): WorkerSubscription | undefined {
-		if (!this.open) return undefined;
-
-		const workerSub = this.subscriptions.get(sub.key());
-		if (workerSub?.state.status === "terminal") return undefined;
-
-		return workerSub;
 	}
 
 	private async install(plan: StartPlan, cutoff: AbortSignal): Promise<void> {

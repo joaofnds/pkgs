@@ -135,6 +135,32 @@ describe(Worker, () => {
 			});
 		});
 
+		describe("when a waiting subscription is refused before its admission", () => {
+			it("prepares no consumer for it", async () => {
+				const prepared = preparedHandle();
+				const preparations: PreparedConsumer[] = [];
+				const waiting = jobsSubscription("waiting");
+				const run = workers.create({
+					consumer: consumerBySubscription({
+						waiting: () => {
+							preparations.push(prepared);
+							return prepared;
+						},
+					}),
+				});
+				run.register(waiting);
+				await run.startDeclared(waiting);
+				run.refuse(
+					waiting,
+					new InvalidDeclarationError({ field: "from", requirement: "new" }),
+				);
+
+				await run.admit(waiting, declaredSettings(waiting));
+
+				expect(preparations).toEqual([]);
+			});
+		});
+
 		describe("when a waiting subscription is refused during stop", () => {
 			it("leaves it stopped without reporting an end", async () => {
 				const probe = new FakeProbe();
