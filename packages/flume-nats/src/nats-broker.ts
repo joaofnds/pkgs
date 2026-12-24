@@ -148,8 +148,10 @@ export class NatsBroker implements Broker {
 
 		connecting?.controller.abort(new BrokerClosedError());
 		await connecting?.attempt;
+
 		await this.session?.connection.close();
 		this.session = undefined;
+
 		await this.dialler.untilAbandonedClosed(signal);
 	}
 

@@ -109,6 +109,7 @@ export class FakeBroker implements Broker {
 			lost: (sub, cause) =>
 				this.lose((lost) => lost.key() === sub.key(), cause),
 		});
+
 		server.observeLosses(({ affects, instanceId }) => {
 			if (instanceId === undefined || instanceId === id) this.lose(affects);
 		});

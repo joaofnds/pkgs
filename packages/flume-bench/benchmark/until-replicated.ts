@@ -18,6 +18,7 @@ export async function untilReplicated(
 	});
 
 	admin.on("error", () => {});
+
 	try {
 		await admin.connect();
 		await eventually(async () => {

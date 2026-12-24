@@ -104,7 +104,9 @@ export class ReplicatedRedis {
 			`${this.lab.project}_default`,
 			await this.lab.compose("ps", "-q", "replica"),
 		);
+
 		await this.cli("primary", "CLIENT", "KILL", "TYPE", "replica");
+
 		await this.eventually(async () => {
 			assert.match(
 				await this.cli("primary", "INFO", "replication"),
