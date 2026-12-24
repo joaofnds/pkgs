@@ -118,7 +118,7 @@ describe(NatsBroker, () => {
 				topic: `orders.${random.id()}`,
 				leaseMs: LEASE_MS,
 				deliverWithinMs: LEASE_MS + 15_000,
-				confirmAgainWithinMs: 15_000,
+				confirmAgainWithinMs: CONFIRM_AGAIN_WITHIN_MS,
 				broker: natsBroker({ servers: [proxy.url], replicas: 1 }),
 				storedEvents,
 				pending,

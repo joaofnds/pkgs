@@ -3,12 +3,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Clock } from "@joaofnds/flume";
 import { pollUntil } from "@joaofnds/flume-test-support";
-import { connect } from "@nats-io/transport-node";
 import { docker } from "./docker";
 import { UnlabelledContainerError } from "./unlabelled-container-error";
 
 const READY_WITHIN_MS = 10_000;
 const RELOADED_WITHIN_MS = 2_000;
+const READY = "Server is ready";
 const RELOADED = "Reloaded server configuration";
 
 export type NatsOperation = "publish" | "subscribe";
@@ -96,8 +96,8 @@ export class ReloadableNats implements AsyncDisposable {
 			});
 
 			await pollUntil(
-				"the reloadable NATS server accepts a client",
-				() => server.accepts(),
+				"the reloadable NATS server is ready",
+				async () => (await server.log()).includes(READY),
 				READY_WITHIN_MS,
 				clock,
 			);
@@ -122,7 +122,6 @@ export class ReloadableNats implements AsyncDisposable {
 	private async reload(settings: ServerSettings): Promise<void> {
 		const before = await this.reloads();
 
-		this.settings = settings;
 		await configure(this.directory, settings);
 		await docker("kill", "--signal=HUP", this.container);
 
@@ -132,6 +131,8 @@ export class ReloadableNats implements AsyncDisposable {
 			RELOADED_WITHIN_MS,
 			this.clock,
 		);
+
+		this.settings = settings;
 	}
 
 	async [Symbol.asyncDispose](): Promise<void> {
@@ -141,27 +142,14 @@ export class ReloadableNats implements AsyncDisposable {
 		});
 	}
 
-	private async accepts(): Promise<boolean> {
-		try {
-			const client = await connect({
-				servers: this.url,
-				user: ReloadableNats.sharedUser,
-				pass: ReloadableNats.sharedUser,
-				timeout: 500,
-			});
-
-			await client.close();
-
-			return true;
-		} catch {
-			return false;
-		}
+	private async reloads(): Promise<number> {
+		return (await this.log()).split(RELOADED).length - 1;
 	}
 
-	private async reloads(): Promise<number> {
+	private async log(): Promise<string> {
 		const { stderr } = await docker("logs", this.container);
 
-		return stderr.split(RELOADED).length - 1;
+		return stderr;
 	}
 }
 

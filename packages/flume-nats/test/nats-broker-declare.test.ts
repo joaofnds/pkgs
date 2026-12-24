@@ -198,54 +198,6 @@ describe(NatsBroker, () => {
 			).toBe(nanos(300_000));
 		});
 
-		it("sets a reconciled deduplication window as the duplicate window of the topic's stream", async () => {
-			const { topic, token } = uniqueTestTopic();
-			const broker = await brokers.connect();
-			await new Declarer(broker.topology).declare(declaration(topic));
-
-			await new Reconciler(broker.topology).reconcile({
-				topics: [
-					new TopicDeclaration({
-						topic,
-						owner: "billing",
-						retention: Retention.untilAcknowledged({ maxAgeMs: HOUR_MS }),
-						deduplicationWindowMs: 300_000,
-					}),
-				],
-				subscriptions: [],
-			});
-
-			expect(
-				(await inspector.streamConfig(`flume__${token}`)).duplicate_window,
-			).toBe(nanos(300_000));
-		});
-
-		it("sets a reconciled lease as the ack wait of the subscription's consumers on the topic's and the redrive stream", async () => {
-			const { topic, token } = uniqueTestTopic();
-			const broker = await brokers.connect();
-			const declared = declaration(topic);
-			await new Declarer(broker.topology).declare(declared);
-
-			await new Reconciler(broker.topology).reconcile({
-				topics: declared.topics,
-				subscriptions: [labelPrintSubscription({ topic, leaseMs: 60_000 })],
-			});
-
-			const consumers = await Promise.all(
-				[`flume__${token}`, `flume__${token}__redrive`].map((stream) =>
-					inspector.consumerConfig({
-						stream,
-						consumer: "shipping__label_print",
-					}),
-				),
-			);
-
-			expect(consumers.map(({ ack_wait }) => ack_wait)).toEqual([
-				nanos(60_000),
-				nanos(60_000),
-			]);
-		});
-
 		it("creates the competing consumer at new messages with the lease as its ack wait and no cap on unacknowledged deliveries", async () => {
 			const { topic, token } = uniqueTestTopic();
 			const broker = await brokers.connect();
@@ -480,28 +432,6 @@ describe(NatsBroker, () => {
 			});
 		});
 
-		describe("when it reconciles the subscription", () => {
-			it("lifts a redelivery limit set outside flume", async () => {
-				const { topic, token } = uniqueTestTopic();
-				const broker = await brokers.connect();
-				const { topics, subscriptions } = declaration(topic);
-				await new Declarer(broker.topology).declare({ topics, subscriptions });
-				const consumer = {
-					stream: `flume__${token}`,
-					consumer: "shipping__label_print",
-				};
-				await inspector.manager.consumers.update(
-					consumer.stream,
-					consumer.consumer,
-					{ max_deliver: 3 },
-				);
-
-				await broker.topology.reconcilePosition(subscriptions[0]);
-
-				expect((await inspector.consumerConfig(consumer)).max_deliver).toBe(-1);
-			});
-		});
-
 		describe("when another writer created it first with other settings", () => {
 			it("counts the topic stream as created", async () => {
 				const { topic, token } = uniqueTestTopic();
@@ -547,9 +477,79 @@ describe(NatsBroker, () => {
 				});
 			});
 		});
+	});
+
+	describe("reconcile", () => {
+		it("sets the deduplication window as the duplicate window of the topic's stream", async () => {
+			const { topic, token } = uniqueTestTopic();
+			const broker = await brokers.connect();
+			await new Declarer(broker.topology).declare(declaration(topic));
+
+			await new Reconciler(broker.topology).reconcile({
+				topics: [
+					new TopicDeclaration({
+						topic,
+						owner: "billing",
+						retention: Retention.untilAcknowledged({ maxAgeMs: HOUR_MS }),
+						deduplicationWindowMs: 300_000,
+					}),
+				],
+				subscriptions: [],
+			});
+
+			expect(
+				(await inspector.streamConfig(`flume__${token}`)).duplicate_window,
+			).toBe(nanos(300_000));
+		});
+
+		it("sets the lease as the ack wait of the subscription's consumers on the topic's and the redrive stream", async () => {
+			const { topic, token } = uniqueTestTopic();
+			const broker = await brokers.connect();
+			const declared = declaration(topic);
+			await new Declarer(broker.topology).declare(declared);
+
+			await new Reconciler(broker.topology).reconcile({
+				topics: declared.topics,
+				subscriptions: [labelPrintSubscription({ topic, leaseMs: 60_000 })],
+			});
+
+			const consumers = await Promise.all(
+				[`flume__${token}`, `flume__${token}__redrive`].map((stream) =>
+					inspector.consumerConfig({
+						stream,
+						consumer: "shipping__label_print",
+					}),
+				),
+			);
+
+			expect(consumers.map(({ ack_wait }) => ack_wait)).toEqual([
+				nanos(60_000),
+				nanos(60_000),
+			]);
+		});
+
+		it("lifts a redelivery limit set outside flume", async () => {
+			const { topic, token } = uniqueTestTopic();
+			const broker = await brokers.connect();
+			const { topics, subscriptions } = declaration(topic);
+			await new Declarer(broker.topology).declare({ topics, subscriptions });
+			const consumer = {
+				stream: `flume__${token}`,
+				consumer: "shipping__label_print",
+			};
+			await inspector.manager.consumers.update(
+				consumer.stream,
+				consumer.consumer,
+				{ max_deliver: 3 },
+			);
+
+			await broker.topology.reconcilePosition(subscriptions[0]);
+
+			expect((await inspector.consumerConfig(consumer)).max_deliver).toBe(-1);
+		});
 
 		describe("when a subscription's parked events are held in memory", () => {
-			it("refuses to reconcile it, since the server cannot move them to disk", async () => {
+			it("refuses it, since the server cannot move them to disk", async () => {
 				const { topic, token } = uniqueTestTopic();
 				const broker = await brokers.connect();
 				const { topics, subscriptions } = declaration(topic);
@@ -627,7 +627,7 @@ describe(NatsBroker, () => {
 		});
 	});
 
-	describe("when a subscription's redrive route was deleted outside flume", () => {
+	describe("when a subscription's redrive route lost a part outside flume", () => {
 		let token: string;
 		let store: TopologyStore;
 		let sub: Subscription;
@@ -643,38 +643,34 @@ describe(NatsBroker, () => {
 			await new Declarer(store).declare(declared);
 		});
 
-		it("creates the consumer again with what the route held while it was missing", async () => {
-			await inspector.manager.consumers.delete(
-				`flume__${token}__redrive`,
-				"shipping__label_print",
-			);
-			await inspector.client.publish(
-				`flume.r.${token}.shipping.label_print`,
-				new Uint8Array([1]),
-			);
-
-			await store.createPosition(sub, "new");
-
-			expect(
-				(
-					await inspector.manager.consumers.info(
-						`flume__${token}__redrive`,
-						"shipping__label_print",
-					)
-				).num_pending,
-			).toBe(1);
-		});
-
 		describe("when its consumer was deleted", () => {
+			beforeEach(() =>
+				inspector.manager.consumers.delete(
+					`flume__${token}__redrive`,
+					"shipping__label_print",
+				),
+			);
+
 			it("finds the position absent", async () => {
-				await inspector.manager.consumers.delete(
+				const position = await store.inspectPosition(sub);
+
+				expect(position).toEqual({ kind: "absent", lost: ["messages"] });
+			});
+
+			it("creates the consumer again with what the route held while it was missing", async () => {
+				await inspector.client.publish(
+					`flume.r.${token}.shipping.label_print`,
+					new Uint8Array([1]),
+				);
+
+				await store.createPosition(sub, "new");
+
+				const { num_pending: held } = await inspector.manager.consumers.info(
 					`flume__${token}__redrive`,
 					"shipping__label_print",
 				);
 
-				const position = await store.inspectPosition(sub);
-
-				expect(position).toEqual({ kind: "absent", lost: ["messages"] });
+				expect(held).toBe(1);
 			});
 		});
 

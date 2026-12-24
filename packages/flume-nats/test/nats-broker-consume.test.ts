@@ -186,7 +186,20 @@ describe(NatsBroker, () => {
 				await labelPrint.redrive(new Uint8Array([9]));
 			});
 
-			it("delivers it as a first attempt and acknowledges it on the redrive stream", async () => {
+			it("delivers it as a first attempt", async () => {
+				const delivery = new ReceivedDelivery();
+
+				await consumers.consume(broker, sub, delivery.receive);
+
+				expect(await delivery.message).toEqual(
+					expect.objectContaining({
+						deliveryCount: 1,
+						body: new Uint8Array([9]),
+					}),
+				);
+			});
+
+			it("acknowledges it on the redrive stream", async () => {
 				const delivery = new ReceivedDelivery();
 				await consumers.consume(broker, sub, delivery.receive);
 				const msg = await delivery.message;
@@ -195,17 +208,9 @@ describe(NatsBroker, () => {
 				await msg.ack();
 
 				expect({
-					deliveryCount: msg.deliveryCount,
-					body: msg.body,
-					pending: [
-						pendingBefore,
-						await labelPrint.redrivePosition.ackPending(),
-					],
-				}).toEqual({
-					deliveryCount: 1,
-					body: new Uint8Array([9]),
-					pending: [1, 0],
-				});
+					before: pendingBefore,
+					after: await labelPrint.redrivePosition.ackPending(),
+				}).toEqual({ before: 1, after: 0 });
 			});
 
 			it("delivers it before a message the topic stream holds", async () => {
