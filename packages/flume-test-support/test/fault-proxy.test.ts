@@ -220,6 +220,23 @@ describe(FaultProxy, () => {
 				replies: ["READ"],
 			});
 		});
+
+		describe("when the connection is filtered", () => {
+			it("holds what the filter leaves of the reply", async () => {
+				proxy.filterConnections(() => ({
+					request: (chunk) => chunk,
+					reply: () => Buffer.from("seen"),
+				}));
+				const reading = await clients.connect(proxy.url);
+				const held = proxy.holdRepliesAfter("read");
+
+				const answered = reading.echo("READ");
+				await held;
+				proxy.resume();
+
+				expect(await answered).toBe("seen");
+			});
+		});
 	});
 
 	describe("sever", () => {

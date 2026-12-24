@@ -226,12 +226,11 @@ export class FaultProxy implements Disposable {
 		pair.upstream.on("data", (chunk: Buffer) => {
 			if (pair.silenced) return;
 
-			if (this.replyFault?.connection === pair) {
-				this.replyFault.intercept(writeTo(pair.client, chunk));
-				return;
-			}
+			const reply = filter?.reply(Buffer.from(chunk)) ?? chunk;
 
-			this.send(filter?.reply(Buffer.from(chunk)) ?? chunk, pair.client);
+			if (this.replyFault?.connection === pair)
+				this.replyFault.intercept(writeTo(pair.client, reply));
+			else this.send(reply, pair.client);
 		});
 	}
 
