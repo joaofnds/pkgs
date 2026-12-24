@@ -18,6 +18,7 @@ import { registerCharge } from "../test-support/register-charge";
 import { rejectionOf } from "../test-support/rejection-of";
 import { retireSubscription } from "../test-support/retire-subscription";
 import { retireTopic } from "../test-support/retire-topic";
+import { subscribeToOrders } from "../test-support/subscribe-to-orders";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeProbe } from "../testing/fake-probe";
 import { FakeServer } from "../testing/fake-server";
@@ -70,13 +71,9 @@ describe(Flume, () => {
 					);
 					declared = chargeEntry(server);
 					clock.advance(1_000);
-					flume.on(
-						{ topic: "orders", subscription: "charge" },
-						new RecordingHandler(),
-						{
-							retry: new RetryPolicy({ maxAttempts: 7 }),
-						},
-					);
+					subscribeToOrders(flume, "charge", {
+						retry: new RetryPolicy({ maxAttempts: 7 }),
+					});
 
 					await flume.start({ declare: "verify" });
 				});
@@ -105,11 +102,7 @@ describe(Flume, () => {
 
 				beforeEach(async () => {
 					await deployment.declared(ordersWith(["notify"], broadcast));
-					health = flume.on(
-						{ topic: "orders", subscription: "notify" },
-						new RecordingHandler(),
-						broadcast,
-					);
+					health = subscribeToOrders(flume, "notify", broadcast);
 
 					await flume.start({ declare: "verify" });
 				});
@@ -162,10 +155,7 @@ describe(Flume, () => {
 				});
 
 				it("reports the end to the probe", async () => {
-					flume.on(
-						{ topic: "orders", subscription: "charge" },
-						new RecordingHandler(),
-					);
+					subscribeToOrders(flume, "charge");
 
 					await flume.start({ declare: "verify" });
 
@@ -193,10 +183,7 @@ describe(Flume, () => {
 					await deployment.declared(ordersWith(["charge"]));
 					flume.topic("orders");
 					flume.topic("refunds");
-					const charge = flume.on(
-						{ topic: "orders", subscription: "charge" },
-						new RecordingHandler(),
-					);
+					const charge = subscribeToOrders(flume, "charge");
 					flume.on(
 						{ topic: "refunds", subscription: "refund" },
 						new RecordingHandler(),
@@ -211,10 +198,7 @@ describe(Flume, () => {
 					await deployment.declared(ordersWith(["charge"]));
 					flume.topic("orders");
 					flume.topic("refunds");
-					flume.on(
-						{ topic: "orders", subscription: "charge" },
-						new RecordingHandler(),
-					);
+					subscribeToOrders(flume, "charge");
 					const refund = flume.on(
 						{ topic: "refunds", subscription: "refund" },
 						new RecordingHandler(),
@@ -232,10 +216,7 @@ describe(Flume, () => {
 				);
 
 				it("ends the subscription as not declared", async () => {
-					const health = flume.on(
-						{ topic: "orders", subscription: "charge" },
-						new RecordingHandler(),
-					);
+					const health = subscribeToOrders(flume, "charge");
 
 					await flume.start({ declare: "verify" });
 
@@ -243,10 +224,7 @@ describe(Flume, () => {
 				});
 
 				it("creates no position for a subscription it ends as not declared", async () => {
-					flume.on(
-						{ topic: "orders", subscription: "charge" },
-						new RecordingHandler(),
-					);
+					subscribeToOrders(flume, "charge");
 
 					await flume.start({ declare: "verify" });
 
@@ -261,10 +239,7 @@ describe(Flume, () => {
 				it("ends the subscription as lost", async () => {
 					await deployment.declared(ordersWith(["charge"]));
 					server.deletePosition(charge);
-					const health = flume.on(
-						{ topic: "orders", subscription: "charge" },
-						new RecordingHandler(),
-					);
+					const health = subscribeToOrders(flume, "charge");
 
 					await flume.start({ declare: "verify" });
 
@@ -296,10 +271,7 @@ describe(Flume, () => {
 				it("ends the subscription as retired", async () => {
 					await deployment.declared(ordersWith(["charge"]));
 					retireSubscription(server, "charge");
-					const health = flume.on(
-						{ topic: "orders", subscription: "charge" },
-						new RecordingHandler(),
-					);
+					const health = subscribeToOrders(flume, "charge");
 
 					await flume.start({ declare: "verify" });
 

@@ -14,11 +14,11 @@ import { nextTurn } from "../test-support/next-turn";
 import { RejectingHandler } from "../test-support/rejecting-handler";
 import { rejectionOf } from "../test-support/rejection-of";
 import { settlesWithinATurn } from "../test-support/settles-within-a-turn";
+import { subscribeToOrders } from "../test-support/subscribe-to-orders";
 import { FakeBroker } from "../testing/fake-broker";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeProbe } from "../testing/fake-probe";
 import { FakeServer } from "../testing/fake-server";
-import { RecordingHandler } from "../testing/recording-handler";
 
 describe(Flume, () => {
 	let server: FakeServer;
@@ -53,13 +53,9 @@ describe(Flume, () => {
 			await flume.start();
 			await flume.emit("orders", "one");
 			const late = deployment.instance({ namespace: "audit" });
-			late.on(
-				{ topic: "orders", subscription: "record" },
-				new RecordingHandler(),
-				{
-					from: "retained",
-				},
-			);
+			subscribeToOrders(late, "record", {
+				from: "retained",
+			});
 			await late.declare();
 
 			await advanceInSteps(clock, {
@@ -85,10 +81,7 @@ describe(Flume, () => {
 			flume.topic("orders", { retention: Retention.window({ maxAgeMs }) });
 			await flume.start();
 			const idle = deployment.instance({ namespace: "audit" });
-			idle.on(
-				{ topic: "orders", subscription: "record" },
-				new RecordingHandler(),
-			);
+			subscribeToOrders(idle, "record");
 			await idle.declare();
 			await flume.emit("orders", "one");
 			await flume.emit("orders", "two");
@@ -111,13 +104,9 @@ describe(Flume, () => {
 			await flume.start();
 			await flume.emit("orders", "one");
 			const late = deployment.instance({ namespace: "audit" });
-			late.on(
-				{ topic: "orders", subscription: "record" },
-				new RecordingHandler(),
-				{
-					from: "retained",
-				},
-			);
+			subscribeToOrders(late, "record", {
+				from: "retained",
+			});
 			await late.declare();
 
 			await advanceInSteps(clock, {
@@ -138,10 +127,7 @@ describe(Flume, () => {
 		});
 
 		it("sweeps the topic of a subscription it only consumes", async () => {
-			flume.on(
-				{ topic: "orders", subscription: "charge" },
-				new RecordingHandler(),
-			);
+			subscribeToOrders(flume, "charge");
 			await deployment.startedOwnerOf("orders");
 			await flume.start();
 			broker.failSweepsWith(refused);

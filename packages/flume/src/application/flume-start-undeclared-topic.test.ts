@@ -15,6 +15,7 @@ import { elapse } from "../test-support/elapse";
 import { observedFailure } from "../test-support/observed-failure";
 import { ordersSubscription } from "../test-support/orders-subscription";
 import { rejectionOf } from "../test-support/rejection-of";
+import { subscribeToOrders } from "../test-support/subscribe-to-orders";
 import { FakeBroker } from "../testing/fake-broker";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeProbe } from "../testing/fake-probe";
@@ -47,10 +48,7 @@ describe(Flume, () => {
 	describe("start", () => {
 		describe("when no namespace has declared a subscription's topic", () => {
 			it("resolves with the subscription waiting in starting", async () => {
-				const health = flume.on(
-					{ topic: "orders", subscription: "charge" },
-					new RecordingHandler(),
-				);
+				const health = subscribeToOrders(flume, "charge");
 
 				await flume.start();
 
@@ -101,10 +99,7 @@ describe(Flume, () => {
 			});
 
 			it("re-reads the topic's entry every period until the owner declares it", async () => {
-				const health = flume.on(
-					{ topic: "orders", subscription: "charge" },
-					new RecordingHandler(),
-				);
+				const health = subscribeToOrders(flume, "charge");
 				await flume.start();
 				await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
 				await deployment.startedOwnerOf("orders");
@@ -115,10 +110,7 @@ describe(Flume, () => {
 			});
 
 			it("leaves no re-read pending once stopped", async () => {
-				flume.on(
-					{ topic: "orders", subscription: "charge" },
-					new RecordingHandler(),
-				);
+				subscribeToOrders(flume, "charge");
 				await flume.start();
 
 				await flume.stop();
@@ -128,10 +120,7 @@ describe(Flume, () => {
 
 			describe("when a re-read of the waiting subscription fails", () => {
 				it("reports the subscription, its topic and the broker's error", async () => {
-					flume.on(
-						{ topic: "orders", subscription: "charge" },
-						new RecordingHandler(),
-					);
+					subscribeToOrders(flume, "charge");
 					await flume.start();
 					broker.failEntryReadsWith(new Error("connection reset"), {
 						topic: "orders",
@@ -160,10 +149,7 @@ describe(Flume, () => {
 				});
 
 				it("keeps the subscription waiting", async () => {
-					const health = flume.on(
-						{ topic: "orders", subscription: "charge" },
-						new RecordingHandler(),
-					);
+					const health = subscribeToOrders(flume, "charge");
 					await flume.start();
 					broker.failEntryReadsWith(new Error("connection reset"), {
 						topic: "orders",
@@ -179,10 +165,7 @@ describe(Flume, () => {
 				let health: SubscriptionHealth;
 
 				beforeEach(async () => {
-					health = flume.on(
-						{ topic: "orders", subscription: "charge" },
-						new RecordingHandler(),
-					);
+					health = subscribeToOrders(flume, "charge");
 					await flume.start();
 					await deployment.startedOwnerOf("orders");
 					broker.failTimeReadsWith(new Error("connection reset"));
@@ -221,10 +204,7 @@ describe(Flume, () => {
 				let health: SubscriptionHealth;
 
 				beforeEach(async () => {
-					health = flume.on(
-						{ topic: "orders", subscription: "charge" },
-						new RecordingHandler(),
-					);
+					health = subscribeToOrders(flume, "charge");
 					await flume.start();
 					broker.failEntryReadsWith(refusal, { topic: "orders" });
 
@@ -356,10 +336,7 @@ describe(Flume, () => {
 								from: "retained",
 							},
 						);
-						const charging = flume.on(
-							{ topic: "orders", subscription: "charge" },
-							new RecordingHandler(),
-						);
+						const charging = subscribeToOrders(flume, "charge");
 						await flume.start();
 						await auditOwner(deployment, Retention.DEFAULT);
 						await deployment.startedOwnerOf("orders");

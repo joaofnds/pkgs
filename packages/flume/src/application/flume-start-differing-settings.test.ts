@@ -20,6 +20,7 @@ import { ordersWith } from "../test-support/orders-with";
 import { passRetryDelays } from "../test-support/pass-retry-delays";
 import { registerCharge } from "../test-support/register-charge";
 import { startCharge } from "../test-support/start-charge";
+import { subscribeToOrders } from "../test-support/subscribe-to-orders";
 import { FakeBroker } from "../testing/fake-broker";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeProbe } from "../testing/fake-probe";
@@ -509,10 +510,7 @@ describe(Flume, () => {
 
 			beforeEach(async () => {
 				charge = registerCharge(flume);
-				refund = flume.on(
-					{ topic: "orders", subscription: "refund" },
-					new RecordingHandler(),
-				);
+				refund = subscribeToOrders(flume, "refund");
 				await flume.start();
 				broker.failEntryReadsWith(refusal, {
 					topic: "orders",
@@ -552,10 +550,7 @@ describe(Flume, () => {
 
 		describe("when the broker refuses a re-read of the entry of a subscription that waits for its topic", () => {
 			it("creates no position for it once its topic is declared", async () => {
-				flume.on(
-					{ topic: "orders", subscription: "charge" },
-					new RecordingHandler(),
-				);
+				subscribeToOrders(flume, "charge");
 				await flume.start();
 				broker.failEntryReadsWith(new TopologyReadRefusedError("permission"), {
 					topic: "orders",
@@ -585,14 +580,8 @@ describe(Flume, () => {
 			beforeEach(async () => {
 				flume.topic("orders");
 				flume.topic("invoices");
-				charge = flume.on(
-					{ topic: "orders", subscription: "charge" },
-					new RecordingHandler(),
-				);
-				refund = flume.on(
-					{ topic: "orders", subscription: "refund" },
-					new RecordingHandler(),
-				);
+				charge = subscribeToOrders(flume, "charge");
+				refund = subscribeToOrders(flume, "refund");
 				bill = flume.on(
 					{ topic: "invoices", subscription: "bill" },
 					new RecordingHandler(),

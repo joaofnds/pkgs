@@ -20,6 +20,7 @@ import { retireSubscription } from "../test-support/retire-subscription";
 import { settlesWithinATurn } from "../test-support/settles-within-a-turn";
 import { stopWhileHandling } from "../test-support/stop-while-handling";
 import { StoppingProbe } from "../test-support/stopping-probe";
+import { subscribeToOrders } from "../test-support/subscribe-to-orders";
 import { FakeBroker } from "../testing/fake-broker";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeProbe } from "../testing/fake-probe";
@@ -83,10 +84,7 @@ describe(Flume, () => {
 			const notified = new RecordingHandler();
 			flume.topic("payments");
 			flume.on({ topic: "payments", subscription: "notify" }, notified);
-			flume.on(
-				{ topic: "orders", subscription: "charge" },
-				new RecordingHandler(),
-			);
+			subscribeToOrders(flume, "charge");
 			await flume.start();
 			broker.holdTopologyCalls();
 			await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
@@ -119,10 +117,7 @@ describe(Flume, () => {
 			let stopping: Promise<unknown>;
 
 			beforeEach(async () => {
-				flume.on(
-					{ topic: "orders", subscription: "charge" },
-					new RecordingHandler(),
-				);
+				subscribeToOrders(flume, "charge");
 				await flume.start();
 				broker.holdTopologyCalls();
 				await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
@@ -158,13 +153,9 @@ describe(Flume, () => {
 			beforeEach(async () => {
 				server.failPositionCreatesWith(new TopologyWriteRefusedError("memory"));
 				flume.topic("orders");
-				flume.on(
-					{ topic: "orders", subscription: "refresh-cache" },
-					new RecordingHandler(),
-					{
-						delivery: DeliveryMode.Broadcast,
-					},
-				);
+				subscribeToOrders(flume, "refresh-cache", {
+					delivery: DeliveryMode.Broadcast,
+				});
 				await flume.start();
 				broker.holdTopologyCalls();
 				await elapse(clock, 0);
@@ -430,10 +421,7 @@ describe(Flume, () => {
 					failing.topic("orders", {
 						retention: Retention.window({ maxAgeMs }),
 					});
-					failing.on(
-						{ topic: "orders", subscription: "charge" },
-						new RecordingHandler(),
-					);
+					subscribeToOrders(failing, "charge");
 					await failing.start();
 					failingBroker.holdSweeps();
 					await elapse(clock, firstSweepMs);

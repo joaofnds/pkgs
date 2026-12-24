@@ -8,12 +8,12 @@ import { registerCharge } from "../test-support/register-charge";
 import { retireSubscription } from "../test-support/retire-subscription";
 import { retireTopic } from "../test-support/retire-topic";
 import { rewrittenEntry } from "../test-support/rewritten-entry";
+import { subscribeToOrders } from "../test-support/subscribe-to-orders";
 import { subscriptionAddress } from "../test-support/subscription-address";
 import { topicAddress } from "../test-support/topic-address";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeProbe } from "../testing/fake-probe";
 import { FakeServer } from "../testing/fake-server";
-import { RecordingHandler } from "../testing/recording-handler";
 import { DECLARATION_REREAD_PERIOD_MS } from "./declaration-reread-period";
 
 describe(Flume, () => {
@@ -67,10 +67,7 @@ describe(Flume, () => {
 				await deployment.startedAndStopped(ordersWith(["charge", "audit"]));
 				retireSubscription(server, "charge");
 				registerCharge(flume);
-				const audit = flume.on(
-					{ topic: "orders", subscription: "audit" },
-					new RecordingHandler(),
-				);
+				const audit = subscribeToOrders(flume, "audit");
 
 				await flume.start();
 
@@ -81,10 +78,7 @@ describe(Flume, () => {
 				await deployment.startedAndStopped(ordersWith(["charge", "audit"]));
 				retireTopic(server, "orders");
 				const charge = registerCharge(flume);
-				const audit = flume.on(
-					{ topic: "orders", subscription: "audit" },
-					new RecordingHandler(),
-				);
+				const audit = subscribeToOrders(flume, "audit");
 
 				await flume.start();
 
@@ -107,10 +101,7 @@ describe(Flume, () => {
 			it("ends a subscription on a retired topic another namespace declared as retired", async () => {
 				await deployment.startedOwnerOf("orders");
 				retireTopic(server, "orders");
-				const charge = flume.on(
-					{ topic: "orders", subscription: "charge" },
-					new RecordingHandler(),
-				);
+				const charge = subscribeToOrders(flume, "charge");
 
 				await flume.start();
 
@@ -120,10 +111,7 @@ describe(Flume, () => {
 			describe("when another instance retires it while this one runs", () => {
 				it("ends the retired subscription as retired at the next periodic re-read", async () => {
 					const charge = registerCharge(flume);
-					const audit = flume.on(
-						{ topic: "orders", subscription: "audit" },
-						new RecordingHandler(),
-					);
+					const audit = subscribeToOrders(flume, "audit");
 					await flume.start();
 					retireSubscription(server, "charge");
 
@@ -161,10 +149,7 @@ describe(Flume, () => {
 
 				it("ends every subscription of a retired topic as retired at the next periodic re-read", async () => {
 					const charge = registerCharge(flume);
-					const audit = flume.on(
-						{ topic: "orders", subscription: "audit" },
-						new RecordingHandler(),
-					);
+					const audit = subscribeToOrders(flume, "audit");
 					await flume.start();
 					retireTopic(server, "orders");
 
@@ -175,10 +160,7 @@ describe(Flume, () => {
 
 				it("ends a subscription on a topic another namespace declared once that topic is retired", async () => {
 					await deployment.startedOwnerOf("orders");
-					const charge = flume.on(
-						{ topic: "orders", subscription: "charge" },
-						new RecordingHandler(),
-					);
+					const charge = subscribeToOrders(flume, "charge");
 					await flume.start();
 					retireTopic(server, "orders");
 
@@ -224,10 +206,7 @@ describe(Flume, () => {
 					settings: { maxAgeMs: 1 },
 				});
 				const charge = registerCharge(flume);
-				const audit = flume.on(
-					{ topic: "orders", subscription: "audit" },
-					new RecordingHandler(),
-				);
+				const audit = subscribeToOrders(flume, "audit");
 
 				await flume.start();
 
@@ -237,10 +216,7 @@ describe(Flume, () => {
 			it("ends a subscription on a topic another namespace declared at a version it does not support as unsupported", async () => {
 				await deployment.startedOwnerOf("orders");
 				rewrittenEntry(server, topicAddress("orders"), { version: 2 });
-				const charge = flume.on(
-					{ topic: "orders", subscription: "charge" },
-					new RecordingHandler(),
-				);
+				const charge = subscribeToOrders(flume, "charge");
 
 				await flume.start();
 
@@ -251,10 +227,7 @@ describe(Flume, () => {
 				await deployment.startedAndStopped(ordersWith(["charge", "audit"]));
 				rewrittenEntry(server, subscriptionAddress("charge"), { version: 2 });
 				registerCharge(flume);
-				const audit = flume.on(
-					{ topic: "orders", subscription: "audit" },
-					new RecordingHandler(),
-				);
+				const audit = subscribeToOrders(flume, "audit");
 
 				await flume.start();
 

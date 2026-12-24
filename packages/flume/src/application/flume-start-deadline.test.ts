@@ -15,10 +15,10 @@ import { nextTurn } from "../test-support/next-turn";
 import { registerCharge } from "../test-support/register-charge";
 import { rejectionOf } from "../test-support/rejection-of";
 import { settlesWithinATurn } from "../test-support/settles-within-a-turn";
+import { subscribeToOrders } from "../test-support/subscribe-to-orders";
 import { FakeBroker } from "../testing/fake-broker";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeServer } from "../testing/fake-server";
-import { RecordingHandler } from "../testing/recording-handler";
 
 describe(Flume, () => {
 	const permissionRefused = new Error(
@@ -264,17 +264,10 @@ describe(Flume, () => {
 
 			beforeEach(async () => {
 				flume.topic("orders");
-				flume.on(
-					{ topic: "orders", subscription: "notify" },
-					new RecordingHandler(),
-					{
-						delivery: DeliveryMode.Broadcast,
-					},
-				);
-				flume.on(
-					{ topic: "orders", subscription: "charge" },
-					new RecordingHandler(),
-				);
+				subscribeToOrders(flume, "notify", {
+					delivery: DeliveryMode.Broadcast,
+				});
+				subscribeToOrders(flume, "charge");
 				broker.holdPrepares((held) => held.name === "charge");
 				starting = rejectionOf(flume.start({ deadlineMs: 5_000 }));
 				await nextTurn();

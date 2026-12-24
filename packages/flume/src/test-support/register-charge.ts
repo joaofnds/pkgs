@@ -1,6 +1,6 @@
 import { SubscribeOptions } from "../application/subscribe-options";
 import { Flume, type SubscriptionHealth } from "../index";
-import { RecordingHandler } from "../testing/recording-handler";
+import { subscribeToOrders } from "./subscribe-to-orders";
 
 export function registerCharge(
 	instance: Flume,
@@ -8,9 +8,5 @@ export function registerCharge(
 ): SubscriptionHealth {
 	instance.topic("orders");
 
-	return instance.on(
-		{ topic: "orders", subscription: "charge" },
-		new RecordingHandler(),
-		options,
-	);
+	return subscribeToOrders(instance, "charge", options);
 }

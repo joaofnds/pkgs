@@ -1,6 +1,6 @@
 import { SubscribeOptions } from "../application/subscribe-options";
 import { Flume } from "../index";
-import { RecordingHandler } from "../testing/recording-handler";
+import { subscribeToOrders } from "./subscribe-to-orders";
 
 export function ordersWith(
 	subscriptions: readonly string[],
@@ -9,10 +9,6 @@ export function ordersWith(
 	return (instance) => {
 		instance.topic("orders");
 		for (const name of subscriptions)
-			instance.on(
-				{ topic: "orders", subscription: name },
-				new RecordingHandler(),
-				options,
-			);
+			subscribeToOrders(instance, name, options);
 	};
 }

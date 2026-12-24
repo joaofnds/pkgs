@@ -9,11 +9,11 @@ import { ordersSubscription } from "../test-support/orders-subscription";
 import { registerCharge } from "../test-support/register-charge";
 import { retireSubscription } from "../test-support/retire-subscription";
 import { retireTopic } from "../test-support/retire-topic";
+import { subscribeToOrders } from "../test-support/subscribe-to-orders";
 import { FakeBroker } from "../testing/fake-broker";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeProbe } from "../testing/fake-probe";
 import { FakeServer } from "../testing/fake-server";
-import { RecordingHandler } from "../testing/recording-handler";
 
 describe(Flume, () => {
 	let server: FakeServer;
@@ -143,13 +143,9 @@ describe(Flume, () => {
 		describe("when the first re-read after a broadcast position's deletion fails", () => {
 			it("re-reads again and ends the retired subscription without creating its position", async () => {
 				flume.topic("orders");
-				const notify = flume.on(
-					{ topic: "orders", subscription: "notify" },
-					new RecordingHandler(),
-					{
-						delivery: DeliveryMode.Broadcast,
-					},
-				);
+				const notify = subscribeToOrders(flume, "notify", {
+					delivery: DeliveryMode.Broadcast,
+				});
 				await flume.start();
 				retireSubscription(server, "notify");
 				broker.failEntryReadsWith(new Error("connection reset"), {

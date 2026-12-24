@@ -24,6 +24,7 @@ import { rejectionOf } from "../test-support/rejection-of";
 import { retireSubscription } from "../test-support/retire-subscription";
 import { rewrittenEntry } from "../test-support/rewritten-entry";
 import { settlesWithinATurn } from "../test-support/settles-within-a-turn";
+import { subscribeToOrders } from "../test-support/subscribe-to-orders";
 import { topicAddress } from "../test-support/topic-address";
 import { FakeBroker } from "../testing/fake-broker";
 import { FakeClock } from "../testing/fake-clock";
@@ -119,14 +120,7 @@ describe(Flume, () => {
 
 		it.each([
 			["topic", (flume: Flume) => flume.topic("orders")],
-			[
-				"subscription",
-				(flume: Flume) =>
-					flume.on(
-						{ topic: "orders", subscription: "charge" },
-						new RecordingHandler(),
-					),
-			],
+			["subscription", (flume: Flume) => subscribeToOrders(flume, "charge")],
 		])("refuses a %s registered once it is called", async (_, register) => {
 			const declaring = flume.declare();
 
@@ -199,10 +193,7 @@ describe(Flume, () => {
 				await deployment.declared(ordersWith(["charge"]));
 				server.deletePosition(charge);
 				registerCharge(flume);
-				flume.on(
-					{ topic: "orders", subscription: "refund" },
-					new RecordingHandler(),
-				);
+				subscribeToOrders(flume, "refund");
 
 				await rejectionOf(flume.declare());
 
@@ -347,10 +338,7 @@ describe(Flume, () => {
 			it("rejects a reconcile naming a first subscription on another namespace's topic whose entry it cannot decode", async () => {
 				await deployment.declared(ordersWith(["charge"]));
 				rewrittenEntry(server, topicAddress("orders"), { version: 0 });
-				flume.on(
-					{ topic: "orders", subscription: "refund" },
-					new RecordingHandler(),
-				);
+				subscribeToOrders(flume, "refund");
 
 				expect(await rejectionOf(flume.declare({ reconcile: true }))).toEqual(
 					anError(DeclarationIncompleteError, {

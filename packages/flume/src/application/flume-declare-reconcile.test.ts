@@ -16,6 +16,7 @@ import { ordersSubscription } from "../test-support/orders-subscription";
 import { ordersWith } from "../test-support/orders-with";
 import { registerCharge } from "../test-support/register-charge";
 import { rejectionOf } from "../test-support/rejection-of";
+import { subscribeToOrders } from "../test-support/subscribe-to-orders";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeServer } from "../testing/fake-server";
 import { RecordingHandler } from "../testing/recording-handler";
@@ -127,14 +128,10 @@ describe(Flume, () => {
 					ordersWith(["refresh"], { delivery: DeliveryMode.Broadcast }),
 				);
 				flume.topic("orders");
-				flume.on(
-					{ topic: "orders", subscription: "refresh" },
-					new RecordingHandler(),
-					{
-						delivery: DeliveryMode.Broadcast,
-						retry: new RetryPolicy({ maxAttempts: 8 }),
-					},
-				);
+				subscribeToOrders(flume, "refresh", {
+					delivery: DeliveryMode.Broadcast,
+					retry: new RetryPolicy({ maxAttempts: 8 }),
+				});
 
 				await flume.declare({ reconcile: true });
 
@@ -251,14 +248,8 @@ describe(Flume, () => {
 				it("writes no entry of the declaration", async () => {
 					await deployment.started((earlier) => {
 						earlier.topic("orders");
-						earlier.on(
-							{ topic: "orders", subscription: "audit" },
-							new RecordingHandler(),
-						);
-						earlier.on(
-							{ topic: "orders", subscription: "charge" },
-							new RecordingHandler(),
-						);
+						subscribeToOrders(earlier, "audit");
+						subscribeToOrders(earlier, "charge");
 					});
 					const audit = server.subscriptionEntry({
 						topic: "orders",
@@ -266,20 +257,12 @@ describe(Flume, () => {
 						name: "audit",
 					});
 					flume.topic("orders");
-					flume.on(
-						{ topic: "orders", subscription: "audit" },
-						new RecordingHandler(),
-						{
-							retry: new RetryPolicy({ maxAttempts: 8 }),
-						},
-					);
-					flume.on(
-						{ topic: "orders", subscription: "charge" },
-						new RecordingHandler(),
-						{
-							delivery: DeliveryMode.Broadcast,
-						},
-					);
+					subscribeToOrders(flume, "audit", {
+						retry: new RetryPolicy({ maxAttempts: 8 }),
+					});
+					subscribeToOrders(flume, "charge", {
+						delivery: DeliveryMode.Broadcast,
+					});
 
 					await rejectionOf(flume.declare({ reconcile: true }));
 

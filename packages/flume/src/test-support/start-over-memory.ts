@@ -5,9 +5,9 @@ import {
 	TopologyWriteRefusedError,
 } from "../index";
 import { FakeServer } from "../testing/fake-server";
-import { RecordingHandler } from "../testing/recording-handler";
 import { Deployment } from "./deployment";
 import { ordersWith } from "./orders-with";
+import { subscribeToOrders } from "./subscribe-to-orders";
 
 export async function startOverMemory({
 	server,
@@ -27,17 +27,10 @@ export async function startOverMemory({
 	const memoryFalls = server.failPositionCreatesWith(
 		new TopologyWriteRefusedError("memory"),
 	);
-	const charge = flume.on(
-		{ topic: "orders", subscription: "charge" },
-		new RecordingHandler(),
-	);
-	const refresh = flume.on(
-		{ topic: "orders", subscription: "refresh-cache" },
-		new RecordingHandler(),
-		{
-			delivery: DeliveryMode.Broadcast,
-		},
-	);
+	const charge = subscribeToOrders(flume, "charge");
+	const refresh = subscribeToOrders(flume, "refresh-cache", {
+		delivery: DeliveryMode.Broadcast,
+	});
 
 	await flume.start();
 

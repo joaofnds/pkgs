@@ -6,10 +6,10 @@ import { Deployment } from "../test-support/deployment";
 import { elapse } from "../test-support/elapse";
 import { rejectionOf } from "../test-support/rejection-of";
 import { startOverMemory } from "../test-support/start-over-memory";
+import { subscribeToOrders } from "../test-support/subscribe-to-orders";
 import { FakeBroker } from "../testing/fake-broker";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeServer } from "../testing/fake-server";
-import { RecordingHandler } from "../testing/recording-handler";
 import { DECLARATION_REREAD_PERIOD_MS } from "./declaration-reread-period";
 
 const MIDDLE_JITTER = 0.5;
@@ -38,10 +38,7 @@ describe(Flume, () => {
 				const refused = new Error("position refused");
 				await deployment.startedOwnerOf("orders");
 				server.failPositionCreatesWith(refused);
-				flume.on(
-					{ topic: "orders", subscription: "charge" },
-					new RecordingHandler(),
-				);
+				subscribeToOrders(flume, "charge");
 
 				const rejection = await rejectionOf(flume.start());
 
@@ -52,10 +49,7 @@ describe(Flume, () => {
 				const refused = new Error("position refused");
 				await deployment.startedOwnerOf("orders");
 				server.failPositionCreatesWith(refused);
-				flume.on(
-					{ topic: "orders", subscription: "charge" },
-					new RecordingHandler(),
-				);
+				subscribeToOrders(flume, "charge");
 
 				await rejectionOf(flume.start());
 
@@ -133,11 +127,9 @@ describe(Flume, () => {
 
 			it("retries at the reconnect delay a position refused once its waiting topic is declared", async () => {
 				const memoryFalls = server.failPositionCreatesWith(memory);
-				const refresh = flume.on(
-					{ topic: "orders", subscription: "refresh-cache" },
-					new RecordingHandler(),
-					{ delivery: DeliveryMode.Broadcast },
-				);
+				const refresh = subscribeToOrders(flume, "refresh-cache", {
+					delivery: DeliveryMode.Broadcast,
+				});
 				await flume.start();
 				await deployment.startedOwnerOf("orders");
 				await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
@@ -161,10 +153,7 @@ describe(Flume, () => {
 			it("rejects with the refusal", async () => {
 				await deployment.startedOwnerOf("orders");
 				server.failPositionCreatesWith(memory);
-				flume.on(
-					{ topic: "orders", subscription: "charge" },
-					new RecordingHandler(),
-				);
+				subscribeToOrders(flume, "charge");
 
 				const rejection = await rejectionOf(flume.start());
 
@@ -177,11 +166,9 @@ describe(Flume, () => {
 				const denied = new TopologyWriteRefusedError("permission");
 				await deployment.startedOwnerOf("orders");
 				server.failPositionCreatesWith(denied);
-				flume.on(
-					{ topic: "orders", subscription: "refresh-cache" },
-					new RecordingHandler(),
-					{ delivery: DeliveryMode.Broadcast },
-				);
+				subscribeToOrders(flume, "refresh-cache", {
+					delivery: DeliveryMode.Broadcast,
+				});
 
 				const rejection = await rejectionOf(flume.start());
 
@@ -195,13 +182,9 @@ describe(Flume, () => {
 			it("writes the subscription's entry", async () => {
 				await deployment.startedOwnerOf("orders");
 				server.failPositionCreatesWith(memory);
-				flume.on(
-					{ topic: "orders", subscription: "refresh-cache" },
-					new RecordingHandler(),
-					{
-						delivery: DeliveryMode.Broadcast,
-					},
-				);
+				subscribeToOrders(flume, "refresh-cache", {
+					delivery: DeliveryMode.Broadcast,
+				});
 
 				await flume.declare();
 

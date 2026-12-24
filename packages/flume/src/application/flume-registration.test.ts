@@ -13,6 +13,7 @@ import { Deployment } from "../test-support/deployment";
 import { HeldHandler } from "../test-support/held-handler";
 import { nextTurn } from "../test-support/next-turn";
 import { registerCharge } from "../test-support/register-charge";
+import { subscribeToOrders } from "../test-support/subscribe-to-orders";
 import { FakeBroker } from "../testing/fake-broker";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeProbe } from "../testing/fake-probe";
@@ -122,13 +123,7 @@ describe(Flume, () => {
 		it("refuses a retry option it does not know", () => {
 			const retry = { maxAttempts: 5, delayMs: 100 };
 
-			expect(() =>
-				flume.on(
-					{ topic: "orders", subscription: "charge" },
-					new RecordingHandler(),
-					{ retry },
-				),
-			).toThrow(
+			expect(() => subscribeToOrders(flume, "charge", { retry })).toThrow(
 				anError(InvalidDeclarationError, {
 					field: "subscription.retry.delayMs",
 				}),
