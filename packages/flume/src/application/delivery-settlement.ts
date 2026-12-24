@@ -1,17 +1,11 @@
 import { DeadLetter, ParkingSource } from "../domain/dead-letter";
 import { DropCause } from "../domain/drop-cause";
-import { DeliveryStage } from "../ports/probe";
 import { SettlementUnconfirmedError } from "../ports/settlement-unconfirmed-error";
 import { acknowledge } from "./acknowledge";
 import { AttemptDelivery } from "./attempt-delivery";
 import { AttemptServices } from "./attempt-services";
 import { DeliveryProbe } from "./delivery-probe";
 import { LeaseExtender } from "./lease-extender";
-
-export interface DeliveryFailure {
-	readonly cause: unknown;
-	readonly stage: DeliveryStage;
-}
 
 export class DeliverySettlement {
 	constructor(
@@ -43,10 +37,7 @@ export class DeliverySettlement {
 		}
 	}
 
-	async handBack(
-		{ cause, stage }: DeliveryFailure,
-		delayMs: number,
-	): Promise<void> {
+	async handBack(cause: unknown, delayMs: number): Promise<void> {
 		try {
 			this.requireRunning();
 			await this.delivery.msg.nack(delayMs);
@@ -54,7 +45,7 @@ export class DeliverySettlement {
 			this.probe.handBackFailed(refusal);
 			throw refusal;
 		} finally {
-			this.probe.failed(cause, stage);
+			this.probe.failed(cause, "handler");
 		}
 	}
 
