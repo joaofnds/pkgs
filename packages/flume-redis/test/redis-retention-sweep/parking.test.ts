@@ -96,8 +96,8 @@ describe(RedisRetentionSweep, () => {
 			});
 
 			expect({
-				charge: await harness.sweeps.expiredOf(chargeOf(topic)),
-				audit: await harness.sweeps.expiredOf(
+				charge: await harness.sweeps.maybeExpiredOf(chargeOf(topic)),
+				audit: await harness.sweeps.maybeExpiredOf(
 					billingSubscription(topic, "audit"),
 				),
 			}).toEqual({
@@ -120,7 +120,7 @@ describe(RedisRetentionSweep, () => {
 				],
 			});
 
-			expect(await harness.sweeps.expiredOf(chargeOf(topic))).toEqual({
+			expect(await harness.sweeps.maybeExpiredOf(chargeOf(topic))).toEqual({
 				expired: 3,
 				unknown: 0,
 			});
@@ -143,7 +143,7 @@ describe(RedisRetentionSweep, () => {
 			expect({
 				trims,
 				remaining: (await harness.server.streams.ids(parking)).length,
-				expired: await harness.sweeps.expiredOf(chargeOf(topic)),
+				expired: await harness.sweeps.maybeExpiredOf(chargeOf(topic)),
 			}).toEqual({
 				trims: [
 					["XTRIM", parking, "MINID", "~", "121-0", "LIMIT", "10000"],

@@ -11,8 +11,8 @@ export interface AckSubject {
 	readonly timestampNanos: bigint;
 }
 
-export function parseAckSubject(subject: string): AckSubject | undefined {
-	const fields = fieldsOf(subject);
+export function maybeAckSubject(subject: string): AckSubject | undefined {
+	const fields = maybeFieldsOf(subject);
 	if (fields === undefined) return undefined;
 
 	const [
@@ -39,7 +39,7 @@ function isWholeNumber(token: string): boolean {
 	return WHOLE_NUMBER.test(token);
 }
 
-function fieldsOf(subject: string): readonly string[] | undefined {
+function maybeFieldsOf(subject: string): readonly string[] | undefined {
 	if (!subject.startsWith(PREFIX)) return undefined;
 
 	const tokens = subject.split(".");

@@ -13,8 +13,8 @@ export async function requireWritable(
 	const reply = await connection.info("replication");
 	const replication = new InfoReply(reply.toString());
 	if (
-		replication.field("role") === "slave" &&
-		replication.field("slave_read_only") === "1"
+		replication.maybeField("role") === "slave" &&
+		replication.maybeField("slave_read_only") === "1"
 	)
 		throw new ReadOnlyServerError();
 }

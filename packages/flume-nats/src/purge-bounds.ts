@@ -1,9 +1,9 @@
 import { TopicSweep } from "@joaofnds/flume";
 import { JetStreamManager, StreamInfo } from "@nats-io/jetstream";
-import { unlessMissing } from "./jetstream-answers";
+import { maybeMissing } from "./jetstream-answers";
 import { consumerName, parkingStreamName, parkingSubject } from "./nats-names";
 import { StreamPurge } from "./position-gaps";
-import { firstOnSubject, firstStoredSince } from "./stream-lookups";
+import { maybeFirstOnSubject, maybeFirstStoredSince } from "./stream-lookups";
 
 const FIRST_SEQUENCE = 1;
 
@@ -64,7 +64,7 @@ async function boundsOfParkings(
 	{ topic, parkings, signal }: TopicSweep,
 ): Promise<ParkingBounds> {
 	const stream = parkingStreamName(topic);
-	const info = await unlessMissing(() => manager.streams.info(stream));
+	const info = await maybeMissing(() => manager.streams.info(stream));
 	if (info === undefined) return {};
 
 	const bounds: Record<string, number> = {};
@@ -73,7 +73,7 @@ async function boundsOfParkings(
 		if (signal.aborted) break;
 
 		const below = await sequenceAt(manager, info, cutoffServerMs);
-		const firstParked = await firstOnSubject(manager, {
+		const firstParked = await maybeFirstOnSubject(manager, {
 			stream,
 			subject: parkingSubject(subscription),
 			from: info.state.first_seq,
@@ -91,7 +91,7 @@ async function sequenceAt(
 	info: StreamInfo,
 	cutoffServerMs: number,
 ): Promise<number> {
-	const stored = await firstStoredSince(
+	const stored = await maybeFirstStoredSince(
 		manager,
 		info.config.name,
 		cutoffServerMs,

@@ -42,7 +42,7 @@ describe(RedisRetentionSweep, () => {
 
 			await sweep.runs.run(charge.topic, { cutoffServerMs: CHUNK_ENTRIES + 1 });
 
-			expect(await sweep.runs.totalsOf(charge)).toEqual({
+			expect(await sweep.runs.maybeTotalsOf(charge)).toEqual({
 				...NO_GAPS,
 				removedWhilePending: exact(CHUNK_ENTRIES),
 			});
@@ -57,7 +57,7 @@ describe(RedisRetentionSweep, () => {
 				cutoffServerMs: PENDING_LISTED + 2,
 			});
 
-			expect(await sweep.runs.totalsOf(charge)).toEqual({
+			expect(await sweep.runs.maybeTotalsOf(charge)).toEqual({
 				...NO_GAPS,
 				removedWhilePending: exact(PENDING_LISTED),
 				unknown: 1,
@@ -71,7 +71,7 @@ describe(RedisRetentionSweep, () => {
 
 			await sweep.runs.run(charge.topic, { cutoffServerMs: OVER_A_CHUNK + 1 });
 
-			expect(await sweep.runs.totalsOf(charge)).toEqual({
+			expect(await sweep.runs.maybeTotalsOf(charge)).toEqual({
 				...NO_GAPS,
 				removedWhilePending: exact(OVER_A_CHUNK),
 			});

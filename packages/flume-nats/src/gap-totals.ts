@@ -8,7 +8,7 @@ import {
 	Topic,
 } from "@joaofnds/flume";
 import { GapRecord, Losses, LossRecord, Totals } from "./gap-record";
-import { consumerName, subscriptionOfConsumer } from "./nats-names";
+import { consumerName, maybeSubscriptionOfConsumer } from "./nats-names";
 
 const NO_GAPS: Totals = {
 	neverDelivered: 0,
@@ -70,7 +70,7 @@ export function unknownExpiries(
 	consumers: readonly string[],
 ): readonly ParkedExpiry[] {
 	return consumers.flatMap((consumer): ParkedExpiry[] => {
-		const subscription = subscriptionOfConsumer(topic, consumer);
+		const subscription = maybeSubscriptionOfConsumer(topic, consumer);
 		if (subscription === undefined) return [];
 
 		return [{ subscription, count: 1, bound: "unknown" }];
@@ -82,7 +82,7 @@ export function sweptGaps(
 	counts: TotalsByConsumer,
 ): readonly SweptGap[] {
 	return Object.entries(counts).flatMap(([consumer, count]) => {
-		const subscription = subscriptionOfConsumer(topic, consumer);
+		const subscription = maybeSubscriptionOfConsumer(topic, consumer);
 		if (subscription === undefined) return [];
 
 		const gaps: SweptGap[] = [
@@ -118,7 +118,7 @@ export function subscriptionGaps(
 	const consumers = new Set([totals, parked, losses].flatMap(Object.keys));
 
 	return [...consumers].flatMap((consumer) => {
-		const subscription = subscriptionOfConsumer(topic, consumer);
+		const subscription = maybeSubscriptionOfConsumer(topic, consumer);
 		if (subscription === undefined) return [];
 
 		const lost = losses[consumer] ?? NO_LOSSES;

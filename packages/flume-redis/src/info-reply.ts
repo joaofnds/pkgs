@@ -15,7 +15,7 @@ export class InfoReply {
 		this.fields = fields;
 	}
 
-	field(name: string): string | undefined {
+	maybeField(name: string): string | undefined {
 		return this.fields.get(name);
 	}
 }

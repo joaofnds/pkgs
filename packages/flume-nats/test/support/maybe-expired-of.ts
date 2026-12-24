@@ -3,11 +3,11 @@ import {
 	RetentionSweep,
 	SubscriptionAddress,
 } from "@joaofnds/flume";
-import { gapsOf } from "./gaps-of";
+import { maybeGapsOf } from "./maybe-gaps-of";
 
-export async function expiredOf(
+export async function maybeExpiredOf(
 	retention: RetentionSweep,
 	subscription: SubscriptionAddress,
 ): Promise<ParkedExpiryTotals | undefined> {
-	return (await gapsOf(retention, subscription))?.parked;
+	return (await maybeGapsOf(retention, subscription))?.parked;
 }

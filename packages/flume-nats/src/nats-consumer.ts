@@ -233,7 +233,7 @@ export class NatsConsumer implements PreparedConsumer {
 	}
 
 	private async explain(route: NatsRoute, cause: unknown): Promise<void> {
-		const loss = await route.loss();
+		const loss = await route.maybeLoss();
 		if (this.stopping) return;
 
 		if (loss === undefined) this.owner.readFailed(cause);
@@ -243,7 +243,7 @@ export class NatsConsumer implements PreparedConsumer {
 	private async endIfGone(route: NatsRoute): Promise<void> {
 		if (this.stopping || !this.connection.connected) return;
 
-		const loss = await route.loss();
+		const loss = await route.maybeLoss();
 
 		if (loss !== undefined) this.end("lost", loss);
 	}

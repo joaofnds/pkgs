@@ -35,7 +35,7 @@ export class StreamLeaders {
 		await this.move({
 			api: `STREAM.LEADER.STEPDOWN.${this.stream}`,
 			server,
-			leader: async () => {
+			maybeLeader: async () => {
 				const info = await this.inspector.manager.streams.info(this.stream);
 				return info.cluster?.leader;
 			},
@@ -49,7 +49,7 @@ export class StreamLeaders {
 		await this.move({
 			api: `CONSUMER.LEADER.STEPDOWN.${this.stream}.${consumer}`,
 			server,
-			leader: async () => {
+			maybeLeader: async () => {
 				const info = await this.inspector.manager.consumers.info(
 					this.stream,
 					consumer,
@@ -92,10 +92,10 @@ export class StreamLeaders {
 	}
 
 	private async current(): Promise<(string | undefined)[]> {
-		const info = await answered(() =>
+		const info = await maybeAnswered(() =>
 			this.inspector.manager.streams.info(this.stream),
 		);
-		const consumers = await answered(() =>
+		const consumers = await maybeAnswered(() =>
 			listedConsumers(this.inspector.connection, this.stream),
 		);
 		if (consumers === undefined) return [undefined];
@@ -109,13 +109,13 @@ export class StreamLeaders {
 	private async move({
 		api,
 		server,
-		leader,
+		maybeLeader,
 	}: {
 		readonly api: string;
 		readonly server: NatsClusterServer;
-		readonly leader: () => Promise<string | undefined>;
+		readonly maybeLeader: () => Promise<string | undefined>;
 	}): Promise<void> {
-		if ((await leader()) === server) return;
+		if ((await maybeLeader()) === server) return;
 
 		const reply = (
 			await this.inspector.connection.request(
@@ -128,7 +128,7 @@ export class StreamLeaders {
 
 		await pollUntil(
 			`${server} leads after ${api}`,
-			async () => (await answered(leader)) === server,
+			async () => (await maybeAnswered(maybeLeader)) === server,
 			ELECTED_WITHIN_MS,
 			this.clock,
 		);
@@ -145,7 +145,9 @@ function clusterServer(leader: string | undefined): NatsClusterServer {
 	return server;
 }
 
-async function answered<T>(read: () => Promise<T>): Promise<T | undefined> {
+async function maybeAnswered<T>(
+	read: () => Promise<T>,
+): Promise<T | undefined> {
 	try {
 		return await read();
 	} catch (error) {

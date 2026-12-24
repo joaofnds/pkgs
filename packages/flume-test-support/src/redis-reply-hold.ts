@@ -1,11 +1,11 @@
 import { ConnectionFilter } from "./fault-proxy";
 import { FrameReader } from "./frame-reader";
-import { commandAt } from "./redis-command";
+import { maybeCommandAt } from "./redis-command";
 
 export function holdRedisRepliesAfter(
 	matches: (args: readonly string[]) => boolean,
 ): ConnectionFilter {
-	const requests = new FrameReader(commandAt);
+	const requests = new FrameReader(maybeCommandAt);
 	let holding = false;
 
 	return {

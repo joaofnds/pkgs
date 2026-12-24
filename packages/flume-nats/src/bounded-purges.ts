@@ -1,9 +1,9 @@
 import { ParkedExpiry, Topic } from "@joaofnds/flume";
 import { StreamAPI } from "@nats-io/jetstream";
 import {
+	maybeSubscriptionOfConsumer,
 	parkingStreamName,
 	parkingSubject,
-	subscriptionOfConsumer,
 	topicStreamName,
 } from "./nats-names";
 import { ParkingBounds, TopicPurge } from "./purge-bounds";
@@ -52,7 +52,7 @@ export async function purgeParkings(
 	for (const [consumer, seq] of Object.entries(parkings)) {
 		if (signal.aborted) return { end: "stopped", expiries };
 
-		const subscription = subscriptionOfConsumer(topic, consumer);
+		const subscription = maybeSubscriptionOfConsumer(topic, consumer);
 		if (subscription === undefined) continue;
 
 		const { purged } = await manager.streams.purge(parkingStreamName(topic), {

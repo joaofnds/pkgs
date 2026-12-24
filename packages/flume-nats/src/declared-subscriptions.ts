@@ -1,8 +1,8 @@
 import { SubscriptionAddress, Topic } from "@joaofnds/flume";
 import { JetStreamManager } from "@nats-io/jetstream";
 import {
+	maybeSubscriptionOfEntrySubject,
 	subscriptionEntriesFilter,
-	subscriptionOfEntrySubject,
 	TOPOLOGY_STREAM,
 } from "./nats-names";
 
@@ -15,6 +15,6 @@ export async function declaredSubscriptions(
 	});
 
 	return Object.keys(state.subjects ?? {}).flatMap(
-		(subject) => subscriptionOfEntrySubject(topic, subject) ?? [],
+		(subject) => maybeSubscriptionOfEntrySubject(topic, subject) ?? [],
 	);
 }

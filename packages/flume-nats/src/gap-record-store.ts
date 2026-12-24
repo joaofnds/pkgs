@@ -20,7 +20,7 @@ import {
 	lossRecordSubject,
 	TOPOLOGY_STREAM,
 } from "./nats-names";
-import { lastOnSubject } from "./stream-lookups";
+import { maybeLastOnSubject } from "./stream-lookups";
 
 const LOSS_RECORD_WRITES = 10;
 
@@ -46,7 +46,7 @@ export class GapRecordStore {
 	) {}
 
 	async read(topic: Topic): Promise<StoredGapRecord> {
-		const stored = await this.latest(gapRecordSubject(topic));
+		const stored = await this.maybeLatest(gapRecordSubject(topic));
 		if (stored === undefined)
 			return { sequence: 0, record: NO_RECORD, writtenAtMs: 0 };
 
@@ -94,7 +94,7 @@ export class GapRecordStore {
 
 	async gaps(topic: Topic): Promise<readonly SubscriptionGaps[]> {
 		const { record } = await this.read(topic);
-		const losses = await this.latest(lossRecordSubject(topic));
+		const losses = await this.maybeLatest(lossRecordSubject(topic));
 
 		return subscriptionGaps(
 			topic,
@@ -109,7 +109,7 @@ export class GapRecordStore {
 	): Promise<boolean> {
 		const subject = lossRecordSubject(subscription.topic);
 		const consumer = consumerName(subscription);
-		const stored = await this.latest(subject);
+		const stored = await this.maybeLatest(subject);
 		const record = stored === undefined ? {} : lossRecordOf(stored);
 		const next = lossesWith(record[consumer] ?? NO_LOSSES, resource);
 
@@ -128,11 +128,11 @@ export class GapRecordStore {
 		}
 	}
 
-	private async latest(subject: string): Promise<StoredMsg | undefined> {
+	private async maybeLatest(subject: string): Promise<StoredMsg | undefined> {
 		const { manager, state } = this.session();
 		if (!state.connected) throw new TopologyReadRefusedError("disconnected");
 
-		return lastOnSubject(manager, { stream: TOPOLOGY_STREAM, subject });
+		return maybeLastOnSubject(manager, { stream: TOPOLOGY_STREAM, subject });
 	}
 }
 

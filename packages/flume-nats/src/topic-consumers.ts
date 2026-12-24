@@ -5,7 +5,7 @@ import { JetStreamSession } from "./jetstream-session";
 import { listedConsumers } from "./listed-consumers";
 import {
 	consumerName,
-	subscriptionOfPosition,
+	maybeSubscriptionOfPosition,
 	topicStreamName,
 } from "./nats-names";
 
@@ -15,8 +15,11 @@ export class TopicConsumers {
 		private readonly requests: AnsweredRequests,
 	) {}
 
-	find(topic: Topic, consumer: string): Promise<ConsumerInfo | undefined> {
-		return this.requests.unlessMissing(() =>
+	maybeConsumer(
+		topic: Topic,
+		consumer: string,
+	): Promise<ConsumerInfo | undefined> {
+		return this.requests.maybeMissing(() =>
 			this.session().manager.consumers.info(topicStreamName(topic), consumer),
 		);
 	}
@@ -40,7 +43,7 @@ export class TopicConsumers {
 		const stream = topicStreamName(subscription.topic);
 
 		for (const consumer of await this.namesOf(subscription))
-			await this.requests.unlessMissing(() =>
+			await this.requests.maybeMissing(() =>
 				consumers.delete(stream, consumer),
 			);
 	}
@@ -50,14 +53,15 @@ export class TopicConsumers {
 	): Promise<ReadonlySet<string>> {
 		const { topic } = subscription;
 		const { connection } = this.session();
-		const listed = await this.requests.unlessMissing(() =>
+		const listed = await this.requests.maybeMissing(() =>
 			listedConsumers(connection, topicStreamName(topic)),
 		);
 		const read = (listed ?? [])
 			.map(({ name }) => name)
 			.filter(
 				(name) =>
-					subscriptionOfPosition(topic, name)?.key() === subscription.key(),
+					maybeSubscriptionOfPosition(topic, name)?.key() ===
+					subscription.key(),
 			);
 
 		return new Set([consumerName(subscription), ...read]);

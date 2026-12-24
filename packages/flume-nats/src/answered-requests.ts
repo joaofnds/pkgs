@@ -7,7 +7,7 @@ import { ServerInfo } from "@nats-io/transport-node";
 import { isApiError } from "./is-api-error";
 import {
 	isMissing,
-	unlessMissing,
+	maybeMissing,
 	untilAnswered,
 	untilFound,
 } from "./jetstream-answers";
@@ -33,8 +33,8 @@ export class AnsweredRequests {
 		return untilAnswered(request, { clock, random, signal: this.unaborted });
 	}
 
-	unlessMissing<T>(request: () => Promise<T>): Promise<T | undefined> {
-		return unlessMissing(() => this.send(request));
+	maybeMissing<T>(request: () => Promise<T>): Promise<T | undefined> {
+		return maybeMissing(() => this.send(request));
 	}
 
 	untilFound<T>(request: () => Promise<T>): Promise<T> {

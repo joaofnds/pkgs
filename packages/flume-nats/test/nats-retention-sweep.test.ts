@@ -19,6 +19,7 @@ import { createRecordStream } from "./support/create-record-stream";
 import { disconnectedAfter } from "./support/disconnected-after";
 import { dyingAtItsPurge } from "./support/dying-at-its-purge";
 import { JetStreamInspector } from "./support/jetstream-inspector";
+import { maybeTotalsOf } from "./support/maybe-totals-of";
 import { NOTHING } from "./support/nothing-lost";
 import { RecordedGaps } from "./support/recorded-gaps";
 import { recordingPurges } from "./support/recording-purges";
@@ -33,7 +34,6 @@ import {
 	SHORT_PERIOD_MS,
 	topicSweep,
 } from "./support/topic-sweep";
-import { totalsOf } from "./support/totals-of";
 import { withStreamCalls } from "./support/with-stream-calls";
 
 const systemClock = new SystemClock();
@@ -112,7 +112,7 @@ describe(NatsRetentionSweep, () => {
 
 		await retention.sweep(topicSweep(topic, cutoffServerMs));
 
-		expect(await totalsOf(retention, charge.address)).toEqual({
+		expect(await maybeTotalsOf(retention, charge.address)).toEqual({
 			...NOTHING,
 			neverDelivered: atMost(3),
 		});
@@ -124,7 +124,7 @@ describe(NatsRetentionSweep, () => {
 
 		await retention.sweep(topicSweep(topic, cutoffServerMs));
 
-		expect(await totalsOf(retention, charge.address)).toEqual({
+		expect(await maybeTotalsOf(retention, charge.address)).toEqual({
 			...NOTHING,
 			removedWhilePending: atMost(2),
 		});
@@ -145,7 +145,7 @@ describe(NatsRetentionSweep, () => {
 
 		await retention.sweep(topicSweep(topic, cutoffServerMs));
 
-		expect(await totalsOf(retention, charge.address)).toBeUndefined();
+		expect(await maybeTotalsOf(retention, charge.address)).toBeUndefined();
 	});
 
 	it("counts each subscription by its own position", async () => {
@@ -156,8 +156,8 @@ describe(NatsRetentionSweep, () => {
 		await retention.sweep(topicSweep(topic, cutoffServerMs));
 
 		expect({
-			charge: await totalsOf(retention, charge.address),
-			audit: await totalsOf(retention, audit.address),
+			charge: await maybeTotalsOf(retention, charge.address),
+			audit: await maybeTotalsOf(retention, audit.address),
 		}).toEqual({
 			charge: { ...NOTHING, neverDelivered: atMost(1) },
 			audit: { ...NOTHING, neverDelivered: atMost(3) },
@@ -174,7 +174,7 @@ describe(NatsRetentionSweep, () => {
 			recorded: Object.keys(
 				(await gaps.read<{ readonly totals: object }>()).totals,
 			),
-			charge: await totalsOf(retention, charge.address),
+			charge: await maybeTotalsOf(retention, charge.address),
 		}).toEqual({
 			recorded: [charge.consumer],
 			charge: { ...NOTHING, neverDelivered: atMost(6) },
@@ -195,8 +195,8 @@ describe(NatsRetentionSweep, () => {
 		);
 
 		expect({
-			charge: await totalsOf(retention, charge.address),
-			audit: await totalsOf(retention, audit.address),
+			charge: await maybeTotalsOf(retention, charge.address),
+			audit: await maybeTotalsOf(retention, audit.address),
 		}).toEqual({
 			charge: { ...NOTHING, removedWhilePending: atMost(3) },
 			audit: { ...NOTHING, neverDelivered: atMost(4) },
@@ -252,7 +252,7 @@ describe(NatsRetentionSweep, () => {
 			await cutShort.sweep(
 				topicSweep(topic, cutoffServerMs, { signal: period.signal }),
 			);
-			const countedByThen = await totalsOf(retention, charge.address);
+			const countedByThen = await maybeTotalsOf(retention, charge.address);
 			await gaps.untilOlderThan(LIVE_INTENT_MS);
 
 			await retention.sweep(
@@ -262,7 +262,7 @@ describe(NatsRetentionSweep, () => {
 			expect({
 				purges,
 				countedByThen,
-				counted: await totalsOf(retention, charge.address),
+				counted: await maybeTotalsOf(retention, charge.address),
 				remaining: await orders.remaining(),
 			}).toEqual({
 				purges: [{ seq: 10_001 }],
@@ -311,7 +311,7 @@ describe(NatsRetentionSweep, () => {
 
 			await retention.sweep(topicSweep(topic, cutoffServerMs));
 
-			expect(await totalsOf(retention, charge.address)).toEqual({
+			expect(await maybeTotalsOf(retention, charge.address)).toEqual({
 				...NOTHING,
 				neverDelivered: atMost(1),
 				unknown: 1,
@@ -346,7 +346,7 @@ describe(NatsRetentionSweep, () => {
 
 			await retention.sweep(topicSweep(topic, cutoffServerMs));
 
-			expect(await totalsOf(retention, charge.address)).toEqual({
+			expect(await maybeTotalsOf(retention, charge.address)).toEqual({
 				...NOTHING,
 				unknown: 1,
 			});
@@ -375,7 +375,7 @@ describe(NatsRetentionSweep, () => {
 			await retention.sweep(topicSweep(topic, cutoffServerMs, { periodMs: 0 }));
 			await retention.sweep(topicSweep(topic, cutoffServerMs, { periodMs: 0 }));
 
-			expect(await totalsOf(retention, charge.address)).toEqual({
+			expect(await maybeTotalsOf(retention, charge.address)).toEqual({
 				...NOTHING,
 				unknown: 1,
 			});
@@ -388,7 +388,7 @@ describe(NatsRetentionSweep, () => {
 
 			await retention.sweep(topicSweep(topic, cutoffServerMs));
 
-			expect(await totalsOf(retention, charge.address)).toEqual({
+			expect(await maybeTotalsOf(retention, charge.address)).toEqual({
 				...NOTHING,
 				neverDelivered: atMost(1),
 			});
@@ -531,7 +531,7 @@ describe(NatsRetentionSweep, () => {
 
 			await retention.sweep(topicSweep(topic, cutoffServerMs));
 
-			expect(await totalsOf(retention, charge.address)).toEqual({
+			expect(await maybeTotalsOf(retention, charge.address)).toEqual({
 				...NOTHING,
 				removedWhilePending: atMost(2),
 			});

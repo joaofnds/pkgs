@@ -6,7 +6,7 @@ import {
 } from "@joaofnds/flume";
 import { ConsumerInfo, DeliverPolicy } from "@nats-io/jetstream";
 import { nanos } from "@nats-io/transport-node";
-import { unlessMissing } from "./jetstream-answers";
+import { maybeMissing } from "./jetstream-answers";
 import { JetStreamSession } from "./jetstream-session";
 import { positionName, topicStreamName } from "./nats-names";
 import {
@@ -24,7 +24,7 @@ export class BroadcastPositions {
 	) {}
 
 	async inspect(subscription: Subscription): Promise<PositionResource> {
-		const position = await this.consumers.find(
+		const position = await this.consumers.maybeConsumer(
 			subscription.topic,
 			positionName(subscription, this.instanceId),
 		);
@@ -45,7 +45,7 @@ export class BroadcastPositions {
 	}
 
 	async delete(subscription: Subscription): Promise<void> {
-		await unlessMissing(() =>
+		await maybeMissing(() =>
 			this.session().manager.consumers.delete(
 				topicStreamName(subscription.topic),
 				positionName(subscription, this.instanceId),

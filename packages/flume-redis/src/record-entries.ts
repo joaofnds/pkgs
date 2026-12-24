@@ -13,9 +13,9 @@ import { readStoredEntry } from "./read-stored-entry";
 import { BINARY_REPLIES, RedisConnection } from "./redis-connection";
 import {
 	groupName,
+	maybeSubscriptionOfGroup,
 	subscriptionEntryKey,
 	subscriptionIndexKey,
-	subscriptionOfGroup,
 	topicEntryKey,
 } from "./redis-keys";
 import { RedisTransactions } from "./redis-transactions";
@@ -76,7 +76,9 @@ export class RecordEntries {
 			this.control.sMembers(subscriptionIndexKey(topic)),
 		);
 
-		return groups.flatMap((group) => subscriptionOfGroup(topic, group) ?? []);
+		return groups.flatMap(
+			(group) => maybeSubscriptionOfGroup(topic, group) ?? [],
+		);
 	}
 
 	private async index(subscription: SubscriptionAddress): Promise<void> {

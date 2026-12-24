@@ -3,13 +3,13 @@ import { EventId, SubscriptionAddress, Topic } from "@joaofnds/flume";
 import {
 	acknowledgedTrimKey,
 	groupName,
+	maybeSubscriptionOfGroup,
 	publishMarkerKey,
-	subscriptionOfGroup,
 	sweepLockKey,
 	topicStreamKey,
 } from "./redis-keys";
 
-describe(subscriptionOfGroup, () => {
+describe(maybeSubscriptionOfGroup, () => {
 	it.each([
 		["orders", "billing", "charge"],
 		["shop.orders", "billing.eu", "charge.card"],
@@ -23,7 +23,7 @@ describe(subscriptionOfGroup, () => {
 				name,
 			});
 
-			const read = subscriptionOfGroup(address.topic, groupName(address));
+			const read = maybeSubscriptionOfGroup(address.topic, groupName(address));
 
 			expect(read).toEqual(address);
 		},
@@ -32,7 +32,9 @@ describe(subscriptionOfGroup, () => {
 	it.each(["orders", "x", ":charge", "billing:", "Billing:charge", "a:b:c"])(
 		"reads nothing from the member %p no subscription's group name has",
 		(group) => {
-			expect(subscriptionOfGroup(new Topic("orders"), group)).toBeUndefined();
+			expect(
+				maybeSubscriptionOfGroup(new Topic("orders"), group),
+			).toBeUndefined();
 		},
 	);
 });

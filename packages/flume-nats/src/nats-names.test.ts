@@ -3,16 +3,16 @@ import { DeliveryMode, SubscriptionAddress, Topic } from "@joaofnds/flume";
 import {
 	consumerName,
 	instancePositionName,
+	maybeSubscriptionOfConsumer,
+	maybeSubscriptionOfEntrySubject,
+	maybeSubscriptionOfPosition,
 	parkMessageId,
 	positionName,
 	subscriptionEntrySubject,
-	subscriptionOfConsumer,
-	subscriptionOfEntrySubject,
-	subscriptionOfPosition,
 } from "./nats-names";
 import { refreshCacheSubscription } from "./test-support/refresh-cache-subscription";
 
-describe(subscriptionOfEntrySubject, () => {
+describe(maybeSubscriptionOfEntrySubject, () => {
 	it.each([
 		["orders", "billing", "charge"],
 		["shop.orders", "billing.eu", "charge.card"],
@@ -26,7 +26,7 @@ describe(subscriptionOfEntrySubject, () => {
 				name,
 			});
 
-			const read = subscriptionOfEntrySubject(
+			const read = maybeSubscriptionOfEntrySubject(
 				address.topic,
 				subscriptionEntrySubject(address),
 			);
@@ -45,7 +45,7 @@ describe(subscriptionOfEntrySubject, () => {
 		"reads nothing from the subject %p no subscription's entry has",
 		(subject) => {
 			expect(
-				subscriptionOfEntrySubject(new Topic("orders"), subject),
+				maybeSubscriptionOfEntrySubject(new Topic("orders"), subject),
 			).toBeUndefined();
 		},
 	);
@@ -106,7 +106,7 @@ describe(positionName, () => {
 	});
 });
 
-describe(subscriptionOfConsumer, () => {
+describe(maybeSubscriptionOfConsumer, () => {
 	it.each([
 		["orders", "billing", "charge"],
 		["shop.orders", "billing.eu", "charge.card"],
@@ -121,7 +121,7 @@ describe(subscriptionOfConsumer, () => {
 			});
 
 			expect(
-				subscriptionOfConsumer(address.topic, consumerName(address)),
+				maybeSubscriptionOfConsumer(address.topic, consumerName(address)),
 			).toEqual(address);
 		},
 	);
@@ -130,13 +130,13 @@ describe(subscriptionOfConsumer, () => {
 		"reads nothing from the consumer name %p no subscription has",
 		(consumer) => {
 			expect(
-				subscriptionOfConsumer(new Topic("orders"), consumer),
+				maybeSubscriptionOfConsumer(new Topic("orders"), consumer),
 			).toBeUndefined();
 		},
 	);
 });
 
-describe(subscriptionOfPosition, () => {
+describe(maybeSubscriptionOfPosition, () => {
 	const orders = new Topic("orders");
 	const address = new SubscriptionAddress({
 		topic: orders,
@@ -154,7 +154,7 @@ describe(subscriptionOfPosition, () => {
 			}),
 		],
 	])("reads the subscription whose position %s is", (_, consumer) => {
-		expect(subscriptionOfPosition(orders, consumer)).toEqual(address);
+		expect(maybeSubscriptionOfPosition(orders, consumer)).toEqual(address);
 	});
 
 	it.each([
@@ -163,7 +163,7 @@ describe(subscriptionOfPosition, () => {
 		"billing_eu__refresh-cache__b__00000000000000aa__extra",
 		"billing_eu__refresh-cache__b__instance-a",
 	])("reads nothing from the consumer name %p no position has", (consumer) => {
-		expect(subscriptionOfPosition(orders, consumer)).toBeUndefined();
+		expect(maybeSubscriptionOfPosition(orders, consumer)).toBeUndefined();
 	});
 });
 

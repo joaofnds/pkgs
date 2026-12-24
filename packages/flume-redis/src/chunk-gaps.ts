@@ -4,7 +4,7 @@ import {
 	SweptGap,
 	Topic,
 } from "@joaofnds/flume";
-import { subscriptionOfPosition } from "./redis-position";
+import { maybeSubscriptionOfPosition } from "./redis-position";
 import { StreamId } from "./stream-id";
 import { PENDING_LISTED } from "./sweep-chunk";
 
@@ -33,7 +33,10 @@ export function chunkGaps(
 	removal: ChunkRemoval,
 ): SweptGap[] {
 	return groups.flatMap((group) => {
-		const subscription = subscriptionOfPosition(topic, group.position.name);
+		const subscription = maybeSubscriptionOfPosition(
+			topic,
+			group.position.name,
+		);
 		if (subscription === undefined) return [];
 
 		return groupGaps(subscription, group, removal).filter(

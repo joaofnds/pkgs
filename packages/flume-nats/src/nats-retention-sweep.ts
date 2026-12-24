@@ -13,7 +13,7 @@ import {
 	TopicSweep,
 } from "@joaofnds/flume";
 import { GapRecordStore } from "./gap-record-store";
-import { meetsAnotherWrite, unlessMissing } from "./jetstream-answers";
+import { maybeMissing, meetsAnotherWrite } from "./jetstream-answers";
 import { JetStreamSession } from "./jetstream-session";
 import {
 	gapRecordSubject,
@@ -49,7 +49,7 @@ export class NatsRetentionSweep implements RetentionSweep {
 	}
 
 	async deleteInstancePosition(position: InstancePosition): Promise<void> {
-		await unlessMissing(() =>
+		await maybeMissing(() =>
 			this.session().manager.consumers.delete(
 				topicStreamName(position.subscription.topic),
 				instancePositionName(position),

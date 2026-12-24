@@ -20,7 +20,7 @@ import {
 	totalsWith,
 	unknownExpiries,
 } from "./gap-totals";
-import { unlessMissing } from "./jetstream-answers";
+import { maybeMissing } from "./jetstream-answers";
 import { JetStreamSession } from "./jetstream-session";
 import { parkingStreamName, topicStreamName } from "./nats-names";
 import {
@@ -53,7 +53,7 @@ export class RecordedPurge {
 	async run(sweep: TopicSweep, steps: PermittedSteps): Promise<void> {
 		if (sweep.signal.aborted) return;
 
-		const found = await this.sweepState(sweep);
+		const found = await this.maybeSweepState(sweep);
 		if (found === undefined) return;
 
 		const { record, writtenAtMs } = found.stored;
@@ -74,7 +74,7 @@ export class RecordedPurge {
 		);
 		if (completion === "held" || sweep.signal.aborted) return;
 
-		const completed = await this.sweepState(sweep);
+		const completed = await this.maybeSweepState(sweep);
 		if (completed === undefined) return;
 
 		if (completed.stored.record.intent !== undefined) return;
@@ -82,13 +82,14 @@ export class RecordedPurge {
 		await this.purgeBelowCutoff(sweep, steps, completed);
 	}
 
-	private async sweepState({
+	private async maybeSweepState({
 		topic,
 		periodMs,
 	}: TopicSweep): Promise<SweepState | undefined> {
 		const stored = await this.records.read(topic);
-		const info = await this.streamInfo(topicStreamName(topic));
-		const timed = info ?? (await this.streamInfo(parkingStreamName(topic)));
+		const info = await this.maybeStreamInfo(topicStreamName(topic));
+		const timed =
+			info ?? (await this.maybeStreamInfo(parkingStreamName(topic)));
 		if (timed === undefined) return undefined;
 
 		return { stored, info, now: { nowMs: serverTimeMs(timed), periodMs } };
@@ -269,8 +270,8 @@ export class RecordedPurge {
 		});
 	}
 
-	private streamInfo(stream: string): Promise<StreamInfo | undefined> {
-		return unlessMissing(() => this.session().manager.streams.info(stream));
+	private maybeStreamInfo(stream: string): Promise<StreamInfo | undefined> {
+		return maybeMissing(() => this.session().manager.streams.info(stream));
 	}
 }
 

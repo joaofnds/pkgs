@@ -14,9 +14,9 @@ import { NatsRetentionSweep } from "../src/nats-retention-sweep";
 import { createRecordStream } from "./support/create-record-stream";
 import { disconnectedAfter } from "./support/disconnected-after";
 import { dyingAtItsPurge } from "./support/dying-at-its-purge";
-import { expiredOf } from "./support/expired-of";
 import { interruptedAtPurgeOf } from "./support/interrupted-at-purge-of";
 import { JetStreamInspector } from "./support/jetstream-inspector";
+import { maybeExpiredOf } from "./support/maybe-expired-of";
 import { NOTHING } from "./support/nothing-lost";
 import { RecordedGaps } from "./support/recorded-gaps";
 import { recordingPurges } from "./support/recording-purges";
@@ -122,8 +122,8 @@ describe(NatsRetentionSweep, () => {
 				charge: await charge.stillParked(),
 				audit: await audit.stillParked(),
 				gaps: {
-					charge: await expiredOf(retention, charge.address),
-					audit: await expiredOf(retention, audit.address),
+					charge: await maybeExpiredOf(retention, charge.address),
+					audit: await maybeExpiredOf(retention, audit.address),
 				},
 			}).toEqual({
 				charge: charged.slice(1),
@@ -200,7 +200,7 @@ describe(NatsRetentionSweep, () => {
 			expect({
 				charge: await charge.stillParked(),
 				audit: await audit.stillParked(),
-				expired: await expiredOf(retention, charge.address),
+				expired: await maybeExpiredOf(retention, charge.address),
 			}).toEqual({
 				charge: [],
 				audit: audited,
@@ -258,7 +258,7 @@ describe(NatsRetentionSweep, () => {
 
 				expect({
 					parked: await charge.stillParked(),
-					expired: await expiredOf(retention, charge.address),
+					expired: await maybeExpiredOf(retention, charge.address),
 				}).toEqual({
 					parked: sequences.slice(3),
 					expired: { expired: 3, unknown: 0 },
@@ -395,7 +395,7 @@ describe(NatsRetentionSweep, () => {
 
 				expect({
 					parked: await charge.stillParked(),
-					expired: await expiredOf(retention, charge.address),
+					expired: await maybeExpiredOf(retention, charge.address),
 				}).toEqual({
 					parked: sequences.slice(3),
 					expired: { expired: 0, unknown: 1 },

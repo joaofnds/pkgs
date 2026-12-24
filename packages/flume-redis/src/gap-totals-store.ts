@@ -8,7 +8,7 @@ import {
 	Topic,
 } from "@joaofnds/flume";
 import { RedisConnection } from "./redis-connection";
-import { gapsKey, groupName, subscriptionOfGroup } from "./redis-keys";
+import { gapsKey, groupName, maybeSubscriptionOfGroup } from "./redis-keys";
 
 const GAP_FIELDS = [
 	"never",
@@ -57,7 +57,7 @@ export class GapTotalsStore {
 		const fields = await this.control.hGetAll(gapsKey(topic));
 
 		return [...countsByGroup(fields)].flatMap(([group, counts]) => {
-			const subscription = subscriptionOfGroup(topic, group);
+			const subscription = maybeSubscriptionOfGroup(topic, group);
 			if (subscription === undefined) return [];
 
 			return [

@@ -1,6 +1,6 @@
 import { ConnectionFilter } from "./fault-proxy";
 import { FrameReader } from "./frame-reader";
-import { natsFrameAt } from "./nats-frame";
+import { maybeNatsFrameAt } from "./nats-frame";
 
 const PUBLISHES: ReadonlySet<string> = new Set(["PUB", "HPUB"]);
 
@@ -8,7 +8,7 @@ export function dropNatsPublishes(
 	subject: string,
 	dropping: () => boolean = () => true,
 ): ConnectionFilter {
-	const requests = new FrameReader(natsFrameAt);
+	const requests = new FrameReader(maybeNatsFrameAt);
 	return {
 		request: (chunk) =>
 			Buffer.concat(

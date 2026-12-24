@@ -124,7 +124,7 @@ describe(RedisRetentionSweep, () => {
 			expect({
 				refusal,
 				remaining: await harness.topics.ids(topic),
-				parked: await harness.sweeps.expiredOf(chargeOf(topic)),
+				parked: await harness.sweeps.maybeExpiredOf(chargeOf(topic)),
 			}).toEqual({
 				refusal: expect.objectContaining({
 					constructor: SweepRefusedError,

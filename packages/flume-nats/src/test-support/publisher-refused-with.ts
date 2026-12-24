@@ -2,7 +2,7 @@ import { NatsPublisher } from "../nats-publisher";
 
 export function publisherRefusedWith(cause: Error): NatsPublisher {
 	return new NatsPublisher({
-		session: () => ({
+		maybeSession: () => ({
 			connection: { flush: async () => {}, closed: async () => {} },
 			state: { connected: true },
 		}),

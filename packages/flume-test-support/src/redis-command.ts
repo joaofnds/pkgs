@@ -7,7 +7,7 @@ export interface RedisCommand extends Framed {
 	readonly args: readonly string[];
 }
 
-function lineAt(
+function maybeLineAt(
 	bytes: Buffer,
 	offset: number,
 ): { readonly text: string; readonly next: number } | undefined {
@@ -26,15 +26,15 @@ function sizeIn(line: string): number {
 	return Number(line.slice(1));
 }
 
-export function commandAt(bytes: Buffer): RedisCommand | undefined {
-	const header = lineAt(bytes, 0);
+export function maybeCommandAt(bytes: Buffer): RedisCommand | undefined {
+	const header = maybeLineAt(bytes, 0);
 	if (!header) return undefined;
 
 	const args: string[] = [];
 	let offset = header.next;
 
 	for (let remaining = sizeIn(header.text); remaining > 0; remaining--) {
-		const size = lineAt(bytes, offset);
+		const size = maybeLineAt(bytes, offset);
 		if (!size) return undefined;
 
 		const end = size.next + sizeIn(size.text);

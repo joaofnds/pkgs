@@ -32,7 +32,7 @@ export class LedgerEmissions {
 		return emission;
 	}
 
-	find(emission: LedgerEmission): EmissionRecord | undefined {
+	maybeEmission(emission: LedgerEmission): EmissionRecord | undefined {
 		return this.records.get(emissionId(emission));
 	}
 
@@ -40,7 +40,7 @@ export class LedgerEmissions {
 		emissions: readonly LedgerEmission[],
 	): ReadonlyMap<string, StoredEvent> {
 		const confirmed = emissions
-			.map((emission) => this.find(emission))
+			.map((emission) => this.maybeEmission(emission))
 			.filter((recorded) => recorded !== undefined)
 			.filter(({ outcome }) => outcome === "confirmed");
 

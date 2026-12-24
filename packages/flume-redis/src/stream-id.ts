@@ -16,11 +16,11 @@ export class StreamId {
 	}
 
 	static canParse(id: string): boolean {
-		return partsOf(id) !== undefined;
+		return maybePartsOf(id) !== undefined;
 	}
 
 	static parse(id: string): StreamId {
-		const parts = partsOf(id);
+		const parts = maybePartsOf(id);
 		if (parts === undefined) throw new RangeError(`not a stream id: ${id}`);
 
 		return new StreamId(parts);
@@ -53,7 +53,7 @@ export class StreamId {
 	}
 }
 
-function partsOf(id: string): StreamIdParts | undefined {
+function maybePartsOf(id: string): StreamIdParts | undefined {
 	const [, ms, seq] = STREAM_ID.exec(id) ?? [];
 	if (ms === undefined || seq === undefined) return undefined;
 

@@ -60,7 +60,7 @@ export class TopicStreams {
 	) {}
 
 	async length(topic: Topic): Promise<number> {
-		const info = await this.requests.unlessMissing(() =>
+		const info = await this.requests.maybeMissing(() =>
 			this.session().manager.streams.info(topicStreamName(topic)),
 		);
 
@@ -69,7 +69,7 @@ export class TopicStreams {
 
 	async inspect(declaration: TopicDeclaration): Promise<BrokerResource> {
 		const { streams } = this.session().manager;
-		const info = await this.requests.unlessMissing(() =>
+		const info = await this.requests.maybeMissing(() =>
 			streams.info(topicStreamName(declaration.topic)),
 		);
 		if (info === undefined) return { kind: "absent" };
@@ -96,7 +96,7 @@ export class TopicStreams {
 
 	async reconcile(declaration: TopicDeclaration): Promise<void> {
 		const { streams } = this.session().manager;
-		const updated = await this.requests.unlessMissing(() =>
+		const updated = await this.requests.maybeMissing(() =>
 			streams.update(
 				topicStreamName(declaration.topic),
 				this.config(declaration),
@@ -121,10 +121,10 @@ export class TopicStreams {
 			parkingStreamName(topic),
 			redriveStreamName(topic),
 		])
-			await this.requests.unlessMissing(() => streams.delete(stream));
+			await this.requests.maybeMissing(() => streams.delete(stream));
 
 		for (const filter of [gapRecordSubject(topic), lossRecordSubject(topic)])
-			await this.requests.unlessMissing(() =>
+			await this.requests.maybeMissing(() =>
 				streams.purge(TOPOLOGY_STREAM, { filter }),
 			);
 	}
@@ -134,7 +134,7 @@ export class TopicStreams {
 		{ config }: StreamInfo,
 	): Promise<PresentTopic> {
 		const settings = this.settings(declaration, config);
-		const record = await this.record.info();
+		const record = await this.record.maybeInfo();
 		if (record === undefined) return { kind: "present", settings };
 
 		return {

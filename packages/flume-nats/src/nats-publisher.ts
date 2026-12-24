@@ -20,7 +20,7 @@ import { StreamPublisher } from "./stream-publisher";
 type PublishingConnection = Pick<NatsSession["connection"], "flush" | "closed">;
 
 export interface NatsPublisherOptions {
-	readonly session: () =>
+	readonly maybeSession: () =>
 		| {
 				readonly connection: PublishingConnection;
 				readonly state: { readonly connected: boolean };
@@ -35,7 +35,7 @@ export class NatsPublisher implements Publisher {
 
 	async publish(topic: Topic, body: Bytes, eventId: EventId): Promise<void> {
 		const { streams, deduplication } = this.options;
-		const session = this.options.session();
+		const session = this.options.maybeSession();
 		if (!session?.state.connected)
 			throw new PublishRefusedError("disconnected", eventId);
 

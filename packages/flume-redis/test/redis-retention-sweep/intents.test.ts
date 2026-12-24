@@ -61,8 +61,8 @@ describe(RedisRetentionSweep, () => {
 
 			expect({
 				leftByTheDeadSweep,
-				charge: await harness.sweeps.totalsOf(chargeOf(topic)),
-				audit: await harness.sweeps.totalsOf(
+				charge: await harness.sweeps.maybeTotalsOf(chargeOf(topic)),
+				audit: await harness.sweeps.maybeTotalsOf(
 					billingSubscription(topic, "audit"),
 				),
 				intents: await harness.intents.count(topic),
@@ -93,7 +93,7 @@ describe(RedisRetentionSweep, () => {
 				periodMs: SHORT_PERIOD_MS,
 			});
 
-			expect(await harness.sweeps.totalsOf(chargeOf(topic))).toEqual({
+			expect(await harness.sweeps.maybeTotalsOf(chargeOf(topic))).toEqual({
 				...NO_GAPS,
 				neverDelivered: exact(40),
 				unknown: 1,
@@ -141,7 +141,7 @@ describe(RedisRetentionSweep, () => {
 			await harness.sweeps.run(topic);
 
 			expect({
-				charge: await harness.sweeps.totalsOf(chargeOf(topic)),
+				charge: await harness.sweeps.maybeTotalsOf(chargeOf(topic)),
 				intents: await harness.intents.count(topic),
 			}).toEqual({ charge: { ...NO_GAPS, unknown: 250 }, intents: 0 });
 		});
@@ -182,7 +182,7 @@ describe(RedisRetentionSweep, () => {
 			await harness.sweeps.run(topic);
 
 			expect({
-				charge: await harness.sweeps.totalsOf(chargeOf(topic)),
+				charge: await harness.sweeps.maybeTotalsOf(chargeOf(topic)),
 				intents: await harness.intents.count(topic),
 			}).toEqual({
 				charge: { ...NO_GAPS, neverDelivered: exact(3) },
@@ -216,7 +216,7 @@ describe(RedisRetentionSweep, () => {
 				});
 
 				expect({
-					charge: await harness.sweeps.totalsOf(chargeOf(topic)),
+					charge: await harness.sweeps.maybeTotalsOf(chargeOf(topic)),
 					intents: await harness.intents.count(topic),
 				}).toEqual({ charge: undefined, intents: 0 });
 			});
@@ -246,7 +246,7 @@ describe(RedisRetentionSweep, () => {
 
 				expect({
 					remaining: (await harness.topics.ids(topic)).length,
-					totals: await harness.sweeps.totalsOf(chargeOf(topic)),
+					totals: await harness.sweeps.maybeTotalsOf(chargeOf(topic)),
 					counted,
 				}).toEqual({ remaining: 2, totals: undefined, counted: [] });
 			},
@@ -279,7 +279,7 @@ describe(RedisRetentionSweep, () => {
 
 				expect({
 					remaining: (await harness.topics.parkedIds(chargeOf(topic))).length,
-					totals: await harness.sweeps.expiredOf(chargeOf(topic)),
+					totals: await harness.sweeps.maybeExpiredOf(chargeOf(topic)),
 					expired,
 				}).toEqual({ remaining: 2, totals: undefined, expired: [] });
 			},
@@ -305,7 +305,7 @@ describe(RedisRetentionSweep, () => {
 
 			await harness.sweeps.run(topic, { by: contended });
 
-			expect(await harness.sweeps.totalsOf(chargeOf(topic))).toEqual({
+			expect(await harness.sweeps.maybeTotalsOf(chargeOf(topic))).toEqual({
 				...NO_GAPS,
 				neverDelivered: exact(3),
 			});
@@ -333,7 +333,7 @@ describe(RedisRetentionSweep, () => {
 				],
 			});
 
-			expect(await harness.sweeps.expiredOf(chargeOf(topic))).toEqual({
+			expect(await harness.sweeps.maybeExpiredOf(chargeOf(topic))).toEqual({
 				expired: 3,
 				unknown: 0,
 			});
@@ -393,8 +393,8 @@ describe(RedisRetentionSweep, () => {
 			});
 
 			expect({
-				charge: await harness.sweeps.expiredOf(chargeOf(topic)),
-				audit: await harness.sweeps.expiredOf(
+				charge: await harness.sweeps.maybeExpiredOf(chargeOf(topic)),
+				audit: await harness.sweeps.maybeExpiredOf(
 					billingSubscription(topic, "audit"),
 				),
 				counted,

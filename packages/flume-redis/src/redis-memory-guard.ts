@@ -108,7 +108,7 @@ function readingOf(info: string): MemoryReading {
 }
 
 function byteCount(reply: InfoReply, field: string): number {
-	const value = reply.field(field);
+	const value = reply.maybeField(field);
 	if (value === undefined || !/^\d+$/.test(value))
 		throw new UnreadableMemoryInfoError(field);
 
@@ -123,7 +123,7 @@ function maximumOf(reply: InfoReply): number | "unbounded" {
 }
 
 function policyOf(reply: InfoReply): string {
-	const policy = reply.field("maxmemory_policy");
+	const policy = reply.maybeField("maxmemory_policy");
 	if (policy === undefined || policy === "")
 		throw new UnreadableMemoryInfoError("maxmemory_policy");
 
@@ -131,7 +131,7 @@ function policyOf(reply: InfoReply): string {
 }
 
 function loadingOf(reply: InfoReply): boolean {
-	const loading = reply.field("loading");
+	const loading = reply.maybeField("loading");
 	if (loading !== "0" && loading !== "1")
 		throw new UnreadableMemoryInfoError("loading");
 

@@ -76,7 +76,7 @@ export function groupName({
 	return `${namespace}:${name}`;
 }
 
-export function subscriptionOfGroup(
+export function maybeSubscriptionOfGroup(
 	topic: Topic,
 	group: string,
 ): SubscriptionAddress | undefined {

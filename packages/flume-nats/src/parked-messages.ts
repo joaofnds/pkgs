@@ -1,9 +1,9 @@
 import { FlumeInstance, SubscriptionAddress } from "@joaofnds/flume";
 import { JetStreamManager, StoredMsg } from "@nats-io/jetstream";
-import { unlessMissing, untilAnswered } from "./jetstream-answers";
+import { maybeMissing, untilAnswered } from "./jetstream-answers";
 import { JetStreamSession } from "./jetstream-session";
 import { parkingStreamName, parkingSubject } from "./nats-names";
-import { firstOnSubject } from "./stream-lookups";
+import { maybeFirstOnSubject } from "./stream-lookups";
 
 export interface ParkedRange {
 	readonly from: number;
@@ -28,7 +28,7 @@ export class ParkedMessages {
 
 		while (messages.length < limit) {
 			const message = await untilAnswered(
-				() => firstParked(manager, subscription, next),
+				() => maybeFirstParked(manager, subscription, next),
 				{ clock, random, signal },
 			);
 			if (message === undefined) break;
@@ -41,13 +41,13 @@ export class ParkedMessages {
 	}
 }
 
-function firstParked(
+function maybeFirstParked(
 	manager: JetStreamManager,
 	subscription: SubscriptionAddress,
 	from: number,
 ): Promise<StoredMsg | undefined> {
-	return unlessMissing(() =>
-		firstOnSubject(manager, {
+	return maybeMissing(() =>
+		maybeFirstOnSubject(manager, {
 			stream: parkingStreamName(subscription.topic),
 			subject: parkingSubject(subscription),
 			from,

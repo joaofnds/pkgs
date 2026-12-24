@@ -7,10 +7,10 @@ import { declinesEvent } from "../handlers/declines-event";
 import { ending } from "../readings/ending";
 import { listed } from "../readings/listed";
 import { lostParkingsOf } from "../readings/lost-parkings-of";
+import { maybeParkedId } from "../readings/maybe-parked-id";
 import { outcomeOf } from "../readings/outcome-of";
 import { parkedCause } from "../readings/parked-cause";
 import { parkedExpiriesOf } from "../readings/parked-expiries-of";
-import { parkedId } from "../readings/parked-id";
 import { parkingCalls, refusedAs } from "../readings/parking-calls";
 import { parksOf } from "../readings/parks-of";
 import { charging } from "../setups/charging";
@@ -451,7 +451,7 @@ export const parkingCases = {
 			assertClaim({
 				claim:
 					"the listing holds the undecodable record between the two parked messages, with the error that refused it",
-				actual: parked.map(parkedId),
+				actual: parked.map(maybeParkedId),
 				expected: ["first", "InvalidDeadLetterError", "second"],
 			});
 		},

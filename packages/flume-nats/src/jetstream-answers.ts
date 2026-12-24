@@ -78,7 +78,7 @@ function resendDelayMs(resends: number): number {
 	);
 }
 
-export async function unlessMissing<T>(
+export async function maybeMissing<T>(
 	request: () => Promise<T>,
 ): Promise<T | undefined> {
 	try {

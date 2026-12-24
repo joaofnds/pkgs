@@ -142,7 +142,9 @@ describe(DeliveryLedger, () => {
 
 		describe("when the event is delivered again", () => {
 			it("keeps the publish confirmed", () => {
-				expect(ledger.outcome({ topic: ORDERS, key: ORDER })).toBe("confirmed");
+				expect(ledger.maybeOutcome({ topic: ORDERS, key: ORDER })).toBe(
+					"confirmed",
+				);
 			});
 		});
 	});

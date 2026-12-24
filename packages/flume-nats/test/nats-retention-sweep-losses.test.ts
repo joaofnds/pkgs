@@ -15,14 +15,14 @@ import { lossRecordSubject } from "../src/nats-names";
 import { NatsRetentionSweep } from "../src/nats-retention-sweep";
 import { alwaysWrittenFirstByAnother } from "./support/always-written-first-by-another";
 import { createRecordStream } from "./support/create-record-stream";
-import { expiredOf } from "./support/expired-of";
 import { JetStreamInspector } from "./support/jetstream-inspector";
+import { maybeExpiredOf } from "./support/maybe-expired-of";
+import { maybeTotalsOf } from "./support/maybe-totals-of";
 import { NOTHING } from "./support/nothing-lost";
 import { retentionSweepOver } from "./support/retention-sweep-over";
 import { SweptSubscription } from "./support/swept-subscription";
 import { SweptTopic } from "./support/swept-topic";
 import { topicSweep } from "./support/topic-sweep";
-import { totalsOf } from "./support/totals-of";
 import { writtenFirstByAnother } from "./support/written-first-by-another";
 
 const systemClock = new SystemClock();
@@ -53,7 +53,7 @@ describe(NatsRetentionSweep, () => {
 			await retention.lost(charge.address, "messages");
 			await retention.lost(charge.address, "messages");
 
-			expect(await totalsOf(retention, charge.address)).toEqual({
+			expect(await maybeTotalsOf(retention, charge.address)).toEqual({
 				...NOTHING,
 				unknown: 2,
 			});
@@ -62,7 +62,7 @@ describe(NatsRetentionSweep, () => {
 		it("adds an unknown count to the subscription's expired parked messages for each loss of its parking", async () => {
 			await retention.lost(charge.address, "parking");
 
-			expect(await expiredOf(retention, charge.address)).toEqual({
+			expect(await maybeExpiredOf(retention, charge.address)).toEqual({
 				expired: 0,
 				unknown: 1,
 			});
@@ -75,7 +75,7 @@ describe(NatsRetentionSweep, () => {
 
 			await retention.lost(charge.address, "messages");
 
-			expect(await totalsOf(retention, charge.address)).toEqual({
+			expect(await maybeTotalsOf(retention, charge.address)).toEqual({
 				...NOTHING,
 				neverDelivered: atMost(3),
 				unknown: 1,
@@ -99,7 +99,7 @@ describe(NatsRetentionSweep, () => {
 					),
 				);
 
-				expect(await totalsOf(retention, charge.address)).toEqual({
+				expect(await maybeTotalsOf(retention, charge.address)).toEqual({
 					...NOTHING,
 					unknown: 5,
 				});
@@ -127,13 +127,13 @@ describe(NatsRetentionSweep, () => {
 					2_000,
 					systemClock,
 				);
-				const beforeTheWait = await totalsOf(retention, charge.address);
+				const beforeTheWait = await maybeTotalsOf(retention, charge.address);
 				clock.advance(2 * LOSS_RETRY_DELAY_MS);
 				await recorded;
 
 				expect({
 					beforeTheWait,
-					afterIt: await totalsOf(retention, charge.address),
+					afterIt: await maybeTotalsOf(retention, charge.address),
 				}).toEqual({
 					beforeTheWait: undefined,
 					afterIt: { ...NOTHING, unknown: 1 },
@@ -159,7 +159,7 @@ describe(NatsRetentionSweep, () => {
 
 				expect({
 					failure,
-					totals: await totalsOf(retention, charge.address),
+					totals: await maybeTotalsOf(retention, charge.address),
 				}).toEqual({
 					failure: new LossRecordContendedError(lossRecordSubject(topic)),
 					totals: undefined,

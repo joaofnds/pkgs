@@ -1,6 +1,6 @@
 import { SettlementUnconfirmedError } from "@joaofnds/flume";
 import { Msg, NatsConnection, nanos } from "@nats-io/transport-node";
-import { parseAckSubject } from "./ack-subject";
+import { maybeAckSubject } from "./ack-subject";
 import { wentUnanswered } from "./jetstream-answers";
 import { JetStreamDelivery } from "./nats-delivered-message";
 import { NotAJetStreamDeliveryError } from "./not-a-jetstream-delivery-error";
@@ -21,7 +21,7 @@ export class ReplyDelivery implements JetStreamDelivery {
 	) {
 		this.reply = msg.reply ?? "";
 
-		const ack = parseAckSubject(this.reply);
+		const ack = maybeAckSubject(this.reply);
 		if (ack === undefined) throw new NotAJetStreamDeliveryError(this.reply);
 
 		this.data = msg.data;
@@ -64,7 +64,7 @@ export function settlesDeliveryOf(
 	{ stream, consumer }: { readonly stream: string; readonly consumer: string },
 	subject: string,
 ): boolean {
-	const ack = parseAckSubject(subject);
+	const ack = maybeAckSubject(subject);
 
 	return ack?.stream === stream && ack.consumer === consumer;
 }

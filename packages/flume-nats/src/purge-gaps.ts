@@ -4,7 +4,7 @@ import { JetStreamSession } from "./jetstream-session";
 import { listedConsumers } from "./listed-consumers";
 import {
 	consumerName,
-	subscriptionOfPosition,
+	maybeSubscriptionOfPosition,
 	topicStreamName,
 } from "./nats-names";
 import {
@@ -23,7 +23,7 @@ export async function purgeGaps(
 	let gaps: TotalsByConsumer = {};
 
 	for (const consumer of consumers) {
-		const subscription = subscriptionOfPosition(topic, consumer.name);
+		const subscription = maybeSubscriptionOfPosition(topic, consumer.name);
 		if (subscription === undefined) continue;
 
 		const position = positionOf(consumer);

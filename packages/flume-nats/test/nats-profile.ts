@@ -18,7 +18,7 @@ import {
 	usernamePasswordAuthenticator,
 } from "@nats-io/transport-node";
 import { natsBroker } from "../src/index";
-import { unlessMissing } from "../src/jetstream-answers";
+import { maybeMissing } from "../src/jetstream-answers";
 import {
 	consumerName,
 	parkingStreamName,
@@ -110,7 +110,7 @@ export const nats: BrokerProfile = {
 				subscription: Subscription,
 				instanceId: string,
 			) => {
-				await unlessMissing(() =>
+				await maybeMissing(() =>
 					consumers.delete(
 						topicStreamName(subscription.topic),
 						positionName(subscription, instanceId),
@@ -121,7 +121,7 @@ export const nats: BrokerProfile = {
 				subscription: Subscription,
 				instanceId: string,
 			) => {
-				const position = await unlessMissing(() =>
+				const position = await maybeMissing(() =>
 					consumers.info(
 						topicStreamName(subscription.topic),
 						positionName(subscription, instanceId),
@@ -131,14 +131,14 @@ export const nats: BrokerProfile = {
 				return position === undefined;
 			},
 			topicHeld: async (topic: Topic) => {
-				const stream = await unlessMissing(() =>
+				const stream = await maybeMissing(() =>
 					streams.info(topicStreamName(topic)),
 				);
 
 				return stream !== undefined;
 			},
 			topicLength: async (topic: Topic) => {
-				const stream = await unlessMissing(() =>
+				const stream = await maybeMissing(() =>
 					streams.info(topicStreamName(topic)),
 				);
 

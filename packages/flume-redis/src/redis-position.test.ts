@@ -1,9 +1,9 @@
 import { describe, expect, it } from "bun:test";
 import { DeliveryMode, SubscriptionAddress, Topic } from "@joaofnds/flume";
 import {
-	instancePositionOfGroup,
+	maybeInstancePositionOfGroup,
+	maybeSubscriptionOfPosition,
 	positionOf,
-	subscriptionOfPosition,
 } from "./redis-position";
 import { refreshCacheSubscription } from "./test-support/refresh-cache-subscription";
 
@@ -41,7 +41,7 @@ describe(positionOf, () => {
 	});
 });
 
-describe(instancePositionOfGroup, () => {
+describe(maybeInstancePositionOfGroup, () => {
 	const orders = new Topic("orders");
 
 	it("reads the subscription and instance of a broadcast group", () => {
@@ -50,7 +50,7 @@ describe(instancePositionOfGroup, () => {
 			FIRST,
 		);
 
-		expect(instancePositionOfGroup(orders, group)).toEqual({
+		expect(maybeInstancePositionOfGroup(orders, group)).toEqual({
 			subscription: new SubscriptionAddress({
 				topic: orders,
 				namespace: "billing",
@@ -69,11 +69,11 @@ describe(instancePositionOfGroup, () => {
 		["a group of another kind", `billing:refresh-cache:x:${FIRST}`],
 		["a group named after no instance", "billing:refresh-cache:b:instance-a"],
 	])("reads no instance position from %s", (_, group) => {
-		expect(instancePositionOfGroup(orders, group)).toBeUndefined();
+		expect(maybeInstancePositionOfGroup(orders, group)).toBeUndefined();
 	});
 });
 
-describe(subscriptionOfPosition, () => {
+describe(maybeSubscriptionOfPosition, () => {
 	const orders = new Topic("orders");
 	const refreshCache = new SubscriptionAddress({
 		topic: orders,
@@ -87,13 +87,13 @@ describe(subscriptionOfPosition, () => {
 	])("reads the subscription whose position %s is", (_, delivery) => {
 		const { group } = positionOf(refreshCacheSubscription(delivery), FIRST);
 
-		expect(subscriptionOfPosition(orders, group)).toEqual(refreshCache);
+		expect(maybeSubscriptionOfPosition(orders, group)).toEqual(refreshCache);
 	});
 
 	it.each([
 		["a group of another kind", `billing:refresh-cache:x:${FIRST}`],
 		["a group named after no instance", "billing:refresh-cache:b:Instance-A"],
 	])("reads no subscription from %s", (_, group) => {
-		expect(subscriptionOfPosition(orders, group)).toBeUndefined();
+		expect(maybeSubscriptionOfPosition(orders, group)).toBeUndefined();
 	});
 });

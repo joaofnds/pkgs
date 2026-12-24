@@ -11,7 +11,7 @@ import { RedisConnection } from "./redis-connection";
 import { topicStreamKey } from "./redis-keys";
 import {
 	instancePositionGroup,
-	instancePositionOfGroup,
+	maybeInstancePositionOfGroup,
 } from "./redis-position";
 import { isErrorCode } from "./reply-codes";
 import { destroyGroup, groupsOf, requireDeleted } from "./stream-groups";
@@ -65,10 +65,10 @@ export class InstancePositions {
 		const positions: ObservedPosition[] = [];
 
 		for (const { name } of await groupsOf(this.control, stream)) {
-			const position = instancePositionOfGroup(topic, name);
+			const position = maybeInstancePositionOfGroup(topic, name);
 			if (position === undefined) continue;
 
-			const consumers = await this.consumersOf({ stream, group: name });
+			const consumers = await this.maybeConsumersOf({ stream, group: name });
 			if (consumers === undefined) continue;
 
 			const activity = activityOf(consumers, position.instanceId);
@@ -79,7 +79,7 @@ export class InstancePositions {
 		return positions;
 	}
 
-	private async consumersOf({
+	private async maybeConsumersOf({
 		stream,
 		group,
 	}: {

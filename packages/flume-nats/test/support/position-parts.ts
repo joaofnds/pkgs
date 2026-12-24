@@ -1,6 +1,6 @@
 import { Subscription } from "@joaofnds/flume";
 import { JetStreamManager } from "@nats-io/jetstream";
-import { unlessMissing } from "../../src/jetstream-answers";
+import { maybeMissing } from "../../src/jetstream-answers";
 import {
 	consumerName,
 	parkingStreamName,
@@ -36,7 +36,7 @@ async function consumerOn(
 	manager: JetStreamManager,
 	{ stream, consumer }: { readonly stream: string; readonly consumer: string },
 ): Promise<readonly string[]> {
-	const info = await unlessMissing(() =>
+	const info = await maybeMissing(() =>
 		manager.consumers.info(stream, consumer),
 	);
 
@@ -47,7 +47,7 @@ async function storedOn(
 	manager: JetStreamManager,
 	{ stream, subject }: { readonly stream: string; readonly subject: string },
 ): Promise<readonly string[]> {
-	const info = await unlessMissing(() =>
+	const info = await maybeMissing(() =>
 		manager.streams.info(stream, { subjects_filter: subject }),
 	);
 

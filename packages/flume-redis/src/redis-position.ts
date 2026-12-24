@@ -6,7 +6,7 @@ import {
 	SubscriptionAddress,
 	Topic,
 } from "@joaofnds/flume";
-import { groupName, subscriptionOfGroup } from "./redis-keys";
+import { groupName, maybeSubscriptionOfGroup } from "./redis-keys";
 
 const COMPETING_CONSUMER = "competing";
 const BROADCAST_MARKER = "b";
@@ -36,7 +36,7 @@ export function instancePositionGroup({
 	return `${groupName(subscription)}:${BROADCAST_MARKER}:${instanceId}`;
 }
 
-export function instancePositionOfGroup(
+export function maybeInstancePositionOfGroup(
 	topic: Topic,
 	group: string,
 ): InstancePosition | undefined {
@@ -46,7 +46,7 @@ export function instancePositionOfGroup(
 
 	if (rest.length > 0) return undefined;
 
-	const subscription = subscriptionOfGroup(
+	const subscription = maybeSubscriptionOfGroup(
 		topic,
 		groupName({ namespace, name }),
 	);
@@ -54,12 +54,12 @@ export function instancePositionOfGroup(
 	return subscription === undefined ? undefined : { subscription, instanceId };
 }
 
-export function subscriptionOfPosition(
+export function maybeSubscriptionOfPosition(
 	topic: Topic,
 	group: string,
 ): SubscriptionAddress | undefined {
 	return (
-		subscriptionOfGroup(topic, group) ??
-		instancePositionOfGroup(topic, group)?.subscription
+		maybeSubscriptionOfGroup(topic, group) ??
+		maybeInstancePositionOfGroup(topic, group)?.subscription
 	);
 }

@@ -4,7 +4,7 @@ import { TappedBroker } from "../src/tapped-broker";
 
 export function withholdingAnswers(
 	factory: BrokerFactory,
-	withheld: () => Promise<void> | undefined,
+	maybeWithheld: () => Promise<void> | undefined,
 ): BrokerFactory {
 	return (instance) =>
 		new TappedBroker(factory(instance), {
@@ -12,12 +12,12 @@ export function withholdingAnswers(
 				altered(message, {
 					ack: async () => {
 						await message.ack();
-						await withheld();
+						await maybeWithheld();
 					},
 				}),
 			publish: async (send) => {
 				await send();
-				await withheld();
+				await maybeWithheld();
 			},
 		});
 }

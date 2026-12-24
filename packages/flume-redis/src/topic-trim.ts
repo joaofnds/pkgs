@@ -108,7 +108,7 @@ async function planChunk(
 	if (await streamDeleted(connection, stream)) return "nothing-aged";
 
 	const info = await connection.xInfoStream(stream);
-	const first = firstEntry(info);
+	const first = maybeFirstEntry(info);
 	if (first === undefined || !first.isBefore(ageCutoff)) return "nothing-aged";
 
 	const positions = groupPositions(await connection.xInfoGroups(stream));
@@ -170,7 +170,7 @@ async function trimChunk(
 	const gaps = chunkGaps(topic, trimmed, {
 		first,
 		cutoff,
-		removedUntil: firstEntry(after) ?? cutoff,
+		removedUntil: maybeFirstEntry(after) ?? cutoff,
 		removed,
 		deletedUncounted,
 	});
@@ -214,7 +214,7 @@ function chunkCutoff(
 	return cutoff;
 }
 
-function firstEntry(info: {
+function maybeFirstEntry(info: {
 	readonly "first-entry"?: { readonly id: unknown } | null;
 }): StreamId | undefined {
 	const id = info["first-entry"]?.id;

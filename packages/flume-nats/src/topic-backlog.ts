@@ -5,7 +5,7 @@ import {
 } from "@joaofnds/flume";
 import { ConsumerInfo, JetStreamManager } from "@nats-io/jetstream";
 import { declaredSubscriptions } from "./declared-subscriptions";
-import { unlessMissing } from "./jetstream-answers";
+import { maybeMissing } from "./jetstream-answers";
 import {
 	consumerName,
 	parkingStreamName,
@@ -22,7 +22,7 @@ export async function topicBacklog(
 	const subscriptions = await declaredSubscriptions(manager, topic);
 	const backlogs = await Promise.all(
 		subscriptions.map(async (subscription) => {
-			const consumer = await competingConsumer(manager, subscription);
+			const consumer = await maybeCompetingConsumer(manager, subscription);
 			if (consumer === undefined) return [];
 
 			return [
@@ -38,11 +38,11 @@ export async function topicBacklog(
 	return backlogs.flat();
 }
 
-function competingConsumer(
+function maybeCompetingConsumer(
 	manager: JetStreamManager,
 	subscription: SubscriptionAddress,
 ): Promise<ConsumerInfo | undefined> {
-	return unlessMissing(() =>
+	return maybeMissing(() =>
 		manager.consumers.info(
 			topicStreamName(subscription.topic),
 			consumerName(subscription),
@@ -54,7 +54,7 @@ async function parkedBySubject(
 	manager: JetStreamManager,
 	topic: Topic,
 ): Promise<Readonly<Record<string, number>>> {
-	const parking = await unlessMissing(() =>
+	const parking = await maybeMissing(() =>
 		manager.streams.info(parkingStreamName(topic), {
 			subjects_filter: parkingSubjects(topic),
 		}),

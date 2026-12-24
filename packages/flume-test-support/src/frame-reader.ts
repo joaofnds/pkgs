@@ -10,7 +10,9 @@ export interface ReadFrame<F extends Framed> {
 export class FrameReader<F extends Framed> {
 	private unread = Buffer.alloc(0);
 
-	constructor(private readonly frameAt: (bytes: Buffer) => F | undefined) {}
+	constructor(
+		private readonly maybeFrameAt: (bytes: Buffer) => F | undefined,
+	) {}
 
 	read(chunk: Buffer): ReadFrame<F>[] {
 		this.unread = Buffer.concat([this.unread, chunk]);
@@ -18,9 +20,9 @@ export class FrameReader<F extends Framed> {
 		const frames: ReadFrame<F>[] = [];
 
 		for (
-			let frame = this.frameAt(this.unread);
+			let frame = this.maybeFrameAt(this.unread);
 			frame;
-			frame = this.frameAt(this.unread)
+			frame = this.maybeFrameAt(this.unread)
 		) {
 			frames.push({ frame, bytes: this.unread.subarray(0, frame.length) });
 			this.unread = this.unread.subarray(frame.length);

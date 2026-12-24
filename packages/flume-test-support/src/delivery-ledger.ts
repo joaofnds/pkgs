@@ -98,8 +98,8 @@ export class DeliveryLedger {
 		};
 	}
 
-	outcome(emission: LedgerEmission): LedgerPublishOutcome | undefined {
-		return this.emissions.find(emission)?.outcome;
+	maybeOutcome(emission: LedgerEmission): LedgerPublishOutcome | undefined {
+		return this.emissions.maybeEmission(emission)?.outcome;
 	}
 
 	confirmedEvents(
@@ -122,7 +122,7 @@ export class DeliveryLedger {
 	}
 
 	observe({ destination, key, kind, recordId }: LedgerObservation): void {
-		const entitled = this.entitled(destination, key);
+		const entitled = this.maybeEntitled(destination, key);
 
 		if (entitled) entitled.watch.evidenceOf(key).record({ kind, recordId });
 		else this.fail({ destination, key, problem: "no-entitlement" });
@@ -348,7 +348,7 @@ export class DeliveryLedger {
 		key: string,
 		message: DeliveredMessage,
 	): DeliveredMessage {
-		const entitled = this.entitled(destination, key);
+		const entitled = this.maybeEntitled(destination, key);
 		if (!entitled) {
 			this.fail({ destination, key, problem: "no-entitlement" });
 			return message;
@@ -368,14 +368,17 @@ export class DeliveryLedger {
 		return deliveries.add(message);
 	}
 
-	private entitled(
+	private maybeEntitled(
 		destination: LedgerDestination,
 		key: string,
 	):
 		| { readonly watch: LedgerWatch; readonly emission: EmissionRecord }
 		| undefined {
 		const watch = this.watches.get(destinationId(destination));
-		const emission = this.emissions.find({ topic: destination.topic, key });
+		const emission = this.emissions.maybeEmission({
+			topic: destination.topic,
+			key,
+		});
 
 		return watch && emission && watch.owed(emission)
 			? { watch, emission }

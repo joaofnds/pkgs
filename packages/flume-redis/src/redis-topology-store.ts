@@ -30,7 +30,7 @@ import {
 	sweepLockKey,
 	topicStreamKey,
 } from "./redis-keys";
-import { instancePositionOfGroup, positionOf } from "./redis-position";
+import { maybeInstancePositionOfGroup, positionOf } from "./redis-position";
 import { RedisTransactions } from "./redis-transactions";
 import { serverTimeMs } from "./server-time";
 import { destroyGroup, groupsOf } from "./stream-groups";
@@ -224,7 +224,7 @@ export class RedisTopologyStore implements TopologyStore {
 			.map(({ name }) => String(name))
 			.filter(
 				(group) =>
-					instancePositionOfGroup(topic, group)?.subscription.key() ===
+					maybeInstancePositionOfGroup(topic, group)?.subscription.key() ===
 					subscription.key(),
 			);
 

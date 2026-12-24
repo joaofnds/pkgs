@@ -68,19 +68,19 @@ export class SweepRuns {
 		return counted;
 	}
 
-	async totalsOf(
+	async maybeTotalsOf(
 		subscription: SubscriptionAddress,
 	): Promise<GapTotals | undefined> {
-		return (await this.gapsOf(subscription))?.totals;
+		return (await this.maybeGapsOf(subscription))?.totals;
 	}
 
-	async expiredOf(
+	async maybeExpiredOf(
 		subscription: SubscriptionAddress,
 	): Promise<ParkedExpiryTotals | undefined> {
-		return (await this.gapsOf(subscription))?.parked;
+		return (await this.maybeGapsOf(subscription))?.parked;
 	}
 
-	private async gapsOf(
+	private async maybeGapsOf(
 		address: SubscriptionAddress,
 	): Promise<SubscriptionGaps | undefined> {
 		const gaps = await this.retention.gaps(address.topic);

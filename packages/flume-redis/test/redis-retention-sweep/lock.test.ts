@@ -48,7 +48,7 @@ describe(RedisRetentionSweep, () => {
 			expect({
 				remaining: await harness.topics.ids(topic),
 				counted,
-				totals: await harness.sweeps.totalsOf(chargeOf(topic)),
+				totals: await harness.sweeps.maybeTotalsOf(chargeOf(topic)),
 			}).toEqual({ remaining: ids, counted: [], totals: undefined });
 		});
 	});

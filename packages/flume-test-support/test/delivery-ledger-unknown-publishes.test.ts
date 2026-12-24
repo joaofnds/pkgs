@@ -71,7 +71,9 @@ describe(DeliveryLedger, () => {
 		});
 
 		it("records the outcome as unknown", () => {
-			expect(ledger.outcome({ topic: ORDERS, key: ORDER })).toBe("unknown");
+			expect(ledger.maybeOutcome({ topic: ORDERS, key: ORDER })).toBe(
+				"unknown",
+			);
 		});
 
 		it("rejects with the publish failure and the read's", async () => {
@@ -165,7 +167,7 @@ describe(DeliveryLedger, () => {
 		});
 
 		it("records the publish as found once a broker read finds its event", () => {
-			expect(ledger.outcome({ topic: ORDERS, key: ORDER })).toBe("found");
+			expect(ledger.maybeOutcome({ topic: ORDERS, key: ORDER })).toBe("found");
 		});
 	});
 
@@ -324,7 +326,9 @@ describe(DeliveryLedger, () => {
 
 				await rejectionOf(emitted.settled);
 
-				expect(ledger.outcome({ topic: ORDERS, key: ORDER })).toBe("found");
+				expect(ledger.maybeOutcome({ topic: ORDERS, key: ORDER })).toBe(
+					"found",
+				);
 			},
 		);
 	});
@@ -354,7 +358,9 @@ describe(DeliveryLedger, () => {
 				await landHeldPublish(app.broker);
 				await rejectionOf(emitted.settled);
 
-				expect(ledger.outcome({ topic: ORDERS, key: ORDER })).toBe("found");
+				expect(ledger.maybeOutcome({ topic: ORDERS, key: ORDER })).toBe(
+					"found",
+				);
 			},
 		);
 	});
@@ -388,7 +394,7 @@ describe(DeliveryLedger, () => {
 		});
 
 		it("records the publish as found", () => {
-			expect(ledger.outcome({ topic: ORDERS, key: ORDER })).toBe("found");
+			expect(ledger.maybeOutcome({ topic: ORDERS, key: ORDER })).toBe("found");
 		});
 	});
 
@@ -521,7 +527,7 @@ describe(DeliveryLedger, () => {
 		it("records the publish as found", async () => {
 			await landHeldPublish(app.broker);
 
-			expect(ledger.outcome({ topic: ORDERS, key: ORDER })).toBe("found");
+			expect(ledger.maybeOutcome({ topic: ORDERS, key: ORDER })).toBe("found");
 		});
 	});
 

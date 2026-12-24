@@ -100,7 +100,7 @@ export class NatsBroker implements Broker {
 		);
 		this.streams = new StreamPublisher(() => this.open(), instance);
 		this.publisher = new NatsPublisher({
-			session: () => this.session,
+			maybeSession: () => this.session,
 			streams: this.streams,
 			deduplication,
 		});

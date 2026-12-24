@@ -12,7 +12,7 @@ export async function trimAcknowledged(
 	withoutGroups: RemovedWithoutGroups,
 	signal: AbortSignal,
 ): Promise<void> {
-	const bound = await acknowledgedBound(control, stream, withoutGroups);
+	const bound = await maybeAcknowledgedBound(control, stream, withoutGroups);
 	if (bound === undefined) return;
 
 	const id = bound.toString();
@@ -32,14 +32,14 @@ export async function trimAcknowledged(
 	} while (!signal.aborted);
 }
 
-async function acknowledgedBound(
+async function maybeAcknowledgedBound(
 	control: RedisConnection,
 	stream: string,
 	withoutGroups: RemovedWithoutGroups,
 ): Promise<StreamId | undefined> {
 	// Read after the groups, it could pass one created in between, and the trim
 	// would take that group's entries.
-	const last = await lastGeneratedId(control, stream);
+	const last = await maybeLastGeneratedId(control, stream);
 	const groups = await groupsOf(control, stream);
 	if (groups.length === 0) {
 		if (withoutGroups === "nothing") return undefined;
@@ -50,7 +50,7 @@ async function acknowledgedBound(
 	let least: StreamId | undefined;
 
 	for (const group of groups) {
-		const bound = await groupBound(control, stream, group);
+		const bound = await maybeGroupBound(control, stream, group);
 		if (bound === undefined) continue;
 
 		if (least === undefined || bound.isBefore(least)) least = bound;
@@ -59,7 +59,7 @@ async function acknowledgedBound(
 	return least;
 }
 
-async function groupBound(
+async function maybeGroupBound(
 	control: RedisConnection,
 	stream: string,
 	group: StreamGroups[number],
@@ -80,7 +80,7 @@ async function groupBound(
 	}
 }
 
-async function lastGeneratedId(
+async function maybeLastGeneratedId(
 	control: RedisConnection,
 	stream: string,
 ): Promise<StreamId | undefined> {

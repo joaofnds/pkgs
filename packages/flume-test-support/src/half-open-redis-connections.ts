@@ -1,6 +1,6 @@
 import { ConnectionFilter } from "./fault-proxy";
 import { FrameReader } from "./frame-reader";
-import { commandAt } from "./redis-command";
+import { maybeCommandAt } from "./redis-command";
 import { UnnamedConnectionError } from "./unnamed-connection-error";
 
 interface Connection {
@@ -12,7 +12,7 @@ export class HalfOpenRedisConnections {
 
 	filter(): ConnectionFilter {
 		const connection: Connection = { silenced: false };
-		const requests = new FrameReader(commandAt);
+		const requests = new FrameReader(maybeCommandAt);
 
 		return {
 			request: (chunk) => {

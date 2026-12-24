@@ -14,7 +14,7 @@ export interface NatsFrame extends Framed {
 	readonly args: readonly string[];
 }
 
-export function natsFrameAt(bytes: Buffer): NatsFrame | undefined {
+export function maybeNatsFrameAt(bytes: Buffer): NatsFrame | undefined {
 	const lineEnd = bytes.indexOf(LINE_END);
 	if (lineEnd < 0) return undefined;
 

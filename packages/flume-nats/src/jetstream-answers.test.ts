@@ -10,8 +10,8 @@ import {
 import {
 	FIRST_RESEND_DELAY_MS,
 	isLostWrite,
+	maybeMissing,
 	meetsAnotherWrite,
-	unlessMissing,
 	untilAnswered,
 } from "./jetstream-answers";
 import { apiError } from "./test-support/api-error";
@@ -195,13 +195,13 @@ describe(untilAnswered, () => {
 	});
 });
 
-describe(unlessMissing, () => {
+describe(maybeMissing, () => {
 	it.each([
 		{ missing: "stream", code: JetStreamApiCodes.StreamNotFound },
 		{ missing: "consumer", code: JetStreamApiCodes.ConsumerNotFound },
 	])("resolves none for a missing $missing", async ({ code }) => {
 		expect(
-			await unlessMissing(() => Promise.reject(apiError(code))),
+			await maybeMissing(() => Promise.reject(apiError(code))),
 		).toBeUndefined();
 	});
 
@@ -210,7 +210,7 @@ describe(unlessMissing, () => {
 			const refusal = apiError(JetStreamApiCodes.NoMessageFound);
 
 			expect(
-				await rejectionOf(unlessMissing(() => Promise.reject(refusal))),
+				await rejectionOf(maybeMissing(() => Promise.reject(refusal))),
 			).toBe(refusal);
 		});
 	});

@@ -114,23 +114,23 @@ export function subscriptionEntriesFilter(topic: Topic): string {
 	return `${subscriptionEntriesPrefix(topic)}>`;
 }
 
-export function subscriptionOfEntrySubject(
+export function maybeSubscriptionOfEntrySubject(
 	topic: Topic,
 	subject: string,
 ): SubscriptionAddress | undefined {
 	const { length } = subscriptionEntriesPrefix(topic);
 
-	return subscriptionNamed(topic, subject.slice(length).split("."));
+	return maybeSubscriptionNamed(topic, subject.slice(length).split("."));
 }
 
-export function subscriptionOfConsumer(
+export function maybeSubscriptionOfConsumer(
 	topic: Topic,
 	consumer: string,
 ): SubscriptionAddress | undefined {
-	return subscriptionNamed(topic, consumer.split("__"));
+	return maybeSubscriptionNamed(topic, consumer.split("__"));
 }
 
-export function subscriptionOfPosition(
+export function maybeSubscriptionOfPosition(
 	topic: Topic,
 	consumer: string,
 ): SubscriptionAddress | undefined {
@@ -138,7 +138,7 @@ export function subscriptionOfPosition(
 	const subscription = tokens.slice(0, 2);
 	const instance = tokens.slice(2);
 
-	return subscriptionNamed(
+	return maybeSubscriptionNamed(
 		topic,
 		namesInstance(instance) ? subscription : tokens,
 	);
@@ -154,7 +154,7 @@ function namesInstance([
 	);
 }
 
-function subscriptionNamed(
+function maybeSubscriptionNamed(
 	topic: Topic,
 	tokens: readonly string[],
 ): SubscriptionAddress | undefined {

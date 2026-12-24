@@ -18,7 +18,7 @@ import {
 import { readStoredEntry } from "./read-stored-entry";
 import { serverTimeMs } from "./server-time";
 import { SharedStreams } from "./shared-streams";
-import { lastOnSubject } from "./stream-lookups";
+import { maybeLastOnSubject } from "./stream-lookups";
 
 export class RecordStream {
 	constructor(
@@ -27,14 +27,14 @@ export class RecordStream {
 		private readonly shared: SharedStreams,
 	) {}
 
-	info(): Promise<StreamInfo | undefined> {
-		return this.requests.unlessMissing(() =>
+	maybeInfo(): Promise<StreamInfo | undefined> {
+		return this.requests.maybeMissing(() =>
 			this.session().manager.streams.info(TOPOLOGY_STREAM),
 		);
 	}
 
 	async serverTime(): Promise<number> {
-		const info = await this.info();
+		const info = await this.maybeInfo();
 		if (info === undefined) throw new TopologyLostError({ lost: ["messages"] });
 
 		return serverTimeMs(info);
@@ -52,7 +52,7 @@ export class RecordStream {
 		address: TopologyEntryAddress,
 		entryAt: EntryAt,
 	): Promise<Bytes> {
-		const info = (await this.info()) ?? (await this.createStream());
+		const info = (await this.maybeInfo()) ?? (await this.createStream());
 		const entry = entryAt(serverTimeMs(info));
 		if (await this.write(address, entry, { over: 0 })) return entry;
 
@@ -68,8 +68,8 @@ export class RecordStream {
 		{ current, next }: EntryReplacement,
 	): Promise<boolean> {
 		const { manager } = this.session();
-		const stored = await this.requests.unlessMissing(() =>
-			lastOnSubject(manager, {
+		const stored = await this.requests.maybeMissing(() =>
+			maybeLastOnSubject(manager, {
 				stream: TOPOLOGY_STREAM,
 				subject: entrySubject(address),
 			}),

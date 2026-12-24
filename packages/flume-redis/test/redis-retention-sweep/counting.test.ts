@@ -46,7 +46,7 @@ describe(RedisRetentionSweep, () => {
 
 		await harness.sweeps.run(topic);
 
-		expect(await harness.sweeps.totalsOf(chargeOf(topic))).toEqual({
+		expect(await harness.sweeps.maybeTotalsOf(chargeOf(topic))).toEqual({
 			...NO_GAPS,
 			neverDelivered: exact(3),
 		});
@@ -62,7 +62,7 @@ describe(RedisRetentionSweep, () => {
 
 		await harness.sweeps.run(topic);
 
-		expect(await harness.sweeps.totalsOf(chargeOf(topic))).toEqual({
+		expect(await harness.sweeps.maybeTotalsOf(chargeOf(topic))).toEqual({
 			...NO_GAPS,
 			removedWhilePending: exact(2),
 		});
@@ -78,7 +78,7 @@ describe(RedisRetentionSweep, () => {
 
 		await harness.sweeps.run(topic);
 
-		expect(await harness.sweeps.totalsOf(chargeOf(topic))).toBeUndefined();
+		expect(await harness.sweeps.maybeTotalsOf(chargeOf(topic))).toBeUndefined();
 	});
 
 	it("adds what each broadcast instance had yet to receive to its subscription's totals, with no field of the instance's own", async () => {
@@ -102,7 +102,7 @@ describe(RedisRetentionSweep, () => {
 			"billing:charge:later": 5,
 		});
 
-		expect(await harness.sweeps.totalsOf(chargeOf(topic))).toEqual({
+		expect(await harness.sweeps.maybeTotalsOf(chargeOf(topic))).toEqual({
 			...NO_GAPS,
 			neverDelivered: exact(1),
 		});
@@ -117,7 +117,7 @@ describe(RedisRetentionSweep, () => {
 
 		await harness.sweeps.run(topic, { cutoffServerMs: CUTOFF_MS + 1 });
 
-		expect(await harness.sweeps.totalsOf(chargeOf(topic))).toEqual({
+		expect(await harness.sweeps.maybeTotalsOf(chargeOf(topic))).toEqual({
 			...NO_GAPS,
 			neverDelivered: exact(4),
 		});
@@ -183,7 +183,7 @@ describe(RedisRetentionSweep, () => {
 
 			await harness.sweeps.run(topic);
 
-			expect(await harness.sweeps.totalsOf(chargeOf(topic))).toEqual({
+			expect(await harness.sweeps.maybeTotalsOf(chargeOf(topic))).toEqual({
 				...NO_GAPS,
 				neverDelivered: exact(3),
 				unknown: 1,
@@ -201,7 +201,9 @@ describe(RedisRetentionSweep, () => {
 
 			await harness.sweeps.run(topic);
 
-			expect(await harness.sweeps.totalsOf(chargeOf(topic))).toBeUndefined();
+			expect(
+				await harness.sweeps.maybeTotalsOf(chargeOf(topic)),
+			).toBeUndefined();
 		});
 
 		it("counts that gap once over the chunks of a sweep", async () => {
@@ -214,7 +216,9 @@ describe(RedisRetentionSweep, () => {
 				cutoffServerMs: PAST_THE_FIRST_NODE_MS,
 			});
 
-			expect((await harness.sweeps.totalsOf(chargeOf(topic)))?.unknown).toBe(1);
+			expect(
+				(await harness.sweeps.maybeTotalsOf(chargeOf(topic)))?.unknown,
+			).toBe(1);
 		});
 
 		it("counts that gap at the first sweep that sees it, before any sweep removes the deleted entry's place", async () => {
@@ -227,7 +231,9 @@ describe(RedisRetentionSweep, () => {
 				cutoffServerMs: PAST_THE_FIRST_NODE_MS,
 			});
 
-			expect((await harness.sweeps.totalsOf(chargeOf(topic)))?.unknown).toBe(1);
+			expect(
+				(await harness.sweeps.maybeTotalsOf(chargeOf(topic)))?.unknown,
+			).toBe(1);
 		});
 
 		it("counts the gap of two deletions a sweep passes only the first of, though the subscription then reads past both", async () => {
@@ -247,7 +253,9 @@ describe(RedisRetentionSweep, () => {
 
 			await harness.sweeps.run(topic, { periodMs: SHORT_PERIOD_MS });
 
-			expect((await harness.sweeps.totalsOf(chargeOf(topic)))?.unknown).toBe(1);
+			expect(
+				(await harness.sweeps.maybeTotalsOf(chargeOf(topic)))?.unknown,
+			).toBe(1);
 		});
 
 		it("counts no gap of unknown size for a subscription whose position reads no lag though nothing was deleted", async () => {
@@ -261,7 +269,9 @@ describe(RedisRetentionSweep, () => {
 
 			await harness.sweeps.run(topic);
 
-			expect((await harness.sweeps.totalsOf(chargeOf(topic)))?.unknown).toBe(0);
+			expect(
+				(await harness.sweeps.maybeTotalsOf(chargeOf(topic)))?.unknown,
+			).toBe(0);
 		});
 
 		it("counts that gap once over sweeps", async () => {
@@ -274,7 +284,9 @@ describe(RedisRetentionSweep, () => {
 
 			await harness.sweeps.run(topic, { periodMs: SHORT_PERIOD_MS });
 
-			expect((await harness.sweeps.totalsOf(chargeOf(topic)))?.unknown).toBe(1);
+			expect(
+				(await harness.sweeps.maybeTotalsOf(chargeOf(topic)))?.unknown,
+			).toBe(1);
 		});
 	});
 
@@ -285,7 +297,7 @@ describe(RedisRetentionSweep, () => {
 			await harness.retention.lost(chargeOf(topic), "messages");
 			await harness.retention.lost(chargeOf(topic), "messages");
 
-			expect(await harness.sweeps.totalsOf(chargeOf(topic))).toEqual({
+			expect(await harness.sweeps.maybeTotalsOf(chargeOf(topic))).toEqual({
 				...NO_GAPS,
 				unknown: 2,
 			});
@@ -296,7 +308,7 @@ describe(RedisRetentionSweep, () => {
 
 			await harness.retention.lost(chargeOf(topic), "parking");
 
-			expect(await harness.sweeps.expiredOf(chargeOf(topic))).toEqual({
+			expect(await harness.sweeps.maybeExpiredOf(chargeOf(topic))).toEqual({
 				expired: 0,
 				unknown: 1,
 			});
@@ -316,8 +328,8 @@ describe(RedisRetentionSweep, () => {
 			await harness.sweeps.run(topic);
 
 			expect({
-				charge: await harness.sweeps.totalsOf(chargeOf(topic)),
-				audit: await harness.sweeps.totalsOf(
+				charge: await harness.sweeps.maybeTotalsOf(chargeOf(topic)),
+				audit: await harness.sweeps.maybeTotalsOf(
 					billingSubscription(topic, "audit"),
 				),
 				remaining: (await harness.topics.ids(topic)).length,
@@ -341,7 +353,7 @@ describe(RedisRetentionSweep, () => {
 
 			await harness.sweeps.run(topic, { cutoffServerMs: held.length + 1 });
 
-			expect(await harness.sweeps.totalsOf(chargeOf(topic))).toEqual({
+			expect(await harness.sweeps.maybeTotalsOf(chargeOf(topic))).toEqual({
 				...NO_GAPS,
 				removedWhilePending: exact(held.length),
 			});

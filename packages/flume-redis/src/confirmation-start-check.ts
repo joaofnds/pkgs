@@ -17,7 +17,7 @@ export async function checkConfirmation(
 
 	if (confirm === "disk") {
 		const persistence = await control.info("persistence");
-		if (new InfoReply(persistence).field("aof_enabled") !== "1")
+		if (new InfoReply(persistence).maybeField("aof_enabled") !== "1")
 			throw new AppendOnlyFileRequiredError();
 
 		await requirePermitted(control, ["WAITAOF", "0", "0", "1"]);

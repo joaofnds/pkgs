@@ -89,15 +89,15 @@ export class NatsRoute {
 		});
 	}
 
-	loss(): Promise<TopologyLostError | undefined> {
-		this.lookingUp ??= this.lookUp().finally(() => {
+	maybeLoss(): Promise<TopologyLostError | undefined> {
+		this.lookingUp ??= this.maybeLossFound().finally(() => {
 			this.lookingUp = undefined;
 		});
 
 		return this.lookingUp;
 	}
 
-	private async lookUp(): Promise<TopologyLostError | undefined> {
+	private async maybeLossFound(): Promise<TopologyLostError | undefined> {
 		try {
 			await this.source.lookup();
 		} catch (cause) {

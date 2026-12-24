@@ -13,11 +13,11 @@ import {
 import { RedisConnection } from "./redis-connection";
 import {
 	gapsKey,
-	subscriptionOfGroup,
+	maybeSubscriptionOfGroup,
 	sweepIntentKey,
 	topicStreamKey,
 } from "./redis-keys";
-import { subscriptionOfPosition } from "./redis-position";
+import { maybeSubscriptionOfPosition } from "./redis-position";
 import { serverTimeMs } from "./server-time";
 import { groupsOf } from "./stream-groups";
 import { SweepTransactions } from "./sweep-transactions";
@@ -132,7 +132,7 @@ export class SweepIntents {
 }
 
 function unknownExpiries(topic: Topic, group: string): readonly ParkedExpiry[] {
-	const subscription = subscriptionOfGroup(topic, group);
+	const subscription = maybeSubscriptionOfGroup(topic, group);
 
 	return subscription === undefined
 		? []
@@ -147,7 +147,7 @@ async function unknownGaps(
 	const subscriptions = new Map<string, SubscriptionAddress>();
 
 	for (const { name } of groups) {
-		const subscription = subscriptionOfPosition(topic, String(name));
+		const subscription = maybeSubscriptionOfPosition(topic, String(name));
 		if (subscription !== undefined)
 			subscriptions.set(subscription.key(), subscription);
 	}

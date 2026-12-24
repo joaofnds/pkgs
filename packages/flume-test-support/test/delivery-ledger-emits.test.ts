@@ -147,7 +147,9 @@ describe(DeliveryLedger, () => {
 			});
 
 			it("records the outcome", () => {
-				expect(ledger.outcome({ topic: ORDERS, key: ORDER })).toBe(outcome);
+				expect(ledger.maybeOutcome({ topic: ORDERS, key: ORDER })).toBe(
+					outcome,
+				);
 			});
 
 			it("expects no evidence for the event", async () => {
@@ -183,7 +185,9 @@ describe(DeliveryLedger, () => {
 		});
 
 		it("records the caller's classification", () => {
-			expect(ledger.outcome({ topic: ORDERS, key: ORDER })).toBe("refused");
+			expect(ledger.maybeOutcome({ topic: ORDERS, key: ORDER })).toBe(
+				"refused",
+			);
 		});
 
 		it("rethrows the exact publish failure", async () => {
@@ -225,7 +229,9 @@ describe(DeliveryLedger, () => {
 		});
 
 		it("records the outcome as unknown", () => {
-			expect(ledger.outcome({ topic: ORDERS, key: ORDER })).toBe("unknown");
+			expect(ledger.maybeOutcome({ topic: ORDERS, key: ORDER })).toBe(
+				"unknown",
+			);
 		});
 
 		it("hands the classifier the publish failure", () => {
@@ -266,7 +272,9 @@ describe(DeliveryLedger, () => {
 		});
 
 		it("reports the publish as pending", () => {
-			expect(ledger.outcome({ topic: ORDERS, key: ORDER })).toBe("pending");
+			expect(ledger.maybeOutcome({ topic: ORDERS, key: ORDER })).toBe(
+				"pending",
+			);
 		});
 
 		it("counts the pending event as lost", async () => {
@@ -290,7 +298,9 @@ describe(DeliveryLedger, () => {
 
 			await publishing;
 
-			expect(ledger.outcome({ topic: ORDERS, key: ORDER })).toBe("confirmed");
+			expect(ledger.maybeOutcome({ topic: ORDERS, key: ORDER })).toBe(
+				"confirmed",
+			);
 		});
 	});
 });

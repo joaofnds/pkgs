@@ -375,7 +375,10 @@ class FailoverRun {
 
 	private stored(keys: readonly string[]): number {
 		return keys.filter((key) => {
-			const outcome = this.ledger.outcome({ topic: this.controls.topic, key });
+			const outcome = this.ledger.maybeOutcome({
+				topic: this.controls.topic,
+				key,
+			});
 			return outcome === "confirmed" || outcome === "found";
 		}).length;
 	}

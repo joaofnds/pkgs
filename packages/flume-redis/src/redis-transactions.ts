@@ -79,13 +79,17 @@ export class RedisTransactions<C extends WatchingConnection = RedisConnection> {
 
 		this.draining = true;
 
-		for (let start = this.next(); start !== undefined; start = this.next())
+		for (
+			let start = this.maybeNextStart();
+			start !== undefined;
+			start = this.maybeNextStart()
+		)
 			await start();
 
 		this.draining = false;
 	}
 
-	private next(): Start | undefined {
+	private maybeNextStart(): Start | undefined {
 		return this.queuedAheadOfSweepWork.shift() ?? this.queuedSweepWork.shift();
 	}
 

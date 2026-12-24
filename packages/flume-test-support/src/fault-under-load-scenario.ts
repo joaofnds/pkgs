@@ -270,7 +270,7 @@ class FaultUnderLoadRun {
 	private confirmed(keys: readonly string[]): number {
 		return keys.filter(
 			(key) =>
-				this.ledger.outcome({ topic: this.controls.topic, key }) ===
+				this.ledger.maybeOutcome({ topic: this.controls.topic, key }) ===
 				"confirmed",
 		).length;
 	}

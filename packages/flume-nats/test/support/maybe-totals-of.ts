@@ -3,11 +3,11 @@ import {
 	RetentionSweep,
 	SubscriptionAddress,
 } from "@joaofnds/flume";
-import { gapsOf } from "./gaps-of";
+import { maybeGapsOf } from "./maybe-gaps-of";
 
-export async function totalsOf(
+export async function maybeTotalsOf(
 	retention: RetentionSweep,
 	subscription: SubscriptionAddress,
 ): Promise<GapTotals | undefined> {
-	return (await gapsOf(retention, subscription))?.totals;
+	return (await maybeGapsOf(retention, subscription))?.totals;
 }

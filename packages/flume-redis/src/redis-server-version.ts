@@ -6,9 +6,9 @@ const RELEASE = /^(\d+)\.(\d+)\.\d+$/;
 
 export function requireSupportedServer(info: string): void {
 	const reply = new InfoReply(info);
-	const valkey = reply.field("valkey_version");
+	const valkey = reply.maybeField("valkey_version");
 	const server = valkey === undefined ? "redis" : "valkey";
-	const version = valkey ?? reply.field("redis_version");
+	const version = valkey ?? reply.maybeField("redis_version");
 
 	const [, major, minor] = RELEASE.exec(version ?? "") ?? [];
 	if (major === undefined || minor === undefined)

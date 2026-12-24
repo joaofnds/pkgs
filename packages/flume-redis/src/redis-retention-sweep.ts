@@ -18,10 +18,10 @@ import { InstancePositions } from "./instance-positions";
 import { ParkingTrim } from "./parking-trim";
 import { RedisConnection } from "./redis-connection";
 import {
+	maybeSubscriptionOfGroup,
 	parkingStreamKey,
 	redriveStreamKey,
 	subscriptionIndexKey,
-	subscriptionOfGroup,
 	sweepIntentKey,
 	sweepLockKey,
 	topicStreamKey,
@@ -93,7 +93,7 @@ export class RedisRetentionSweep implements RetentionSweep {
 	async backlog(topic: Topic): Promise<readonly SubscriptionBacklog[]> {
 		const groups = await groupsOf(this.control, topicStreamKey(topic));
 		const subscriptions = groups.flatMap(({ name, lag }) => {
-			const subscription = subscriptionOfGroup(topic, String(name));
+			const subscription = maybeSubscriptionOfGroup(topic, String(name));
 
 			return subscription === undefined ? [] : [{ subscription, lag }];
 		});
@@ -172,7 +172,7 @@ export class RedisRetentionSweep implements RetentionSweep {
 		const groups = await this.control.sMembers(subscriptionIndexKey(topic));
 
 		for (const group of groups) {
-			const subscription = subscriptionOfGroup(topic, group);
+			const subscription = maybeSubscriptionOfGroup(topic, group);
 			if (subscription === undefined) continue;
 
 			const stream = redriveStreamKey(subscription);

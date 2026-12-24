@@ -4,7 +4,7 @@ import {
 	SubscriptionGaps,
 } from "@joaofnds/flume";
 
-export async function gapsOf(
+export async function maybeGapsOf(
 	retention: RetentionSweep,
 	{ topic, name }: SubscriptionAddress,
 ): Promise<SubscriptionGaps | undefined> {

@@ -21,15 +21,15 @@ import {
 import { NatsRetentionSweep } from "../src/nats-retention-sweep";
 import { asUser } from "./support/as-user";
 import { createRecordStream } from "./support/create-record-stream";
-import { expiredOf } from "./support/expired-of";
 import { JetStreamInspector } from "./support/jetstream-inspector";
+import { maybeExpiredOf } from "./support/maybe-expired-of";
+import { maybeTotalsOf } from "./support/maybe-totals-of";
 import { NOTHING } from "./support/nothing-lost";
 import { RecordedGaps } from "./support/recorded-gaps";
 import { retentionSweepOver } from "./support/retention-sweep-over";
 import { SweptSubscription } from "./support/swept-subscription";
 import { STORED, SweptTopic } from "./support/swept-topic";
 import { topicSweep } from "./support/topic-sweep";
-import { totalsOf } from "./support/totals-of";
 
 const systemClock = new SystemClock();
 const FIVE_MINUTES_MS = 5 * 60_000;
@@ -103,7 +103,7 @@ describe(NatsRetentionSweep, () => {
 
 			expect({
 				remaining: await orders.remaining(),
-				totals: await totalsOf(retention, charge.address),
+				totals: await maybeTotalsOf(retention, charge.address),
 			}).toEqual({
 				remaining: [4, 5],
 				totals: { ...NOTHING, neverDelivered: atMost(3) },
@@ -169,8 +169,8 @@ describe(NatsRetentionSweep, () => {
 				refusal,
 				remaining: await orders.remaining(),
 				parked: await charge.stillParked(),
-				expired: await expiredOf(retention, charge.address),
-				totals: await totalsOf(retention, charge.address),
+				expired: await maybeExpiredOf(retention, charge.address),
+				totals: await maybeTotalsOf(retention, charge.address),
 			}).toEqual({
 				refusal: expect.objectContaining({
 					constructor: SweepRefusedError,
@@ -382,7 +382,7 @@ describe(NatsRetentionSweep, () => {
 				refusal,
 				remaining: await orders.remaining(),
 				parked: await charge.stillParked(),
-				totals: await totalsOf(retention, charge.address),
+				totals: await maybeTotalsOf(retention, charge.address),
 			}).toEqual({
 				refusal: expect.objectContaining({
 					constructor: SweepRefusedError,

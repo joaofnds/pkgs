@@ -59,13 +59,13 @@ export class CompetingPositions {
 
 	async inspect(subscription: Subscription): Promise<PositionResource> {
 		const { topic } = subscription;
-		const position = await this.consumers.find(
+		const position = await this.consumers.maybeConsumer(
 			topic,
 			consumerName(subscription),
 		);
-		const parking = await this.stream(parkingStreamName(topic));
-		const redrive = await this.redriveConsumer(subscription);
-		const redriveStream = await this.stream(redriveStreamName(topic));
+		const parking = await this.maybeStreamInfo(parkingStreamName(topic));
+		const redrive = await this.maybeRedriveConsumer(subscription);
+		const redriveStream = await this.maybeStreamInfo(redriveStreamName(topic));
 		if (
 			position === undefined ||
 			redrive === undefined ||
@@ -112,7 +112,7 @@ export class CompetingPositions {
 		const { consumers } = this.session().manager;
 
 		for (const stream of [topicStreamName(topic), redriveStreamName(topic)])
-			await this.requests.unlessMissing(() =>
+			await this.requests.maybeMissing(() =>
 				consumers.update(
 					stream,
 					consumerName(subscription),
@@ -128,31 +128,31 @@ export class CompetingPositions {
 		const { consumers, streams } = this.session().manager;
 		const redriveStream = redriveStreamName(subscription.topic);
 
-		await this.requests.unlessMissing(() =>
+		await this.requests.maybeMissing(() =>
 			streams.purge(parkingStreamName(subscription.topic), {
 				filter: parkingSubject(subscription),
 			}),
 		);
 
-		await this.requests.unlessMissing(() =>
+		await this.requests.maybeMissing(() =>
 			consumers.delete(redriveStream, consumerName(subscription)),
 		);
 
-		await this.requests.unlessMissing(() =>
+		await this.requests.maybeMissing(() =>
 			streams.purge(redriveStream, { filter: redriveSubject(subscription) }),
 		);
 	}
 
-	private stream(name: string): Promise<StreamInfo | undefined> {
-		return this.requests.unlessMissing(() =>
+	private maybeStreamInfo(name: string): Promise<StreamInfo | undefined> {
+		return this.requests.maybeMissing(() =>
 			this.session().manager.streams.info(name),
 		);
 	}
 
-	private redriveConsumer(
+	private maybeRedriveConsumer(
 		subscription: Subscription,
 	): Promise<ConsumerInfo | undefined> {
-		return this.requests.unlessMissing(() =>
+		return this.requests.maybeMissing(() =>
 			this.session().manager.consumers.info(
 				redriveStreamName(subscription.topic),
 				consumerName(subscription),

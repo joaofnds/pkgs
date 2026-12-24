@@ -6,14 +6,14 @@ import {
 	StoredMsg,
 } from "@nats-io/jetstream";
 
-export function lastOnSubject(
+export function maybeLastOnSubject(
 	manager: JetStreamManager,
 	{ stream, subject }: { readonly stream: string; readonly subject: string },
 ): Promise<StoredMsg | undefined> {
-	return askLeader(manager, stream, { last_by_subj: subject });
+	return maybeFromLeader(manager, stream, { last_by_subj: subject });
 }
 
-export function firstOnSubject(
+export function maybeFirstOnSubject(
 	manager: JetStreamManager,
 	{
 		stream,
@@ -25,20 +25,20 @@ export function firstOnSubject(
 		readonly from: number;
 	},
 ): Promise<StoredMsg | undefined> {
-	return askLeader(manager, stream, { seq: from, next_by_subj: subject });
+	return maybeFromLeader(manager, stream, { seq: from, next_by_subj: subject });
 }
 
-export function firstStoredSince(
+export function maybeFirstStoredSince(
 	manager: JetStreamManager,
 	stream: string,
 	timeMs: number,
 ): Promise<StoredMsg | undefined> {
-	return askLeader(manager, stream, {
+	return maybeFromLeader(manager, stream, {
 		start_time: new Date(Math.floor(timeMs)),
 	});
 }
 
-async function askLeader(
+async function maybeFromLeader(
 	manager: JetStreamManager,
 	stream: string,
 	query: MsgRequest | NextMsgRequest | StartTimeMsgRequest,

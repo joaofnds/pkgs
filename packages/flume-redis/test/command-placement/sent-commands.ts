@@ -105,16 +105,19 @@ function signatureOf(
 		phase === "plain" ? undefined : phase,
 		command,
 		keyKind,
-		modeOf(command, args),
+		maybeModeOf(command, args),
 	]
 		.filter((part) => part !== undefined)
 		.join(" ");
 }
 
-function modeOf(command: string, args: readonly string[]): string | undefined {
+function maybeModeOf(
+	command: string,
+	args: readonly string[],
+): string | undefined {
 	switch (command) {
 		case "XADD":
-			return entryIdOf(args);
+			return maybeEntryIdOf(args);
 		case "XCLAIM":
 			return args.at(-1)?.toUpperCase() === "JUSTID" ? "JUSTID" : undefined;
 		case "XPENDING":
@@ -128,7 +131,7 @@ function modeOf(command: string, args: readonly string[]): string | undefined {
 	}
 }
 
-function entryIdOf(args: readonly string[]): string | undefined {
+function maybeEntryIdOf(args: readonly string[]): string | undefined {
 	let at = 2;
 	if (args[at]?.toUpperCase() === "NOMKSTREAM") at += 1;
 	if (["MAXLEN", "MINID"].includes(args[at]?.toUpperCase() ?? "")) {

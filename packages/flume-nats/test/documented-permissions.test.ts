@@ -29,12 +29,12 @@ import { asUser } from "./support/as-user";
 import { documentedPermissions } from "./support/documented-permissions";
 import { grantedPermissions } from "./support/granted-permissions";
 import { JetStreamInspector } from "./support/jetstream-inspector";
+import { maybeTotalsOf } from "./support/maybe-totals-of";
 import { OpenedFlumes } from "./support/opened-flumes";
 import { retentionSweepOver } from "./support/retention-sweep-over";
 import { storedMessages } from "./support/stored-messages";
 import { topicLeftovers } from "./support/topic-leftovers";
 import { topicSweep } from "./support/topic-sweep";
-import { totalsOf } from "./support/totals-of";
 import { uniqueTestTopic } from "./support/unique-test-topic";
 
 const ORDERS = new Topic("order.placed");
@@ -229,7 +229,7 @@ describe(NatsBroker, () => {
 
 				await retention.lost(subscription, "messages");
 
-				expect(await totalsOf(retention, subscription)).toMatchObject({
+				expect(await maybeTotalsOf(retention, subscription)).toMatchObject({
 					unknown: 1,
 				});
 			},
