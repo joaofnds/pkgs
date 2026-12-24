@@ -3,18 +3,13 @@ import { nextTurn } from "./next-turn";
 export async function settlesWithinATurn(
 	work: Promise<unknown>,
 ): Promise<boolean> {
-	let settled = false;
+	let resolved = false;
 
-	work.then(
-		() => {
-			settled = true;
-		},
-		() => {
-			settled = true;
-		},
-	);
+	work.then(() => {
+		resolved = true;
+	});
 
 	await nextTurn();
 
-	return settled;
+	return resolved;
 }

@@ -200,7 +200,7 @@ describe(Worker, () => {
 			});
 
 			it("waits for every other cleanup before rejecting", async () => {
-				const stop = run.stop(AbortSignal.abort());
+				const stop = rejectionOf(run.stop(AbortSignal.abort()));
 
 				expect(await settlesWithinATurn(stop)).toBe(false);
 			});
@@ -283,7 +283,7 @@ describe(Worker, () => {
 			});
 
 			it("waits for the activation before the stop settles", async () => {
-				const stopping = run.stop(AbortSignal.abort());
+				const stopping = rejectionOf(run.stop(AbortSignal.abort()));
 
 				expect(await settlesWithinATurn(stopping)).toBe(false);
 			});
