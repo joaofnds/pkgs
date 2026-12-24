@@ -11,15 +11,16 @@ export class LabelledLeftovers {
 		private readonly sleep: Sleep,
 	) {}
 
+	/** Whatever a run leaves ends it as a failure, removed or not, since every run would leave it again. */
 	async remove(): Promise<number> {
 		await this.waitForContainersToGo();
 
-		const codes = [
+		const left = [
 			await this.force(await this.containers(), ["rm", "--force", "--volumes"]),
 			await this.force(await this.networks(), ["network", "rm"]),
 		];
 
-		return codes.find((code) => code !== 0) ?? 0;
+		return left.includes(true) ? 1 : 0;
 	}
 
 	private async waitForContainersToGo(): Promise<void> {
@@ -33,17 +34,19 @@ export class LabelledLeftovers {
 	private async force(
 		left: readonly string[],
 		removal: readonly string[],
-	): Promise<number> {
-		if (left.length === 0) return 0;
+	): Promise<boolean> {
+		if (left.length === 0) return false;
 
 		console.error(`docker ${removal.join(" ")} what outlived the run: ${left}`);
 
-		return Bun.spawn(["docker", ...removal, ...left], {
+		await Bun.spawn(["docker", ...removal, ...left], {
 			stdout: "ignore",
 			stderr: "inherit",
 			timeout: REMOVE_TIMEOUT_MS,
 			killSignal: "SIGKILL",
 		}).exited;
+
+		return true;
 	}
 
 	private containers(): Promise<readonly string[]> {
