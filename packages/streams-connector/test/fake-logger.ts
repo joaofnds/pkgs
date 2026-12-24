@@ -21,4 +21,12 @@ export class FakeLogger implements LoggerService {
 	async untilError() {
 		await once(this.events, "error-logged");
 	}
+
+	async untilLogged(message: string, times: number) {
+		while (this.countOf(message) < times) await this.untilError();
+	}
+
+	private countOf(message: string) {
+		return this.errors.filter((error) => error === message).length;
+	}
 }

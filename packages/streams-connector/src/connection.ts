@@ -5,7 +5,7 @@ import {
 	OnApplicationBootstrap,
 	OnApplicationShutdown,
 } from "@nestjs/common";
-import { createClient } from "redis";
+import { createClient, TimeoutReadError } from "redis";
 import { NodeTimers } from "./node-timers";
 import { StreamsConnectorOptions } from "./options";
 import type { Timers } from "./timers";
@@ -14,6 +14,8 @@ import type { Timers } from "./timers";
 export class RedisConnection
 	implements OnApplicationBootstrap, OnApplicationShutdown
 {
+	private readonly COMMAND_TIMEOUT_MS = 5000;
+	private readonly PING_INTERVAL_MS = 5000;
 	private readonly CLOSE_TIMEOUT_MS = 1000;
 	private readonly logger = new Logger(RedisConnection.name);
 	readonly readClient: ReturnType<typeof createClient>;
@@ -24,14 +26,12 @@ export class RedisConnection
 		private readonly options: StreamsConnectorOptions,
 		@Inject(NodeTimers) private readonly timers: Timers,
 	) {
-		const bounded = {
-			...options.redis,
-			commandOptions: { rejectInFlight: true, ...options.redis.commandOptions },
-		};
-		// bounded as well, the driver's ping would time out behind the blocking read
-		this.readClient = createClient(options.redis);
-		this.writeClient = createClient(bounded);
-		this.reclaimClient = createClient(bounded);
+		const { timeout = this.COMMAND_TIMEOUT_MS } =
+			options.redis.commandOptions ?? {};
+		this.writeClient = this.boundedClient(timeout);
+		this.reclaimClient = this.boundedClient(timeout);
+		// without readTimeout, a ping that waits behind the blocking read fails
+		this.readClient = this.boundedClient(timeout + options.stream.readTimeout);
 	}
 
 	async onApplicationBootstrap() {
@@ -50,13 +50,38 @@ export class RedisConnection
 		]);
 	}
 
+	private boundedClient(timeout: number) {
+		const { redis } = this.options;
+
+		return createClient({
+			pingInterval: this.PING_INTERVAL_MS,
+			...redis,
+			commandOptions: {
+				...redis.commandOptions,
+				rejectInFlight: true,
+				timeout,
+			},
+		});
+	}
+
 	private async connect(client: ReturnType<typeof createClient>) {
 		await client.connect();
 
-		client.on("error", (error) =>
-			this.logger.error("the connection to Redis failed", error),
-		);
+		client.on("error", (error) => {
+			this.logger.error("the connection to Redis failed", error);
+			if (error instanceof TimeoutReadError) this.reconnect(client);
+		});
 		client.on("terminated", (cause) => this.endProcess(cause));
+	}
+
+	private async reconnect(client: ReturnType<typeof createClient>) {
+		client.destroy();
+
+		try {
+			await client.connect();
+		} catch (error) {
+			this.logger.error("failed to connect to Redis again", error);
+		}
 	}
 
 	private endProcess(cause: Error) {

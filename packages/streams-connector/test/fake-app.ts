@@ -156,6 +156,14 @@ export class FakeApp {
 		await this.timers.elapse(this.READ_RETRY_DELAY_MS);
 	}
 
+	/** Waits until every connection was found dead by its unanswered ping. */
+	async untilPingsUnanswered() {
+		await this.logger.untilLogged(
+			"the connection to Redis failed",
+			this.CLIENT_COUNT,
+		);
+	}
+
 	async untilDisconnected() {
 		await this.eventEmitter.waitFor("disconnected");
 	}

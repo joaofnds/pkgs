@@ -71,6 +71,12 @@ If you want to now more about what each param means, please read the [redis stre
 
 The reclaim will only happen when the throughput in below the provided threshold
 
+The Redis user needs `PING`. On the streams the app receives it needs `XGROUP CREATE`,
+`XREADGROUP`, `XACK`, `XPENDING` and `XCLAIM`, on the ones it sends `XADD`, and on the
+`dead:` streams `XADD`, `XRANGE` and `XINFO STREAM`. Extend a narrower user before you
+upgrade, because versions up to 0.6.13 sent no `PING` and used `XAUTOCLAIM` instead of
+`XCLAIM`, and versions up to 0.6.12 needed only `XADD` on the `dead:` streams.
+
 ## Handling events
 
 Turn `suppressErrors` off on every `@OnEvent` handler of a received event:
@@ -109,22 +115,14 @@ an event Redis did not confirm is only logged.
 An app does not start while Redis is away, and its process ends when your
 `reconnectStrategy` gives up, so let a supervisor restart it.
 
-A Redis host that vanishes without closing the connection is noticed when the operating
-system drops the connection, which can take minutes. Until then every event the app sends is
-rejected, it receives none, and an app that starts waits. To notice it sooner, set
-`pingInterval` and a `socketTimeout` longer than both that interval and `readTimeout`:
+The connector pings Redis every five seconds and replaces a connection whose ping gets no
+answer within `timeout`. It notices a Redis host that vanished without closing its
+connections within about ten seconds, and within `readTimeout` more on the connection that
+receives events. Set `pingInterval` in `redis` to change how often it asks.
 
-```ts
-redis: {
-  url: "redis://localhost:6379",
-  pingInterval: 5000,
-  socket: { socketTimeout: 15000 },
-},
-```
-
-The default `reconnectStrategy` gives up after such a timeout, which ends the process. Your
-own can reconnect, but each event sent restarts the timeout, so a connection that keeps
-sending is still noticed only by the operating system.
+An app that starts while Redis accepts connections without answering them waits for an
+answer. A `socketTimeout` in `redis.socket`, longer than both `pingInterval` and
+`readTimeout`, makes the start fail instead.
 
 ## Dead letters
 
@@ -142,11 +140,6 @@ While Redis refuses to store an event, the event stays pending, and a reclaim tr
 each time it has been idle for `minIdleTime`. After the first refusal, which is logged, a
 reclaim stores no other event of that stream. The event is lost if `maxLen` trims it from
 its own stream first.
-
-The Redis user needs `XPENDING` and `XCLAIM` on the streams the app receives, and `XADD`,
-`XRANGE` and `XINFO STREAM` on the `dead:` streams. Extend a narrower user before you
-upgrade, because versions up to 0.6.13 used `XAUTOCLAIM` instead of `XCLAIM`, and versions
-up to 0.6.12 needed only `XADD` on the `dead:` streams.
 
 A crash or a lost connection can make a dead letter arrive twice, in the stream or as the
 local event, and so can two groups that give up on the same event. Compare `messageID`

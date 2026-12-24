@@ -185,6 +185,68 @@ describe("connection to Redis", () => {
 		});
 	});
 
+	describe("when Redis went silent without closing the connections", () => {
+		let watchful: FakeApp;
+		let stream: StreamDriver;
+
+		beforeEach(async () => {
+			watchful = FakeApp.withOwnStreams();
+			watchful.options.redis.url = proxy.url;
+			watchful.options.redis.pingInterval = 50;
+			watchful.options.redis.commandOptions = { timeout: 500 };
+			watchful.failHandlers();
+			stream = new StreamDriver({
+				stream: watchful.receive,
+				...watchful.options.stream,
+			});
+			await Promise.all([watchful.start(), stream.connect()]);
+			await stream.addDelivered({ payload: "A" });
+			proxy.silence();
+			await watchful.untilPingsUnanswered();
+		});
+
+		afterEach(() => Promise.all([watchful.stopNow(), stream.disconnect()]));
+
+		it("sends later events", async () => {
+			expect(await watchful.emit("B")).toBeUndefined();
+		});
+
+		it("receives later events", async () => {
+			await stream.add({ payload: "B" });
+
+			await watchful.retryRead();
+			await watchful.untilAttempted("B");
+
+			expect(watchful.attempted).toEqual(["A", "B"]);
+		});
+
+		it("reclaims", async () => {
+			await watchful.reclaim();
+
+			expect(watchful.attempted).toEqual(["A", "A"]);
+		});
+	});
+
+	describe("when no event arrives for longer than the command timeout", () => {
+		it("logs no error", async () => {
+			using quiet = await FaultProxy.start(redisUrl);
+			const patient = FakeApp.withOwnStreams();
+			patient.options.redis.url = quiet.url;
+			patient.options.redis.pingInterval = 50;
+			patient.options.redis.commandOptions = { timeout: 500 };
+			patient.options.stream.readTimeout = 1000;
+			await patient.start();
+
+			await quiet.stallOn("XREADGROUP");
+			quiet.resume();
+			await quiet.stallOn("XREADGROUP");
+			quiet.resume();
+			await patient.stop();
+
+			expect(patient.logger.errors).toEqual([]);
+		});
+	});
+
 	describe("when Redis refuses an event the app sends", () => {
 		beforeEach(() => sent.replaceStream());
 
