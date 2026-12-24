@@ -13,8 +13,6 @@ import type { Timers } from "./timers";
 export class RedisConnection
 	implements OnApplicationBootstrap, OnApplicationShutdown
 {
-	private readonly COMMAND_TIMEOUT_MS = 5000;
-	private readonly PING_INTERVAL_MS = 5000;
 	private readonly reader: SupervisedClient;
 	private readonly writer: SupervisedClient;
 	private readonly reclaimer: SupervisedClient;
@@ -58,20 +56,17 @@ export class RedisConnection
 	}
 
 	private clientFor({ blockingFor = 0 } = {}) {
-		const { redis } = this.options;
-		const { timeout = this.COMMAND_TIMEOUT_MS } = redis.commandOptions ?? {};
-
 		return new SupervisedClient(
 			{
-				...redis,
-				pingInterval: redis.pingInterval ?? this.PING_INTERVAL_MS,
+				...this.options.redis,
+				pingInterval: this.options.pingInterval,
 				commandOptions: {
-					...redis.commandOptions,
+					...this.options.redis.commandOptions,
 					rejectInFlight: true,
-					timeout: timeout + blockingFor,
+					timeout: this.options.commandTimeout + blockingFor,
 				},
 			},
-			timeout,
+			this.options.commandTimeout,
 			this.timers,
 		);
 	}
