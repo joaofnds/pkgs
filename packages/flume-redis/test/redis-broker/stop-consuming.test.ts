@@ -20,6 +20,7 @@ import { OpenedBrokers } from "../support/opened-brokers";
 import { publishEach } from "../support/publish-each";
 import { RecordingDeliveries } from "../support/recording-deliveries";
 import { refreshingCache } from "../support/refreshing-cache";
+import { stopAndListWaitingReads } from "../support/stop-and-list-waiting-reads";
 import { uniqueTopic } from "../support/unique-topic";
 import { waitingRead } from "../support/waiting-read";
 
@@ -100,6 +101,22 @@ describe(RedisBroker, () => {
 
 				expect(await redriven.deliveryCounts(id)).toEqual([1]);
 			});
+
+			it("reports no read failure for the look it gave up", async () => {
+				using proxy = await FaultProxy.start(brokerUrl());
+				const { broker, sub } = await brokers.declare({ url: proxy.url });
+				const looking = proxy.holdRepliesAfter("XPENDING");
+				const consumer = await brokers.consume(broker, sub, async () => {});
+				const failures: unknown[] = [];
+				consumer.lifetime.observeReadFailures((cause) => failures.push(cause));
+				await looking;
+
+				const stopped = consumer.stop();
+				proxy.resume();
+				await stopped;
+
+				expect(failures).toEqual([]);
+			});
 		});
 
 		describe("when it stops while its read waits on the server", () => {
@@ -166,7 +183,7 @@ describe(RedisBroker, () => {
 
 			it("ends the read of a connection it reopened", async () => {
 				using proxy = await FaultProxy.start(brokerUrl());
-				const { sub, instance, consumer } = await waitingRead(
+				const { instance, consumer } = await waitingRead(
 					server,
 					brokers,
 					proxy.url,
@@ -174,12 +191,15 @@ describe(RedisBroker, () => {
 				const first = await server.connections.readingIdOf(instance);
 				proxy.sever();
 				await server.connections.untilReadWaits(instance, [first]);
-				proxy.lingerUpstreams();
 
-				await consumer.stop();
-				await server.client.xAdd(topicStreamKey(sub.topic), "*", { late: "1" });
+				const waiting = await stopAndListWaitingReads({
+					server,
+					proxy,
+					instance,
+					consumer,
+				});
 
-				expect(await server.groupOf(sub).pendingCount()).toBe(0);
+				expect(waiting).toEqual([]);
 			});
 
 			it("reads nothing on a connection it reopened until the server has said it takes writes", async () => {
@@ -199,7 +219,7 @@ describe(RedisBroker, () => {
 
 			it("ends the read of a connection it reopened after a dial found a read-only replica", async () => {
 				using proxy = await FaultProxy.start(brokerUrl());
-				const { sub, instance, probe, consumer } = await waitingRead(
+				const { instance, probe, consumer } = await waitingRead(
 					server,
 					brokers,
 					proxy.url,
@@ -215,12 +235,15 @@ describe(RedisBroker, () => {
 				);
 				await fault.end();
 				await server.connections.untilReadWaits(instance, [first]);
-				proxy.lingerUpstreams();
 
-				await consumer.stop();
-				await server.client.xAdd(topicStreamKey(sub.topic), "*", { late: "1" });
+				const waiting = await stopAndListWaitingReads({
+					server,
+					proxy,
+					instance,
+					consumer,
+				});
 
-				expect(await server.groupOf(sub).pendingCount()).toBe(0);
+				expect(waiting).toEqual([]);
 			});
 		});
 

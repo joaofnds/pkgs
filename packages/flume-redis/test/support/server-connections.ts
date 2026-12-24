@@ -122,7 +122,7 @@ export class ServerConnections {
 		await this.client.clientKill({ filter: "ID", id });
 	}
 
-	private async waitingReaderIdsOf(instanceId: string): Promise<number[]> {
+	async waitingReaderIdsOf(instanceId: string): Promise<number[]> {
 		const clients = await this.client.clientList();
 		return clients
 			.filter(
