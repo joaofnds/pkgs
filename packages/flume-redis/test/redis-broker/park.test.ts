@@ -79,6 +79,21 @@ describe(RedisBroker, () => {
 				});
 			});
 
+			it("leaves the server no key it did not hold before", async () => {
+				const { topic, msg } = await brokers.hold();
+				const held = await server.keysOf(topic);
+
+				await msg.park(FRAME, unbounded);
+				await pollUntil(
+					"the mark of its park expires",
+					async () => (await server.keysOf(topic)).length === held.length,
+					5_000,
+					systemClock,
+				);
+
+				expect(await server.keysOf(topic)).toEqual(held);
+			});
+
 			describe("when another holder claimed it since", () => {
 				it("reports it fenced and stores nothing", async () => {
 					const { sub, msg } = await brokers.hold();
