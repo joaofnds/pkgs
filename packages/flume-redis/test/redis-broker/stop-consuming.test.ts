@@ -1,11 +1,17 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
 import { SystemClock, SystemRandom } from "@joaofnds/flume";
-import { FaultProxy, pollUntil } from "@joaofnds/flume-test-support";
+import {
+	FaultProxy,
+	HeldHandler,
+	pollUntil,
+} from "@joaofnds/flume-test-support";
 import { RedisBroker } from "../../src/redis-broker";
 import { topicStreamKey } from "../../src/redis-keys";
 import { brokerUrl } from "../broker-url";
 import { monitored } from "../monitored-commands";
+import { answeredPings } from "../support/answered-pings";
 import { asUser } from "../support/as-user";
+import { CacheGroups } from "../support/cache-groups";
 import { dropRedialRepliesAfter } from "../support/drop-redial-replies";
 import { errorReply } from "../support/error-reply";
 import { InspectedServer } from "../support/inspected-server";
@@ -13,7 +19,11 @@ import { isRead } from "../support/is-read";
 import { OpenedBrokers } from "../support/opened-brokers";
 import { publishEach } from "../support/publish-each";
 import { RecordingDeliveries } from "../support/recording-deliveries";
+import { refreshingCache } from "../support/refreshing-cache";
+import { uniqueTopic } from "../support/unique-topic";
 import { waitingRead } from "../support/waiting-read";
+
+const BROKER_CONNECTIONS = 3;
 
 const systemClock = new SystemClock();
 const random = new SystemRandom();
@@ -102,6 +112,20 @@ describe(RedisBroker, () => {
 				await server.client.xAdd(topicStreamKey(sub.topic), "*", { late: "1" });
 
 				expect(await server.groupOf(sub).pendingCount()).toBe(0);
+			});
+
+			it("closes its reading connection", async () => {
+				const { instance, consumer } = await waitingRead(
+					server,
+					brokers,
+					brokerUrl(),
+				);
+
+				await consumer.stop();
+
+				expect(
+					await server.connections.untilOpen(instance.id, BROKER_CONNECTIONS),
+				).toHaveLength(BROKER_CONNECTIONS);
 			});
 
 			it("reports the server's refusal to end the waiting read", async () => {
@@ -197,6 +221,42 @@ describe(RedisBroker, () => {
 				await server.client.xAdd(topicStreamKey(sub.topic), "*", { late: "1" });
 
 				expect(await server.groupOf(sub).pendingCount()).toBe(0);
+			});
+		});
+
+		describe("when a broadcast subscription stops while its handler runs", () => {
+			it("deletes its position once the handler has finished", async () => {
+				await using running = new AsyncDisposableStack();
+				const topic = uniqueTopic();
+				using handler = new HeldHandler();
+				const flume = running.adopt(
+					refreshingCache({ topic, handler }),
+					(instance) => instance.stop(),
+				);
+				await flume.start();
+				await flume.emit(topic.name, "refresh");
+				await pollUntil(
+					"the handler runs",
+					() => handler.running === 1,
+					5_000,
+					systemClock,
+				);
+				const groups = new CacheGroups(server.client);
+
+				const stopping = flume.stop();
+				await server.connections.untilOpen(
+					flume.instanceId,
+					BROKER_CONNECTIONS,
+				);
+				await answeredPings(server.client, 10);
+				const whileRunning = await groups.names(topic);
+				handler.release();
+				await stopping;
+
+				expect([whileRunning, await groups.names(topic)]).toEqual([
+					[groups.nameOf(flume.instanceId)],
+					[],
+				]);
 			});
 		});
 	});

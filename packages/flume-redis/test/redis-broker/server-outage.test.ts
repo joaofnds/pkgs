@@ -34,6 +34,7 @@ import { RedisBroker } from "../../src/redis-broker";
 import { topicStreamKey } from "../../src/redis-keys";
 import { RecordingBrokerProbe } from "../../src/test-support/recording-broker-probe";
 import { brokerUrl } from "../broker-url";
+import { answeredPings } from "../support/answered-pings";
 import { BillingInstances } from "../support/billing-instances";
 import { errorReply } from "../support/error-reply";
 import { GatedSubscription } from "../support/gated-subscription";
@@ -300,6 +301,44 @@ describe(RedisBroker, () => {
 				expect(subscription.status).toBe("stopped");
 			});
 
+			it("reads again once its pause has passed", async () => {
+				using subscription = await GatedSubscription.start(brokers, {
+					instance: createFlumeInstance({
+						clock,
+						random: new FakeRandom(0.5),
+					}),
+				});
+				await using _ = await subscription.readFromBusyServer(server.faults);
+				await answeredPings(server.client, 20);
+				const failedWhilePausing = subscription.failures.length;
+
+				clock.advance(125);
+				await subscription.untilReadsFailed(2);
+
+				expect(failedWhilePausing).toBe(1);
+			});
+
+			it("pauses twice as long after the second failed read in a row", async () => {
+				using subscription = await GatedSubscription.start(brokers, {
+					instance: createFlumeInstance({
+						clock,
+						random: new FakeRandom(0.5),
+					}),
+				});
+				await using _ = await subscription.readFromBusyServer(server.faults);
+				clock.advance(125);
+				await subscription.untilReadsFailed(2);
+				await answeredPings(server.client, 20);
+
+				clock.advance(249);
+				await answeredPings(server.client, 20);
+				const failedWhilePausing = subscription.failures.length;
+				clock.advance(1);
+				await subscription.untilReadsFailed(3);
+
+				expect(failedWhilePausing).toBe(2);
+			});
+
 			it("pauses for the first delay again after a successful read ends a run of failures", async () => {
 				using subscription = await GatedSubscription.start(brokers, {
 					instance: createFlumeInstance({
@@ -309,10 +348,7 @@ describe(RedisBroker, () => {
 				});
 				await using busy = await subscription.readFromBusyServer(server.faults);
 				clock.advance(125);
-				await subscription.until(
-					"the second failed read pauses",
-					() => clock.pendingTimers === 1,
-				);
+				await subscription.untilReadsFailed(2);
 				await busy.end();
 				await subscription.publish(2);
 				clock.advance(250);
@@ -322,24 +358,14 @@ describe(RedisBroker, () => {
 				await subscription.untilReadFails();
 				await busyAgain.end();
 				await subscription.publish(3);
-				const pausing = clock.pendingTimers;
-				clock.advance(124);
-				const pausingBeforeTheDelay = clock.pendingTimers;
 
+				clock.advance(124);
+				await answeredPings(server.client, 20);
+				const receivedWhilePausing = subscription.received.length;
 				clock.advance(1);
 				await subscription.untilReceived(3);
 
-				expect({
-					pausingBeforeTheDelay,
-					received: subscription.received,
-				}).toEqual({
-					pausingBeforeTheDelay: pausing,
-					received: [
-						new Uint8Array([1]),
-						new Uint8Array([2]),
-						new Uint8Array([3]),
-					],
-				});
+				expect(receivedWhilePausing).toBe(2);
 			});
 
 			it("reads again as soon as its reading connection is back instead of waiting out its pause", async () => {

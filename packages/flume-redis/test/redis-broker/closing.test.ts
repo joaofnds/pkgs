@@ -6,7 +6,11 @@ import {
 	SystemClock,
 	SystemRandom,
 } from "@joaofnds/flume";
-import { consumerTerms, createFlumeInstance } from "@joaofnds/flume/testing";
+import {
+	consumerTerms,
+	createFlumeInstance,
+	FakeClock,
+} from "@joaofnds/flume/testing";
 import {
 	FaultProxy,
 	pollUntil,
@@ -40,6 +44,25 @@ describe(RedisBroker, () => {
 		);
 
 		expect(proxy.activeConnections).toBe(0);
+	});
+
+	it("reads the server's memory no more", async () => {
+		const clock = new FakeClock();
+		const broker = await brokers.connect({
+			instance: createFlumeInstance({ clock, random }),
+		});
+
+		await broker.close(new AbortController().signal);
+
+		expect(clock.pendingTimers).toBe(0);
+	});
+
+	describe("when it never connected", () => {
+		it("closes, though its signal has aborted", async () => {
+			const broker = brokers.build();
+
+			expect(await broker.close(AbortSignal.abort())).toBeUndefined();
+		});
 	});
 
 	describe("when it closes while a subscription's reading connection is still dialling", () => {
@@ -103,6 +126,24 @@ describe(RedisBroker, () => {
 				5_000,
 				systemClock,
 			);
+		});
+	});
+
+	describe("when it closes while a connect waits for the server to say what it is", () => {
+		it("rejects the connect as closed", async () => {
+			using proxy = await FaultProxy.start(brokerUrl());
+			const asked = proxy.holdRepliesAfter("\r\nserver\r\n");
+			const broker = brokers.build({ url: proxy.url });
+			const connecting = rejectionOf(
+				broker.connect(new AbortController().signal),
+			);
+			await asked;
+
+			const closing = broker.close(new AbortController().signal);
+			proxy.resume();
+			await closing;
+
+			expect(await connecting).toBeInstanceOf(BrokerClosedError);
 		});
 	});
 

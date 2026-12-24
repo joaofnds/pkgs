@@ -180,6 +180,37 @@ describe(RedisBroker, () => {
 			});
 		});
 
+		describe("when its topic stream is deleted before its transaction", () => {
+			it("rejects it as lost and leaves no marker", async () => {
+				using proxy = await FaultProxy.start(brokerUrl());
+				const { topic, broker } = await brokers.declare({
+					url: proxy.url,
+					deduplication: true,
+				});
+				const eventId = new EventId({ producer: "billing", value: "e-1" });
+
+				const refusal = await rejectionOf(
+					new HeldCommands(proxy, "EXEC").whileHeld(
+						1,
+						() => server.client.del(topicStreamKey(topic)),
+						() => publishNamed(broker, topic, eventId),
+					),
+				);
+
+				expect({
+					refusal,
+					marker: await server.client.exists(publishMarkerKey(topic, eventId)),
+				}).toEqual({
+					refusal: expect.objectContaining({
+						constructor: PublishRejectedError,
+						reason: "lost",
+						eventId,
+					}),
+					marker: 0,
+				});
+			});
+		});
+
 		describe("when writes to its topic's entry abort its transaction", () => {
 			it("stores it once on a later attempt", async () => {
 				using proxy = await FaultProxy.start(brokerUrl());
@@ -249,6 +280,23 @@ describe(RedisBroker, () => {
 					attempts: 11,
 					stored: 0,
 				});
+			});
+		});
+
+		describe("when an emit is repeated inside its deduplication window", () => {
+			it("leaves the window's end where it was", async () => {
+				const { topic, broker } = await brokers.declare({
+					deduplication: true,
+				});
+				const eventId = new EventId({ producer: "billing", value: "e-1" });
+				const marker = publishMarkerKey(topic, eventId);
+				await publishNamed(broker, topic, eventId);
+				await server.client.pExpire(marker, 30_000);
+				const endsAtMs = await server.client.pExpireTime(marker);
+
+				await publishNamed(broker, topic, eventId);
+
+				expect(await server.client.pExpireTime(marker)).toBe(endsAtMs);
 			});
 		});
 

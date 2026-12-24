@@ -93,11 +93,13 @@ export class GatedSubscription implements Disposable {
 	}
 
 	async untilReadFails(): Promise<void> {
-		const reported = this.failures.length;
+		await this.untilReadsFailed(this.failures.length + 1);
+	}
 
+	async untilReadsFailed(count: number): Promise<void> {
 		await this.until(
-			"a failed read is reported",
-			() => this.failures.length > reported,
+			`${count} failed reads are reported`,
+			() => this.failures.length >= count,
 		);
 	}
 

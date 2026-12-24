@@ -16,6 +16,7 @@ import { redriveStreamKey, topicStreamKey } from "../../src/redis-keys";
 import { BillingInstances } from "../support/billing-instances";
 import { chargeOf } from "../support/charge-of";
 import { denialsLogged } from "../support/denials-logged";
+import { errorReply } from "../support/error-reply";
 import { failedWithReply } from "../support/failed-with-reply";
 import { InspectedServer } from "../support/inspected-server";
 import { OpenedBrokers } from "../support/opened-brokers";
@@ -42,7 +43,11 @@ describe(RedisBroker, () => {
 		const lost = expect.objectContaining({
 			status: "terminal",
 			reason: "lost",
-			cause: expect.any(TopologyLostError),
+			cause: expect.objectContaining({
+				constructor: TopologyLostError,
+				lost: ["messages"],
+				cause: errorReply("NOGROUP"),
+			}),
 		});
 		const healthy = { received: new Uint8Array([2]), status: "running" };
 
