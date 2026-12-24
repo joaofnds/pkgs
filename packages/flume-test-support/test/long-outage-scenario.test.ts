@@ -136,6 +136,25 @@ describe(longOutageScenario, () => {
 		});
 	});
 
+	describe("when the sample period is not a whole number of seconds", () => {
+		it("refuses to run", async () => {
+			const controls = serverLongOutageControls(server, clock);
+
+			const refusal = await rejectionOf(
+				runOnClock(
+					clock,
+					longOutageScenario({
+						...controls,
+						sampleEveryMs: 1_500,
+						outageMs: 6_000,
+					}),
+				),
+			);
+
+			expect(refusal).toEqual(expect.any(RangeError));
+		});
+	});
+
 	describe("when the outage is not a whole number of sample periods", () => {
 		it("refuses to run", async () => {
 			const controls = serverLongOutageControls(server, clock);
@@ -154,11 +173,12 @@ describe(longOutageScenario, () => {
 		});
 	});
 
-	describe("when the broker confirms acknowledgements it does not take", () => {
+	describe("when the broker returns confirming acknowledgements it does not take", () => {
 		it.each(["receipt", "cache"])(
 			"fails the run, since the %s subscription's deliveries stay pending",
 			async (subscription) => {
 				const controls = serverLongOutageControls(server, clock);
+				let returned = false;
 
 				const failure = await rejectionOf(
 					runOnClock(
@@ -167,8 +187,12 @@ describe(longOutageScenario, () => {
 							...controls,
 							broker: droppingAcknowledgements(
 								controls.broker,
-								({ name }) => name === subscription,
+								({ name }) => returned && name === subscription,
 							),
+							restore: () => {
+								returned = true;
+								controls.restore();
+							},
 						}),
 					),
 				);
@@ -296,7 +320,11 @@ describe(longOutageScenario, () => {
 			);
 
 			expect(failure).toEqual(
-				anError(LedgerEvidenceError, { problem: "repeated-delivery" }),
+				anError(LedgerEvidenceError, {
+					problem: "repeated-delivery",
+					destination: expect.objectContaining({ subscription: "cache" }),
+					key: "held-0",
+				}),
 			);
 		});
 	});
@@ -321,7 +349,11 @@ describe(longOutageScenario, () => {
 			);
 
 			expect(failure).toEqual(
-				anError(LedgerEvidenceError, { problem: "repeated-delivery" }),
+				anError(LedgerEvidenceError, {
+					problem: "repeated-delivery",
+					destination: expect.objectContaining({ subscription: "cache" }),
+					key: "after",
+				}),
 			);
 		});
 	});
@@ -341,6 +373,7 @@ describe(longOutageScenario, () => {
 			expect(failure).toEqual(
 				anError(LostBroadcastPositionError, {
 					position: expect.objectContaining({
+						instanceId: FIRST_INSTANCE_ID,
 						subscription: expect.objectContaining({ name: "cache" }),
 					}),
 				}),

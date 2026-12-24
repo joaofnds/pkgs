@@ -57,40 +57,6 @@ describe(DeliveryLedger, () => {
 		expect(await ledger.verifyNow()).toBeUndefined();
 	});
 
-	it("reports separately missing destinations with similar labels", async () => {
-		const app = harness.instance();
-		const { instanceId } = app.flume;
-		app.flume.topic(`orders.at.instance.${instanceId}`);
-		app.subscribe({ topic: `orders.at.instance.${instanceId}`, name: "audit" });
-		app.subscribe(
-			{ topic: ORDERS, name: "audit" },
-			{ delivery: DeliveryMode.Broadcast },
-		);
-		await harness.start(app);
-		await app.emit({
-			topic: `orders.at.instance.${instanceId}`,
-			key: "competing-lost",
-		});
-		await app.emit({ topic: ORDERS, key: "broadcast-lost" });
-
-		const verifying = ledger.verifyNow();
-
-		expect(await rejectionOf(verifying)).toEqual(
-			anError(LostEventsError, {
-				missing: new Map([
-					[
-						`"audit" on "orders.at.instance.${instanceId}" in "ns"`,
-						["competing-lost"],
-					],
-					[
-						`"audit" on "orders" in "ns" at instance "${instanceId}"`,
-						["broadcast-lost"],
-					],
-				]),
-			}),
-		);
-	});
-
 	describe("after a delivery is acknowledged", () => {
 		let charge: LedgerDestination;
 
@@ -101,12 +67,6 @@ describe(DeliveryLedger, () => {
 			await harness.start(app);
 			await app.emit({ topic: ORDERS, key: ORDER });
 			await app.broker.idle();
-		});
-
-		it("counts the event lost until its effect is observed", async () => {
-			expect(await rejectionOf(ledger.verifyNow())).toEqual(
-				missingAt(CHARGE_LABEL, [ORDER]),
-			);
 		});
 
 		it("verifies once the effect is observed", async () => {
@@ -123,6 +83,95 @@ describe(DeliveryLedger, () => {
 				effects: 1,
 				parking: 0,
 			});
+		});
+
+		describe("when its effect is not observed", () => {
+			it("counts the event lost", async () => {
+				expect(await rejectionOf(ledger.verifyNow())).toEqual(
+					missingAt(CHARGE_LABEL, [ORDER]),
+				);
+			});
+		});
+	});
+
+	describe("with broadcast instances", () => {
+		let copies: BroadcastCopies;
+
+		beforeEach(async () => {
+			copies = await BroadcastCopies.start(harness);
+			await copies.first.emit({ topic: ORDERS, key: ORDER });
+			await copies.first.broker.idle();
+			ledger.observe(committed(copies.charge));
+			ledger.observe(committed(copies.firstCopy));
+		});
+
+		it("verifies once every instance's copy is observed", async () => {
+			await copies.deliverSecondCopy();
+
+			ledger.observe(committed(copies.secondCopy));
+
+			expect(await ledger.verifyNow()).toBeUndefined();
+		});
+
+		it("counts each instance's delivery separately", async () => {
+			await copies.deliverSecondCopy();
+
+			ledger.observe(committed(copies.secondCopy));
+
+			expect([
+				ledger.counts(copies.firstCopy, ORDER).deliveries,
+				ledger.counts(copies.secondCopy, ORDER).deliveries,
+			]).toEqual([1, 1]);
+		});
+
+		describe("when one instance's copy is not observed", () => {
+			it("names that instance", async () => {
+				expect(await rejectionOf(ledger.verifyNow())).toEqual(
+					missingAt(
+						`"audit" on "orders" in "ns" at instance "${copies.second.flume.instanceId}"`,
+						[ORDER],
+					),
+				);
+			});
+		});
+	});
+
+	describe("when destinations with similar labels miss events", () => {
+		it("reports each destination on its own", async () => {
+			const app = harness.instance();
+			const { instanceId } = app.flume;
+			app.flume.topic(`orders.at.instance.${instanceId}`);
+			app.subscribe({
+				topic: `orders.at.instance.${instanceId}`,
+				name: "audit",
+			});
+			app.subscribe(
+				{ topic: ORDERS, name: "audit" },
+				{ delivery: DeliveryMode.Broadcast },
+			);
+			await harness.start(app);
+			await app.emit({
+				topic: `orders.at.instance.${instanceId}`,
+				key: "competing-lost",
+			});
+			await app.emit({ topic: ORDERS, key: "broadcast-lost" });
+
+			const verifying = ledger.verifyNow();
+
+			expect(await rejectionOf(verifying)).toEqual(
+				anError(LostEventsError, {
+					missing: new Map([
+						[
+							`"audit" on "orders.at.instance.${instanceId}" in "ns"`,
+							["competing-lost"],
+						],
+						[
+							`"audit" on "orders" in "ns" at instance "${instanceId}"`,
+							["broadcast-lost"],
+						],
+					]),
+				}),
+			);
 		});
 	});
 
@@ -233,9 +282,7 @@ describe(DeliveryLedger, () => {
 			await harness.start(app);
 			await app.emit({ topic: ORDERS, key: ORDER });
 
-			await deliverPublished(app.broker, {
-				sub: route(ORDERS, "audit", DeliveryMode.Broadcast),
-			});
+			await app.broker.idle();
 
 			expect(await rejectionOf(ledger.verifyNow())).toEqual(
 				anError(LedgerEvidenceError, {
@@ -245,69 +292,29 @@ describe(DeliveryLedger, () => {
 				}),
 			);
 		});
-	});
 
-	describe("with broadcast instances", () => {
-		let copies: BroadcastCopies;
+		describe("when the wrong topic holds an event with the same key", () => {
+			it("reports the delivery as misrouted", async () => {
+				const app = harness.instance();
+				app.subscribe({ topic: ORDERS, name: CHARGE });
+				const notify = app.subscribe({ topic: REFUNDS, name: "notify" });
+				await harness.start(app);
+				await app.emit({ topic: ORDERS, key: ORDER });
+				await app.emit({ topic: REFUNDS, key: ORDER });
 
-		beforeEach(async () => {
-			copies = await BroadcastCopies.start(harness);
-			await copies.first.emit({ topic: ORDERS, key: ORDER });
-			await copies.first.broker.idle();
-			ledger.observe(committed(copies.charge));
-			ledger.observe(committed(copies.firstCopy));
-		});
+				await deliverPublished(app.broker, {
+					sub: route(REFUNDS, "notify"),
+					from: ORDERS,
+				});
 
-		it("names the instance whose copy is unobserved", async () => {
-			expect(await rejectionOf(ledger.verifyNow())).toEqual(
-				missingAt(
-					`"audit" on "orders" in "ns" at instance "${copies.second.flume.instanceId}"`,
-					[ORDER],
-				),
-			);
-		});
-
-		it("verifies once every instance's copy is observed", async () => {
-			await copies.deliverSecondCopy();
-
-			ledger.observe(committed(copies.secondCopy));
-
-			expect(await ledger.verifyNow()).toBeUndefined();
-		});
-
-		it("counts each instance's delivery separately", async () => {
-			await copies.deliverSecondCopy();
-
-			ledger.observe(committed(copies.secondCopy));
-
-			expect([
-				ledger.counts(copies.firstCopy, ORDER).deliveries,
-				ledger.counts(copies.secondCopy, ORDER).deliveries,
-			]).toEqual([1, 1]);
-		});
-	});
-
-	describe("when the key exists there", () => {
-		it("reports delivery to the wrong topic", async () => {
-			const app = harness.instance();
-			app.subscribe({ topic: ORDERS, name: CHARGE });
-			const notify = app.subscribe({ topic: REFUNDS, name: "notify" });
-			await harness.start(app);
-			await app.emit({ topic: ORDERS, key: ORDER });
-			await app.emit({ topic: REFUNDS, key: ORDER });
-
-			await deliverPublished(app.broker, {
-				sub: route(REFUNDS, "notify"),
-				from: ORDERS,
+				expect(await rejectionOf(ledger.verifyNow())).toEqual(
+					anError(LedgerEvidenceError, {
+						destination: notify,
+						key: ORDER,
+						problem: "misrouted",
+					}),
+				);
 			});
-
-			expect(await rejectionOf(ledger.verifyNow())).toEqual(
-				anError(LedgerEvidenceError, {
-					destination: notify,
-					key: ORDER,
-					problem: "misrouted",
-				}),
-			);
 		});
 	});
 });
