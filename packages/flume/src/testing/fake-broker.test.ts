@@ -53,6 +53,22 @@ describe(FakeBroker, () => {
 		expect(delivered[0].deliveryCount).toBe(3);
 	});
 
+	it("redelivers an earlier delivery with the time it was stored", async () => {
+		const fresh = await broker.deliverFresh(sub, {
+			id: "1",
+			body: new Uint8Array(),
+		});
+		clock.advance(1_000);
+
+		const repeated = await broker.redeliver(sub, {
+			id: "1",
+			body: new Uint8Array(),
+			count: 2,
+		});
+
+		expect(repeated.storedAtServerMs).toBe(fresh.storedAtServerMs);
+	});
+
 	it("records the deliveries a test makes itself", async () => {
 		const fresh = await broker.deliverFresh(sub, {
 			id: "1",

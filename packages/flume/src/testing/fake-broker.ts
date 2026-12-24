@@ -426,7 +426,12 @@ export class FakeBroker implements Broker {
 		if (message.count <= 1)
 			throw new FakeBrokerMisuseError("fresh-redelivery-count", sub.key());
 
-		return this.deliver(sub, message);
+		const earlier = this.deliveries.findLast(({ id }) => id === message.id);
+
+		return this.deliver(sub, {
+			storedAtServerMs: earlier?.storedAtServerMs,
+			...message,
+		});
 	}
 
 	private async deliver(
