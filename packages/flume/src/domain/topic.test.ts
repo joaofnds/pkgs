@@ -13,4 +13,12 @@ describe(Topic, () => {
 			false,
 		);
 	});
+
+	it("refuses a new name from a handler that is not type checked", () => {
+		const topic = new Topic("user.created");
+
+		expect(() => Object.assign(topic, { name: "user.deleted" })).toThrow(
+			TypeError,
+		);
+	});
 });
