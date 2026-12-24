@@ -24,6 +24,11 @@ import { Worker } from "./worker";
 
 const LEASE_MS = 5_000;
 const THIRD_OF_LEASE_MS = 1_666;
+const HANDLER_DEADLINE_MS = 10_000;
+const REFUSED_EXTENSION = {
+	msg: { stage: "extend", handlerInvoked: true },
+	error: observedFailure({ name: "Error", message: "connection lost" }),
+};
 
 describe(Worker, () => {
 	let broker: FakeBroker;
@@ -76,7 +81,7 @@ describe(Worker, () => {
 		});
 
 		it("extends the delivery every third of its lease", async () => {
-			clock.advance(1_665);
+			clock.advance(THIRD_OF_LEASE_MS - 1);
 			const beforeAThird = delivered.extensions;
 
 			await elapse(clock, 1);
@@ -110,23 +115,9 @@ describe(Worker, () => {
 
 			await advanceInSteps(clock, { steps: 2, stepMs: THIRD_OF_LEASE_MS });
 
-			expect(
-				probe.leaseExtensionFailedCalls.map(({ msg, error }) => ({
-					stage: msg.stage,
-					handlerInvoked: msg.handlerInvoked,
-					error,
-				})),
-			).toEqual([
-				{
-					stage: "extend",
-					handlerInvoked: true,
-					error: observedFailure({ name: "Error", message: "connection lost" }),
-				},
-				{
-					stage: "extend",
-					handlerInvoked: true,
-					error: observedFailure({ name: "Error", message: "connection lost" }),
-				},
+			expect(probe.leaseExtensionFailedCalls).toMatchObject([
+				REFUSED_EXTENSION,
+				REFUSED_EXTENSION,
 			]);
 		});
 
@@ -243,23 +234,9 @@ describe(Worker, () => {
 
 			await advanceInSteps(clock, { steps: 2, stepMs: THIRD_OF_LEASE_MS });
 
-			expect(
-				probe.leaseExtensionFailedCalls.map(({ msg, error }) => ({
-					stage: msg.stage,
-					handlerInvoked: msg.handlerInvoked,
-					error,
-				})),
-			).toEqual([
-				{
-					stage: "extend",
-					handlerInvoked: true,
-					error: observedFailure({ name: "Error", message: "connection lost" }),
-				},
-				{
-					stage: "extend",
-					handlerInvoked: true,
-					error: observedFailure({ name: "Error", message: "connection lost" }),
-				},
+			expect(probe.leaseExtensionFailedCalls).toMatchObject([
+				REFUSED_EXTENSION,
+				REFUSED_EXTENSION,
 			]);
 		});
 
@@ -285,7 +262,7 @@ describe(Worker, () => {
 
 			const sub = sendEmail({
 				leaseMs: LEASE_MS,
-				handlerDeadlineMs: 10_000,
+				handlerDeadlineMs: HANDLER_DEADLINE_MS,
 				handler: held,
 			});
 			await workers.running(sub);
@@ -300,7 +277,7 @@ describe(Worker, () => {
 		});
 
 		it("aborts the handler's signal with the deadline error at the deadline", () => {
-			clock.advance(9_999);
+			clock.advance(HANDLER_DEADLINE_MS - 1);
 			const before = signal.aborted;
 
 			clock.advance(1);
@@ -309,14 +286,14 @@ describe(Worker, () => {
 			expect(signal.reason).toEqual(
 				anError(DeadlineExceededError, {
 					operation: "handler",
-					deadlineMs: 10_000,
+					deadlineMs: HANDLER_DEADLINE_MS,
 				}),
 			);
 		});
 
 		it("stops extending the delivery at the deadline", async () => {
 			await advanceInSteps(clock, { steps: 6, stepMs: THIRD_OF_LEASE_MS });
-			clock.advance(4);
+			clock.advance(HANDLER_DEADLINE_MS - 6 * THIRD_OF_LEASE_MS);
 			const atDeadline = delivered.extensions;
 
 			await advanceInSteps(clock, { steps: 12, stepMs: THIRD_OF_LEASE_MS });
@@ -325,14 +302,14 @@ describe(Worker, () => {
 		});
 
 		it("leaves the delivery unsettled while the handler keeps running", async () => {
-			clock.advance(10_000);
+			clock.advance(HANDLER_DEADLINE_MS);
 
 			expect(await settlesWithinATurn(pending)).toBe(false);
 			expect(delivered).toMatchObject({ acked: false, nacked: false });
 		});
 
 		it("hands the delivery back once the handler returns", async () => {
-			clock.advance(10_000);
+			clock.advance(HANDLER_DEADLINE_MS);
 			held.release();
 
 			await pending;
@@ -341,7 +318,7 @@ describe(Worker, () => {
 		});
 
 		it("reports the deadline as the handler's failure once it returns", async () => {
-			clock.advance(10_000);
+			clock.advance(HANDLER_DEADLINE_MS);
 			held.release();
 
 			await pending;
@@ -360,7 +337,7 @@ describe(Worker, () => {
 
 		beforeEach(async () => {
 			const sub = sendEmail({
-				handlerDeadlineMs: 10_000,
+				handlerDeadlineMs: HANDLER_DEADLINE_MS,
 				handler: new AbortObeyingHandler(),
 			});
 
@@ -370,7 +347,7 @@ describe(Worker, () => {
 				body: jsonEnvelope({}),
 			});
 
-			clock.advance(10_000);
+			clock.advance(HANDLER_DEADLINE_MS);
 		});
 
 		it("hands the delivery back", async () => {
