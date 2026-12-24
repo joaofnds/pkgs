@@ -268,6 +268,31 @@ describe("dead letters", () => {
 		});
 	});
 
+	describe("when the event was already kept under a higher id", () => {
+		it("keeps that copy alone", async () => {
+			await stream.addDeadLetter("7-0", { payload: "B", messageID: "7-0" });
+			await stream.addDeadLetter("7-1", { payload: "A", messageID: "5-0" });
+			await stream.addDelivered({ payload: "A" }, { id: "5-0" });
+
+			await app.reclaim();
+
+			expect(await stream.deadPayloads()).toEqual(["B", "A"]);
+		});
+	});
+
+	describe("when many dead letters precede the copy", () => {
+		it("keeps that copy alone", async () => {
+			await stream.addDeadLetters(150);
+			await stream.addDeadLetter("2-0", { payload: "A", messageID: "1-0" });
+			const kept = await stream.deadLetters();
+			await stream.addDelivered({ payload: "A" }, { id: "1-0" });
+
+			await app.reclaim();
+
+			expect(await stream.deadLetters()).toEqual(kept);
+		});
+	});
+
 	describe("when another event took the id", () => {
 		it("keeps both events", async () => {
 			await stream.addDeadLetter("5-1", { payload: "B", messageID: "4-0" });

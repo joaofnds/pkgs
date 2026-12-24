@@ -5,6 +5,8 @@ import { Message } from "./types";
 
 @Injectable()
 export class DeadLetters {
+	private readonly PAGE_SIZE = 100;
+
 	constructor(
 		private readonly connection: RedisConnection,
 		private readonly options: StreamsConnectorOptions,
@@ -47,15 +49,26 @@ export class DeadLetters {
 	}
 
 	private async isKept(deadStream: string, messageID: string) {
-		const entries = await this.connection.reclaimClient.xRange(
-			deadStream,
-			messageID,
-			messageID,
-		);
+		let start = messageID;
 
-		return entries?.some(
-			({ id, message }) => (message.messageID ?? id) === messageID,
-		);
+		while (true) {
+			const page = await this.connection.reclaimClient.xRange(
+				deadStream,
+				start,
+				"+",
+				{ COUNT: this.PAGE_SIZE },
+			);
+			if (page?.some((entry) => this.isCopyOf(messageID, entry))) return true;
+
+			const last = page?.at(-1);
+			if (!last) return false;
+
+			start = `(${last.id}`;
+		}
+	}
+
+	private isCopyOf(messageID: string, { id, message }: Message) {
+		return (message.messageID ?? id) === messageID;
 	}
 
 	private async nextId(deadStream: string) {
