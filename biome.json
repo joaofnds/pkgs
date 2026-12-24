@@ -37,7 +37,10 @@
 	},
 	"overrides": [
 		{
-			"includes": ["packages/flume*/src/**"],
+			"includes": [
+				"packages/flume*/src/**",
+				"packages/streams-connector/src/**"
+			],
 			"linter": {
 				"rules": {
 					"style": {
@@ -45,20 +48,20 @@
 							"level": "error",
 							"options": {
 								"deniedGlobals": {
-									"setTimeout": "Schedule and read time through the injected Clock.",
-									"setInterval": "Schedule and read time through the injected Clock.",
-									"setImmediate": "Schedule and read time through the injected Clock.",
-									"clearTimeout": "Cancel through the function Clock.after returned.",
-									"clearInterval": "Cancel through the function Clock.after returned.",
-									"clearImmediate": "Cancel through the function Clock.after returned.",
-									"performance": "Schedule and read time through the injected Clock.",
-									"crypto": "Draw randomness through the injected Random.",
-									"Bun": "Reach time and randomness through the injected Clock and Random.",
-									"globalThis": "Reach time and randomness through the injected Clock and Random.",
-									"global": "Reach time and randomness through the injected Clock and Random.",
-									"process": "Reach time and randomness through the injected Clock and Random.",
-									"self": "Reach time and randomness through the injected Clock and Random.",
-									"window": "Reach time and randomness through the injected Clock and Random."
+									"setTimeout": "Schedule and read time through an injected port.",
+									"setInterval": "Schedule and read time through an injected port.",
+									"setImmediate": "Schedule and read time through an injected port.",
+									"clearTimeout": "Cancel through the injected port that scheduled.",
+									"clearInterval": "Cancel through the injected port that scheduled.",
+									"clearImmediate": "Cancel through the injected port that scheduled.",
+									"performance": "Schedule and read time through an injected port.",
+									"crypto": "Draw randomness through an injected port.",
+									"Bun": "Reach time and randomness through injected ports.",
+									"globalThis": "Reach time and randomness through injected ports.",
+									"global": "Reach time and randomness through injected ports.",
+									"process": "Reach time and randomness through injected ports.",
+									"self": "Reach time and randomness through injected ports.",
+									"window": "Reach time and randomness through injected ports."
 								}
 							}
 						},
@@ -66,14 +69,14 @@
 							"level": "error",
 							"options": {
 								"paths": {
-									"node:timers": "Schedule and read time through the injected Clock.",
-									"node:timers/promises": "Schedule and read time through the injected Clock.",
-									"timers": "Schedule and read time through the injected Clock.",
-									"timers/promises": "Schedule and read time through the injected Clock.",
-									"node:crypto": "Draw randomness through the injected Random.",
-									"crypto": "Draw randomness through the injected Random.",
-									"node:perf_hooks": "Schedule and read time through the injected Clock.",
-									"perf_hooks": "Schedule and read time through the injected Clock."
+									"node:timers": "Schedule and read time through an injected port.",
+									"node:timers/promises": "Schedule and read time through an injected port.",
+									"timers": "Schedule and read time through an injected port.",
+									"timers/promises": "Schedule and read time through an injected port.",
+									"node:crypto": "Draw randomness through an injected port.",
+									"crypto": "Draw randomness through an injected port.",
+									"node:perf_hooks": "Schedule and read time through an injected port.",
+									"perf_hooks": "Schedule and read time through an injected port."
 								}
 							}
 						}
@@ -97,7 +100,12 @@
 			}
 		},
 		{
-			"includes": ["packages/flume*/src/**", "!**/*.test.ts", "!**/*.test.js"],
+			"includes": [
+				"packages/flume*/src/**",
+				"packages/streams-connector/src/**",
+				"!**/*.test.ts",
+				"!**/*.test.js"
+			],
 			"linter": {
 				"rules": {
 					"suspicious": {
@@ -109,7 +117,7 @@
 			}
 		},
 		{
-			"includes": ["packages/flume*/**"],
+			"includes": ["packages/flume*/**", "packages/streams-connector/**"],
 			"linter": {
 				"rules": {
 					"complexity": {
@@ -158,6 +166,16 @@
 					}
 				}
 			}
+		},
+		{
+			"includes": ["packages/streams-connector/src/node-timers.ts"],
+			"linter": {
+				"rules": {
+					"style": {
+						"noRestrictedImports": "off"
+					}
+				}
+			}
 		}
 	],
 	"plugins": [
@@ -165,17 +183,19 @@
 			"path": "./biome-plugins/ambient-time-and-randomness.grit",
 			"includes": [
 				"packages/flume*/src/**",
+				"packages/streams-connector/src/**",
 				"!packages/flume/src/clock/system-clock.ts",
-				"!packages/flume/src/random/system-random.ts"
+				"!packages/flume/src/random/system-random.ts",
+				"!packages/streams-connector/src/node-timers.ts"
 			]
 		},
 		{
 			"path": "./biome-plugins/boolean-parameter.grit",
-			"includes": ["packages/flume*/**"]
+			"includes": ["packages/flume*/**", "packages/streams-connector/**"]
 		},
 		{
 			"path": "./biome-plugins/maybe-names-what-may-be-missing.grit",
-			"includes": ["packages/flume*/**"]
+			"includes": ["packages/flume*/**", "packages/streams-connector/**"]
 		},
 		{
 			"path": "./biome-plugins/settled-assertions.grit",
@@ -190,6 +210,7 @@
 			"includes": [
 				"packages/flume*/**/*.test.ts",
 				"packages/flume*/**/*.test.js",
+				"packages/streams-connector/**/*.test.ts",
 				"packages/flume-tck/src/cases/**",
 				"scripts/**/*.test.cjs"
 			]
@@ -199,6 +220,7 @@
 			"includes": [
 				"packages/flume*/**/*.test.ts",
 				"packages/flume*/**/*.test.js",
+				"packages/streams-connector/**/*.test.ts",
 				"packages/flume-tck/src/cases/**",
 				"scripts/**/*.test.cjs"
 			]
