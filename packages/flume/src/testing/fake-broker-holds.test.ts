@@ -269,6 +269,14 @@ describe(FakeBroker, () => {
 			expect([await connecting, held.connected]).toEqual([reason, false]);
 		});
 
+		it("opens no dial for a signal that aborted before", async () => {
+			const connecting = held.connect(AbortSignal.abort());
+
+			await rejectionOf(connecting);
+
+			expect(held.dialling).toBe(false);
+		});
+
 		it("keeps the dial open until it closes", async () => {
 			const dial = new AbortController();
 			const connecting = rejectionOf(held.connect(dial.signal));
@@ -364,6 +372,14 @@ describe(FakeBroker, () => {
 	});
 
 	describe("when its connection is dropped", () => {
+		const entry = { kind: "topic", topic: sub.topic } as const;
+		const unbounded = new AbortController().signal;
+		const declaration = new TopicDeclaration({
+			topic: sub.topic,
+			owner: "billing",
+			retention: Retention.DEFAULT,
+		});
+
 		beforeEach(() => broker.dropConnection());
 
 		it.each([
@@ -373,6 +389,19 @@ describe(FakeBroker, () => {
 				() => broker.topology.listSubscriptions(sub.topic),
 			],
 			["a position", () => broker.topology.inspectPosition(sub)],
+			["a topic", () => broker.topology.inspectTopic(declaration)],
+			["a topic's length", () => broker.topology.topicLength(sub.topic)],
+			["a record entry", () => broker.topology.readEntry(entry)],
+			["a sweep's gaps", () => broker.retention.gaps(sub.topic)],
+			["a backlog", () => broker.retention.backlog(sub.topic)],
+			[
+				"the broadcast positions",
+				() => broker.retention.observePositions(sub.topic),
+			],
+			[
+				"the dead letters",
+				() => broker.parking.list(sub, { limit: 1 }, unbounded),
+			],
 		])("refuses a read of %s as disconnected", async (_, read) => {
 			expect(await rejectionOf(read())).toEqual(
 				anError(TopologyReadRefusedError, { reason: "disconnected" }),
@@ -380,21 +409,43 @@ describe(FakeBroker, () => {
 		});
 
 		it.each([
+			["a sweep", () => broker.retention.sweep(windowSweep(sub.topic, 60_000))],
+			["a loss record", () => broker.retention.lost(sub, "messages")],
 			[
-				"creates a topic",
+				"the removal of a dead instance's position",
 				() =>
-					broker.topology.createTopic(
-						new TopicDeclaration({
-							topic: sub.topic,
-							owner: "billing",
-							retention: Retention.DEFAULT,
-						}),
-					),
+					broker.retention.deleteInstancePosition({
+						subscription: sub,
+						instanceId: "gone",
+					}),
 			],
+		])("refuses %s as disconnected", async (_, call) => {
+			expect(await rejectionOf(call())).toEqual(
+				anError(TopologyReadRefusedError, { reason: "disconnected" }),
+			);
+		});
+
+		it.each([
+			["creates a topic", () => broker.topology.createTopic(declaration)],
+			["reconciles a topic", () => broker.topology.reconcileTopic(declaration)],
 			["deletes a topic", () => broker.topology.deleteTopic(sub.topic)],
 			[
 				"creates a position",
 				() => broker.topology.createPosition(sub, "retained"),
+			],
+			["reconciles a position", () => broker.topology.reconcilePosition(sub)],
+			["deletes a position", () => broker.topology.deletePosition(sub)],
+			[
+				"creates a record entry",
+				() => broker.topology.createEntry(entry, () => Uint8Array.of(1)),
+			],
+			[
+				"replaces a record entry",
+				() =>
+					broker.topology.replaceEntry(entry, {
+						current: Uint8Array.of(1),
+						next: Uint8Array.of(2),
+					}),
 			],
 		])("refuses a write that %s as unavailable", async (_, write) => {
 			expect(await rejectionOf(write())).toEqual(
@@ -425,6 +476,33 @@ describe(FakeBroker, () => {
 			await held.close(new AbortController().signal);
 
 			expect(await reading).toEqual(anError(BrokerClosedError));
+		});
+
+		it("rejects a held topology call at its close though the connection dropped and came back", async () => {
+			const reading = rejectionOf(held.topology.serverTime());
+			held.dropConnection();
+			held.restoreConnection();
+
+			await held.close(new AbortController().signal);
+
+			expect(await reading).toEqual(anError(BrokerClosedError));
+		});
+	});
+
+	describe("when a test makes topology calls fail", () => {
+		const entry = { kind: "topic", topic: sub.topic } as const;
+
+		it.each([
+			["the server's time", () => broker.topology.serverTime()],
+			["a topic's length", () => broker.topology.topicLength(sub.topic)],
+			["a record entry", () => broker.topology.readEntry(entry)],
+			["a position", () => broker.topology.inspectPosition(sub)],
+			["a topic to delete", () => broker.topology.deleteTopic(sub.topic)],
+		])("rejects a call for %s with the seeded error", async (_, call) => {
+			const seeded = new Error("LOADING the dataset is loading");
+			broker.failTopologyCallsWith(seeded);
+
+			expect(await rejectionOf(call())).toBe(seeded);
 		});
 	});
 

@@ -1,6 +1,11 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 import { DEFAULT_LEASE_MS } from "../domain/subscription";
-import { SettlementUnconfirmedError, Topic, TopologyLostError } from "../index";
+import {
+	SettlementUnconfirmedError,
+	Topic,
+	TopologyLostError,
+	UnlistedPositionError,
+} from "../index";
 import { RunningConsumer } from "../ports/consumer";
 import { anError } from "../test-support/an-error";
 import { connectedBroker } from "../test-support/connected-broker";
@@ -51,6 +56,25 @@ describe(FakeBroker, () => {
 			expect(late.attempts()).toEqual([[5, 1]]);
 		});
 
+		it("delivers only once what a redrive moved while the subscription's position was lost", async () => {
+			const audit = ordersSubscription("audit");
+			server.recordParked(audit, Uint8Array.of(5));
+			await broker.parking.redrive(
+				audit,
+				{ limit: 10 },
+				MOVE_EVERY_FRAME,
+				unbounded,
+			);
+			await RecordingMember.join(broker, audit);
+			await broker.idle();
+			server.deletePosition(audit);
+
+			const recreated = await RecordingMember.join(broker, audit);
+			await broker.idle();
+
+			expect(recreated.attempts()).toEqual([]);
+		});
+
 		it("never redelivers a parked delivery once its lease ends", async () => {
 			const charge = await RecordingMember.join(
 				broker,
@@ -96,6 +120,33 @@ describe(FakeBroker, () => {
 			await broker.idle();
 
 			expect(broker.parkedBy(charge)).toEqual([Uint8Array.of(1)]);
+		});
+
+		it("keeps in a sweep a dead letter parked at the cutoff", () => {
+			const charge = ordersSubscription("charge");
+			server.park(charge, Uint8Array.of(5), {
+				delivery: "topic:1",
+				parkedAtMs: 1_000,
+			});
+
+			expect(server.expireParked(charge, 1_000)).toBe(0);
+		});
+
+		describe("when a page starts after a position it never listed", () => {
+			it.each(["-1", "01", "1.5", "nine", "9007199254740993"])(
+				"refuses to list after %p",
+				async (after) => {
+					const listing = broker.parking.list(
+						ordersSubscription("charge"),
+						{ after, limit: 10 },
+						unbounded,
+					);
+
+					expect(await rejectionOf(listing)).toEqual(
+						anError(UnlistedPositionError, { position: after }),
+					);
+				},
+			);
 		});
 
 		describe("when the server refuses the write of a park", () => {
@@ -235,6 +286,20 @@ describe(FakeBroker, () => {
 						position: server.inspectPosition(charge).kind,
 						parked: server.parkedBy(charge),
 					}).toEqual({ position: "present", parked: [] });
+				});
+
+				it("parks again a delivery whose dead letter was in the deleted parking", () => {
+					const charge = ordersSubscription("charge");
+					const frame = Uint8Array.of(5);
+					const park = { delivery: "topic:1", parkedAtMs: 0 };
+					server.createPosition(charge, "new");
+					server.park(charge, frame, park);
+					server.deleteParking(charge);
+					server.createPosition(charge, "new");
+
+					server.park(charge, frame, park);
+
+					expect(server.parkedBy(charge)).toEqual([frame]);
 				});
 			});
 

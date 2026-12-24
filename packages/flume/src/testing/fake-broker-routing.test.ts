@@ -268,24 +268,20 @@ describe(FakeBroker, () => {
 		});
 
 		it("resolves idle only once every delivery callback has finished", async () => {
-			const gate = Promise.withResolvers<void>();
-			let finished = false;
 			await RecordingMember.join(
 				broker,
 				ordersSubscription("charge"),
-				async (msg) => {
-					await gate.promise;
-					await msg.ack();
-					finished = true;
-				},
+				() => held.promise,
 			);
 			await publishOrders(broker, 1);
 
 			const idle = broker.idle();
-			gate.resolve();
+			await nextTurn();
+			const whileRunning = await settlesWithinATurn(idle);
+			held.resolve();
 			await idle;
 
-			expect(finished).toBe(true);
+			expect(whileRunning).toBe(false);
 		});
 
 		describe("when every subscription settles what a topic holds", () => {
@@ -329,6 +325,22 @@ describe(FakeBroker, () => {
 				await broker.idle();
 
 				expect(broker.server.topicLength(orders)).toBe(1);
+			});
+		});
+
+		describe("when a sweep removes a message no member took", () => {
+			it("delivers it to no member", async () => {
+				const charge = ordersSubscription("charge");
+				server.createPosition(charge, "new");
+				await publishOrders(broker, 1);
+
+				await broker.retention.sweep(
+					windowSweep(orders, clock.now().getTime() + 1),
+				);
+				const late = await RecordingMember.join(broker, charge);
+				await broker.idle();
+
+				expect(late.attempts()).toEqual([]);
 			});
 		});
 

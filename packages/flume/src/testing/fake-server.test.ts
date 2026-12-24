@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it } from "bun:test";
-import { Topic } from "../index";
+import { Retention, Topic } from "../index";
+import { acks } from "../test-support/acks";
 import { connectedBroker } from "../test-support/connected-broker";
+import { consumeDeclared } from "../test-support/consume-declared";
 import { ordersSubscription } from "../test-support/orders-subscription";
 import { publishOrders } from "../test-support/publish-orders";
 import { RecordingMember } from "../test-support/recording-member";
@@ -13,15 +15,31 @@ const record = {
 	kind: "subscription",
 	subscription: charge,
 } as const;
+const frame = Uint8Array.of(6);
 
 describe(FakeServer, () => {
+	it("refuses to replace an entry another instance changed", () => {
+		const server = new FakeServer();
+		server.createEntry(record, Uint8Array.of(1));
+
+		const replaced = server.replaceEntry(record, {
+			current: Uint8Array.of(2),
+			next: Uint8Array.of(3),
+		});
+
+		expect({ replaced, entry: server.readEntry(record) }).toEqual({
+			replaced: false,
+			entry: { kind: "present", bytes: Uint8Array.of(1) },
+		});
+	});
+
 	describe("reset", () => {
 		let server: FakeServer;
 
 		beforeEach(async () => {
 			server = new FakeServer();
 			const broker = await connectedBroker(server, { clock: new FakeClock() });
-			server.createTopic(orders);
+			server.createTopic(orders, Retention.window({ maxAgeMs: 60_000 }));
 			await RecordingMember.join(broker, charge);
 			await publishOrders(broker, 1);
 			server.createEntry(record, Uint8Array.of(1));
@@ -111,8 +129,37 @@ describe(FakeServer, () => {
 			server.refuseParkingWith(charge, new Error("refused"));
 
 			server.reset();
+			server.park(charge, frame, { delivery: "topic:2", parkedAtMs: 0 });
 
-			expect(() => server.recordParked(charge, Uint8Array.of(6))).not.toThrow();
+			expect(server.parkedBy(charge)).toEqual([frame]);
+		});
+
+		it("parks into a parking a test deleted", () => {
+			server.deleteParking(charge);
+
+			server.reset();
+			server.park(charge, frame, { delivery: "topic:2", parkedAtMs: 0 });
+
+			expect(server.parkedBy(charge)).toEqual([frame]);
+		});
+
+		it("parks a delivery again it parked before", () => {
+			server.park(charge, frame, { delivery: "topic:2", parkedAtMs: 0 });
+
+			server.reset();
+			server.park(charge, frame, { delivery: "topic:2", parkedAtMs: 0 });
+
+			expect(server.parkedBy(charge)).toEqual([frame]);
+		});
+
+		it("ends no consumer of an instance connected before", async () => {
+			const broker = server.broker("0000000000000001");
+			const consumer = await consumeDeclared(broker, charge, acks);
+
+			server.reset();
+			server.deleteTopic(orders);
+
+			expect(consumer.lifetime.state).toEqual({ status: "running" });
 		});
 
 		it("connects an instance under an id used before", async () => {

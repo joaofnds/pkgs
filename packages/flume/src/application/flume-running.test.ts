@@ -65,6 +65,7 @@ describe(Flume, () => {
 
 		it("reports a read of a subscription that fails", async () => {
 			registerCharge(flume);
+			subscribeToOrders(flume, "refund");
 			await flume.start();
 
 			broker.failReads(
@@ -95,6 +96,15 @@ describe(Flume, () => {
 			broker.failReads((sub) => sub.name === "charge", new Error("LOADING"));
 
 			expect(charge.state).toEqual({ status: "running" });
+		});
+
+		it("reports no failed read when a subscription stops", async () => {
+			registerCharge(flume);
+			await flume.start();
+
+			await flume.stop();
+
+			expect(probe.readFailedCalls).toEqual([]);
 		});
 
 		it("reports a read the broker refuses to end while the subscription stops", async () => {

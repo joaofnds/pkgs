@@ -41,6 +41,10 @@ describe(FakeBroker, () => {
 		});
 	});
 
+	it("dials no more once it is connected", () => {
+		expect(broker.dialling).toBe(false);
+	});
+
 	it("delivers a fresh message with delivery count 1", async () => {
 		await broker.deliverFresh(sub, { id: "1", body: new Uint8Array() });
 

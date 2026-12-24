@@ -61,6 +61,22 @@ describe(FakeBroker, () => {
 
 			expect(await broker.retention.gaps(orders)).toEqual([]);
 		});
+
+		it("keeps the gap totals of another topic's subscriptions", async () => {
+			const charge = ordersSubscription("charge");
+			broker.server.createTopic(orders);
+			broker.server.createPosition(charge, "new");
+			await publishOrders(broker, 1);
+			await broker.retention.sweep(
+				windowSweep(orders, clock.now().getTime() + 1),
+			);
+
+			await broker.topology.deleteTopic(sub.topic);
+
+			expect(await broker.retention.gaps(orders)).toMatchObject([
+				{ totals: { neverDelivered: { count: 1 } } },
+			]);
+		});
 	});
 
 	describe("when a resource is deleted outside flume", () => {

@@ -33,4 +33,10 @@ describe(FakeRandom, () => {
 			expect([...random.bytes(2)]).toEqual([0, 1]);
 		});
 	});
+
+	describe("when its fraction is out of range", () => {
+		it.each([-0.1, 1, Number.NaN])("refuses %p", (fraction) => {
+			expect(() => new FakeRandom(fraction)).toThrow(RangeError);
+		});
+	});
 });

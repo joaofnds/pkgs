@@ -162,6 +162,15 @@ describe(FakeClock, () => {
 		});
 	});
 
+	describe("when elapsed time is negative or not finite", () => {
+		it.each([-1, Number.NaN, Number.POSITIVE_INFINITY])(
+			"refuses to advance by %p",
+			(ms) => {
+				expect(() => new FakeClock().advance(ms)).toThrow(RangeError);
+			},
+		);
+	});
+
 	describe("when a delay is no number", () => {
 		it("refuses it", () => {
 			expect(() => new FakeClock().after(Number.NaN, () => {})).toThrow(

@@ -2,12 +2,13 @@ import { beforeEach, describe, expect, it } from "bun:test";
 import { Declarer } from "../application/declarer";
 import { DEFAULT_LEASE_MS } from "../domain/subscription";
 import { DeliveryMode, Topic, TopologyLostError } from "../index";
+import { CountedSlots } from "../mechanism/counted-slots";
 import { anError } from "../test-support/an-error";
 import { connectedBroker } from "../test-support/connected-broker";
 import { consumeDeclared } from "../test-support/consume-declared";
+import { heldOrdersDelivery } from "../test-support/held-orders-delivery";
 import { holds } from "../test-support/holds";
 import { neverReturns } from "../test-support/never-returns";
-import { nextTurn } from "../test-support/next-turn";
 import { observedPositions } from "../test-support/observed-positions";
 import { ordersOwnedBy } from "../test-support/orders-owned-by";
 import { ordersSubscription } from "../test-support/orders-subscription";
@@ -15,6 +16,7 @@ import { publishOrders } from "../test-support/publish-orders";
 import { RecordingMember } from "../test-support/recording-member";
 import { rejectionOf } from "../test-support/rejection-of";
 import { consume } from "./consume";
+import { consumerTerms } from "./consumer-terms";
 import { FakeBroker } from "./fake-broker";
 import { FakeBrokerMisuseError } from "./fake-broker-misuse-error";
 import { FakeClock } from "./fake-clock";
@@ -372,8 +374,25 @@ describe(FakeBroker, () => {
 
 			it("shows a position whose deliveries fill its slots idle since its last delivery", async () => {
 				await consumeDeclared(broker, broadcast, neverReturns);
+				clock.advance(3_000);
 				await publishOrders(broker, 1);
-				await nextTurn();
+
+				clock.advance(7_000);
+
+				expect(await observedPositions(broker, orders)).toEqual([
+					[broadcast.key(), INSTANCE, { kind: "idle", idleMs: 7_000 }],
+				]);
+			});
+
+			it("shows a position that never had a free slot idle since its consumer joined", async () => {
+				const slots = new CountedSlots(1);
+				slots.run(heldOrdersDelivery(), neverReturns);
+				await consumeDeclared(
+					broker,
+					broadcast,
+					holds,
+					consumerTerms(broadcast, { slots }),
+				);
 
 				clock.advance(7_000);
 
