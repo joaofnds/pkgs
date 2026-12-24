@@ -40,6 +40,11 @@ import { uniqueTopic } from "../support/unique-topic";
 const random = new SystemRandom();
 const unbounded = new AbortController().signal;
 const systemClock = new SystemClock();
+const ENDED_AS_LOST = expect.objectContaining({
+	status: "terminal",
+	reason: "lost",
+	cause: expect.any(TopologyLostError),
+});
 
 describe(RedisBroker, () => {
 	let server: InspectedServer;
@@ -105,11 +110,7 @@ describe(RedisBroker, () => {
 						rejection: expect.any(TopologyLostError),
 						parkingStreams: 0,
 						deliveryCounts: [1],
-						end: expect.objectContaining({
-							status: "terminal",
-							reason: "lost",
-							cause: expect.any(TopologyLostError),
-						}),
+						end: ENDED_AS_LOST,
 					});
 				});
 			});
@@ -131,11 +132,7 @@ describe(RedisBroker, () => {
 						rejection: expect.any(TopologyLostError),
 						parkingKey: "not a stream",
 						deliveryCounts: [1],
-						end: expect.objectContaining({
-							status: "terminal",
-							reason: "lost",
-							cause: expect.any(TopologyLostError),
-						}),
+						end: ENDED_AS_LOST,
 					});
 				});
 			});

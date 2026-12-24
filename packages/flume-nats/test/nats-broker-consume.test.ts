@@ -60,6 +60,11 @@ const systemClock = new SystemClock();
 const HOUR_MS = 60 * 60 * 1000;
 const FRAME = new Uint8Array([0xff, 0xfe, 7]);
 const EXPECTED_ANOTHER_STREAM = 10060;
+const ENDED_AS_LOST = expect.objectContaining({
+	status: "terminal",
+	reason: "lost",
+	cause: expect.any(TopologyLostError),
+});
 
 describe(NatsBroker, () => {
 	const brokers = new OpenedBrokers({ clock: systemClock, random });
@@ -381,11 +386,7 @@ describe(NatsBroker, () => {
 					}).toEqual({
 						failure: expect.any(TopologyLostError),
 						pending: 1,
-						ending: expect.objectContaining({
-							status: "terminal",
-							reason: "lost",
-							cause: expect.any(TopologyLostError),
-						}),
+						ending: ENDED_AS_LOST,
 					});
 				});
 			});
@@ -437,13 +438,7 @@ describe(NatsBroker, () => {
 				);
 				await prepared.activate();
 
-				expect(await prepared.lifetime.terminal).toEqual(
-					expect.objectContaining({
-						status: "terminal",
-						reason: "lost",
-						cause: expect.any(TopologyLostError),
-					}),
-				);
+				expect(await prepared.lifetime.terminal).toEqual(ENDED_AS_LOST);
 			});
 		});
 
@@ -482,11 +477,7 @@ describe(NatsBroker, () => {
 						refused: await subscriptions.refused.lifetime.terminal,
 						healthy: await subscriptions.healthyReceives(),
 					}).toEqual({
-						refused: expect.objectContaining({
-							status: "terminal",
-							reason: "lost",
-							cause: expect.any(TopologyLostError),
-						}),
+						refused: ENDED_AS_LOST,
 						healthy: { body: new Uint8Array([2]), status: "running" },
 					});
 				},
