@@ -76,6 +76,20 @@ describe(PositionRecreatingConsumer, () => {
 		]);
 	});
 
+	it("creates it again each time it is lost, and records each loss", async () => {
+		await positions.consumeThrough(consumer, refreshCache);
+		endAsLost(broker, refreshCache);
+		await nextTurn();
+
+		endAsLost(broker, refreshCache);
+		await nextTurn();
+
+		expect({
+			recreated: positions.created.length,
+			losses: positions.lost.length,
+		}).toEqual({ recreated: 2, losses: 2 });
+	});
+
 	it("leaves a competing consumer's loss to end it", async () => {
 		const handle = await positions.consumeThrough(consumer, charge);
 
