@@ -27,6 +27,14 @@ describe(misplacedCommands, () => {
 		]);
 	});
 
+	it("reports every command of a flume connection of no known kind", () => {
+		const sent = [{ connection: "flume:a1:archive", signature: "TIME" }];
+
+		expect(misplacedCommands(sent)).toEqual([
+			{ kind: "unknown", signature: "TIME" },
+		]);
+	});
+
 	it("passes the ping of a close that lands while a WATCH is open", () => {
 		const sent = [
 			{ connection: "flume:a1:transaction", signature: "watched PING" },

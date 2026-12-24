@@ -16,8 +16,8 @@ describe("Redis connections while the contract runs", () => {
 
 	it("each carry only the commands of their kind", async () => {
 		const sent = new SentCommands();
-		const lines = await monitoredLines(server.client, runContract);
 
+		const lines = await monitoredLines(server.client, runContract);
 		const commands = lines.map((line) => sent.read(line));
 
 		expect({

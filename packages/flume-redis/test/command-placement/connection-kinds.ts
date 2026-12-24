@@ -10,120 +10,100 @@ const CONNECTION_KINDS = [
 
 export type ConnectionKind = (typeof CONNECTION_KINDS)[number];
 
-interface CommandKind {
-	readonly name: string;
-	readonly commands: readonly string[];
-}
+type CommandKinds = Readonly<Record<string, readonly string[]>>;
 
 export interface MisplacedCommand {
-	readonly kind: ConnectionKind;
+	readonly kind: ConnectionKind | "unknown";
 	readonly signature: string;
 }
 
 /** Without the watched forms, a check or a close that lands between a section's `WATCH` and its end would fail the run. */
-const UPKEEP: CommandKind = {
-	name: "the driver's handshake, the checks that the server answers and takes writes, and the ping of a close",
-	commands: [
-		"AUTH",
-		"HELLO",
-		"CLIENT SETNAME",
-		"CLIENT SETINFO",
-		"INFO REPLICATION",
-		"watched INFO REPLICATION",
-		"PING",
-		"watched PING",
-	],
+const UPKEEP: CommandKinds = {
+	"the driver's handshake, the checks that the server answers and takes writes, and the ping of a close":
+		[
+			"AUTH",
+			"HELLO",
+			"CLIENT SETNAME",
+			"CLIENT SETINFO",
+			"INFO REPLICATION",
+			"watched INFO REPLICATION",
+			"PING",
+			"watched PING",
+		],
 };
 
 const CONFIRMATION = ["WAIT", "WAITAOF"];
 
-const COMMAND_KINDS: Record<ConnectionKind, readonly CommandKind[]> = {
-	reading: [
-		{
-			name: "claims and reads",
-			commands: [
-				"XPENDING stream IDLE",
-				"XPENDING redrive IDLE",
-				"XCLAIM stream",
-				"XCLAIM redrive",
-				"XPENDING stream range",
-				"XPENDING redrive range",
-				"XREADGROUP stream",
-				"XREADGROUP redrive",
-			],
-		},
-		{
-			name: "the CLIENT ID its unblock at stop names",
-			commands: ["CLIENT ID"],
-		},
-	],
-	publishing: [
-		{
-			name: "emits with their WAIT or WAITAOF",
-			commands: ["XADD stream *", ...CONFIRMATION],
-		},
-	],
-	deduplication: [
-		{
-			name: "deduplicated emits with their WAIT or WAITAOF",
-			commands: [
-				"WATCH emit",
-				"watched TYPE stream",
-				"watched GET topic",
-				"watched GET emit",
-				"watched SET emit",
-				"watched UNWATCH",
-				"watched MULTI",
-				"queued XADD stream *",
-				"queued SET emit",
-				"queued EXEC",
-				"UNWATCH",
-				"DEL emit",
-				...CONFIRMATION,
-			],
-		},
-	],
-	control: [
-		{ name: "acknowledgements", commands: ["XACK stream", "XACK redrive"] },
-		{
-			name: "extensions and hand-backs",
-			commands: ["XCLAIM stream JUSTID", "XCLAIM redrive JUSTID"],
-		},
-		{
-			name: "fence checks",
-			commands: ["XPENDING stream range", "XPENDING redrive range"],
-		},
-		{
-			name: "record reads and the first write of an entry",
-			commands: ["GET topic", "GET sub", "SET topic NX", "SET sub NX"],
-		},
-		{ name: "server-time samples", commands: ["TIME"] },
-		{ name: "memory reads", commands: ["INFO MEMORY"] },
-		{
-			name: "the acknowledged trims",
-			commands: [
-				"SET acktrim NX",
-				"XINFO GROUPS stream",
-				"XINFO GROUPS redrive",
-				"XINFO STREAM stream",
-				"XINFO STREAM redrive",
-				"XPENDING stream summary",
-				"XPENDING redrive summary",
-				"XTRIM stream",
-				"XTRIM redrive",
-			],
-		},
-		{
-			name: "the broadcast observations",
-			commands: ["XINFO GROUPS stream", "XINFO CONSUMERS stream"],
-		},
-		{
-			name: "the deletion of dead positions",
-			commands: ["XGROUP DESTROY stream", "EXISTS stream"],
-		},
-		{
-			name: "the server checks at start, the start check's WAIT or WAITAOF and its empty transaction among them",
-			commands: [
+const COMMAND_KINDS: Readonly<Record<ConnectionKind, CommandKinds>> = {
+	reading: {
+		"claims and reads": [
+			"XPENDING stream IDLE",
+			"XPENDING redrive IDLE",
+			"XCLAIM stream",
+			"XCLAIM redrive",
+			"XPENDING stream range",
+			"XPENDING redrive range",
+			"XREADGROUP stream",
+			"XREADGROUP redrive",
+		],
+		"the CLIENT ID its unblock at stop names": ["CLIENT ID"],
+	},
+	publishing: {
+		"emits with their WAIT or WAITAOF": ["XADD stream *", ...CONFIRMATION],
+	},
+	deduplication: {
+		"deduplicated emits with their WAIT or WAITAOF": [
+			"WATCH emit",
+			"watched TYPE stream",
+			"watched GET topic",
+			"watched GET emit",
+			"watched SET emit",
+			"watched UNWATCH",
+			"watched MULTI",
+			"queued XADD stream *",
+			"queued SET emit",
+			"queued EXEC",
+			"UNWATCH",
+			"DEL emit",
+			...CONFIRMATION,
+		],
+	},
+	control: {
+		acknowledgements: ["XACK stream", "XACK redrive"],
+		"extensions and hand-backs": [
+			"XCLAIM stream JUSTID",
+			"XCLAIM redrive JUSTID",
+		],
+		"fence checks": ["XPENDING stream range", "XPENDING redrive range"],
+		"record reads and the first write of an entry": [
+			"GET topic",
+			"GET sub",
+			"SET topic NX",
+			"SET sub NX",
+		],
+		"server-time samples": ["TIME"],
+		"memory reads": ["INFO MEMORY"],
+		"the acknowledged trims": [
+			"SET acktrim NX",
+			"XINFO GROUPS stream",
+			"XINFO GROUPS redrive",
+			"XINFO STREAM stream",
+			"XINFO STREAM redrive",
+			"XPENDING stream summary",
+			"XPENDING redrive summary",
+			"XTRIM stream",
+			"XTRIM redrive",
+		],
+		"the broadcast observations": [
+			"XINFO GROUPS stream",
+			"XINFO CONSUMERS stream",
+		],
+		"the deletion of dead positions": [
+			"XGROUP DESTROY stream",
+			"EXISTS stream",
+		],
+		"the server checks at start, the start check's WAIT or WAITAOF and its empty transaction among them":
+			[
 				"MULTI",
 				"queued EXEC",
 				"INFO SERVER",
@@ -132,10 +112,8 @@ const COMMAND_KINDS: Record<ConnectionKind, readonly CommandKind[]> = {
 				"CONFIG GET",
 				...CONFIRMATION,
 			],
-		},
-		{
-			name: "the creation and deletion of the resources of topics, subscriptions and positions",
-			commands: [
+		"the creation and deletion of the resources of topics, subscriptions and positions":
+			[
 				"TYPE stream",
 				"TYPE park",
 				"TYPE redrive",
@@ -158,129 +136,112 @@ const COMMAND_KINDS: Record<ConnectionKind, readonly CommandKind[]> = {
 				"UNLINK stream",
 				"UNLINK park",
 			],
-		},
-		{
-			name: "the sweep's lock claim and its reads outside its transactions",
-			commands: [
-				"SET sweep NX",
-				"SMEMBERS subs",
-				"EXISTS stream",
-				"EXISTS redrive",
-				"XRANGE intent",
-				"TIME",
-			],
-		},
-		{
-			name: "the gap records a lost resource writes",
-			commands: ["HINCRBY gaps"],
-		},
-		{ name: "the length reads behind maxEntries", commands: ["XLEN stream"] },
-		{
-			name: "the reads that refresh the gap totals and backlogs status() reports",
-			commands: ["HGETALL gaps", "XLEN park", "XINFO GROUPS stream"],
-		},
-		{ name: "the parked listing", commands: ["XRANGE park"] },
-		{
-			name: "the unblock of a reading connection at stop",
-			commands: ["CLIENT UNBLOCK"],
-		},
-	],
-	transaction: [
-		{
-			name: "record replacements",
-			commands: [
-				"WATCH topic",
-				"WATCH sub",
-				"watched GET topic",
-				"watched GET sub",
-				"watched MULTI",
-				"queued SET topic",
-				"queued SET sub",
-				"queued EXEC",
-			],
-		},
-		{
-			name: "the sweep's chunks and counts",
-			commands: [
-				"WATCH intent",
-				"XRANGE park",
-				"watched XRANGE intent",
-				"watched EXISTS stream",
-				"watched XINFO STREAM stream",
-				"watched XINFO GROUPS stream",
-				"watched MULTI",
-				"MULTI",
-				"queued XADD intent *",
-				"queued XDEL intent",
-				"queued XTRIM stream",
-				"queued XTRIM park",
-				"queued XINFO STREAM stream",
-				"queued XINFO GROUPS stream",
-				"queued XPENDING stream range",
-				"queued HINCRBY gaps",
-				"queued HSET gaps",
-				"queued SET unparkmark",
-				"queued EXEC",
-				"watched HGET gaps",
-			],
-		},
-		{
-			name: "the release of the sweep's lock after a failed sweep",
-			commands: [
-				"WATCH sweep",
-				"watched GET sweep",
-				"watched MULTI",
-				"queued DEL sweep",
-				"queued EXEC",
-			],
-		},
-		{
-			name: "parking and redrive",
-			commands: [
-				"WATCH parkmark",
-				"WATCH unparkmark",
-				"watched TYPE park",
-				"watched TYPE redrive",
-				"watched XPENDING stream range",
-				"watched XPENDING redrive range",
-				"watched XRANGE park",
-				"watched MULTI",
-				"queued XADD park *",
-				"queued XADD redrive *",
-				"queued XACK stream",
-				"queued XACK redrive",
-				"queued XDEL park",
-				"queued SET parkmark",
-				"queued SET unparkmark",
-				"queued EXEC",
-			],
-		},
-		{
-			name: "the end of each WATCH transaction",
-			commands: ["UNWATCH", "watched UNWATCH"],
-		},
-	],
+		"the sweep's lock claim and its reads outside its transactions": [
+			"SET sweep NX",
+			"SMEMBERS subs",
+			"EXISTS stream",
+			"EXISTS redrive",
+			"XRANGE intent",
+			"TIME",
+		],
+		"the gap records a lost resource writes": ["HINCRBY gaps"],
+		"the length reads behind maxEntries": ["XLEN stream"],
+		"the reads that refresh the gap totals and backlogs status() reports": [
+			"HGETALL gaps",
+			"XLEN park",
+			"XINFO GROUPS stream",
+		],
+		"the parked listing": ["XRANGE park"],
+		"the unblock of a reading connection at stop": ["CLIENT UNBLOCK"],
+	},
+	transaction: {
+		"record replacements": [
+			"WATCH topic",
+			"WATCH sub",
+			"watched GET topic",
+			"watched GET sub",
+			"watched MULTI",
+			"queued SET topic",
+			"queued SET sub",
+			"queued EXEC",
+		],
+		"the sweep's chunks and counts": [
+			"WATCH intent",
+			"XRANGE park",
+			"watched XRANGE intent",
+			"watched EXISTS stream",
+			"watched XINFO STREAM stream",
+			"watched XINFO GROUPS stream",
+			"watched MULTI",
+			"MULTI",
+			"queued XADD intent *",
+			"queued XDEL intent",
+			"queued XTRIM stream",
+			"queued XTRIM park",
+			"queued XINFO STREAM stream",
+			"queued XINFO GROUPS stream",
+			"queued XPENDING stream range",
+			"queued HINCRBY gaps",
+			"queued HSET gaps",
+			"queued SET unparkmark",
+			"queued EXEC",
+			"watched HGET gaps",
+		],
+		"the release of the sweep's lock after a failed sweep": [
+			"WATCH sweep",
+			"watched GET sweep",
+			"watched MULTI",
+			"queued DEL sweep",
+			"queued EXEC",
+		],
+		"parking and redrive": [
+			"WATCH parkmark",
+			"WATCH unparkmark",
+			"watched TYPE park",
+			"watched TYPE redrive",
+			"watched XPENDING stream range",
+			"watched XPENDING redrive range",
+			"watched XRANGE park",
+			"watched MULTI",
+			"queued XADD park *",
+			"queued XADD redrive *",
+			"queued XACK stream",
+			"queued XACK redrive",
+			"queued XDEL park",
+			"queued SET parkmark",
+			"queued SET unparkmark",
+			"queued EXEC",
+		],
+		"the end of each WATCH transaction": ["UNWATCH", "watched UNWATCH"],
+	},
 };
 
-const FLUME_CONNECTION =
-	/^flume:[^:]+:(?:(control|transaction|publish)|(publish:\d+)|(read:.+))$/;
+const FLUME_CONNECTION = /^flume:(?:[^:]+:)?(.*)$/;
 
-function connectionKindOf(name: string): ConnectionKind | undefined {
-	const match = FLUME_CONNECTION.exec(name);
-	if (match === null) return undefined;
+const KINDS_BY_PURPOSE: readonly (readonly [RegExp, ConnectionKind])[] = [
+	[/^read:./, "reading"],
+	[/^publish$/, "publishing"],
+	[/^publish:\d+$/, "deduplication"],
+	[/^control$/, "control"],
+	[/^transaction$/, "transaction"],
+];
 
-	const [, role, deduplication, reading] = match;
-	if (reading !== undefined) return "reading";
+function connectionKindOf(
+	name: string,
+): ConnectionKind | "unknown" | undefined {
+	const purpose = FLUME_CONNECTION.exec(name)?.[1];
+	if (purpose === undefined) return undefined;
 
-	if (deduplication !== undefined) return "deduplication";
+	const known = KINDS_BY_PURPOSE.find(([pattern]) => pattern.test(purpose));
+	if (known === undefined) return "unknown";
 
-	if (role === "publish") return "publishing";
-
-	return role === "control" ? "control" : "transaction";
+	return known[1];
 }
 
-function runs(kind: ConnectionKind, signature: string): boolean {
-	return [UPKEEP, ...COMMAND_KINDS[kind]].some(({ commands }) =>
+function runs(kind: ConnectionKind | "unknown", signature: string): boolean {
+	if (kind === "unknown") return false;
+
+	return Object.values({ ...UPKEEP, ...COMMAND_KINDS[kind] }).some((commands) =>
 		commands.includes(signature),
 	);
 }
