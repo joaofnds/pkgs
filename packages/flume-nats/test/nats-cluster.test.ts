@@ -1,5 +1,17 @@
-import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import { NatsCluster, rejectionOf } from "@joaofnds/flume-test-support";
+import {
+	afterAll,
+	beforeAll,
+	beforeEach,
+	describe,
+	expect,
+	it,
+} from "bun:test";
+import { SystemClock } from "@joaofnds/flume";
+import {
+	ConditionUnmetError,
+	NatsCluster,
+	rejectionOf,
+} from "@joaofnds/flume-test-support";
 import {
 	ConnectionError,
 	connect,
@@ -10,6 +22,8 @@ import { startedCluster } from "./support/started-cluster";
 import { whileDown } from "./support/while-down";
 
 const SIGKILL_EXIT_CODE = 137;
+const HEALTHY_WITHIN_MS = 30_000;
+const systemClock = new SystemClock();
 
 describe(NatsCluster, () => {
 	let cluster: NatsCluster;
@@ -17,6 +31,15 @@ describe(NatsCluster, () => {
 	beforeAll(async () => {
 		cluster = await startedCluster();
 	}, 120_000);
+
+	beforeEach(
+		() =>
+			cluster.untilHealthy({
+				withinMs: HEALTHY_WITHIN_MS,
+				clock: systemClock,
+			}),
+		60_000,
+	);
 
 	afterAll(() => cluster[Symbol.asyncDispose]());
 
@@ -136,4 +159,28 @@ describe(NatsCluster, () => {
 			afterwards: "io.nats.jetstream.api.v1.account_info_response",
 		});
 	});
+
+	it("is not healthy until its paused server unpauses", async () => {
+		const whilePaused = await whileDown(
+			{
+				takeDown: () => cluster.pause("n2"),
+				bringBack: () => cluster.unpause("n2"),
+			},
+			() =>
+				rejectionOf(
+					cluster.untilHealthy({ withinMs: 1_000, clock: systemClock }),
+				),
+		);
+
+		expect({
+			whilePaused,
+			afterwards: await cluster.untilHealthy({
+				withinMs: HEALTHY_WITHIN_MS,
+				clock: systemClock,
+			}),
+		}).toEqual({
+			whilePaused: expect.any(ConditionUnmetError),
+			afterwards: undefined,
+		});
+	}, 60_000);
 });

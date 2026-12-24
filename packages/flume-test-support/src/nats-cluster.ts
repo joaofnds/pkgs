@@ -1,5 +1,6 @@
-import { Random } from "@joaofnds/flume";
+import { Clock, Random } from "@joaofnds/flume";
 import { ComposeProject } from "./compose-project";
+import { pollUntil } from "./poll-until";
 
 export type NatsClusterServer = "n1" | "n2" | "n3";
 
@@ -22,6 +23,32 @@ export class NatsCluster implements AsyncDisposable {
 
 	async url(server: NatsClusterServer): Promise<string> {
 		return `nats://${await this.project.address(server, 4222)}`;
+	}
+
+	/** Waits out the elections that a server sets off when it comes back. */
+	async untilHealthy({
+		withinMs,
+		clock,
+	}: {
+		readonly withinMs: number;
+		readonly clock: Clock;
+	}): Promise<void> {
+		const addresses = await Promise.all(
+			NatsCluster.servers.map((server) => this.project.address(server, 8222)),
+		);
+
+		await pollUntil(
+			"every server of the cluster is healthy",
+			async () => {
+				const answers = await Promise.all(
+					addresses.map((address) => fetch(`http://${address}/healthz`)),
+				);
+
+				return answers.every(({ ok }) => ok);
+			},
+			withinMs,
+			clock,
+		);
 	}
 
 	async pause(server: NatsClusterServer): Promise<void> {

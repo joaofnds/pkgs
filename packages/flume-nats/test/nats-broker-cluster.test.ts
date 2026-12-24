@@ -1,4 +1,12 @@
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
+import {
+	afterAll,
+	afterEach,
+	beforeAll,
+	beforeEach,
+	describe,
+	expect,
+	it,
+} from "bun:test";
 import {
 	PublishRefusedError,
 	PublishUnknownError,
@@ -55,6 +63,11 @@ describe(NatsBroker, () => {
 			urls = await clusterUrls(cluster);
 			broker = { servers: urls, replicas: 3 };
 		}, 120_000);
+
+		beforeEach(
+			() => cluster.untilHealthy({ withinMs: 30_000, clock: systemClock }),
+			60_000,
+		);
 
 		afterAll(() => cluster[Symbol.asyncDispose]());
 
