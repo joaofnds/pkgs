@@ -24,9 +24,14 @@ export class RedisConnection
 		private readonly options: StreamsConnectorOptions,
 		@Inject(NodeTimers) private readonly timers: Timers,
 	) {
+		const bounded = {
+			...options.redis,
+			commandOptions: { rejectInFlight: true, ...options.redis.commandOptions },
+		};
+		// bounded as well, the driver's ping would time out behind the blocking read
 		this.readClient = createClient(options.redis);
-		this.writeClient = createClient(options.redis);
-		this.reclaimClient = createClient(options.redis);
+		this.writeClient = createClient(bounded);
+		this.reclaimClient = createClient(bounded);
 	}
 
 	async onApplicationBootstrap() {

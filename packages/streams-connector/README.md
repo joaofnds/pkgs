@@ -95,22 +95,24 @@ creates it again and receives every event the stream holds. An event can arrive 
 way when only the group was lost. A group that does not exist yet when the app starts
 receives the events sent from then on.
 
-An event the app emits meanwhile waits up to five seconds for the connection. Send with
-`emitAsync`, which rejects when Redis did not confirm the event, and handle the error:
+An event the app emits meanwhile waits for Redis to confirm it, for up to five seconds unless
+you set another `timeout` in `redis.commandOptions`. Send with `emitAsync`, which rejects
+when Redis did not confirm the event, and handle the error:
 
 ```ts
 await eventEmitter.emitAsync("my_event", event);
 ```
 
-Redis can have stored the event even so, when the connection ended before the answer
-arrived. With `emit`, an event Redis did not confirm is only logged.
+Redis can have stored the event even so, when only its answer did not arrive. With `emit`,
+an event Redis did not confirm is only logged.
 
 An app does not start while Redis is away, and its process ends when your
 `reconnectStrategy` gives up, so let a supervisor restart it.
 
 A Redis host that vanishes without closing the connection is noticed when the operating
-system drops the connection, which can take minutes. To notice it sooner, set `pingInterval`
-and a `socketTimeout` longer than both that interval and `readTimeout`:
+system drops the connection, which can take minutes. Until then every event the app sends is
+rejected, it receives none, and an app that starts waits. To notice it sooner, set
+`pingInterval` and a `socketTimeout` longer than both that interval and `readTimeout`:
 
 ```ts
 redis: {
@@ -120,7 +122,9 @@ redis: {
 },
 ```
 
-The default `reconnectStrategy` gives up after such a timeout. Your own can reconnect.
+The default `reconnectStrategy` gives up after such a timeout, which ends the process. Your
+own can reconnect, but each event sent restarts the timeout, so a connection that keeps
+sending is still noticed only by the operating system.
 
 ## Dead letters
 

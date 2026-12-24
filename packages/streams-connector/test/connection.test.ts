@@ -3,7 +3,7 @@ import { ChildProcess, fork } from "node:child_process";
 import { once } from "node:events";
 import { join } from "node:path";
 import { FaultProxy, rejectionOf } from "@joaofnds/flume-test-support";
-import { ErrorReply } from "redis";
+import { ErrorReply, TimeoutReadError } from "redis";
 import { FakeApp } from "./fake-app";
 import { StreamDriver } from "./stream-driver";
 
@@ -144,6 +144,27 @@ describe("connection to Redis", () => {
 			await app.emit("A");
 
 			expect(await sent.payloads()).toEqual(["A"]);
+		});
+	});
+
+	describe("when Redis never answers an event the app sends", () => {
+		let sender: FakeApp;
+
+		beforeEach(async () => {
+			sender = FakeApp.withOwnStreams();
+			sender.options.redis.url = proxy.url;
+			sender.options.redis.commandOptions = { timeout: 200 };
+			sender.options.receiveEvents = [];
+			await sender.start();
+			proxy.stall();
+		});
+
+		afterEach(() => sender.stopNow());
+
+		it("rejects an emitAsync", async () => {
+			const rejection = await rejectionOf(sender.emit("A"));
+
+			expect(rejection).toBeInstanceOf(TimeoutReadError);
 		});
 	});
 
