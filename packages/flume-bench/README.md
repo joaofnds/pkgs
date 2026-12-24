@@ -22,6 +22,7 @@ three servers do.
 Each fails when an event is handled twice, when an emit ends without a confirmation, or
 when an event is still unhandled after two minutes, which is how a lost one looks. No
 figure fails a run, since each depends on the machine. Compare only runs of one machine.
+`speed` stops at its last event, so it misses one that would come a second time later.
 
 A run that is interrupted still removes its containers. After one that was killed,
 remove the Compose project it left, whose name starts with `pkgs-test-`.

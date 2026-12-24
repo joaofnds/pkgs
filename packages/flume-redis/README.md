@@ -97,15 +97,17 @@ abandoned, so they run twice.
 
 ### Managed services
 
-Flume has not run on a managed service yet. This is what the command lists they publish
-say about the commands it sends.
+Flume has not run on a managed service yet. This is what their documentation says about
+the commands it sends. Whether their failovers cut the connections to the old primary
+first, as Flume needs, has not been checked, so ask before you rely on one.
 
 - **ElastiCache** fits as a node-based cache with cluster mode disabled. A serverless
   cache does not, since it refuses `CLIENT ID` and no subscription could read.
 - **Memorystore for Valkey** fits with cluster mode disabled. It refuses
   `CLIENT UNBLOCK`, so a subscription with nothing to read can take a second longer to
   stop, and logs `flume.read_failed` as it does.
-- **Azure Managed Redis** fits with the non-clustered policy only.
+- **Azure Managed Redis** fits with the non-clustered policy only, which Azure offers up
+  to 25 GB.
 
 The first two refuse `CONFIG GET` as well, so `start()` logs `node_size_unknown` once.
 

@@ -118,9 +118,6 @@ needs these.
 "flume_topology.gaps.order_placed"
 ```
 
-All the subscriptions of a topic park in one stream, so a service with these rights can
-delete the parked messages of another.
-
 A service without these rights reports `sweep_failed` once for each topic, with reason
 `permission`, and leaves the removal to the others. It asks again every five minutes, so
 rights added later need no restart. If no service has them, nothing is removed at its age
@@ -129,6 +126,12 @@ and the streams keep growing.
 An old instance that declares late can bring back what a deploy step retired. Every
 running service deletes it again if it has the deploy step's rights. One that lacks them
 reports `sweep_failed` once here too, which changes nothing for its events.
+
+These rights do not keep services apart, since NATS grants them by stream. Every service
+can read the events of any stream through `STREAM.MSG.GET`. One that handles a topic can
+delete the messages that other subscriptions of it parked, and one with a broadcast
+subscription can delete another's consumers on that topic. Give services that must not
+reach each other's events separate NATS accounts, which share no topic.
 
 ## What it creates
 

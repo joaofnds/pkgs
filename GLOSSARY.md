@@ -23,7 +23,8 @@ choice.
   or its loss is reported. It may be processed more than once, so handlers are expected
   to be idempotent. Two losses go unreported, because nothing that runs sees them: what
   a broker loses in a crash or a failover, and the broadcast events a crashed instance
-  had not finished.
+  had not finished. Removing events from a stream by hand is outside the guarantee, and
+  only part of it shows as a gap.
 - **fresh delivery** is a first read (`XREADGROUP >`). Its `deliveryCount` is 1 by
   definition, with no broker round-trip.
 - **redelivery / reclaim** is a delivery returning to a reader once it has been
