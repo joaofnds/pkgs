@@ -14,11 +14,14 @@ import { FailoverServers } from "./support/failover-servers";
 import { GatedParkingHandler } from "./support/gated-parking-handler";
 import { pendingIn, positionsIn, storedEventsIn } from "./support/redis-reads";
 import { REFUSAL_WITHIN_MS, refusedWithin } from "./support/refused-within";
+import {
+	GUARD_READS_PROMOTED_WITHIN_MS,
+	refusingAfterFailover,
+} from "./support/refusing-after-failover";
 import { deliveryCountIn, settledIn } from "./support/replica-reads";
 
 const LEASE_MS = 5_000;
 const OUTAGE_ACROSS_A_GUARD_READ_MS = 2_000;
-const GUARD_READS_PROMOTED_WITHIN_MS = 30_000;
 const MOVES_WITHIN_MS = CHECK_INTERVAL_MS + 5_000;
 
 const systemClock = new SystemClock();
@@ -118,15 +121,7 @@ describe(RedisBroker, () => {
 			const topic = `orders.${random.id()}`;
 			const flume = instances.onTopic(topic, { url: endpoint.url });
 			await flume.start();
-			const promotedMaxmemory = await servers.fillMemory();
-			await servers.failOver({ outageMs: 0 });
-			await pollUntil(
-				"the guard reads the promoted replica's memory",
-				() => flume.status().memory?.maxBytes === promotedMaxmemory,
-				GUARD_READS_PROMOTED_WITHIN_MS,
-				systemClock,
-			);
-			await refusedWithin(flume, { topic, reason: "memory" }, systemClock);
+			await refusingAfterFailover(servers, { flume, topic }, systemClock);
 
 			await servers.freeMemory();
 			await untilStored(
@@ -154,15 +149,7 @@ describe(RedisBroker, () => {
 			await flume.start();
 			await flume.emit(topic, "order-1");
 			await handler.held;
-			const promotedMaxmemory = await servers.fillMemory();
-			await servers.failOver({ outageMs: 0 });
-			await pollUntil(
-				"the guard reads the promoted replica's memory",
-				() => flume.status().memory?.maxBytes === promotedMaxmemory,
-				GUARD_READS_PROMOTED_WITHIN_MS,
-				systemClock,
-			);
-			await refusedWithin(flume, { topic, reason: "memory" }, systemClock);
+			await refusingAfterFailover(servers, { flume, topic }, systemClock);
 
 			handler.fail();
 			await pollUntil(

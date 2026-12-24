@@ -53,8 +53,8 @@ export class FailoverServers implements AsyncDisposable {
 		const replicaUrl = await replication.url("replica");
 		const replica: RedisClient = createClient({ url: replicaUrl });
 
-		await replica.connect();
 		starting.defer(() => replica.destroy());
+		await replica.connect();
 		await pollUntil(
 			"the replica finishes its first sync and follows the primary",
 			async () =>
