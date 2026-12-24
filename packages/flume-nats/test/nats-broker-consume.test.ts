@@ -425,6 +425,26 @@ describe(NatsBroker, () => {
 			});
 		});
 
+		describe("when the signal of a preparation has aborted", () => {
+			it("rejects with the signal's reason", async () => {
+				const broker = await brokers.connect();
+				const { topic } = uniqueTestTopic();
+				const [sub] = declaration(topic).subscriptions;
+				const reason = new Error("the consumer stopped");
+
+				const prepared = rejectionOf(
+					broker.prepare(
+						sub,
+						consumerTerms(sub),
+						async () => {},
+						AbortSignal.abort(reason),
+					),
+				);
+
+				expect(await prepared).toBe(reason);
+			});
+		});
+
 		describe("when its topic consumer is gone by the time it prepares", () => {
 			it("ends the subscription as lost", async () => {
 				const broker = await brokers.connect();

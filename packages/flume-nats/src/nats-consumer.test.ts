@@ -133,6 +133,16 @@ describe(NatsConsumer, () => {
 		expect(subject.lifetime.state.status).toBe("stopped");
 	});
 
+	it("leaves no timer once it stopped while paused", async () => {
+		const subject = consumers.open({ topic: new SpyPulls([turnedAwayPull()]) });
+		await subject.activate();
+		await nextTurn();
+
+		await subject.stop();
+
+		expect(clock.pendingTimers).toBe(0);
+	});
+
 	it("reports no failed read once it has stopped", async () => {
 		const pulls = new SpyPulls([new StubEndedPull(new TimeoutError())]);
 		const lookup = Promise.withResolvers<void>();
@@ -504,10 +514,27 @@ describe(NatsConsumer, () => {
 			await started.promise;
 
 			const stopping = subject.stop();
+			await nextTurn();
 			handling.resolve();
 			await stopping;
 
 			expect(log).toEqual(["handled", "deleted"]);
+		});
+
+		it("has stopped once the server deleted its position", async () => {
+			let deleted = false;
+			const subject = consumers.open({
+				sub: broadcast,
+				deletePosition: async () => {
+					await nextTurn();
+					deleted = true;
+				},
+			});
+			await subject.activate();
+
+			await subject.stop();
+
+			expect(deleted).toBe(true);
 		});
 
 		it("stops without deleting its position while disconnected, since the server deletes an unread one itself", async () => {
@@ -718,8 +745,47 @@ describe(NatsConsumer, () => {
 			expect(await subject.lifetime.terminal).toEqual({
 				status: "terminal",
 				reason: "lost",
-				cause: expect.any(TopologyLostError),
+				cause: new TopologyLostError({
+					lost: ["messages"],
+					cause: consumerNotFound,
+				}),
 			});
+		});
+
+		it("pulls no more", async () => {
+			const topic = new SpyPulls();
+			const subject = consumers.open({
+				topic,
+				redrive: redriveOf([new StubEndedPull(consumerNotFound)]),
+			});
+
+			await subject.activate();
+			await nextTurn();
+
+			expect(topic.sent).toBe(0);
+		});
+	});
+
+	describe("when it ends while it pauses", () => {
+		it("leaves no timer", async () => {
+			const statuses = new FakeStatusFeed();
+			const subject = consumers.open({
+				topic: new SpyPulls([turnedAwayPull()]),
+				statuses,
+			});
+			await subject.activate();
+			await nextTurn();
+
+			await statuses.push({
+				type: "error",
+				error: new PermissionViolationError(
+					"denied",
+					"publish",
+					"$JS.API.CONSUMER.MSG.NEXT.flume__orders.shipping__label_print",
+				),
+			});
+
+			expect(clock.pendingTimers).toBe(0);
 		});
 	});
 

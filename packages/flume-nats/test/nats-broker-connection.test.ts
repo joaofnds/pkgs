@@ -17,6 +17,7 @@ import {
 	cutOff,
 	disposeInTurn,
 	FaultProxy,
+	nextTurn,
 	pollUntil,
 	reconnected,
 	rejectionOf,
@@ -36,6 +37,7 @@ import { asUser } from "./support/as-user";
 import { declaration } from "./support/declaration";
 import { deniedByServer } from "./support/denied-by-server";
 import { dialFailingToClose } from "./support/dial-failing-to-close";
+import { dialHeldWhileClosing } from "./support/dial-held-while-closing";
 import { JetStreamInspector } from "./support/jetstream-inspector";
 import { OpenedBrokers } from "./support/opened-brokers";
 import { OpenedFlumes } from "./support/opened-flumes";
@@ -422,6 +424,31 @@ describe(NatsBroker, () => {
 				publish: await publishing,
 				open: proxy.activeConnections,
 			}).toEqual({ publish: expect.any(RequestError), open: 0 });
+		});
+
+		it("resolves only once its connection has closed", async () => {
+			const released = Promise.withResolvers<void>();
+			const broker = new NatsBroker(
+				createFlumeInstance({ clock: systemClock, random }),
+				{
+					servers: [brokerUrl()],
+					replicas: 1,
+					probe: new RecordingBrokerProbe(),
+				},
+				dialHeldWhileClosing(released.promise),
+			);
+			await broker.connect(unbounded);
+			let closed = false;
+
+			const closing = broker.close(unbounded).then(() => {
+				closed = true;
+			});
+			await nextTurn();
+			const closedEarly = closed;
+			released.resolve();
+			await closing;
+
+			expect(closedEarly).toBe(false);
 		});
 
 		describe("when its signal aborts", () => {

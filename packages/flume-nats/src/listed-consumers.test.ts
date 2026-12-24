@@ -24,6 +24,13 @@ describe(listedConsumers, () => {
 		}).toEqual({ listed: names, offsets: [0, 2, 4] });
 	});
 
+	it("lists every consumer when each page adds one", async () => {
+		const names = ["a", "b", "c", "d"];
+		const server = new FakeConsumerList({ names, pageSize: 2 });
+
+		expect(await namesListedBy(server, STREAM)).toEqual(names);
+	});
+
 	it("lists a consumer created after the page before", async () => {
 		const server = new FakeConsumerList({
 			names: ["a", "b", "c", "d"],

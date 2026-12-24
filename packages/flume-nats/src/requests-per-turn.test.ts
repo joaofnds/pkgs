@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { FakeClock } from "@joaofnds/flume/testing";
-import { FakeTurns, rejectionOf } from "@joaofnds/flume-test-support";
+import { FakeTurns, nextTurn, rejectionOf } from "@joaofnds/flume-test-support";
 import { RequestError } from "@nats-io/transport-node";
 import { RequestsPerTurn } from "./requests-per-turn";
 import { FakeRequestWriter } from "./test-support/fake-request-writer";
@@ -30,7 +30,7 @@ describe(RequestsPerTurn, () => {
 		turns.end();
 		await first;
 		const second = requests.request("second", "+ACK", { timeout: 1_000 });
-		await Promise.resolve();
+		await nextTurn();
 		const beforeItsEnd = [...writer.writes];
 
 		turns.end();
