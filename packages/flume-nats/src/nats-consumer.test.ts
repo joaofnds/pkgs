@@ -39,6 +39,7 @@ import { SpyParkingPublisher } from "./test-support/spy-parking-publisher";
 import { SpyPulls } from "./test-support/spy-pulls";
 import { StubArrivingPull } from "./test-support/stub-arriving-pull";
 import { StubEndedPull } from "./test-support/stub-ended-pull";
+import { StubInTransitPull } from "./test-support/stub-in-transit-pull";
 import { StubJoinedPull } from "./test-support/stub-joined-pull";
 import { StubUnconfirmedPull } from "./test-support/stub-unconfirmed-pull";
 import { StubWaitingPull } from "./test-support/stub-waiting-pull";
@@ -273,11 +274,12 @@ describe(NatsConsumer, () => {
 	});
 
 	describe("when stopped", () => {
-		it("runs a delivery that arrives before its pull has ended", async () => {
-			const arrival = Promise.withResolvers<JetStreamDelivery>();
+		it("runs a delivery that was on its way", async () => {
 			const received: DeliveredMessage[] = [];
 			const subject = consumers.open({
-				topic: new SpyPulls([new StubArrivingPull(arrival.promise)]),
+				topic: new SpyPulls([
+					new StubInTransitPull(new SpyJetStreamDelivery()),
+				]),
 				deliver: async (msg) => {
 					received.push(msg);
 				},
@@ -285,9 +287,7 @@ describe(NatsConsumer, () => {
 			await subject.activate();
 			await nextTurn();
 
-			const stopping = subject.stop();
-			arrival.resolve(new SpyJetStreamDelivery());
-			await stopping;
+			await subject.stop();
 
 			expect(received).toHaveLength(1);
 		});
