@@ -85,6 +85,15 @@ export class StreamDriver {
 		);
 	}
 
+	/** Waits until Redis has no connection of the app called `name`. */
+	async untilDisconnected(name: string) {
+		await this.until(async () => {
+			const clients = await this.client.clientList();
+
+			return clients.every((client) => client.name !== name);
+		});
+	}
+
 	private async untilDelivered(id: string) {
 		await this.until(() => this.isPending(id));
 	}

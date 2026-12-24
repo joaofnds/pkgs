@@ -19,6 +19,7 @@ export class FakeApp {
 	readonly logger = new FakeLogger();
 	readonly timers = new FakeTimers();
 	readonly eventEmitter = new EventEmitter2();
+	readonly name: string;
 	readonly send: string;
 	readonly receive: string;
 	readonly options: Options;
@@ -32,6 +33,7 @@ export class FakeApp {
 		send: string;
 		receive: string;
 	}) {
+		this.name = name;
 		this.send = send;
 		this.receive = receive;
 

@@ -65,6 +65,14 @@ describe("connection to Redis", () => {
 
 			expect(await app.stopNow()).toBeUndefined();
 		});
+
+		it("leaves no connection open", async () => {
+			proxy.stall();
+
+			await app.stopNow();
+
+			expect(await received.untilDisconnected(app.name)).toBeUndefined();
+		});
 	});
 
 	describe("when Redis is slow while the app stops", () => {
