@@ -7,6 +7,7 @@ import { DisconnectsClientError, ErrorReply, TimeoutReadError } from "redis";
 import { FakeApp } from "./fake-app";
 import { stopOnLastRead } from "./stop-on-last-read";
 import { StreamDriver } from "./stream-driver";
+import { until } from "./until";
 
 describe("connection to Redis", () => {
 	const redisUrl =
@@ -57,6 +58,70 @@ describe("connection to Redis", () => {
 			await app.stop();
 
 			expect(await rejectionOf(app.start())).toBeInstanceOf(Error);
+		});
+	});
+
+	describe("when Redis accepts new connections without answering them", () => {
+		beforeEach(() => proxy.holdNew());
+
+		describe("and the app starts", () => {
+			let late: FakeApp;
+
+			beforeEach(() => {
+				late = FakeApp.withOwnStreams();
+				late.options.redis.url = proxy.url;
+			});
+
+			it("does not start", async () => {
+				const rejection = rejectionOf(late.start());
+
+				await late.expireHandshakes();
+
+				expect(await rejection).toBeInstanceOf(Error);
+			});
+
+			it("leaves no connection open", async () => {
+				const rejection = rejectionOf(late.start());
+
+				await late.expireHandshakes();
+				await rejection;
+
+				expect(await until(() => proxy.connectionsHeld === 0)).toBeUndefined();
+			});
+		});
+
+		describe("and the app lost its connections", () => {
+			beforeEach(async () => {
+				proxy.sever();
+				await until(() => proxy.connectionsHeld === app.CLIENT_COUNT);
+			});
+
+			it("sends later events once Redis answers", async () => {
+				proxy.acceptNew();
+
+				await app.expireHandshakes();
+				await sent.untilConnections(app.name, app.CLIENT_COUNT);
+
+				expect(await app.emit("A")).toBeUndefined();
+			});
+
+			it("leaves no timer that holds the process open when it stops", async () => {
+				await app.stop();
+
+				expect(app.timers.running).toEqual([]);
+			});
+
+			it("waits no longer for a connection that ends", async () => {
+				proxy.close();
+				await app.logger.untilLogged(
+					"the connection to Redis failed",
+					2 * app.CLIENT_COUNT,
+				);
+
+				await app.stop();
+
+				expect(app.timers.running).toEqual([]);
+			});
 		});
 	});
 
@@ -364,6 +429,24 @@ describe("connection to Redis", () => {
 			jest.advanceTimersByTime(5000);
 
 			expect(await rejection).toBeInstanceOf(TimeoutReadError);
+		});
+	});
+
+	describe("when pingInterval is 0", () => {
+		it("sends no ping", async () => {
+			const unwatched = FakeApp.withOwnStreams();
+			unwatched.options.redis.url = proxy.url;
+			unwatched.options.redis.pingInterval = 0;
+			jest.useFakeTimers();
+			await unwatched.start();
+			proxy.stallOn("PING");
+
+			jest.advanceTimersByTime(5000);
+			jest.useRealTimers();
+			const emitted = await unwatched.emit("A");
+			await unwatched.stop();
+
+			expect(emitted).toBeUndefined();
 		});
 	});
 

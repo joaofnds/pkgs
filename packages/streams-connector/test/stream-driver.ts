@@ -1,8 +1,6 @@
-import { setInterval } from "node:timers/promises";
 import { createClient } from "redis";
+import { until } from "./until";
 
-const DEADLINE_MS = 3000;
-const POLL_MS = 10;
 const LAST_POSSIBLE_ID = `${2n ** 64n - 1n}-${2n ** 64n - 1n}`;
 
 export class StreamDriver {
@@ -88,23 +86,20 @@ export class StreamDriver {
 
 	/** Waits until Redis has no connection of the app called `name`. */
 	async untilDisconnected(name: string) {
-		await this.until(async () => {
+		await this.untilConnections(name, 0);
+	}
+
+	/** Waits until Redis has `count` connections of the app called `name`. */
+	async untilConnections(name: string, count: number) {
+		await until(async () => {
 			const clients = await this.client.clientList();
 
-			return clients.every((client) => client.name !== name);
+			return clients.filter((client) => client.name === name).length === count;
 		});
 	}
 
 	private async untilDelivered(id: string) {
-		await this.until(() => this.isPending(id));
-	}
-
-	private async until(condition: () => Promise<boolean>) {
-		const signal = AbortSignal.timeout(DEADLINE_MS);
-
-		for await (const _ of setInterval(POLL_MS, undefined, { signal })) {
-			if (await condition()) return;
-		}
+		await until(() => this.isPending(id));
 	}
 
 	private async pending(id: string) {

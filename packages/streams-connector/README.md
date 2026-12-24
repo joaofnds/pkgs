@@ -123,11 +123,11 @@ An app does not start while Redis is away, and its process ends when your
 The connector pings Redis every five seconds and replaces a connection whose ping gets no
 answer within `timeout`. It notices a Redis host that vanished without closing its
 connections within about ten seconds, and within `readTimeout` more on the connection that
-receives events. Set `pingInterval` in `redis` to change how often it asks.
+receives events. Set `pingInterval` in `redis` to change how often it asks, or to 0 to turn
+that off.
 
-An app that starts while Redis accepts connections without answering them waits for an
-answer. A `socketTimeout` in `redis.socket`, longer than both `pingInterval` and
-`readTimeout`, makes the start fail instead.
+A new connection that Redis accepts has the same `timeout` to become ready. The connector
+replaces one that takes longer, and an app that is still starting fails to start.
 
 ## Dead letters
 
