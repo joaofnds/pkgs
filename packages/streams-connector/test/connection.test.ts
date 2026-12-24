@@ -112,21 +112,24 @@ describe("connection to Redis", () => {
 	describe("when reconnectStrategy gives up", () => {
 		let child: ChildProcess;
 
-		beforeEach(async () => {
-			child = fork(join(__dirname, "app-that-gives-up.ts"), [proxy.url], {
-				stdio: ["ignore", "ignore", "ignore", "ipc"],
-			});
-			await once(child, "message");
-		});
-
 		afterEach(() => child.kill());
 
-		it("ends the process", async () => {
-			const exit = once(child, "exit");
-			proxy.sever();
+		it.each([0, 1])(
+			"ends the process after %d more attempts",
+			async (attempts) => {
+				child = fork(
+					join(__dirname, "app-that-gives-up.ts"),
+					[proxy.url, String(attempts)],
+					{ stdio: ["ignore", "ignore", "ignore", "ipc"] },
+				);
+				await once(child, "message");
+				const exit = once(child, "exit");
 
-			expect(await exit).toEqual([1, null]);
-		});
+				proxy.close();
+
+				expect(await exit).toEqual([1, null]);
+			},
+		);
 	});
 
 	describe("when Redis is back", () => {
@@ -135,17 +138,19 @@ describe("connection to Redis", () => {
 			proxy.refuseNew();
 			proxy.sever();
 			await disconnected;
-			proxy.acceptNew();
 		});
 
-		it("receives later events", async () => {
+		it("receives the events stored meanwhile", async () => {
 			const arrival = app.eventEmitter.waitFor(app.receive);
 			await received.add({ payload: "A" });
+			proxy.acceptNew();
 
 			expect(await arrival).toEqual(["A"]);
 		});
 
 		it("sends later events", async () => {
+			proxy.acceptNew();
+
 			await app.emit("A");
 
 			expect(await sent.payloads()).toEqual(["A"]);

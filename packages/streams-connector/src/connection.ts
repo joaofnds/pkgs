@@ -45,6 +45,14 @@ export class RedisConnection
 		client.on("error", (error) =>
 			this.logger.error("the connection to Redis failed", error),
 		);
+		client.on("terminated", (cause) => this.endProcess(cause));
+	}
+
+	private endProcess(cause: Error) {
+		// thrown from the listener itself, it is swallowed while the client reconnects
+		queueMicrotask(() => {
+			throw cause;
+		});
 	}
 
 	private async disconnect(client: ReturnType<typeof createClient>) {

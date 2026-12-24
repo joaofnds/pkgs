@@ -6,7 +6,6 @@ import {
 	OnApplicationBootstrap,
 	OnApplicationShutdown,
 } from "@nestjs/common";
-import { ClientClosedError } from "redis";
 import { RedisConnection } from "./connection";
 import { DeadLetters } from "./dead-letters";
 import { StreamsConnectorOptions } from "./options";
@@ -56,7 +55,6 @@ export class StreamsService
 				await this.readEvents();
 			} catch (error) {
 				if (this.isStopping) return;
-				if (error instanceof ClientClosedError) throw error;
 
 				this.logger.error("failed to read events", error);
 				await setTimeout(this.READ_RETRY_DELAY_MS);
