@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { SystemClock, SystemRandom } from "@joaofnds/flume";
-import { createFlumeInstance } from "@joaofnds/flume/testing";
+import { createFlumeInstance, FakeProbe } from "@joaofnds/flume/testing";
 import {
 	FaultProxy,
 	holdRedisRepliesAfter,
@@ -92,6 +92,30 @@ describe(RedisBroker, () => {
 				status: "stopped",
 				cleanupErrors: [],
 			});
+		});
+
+		it("reports no failed read when it stops a broadcast subscription while the server is unreachable", async () => {
+			using proxy = await FaultProxy.start(brokerUrl());
+			await using running = new AsyncDisposableStack();
+			const probe = new FakeProbe();
+			const flume = running.adopt(
+				refreshingCache({ topic: uniqueTopic(), url: proxy.url, probe }),
+				(instance) => instance.stop(),
+			);
+			await flume.start();
+			proxy.refuseNew();
+			proxy.sever();
+			await pollUntil(
+				"flume reports the read the outage ended",
+				() => !flume.status().connected && probe.readFailedCalls.length > 0,
+				5_000,
+				systemClock,
+			);
+			probe.reset();
+
+			await flume.stop();
+
+			expect(probe.readFailedCalls).toEqual([]);
 		});
 
 		it("delivers again after the connection drops once", async () => {

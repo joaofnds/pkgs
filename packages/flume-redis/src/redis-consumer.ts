@@ -142,8 +142,6 @@ export class RedisConsumer implements PreparedConsumer {
 
 		this.owner.readFailed(cause);
 
-		if (!this.reading.isOpen) return;
-
 		const delayMs = reconnectDelayMs(this.instance.random, this.failedReads);
 
 		this.failedReads += 1;
