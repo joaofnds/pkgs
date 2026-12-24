@@ -94,6 +94,18 @@ describe(RedisBroker, () => {
 				expect(await server.keysOf(topic)).toEqual(held);
 			});
 
+			it("leaves no timer behind", async () => {
+				const clock = new FakeClock();
+				const { msg } = await brokers.hold({
+					instance: createFlumeInstance({ clock, random }),
+				});
+				const before = clock.pendingTimers;
+
+				await msg.park(FRAME, unbounded);
+
+				expect(clock.pendingTimers).toBe(before);
+			});
+
 			describe("when another holder claimed it since", () => {
 				it("reports it fenced and stores nothing", async () => {
 					const { sub, msg } = await brokers.hold();
