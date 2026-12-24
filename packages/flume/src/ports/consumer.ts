@@ -30,10 +30,10 @@ export interface DeliveredMessage {
 	/**
 	 * Stores the dead letter in the subscription's parking, then settles the
 	 * delivery. A rejection leaves the delivery pending, and the dead letter
-	 * may be stored already, so parking the same delivery again stores no
-	 * second one. An adapter that repeats a settlement nobody confirmed
-	 * stops once `signal` aborts, which it does when the subscription ends or
-	 * the stop's cutoff passes.
+	 * may be stored already, so parking the same delivery again within the
+	 * adapter's own deduplication window stores no second one. An adapter that
+	 * repeats a settlement nobody confirmed stops once `signal` aborts, which
+	 * it does when the subscription ends or the stop's cutoff passes.
 	 */
 	park(frame: Bytes, signal: AbortSignal): Promise<Hold>;
 	/**

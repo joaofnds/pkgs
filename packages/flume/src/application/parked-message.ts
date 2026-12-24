@@ -14,7 +14,7 @@ export interface ParkedDeadLetter {
 	readonly parkedAt: Date;
 	readonly eventId?: EventId;
 	readonly size: number;
-	/** Only the first bytes of a message too large to park whole, so shorter than `size`. */
+	/** Shorter than `size` when the message was too large to park whole. */
 	readonly body: Bytes;
 }
 
