@@ -6,13 +6,13 @@ describe(NodeTimers, () => {
 	const timers = new NodeTimers(new StubRandom(0.5));
 
 	it("settles once the time has passed", async () => {
-		const { signal } = new AbortController();
+		const signal = new AbortController().signal;
 
 		expect(await timers.pause(1, signal)).toBeUndefined();
 	});
 
 	it("lengthens a pause before a retry by the fraction drawn", async () => {
-		const { signal } = new AbortController();
+		const signal = new AbortController().signal;
 		const startedAt = performance.now();
 
 		await timers.pauseBeforeRetry(20, signal);

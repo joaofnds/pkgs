@@ -225,7 +225,7 @@ describe("connection to Redis", () => {
 			});
 			await received.addDelivered({ payload: "A" });
 			await app.reclaim();
-			const { stopped } = await stopOnLastRead({
+			const lastRead = await stopOnLastRead({
 				app,
 				proxy,
 				received,
@@ -234,7 +234,7 @@ describe("connection to Redis", () => {
 
 			const sentWhileHeld = await sent.payloads();
 			release();
-			await stopped;
+			await lastRead.stopped;
 
 			expect({
 				sentWhileHeld,
