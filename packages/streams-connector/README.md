@@ -69,7 +69,7 @@ export class AppModule {}
 
 If you want to now more about what each param means, please read the [redis streams doc](https://redis.io/docs/manual/data-types/streams/).
 
-The reclaim will only happen when the throughput in below the provided threshold
+The reclaim will only happen when the throughput is below the provided threshold
 
 `readTimeout`, `interval`, `count` and the `timeout` in `redis.commandOptions` must be whole
 numbers above zero, and `pingInterval` in `redis` can also be zero. The app does not start with
@@ -144,8 +144,10 @@ vanished without closing its connections within about 20 seconds, and within twi
 change how often it asks, or to 0 to turn that off.
 
 A Redis that is frozen still accepts connections. The connector goes on as soon as Redis
-answers, and an app that starts meanwhile waits for that. If you put another Redis behind the
-same address, end the frozen one, because the connector keeps waiting on its connections.
+answers, and an app that starts meanwhile waits for that. Over TLS that start fails after
+five seconds, unless you set another `connectTimeout` in the `socket` of `redis`. If you put
+another Redis behind the same address, end the frozen one, because the connector keeps
+waiting on its connections.
 
 ## Dead letters
 
