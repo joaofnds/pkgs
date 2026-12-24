@@ -5,7 +5,12 @@ import {
 	TopicSweep,
 } from "@joaofnds/flume";
 import { StreamInfo } from "@nats-io/jetstream";
-import { PurgeEnd, purgeParkings, purgeTopic } from "./bounded-purges";
+import {
+	ParkingPurge,
+	PurgeEnd,
+	purgeParkings,
+	purgeTopic,
+} from "./bounded-purges";
 import { Intent } from "./gap-record";
 import { GapRecordStore, StoredGapRecord } from "./gap-record-store";
 import {
@@ -18,7 +23,12 @@ import {
 import { unlessMissing } from "./jetstream-answers";
 import { JetStreamSession } from "./jetstream-session";
 import { parkingStreamName, topicStreamName } from "./nats-names";
-import { PurgeBounds, parkingsWithin, purgeBounds } from "./purge-bounds";
+import {
+	ParkingBounds,
+	PurgeBounds,
+	parkingsWithin,
+	purgeBounds,
+} from "./purge-bounds";
 import { purgeGaps } from "./purge-gaps";
 import { serverTimeMs } from "./server-time";
 import { finishedRecently, intentMayStillRun, SweepTime } from "./sweep-timing";
@@ -107,15 +117,8 @@ export class RecordedPurge {
 		}
 
 		const parkings = parkingsWithin({ recorded, allowed: bounds.parkings });
-		const parkingPurge = await steps.run(
-			purgeOf(parkingStreamName(topic)),
-			() => purgeParkings(manager, topic, parkings, signal),
-		);
-		if (
-			parkingPurge.status === "refused" ||
-			parkingPurge.value.end === "stopped"
-		)
-			return "held";
+		const parkingPurge = await this.purgeParkings(sweep, steps, parkings);
+		if (parkingPurge.end === "stopped") return "held";
 
 		const { totals, parked } = stored.record;
 		const expiries = unknownExpiries(topic, Object.keys(recorded));
@@ -138,7 +141,6 @@ export class RecordedPurge {
 		{ stored, info }: SweepState,
 	): Promise<void> {
 		const { topic, signal } = sweep;
-		const { manager } = this.session();
 		const plan = await this.plan(sweep, steps, info);
 		if (signal.aborted) return;
 
@@ -155,15 +157,11 @@ export class RecordedPurge {
 		});
 
 		const topicPurge = await this.purgePlanned(sweep, steps, plan);
-		const parkingPurge = await steps.run(
-			purgeOf(parkingStreamName(topic)),
-			() => purgeParkings(manager, topic, parkings, signal),
-		);
+		const { expiries } = await this.purgeParkings(sweep, steps, parkings);
 
 		await this.recordPurged(sweep, { ...stored, sequence }, plan, {
 			topicPurge,
-			expiries:
-				parkingPurge.status === "ran" ? parkingPurge.value.expiries : [],
+			expiries,
 		});
 	}
 
@@ -179,6 +177,23 @@ export class RecordedPurge {
 		);
 
 		return purge.status === "ran" ? purge.value : "skipped";
+	}
+
+	private async purgeParkings(
+		{ topic, signal }: TopicSweep,
+		steps: PermittedSteps,
+		parkings: ParkingBounds,
+	): Promise<ParkingPurge> {
+		if (Object.keys(parkings).length === 0)
+			return { end: "finished", expiries: [] };
+
+		const purge = await steps.run(purgeOf(parkingStreamName(topic)), () =>
+			purgeParkings(this.session().manager, topic, parkings, signal),
+		);
+
+		return purge.status === "ran"
+			? purge.value
+			: { end: "stopped", expiries: [] };
 	}
 
 	private async plan(

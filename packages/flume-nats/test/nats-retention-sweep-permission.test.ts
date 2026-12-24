@@ -298,6 +298,67 @@ describe(NatsRetentionSweep, () => {
 			}).toEqual({ parked: sequences, intent });
 		});
 
+		it("completes a dead sweep that has nothing parked to remove, though it may not purge the parking", async () => {
+			const orders = new SweptTopic(inspector, new Topic("denied.dead.empty"));
+			const { topic } = orders;
+			const charge = new SweptSubscription(inspector, orders, "charge");
+			const cutoffServerMs = await orders.store();
+			const sequences = await charge.park();
+			const parkingCutoffMs = await charge.parkedAt(sequences[3]);
+			await rejectionOf(
+				refused.sweep(
+					topicSweep(topic, 0, {
+						parkings: [
+							{ subscription: charge.address, cutoffServerMs: parkingCutoffMs },
+						],
+					}),
+				),
+			);
+			const gaps = new RecordedGaps(inspector, topic);
+			await gaps.write({
+				totals: {},
+				parked: {},
+				intent: { purgeBelow: 4, counts: {}, parkings: {} },
+			});
+
+			await refused.sweep(topicSweep(topic, cutoffServerMs, { periodMs: 0 }));
+
+			expect({
+				remaining: await orders.remaining(),
+				record: await gaps.read(),
+			}).toEqual({ remaining: [4, 5], record: { totals: {}, parked: {} } });
+		});
+
+		it("reports a refused parking purge once, though a sweep in between had only events of the topic to remove", async () => {
+			const orders = new SweptTopic(
+				inspector,
+				new Topic("denied.parking.again"),
+			);
+			const { topic } = orders;
+			const charge = new SweptSubscription(inspector, orders, "charge");
+			const cutoffServerMs = await orders.store();
+			const sequences = await charge.park();
+			const parkingCutoffMs = await charge.parkedAt(sequences[3]);
+			const expiring = topicSweep(topic, 0, {
+				periodMs: 0,
+				parkings: [
+					{ subscription: charge.address, cutoffServerMs: parkingCutoffMs },
+				],
+			});
+			const clock = new FakeClock();
+			const sweep = retentionSweepOver(unpermitted, clock);
+			await rejectionOf(sweep.sweep(expiring));
+			clock.advance(FIVE_MINUTES_MS);
+			await sweep.sweep(topicSweep(topic, cutoffServerMs, { periodMs: 0 }));
+
+			await sweep.sweep(expiring);
+
+			expect({
+				remaining: await orders.remaining(),
+				parked: await charge.stillParked(),
+			}).toEqual({ remaining: [4, 5], parked: sequences });
+		});
+
 		it("purges a topic whose parking it may not purge all the same", async () => {
 			const orders = new SweptTopic(inspector, new Topic("denied.parking"));
 			const { topic } = orders;
