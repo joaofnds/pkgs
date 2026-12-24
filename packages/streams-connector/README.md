@@ -75,6 +75,9 @@ The reclaim will only happen when the throughput in below the provided threshold
 numbers above zero, and `pingInterval` in `redis` can also be zero. The app does not start with
 another value, nor with a time longer than 2^30 - 1 milliseconds, which is about 12 days.
 
+An app cannot list one event under both `sendEvents` and `receiveEvents`. It emits each event it
+receives, so it would send that event again without end, and it does not start.
+
 The connector takes nothing but the `timeout` from `redis.commandOptions`. It reads the
 replies of Redis itself, so `deserialize` always gets text, whatever `typeMapping` says.
 

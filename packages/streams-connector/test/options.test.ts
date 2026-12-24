@@ -82,6 +82,14 @@ describe(StreamsConnectorOptions, () => {
 		});
 	});
 
+	describe("when the app sends an event that it also receives", () => {
+		it("rejects the options", () => {
+			const app = new FakeApp({ name: "app", send: "event", receive: "event" });
+
+			expect(() => new StreamsConnectorOptions(app.options)).toThrow(Error);
+		});
+	});
+
 	describe("when the app leaves the pingInterval undefined", () => {
 		it("pings every five seconds", () => {
 			const options = FakeApp.withOwnStreams().options;

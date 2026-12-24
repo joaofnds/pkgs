@@ -51,6 +51,7 @@ export class StreamsConnectorOptions {
 			{ from: 1, to: Number.MAX_SAFE_INTEGER },
 			{ "reclaim.count": reclaim.count },
 		);
+		this.requireOneDirection();
 	}
 
 	get commandTimeout() {
@@ -67,6 +68,16 @@ export class StreamsConnectorOptions {
 
 	eventFor(stream: string) {
 		return this.receiveEvents.find((e) => e.name === stream);
+	}
+
+	private requireOneDirection() {
+		for (const event of this.sendEvents) {
+			if (!this.streams.includes(event.name)) continue;
+
+			throw new Error(
+				`${event.name} is both sent and received, so the app would send each event again without end`,
+			);
+		}
 	}
 
 	private requireWholeNumbers(
