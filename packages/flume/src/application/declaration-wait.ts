@@ -12,7 +12,7 @@ import { PositionRefused, Waiting } from "./entry-outcome";
 import { GoverningSettings } from "./recorded-settings";
 import { endOf, TopologyEnd } from "./topology-end";
 
-export type SubscriptionRules = Pick<DeclarationRules, "subscription">;
+export type SubscriptionRules = Pick<DeclarationRules, "applyToSubscription">;
 
 export interface DeclarationWaitOptions {
 	readonly clock: Clock;
@@ -122,7 +122,7 @@ export class DeclarationWait {
 		subscription: Subscription,
 		rules: SubscriptionRules,
 	): Promise<boolean> {
-		const outcome = await rules.subscription(subscription);
+		const outcome = await rules.applyToSubscription(subscription);
 
 		switch (outcome.kind) {
 			case "declared":

@@ -21,13 +21,13 @@ import { observeSubscription } from "./observe-subscription";
 import { RecordedSettings } from "./recorded-settings";
 import { failedBy } from "./terminal-failure";
 
-type SubscriptionOutcome = ConsumerOutcome & SubscriptionObservation;
+type TerminalOutcome = ConsumerOutcome & SubscriptionObservation;
 
 export interface SubscriptionHealth {
 	readonly identity: SubscriptionObservation;
 	readonly state: ConsumerState;
-	readonly terminal: Promise<SubscriptionOutcome>;
-	observeTerminal(listener: (outcome: SubscriptionOutcome) => void): () => void;
+	readonly terminal: Promise<TerminalOutcome>;
+	observeTerminal(listener: (outcome: TerminalOutcome) => void): () => void;
 }
 
 export type StartPulling = (until: AbortSignal) => void;
@@ -63,7 +63,7 @@ export class WorkerSubscription {
 	) {
 		const currentState = () => this.state;
 		const identity = observeSubscription(sub);
-		const identify = (outcome: ConsumerOutcome): SubscriptionOutcome =>
+		const identify = (outcome: ConsumerOutcome): TerminalOutcome =>
 			Object.freeze({ ...identity, ...outcome });
 
 		this.observation = Object.freeze({
@@ -72,7 +72,7 @@ export class WorkerSubscription {
 				return currentState();
 			},
 			terminal: this.lifetime.terminal.then(identify),
-			observeTerminal: (listener: (outcome: SubscriptionOutcome) => void) =>
+			observeTerminal: (listener: (outcome: TerminalOutcome) => void) =>
 				this.lifetime.observeTerminal((outcome) => listener(identify(outcome))),
 		});
 	}

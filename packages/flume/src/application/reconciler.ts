@@ -129,7 +129,7 @@ export class Reconciler {
 
 				return resource;
 			},
-			create: () => this.rules.topic(declaration),
+			create: () => this.rules.applyToTopic(declaration),
 			changeInPlace: () => this.store.reconcileTopic(declaration),
 		};
 	}
@@ -146,7 +146,7 @@ export class Reconciler {
 				subscription.delivery === DeliveryMode.Competing
 					? this.store.inspectPosition(subscription)
 					: UNREAD_POSITION,
-			create: () => this.rules.subscription(subscription),
+			create: () => this.rules.applyToSubscription(subscription),
 			changeInPlace: () => this.store.reconcilePosition(subscription),
 		};
 	}

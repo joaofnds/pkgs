@@ -44,7 +44,7 @@ export class DeclarationRules {
 
 		for (const declaration of topics) {
 			const { topic } = declaration;
-			const outcome = await this.topic(declaration);
+			const outcome = await this.applyToTopic(declaration);
 
 			outcomes.set(topic.name, outcome);
 			tally.topic(topic, outcome);
@@ -58,7 +58,7 @@ export class DeclarationRules {
 			const topic = outcomes.get(topicKey);
 			const outcome = topic
 				? await this.onTopic(topic, subscription)
-				: await this.subscription(subscription);
+				: await this.applyToSubscription(subscription);
 
 			tally.subscription(subscription, outcome);
 
@@ -71,11 +71,13 @@ export class DeclarationRules {
 		return { ...tally.report(), ready, retentions };
 	}
 
-	topic(declaration: TopicDeclaration): Promise<TopicOutcome> {
+	applyToTopic(declaration: TopicDeclaration): Promise<TopicOutcome> {
 		return endingUnreadable(() => this.entries.topic(declaration));
 	}
 
-	async subscription(subscription: Subscription): Promise<SubscriptionOutcome> {
+	async applyToSubscription(
+		subscription: Subscription,
+	): Promise<SubscriptionOutcome> {
 		const topic = await endingUnreadable(() =>
 			this.recordedTopic(subscription.topic),
 		);

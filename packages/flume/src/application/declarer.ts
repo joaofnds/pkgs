@@ -38,25 +38,18 @@ export class Declarer {
 
 	async declare(
 		declaration: Declaration,
-		{ topics, subscriptions }: Recreation = NOTHING_RECREATED,
+		recreation = NOTHING_RECREATED,
 	): Promise<DeclarationOutcome> {
-		for (const topic of topics) await this.topics.requireRecreatable(topic);
+		for (const topic of recreation.topics)
+			await this.topics.requireRecreatable(topic);
 
-		return new DeclarationRules(this.record, {
-			topic: (topic) =>
-				topics.includes(topic)
-					? this.topics.recreate(topic)
-					: this.topics.declare(topic),
-			position: (subscription, topic) =>
-				subscriptions.includes(subscription)
-					? this.deploying.recreate(subscription, topic)
-					: this.deploying.declare(subscription, topic),
-			undeclaredTopic: WAITING,
-		}).apply(declaration);
+		return this.rulesCreatingWith(this.deploying, recreation).apply(
+			declaration,
+		);
 	}
 
 	rulesToDeclare(): DeclarationRules {
-		return this.rulesCreatingWith(this.deploying);
+		return this.rulesCreatingWith(this.deploying, NOTHING_RECREATED);
 	}
 
 	rulesToStart(mode: DeclarationMode): DeclarationRules {
@@ -67,16 +60,22 @@ export class Declarer {
 				undeclaredTopic: NOT_DECLARED,
 			});
 
-		return this.rulesCreatingWith(this.starting);
+		return this.rulesCreatingWith(this.starting, NOTHING_RECREATED);
 	}
 
 	private rulesCreatingWith(
 		subscriptions: SubscriptionDeclarer,
+		recreation: Recreation,
 	): DeclarationRules {
 		return new DeclarationRules(this.record, {
-			topic: (topic) => this.topics.declare(topic),
+			topic: (topic) =>
+				recreation.topics.includes(topic)
+					? this.topics.recreate(topic)
+					: this.topics.declare(topic),
 			position: (subscription, topic) =>
-				subscriptions.declare(subscription, topic),
+				recreation.subscriptions.includes(subscription)
+					? subscriptions.recreate(subscription, topic)
+					: subscriptions.declare(subscription, topic),
 			undeclaredTopic: WAITING,
 		});
 	}
