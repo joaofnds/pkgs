@@ -12,7 +12,8 @@ export class LastCopies {
 		msg: DeliveredMessage,
 		attempt: Attempt,
 	): Promise<void> {
-		const replaceLast = this.running.get(msg.id);
+		const event = `${msg.id}@${msg.storedAtServerMs}`;
+		const replaceLast = this.running.get(event);
 		if (replaceLast !== undefined) {
 			replaceLast(msg);
 			return;
@@ -20,14 +21,14 @@ export class LastCopies {
 
 		let last = msg;
 
-		this.running.set(msg.id, (redelivered) => {
+		this.running.set(event, (redelivered) => {
 			last = redelivered;
 		});
 
 		try {
 			await attempt(() => last);
 		} finally {
-			this.running.delete(msg.id);
+			this.running.delete(event);
 		}
 	}
 }

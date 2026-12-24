@@ -445,6 +445,32 @@ describe(Worker, () => {
 			);
 		});
 
+		it("runs a new event that a recreated topic numbers like the one still running", async () => {
+			const sub = sendEmail({
+				handler: held,
+				delivery: DeliveryMode.Broadcast,
+			});
+			await workers.running(sub);
+			const first = broker.deliverFresh(sub, {
+				id: "1",
+				body: jsonEnvelope({}),
+				storedAtServerMs: 1_000,
+			});
+			await held.entered;
+
+			const second = broker.deliverFresh(sub, {
+				id: "1",
+				body: jsonEnvelope({}),
+				storedAtServerMs: 2_000,
+			});
+			await nextTurn();
+			const runsAtOnce = held.runs;
+			held.release();
+			await Promise.all([first, second]);
+
+			expect(runsAtOnce).toBe(2);
+		});
+
 		it("runs a competing redelivery while the first run still runs", async () => {
 			const sub = sendEmail({
 				handler: held,
