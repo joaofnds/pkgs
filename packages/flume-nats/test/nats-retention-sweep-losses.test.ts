@@ -142,7 +142,7 @@ describe(NatsRetentionSweep, () => {
 		});
 
 		describe("when another instance writes the record first every time", () => {
-			it("gives up, counting nothing,", async () => {
+			it("gives up without counting the loss", async () => {
 				const contended = retentionSweepOver(
 					inspector.replacing({
 						client: alwaysWrittenFirstByAnother(

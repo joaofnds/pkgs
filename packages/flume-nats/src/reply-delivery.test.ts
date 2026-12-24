@@ -125,6 +125,7 @@ describe(ReplyDelivery, () => {
 			undefined,
 			"_INBOX.abc",
 			"$JS.ACK.too.short",
+			"$JS.API.flume__orders.shipping.3.42.7.1700000000123456789.0",
 			"$JS.ACK.flume__orders.shipping.often.42.7.1700000000123456789.0",
 			"$JS.ACK.flume__orders.shipping.3.first.7.1700000000123456789.0",
 			"$JS.ACK.flume__orders.shipping.3.42.7.yesterday.0",
