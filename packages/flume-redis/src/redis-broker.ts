@@ -80,7 +80,7 @@ export class RedisBroker implements Broker {
 	private readonly memoryGuard: RedisMemoryGuard;
 	private readonly url: string;
 	private readonly confirm: RedisConfirmation;
-	private connecting?: AbortController;
+	private connecting = new AbortController();
 
 	constructor(
 		readonly instance: FlumeInstance,
@@ -132,18 +132,13 @@ export class RedisBroker implements Broker {
 	}
 
 	async connect(signal: AbortSignal): Promise<void> {
-		const connecting = new AbortController();
+		this.connecting = new AbortController();
 
-		this.connecting = connecting;
+		const establishing = AbortSignal.any([signal, this.connecting.signal]);
 
-		try {
-			const establishing = AbortSignal.any([signal, connecting.signal]);
+		await untilAborted(this.establish(establishing), establishing);
 
-			await untilAborted(this.establish(establishing), establishing);
-			this.state.follow();
-		} finally {
-			if (this.connecting === connecting) this.connecting = undefined;
-		}
+		this.state.follow();
 	}
 
 	private async establish(signal: AbortSignal): Promise<void> {
@@ -175,7 +170,7 @@ export class RedisBroker implements Broker {
 	}
 
 	async close(signal: AbortSignal): Promise<void> {
-		this.connecting?.abort(new BrokerClosedError());
+		this.connecting.abort(new BrokerClosedError());
 		this.state.unfollow();
 		this.memoryGuard.stop();
 
@@ -191,8 +186,6 @@ export class RedisBroker implements Broker {
 		try {
 			await untilAborted(Promise.all(closed), signal);
 		} catch (cause) {
-			if (!signal.aborted) throw cause;
-
 			if (outstanding.size === 0) return;
 
 			for (const link of outstanding) void link.end();
