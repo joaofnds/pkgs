@@ -53,17 +53,18 @@ describe(AnsweredRequests, () => {
 			it("rejects with the denial once it has asked for five seconds", async () => {
 				const clock = new FakeClock();
 				const failure = apiError(JetStreamApiCodes.StreamNotFound);
-				const denied = new FailingRequests({ clock, failure, takesMs: 5_000 });
+				const denied = new FailingRequests({ clock, failure, takesMs: 2_495 });
 				const requests = new AnsweredRequests(() => CLUSTERED, {
 					clock,
 					random: new FakeRandom(0.5),
 				});
 
-				const rejection = await rejectionOf(requests.untilFound(denied.send));
+				const rejection = rejectionOf(requests.untilFound(denied.send));
+				await sentAgainAfter(firstDelayMs, clock);
 
-				expect({ rejection, sentAt: denied.sentAt }).toEqual({
+				expect({ rejection: await rejection, sentAt: denied.sentAt }).toEqual({
 					rejection: failure,
-					sentAt: [0],
+					sentAt: [0, 2_495 + firstDelayMs],
 				});
 			});
 		});

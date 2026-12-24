@@ -11,7 +11,6 @@ import {
 	FIRST_RESEND_DELAY_MS,
 	isLostWrite,
 	meetsAnotherWrite,
-	UNANSWERED_FOR_MS,
 	unlessMissing,
 	untilAnswered,
 } from "./jetstream-answers";
@@ -85,13 +84,13 @@ describe(untilAnswered, () => {
 		expect(requests.sentAt).toEqual([0, 15, 45, 105, 225, 465, 840, 1_215]);
 	});
 
-	it("rejects with the last failure once it has sent the request for as long as it may", async () => {
+	it("rejects with the last failure once it has sent the request for thirty seconds", async () => {
 		const clock = new FakeClock();
 		const failure = new TimeoutError();
 		const requests = new FailingRequests({
 			clock,
 			failure,
-			takesMs: UNANSWERED_FOR_MS / 2,
+			takesMs: 15_000,
 		});
 
 		const rejection = rejectionOf(
@@ -105,7 +104,7 @@ describe(untilAnswered, () => {
 			sentAt: requests.sentAt,
 		}).toEqual({
 			rejection: failure,
-			sentAt: [0, UNANSWERED_FOR_MS / 2 + firstDelayMs],
+			sentAt: [0, 15_000 + firstDelayMs],
 		});
 	});
 
