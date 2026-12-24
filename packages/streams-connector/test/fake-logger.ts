@@ -24,11 +24,13 @@ export class FakeLogger implements LoggerService {
 		await once(this.events, "error-logged");
 	}
 
-	async untilLogged(message: string, times: number) {
-		while (this.countOf(message) < times) await this.untilError();
+	async untilPingsFailed(times: number) {
+		while (this.failedPings.length < times) await this.untilError();
 	}
 
-	private countOf(message: string) {
-		return this.errors.filter((error) => error === message).length;
+	private get failedPings() {
+		return this.errors.filter(
+			(error) => error === "the connection to Redis failed",
+		);
 	}
 }

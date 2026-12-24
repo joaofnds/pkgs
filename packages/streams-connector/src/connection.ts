@@ -5,7 +5,7 @@ import {
 	OnApplicationBootstrap,
 	OnApplicationShutdown,
 } from "@nestjs/common";
-import { createClient, TimeoutReadError } from "redis";
+import { createClient, TimeoutError, TimeoutReadError } from "redis";
 import { NodeTimers } from "./node-timers";
 import { StreamsConnectorOptions } from "./options";
 import type { Timers } from "./timers";
@@ -20,6 +20,7 @@ export class RedisConnection
 	readonly readClient: ReturnType<typeof createClient>;
 	readonly writeClient: ReturnType<typeof createClient>;
 	readonly reclaimClient: ReturnType<typeof createClient>;
+	private readonly suspects = new Set<ReturnType<typeof createClient>>();
 
 	constructor(
 		private readonly options: StreamsConnectorOptions,
@@ -60,11 +61,21 @@ export class RedisConnection
 	private async connect(client: ReturnType<typeof createClient>) {
 		await client.connect();
 
+		client.on("ping-interval", () => this.suspects.delete(client));
 		client.on("error", (error) => {
 			this.logger.error("the connection to Redis failed", error);
-			if (error instanceof TimeoutReadError) this.reconnect(client);
+
+			const isTimeout =
+				error instanceof TimeoutError || error instanceof TimeoutReadError;
+			if (isTimeout && client.isReady) this.suspect(client);
 		});
 		client.on("terminated", (cause) => this.endProcess(cause));
+	}
+
+	private suspect(client: ReturnType<typeof createClient>) {
+		// replaced at the first timeout, a healthy connection is lost when the process pauses
+		if (this.suspects.delete(client)) this.reconnect(client);
+		else this.suspects.add(client);
 	}
 
 	private reconnect(client: ReturnType<typeof createClient>) {

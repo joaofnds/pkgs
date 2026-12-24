@@ -134,11 +134,12 @@ an event Redis did not confirm is only logged.
 An app does not start while Redis is away, and its process ends when your
 `reconnectStrategy` gives up, so let a supervisor restart it.
 
-The connector pings Redis every five seconds and replaces a connection whose ping gets no
-answer within `timeout`. It notices a Redis host that vanished without closing its
-connections within about ten seconds, and within `readTimeout` more on the connection that
-receives events. Set `pingInterval` in `redis` to change how often it asks, or to 0 to turn
-that off.
+The connector pings Redis every five seconds and replaces a connection when two pings in a
+row get no answer within `timeout`. A single one proves nothing, since a process that was
+paused can miss the answer on a healthy connection. The connector notices a Redis host that
+vanished without closing its connections within about 20 seconds, and within twice
+`readTimeout` more on the connection that receives events. Set `pingInterval` in `redis` to
+change how often it asks, or to 0 to turn that off.
 
 A Redis that is frozen still accepts connections. The connector goes on as soon as Redis
 answers, and an app that starts meanwhile waits for that. If you put another Redis behind the

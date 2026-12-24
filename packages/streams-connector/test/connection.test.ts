@@ -5,6 +5,9 @@ import { join } from "node:path";
 import { FaultProxy, rejectionOf } from "@joaofnds/flume-test-support";
 import { DisconnectsClientError, ErrorReply, TimeoutReadError } from "redis";
 import { FakeApp } from "./fake-app";
+import { MaintenanceAnnouncer } from "./maintenance-announcer";
+import { missPings } from "./miss-pings";
+import { PingRefuser } from "./ping-refuser";
 import { stopOnLastRead } from "./stop-on-last-read";
 import { StreamDriver } from "./stream-driver";
 import { until } from "./until";
@@ -342,7 +345,7 @@ describe("connection to Redis", () => {
 		describe("and answers on new ones", () => {
 			beforeEach(async () => {
 				proxy.silence();
-				await watchful.untilPingsUnanswered();
+				await watchful.logger.untilPingsFailed(2 * watchful.CLIENT_COUNT);
 			});
 
 			it("sends later events", async () => {
@@ -369,7 +372,7 @@ describe("connection to Redis", () => {
 			it("sends later events", async () => {
 				proxy.stall();
 				proxy.silence();
-				await watchful.untilPingsUnanswered();
+				await watchful.logger.untilPingsFailed(2 * watchful.CLIENT_COUNT);
 
 				proxy.resume();
 
@@ -381,13 +384,116 @@ describe("connection to Redis", () => {
 			it("logs no error for the connects that a stop cuts short", async () => {
 				proxy.holdNew();
 				proxy.silence();
-				await watchful.untilPingsUnanswered();
+				await watchful.logger.untilPingsFailed(2 * watchful.CLIENT_COUNT);
 				await watchful.untilReadFails();
 				const loggedBefore = [...watchful.logger.errors];
 
 				await watchful.stop();
 
 				expect(watchful.logger.errors).toEqual(loggedBefore);
+			});
+		});
+	});
+
+	describe("when pings fail on connections that stay open", () => {
+		const PING_INTERVAL_MS = 5000;
+		const COMMAND_TIMEOUT_MS = 5000;
+		let flaky: FaultProxy;
+		let watchful: FakeApp;
+		let dials: number;
+
+		beforeEach(async () => {
+			dials = 0;
+			flaky = await FaultProxy.start(redisUrl, () => {
+				dials++;
+			});
+			watchful = FakeApp.withOwnStreams();
+			watchful.options.redis.url = flaky.url;
+		});
+
+		afterEach(async () => {
+			jest.useRealTimers();
+			await watchful.stopNow();
+			flaky.close();
+		});
+
+		describe("because Redis answers after the deadline", () => {
+			beforeEach(async () => {
+				watchful.options.receiveEvents = [];
+				jest.useFakeTimers();
+				await watchful.start();
+				await missPings({
+					app: watchful,
+					proxy: flaky,
+					pingInterval: PING_INTERVAL_MS,
+				});
+			});
+
+			it("keeps the connections", () => {
+				expect(dials).toBe(watchful.CLIENT_COUNT);
+			});
+
+			it("keeps the connections when it answers the next ping but not the one after", async () => {
+				jest.advanceTimersByTime(PING_INTERVAL_MS);
+				await watchful.emit("A");
+				await watchful.emit("B");
+
+				await missPings({
+					app: watchful,
+					proxy: flaky,
+					pingInterval: PING_INTERVAL_MS,
+				});
+
+				expect(dials).toBe(watchful.CLIENT_COUNT);
+			});
+		});
+
+		describe("because they cannot be sent", () => {
+			it("replaces each connection", async () => {
+				const longestWait =
+					PING_INTERVAL_MS +
+					COMMAND_TIMEOUT_MS +
+					watchful.options.stream.readTimeout;
+				watchful.options.receiveEvents = [];
+				jest.useFakeTimers();
+				await watchful.start();
+
+				jest.advanceTimersByTime(longestWait);
+				await watchful.emit("A");
+				jest.advanceTimersByTime(longestWait);
+				await watchful.logger.untilPingsFailed(2 * watchful.CLIENT_COUNT);
+				await watchful.emit("B");
+
+				expect(dials).toBe(2 * watchful.CLIENT_COUNT);
+			});
+		});
+
+		describe("because Redis refuses them", () => {
+			it("keeps the connections", async () => {
+				flaky.filterConnections(() => new PingRefuser());
+				watchful.options.redis.pingInterval = 50;
+				await watchful.start();
+
+				await watchful.logger.untilPingsFailed(2 * watchful.CLIENT_COUNT);
+				await watchful.emit("A");
+
+				expect(dials).toBe(watchful.CLIENT_COUNT);
+			});
+		});
+
+		describe("because Redis went silent during its maintenance", () => {
+			it("dials each connection again once", async () => {
+				flaky.filterConnections(() => new MaintenanceAnnouncer());
+				watchful.options.redis.pingInterval = 50;
+				watchful.options.redis.maintRelaxedSocketTimeout = 200;
+				watchful.options.redis.socket = { socketTimeout: 10_000 };
+				await watchful.start();
+
+				flaky.silence();
+				await watchful.logger.untilPingsFailed(2 * watchful.CLIENT_COUNT);
+				await watchful.emit("A");
+
+				expect(dials).toBe(2 * watchful.CLIENT_COUNT);
 			});
 		});
 	});
