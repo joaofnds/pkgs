@@ -272,7 +272,7 @@ describe("connection to Redis", () => {
 		});
 	});
 
-	describe("when Redis went silent without closing the connections", () => {
+	describe("when Redis goes silent without closing the connections", () => {
 		let watchful: FakeApp;
 		let stream: StreamDriver;
 
@@ -288,29 +288,48 @@ describe("connection to Redis", () => {
 			});
 			await Promise.all([watchful.start(), stream.connect()]);
 			await stream.addDelivered({ payload: "A" });
-			proxy.silence();
-			await watchful.untilPingsUnanswered();
 		});
 
 		afterEach(() => Promise.all([watchful.stopNow(), stream.disconnect()]));
 
-		it("sends later events", async () => {
-			expect(await watchful.emit("B")).toBeUndefined();
+		describe("and answers on new ones", () => {
+			beforeEach(async () => {
+				proxy.silence();
+				await watchful.untilPingsUnanswered();
+			});
+
+			it("sends later events", async () => {
+				expect(await watchful.emit("B")).toBeUndefined();
+			});
+
+			it("receives later events", async () => {
+				await stream.add({ payload: "B" });
+
+				await watchful.retryRead();
+				await watchful.untilAttempted("B");
+
+				expect(watchful.attempted).toEqual(["A", "B"]);
+			});
+
+			it("reclaims", async () => {
+				await watchful.reclaim();
+
+				expect(watchful.attempted).toEqual(["A", "A"]);
+			});
 		});
 
-		it("receives later events", async () => {
-			await stream.add({ payload: "B" });
+		describe("and does not answer on new ones either", () => {
+			it("logs no error for the connects that a stop cuts short", async () => {
+				proxy.holdNew();
+				proxy.silence();
+				await watchful.untilPingsUnanswered();
+				await watchful.untilReadFails();
+				const loggedBefore = [...watchful.logger.errors];
 
-			await watchful.retryRead();
-			await watchful.untilAttempted("B");
+				await watchful.stop();
 
-			expect(watchful.attempted).toEqual(["A", "B"]);
-		});
-
-		it("reclaims", async () => {
-			await watchful.reclaim();
-
-			expect(watchful.attempted).toEqual(["A", "A"]);
+				expect(watchful.logger.errors).toEqual(loggedBefore);
+			});
 		});
 	});
 

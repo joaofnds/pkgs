@@ -75,14 +75,10 @@ export class RedisConnection
 		client.on("terminated", (cause) => this.endProcess(cause));
 	}
 
-	private async reconnect(client: ReturnType<typeof createClient>) {
+	private reconnect(client: ReturnType<typeof createClient>) {
 		client.destroy();
-
-		try {
-			await client.connect();
-		} catch (error) {
-			this.logger.error("failed to connect to Redis again", error);
-		}
+		// without the catch, a stop that cuts the connect short crashes the process
+		client.connect().catch(() => {});
 	}
 
 	private endProcess(cause: Error) {
