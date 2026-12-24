@@ -61,6 +61,7 @@ export function serverFailoverControls(
 			if (failedOver) return 0;
 
 			const latest = heldDeliveries().findLast(({ id }) => id === messageId);
+
 			return latest?.deliveryCount ?? 0;
 		},
 		settledOnReplica: async () => [],

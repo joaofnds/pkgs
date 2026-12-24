@@ -148,6 +148,7 @@ export class RedisSettlement implements Settlement {
 		// the XACK drop the message.
 		if (parkingType !== "stream") {
 			const lost = new ParkingLostError();
+
 			this.options.lost(lost);
 
 			throw lost;
