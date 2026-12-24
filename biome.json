@@ -162,6 +162,10 @@
 			"includes": ["packages/flume*/**"]
 		},
 		{
+			"path": "./biome-plugins/maybe-names-what-may-be-missing.grit",
+			"includes": ["packages/flume*/**"]
+		},
+		{
 			"path": "./biome-plugins/settled-assertions.grit",
 			"includes": [
 				"packages/**/*.test.ts",
