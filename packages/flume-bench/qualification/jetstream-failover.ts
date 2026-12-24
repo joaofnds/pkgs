@@ -23,7 +23,10 @@ export async function jetStreamFailover(lab: LocalBrokerLab) {
 	});
 
 	await jobs.kill(survivor);
-	await jobs.requireRefusedWithoutQuorum(minority, WITHOUT_QUORUM);
+	await jobs.requireRefusedWithoutQuorum({
+		node: minority,
+		value: WITHOUT_QUORUM,
+	});
 
 	const { durableAckFloor, restoredConsumerMs } = await restore(jobs, {
 		nodes: [leader, survivor],

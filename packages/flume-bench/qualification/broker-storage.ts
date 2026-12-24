@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { NATS_NODES } from "./replicated-jet-stream";
 
 const exec = promisify(execFile);
 const REDIS_NODES = ["primary", "replica"];
-const NATS_NODES = ["nats-a", "nats-b", "nats-c"];
 const REDIS_STORE: StorageRecord = {
 	fsyncDelayUs: 1000,
 	shimLoaded: true,

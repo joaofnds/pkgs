@@ -1,13 +1,10 @@
 import assert from "node:assert/strict";
 import { reportFailure } from "../qualification/failure-report";
 import { LocalBrokerLab } from "../qualification/local-broker-lab";
+import { WORKLOAD_COMPOSE_FILES } from "../qualification/workload-compose-files";
 import { runUntilInterrupted } from "./run-until-interrupted";
 import { untilReplicated } from "./until-replicated";
 
-const COMPOSE_FILES = [
-	"qualification/workload-compose.yaml",
-	"qualification/workload-storage-compose.yaml",
-];
 const LOOPBACK_PORT = /^127\.0\.0\.1:\d+$/;
 
 async function run(command: readonly string[]): Promise<void> {
@@ -15,7 +12,7 @@ async function run(command: readonly string[]): Promise<void> {
 
 	const lab = await LocalBrokerLab.local();
 	const compose = (...args: string[]) =>
-		lab.composeWith(COMPOSE_FILES, ...args);
+		lab.composeWith(WORKLOAD_COMPOSE_FILES, ...args);
 
 	console.log("Disposable benchmark project", lab.project);
 	try {
@@ -35,7 +32,7 @@ async function run(command: readonly string[]): Promise<void> {
 				DOCKER_CONTEXT: "",
 				DOCKER_HOST: lab.endpoint,
 				COMPOSE_PROJECT_NAME: lab.project,
-				COMPOSE_FILE: COMPOSE_FILES.join(":"),
+				COMPOSE_FILE: WORKLOAD_COMPOSE_FILES.join(":"),
 				FLUME_LAB_PASSWORD: lab.password,
 				FLUME_BENCH_REDIS: redis,
 				FLUME_BENCH_NATS: nats,

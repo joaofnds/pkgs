@@ -15,7 +15,7 @@ import { connect, NatsConnection } from "@nats-io/transport-node";
 import { eventually } from "./eventually";
 import { LocalBrokerLab } from "./local-broker-lab";
 
-export const NATS_NODES = ["nats-a", "nats-b", "nats-c"];
+export const NATS_NODES: readonly string[] = ["nats-a", "nats-b", "nats-c"];
 
 const STREAM = "JOBS";
 const SUBJECT = "fixture.jobs";
@@ -74,10 +74,13 @@ export class ReplicatedJetStream implements AsyncDisposable {
 		return { seq, value };
 	}
 
-	async requireRefusedWithoutQuorum(
-		node: string,
-		value: string,
-	): Promise<void> {
+	async requireRefusedWithoutQuorum({
+		node,
+		value,
+	}: {
+		readonly node: string;
+		readonly value: string;
+	}): Promise<void> {
 		const isolated = await connect({
 			servers: await this.lab.compose("port", node, "4222"),
 			user: "operator",
@@ -130,13 +133,12 @@ export class ReplicatedJetStream implements AsyncDisposable {
 		return this.eventually(async () => {
 			const { cluster } = await this.stream();
 			const position = await this.position();
+			const leader = replicatedLeader(cluster);
 
-			assert.ok(cluster?.leader && NATS_NODES.includes(cluster.leader));
-			requireEveryFollowerCurrent(cluster);
 			assert.equal(position.ack_floor.stream_seq, settled.seq);
 			requireEveryFollowerCurrent(position.cluster);
 
-			return cluster.leader;
+			return leader;
 		});
 	}
 
@@ -151,10 +153,8 @@ export class ReplicatedJetStream implements AsyncDisposable {
 	async positionOnceReplicated(): Promise<ConsumerInfo> {
 		return this.eventually(async () => {
 			const position = await this.position();
-			const { cluster } = position;
 
-			assert.ok(cluster?.leader && NATS_NODES.includes(cluster.leader));
-			requireEveryFollowerCurrent(cluster);
+			assert.ok(replicatedLeader(position.cluster));
 
 			return position;
 		});
@@ -207,6 +207,13 @@ export class ReplicatedJetStream implements AsyncDisposable {
 	private consumer(): Promise<Consumer> {
 		return this.client.consumers.get(STREAM, DURABLE);
 	}
+}
+
+function replicatedLeader(cluster: StreamInfo["cluster"]): string {
+	assert.ok(cluster?.leader && NATS_NODES.includes(cluster.leader));
+	requireEveryFollowerCurrent(cluster);
+
+	return cluster.leader;
 }
 
 function requireEveryFollowerCurrent(cluster: StreamInfo["cluster"]): void {

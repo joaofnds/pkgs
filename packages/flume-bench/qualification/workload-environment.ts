@@ -4,13 +4,10 @@ import { arch, cpus, hostname, platform, release } from "node:os";
 import { dirname, join } from "node:path";
 import { filesUnder, hashFiles } from "./hash-files";
 import { packageManifest, packageRoot } from "./package-root";
+import { WORKLOAD_COMPOSE_FILES } from "./workload-compose-files";
 
-const COMPOSE_FILES = [
-	"qualification/workload-compose.yaml",
-	"qualification/workload-storage-compose.yaml",
-];
 const FIXTURE_FILES = [
-	...COMPOSE_FILES,
+	...WORKLOAD_COMPOSE_FILES,
 	"qualification/fsync-delay/Dockerfile",
 	"qualification/fsync-delay/fsync-delay.c",
 	"qualification/nats-workload.conf",
@@ -30,7 +27,7 @@ export function environment() {
 		packages: Object.fromEntries(
 			Object.entries(loadedPackages()).map(([name, root]) => [
 				name,
-				packageRecord(name, root),
+				packageRecord({ name, root }),
 			]),
 		),
 		harnessSha256: harnessHash(process.argv[1]),
@@ -53,7 +50,13 @@ function loadedPackages(): Record<string, string> {
 	};
 }
 
-function packageRecord(name: string, root: string) {
+function packageRecord({
+	name,
+	root,
+}: {
+	readonly name: string;
+	readonly root: string;
+}) {
 	const { version } = packageManifest(root);
 
 	if (!name.startsWith("@joaofnds/")) return { version };
@@ -74,7 +77,7 @@ function harnessHash(bundle: string): string {
 
 	assert.equal(
 		process.env.COMPOSE_FILE,
-		COMPOSE_FILES.join(":"),
+		WORKLOAD_COMPOSE_FILES.join(":"),
 		"unknown local Compose profile",
 	);
 

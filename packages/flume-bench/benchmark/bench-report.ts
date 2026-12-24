@@ -15,12 +15,11 @@ export function latencySummary(values: readonly number[]): LatencySummary {
 }
 
 function percentile(values: readonly number[], quantile: number): number {
-	if (values.length === 0) return Number.NaN;
-
 	const sorted = values.toSorted((a, b) => a - b);
 	const rank = quantile * (sorted.length - 1);
 	const below = Math.floor(rank);
 	const above = Math.ceil(rank);
+
 	if (below === above) return sorted[below];
 
 	return sorted[below] + (sorted[above] - sorted[below]) * (rank - below);
