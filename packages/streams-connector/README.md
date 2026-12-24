@@ -139,8 +139,10 @@ each time it has been idle for `minIdleTime`. After the first refusal, which is 
 reclaim stores no other event of that stream. The event is lost if `maxLen` trims it from
 its own stream first.
 
-The Redis user needs `XADD`, `XRANGE` and `XINFO STREAM` on the `dead:` streams. Versions up
-to 0.6.12 needed only `XADD` there, so extend a narrower user before you upgrade.
+The Redis user needs `XPENDING` and `XCLAIM` on the streams the app receives, and `XADD`,
+`XRANGE` and `XINFO STREAM` on the `dead:` streams. Extend a narrower user before you
+upgrade, because versions up to 0.6.13 used `XAUTOCLAIM` instead of `XCLAIM`, and versions
+up to 0.6.12 needed only `XADD` on the `dead:` streams.
 
 A crash or a lost connection can make a dead letter arrive twice, in the stream or as the
 local event, and so can two groups that give up on the same event. Compare `messageID`

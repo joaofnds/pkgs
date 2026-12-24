@@ -110,51 +110,62 @@ export class StreamsService
 	}
 
 	private async retryIdleEvents(stream: string) {
-		let start = this.OLDEST_ID;
 		let remaining = this.options.reclaim.count;
 		let isRefused = false;
 
-		do {
-			const claim = await this.connection.reclaimClient.xAutoClaim(
-				stream,
-				this.options.stream.group,
-				this.options.stream.consumer,
-				this.options.reclaim.minIdleTime,
-				start,
-				{ COUNT: remaining },
-			);
-			start = claim.nextId;
+		for await (const { id, deliveriesCounter } of this.idleEvents(stream)) {
+			const isLastDelivery =
+				deliveriesCounter + 1 >= this.options.reclaim.maxDeliveries;
+			if (isLastDelivery && isRefused) continue;
 
-			for (const entry of claim.messages) {
-				if (entry === null) continue;
+			const entry = await this.maybeClaim(stream, id);
+			if (!entry) continue;
 
-				const deliveries = await this.pendingDeliveries(stream, entry.id);
-				const isFinished = deliveries === 0;
-				if (isFinished) continue;
-
-				if (deliveries < this.options.reclaim.maxDeliveries) {
-					const { messageID, message } = this.parseMessage(entry);
-					this.process(stream, messageID, message);
-					remaining--;
-				} else if (!isRefused) {
-					const isMoved = await this.moveToDeadLetters(stream, entry);
-					if (isMoved) remaining--;
-					else isRefused = true;
-				}
+			if (isLastDelivery) {
+				isRefused = !(await this.moveToDeadLetters(stream, entry));
+				if (isRefused) continue;
+			} else {
+				const { messageID, message } = this.parseMessage(entry);
+				this.process(stream, messageID, message);
 			}
-		} while (remaining > 0 && start !== this.OLDEST_ID);
+
+			remaining--;
+			if (remaining === 0) return;
+		}
 	}
 
-	private async pendingDeliveries(stream: string, messageID: string) {
-		const [pending] = await this.connection.reclaimClient.xPendingRange(
+	private async *idleEvents(stream: string) {
+		const { count, minIdleTime } = this.options.reclaim;
+		let start = "-";
+
+		while (true) {
+			const page = await this.connection.reclaimClient.xPendingRange(
+				stream,
+				this.options.stream.group,
+				start,
+				"+",
+				count,
+				{ IDLE: minIdleTime },
+			);
+			yield* page;
+
+			const last = page.at(-1);
+			if (!last || page.length < count) return;
+
+			start = `(${last.id}`;
+		}
+	}
+
+	private async maybeClaim(stream: string, messageID: string) {
+		const [entry] = await this.connection.reclaimClient.xClaim(
 			stream,
 			this.options.stream.group,
+			this.options.stream.consumer,
+			this.options.reclaim.minIdleTime,
 			messageID,
-			messageID,
-			1,
 		);
 
-		return pending?.deliveriesCounter ?? 0;
+		return entry;
 	}
 
 	private async moveToDeadLetters(stream: string, entry: Message) {

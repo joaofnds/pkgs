@@ -139,6 +139,10 @@ describe("dead letters", () => {
 			await storing;
 		});
 
+		it("leaves the next one to the other instances", async () => {
+			expect(await stream.deliveries(next)).toBe(1);
+		});
+
 		it("skips the next one when it is acknowledged", async () => {
 			await stream.acknowledge(next);
 
@@ -298,6 +302,14 @@ describe("dead letters", () => {
 		});
 
 		describe("and later events have reached maxDeliveries too", () => {
+			it("leaves the later ones to the other instances", async () => {
+				const later = await stream.addDelivered({ payload: "B" });
+
+				await app.reclaim();
+
+				expect(await stream.deliveries(later)).toBe(1);
+			});
+
 			it("logs only the first refusal", async () => {
 				await stream.addDelivered({ payload: "B" });
 
