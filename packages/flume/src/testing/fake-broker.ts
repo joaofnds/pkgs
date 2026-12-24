@@ -454,7 +454,7 @@ export class FakeBroker implements Broker {
 			{ topic, invalidFrame },
 		);
 
-		await member.deliver(delivered, () => {});
+		await member.deliver(delivered);
 
 		return delivered;
 	}

@@ -1,9 +1,9 @@
-import { DeliveredMessage } from "../ports/consumer";
+import { DeliveredMessage, DeliverySlots } from "../ports/consumer";
 import { SlottedMessage } from "./slotted-message";
 
 const UNSETTLED_PER_SLOT = 2;
 
-export class DeliverySlots {
+export class CountedSlots implements DeliverySlots {
 	private readonly held = new Set<DeliveredMessage>();
 	private readonly unsettled = new Set<Promise<void>>();
 	private waiting?: PromiseWithResolvers<void>;

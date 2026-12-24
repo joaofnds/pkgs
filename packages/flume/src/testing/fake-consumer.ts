@@ -34,7 +34,6 @@ interface Membership {
 export class FakeConsumer implements PreparedConsumer {
 	readonly lifetime = new ConsumerLifetime("starting");
 	readonly sub: Subscription;
-	private readonly inFlight = new Set<Promise<void>>();
 	private membership?: Membership;
 	private lost?: TopologyLostError;
 
@@ -64,11 +63,11 @@ export class FakeConsumer implements PreparedConsumer {
 	}
 
 	async stop(): Promise<void> {
-		const { stops } = this.options;
+		const { stops, terms } = this.options;
 
 		this.membership?.group.quiesce(this.membership.member);
 
-		await Promise.allSettled(this.inFlight);
+		await terms.slots.settled();
 		stops.reportReadEnd(this.lifetime);
 
 		try {
@@ -110,27 +109,30 @@ export class FakeConsumer implements PreparedConsumer {
 	private join(group: FakeGroup): void {
 		const { sub, terms, clock, connection, deliveries } = this.options;
 		const member = group.join({
-			deliver: (msg, finished) => this.run(msg, finished),
+			deliver: (msg) => this.run(msg),
 			message: (delivery, session) =>
 				deliveries.message(sub, delivery, session),
 			clock,
 			terms,
-			slots: sub.slots,
 			connected: connection.connected,
 		});
 
 		this.membership = { group, member };
 	}
 
-	private run(msg: DeliveredMessage, finished: () => void): Promise<void> {
-		const { deliver, deliveries } = this.options;
-		const delivery = deliveries.run({ deliver, msg, finished });
-		const settled = () => this.inFlight.delete(delivery);
+	private run(msg: DeliveredMessage): Promise<void> {
+		const { terms, deliver, deliveries } = this.options;
+		const ran = Promise.withResolvers<void>();
 
-		this.inFlight.add(delivery);
-		delivery.then(settled, settled);
+		terms.slots.run(msg, () => {
+			const run = deliveries.run(msg, deliver);
 
-		return delivery;
+			ran.resolve(run);
+
+			return run;
+		});
+
+		return ran.promise;
 	}
 
 	private leavePosition(): void {

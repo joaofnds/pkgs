@@ -16,13 +16,13 @@ export class EnforcesItsOwnLease extends BrokerDecorator {
 
 	override prepare(
 		sub: Subscription,
-		{ removesAcknowledged }: ConsumerTerms,
+		{ slots, removesAcknowledged }: ConsumerTerms,
 		deliver: Deliver,
 		signal: AbortSignal,
 	): Promise<PreparedConsumer> {
 		return this.inner.prepare(
 			sub,
-			{ leaseMs: this.leaseMs, removesAcknowledged },
+			{ slots, leaseMs: this.leaseMs, removesAcknowledged },
 			deliver,
 			signal,
 		);

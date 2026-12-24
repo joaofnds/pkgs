@@ -61,7 +61,27 @@ export interface PreparedConsumer extends RunningConsumer {
 	activate(): Promise<void>;
 }
 
+/** At most twice as many deliveries as slots wait for the broker to confirm them. */
+export interface DeliverySlots {
+	readonly free: number;
+	/** Resolves once at least one slot is free. */
+	freed(): Promise<void>;
+	/** Resolves once every delivery run in them has settled. */
+	settled(): Promise<void>;
+	/** Holds a slot until the delivery is acknowledged or `deliver` ends. */
+	run(
+		msg: DeliveredMessage,
+		deliver: (msg: DeliveredMessage) => Promise<void>,
+	): void;
+}
+
 export interface ConsumerTerms {
+	/**
+	 * A consumer reads no more deliveries than are free. When a lost broadcast
+	 * position is created again its new consumer gets the same slots, since
+	 * handlers of the lost one can still run in them.
+	 */
+	readonly slots: DeliverySlots;
 	/**
 	 * The lease the broker enforces on the position where it enforces one, and
 	 * the record entry's otherwise. A periodic re-read can change it while the

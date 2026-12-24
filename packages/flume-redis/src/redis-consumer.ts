@@ -71,7 +71,7 @@ export class RedisConsumer implements PreparedConsumer {
 		};
 
 		this.sub = sub;
-		this.slots = new DeliverySlots(sub.slots);
+		this.slots = terms.slots;
 		this.deliver = options.deliver;
 		this.reading = reading;
 		this.reader = reader;

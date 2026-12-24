@@ -25,6 +25,7 @@ export {
 } from "./domain/subscription";
 export { sweepPeriodMs } from "./domain/sweep-period";
 export * from "./testing/consume";
+export * from "./testing/consumer-terms";
 export * from "./testing/fake-broker";
 export * from "./testing/fake-broker-misuse-error";
 export * from "./testing/fake-clock";

@@ -23,12 +23,6 @@ export interface FakeDeliveriesOptions {
 	readonly lost: (sub: Subscription, cause: TopologyLostError) => void;
 }
 
-export interface DeliveryRun {
-	readonly deliver: (msg: DeliveredMessage) => Promise<void>;
-	readonly msg: DeliveredMessage;
-	readonly finished: () => void;
-}
-
 export interface DeliveryOverrides {
 	readonly topic?: Topic;
 	readonly invalidFrame?: DeliveredMessage["invalidFrame"];
@@ -36,7 +30,7 @@ export interface DeliveryOverrides {
 
 export class FakeDeliveries {
 	private readonly delivered: FakeDeliveredMessage[] = [];
-	private readonly idleWaiters: (() => void)[] = [];
+	private readonly quietWaiters: (() => void)[] = [];
 	private running = 0;
 	private toLose = 0;
 
@@ -50,19 +44,21 @@ export class FakeDeliveries {
 		this.toLose += 1;
 	}
 
-	idle(): Promise<void> {
-		const idle = Promise.withResolvers<void>();
+	async idle(): Promise<void> {
+		const { clock } = this.options.instance;
 
-		this.idleWaiters.push(idle.resolve);
-		this.wakeIdle();
-
-		return idle.promise;
+		do {
+			await this.quiet();
+			await clock.turnEnd();
+		} while (this.running > 0);
 	}
 
-	async run({ deliver, msg, finished }: DeliveryRun): Promise<void> {
+	async run(
+		msg: DeliveredMessage,
+		deliver: (msg: DeliveredMessage) => Promise<void>,
+	): Promise<void> {
 		if (this.toLose > 0) {
 			this.toLose -= 1;
-			finished();
 
 			return;
 		}
@@ -71,9 +67,8 @@ export class FakeDeliveries {
 		try {
 			await deliver(msg);
 		} finally {
-			finished();
 			this.running -= 1;
-			this.wakeIdle();
+			this.wakeQuiet();
 		}
 	}
 
@@ -151,9 +146,18 @@ export class FakeDeliveries {
 		}
 	}
 
-	private wakeIdle(): void {
+	private quiet(): Promise<void> {
+		const quiet = Promise.withResolvers<void>();
+
+		this.quietWaiters.push(quiet.resolve);
+		this.wakeQuiet();
+
+		return quiet.promise;
+	}
+
+	private wakeQuiet(): void {
 		if (this.running > 0) return;
 
-		for (const wake of this.idleWaiters.splice(0)) wake();
+		for (const wake of this.quietWaiters.splice(0)) wake();
 	}
 }

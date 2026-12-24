@@ -1,7 +1,8 @@
 import { RetryPolicy } from "../domain/retry-policy";
 import { Subscription } from "../domain/subscription";
 import { TopicSettings } from "../domain/topic-entry";
-import { ConsumerTerms } from "../ports/consumer";
+import { CountedSlots } from "../mechanism/counted-slots";
+import { ConsumerTerms, DeliverySlots } from "../ports/consumer";
 import {
 	GoverningSettings,
 	RecordedSettings,
@@ -9,6 +10,7 @@ import {
 } from "./recorded-settings";
 
 export class GoverningTerms implements ConsumerTerms {
+	readonly slots: DeliverySlots;
 	private readonly leaseChanges = new Set<() => void>();
 	private terms: SubscriptionTerms;
 	private policy: RetryPolicy;
@@ -18,6 +20,7 @@ export class GoverningTerms implements ConsumerTerms {
 		private readonly sub: Subscription,
 		{ terms, retention }: GoverningSettings,
 	) {
+		this.slots = new CountedSlots(sub.slots);
 		this.terms = terms;
 		this.policy = new RetryPolicy(terms);
 		this.retention = retention;

@@ -5,6 +5,7 @@ import {
 	Subscription,
 } from "@joaofnds/flume";
 import {
+	consumerTerms,
 	createFlumeInstance,
 	FakeClock,
 	FakeRandom,
@@ -58,7 +59,7 @@ export class NatsConsumerHarness {
 		redrive = redriveOf(),
 		statuses = new FakeStatusFeed(),
 		sub = labelPrintSubscription(),
-		terms = { leaseMs: sub.leaseMs, removesAcknowledged: false },
+		terms = consumerTerms(sub),
 		deliver = async () => {},
 		parking = new SpyParkingPublisher(),
 		deletePosition = this.countDeletedPosition,

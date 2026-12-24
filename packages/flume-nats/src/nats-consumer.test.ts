@@ -7,7 +7,11 @@ import {
 	ParkingLostError,
 	TopologyLostError,
 } from "@joaofnds/flume";
-import { FakeClock, MIN_LEASE_MS } from "@joaofnds/flume/testing";
+import {
+	consumerTerms,
+	FakeClock,
+	MIN_LEASE_MS,
+} from "@joaofnds/flume/testing";
 import { nextTurn, rejectionOf } from "@joaofnds/flume-test-support";
 import { JetStreamApiCodes, JetStreamApiError } from "@nats-io/jetstream";
 import {
@@ -773,7 +777,10 @@ describe(NatsConsumer, () => {
 
 	describe("when its lease is raised while it holds a delivery", () => {
 		it("still extends the delivery after the old lease would have fenced it", async () => {
-			const terms = { leaseMs: 6_000, removesAcknowledged: false };
+			const terms = {
+				...consumerTerms(labelPrintSubscription()),
+				leaseMs: 6_000,
+			};
 			const delivery = new ReceivedDelivery();
 			const subject = consumers.open({
 				topic: new SpyPulls([arrivedPull()]),

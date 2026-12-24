@@ -12,23 +12,18 @@ import {
 } from "./fake-delivered-message";
 
 export interface MemberConnection {
-	readonly deliver: (
-		msg: DeliveredMessage,
-		finished: () => void,
-	) => Promise<void>;
+	readonly deliver: (msg: DeliveredMessage) => Promise<void>;
 	readonly message: (
 		delivery: ReadyDelivery,
 		session: DeliverySession,
 	) => FakeDeliveredMessage;
 	readonly clock: Clock;
 	readonly terms: ConsumerTerms;
-	readonly slots: number;
 	readonly connected: boolean;
 }
 
 export interface GroupMember extends MemberConnection {
 	connected: boolean;
-	inFlight: number;
 	stopping: boolean;
 	stopped: boolean;
 }
@@ -125,13 +120,13 @@ export class FakeGroup {
 	join(connection: MemberConnection): GroupMember {
 		const member: GroupMember = {
 			...connection,
-			inFlight: 0,
 			stopping: false,
 			stopped: false,
 		};
 
 		this.activeAtMs = member.clock.monotonicNow();
 		this.members.push(member);
+		this.dispatchOnceFreed(member);
 		this.dispatchReady();
 
 		return member;
@@ -172,7 +167,7 @@ export class FakeGroup {
 
 	private dispatchReady(): void {
 		while (this.ready.length > 0) {
-			const member = this.idlest();
+			const member = this.freest();
 			if (!member) return;
 
 			const next = this.ready.shift();
@@ -180,17 +175,17 @@ export class FakeGroup {
 		}
 	}
 
-	private idlest(): GroupMember | undefined {
+	private freest(): GroupMember | undefined {
 		const free = this.members.filter((member) => this.canTake(member));
 		if (free.length === 0) return undefined;
 
-		return free.reduce((idlest, member) =>
-			member.inFlight < idlest.inFlight ? member : idlest,
+		return free.reduce((freest, member) =>
+			member.terms.slots.free > freest.terms.slots.free ? member : freest,
 		);
 	}
 
 	private canTake(member: GroupMember): boolean {
-		return member.connected && member.inFlight < member.slots;
+		return member.connected && member.terms.slots.free > 0;
 	}
 
 	private dispatch(member: GroupMember, delivery: ReadyDelivery): void {
@@ -221,15 +216,14 @@ export class FakeGroup {
 		});
 
 		this.activeAtMs = member.clock.monotonicNow();
-		member.inFlight += 1;
 		this.held.set(msg, held);
 
-		void member
-			.deliver(msg, () => {
-				member.inFlight -= 1;
-				this.dispatchReady();
-			})
-			.catch(() => {});
+		void member.deliver(msg).catch(() => {});
+		this.dispatchOnceFreed(member);
+	}
+
+	private dispatchOnceFreed({ terms: { slots } }: GroupMember): void {
+		if (slots.free === 0) void slots.freed().then(() => this.dispatchReady());
 	}
 
 	private withdraw(entry: GroupEntry): void {

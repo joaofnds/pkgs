@@ -17,6 +17,7 @@ import {
 	TopologyLostError,
 } from "@joaofnds/flume";
 import {
+	consumerTerms,
 	Declarer,
 	FakeClock,
 	FakeProbe,
@@ -429,7 +430,7 @@ describe(NatsBroker, () => {
 				const prepared = consumers.adopt(
 					await broker.prepare(
 						sub,
-						{ leaseMs: sub.leaseMs, removesAcknowledged: false },
+						consumerTerms(sub),
 						async () => {},
 						unbounded,
 					),

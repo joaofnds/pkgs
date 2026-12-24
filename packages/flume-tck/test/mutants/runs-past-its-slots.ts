@@ -1,4 +1,5 @@
 import { ConsumerTerms, PreparedConsumer, Subscription } from "@joaofnds/flume";
+import { consumerTerms } from "@joaofnds/flume/testing";
 import { BrokerDecorator, Deliver } from "@joaofnds/flume-test-support";
 
 export class RunsPastItsSlots extends BrokerDecorator {
@@ -8,11 +9,16 @@ export class RunsPastItsSlots extends BrokerDecorator {
 		deliver: Deliver,
 		signal: AbortSignal,
 	): Promise<PreparedConsumer> {
-		const unbounded = new Subscription({
-			...sub,
-			slots: Number.MAX_SAFE_INTEGER,
-		});
+		const { slots } = consumerTerms(
+			new Subscription({ ...sub, slots: Number.MAX_SAFE_INTEGER }),
+		);
+		const { leaseMs, removesAcknowledged } = terms;
 
-		return this.inner.prepare(unbounded, terms, deliver, signal);
+		return this.inner.prepare(
+			sub,
+			{ slots, leaseMs, removesAcknowledged },
+			deliver,
+			signal,
+		);
 	}
 }

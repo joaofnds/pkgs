@@ -14,6 +14,7 @@ import { ordersSubscription } from "../test-support/orders-subscription";
 import { publishOrders } from "../test-support/publish-orders";
 import { RecordingMember } from "../test-support/recording-member";
 import { rejectionOf } from "../test-support/rejection-of";
+import { consumerTerms } from "./consumer-terms";
 import { FakeBroker } from "./fake-broker";
 import { FakeClock } from "./fake-clock";
 import { FakeServer } from "./fake-server";
@@ -406,13 +407,9 @@ describe(FakeBroker, () => {
 
 		describe("when it is made", () => {
 			it("holds each delivery for the lease its consumer's terms give", async () => {
-				const terms = { leaseMs: DEFAULT_LEASE_MS, removesAcknowledged: false };
-				const charge = await RecordingMember.join(
-					broker,
-					ordersSubscription("charge"),
-					holds,
-					terms,
-				);
+				const sub = ordersSubscription("charge");
+				const terms = { ...consumerTerms(sub), leaseMs: DEFAULT_LEASE_MS };
+				const charge = await RecordingMember.join(broker, sub, holds, terms);
 				terms.leaseMs = MIN_LEASE_MS;
 				await publishOrders(broker, 1);
 				await broker.idle();

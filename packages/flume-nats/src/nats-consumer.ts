@@ -70,7 +70,7 @@ export class NatsConsumer implements PreparedConsumer {
 		};
 
 		this.sub = sub;
-		this.slots = new DeliverySlots(sub.slots);
+		this.slots = terms.slots;
 		this.deliver = options.deliver;
 		this.connection = connection;
 		this.clock = clock;

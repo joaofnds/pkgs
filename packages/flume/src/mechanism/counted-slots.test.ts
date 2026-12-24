@@ -4,17 +4,17 @@ import { heldOrdersDelivery } from "../test-support/held-orders-delivery";
 import { neverReturns } from "../test-support/never-returns";
 import { nextTurn } from "../test-support/next-turn";
 import { settlesWithinATurn } from "../test-support/settles-within-a-turn";
-import { DeliverySlots } from "./delivery-slots";
+import { CountedSlots } from "./counted-slots";
 
-describe(DeliverySlots, () => {
+describe(CountedSlots, () => {
 	it("has every slot free before a delivery takes one", () => {
-		const slots = new DeliverySlots(4);
+		const slots = new CountedSlots(4);
 
 		expect(slots.free).toBe(4);
 	});
 
 	it("holds a slot while the handler of its delivery runs", () => {
-		const slots = new DeliverySlots(4);
+		const slots = new CountedSlots(4);
 
 		slots.run(heldOrdersDelivery(), neverReturns);
 
@@ -22,7 +22,7 @@ describe(DeliverySlots, () => {
 	});
 
 	it("frees the slot of a delivery whose acknowledgement the broker has yet to confirm", () => {
-		const slots = new DeliverySlots(4);
+		const slots = new CountedSlots(4);
 
 		slots.run(heldOrdersDelivery(), acks);
 
@@ -30,7 +30,7 @@ describe(DeliverySlots, () => {
 	});
 
 	it("frees one slot for an acknowledgement sent twice", () => {
-		const slots = new DeliverySlots(4);
+		const slots = new CountedSlots(4);
 		slots.run(heldOrdersDelivery(), neverReturns);
 
 		slots.run(heldOrdersDelivery(), (msg) =>
@@ -41,7 +41,7 @@ describe(DeliverySlots, () => {
 	});
 
 	it("frees no slot while twice its slots wait for the broker's confirmation", () => {
-		const slots = new DeliverySlots(1);
+		const slots = new CountedSlots(1);
 
 		slots.run(heldOrdersDelivery(), acks);
 		slots.run(heldOrdersDelivery(), acks);
@@ -50,7 +50,7 @@ describe(DeliverySlots, () => {
 	});
 
 	it("frees a slot once the broker confirms one of twice its slots", async () => {
-		const slots = new DeliverySlots(1);
+		const slots = new CountedSlots(1);
 		const confirmed = heldOrdersDelivery();
 		slots.run(confirmed, acks);
 		slots.run(heldOrdersDelivery(), acks);
@@ -68,7 +68,7 @@ describe(DeliverySlots, () => {
 			deliver: () => Promise.reject(new Error("no delivery")),
 		},
 	])("frees the slot of a delivery that was $settled", async ({ deliver }) => {
-		const slots = new DeliverySlots(1);
+		const slots = new CountedSlots(1);
 
 		slots.run(heldOrdersDelivery(), deliver);
 		await nextTurn();
@@ -77,7 +77,7 @@ describe(DeliverySlots, () => {
 	});
 
 	it("wakes a reader that waits for a slot once a delivery is acknowledged", async () => {
-		const slots = new DeliverySlots(1);
+		const slots = new CountedSlots(1);
 		const handled = Promise.withResolvers<void>();
 		slots.run(heldOrdersDelivery(), (msg) =>
 			handled.promise.then(() => msg.ack()),
@@ -90,7 +90,7 @@ describe(DeliverySlots, () => {
 	});
 
 	it("keeps a reader waiting while every slot is held", async () => {
-		const slots = new DeliverySlots(1);
+		const slots = new CountedSlots(1);
 		slots.run(heldOrdersDelivery(), neverReturns);
 
 		const freed = slots.freed();
@@ -99,7 +99,7 @@ describe(DeliverySlots, () => {
 	});
 
 	it("stays unsettled while an acknowledgement is unconfirmed", async () => {
-		const slots = new DeliverySlots(1);
+		const slots = new CountedSlots(1);
 		slots.run(heldOrdersDelivery(), acks);
 
 		const settled = slots.settled();
@@ -108,7 +108,7 @@ describe(DeliverySlots, () => {
 	});
 
 	it("settles once the broker confirms the last acknowledgement", async () => {
-		const slots = new DeliverySlots(1);
+		const slots = new CountedSlots(1);
 		const delivery = heldOrdersDelivery();
 		slots.run(delivery, acks);
 		const settled = slots.settled();

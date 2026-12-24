@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { DEFAULT_LEASE_MS } from "../domain/subscription";
 import {
 	BrokerClosedError,
 	CloseIncompleteError,
@@ -21,6 +20,7 @@ import { ordersSubscription } from "../test-support/orders-subscription";
 import { rejectionOf } from "../test-support/rejection-of";
 import { settlesWithinATurn } from "../test-support/settles-within-a-turn";
 import { windowSweep } from "../test-support/window-sweep";
+import { consumerTerms } from "./consumer-terms";
 import { FakeBroker } from "./fake-broker";
 import { FakeBrokerMisuseError } from "./fake-broker-misuse-error";
 import { FakeClock } from "./fake-clock";
@@ -172,7 +172,6 @@ describe(FakeBroker, () => {
 	});
 
 	describe("when holding the consumer preparations a predicate selects", () => {
-		const terms = { leaseMs: DEFAULT_LEASE_MS, removesAcknowledged: false };
 		let held: FakeBroker;
 
 		beforeEach(async () => {
@@ -184,16 +183,23 @@ describe(FakeBroker, () => {
 
 		it("keeps a selected preparation pending", async () => {
 			const preparing = rejectionOf(
-				held.prepare(sub, terms, async () => {}, new AbortController().signal),
+				held.prepare(
+					sub,
+					consumerTerms(sub),
+					async () => {},
+					new AbortController().signal,
+				),
 			);
 
 			expect(await settlesWithinATurn(preparing)).toBe(false);
 		});
 
 		it("prepares a consumer the predicate leaves out", async () => {
+			const audit = ordersSubscription("audit");
+
 			const preparing = held.prepare(
-				ordersSubscription("audit"),
-				terms,
+				audit,
+				consumerTerms(audit),
 				async () => {},
 				new AbortController().signal,
 			);
@@ -218,7 +224,7 @@ describe(FakeBroker, () => {
 			await closing.topology.createPosition(broadcast, "new");
 			const consumer = await closing.prepare(
 				broadcast,
-				{ leaseMs: broadcast.leaseMs, removesAcknowledged: false },
+				consumerTerms(broadcast),
 				async () => {},
 				new AbortController().signal,
 			);
@@ -294,7 +300,7 @@ describe(FakeBroker, () => {
 		it("rejects a preparation with the signal's reason", async () => {
 			const preparing = broker.prepare(
 				sub,
-				{ leaseMs: DEFAULT_LEASE_MS, removesAcknowledged: false },
+				consumerTerms(sub),
 				async () => {},
 				givenUp,
 			);

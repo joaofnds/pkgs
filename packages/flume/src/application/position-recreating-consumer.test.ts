@@ -92,21 +92,52 @@ describe(PositionRecreatingConsumer, () => {
 	});
 
 	describe("when a handler still runs as the position is created again", () => {
+		beforeEach(() => {
+			positions.holdHandlers();
+		});
+
+		it("reads the new position into the slots that handler leaves free", async () => {
+			const twoSlots = ordersSubscription("refresh-cache", {
+				delivery: DeliveryMode.Broadcast,
+				slots: 2,
+			});
+			await positions.consumeThrough(consumer, twoSlots);
+			server.append(orders, utf8Bytes("before the loss"), 0);
+			await nextTurn();
+			endAsLost(broker, twoSlots);
+			await nextTurn();
+
+			server.append(orders, utf8Bytes("after the loss"), 0);
+			server.append(orders, utf8Bytes("past the slots"), 0);
+			await nextTurn();
+
+			expect(positions.delivered).toEqual([
+				"before the loss",
+				"after the loss",
+			]);
+		});
+	});
+
+	describe("when a handler still fills the only slot as the position is created again", () => {
+		const oneSlot = ordersSubscription("refresh-cache", {
+			delivery: DeliveryMode.Broadcast,
+			slots: 1,
+		});
 		let handle: RunningConsumer;
 		let release: () => void;
 
 		beforeEach(async () => {
 			release = positions.holdHandlers();
-			handle = await positions.consumeThrough(consumer, refreshCache);
+			handle = await positions.consumeThrough(consumer, oneSlot);
 			server.append(orders, utf8Bytes("before the loss"), 0);
 			await nextTurn();
-			endAsLost(broker, refreshCache);
+			endAsLost(broker, oneSlot);
 			await nextTurn();
 			server.append(orders, utf8Bytes("after the loss"), 0);
 			await nextTurn();
 		});
 
-		it("runs nothing beside it, since the new position has slots of its own", () => {
+		it("runs nothing beside it", () => {
 			expect(positions.delivered).toEqual(["before the loss"]);
 		});
 

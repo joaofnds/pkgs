@@ -9,6 +9,7 @@ import {
 	SystemRandom,
 } from "@joaofnds/flume";
 import {
+	consumerTerms,
 	createFlumeInstance,
 	DEFAULT_LEASE_MS,
 	Declarer,
@@ -408,7 +409,7 @@ describe(RedisBroker, () => {
 			const prepared = rejectionOf(
 				broker.prepare(
 					sub,
-					{ leaseMs: DEFAULT_LEASE_MS, removesAcknowledged: false },
+					consumerTerms(sub),
 					async () => {},
 					stopping.signal,
 				),

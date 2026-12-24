@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, it } from "bun:test";
-import { DEFAULT_LEASE_MS } from "../domain/subscription";
 import {
 	DeliveryMode,
 	EventId,
@@ -19,6 +18,7 @@ import { RecordingMember } from "../test-support/recording-member";
 import { rejectionOf } from "../test-support/rejection-of";
 import { windowSweep } from "../test-support/window-sweep";
 import { consume } from "./consume";
+import { consumerTerms } from "./consumer-terms";
 import { FakeBroker } from "./fake-broker";
 import { FakeClock } from "./fake-clock";
 import { FakeServer } from "./fake-server";
@@ -231,15 +231,16 @@ describe(FakeBroker, () => {
 
 		describe("when its position was deleted since it was prepared", () => {
 			it("ends a consumer as lost once it activates", async () => {
+				const charge = ordersSubscription("charge");
 				broker.server.createTopic(orders);
-				broker.server.createPosition(ordersSubscription("charge"), "new");
+				broker.server.createPosition(charge, "new");
 				const prepared = await broker.prepare(
-					ordersSubscription("charge"),
-					{ leaseMs: DEFAULT_LEASE_MS, removesAcknowledged: false },
+					charge,
+					consumerTerms(charge),
 					async () => {},
 					new AbortController().signal,
 				);
-				broker.server.deletePosition(ordersSubscription("charge"));
+				broker.server.deletePosition(charge);
 
 				await prepared.activate();
 

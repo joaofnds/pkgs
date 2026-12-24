@@ -111,7 +111,6 @@ export { UnsupportedEnvelopeVersionError } from "./domain/unsupported-envelope-v
 export { UnsupportedRecordVersionError } from "./domain/unsupported-record-version-error";
 export { ConsumerLifetime } from "./mechanism/consumer-lifetime";
 export { Deadline } from "./mechanism/deadline";
-export { DeliverySlots } from "./mechanism/delivery-slots";
 export { SHORTEST_PERIOD_SHARE } from "./mechanism/jittered-period";
 export { observeSafely } from "./mechanism/observe-safely";
 export { pause } from "./mechanism/pause";
@@ -136,6 +135,7 @@ export type {
 	ConsumerTerms,
 	DeliveredMessage,
 	DeliveryRoute,
+	DeliverySlots,
 	Hold,
 	MemoryUse,
 	PreparedConsumer,

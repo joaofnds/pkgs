@@ -9,7 +9,11 @@ import {
 	Subscription,
 	Topic,
 } from "@joaofnds/flume";
-import { createFlumeInstance, Declarer } from "@joaofnds/flume/testing";
+import {
+	consumerTerms,
+	createFlumeInstance,
+	Declarer,
+} from "@joaofnds/flume/testing";
 import { runThenCleanUp } from "@joaofnds/flume-test-support";
 import { redisBroker } from "../../src/redis-broker";
 import { RedisBrokerOptions } from "../../src/redis-broker-options";
@@ -95,7 +99,7 @@ export class OpenedBrokers implements AsyncDisposable {
 	): Promise<RunningConsumer> {
 		const consumer = await broker.prepare(
 			sub,
-			{ leaseMs: sub.leaseMs, removesAcknowledged },
+			consumerTerms(sub, { removesAcknowledged }),
 			deliver,
 			new AbortController().signal,
 		);

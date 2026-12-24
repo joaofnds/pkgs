@@ -6,7 +6,7 @@ import {
 	SystemClock,
 	SystemRandom,
 } from "@joaofnds/flume";
-import { createFlumeInstance } from "@joaofnds/flume/testing";
+import { consumerTerms, createFlumeInstance } from "@joaofnds/flume/testing";
 import {
 	FaultProxy,
 	pollUntil,
@@ -49,7 +49,7 @@ describe(RedisBroker, () => {
 			const preparing = rejectionOf(
 				broker.prepare(
 					sub,
-					{ leaseMs: sub.leaseMs, removesAcknowledged: false },
+					consumerTerms(sub),
 					async () => {},
 					new AbortController().signal,
 				),
