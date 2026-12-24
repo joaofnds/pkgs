@@ -11,6 +11,7 @@ export type { RedriveResult } from "./application/flume";
 export { Flume } from "./application/flume";
 export { FlumeAlreadyStartedError } from "./application/flume-already-started-error";
 export { FlumeBusyError } from "./application/flume-busy-error";
+export type { FlumeOptions } from "./application/flume-options";
 export type {
 	FlumeStatus,
 	SubscriptionBacklogStatus,
