@@ -84,8 +84,9 @@ export class TopicTrim {
 		try {
 			return await this.transactions.runSweepWork(async (connection) => {
 				const plan = await planChunk(connection, topic, bounds);
+				if (plan === undefined) return undefined;
 
-				return plan && trimChunk(connection, topic, plan);
+				return trimChunk(connection, topic, plan);
 			});
 		} catch (cause) {
 			await requireDeleted(this.control, topicStreamKey(topic), cause);
@@ -227,7 +228,7 @@ function deletedMark(info: {
 	return String(info["max-deleted-entry-id"] ?? NOTHING_DELETED);
 }
 
-function groupPositions(groups: StreamGroups): GroupPosition[] {
+function groupPositions(groups: StreamGroups): readonly GroupPosition[] {
 	return groups.map((group) => ({
 		name: String(group.name),
 		lastDelivered: StreamId.parse(String(group["last-delivered-id"])),

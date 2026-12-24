@@ -7,19 +7,23 @@ export function connectionName(
 	instance: FlumeInstance,
 	role: ConnectionRole,
 ): string {
-	return `flume:${instance.id}:${role}`;
+	return nameOf(instance, role);
 }
 
 export function deduplicationConnectionName(
 	instance: FlumeInstance,
 	index: number,
 ): string {
-	return `flume:${instance.id}:publish:${index}`;
+	return nameOf(instance, `publish:${index}`);
 }
 
 export function readingConnectionName(
 	instance: FlumeInstance,
 	sub: Subscription,
 ): string {
-	return `flume:${instance.id}:read:${sub.topic.name}:${groupName(sub)}`;
+	return nameOf(instance, `read:${sub.topic.name}:${groupName(sub)}`);
+}
+
+function nameOf(instance: FlumeInstance, purpose: string): string {
+	return `flume:${instance.id}:${purpose}`;
 }
