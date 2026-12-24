@@ -35,14 +35,22 @@ export class StreamsConnectorOptions {
 		this.sendEvents = sendEvents;
 		this.eventEmitter = eventEmitter;
 
-		this.requireFromOneTo(this.LONGEST_DURATION_MS, {
-			"stream.readTimeout": stream.readTimeout,
-			"reclaim.interval": reclaim.interval,
-			"redis.commandOptions.timeout": this.commandTimeout,
-		});
-		this.requireFromOneTo(Number.MAX_SAFE_INTEGER, {
-			"reclaim.count": reclaim.count,
-		});
+		this.requireWholeNumbers(
+			{ from: 1, to: this.LONGEST_DURATION_MS },
+			{
+				"stream.readTimeout": stream.readTimeout,
+				"reclaim.interval": reclaim.interval,
+				"redis.commandOptions.timeout": this.commandTimeout,
+			},
+		);
+		this.requireWholeNumbers(
+			{ from: 0, to: this.LONGEST_DURATION_MS },
+			{ "redis.pingInterval": this.pingInterval },
+		);
+		this.requireWholeNumbers(
+			{ from: 1, to: Number.MAX_SAFE_INTEGER },
+			{ "reclaim.count": reclaim.count },
+		);
 	}
 
 	get commandTimeout() {
@@ -61,12 +69,16 @@ export class StreamsConnectorOptions {
 		return this.receiveEvents.find((e) => e.name === stream);
 	}
 
-	private requireFromOneTo(limit: number, settings: Record<string, number>) {
+	private requireWholeNumbers(
+		range: { from: number; to: number },
+		settings: Record<string, number>,
+	) {
 		for (const [name, value] of Object.entries(settings)) {
-			if (Number.isInteger(value) && value >= 1 && value <= limit) continue;
+			const isInRange = value >= range.from && value <= range.to;
+			if (Number.isInteger(value) && isInRange) continue;
 
 			throw new RangeError(
-				`${name} must be a whole number from 1 to ${limit}, got ${value}`,
+				`${name} must be a whole number from ${range.from} to ${range.to}, got ${value}`,
 			);
 		}
 	}

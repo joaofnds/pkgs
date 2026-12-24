@@ -72,8 +72,8 @@ If you want to now more about what each param means, please read the [redis stre
 The reclaim will only happen when the throughput in below the provided threshold
 
 `readTimeout`, `interval`, `count` and the `timeout` in `redis.commandOptions` must be whole
-numbers above zero. The app does not start with another value, nor with a time longer than
-2^30 - 1 milliseconds, which is about 12 days.
+numbers above zero, and `pingInterval` in `redis` can also be zero. The app does not start with
+another value, nor with a time longer than 2^30 - 1 milliseconds, which is about 12 days.
 
 The Redis user needs `PING`. On the streams the app receives it needs `XGROUP CREATE`,
 `XREADGROUP`, `XACK`, `XPENDING` and `XCLAIM`, on the ones it sends `XADD`, and on the

@@ -11,6 +11,12 @@ describe(StreamsConnectorOptions, () => {
 			options.reclaim.count = value;
 		},
 	};
+	const pingInterval = {
+		setting: "redis.pingInterval",
+		configure: (options: Options, value: number) => {
+			options.redis.pingInterval = value;
+		},
+	};
 	const durations = [
 		{
 			setting: "stream.readTimeout",
@@ -32,23 +38,35 @@ describe(StreamsConnectorOptions, () => {
 		},
 	];
 
+	describe.each([count, pingInterval, ...durations])(
+		"$setting",
+		({ configure }) => {
+			it("accepts 1", () => {
+				const options = FakeApp.withOwnStreams().options;
+				configure(options, 1);
+
+				expect(() => new StreamsConnectorOptions(options)).not.toThrow();
+			});
+
+			it.each([-1, 1.5, Number.NaN])("rejects %d", (value) => {
+				const options = FakeApp.withOwnStreams().options;
+				configure(options, value);
+
+				expect(() => new StreamsConnectorOptions(options)).toThrow(RangeError);
+			});
+		},
+	);
+
 	describe.each([count, ...durations])("$setting", ({ configure }) => {
-		it("accepts 1", () => {
+		it("rejects 0", () => {
 			const options = FakeApp.withOwnStreams().options;
-			configure(options, 1);
-
-			expect(() => new StreamsConnectorOptions(options)).not.toThrow();
-		});
-
-		it.each([0, -1, 1.5, Number.NaN])("rejects %d", (value) => {
-			const options = FakeApp.withOwnStreams().options;
-			configure(options, value);
+			configure(options, 0);
 
 			expect(() => new StreamsConnectorOptions(options)).toThrow(RangeError);
 		});
 	});
 
-	describe.each(durations)("$setting", ({ configure }) => {
+	describe.each([pingInterval, ...durations])("$setting", ({ configure }) => {
 		it("accepts the longest time that fits a timer twice", () => {
 			const options = FakeApp.withOwnStreams().options;
 			configure(options, LONGEST_MS);
@@ -61,6 +79,15 @@ describe(StreamsConnectorOptions, () => {
 			configure(options, LONGEST_MS + 1);
 
 			expect(() => new StreamsConnectorOptions(options)).toThrow(RangeError);
+		});
+	});
+
+	describe("when the app leaves the pingInterval undefined", () => {
+		it("pings every five seconds", () => {
+			const options = FakeApp.withOwnStreams().options;
+			options.redis.pingInterval = undefined;
+
+			expect(new StreamsConnectorOptions(options).pingInterval).toBe(5000);
 		});
 	});
 });
