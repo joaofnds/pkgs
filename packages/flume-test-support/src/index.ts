@@ -25,11 +25,15 @@ export { HalfOpenRedisConnections } from "./half-open-redis-connections";
 export { heapAfterCollection } from "./heap-after-collection";
 export { HeldHandler } from "./held-handler";
 export type { LedgerDestination } from "./ledger-destination";
+export { LedgerEvidenceError } from "./ledger-evidence-error";
+export type { LedgerInstance } from "./ledger-instance";
+export { parseLedgerPayload } from "./ledger-payload";
 export {
 	EVENT_ID_BYTES,
 	LONG_OUTAGE,
 	longOutageScenario,
 } from "./long-outage-scenario";
+export { LostEventsError } from "./lost-events-error";
 export type { NatsClusterServer } from "./nats-cluster";
 export { NatsCluster } from "./nats-cluster";
 export { dropNatsDeliveries } from "./nats-delivery-filter";
@@ -62,6 +66,7 @@ export { runOnClock } from "./run-on-clock";
 export { runThenCleanUp } from "./run-then-clean-up";
 export { severInFlight } from "./sever-in-flight";
 export { shortestSweepDelayMs } from "./shortest-sweep-delay-ms";
+export { SilentProbe } from "./silent-probe";
 export type { StoredEvents } from "./stored-events";
 export { TappedBroker } from "./tapped-broker";
 export { untilStored } from "./until-stored";

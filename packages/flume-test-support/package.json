@@ -5,6 +5,7 @@
   "license": "Apache-2.0",
   "main": "src/index.ts",
   "types": "src/index.ts",
+  "sideEffects": false,
   "author": "joaofnds <joaofnds@joaofnds.com>",
   "repository": {
     "url": "https://github.com/joaofnds/pkgs.git",

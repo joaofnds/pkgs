@@ -43,10 +43,10 @@
       "version": "0.0.0",
       "devDependencies": {
         "@joaofnds/flume": "workspace:^",
-        "@nats-io/jetstream": "^3.4.0",
-        "@nats-io/transport-node": "^3.4.0",
+        "@joaofnds/flume-nats": "workspace:^",
+        "@joaofnds/flume-redis": "workspace:^",
+        "@joaofnds/flume-test-support": "workspace:^",
         "@types/node": "^26.6.6",
-        "redis": "^6.3.1",
       },
     },
     "packages/flume-nats": {

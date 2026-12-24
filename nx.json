@@ -37,7 +37,8 @@
 			"cache": true
 		},
 		"test:long-outage": { "dependsOn": ["^build"] },
-		"qualify:costs": { "dependsOn": ["^build"] }
+		"load:redis": { "dependsOn": ["^build"] },
+		"load:nats": { "dependsOn": ["^build"] }
 	},
 	"plugins": [],
 	"release": {

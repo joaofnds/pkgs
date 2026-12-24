@@ -149,12 +149,18 @@ jobs:
         include:
           - { package: flume-redis, target: "test:long-outage" }
           - { package: flume-nats, target: "test:long-outage" }
+          - { package: flume-bench, target: "load:redis" }
+          - { package: flume-bench, target: "load:nats" }
     steps:
       - uses: actions/checkout@v7.0.1
 
       - uses: oven-sh/setup-bun@v2.2.0
         with:
           bun-version: 1.4.4
+
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 26.13.1
 
       - run: bun install --frozen-lockfile
       - run: bun run nx "$TARGET" "@joaofnds/$PACKAGE" --output-style=static

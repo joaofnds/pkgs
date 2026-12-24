@@ -11,16 +11,18 @@
     "directory": "packages/flume-bench"
   },
   "scripts": {
-    "test": "bun test qualification/*.test.ts",
     "typecheck": "bun check --no-script -p tsconfig.json",
-    "qualify:costs": "bun build qualification/avoidable-costs.ts --target=node --format=cjs --packages=external --outdir=dist --entry-naming=avoidable-costs.cjs && bun benchmark/run-bench.ts node dist/avoidable-costs.cjs",
-    "qualify:brokers": "bun qualification/broker-failover.ts"
+    "pretest": "bun run typecheck",
+    "test": "bun test",
+    "load": "bun build src/main.ts --target=node --outdir=dist && node dist/main.js",
+    "load:redis": "bun run load redis",
+    "load:nats": "bun run load nats"
   },
   "devDependencies": {
     "@joaofnds/flume": "workspace:^",
-    "@nats-io/jetstream": "^3.4.0",
-    "@nats-io/transport-node": "^3.4.0",
-    "@types/node": "^26.6.6",
-    "redis": "^6.3.1"
+    "@joaofnds/flume-nats": "workspace:^",
+    "@joaofnds/flume-redis": "workspace:^",
+    "@joaofnds/flume-test-support": "workspace:^",
+    "@types/node": "^26.6.6"
   }
 }
