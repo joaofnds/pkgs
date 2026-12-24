@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { PermanentFailure } from "../domain/permanent-failure";
 import { DEFAULT_LEASE_MS } from "../domain/subscription";
 import {
 	DeliveryMode,
@@ -394,6 +395,78 @@ describe(Worker, () => {
 						"DeadlineExceededError",
 					]);
 				});
+
+				it("reports no acknowledgement as unconfirmed", () => {
+					expect(probe.ackFailedCalls).toEqual([]);
+				});
+			});
+		});
+	});
+
+	describe("when its subscription is refused while a handler runs", () => {
+		const unconfirmed = [{ error: { name: SettlementUnconfirmedError.name } }];
+		let held: HeldHandler;
+		let delivery: FakeDeliveredMessage;
+		let settled: Promise<unknown>;
+
+		beforeEach(async () => {
+			held = new HeldHandler();
+
+			const sub = sendEmail({ handler: held });
+			const w = await workers.running(sub);
+			const pending = broker.deliverFresh(sub, {
+				id: "1",
+				body: jsonEnvelope({}),
+			});
+
+			settled = Promise.allSettled([pending]);
+			await held.entered;
+			delivery = broker.deliveries[0];
+			w.refuse(sub, new TopologyReadRefusedError("permission"));
+		});
+
+		describe("when the handler finishes", () => {
+			beforeEach(async () => {
+				held.release();
+				await settled;
+			});
+
+			it("leaves the delivery unacknowledged", () => {
+				expect(delivery.acked).toBe(false);
+			});
+
+			it("reports the acknowledgement as unconfirmed", () => {
+				expect(probe.ackFailedCalls).toMatchObject(unconfirmed);
+			});
+		});
+
+		describe("when the handler fails", () => {
+			beforeEach(async () => {
+				held.fail(new Error("the order cannot be charged"));
+				await settled;
+			});
+
+			it("hands nothing back", () => {
+				expect(delivery.nacked).toBe(false);
+			});
+
+			it("reports the hand-back as unconfirmed", () => {
+				expect(probe.handBackFailedCalls).toMatchObject(unconfirmed);
+			});
+		});
+
+		describe("when the handler fails permanently", () => {
+			beforeEach(async () => {
+				held.fail(new PermanentFailure("account closed"));
+				await settled;
+			});
+
+			it("parks nothing", () => {
+				expect(delivery.parked).toBeUndefined();
+			});
+
+			it("reports the park as unconfirmed", () => {
+				expect(probe.parkFailedCalls).toMatchObject(unconfirmed);
 			});
 		});
 	});

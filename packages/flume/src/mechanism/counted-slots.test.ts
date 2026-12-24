@@ -98,6 +98,20 @@ describe(CountedSlots, () => {
 		expect(await settlesWithinATurn(freed)).toBe(false);
 	});
 
+	it("keeps a reader waiting while twice its slots wait for the broker's confirmation", async () => {
+		const slots = new CountedSlots(1);
+		const handled = Promise.withResolvers<void>();
+		slots.run(heldOrdersDelivery(), acks);
+		slots.run(heldOrdersDelivery(), (msg) =>
+			handled.promise.then(() => msg.ack()),
+		);
+		const freed = slots.freed();
+
+		handled.resolve();
+
+		expect(await settlesWithinATurn(freed)).toBe(false);
+	});
+
 	it("stays unsettled while an acknowledgement is unconfirmed", async () => {
 		const slots = new CountedSlots(1);
 		slots.run(heldOrdersDelivery(), acks);

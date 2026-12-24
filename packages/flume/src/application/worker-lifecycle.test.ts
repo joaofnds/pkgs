@@ -6,6 +6,7 @@ import {
 	RollbackFailedError,
 	type SubscriptionHealth,
 	Topic,
+	TopologyWriteRefusedError,
 	WorkerAlreadyStartedError,
 	WorkerEndedError,
 	WorkerStopFailedError,
@@ -84,6 +85,21 @@ describe(Worker, () => {
 					},
 				],
 			});
+		});
+
+		it("counts the messages of a subscription as lost when the refusal to recreate its position ends it", async () => {
+			const reader = preparedHandle();
+			const lost: string[] = [];
+			const run = workers.create({
+				consumer: consumerBySubscription({ notify: () => reader }),
+				lost: ({ name }, resource) => lost.push(`${name} ${resource}`),
+			});
+			run.register(jobsSubscription("notify"));
+			await run.startDeclared();
+
+			reader.lifetime.fail("lost", new TopologyWriteRefusedError("permission"));
+
+			expect(lost).toEqual(["notify messages"]);
 		});
 
 		it("acknowledges a message delivered before activation returns", async () => {
