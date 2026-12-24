@@ -103,10 +103,24 @@ await eventEmitter.emitAsync("my_event", event);
 ```
 
 Redis can have stored the event even so, when the connection ended before the answer
-arrived. The failure of an `emit` is only logged.
+arrived. With `emit`, an event Redis did not confirm is only logged.
 
 An app does not start while Redis is away, and its process ends when your
 `reconnectStrategy` gives up, so let a supervisor restart it.
+
+A Redis host that vanishes without closing the connection is noticed when the operating
+system drops the connection, which can take minutes. To notice it sooner, set `pingInterval`
+and a `socketTimeout` longer than both that interval and `readTimeout`:
+
+```ts
+redis: {
+  url: "redis://localhost:6379",
+  pingInterval: 5000,
+  socket: { socketTimeout: 15000 },
+},
+```
+
+The default `reconnectStrategy` gives up after such a timeout. Your own can reconnect.
 
 ## Dead letters
 
