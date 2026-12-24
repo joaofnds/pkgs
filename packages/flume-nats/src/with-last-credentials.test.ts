@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "bun:test";
-import { observedFailure } from "@joaofnds/flume-test-support";
+import { observedFailure, rejectionOf } from "@joaofnds/flume-test-support";
 import {
 	Authenticator,
 	usernamePasswordAuthenticator,
@@ -63,6 +63,65 @@ describe(withLastCredentials, () => {
 				secret.lose();
 
 				expect(() => authenticate()).toThrow(secret.failure);
+			});
+		});
+	});
+
+	describe("when the authenticator answers with a promise", () => {
+		beforeEach(() => {
+			authenticate = withLastCredentials(
+				async () => ({ auth_token: secret.read() }),
+				new GuardedBrokerProbe(probe),
+			);
+		});
+
+		it("gives what the promise resolves to each time", async () => {
+			await authenticate();
+			secret.rotate("second");
+
+			expect(await authenticate()).toEqual({ auth_token: "second" });
+		});
+
+		it("hands the authenticator the signal that abandons the attempt", async () => {
+			const attempt = new AbortController();
+			const abandoned = withLastCredentials(
+				async (_, signal) => ({ auth_token: String(signal?.reason) }),
+				new GuardedBrokerProbe(probe),
+			);
+			attempt.abort("the server hung up");
+
+			expect(await abandoned("n-1", attempt.signal)).toEqual({
+				auth_token: "the server hung up",
+			});
+		});
+
+		describe("when the promise rejects", () => {
+			it("gives the credentials it gave last", async () => {
+				await authenticate();
+				secret.lose();
+
+				expect(await authenticate()).toEqual({ auth_token: "first" });
+			});
+
+			it("reports the failure to the broker probe", async () => {
+				await authenticate();
+				secret.lose();
+
+				await authenticate();
+
+				expect(probe.authenticatorFailures).toEqual([
+					observedFailure(secret.failure),
+				]);
+			});
+
+			describe("when it gave none before", () => {
+				it("rejects with the failure", async () => {
+					secret.lose();
+
+					expect(await rejectionOf(Promise.resolve(authenticate()))).toBe(
+						secret.failure,
+					);
+				});
 			});
 		});
 	});

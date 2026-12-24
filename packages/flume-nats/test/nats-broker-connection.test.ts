@@ -23,6 +23,7 @@ import {
 	rejectionOf,
 } from "@joaofnds/flume-test-support";
 import {
+	Authenticator,
 	AuthorizationError,
 	RequestError,
 	usernamePasswordAuthenticator,
@@ -554,23 +555,34 @@ describe(NatsBroker, () => {
 		});
 	});
 
-	describe("when its authenticator throws", () => {
-		it("connects again once the server is back", async () => {
-			using proxy = await FaultProxy.start(brokerUrl());
-			const secret = new FakeSecret("billing");
-			const broker = await brokers.connect({
-				servers: [proxy.url],
-				authenticator: usernamePasswordAuthenticator("billing", () =>
-					secret.read(),
-				),
-			});
-			secret.lose();
-			await cutOff(proxy, () => broker.connected, systemClock);
+	describe("when its authenticator fails", () => {
+		it.each<[string, (secret: FakeSecret) => Authenticator]>([
+			[
+				"by throwing",
+				(secret) =>
+					usernamePasswordAuthenticator("billing", () => secret.read()),
+			],
+			[
+				"by rejecting its promise",
+				(secret) => async () => ({ user: "billing", pass: secret.read() }),
+			],
+		])(
+			"connects again once the server is back, %s",
+			async (_, authenticatorReading) => {
+				using proxy = await FaultProxy.start(brokerUrl());
+				const secret = new FakeSecret("billing");
+				const broker = await brokers.connect({
+					servers: [proxy.url],
+					authenticator: authenticatorReading(secret),
+				});
+				secret.lose();
+				await cutOff(proxy, () => broker.connected, systemClock);
 
-			await reconnected(proxy, () => broker.connected, systemClock);
+				await reconnected(proxy, () => broker.connected, systemClock);
 
-			expect(broker.connected).toBe(true);
-		});
+				expect(broker.connected).toBe(true);
+			},
+		);
 	});
 
 	describe("when the server refuses every redial", () => {

@@ -13,6 +13,10 @@ export class StubJsonReply implements Msg {
 		throw new Error("nobody answers a reply");
 	}
 
+	respondRequest(): Promise<Msg> {
+		throw new Error("nobody answers a reply");
+	}
+
 	json<T>(): T {
 		return JSON.parse(this.string());
 	}

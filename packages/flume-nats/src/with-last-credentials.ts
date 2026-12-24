@@ -7,15 +7,27 @@ export function withLastCredentials(
 ): Authenticator {
 	let last: Auth | undefined;
 
-	return (nonce) => {
-		try {
-			last = authenticator(nonce);
-		} catch (cause) {
-			if (last === undefined) throw cause;
+	function remember(auth: Auth): Auth {
+		last = auth;
+		return auth;
+	}
 
-			probe.authenticatorFailed(cause);
-		}
+	function lastAfter(cause: unknown): Auth {
+		if (last === undefined) throw cause;
 
+		probe.authenticatorFailed(cause);
 		return last;
+	}
+
+	return (nonce, signal) => {
+		try {
+			const auth = authenticator(nonce, signal);
+
+			return auth instanceof Promise
+				? auth.then(remember, lastAfter)
+				: remember(auth);
+		} catch (cause) {
+			return lastAfter(cause);
+		}
 	};
 }

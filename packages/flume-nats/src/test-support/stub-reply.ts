@@ -12,6 +12,10 @@ export class StubReply implements Msg {
 		throw new Error("a delivery settles by request");
 	}
 
+	respondRequest(): Promise<Msg> {
+		throw new Error("a delivery settles by request");
+	}
+
 	json<T>(): T {
 		throw new Error("not read by a delivery");
 	}
