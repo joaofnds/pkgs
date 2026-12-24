@@ -3,10 +3,13 @@ import { PermanentFailure } from "../domain/permanent-failure";
 import { DeliveryMode, Subscription, TopologyReadRefusedError } from "../index";
 import { advanceInSteps } from "../test-support/clock-steps";
 import { connectedBroker } from "../test-support/connected-broker";
+import { DeliveringOnActivation } from "../test-support/delivering-on-activation";
 import { elapse } from "../test-support/elapse";
 import { HeldHandler } from "../test-support/held-handler";
+import { heldOrdersDelivery } from "../test-support/held-orders-delivery";
 import { jsonEnvelope } from "../test-support/json-envelope";
 import { nextTurn } from "../test-support/next-turn";
+import { ordersSubscription } from "../test-support/orders-subscription";
 import { rejectionOf } from "../test-support/rejection-of";
 import { RunningWorkers } from "../test-support/running-workers";
 import { sendEmail } from "../test-support/send-email";
@@ -303,6 +306,28 @@ describe(Worker, () => {
 				dropped: ["exhausted"],
 				counted: [1],
 			});
+		});
+
+		it("holds on to it until the broker confirms its drop", async () => {
+			const delivery = heldOrdersDelivery();
+			const consumer = new DeliveringOnActivation(delivery);
+			const sub = ordersSubscription("charge", {
+				handler,
+				maxAttempts: 2,
+				delivery: DeliveryMode.Broadcast,
+			});
+			handler.fail();
+			const w = await workers.running(sub, { consumer });
+			await nextTurn();
+			void w.stop(AbortSignal.abort());
+			const unconfirmed = await settlesWithinATurn(consumer.delivered);
+
+			delivery.confirm();
+
+			expect({
+				unconfirmed,
+				confirmed: await settlesWithinATurn(consumer.delivered),
+			}).toEqual({ unconfirmed: false, confirmed: true });
 		});
 
 		describe("when its handler overran the deadline and a third of the lease", () => {
