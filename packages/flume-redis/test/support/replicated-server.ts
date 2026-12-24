@@ -1,6 +1,6 @@
 import { join } from "node:path";
-import { SystemClock, SystemRandom } from "@joaofnds/flume";
-import { pollUntil, RedisReplication } from "@joaofnds/flume-test-support";
+import { SystemRandom } from "@joaofnds/flume";
+import { RedisReplication } from "@joaofnds/flume-test-support";
 import { InspectedServer } from "./inspected-server";
 
 const REPLICATION_FILE = join(__dirname, "..", "..", "replication.yaml");
@@ -22,15 +22,6 @@ export class ReplicatedServer implements AsyncDisposable {
 		const primary = await InspectedServer.connect(url);
 
 		starting.defer(() => primary.disconnect());
-		await pollUntil(
-			"the replica finishes its first sync and follows the primary",
-			async () =>
-				/^slave0:.*state=online/m.test(
-					await primary.client.info("replication"),
-				),
-			30_000,
-			new SystemClock(),
-		);
 
 		return new ReplicatedServer(primary, url, replication, starting.move());
 	}

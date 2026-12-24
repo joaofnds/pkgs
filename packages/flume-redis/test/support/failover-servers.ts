@@ -55,13 +55,6 @@ export class FailoverServers implements AsyncDisposable {
 
 		starting.defer(() => replica.destroy());
 		await replica.connect();
-		await pollUntil(
-			"the replica finishes its first sync and follows the primary",
-			async () =>
-				/^master_link_status:up/m.test(await replica.info("replication")),
-			30_000,
-			clock,
-		);
 
 		return new FailoverServers({
 			replica,
