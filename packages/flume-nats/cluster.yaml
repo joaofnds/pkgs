@@ -10,6 +10,7 @@ x-server: &server
   healthcheck:
     test:
       ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8222/healthz"]
+    retries: 60
   labels:
     - ${WORKSPACE_TEST_LABEL:-pkgs.test-run=unlabelled}
 
