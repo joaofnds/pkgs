@@ -53,11 +53,7 @@ export class RedisConnection
 		return createClient({
 			...this.options.redis,
 			pingInterval: this.options.pingInterval,
-			commandOptions: {
-				...this.options.redis.commandOptions,
-				rejectInFlight: true,
-				timeout,
-			},
+			commandOptions: { rejectInFlight: true, timeout },
 		});
 	}
 

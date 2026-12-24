@@ -75,6 +75,9 @@ The reclaim will only happen when the throughput in below the provided threshold
 numbers above zero, and `pingInterval` in `redis` can also be zero. The app does not start with
 another value, nor with a time longer than 2^30 - 1 milliseconds, which is about 12 days.
 
+The connector takes nothing but the `timeout` from `redis.commandOptions`. It reads the
+replies of Redis itself, so `deserialize` always gets text, whatever `typeMapping` says.
+
 The Redis user needs `PING`. On the streams the app receives it needs `XGROUP CREATE`,
 `XREADGROUP`, `XACK`, `XPENDING` and `XCLAIM`, on the ones it sends `XADD`, and on the
 `dead:` streams `XADD`, `XRANGE` and `XINFO STREAM`. Extend a narrower user before you

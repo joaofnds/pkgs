@@ -1,9 +1,9 @@
 import { EventEmitter2 } from "@nestjs/event-emitter";
-import { RedisClientOptions } from "redis";
 import {
 	Options,
 	ReceivableEvent,
 	ReclaimOptions,
+	RedisOptions,
 	SendableEvent,
 	StreamOptions,
 } from "./types";
@@ -13,7 +13,7 @@ export class StreamsConnectorOptions {
 	private readonly PING_INTERVAL_MS = 5000;
 	// one timer runs for the sum of two, and Node ends one over 2 ** 31 - 1 ms at once
 	private readonly LONGEST_DURATION_MS = 2 ** 30 - 1;
-	readonly redis: RedisClientOptions;
+	readonly redis: RedisOptions;
 	readonly stream: StreamOptions;
 	readonly reclaim: ReclaimOptions;
 	private readonly receiveEvents: ReceivableEvent[];

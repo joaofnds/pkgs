@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { FaultProxy } from "@joaofnds/flume-test-support";
-import { ErrorReply } from "redis";
+import { ErrorReply, RESP_TYPES, RedisClientOptions } from "redis";
 import { FakeApp } from "./fake-app";
 import { StreamDriver } from "./stream-driver";
 
@@ -233,6 +233,37 @@ describe("dead letters", () => {
 			expect(app.logger.errors).toContain(
 				`failed to reclaim events of ${app.receive}`,
 			);
+		});
+	});
+
+	describe("when the app asks Redis for numbers as text", () => {
+		let mapped: FakeApp;
+		let mappedStream: StreamDriver;
+
+		beforeEach(async () => {
+			const commandOptions: RedisClientOptions["commandOptions"] = {
+				typeMapping: { [RESP_TYPES.NUMBER]: String },
+			};
+			mapped = FakeApp.withOwnStreams();
+			mapped.options.redis.commandOptions = commandOptions;
+			mapped.options.reclaim.maxDeliveries = 3;
+			mapped.failHandlers();
+			mappedStream = new StreamDriver({
+				stream: mapped.receive,
+				...mapped.options.stream,
+			});
+			await Promise.all([mapped.start(), mappedStream.connect()]);
+		});
+
+		afterEach(() => Promise.all([mapped.stopNow(), mappedStream.disconnect()]));
+
+		it("retries the event until its delivery count reaches maxDeliveries", async () => {
+			await mappedStream.addDelivered({ payload: "A" });
+
+			await mapped.reclaim();
+			await mapped.reclaim();
+
+			expect(mapped.attempted).toEqual(["A", "A"]);
 		});
 	});
 
