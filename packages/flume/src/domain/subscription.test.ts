@@ -74,6 +74,19 @@ describe(Subscription, () => {
 				).toBe("new");
 			});
 		});
+
+		describe("when each instance starts a broadcast position of its own", () => {
+			it("refuses a retained start", () => {
+				expect(() =>
+					ordersSubscription("refresh-cache", {
+						delivery: DeliveryMode.Broadcast,
+						from: "retained",
+					}),
+				).toThrow(
+					anError(InvalidDeclarationError, { field: "subscription.from" }),
+				);
+			});
+		});
 	});
 
 	describe("lease", () => {

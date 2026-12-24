@@ -52,7 +52,7 @@ export class Subscription {
 		this.namespace = props.namespace;
 		this.name = props.name;
 		this.delivery = validDelivery(props.delivery);
-		this.from = validStart(props.from ?? "new");
+		this.from = validStart(props.from ?? "new", this.delivery);
 		this.retry = validRetry(props.retry);
 		this.handler = validHandler(props.handler);
 		this.slots = validSlots(props.slots ?? DEFAULT_SLOTS);
@@ -81,11 +81,20 @@ function validDelivery(delivery: DeliveryMode): DeliveryMode {
 	return delivery;
 }
 
-function validStart(from: SubscriptionStart): SubscriptionStart {
+function validStart(
+	from: SubscriptionStart,
+	delivery: DeliveryMode,
+): SubscriptionStart {
 	if (!isSubscriptionStart(from))
 		throw new InvalidDeclarationError({
 			field: "subscription.from",
 			requirement: "new or retained",
+		});
+
+	if (from === "retained" && delivery === DeliveryMode.Broadcast)
+		throw new InvalidDeclarationError({
+			field: "subscription.from",
+			requirement: "new on a broadcast subscription",
 		});
 
 	return from;

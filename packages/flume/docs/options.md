@@ -45,7 +45,7 @@ These go in the third argument of `on()`.
 | `leaseMs` | 30 s | 5 s to 5 minutes | how soon a crashed instance's events go to another |
 | `parkingAgeMs` | 14 days | 1 hour to 365 days | how long a parked event is kept |
 | `delivery` | competing | competing, broadcast | whether instances share events or each see all |
-| `from` | `"new"` | `"new"`, `"retained"` | where a new subscription starts |
+| `from` | `"new"` | `"new"`, `"retained"` (competing only) | where a new subscription starts |
 
 ## Broadcast gives every instance every event
 
