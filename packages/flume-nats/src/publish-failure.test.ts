@@ -21,7 +21,7 @@ const unanswered = new Error("jetstream is not enabled", {
 });
 
 describe(foundNoResponder, () => {
-	it("reads a publish no stream answered as having found no stream", () => {
+	it("reads a publish no stream answered as having found no responder", () => {
 		expect(foundNoResponder(unanswered)).toBe(true);
 	});
 
@@ -35,7 +35,7 @@ describe(foundNoResponder, () => {
 			}),
 		},
 		{ failure: "an unrecognised error", cause: new Error("unexpected") },
-	])("reads $failure as not having found no stream", ({ cause }) => {
+	])("reads $failure as having found one", ({ cause }) => {
 		expect(foundNoResponder(cause)).toBe(false);
 	});
 });
