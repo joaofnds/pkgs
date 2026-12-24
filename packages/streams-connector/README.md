@@ -90,17 +90,18 @@ pending, a later reclaim delivers it again, and it becomes a dead letter at
 ## Dead letters
 
 An event whose delivery count reaches `maxDeliveries` moves to the stream
-`dead:my_other_event`, which keeps about the last `deadMaxLen` of them. The app also emits
-`dead:my_other_event` locally with `{ stream, messageID, message }`.
+`dead:my_other_event`, which keeps about the last `deadMaxLen` of them. Once it is stored,
+the app that moved it also emits `dead:my_other_event` locally with
+`{ stream, messageID, message }`.
 
 Each entry has the fields of the event and a `messageID`, the id the event had in the
 stream it came from. The id of the entry itself is usually the same. It is a higher one
 when a later event moved first, because Redis only accepts growing ids. An entry without
 `messageID` was written by an older version, and its own id is the id of the event.
 
-While Redis refuses to store an event, the event stays pending, each later reclaim tries it
-again, and each try emits it locally again. It is lost if `maxLen` trims it from its own
-stream first.
+While Redis refuses to store an event, the event stays pending, and a reclaim tries it again
+each time it has been idle for `minIdleTime`. Each refusal is logged. The event is lost if
+`maxLen` trims it from its own stream first.
 
 The Redis user needs `XADD`, `XRANGE` and `XINFO STREAM` on the `dead:` streams.
 

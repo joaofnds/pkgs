@@ -124,8 +124,9 @@ export class StreamsService
 			if (isFinished) continue;
 
 			if (pending.deliveriesCounter >= this.options.reclaim.maxDeliveries) {
-				const isStored = await this.giveUpOn(stream, entry);
-				if (!isStored) refused++;
+				const isStored = await this.storeDeadLetter(stream, entry);
+				if (isStored) this.announceDeadLetter(stream, entry);
+				else refused++;
 			} else {
 				const { messageID, message } = this.parseMessage(entry);
 				this.process(stream, messageID, message);
@@ -133,15 +134,6 @@ export class StreamsService
 		}
 
 		return refused;
-	}
-
-	private async giveUpOn(stream: string, entry: Message) {
-		const [isStored] = await Promise.all([
-			this.storeDeadLetter(stream, entry),
-			this.announceDeadLetter(stream, entry),
-		]);
-
-		return isStored;
 	}
 
 	private async storeDeadLetter(stream: string, entry: Message) {

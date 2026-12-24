@@ -34,6 +34,12 @@ export class StreamDriver {
 		await this.client.xAck(this.stream, this.group, id);
 	}
 
+	async deliveries(id: string) {
+		const [pending] = await this.pending(id);
+
+		return pending?.deliveriesCounter;
+	}
+
 	async untilDelivered(id: string, times: number) {
 		await this.untilPending(
 			id,
@@ -52,16 +58,14 @@ export class StreamDriver {
 		const signal = AbortSignal.timeout(PENDING_DEADLINE_MS);
 
 		for await (const _ of setInterval(PENDING_POLL_MS, undefined, { signal })) {
-			const [pending] = await this.client.xPendingRange(
-				this.stream,
-				this.group,
-				id,
-				id,
-				1,
-			);
+			const [pending] = await this.pending(id);
 
 			if (condition(pending)) return;
 		}
+	}
+
+	private async pending(id: string) {
+		return this.client.xPendingRange(this.stream, this.group, id, id, 1);
 	}
 
 	async addDeadLetter(id: string, fields: Record<string, string>) {
