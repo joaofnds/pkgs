@@ -5,7 +5,8 @@ export class FailingRequests {
 	private readonly failure: Error;
 	private readonly takesMs: number;
 	private readonly failures: number;
-	readonly sentAt: number[] = [];
+	private readonly madeAtMs: number;
+	readonly sentAfterMs: number[] = [];
 
 	constructor(props: {
 		readonly clock: FakeClock;
@@ -14,15 +15,16 @@ export class FailingRequests {
 		readonly failures?: number;
 	}) {
 		this.clock = props.clock;
+		this.madeAtMs = props.clock.monotonicNow();
 		this.failure = props.failure;
 		this.takesMs = props.takesMs ?? 0;
 		this.failures = props.failures ?? Number.POSITIVE_INFINITY;
 	}
 
 	readonly send = async (): Promise<string> => {
-		this.sentAt.push(this.clock.monotonicNow());
+		this.sentAfterMs.push(this.clock.monotonicNow() - this.madeAtMs);
 
-		if (this.sentAt.length > this.failures) return "answer";
+		if (this.sentAfterMs.length > this.failures) return "answer";
 
 		this.clock.advance(this.takesMs);
 		throw this.failure;

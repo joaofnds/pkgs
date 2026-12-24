@@ -24,9 +24,9 @@ describe(untilCommitted, () => {
 			signals: [],
 		});
 
-		expect({ outcome, startedAt: commits.startedAt }).toEqual({
+		expect({ outcome, attempts: commits.attempts }).toEqual({
 			outcome: "committed",
-			startedAt: [0],
+			attempts: 1,
 		});
 	});
 
@@ -40,9 +40,9 @@ describe(untilCommitted, () => {
 				signals: [],
 			});
 
-			expect({ outcome, startedAt: commits.startedAt }).toEqual({
+			expect({ outcome, waitsMs: commits.waitsMs }).toEqual({
 				outcome: "committed",
-				startedAt: [0, 5, 15, 35, 75],
+				waitsMs: [5, 10, 20, 40],
 			});
 		});
 
@@ -53,7 +53,7 @@ describe(untilCommitted, () => {
 				untilCommitted(commits.commit, { clock, random, signals: [] }),
 			);
 
-			expect({ rejection, attempts: commits.startedAt.length }).toEqual({
+			expect({ rejection, attempts: commits.attempts }).toEqual({
 				rejection: expect.objectContaining({
 					constructor: TransactionContendedError,
 					cause: expect.any(WatchError),
@@ -71,9 +71,7 @@ describe(untilCommitted, () => {
 				signals: [],
 			});
 
-			const [last = 0, beforeLast = 0] = commits.startedAt.toReversed();
-
-			expect(last - beforeLast).toBe(499);
+			expect(Math.max(...commits.waitsMs)).toBe(499);
 		});
 	});
 

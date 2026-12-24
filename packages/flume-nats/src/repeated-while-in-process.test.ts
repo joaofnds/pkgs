@@ -59,14 +59,14 @@ describe(repeatedWhileInProcess, () => {
 		await nextTurn();
 		clock.advance(delayMs - 1);
 		await nextTurn();
-		const sentEarly = publishes.sentAt.length - 1;
+		const sentEarly = publishes.sentAfterMs.length - 1;
 		clock.advance(1);
 
 		expect({
 			answer: await answer,
 			sentEarly,
-			sentAt: publishes.sentAt,
-		}).toEqual({ answer: "answer", sentEarly: 0, sentAt: [0, delayMs] });
+			sentAfterMs: publishes.sentAfterMs,
+		}).toEqual({ answer: "answer", sentEarly: 0, sentAfterMs: [0, delayMs] });
 	});
 
 	it("gives a repeat only the time the publish before it left", async () => {
@@ -141,8 +141,8 @@ describe(repeatedWhileInProcess, () => {
 
 				expect({
 					rejection: await rejection,
-					sentAt: publishes.sentAt,
-				}).toEqual({ rejection: undecided(inProcess), sentAt: [0] });
+					sentAfterMs: publishes.sentAfterMs,
+				}).toEqual({ rejection: undecided(inProcess), sentAfterMs: [0] });
 			},
 		);
 	});
@@ -167,8 +167,8 @@ describe(repeatedWhileInProcess, () => {
 
 			expect({
 				rejection: await rejection,
-				sentAt: publishes.sentAt,
-			}).toEqual({ rejection: undecided(inProcess), sentAt: [0] });
+				sentAfterMs: publishes.sentAfterMs,
+			}).toEqual({ rejection: undecided(inProcess), sentAfterMs: [0] });
 		});
 	});
 
@@ -191,8 +191,8 @@ describe(repeatedWhileInProcess, () => {
 
 			expect({
 				rejection: await rejection,
-				sentAt: publishes.sentAt,
-			}).toEqual({ rejection: undecided(inProcess), sentAt: [0] });
+				sentAfterMs: publishes.sentAfterMs,
+			}).toEqual({ rejection: undecided(inProcess), sentAfterMs: [0] });
 		});
 	});
 
@@ -211,9 +211,9 @@ describe(repeatedWhileInProcess, () => {
 				}),
 			);
 
-			expect({ rejection, sentAt: publishes.sentAt }).toEqual({
+			expect({ rejection, sentAfterMs: publishes.sentAfterMs }).toEqual({
 				rejection: failure,
-				sentAt: [0],
+				sentAfterMs: [0],
 			});
 		});
 	});

@@ -56,9 +56,12 @@ describe(untilAnswered, () => {
 			});
 			await sentAgainAfter(firstDelayMs, clock);
 
-			expect({ answer: await answer, sentAt: requests.sentAt }).toEqual({
+			expect({
+				answer: await answer,
+				sentAfterMs: requests.sentAfterMs,
+			}).toEqual({
 				answer: "answer",
-				sentAt: [0, firstDelayMs],
+				sentAfterMs: [0, firstDelayMs],
 			});
 		},
 	);
@@ -81,7 +84,9 @@ describe(untilAnswered, () => {
 		);
 		await answer;
 
-		expect(requests.sentAt).toEqual([0, 15, 45, 105, 225, 465, 840, 1_215]);
+		expect(requests.sentAfterMs).toEqual([
+			0, 15, 45, 105, 225, 465, 840, 1_215,
+		]);
 	});
 
 	it("sends a request the server refused for any other cause once", async () => {
@@ -93,9 +98,9 @@ describe(untilAnswered, () => {
 			untilAnswered(requests.send, { clock, random, signal: unaborted }),
 		);
 
-		expect({ rejection, sentAt: requests.sentAt }).toEqual({
+		expect({ rejection, sentAfterMs: requests.sentAfterMs }).toEqual({
 			rejection: failure,
-			sentAt: [0],
+			sentAfterMs: [0],
 		});
 	});
 
@@ -115,9 +120,9 @@ describe(untilAnswered, () => {
 			}),
 		);
 
-		expect({ rejection, sentAt: requests.sentAt }).toEqual({
+		expect({ rejection, sentAfterMs: requests.sentAfterMs }).toEqual({
 			rejection: reason,
-			sentAt: [],
+			sentAfterMs: [],
 		});
 	});
 
@@ -139,10 +144,10 @@ describe(untilAnswered, () => {
 
 			expect({
 				rejection: await rejection,
-				sentAt: requests.sentAt,
+				sentAfterMs: requests.sentAfterMs,
 			}).toEqual({
 				rejection: failure,
-				sentAt: [0, 15_000 + firstDelayMs],
+				sentAfterMs: [0, 15_000 + firstDelayMs],
 			});
 		});
 	});
@@ -165,9 +170,9 @@ describe(untilAnswered, () => {
 
 			expect({
 				rejection: await rejection,
-				sentAt: requests.sentAt,
+				sentAfterMs: requests.sentAfterMs,
 				pendingTimers: clock.pendingTimers,
-			}).toEqual({ rejection: reason, sentAt: [0], pendingTimers: 0 });
+			}).toEqual({ rejection: reason, sentAfterMs: [0], pendingTimers: 0 });
 		});
 	});
 

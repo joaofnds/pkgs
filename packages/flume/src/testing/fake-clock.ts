@@ -7,10 +7,12 @@ interface FakeTimer {
 	readonly wake: () => void;
 }
 
+const MONOTONIC_START_MS = 1_000;
+
 export class FakeClock implements Clock {
 	private readonly start: Date;
 	private readonly timers = new Set<FakeTimer>();
-	private elapsed = 0;
+	private monotonicMs = MONOTONIC_START_MS;
 	private current: Date;
 
 	constructor(start: Date = new Date(0)) {
@@ -20,7 +22,7 @@ export class FakeClock implements Clock {
 
 	reset(): void {
 		this.timers.clear();
-		this.elapsed = 0;
+		this.monotonicMs = MONOTONIC_START_MS;
 		this.current = this.start;
 	}
 
@@ -29,11 +31,11 @@ export class FakeClock implements Clock {
 	}
 
 	monotonicNow(): number {
-		return this.elapsed;
+		return this.monotonicMs;
 	}
 
 	after(delayMs: number, wake: () => void): CancelTimer {
-		const timer = { due: this.elapsed + wholeTimerDelay(delayMs), wake };
+		const timer = { due: this.monotonicMs + wholeTimerDelay(delayMs), wake };
 
 		this.timers.add(timer);
 
@@ -56,7 +58,7 @@ export class FakeClock implements Clock {
 		if (!Number.isFinite(ms) || ms < 0)
 			throw new RangeError("elapsed time must be finite and nonnegative");
 
-		const until = this.elapsed + ms;
+		const until = this.monotonicMs + ms;
 
 		while (true) {
 			const timer = this.nextDue(until);
@@ -78,10 +80,12 @@ export class FakeClock implements Clock {
 		return next;
 	}
 
-	private moveTo(elapsed: number): void {
-		if (elapsed <= this.elapsed) return;
+	private moveTo(monotonicMs: number): void {
+		if (monotonicMs <= this.monotonicMs) return;
 
-		this.current = new Date(this.current.getTime() + elapsed - this.elapsed);
-		this.elapsed = elapsed;
+		this.current = new Date(
+			this.current.getTime() + monotonicMs - this.monotonicMs,
+		);
+		this.monotonicMs = monotonicMs;
 	}
 }

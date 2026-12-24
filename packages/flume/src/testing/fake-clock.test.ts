@@ -4,10 +4,15 @@ import { anError } from "../test-support/an-error";
 import { FakeClock } from "./fake-clock";
 
 describe(FakeClock, () => {
+	it("starts its monotonic time away from zero, as a process that has been running does", () => {
+		expect(new FakeClock().monotonicNow()).toBeGreaterThan(0);
+	});
+
 	it("fires a timer once fake time reaches its delay", () => {
 		const clock = new FakeClock();
+		const startMs = clock.monotonicNow();
 		const fired: number[] = [];
-		clock.after(50, () => fired.push(clock.monotonicNow()));
+		clock.after(50, () => fired.push(clock.monotonicNow() - startMs));
 
 		clock.advance(50);
 
@@ -62,10 +67,10 @@ describe(FakeClock, () => {
 	it("fires timers in due order at their own times, including one a timer scheduled", () => {
 		const clock = new FakeClock();
 		const fired: string[] = [];
-		clock.after(30, () => fired.push(`late at ${clock.monotonicNow()}`));
+		clock.after(30, () => fired.push(`late at ${clock.now().getTime()}`));
 		clock.after(10, () => {
-			fired.push(`early at ${clock.monotonicNow()}`);
-			clock.after(5, () => fired.push(`chained at ${clock.monotonicNow()}`));
+			fired.push(`early at ${clock.now().getTime()}`);
+			clock.after(5, () => fired.push(`chained at ${clock.now().getTime()}`));
 		});
 
 		clock.advance(40);
@@ -113,11 +118,12 @@ describe(FakeClock, () => {
 
 		it("returns to the moment it started at", () => {
 			const clock = new FakeClock(start);
+			const startMs = clock.monotonicNow();
 			clock.advance(10);
 
 			clock.reset();
 
-			expect([clock.now(), clock.monotonicNow()]).toEqual([start, 0]);
+			expect([clock.now(), clock.monotonicNow()]).toEqual([start, startMs]);
 		});
 
 		it("forgets the timers still waiting to fire", () => {
@@ -133,10 +139,11 @@ describe(FakeClock, () => {
 	describe("when no timer is due", () => {
 		it("moves time forward", () => {
 			const clock = new FakeClock(new Date(1_000));
+			const startMs = clock.monotonicNow();
 
 			clock.advance(25);
 
-			expect([clock.monotonicNow(), clock.now()]).toEqual([
+			expect([clock.monotonicNow() - startMs, clock.now()]).toEqual([
 				25,
 				new Date(1_025),
 			]);
@@ -146,11 +153,12 @@ describe(FakeClock, () => {
 	describe("when a timer advances the clock further", () => {
 		it("keeps time moving forward", () => {
 			const clock = new FakeClock();
+			const startMs = clock.monotonicNow();
 			clock.after(10, () => clock.advance(20));
 
 			clock.advance(10);
 
-			expect(clock.monotonicNow()).toBe(30);
+			expect(clock.monotonicNow() - startMs).toBe(30);
 		});
 	});
 

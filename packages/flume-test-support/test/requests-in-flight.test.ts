@@ -14,14 +14,21 @@ describe(untilInFlight, () => {
 	});
 
 	it("resolves once three emits and three acknowledgements wait on an answer", async () => {
+		const startMs = clock.monotonicNow();
 		const requests = { emits: 3, acknowledgements: 0 };
+		let resolvedAfterMs = 0;
 		clock.after(1_000, () => {
 			requests.acknowledgements = 3;
 		});
 
-		await runOnClock(clock, untilInFlight(requests, clock));
+		await runOnClock(
+			clock,
+			untilInFlight(requests, clock).then(() => {
+				resolvedAfterMs = clock.monotonicNow() - startMs;
+			}),
+		);
 
-		expect(clock.monotonicNow()).toBeGreaterThanOrEqual(1_000);
+		expect(resolvedAfterMs).toBe(1_000);
 	});
 
 	describe.each([

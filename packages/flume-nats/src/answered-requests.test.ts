@@ -44,9 +44,12 @@ describe(AnsweredRequests, () => {
 				const answer = requests.untilFound(denied.send);
 				await sentAgainAfter(firstDelayMs, clock);
 
-				expect({ answer: await answer, sentAt: denied.sentAt }).toEqual({
+				expect({
+					answer: await answer,
+					sentAfterMs: denied.sentAfterMs,
+				}).toEqual({
 					answer: "answer",
-					sentAt: [0, firstDelayMs],
+					sentAfterMs: [0, firstDelayMs],
 				});
 			});
 
@@ -62,9 +65,12 @@ describe(AnsweredRequests, () => {
 				const rejection = rejectionOf(requests.untilFound(denied.send));
 				await sentAgainAfter(firstDelayMs, clock);
 
-				expect({ rejection: await rejection, sentAt: denied.sentAt }).toEqual({
+				expect({
+					rejection: await rejection,
+					sentAfterMs: denied.sentAfterMs,
+				}).toEqual({
 					rejection: failure,
-					sentAt: [0, 2_495 + firstDelayMs],
+					sentAfterMs: [0, 2_495 + firstDelayMs],
 				});
 			});
 		});
@@ -81,9 +87,9 @@ describe(AnsweredRequests, () => {
 
 				const rejection = await rejectionOf(requests.untilFound(denied.send));
 
-				expect({ rejection, sentAt: denied.sentAt }).toEqual({
+				expect({ rejection, sentAfterMs: denied.sentAfterMs }).toEqual({
 					rejection: failure,
-					sentAt: [0],
+					sentAfterMs: [0],
 				});
 			});
 		});

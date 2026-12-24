@@ -29,7 +29,7 @@ describe(DeliveryLease, () => {
 		connection = { reconnecting: false };
 		terms = { leaseMs: LEASE_MS };
 		lease = new DeliveryLease({
-			pulledAtMs: 0,
+			pulledAtMs: clock.monotonicNow(),
 			terms,
 			clock,
 			random: new FakeRandom(0.5),
@@ -71,10 +71,10 @@ describe(DeliveryLease, () => {
 		clock.advance(1);
 
 		expect({
-			sentAt: extensions.sentAt,
+			sentAfterMs: extensions.sentAfterMs,
 			fenced: [at, lease.fenced()],
 		}).toEqual({
-			sentAt: [1_000, 1_000 + RETRY_DELAY_MS],
+			sentAfterMs: [1_000, 1_000 + RETRY_DELAY_MS],
 			fenced: [false, true],
 		});
 	});
@@ -93,7 +93,7 @@ describe(DeliveryLease, () => {
 		clock.advance(RETRY_DELAY_MS);
 		await renewal;
 
-		expect(extensions.sentAt).toEqual([RETRY_DELAY_MS]);
+		expect(extensions.sentAfterMs).toEqual([RETRY_DELAY_MS]);
 	});
 
 	it("sends no extension again once the delivery is handed back, which would take it again", async () => {
@@ -108,7 +108,7 @@ describe(DeliveryLease, () => {
 		clock.advance(RETRY_DELAY_MS);
 		await renewal;
 
-		expect(extensions.sentAt).toEqual([0]);
+		expect(extensions.sentAfterMs).toEqual([0]);
 	});
 
 	it("sends a hand-back once though nobody confirmed it, since a repeat could take the delivery from its next holder", async () => {
@@ -119,9 +119,9 @@ describe(DeliveryLease, () => {
 
 		const rejection = await rejectionOf(lease.handBack(handBacks.confirm));
 
-		expect({ rejection, sentAt: handBacks.sentAt }).toEqual({
+		expect({ rejection, sentAfterMs: handBacks.sentAfterMs }).toEqual({
 			rejection: expect.any(SettlementUnconfirmedError),
-			sentAt: [0],
+			sentAfterMs: [0],
 		});
 	});
 
@@ -135,9 +135,9 @@ describe(DeliveryLease, () => {
 
 		const rejection = await rejectionOf(lease.handBack(handBacks.confirm));
 
-		expect({ rejection, sentAt: handBacks.sentAt }).toEqual({
+		expect({ rejection, sentAfterMs: handBacks.sentAfterMs }).toEqual({
 			rejection: expect.any(SettlementUnconfirmedError),
-			sentAt: [],
+			sentAfterMs: [],
 		});
 	});
 
@@ -154,7 +154,7 @@ describe(DeliveryLease, () => {
 		clock.advance(RETRY_DELAY_MS);
 		await acknowledged;
 
-		expect(acknowledgements.sentAt).toEqual([
+		expect(acknowledgements.sentAfterMs).toEqual([
 			HELD_FOR_MS + 1,
 			HELD_FOR_MS + 1 + RETRY_DELAY_MS,
 		]);
@@ -174,7 +174,7 @@ describe(DeliveryLease, () => {
 		clock.advance(1);
 		await acknowledged;
 
-		expect([waiting, acknowledgements.sentAt.length]).toEqual([1, 2]);
+		expect([waiting, acknowledgements.sentAfterMs.length]).toEqual([1, 2]);
 	});
 
 	describe("when the server never confirms an extension", () => {
@@ -187,12 +187,13 @@ describe(DeliveryLease, () => {
 			await nextTurn();
 			clock.advance(RETRY_DELAY_MS);
 
-			expect({ rejection: await rejection, sentAt: extensions.sentAt }).toEqual(
-				{
-					rejection: failure,
-					sentAt: [HELD_FOR_MS],
-				},
-			);
+			expect({
+				rejection: await rejection,
+				sentAfterMs: extensions.sentAfterMs,
+			}).toEqual({
+				rejection: failure,
+				sentAfterMs: [HELD_FOR_MS],
+			});
 		});
 	});
 
@@ -211,8 +212,8 @@ describe(DeliveryLease, () => {
 
 			expect({
 				rejection: await rejection,
-				sentAt: acknowledgements.sentAt,
-			}).toEqual({ rejection: failure, sentAt: [0, HELD_FOR_MS] });
+				sentAfterMs: acknowledgements.sentAfterMs,
+			}).toEqual({ rejection: failure, sentAfterMs: [0, HELD_FOR_MS] });
 		});
 	});
 
@@ -225,9 +226,9 @@ describe(DeliveryLease, () => {
 
 			const rejection = await rejectionOf(lease.renew(extensions.confirm));
 
-			expect({ rejection, sentAt: extensions.sentAt }).toEqual({
+			expect({ rejection, sentAfterMs: extensions.sentAfterMs }).toEqual({
 				rejection: failure,
-				sentAt: [0],
+				sentAfterMs: [0],
 			});
 		});
 	});
@@ -243,7 +244,7 @@ describe(UnfencedLease, () => {
 		});
 		const lease = new UnfencedLease(
 			new DeliveryLease({
-				pulledAtMs: 0,
+				pulledAtMs: clock.monotonicNow(),
 				terms: { leaseMs: LEASE_MS },
 				clock,
 				random: new FakeRandom(0.5),
@@ -255,9 +256,9 @@ describe(UnfencedLease, () => {
 		const fenced = lease.fenced();
 		await lease.renew(extensions.confirm);
 
-		expect({ fenced, sentAt: extensions.sentAt }).toEqual({
+		expect({ fenced, sentAfterMs: extensions.sentAfterMs }).toEqual({
 			fenced: false,
-			sentAt: [LEASE_MS + 1],
+			sentAfterMs: [LEASE_MS + 1],
 		});
 	});
 });

@@ -5,17 +5,18 @@ import { elapsed } from "../src/elapsed";
 describe(elapsed, () => {
 	it("resolves once its time has passed on the clock, and not before", async () => {
 		const clock = new FakeClock();
-		let resolvedAt: number | undefined;
+		const startMs = clock.monotonicNow();
+		let resolvedAfterMs: number | undefined;
 		elapsed(30, clock).then(() => {
-			resolvedAt = clock.monotonicNow();
+			resolvedAfterMs = clock.monotonicNow() - startMs;
 		});
 
 		clock.advance(29);
 		await Promise.resolve();
-		const early = resolvedAt;
+		const early = resolvedAfterMs;
 		clock.advance(1);
 		await Promise.resolve();
 
-		expect([early, resolvedAt]).toEqual([undefined, 30]);
+		expect([early, resolvedAfterMs]).toEqual([undefined, 30]);
 	});
 });

@@ -61,15 +61,16 @@ describe(pollUntil, () => {
 		it("makes its last check as its time runs out", async () => {
 			await rejectionOf(polling);
 
-			expect(checks.checkedAt).toEqual([0, 10, 20, 30]);
+			expect(checks.checkedAfterMs).toEqual([0, 10, 20, 30]);
 		});
 	});
 
 	describe("when its time runs out while the last check is unanswered", () => {
 		it("takes that check's answer", async () => {
+			const startMs = clock.monotonicNow();
 			const checks = new RecordedChecks(clock, async () => {
 				await elapsed(20, clock);
-				return clock.monotonicNow() >= 50;
+				return clock.monotonicNow() - startMs >= 50;
 			});
 
 			await runOnClock(
@@ -77,7 +78,7 @@ describe(pollUntil, () => {
 				pollUntil("the read holds", checks.met, 30, clock),
 			);
 
-			expect(checks.checkedAt).toEqual([0, 30]);
+			expect(checks.checkedAfterMs).toEqual([0, 30]);
 		});
 	});
 
@@ -102,19 +103,20 @@ describe(pollUntil, () => {
 
 	describe("when a check goes unanswered for as long as the condition may take", () => {
 		it("rejects naming the condition", async () => {
-			let endedAt = 0;
+			const startMs = clock.monotonicNow();
+			let endedAfterMs = 0;
 			const polling = pollUntil(
 				"the read holds",
 				() => new Promise(() => {}),
 				30,
 				clock,
 			).finally(() => {
-				endedAt = clock.monotonicNow();
+				endedAfterMs = clock.monotonicNow() - startMs;
 			});
 
 			const rejection = await rejectionOf(runOnClock(clock, polling));
 
-			expect([endedAt, rejection]).toEqual([
+			expect([endedAfterMs, rejection]).toEqual([
 				30,
 				anError(ConditionUnmetError, {
 					condition: "the read holds",
