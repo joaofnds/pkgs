@@ -120,6 +120,17 @@ describe(DeadLetter, () => {
 		expect(parsed.body).toEqual(body);
 	});
 
+	it("round-trips an unreadable message without a body", () => {
+		const letter = new DeadLetter({
+			body: new Uint8Array(),
+			details: parkingDetails(destination, {
+				source: { cause: "invalid-envelope", messageId: "7", size: 0 },
+			}),
+		});
+
+		expect(DeadLetter.parse(letter.toBytes())).toEqual(letter);
+	});
+
 	it("reads a destination parked with the delivery mode and instance its address once carried", () => {
 		const bytes = deadLetterFrame(
 			4,
@@ -473,23 +484,14 @@ describe(DeadLetter, () => {
 			);
 		});
 
-		it("refuses a frame that declares no metadata", () => {
-			const frame = metadataFrame(4, new Uint8Array(), body);
+		it("refuses a frame that ends after its header", () => {
+			const frame = metadataFrame(4, new Uint8Array(), new Uint8Array());
 
 			expect(() => DeadLetter.parse(frame)).toThrow(
-				anError(InvalidDeadLetterError, { field: "metadata length" }),
-			);
-		});
-
-		it("refuses metadata one byte past its bound", () => {
-			const metadata = encoder.encode(
-				JSON.stringify(unreadableMetadata(storedDestination)).padEnd(
-					MAX_METADATA_BYTES + 1,
-				),
-			);
-
-			expect(() => DeadLetter.parse(metadataFrame(4, metadata, body))).toThrow(
-				anError(InvalidDeadLetterError, { field: "metadata length" }),
+				anError(InvalidDeadLetterError, {
+					field: "metadata",
+					cause: anError(SyntaxError),
+				}),
 			);
 		});
 	});

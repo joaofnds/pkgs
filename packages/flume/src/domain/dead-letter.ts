@@ -243,9 +243,6 @@ export class DeadLetter {
 		if (bytes.length < metadataEnd)
 			throw new TruncatedDeadLetterError(bytes.length);
 
-		if (metadataLength === 0 || metadataLength > MAX_METADATA_BYTES)
-			throw new InvalidDeadLetterError("metadata length");
-
 		const metadata = decodeMetadata(bytes.subarray(HEADER_BYTES, metadataEnd));
 
 		return new DeadLetter({
