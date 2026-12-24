@@ -128,7 +128,8 @@ try {
 
 Pass your own `id` when you may emit the same event again. It has 1 to 128 ASCII letters,
 digits and symbols, and no spaces. If an event must never be lost, write it to a table in
-the transaction that caused it, and emit it from there with the row's id.
+the transaction that caused it, and emit it from there with the row's id. A row that holds
+the payload as your codec wrote it goes out with `emitEncoded(topic, bytes, { id })`.
 
 Up to 1,024 emits or 2 MiB can be sent and unanswered at once. Later ones wait for room
 until their deadline. Nothing limits how many wait, so await your emits when a producer
