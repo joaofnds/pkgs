@@ -1,7 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
 import {
 	EventId,
-	MAX_PUBLISH_DEADLINE_MS,
 	PublishRefusedError,
 	PublishRejectedError,
 	SystemClock,
@@ -13,7 +12,11 @@ import {
 	FakeClock,
 	FakeRandom,
 } from "@joaofnds/flume/testing";
-import { FaultProxy, rejectionOf } from "@joaofnds/flume-test-support";
+import {
+	FaultProxy,
+	nextTurn,
+	rejectionOf,
+} from "@joaofnds/flume-test-support";
 import { RedisBroker } from "../../src/redis-broker";
 import { deduplicationConnectionName } from "../../src/redis-connection-names";
 import {
@@ -31,12 +34,14 @@ import { dropRedialRepliesAfter } from "../support/drop-redial-replies";
 import { errorReply } from "../support/error-reply";
 import { HeldCommands } from "../support/held-commands";
 import { InspectedServer } from "../support/inspected-server";
+import { onCall } from "../support/on-call";
 import { OpenedBrokers } from "../support/opened-brokers";
 import { publishNamed } from "../support/publish-named";
 import { uniqueTopic } from "../support/unique-topic";
 
 const systemClock = new SystemClock();
 const random = new SystemRandom();
+const LONGEST_PUBLISH_DEADLINE_MS = 10_000;
 
 describe(RedisBroker, () => {
 	let server: InspectedServer;
@@ -93,7 +98,7 @@ describe(RedisBroker, () => {
 			).toEqual(ids.sort());
 		});
 
-		it("publishes over its deduplication connections in place of the publishing connection", async () => {
+		it("opens its deduplication connections in place of the publishing connection", async () => {
 			const instance = createFlumeInstance({ clock: systemClock, random });
 			await brokers.connect({
 				instance,
@@ -182,20 +187,31 @@ describe(RedisBroker, () => {
 					url: proxy.url,
 					deduplication: true,
 				});
-				const rewritten = proxy
-					.stallOn("EXEC")
-					.then(() => server.entries.rewriteUnchanged(topicEntryKey(topic)));
 
-				const publishing = publishNamed(
-					broker,
-					topic,
-					new EventId({ producer: "billing", value: "e-1" }),
+				const { outcome, held: attempts } = await new HeldCommands(
+					proxy,
+					"EXEC",
+				).whileEveryHeld(
+					onCall(1, () =>
+						server.entries.rewriteUnchanged(topicEntryKey(topic)),
+					),
+					() =>
+						publishNamed(
+							broker,
+							topic,
+							new EventId({ producer: "billing", value: "e-1" }),
+						),
 				);
-				await rewritten;
-				proxy.resume();
-				await publishing;
 
-				expect(await server.client.xLen(topicStreamKey(topic))).toBe(1);
+				expect({
+					outcome,
+					attempts,
+					stored: await server.client.xLen(topicStreamKey(topic)),
+				}).toEqual({
+					outcome: { status: "fulfilled", value: undefined },
+					attempts: 2,
+					stored: 1,
+				});
 			});
 
 			it("refuses it as unavailable once 11 attempts were aborted, storing nothing", async () => {
@@ -381,26 +397,35 @@ describe(RedisBroker, () => {
 				);
 				await held;
 
+				let refusedYet = false;
 				const waiting = rejectionOf(
 					publishNamed(
 						broker,
 						topic,
 						new EventId({ producer: "billing", value: "e-2" }),
 					),
-				);
-				clock.advance(MAX_PUBLISH_DEADLINE_MS);
+				).finally(() => {
+					refusedYet = true;
+				});
 
-				expect(await waiting).toEqual(
-					expect.objectContaining({
+				clock.advance(LONGEST_PUBLISH_DEADLINE_MS - 1);
+				await nextTurn();
+				const refusedBefore = refusedYet;
+				clock.advance(1);
+				const refusal = await waiting;
+
+				expect({ refusedBefore, refusal }).toEqual({
+					refusedBefore: false,
+					refusal: expect.objectContaining({
 						constructor: PublishRefusedError,
 						reason: "unavailable",
 					}),
-				);
+				});
 			});
 		});
 
 		describe("when it reopened its connection", () => {
-			it("refuses as disconnected until the server has said it takes writes", async () => {
+			it("refuses as disconnected while the server has yet to say it takes writes", async () => {
 				using proxy = await FaultProxy.start(brokerUrl());
 				const instance = createFlumeInstance({ clock: systemClock, random });
 				const { topic, broker } = await brokers.declare({

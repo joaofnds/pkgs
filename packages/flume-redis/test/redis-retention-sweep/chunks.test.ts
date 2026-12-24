@@ -39,7 +39,10 @@ describe(RedisRetentionSweep, () => {
 			() => harness.sweeps.run(topic, { by: harness.heldSweep }),
 		);
 
-		expect(await harness.sweeps.totalsOf(chargeOf(topic))).toBeUndefined();
+		expect({
+			remaining: (await harness.topics.ids(topic)).length,
+			totals: await harness.sweeps.totalsOf(chargeOf(topic)),
+		}).toEqual({ remaining: 2, totals: undefined });
 	});
 
 	it("counts nothing for a subscription that reads past what a chunk leaves while the chunk runs", async () => {
@@ -58,7 +61,10 @@ describe(RedisRetentionSweep, () => {
 				}),
 		);
 
-		expect(await harness.sweeps.totalsOf(chargeOf(topic))).toBeUndefined();
+		expect({
+			remaining: (await harness.topics.ids(topic)).length,
+			totals: await harness.sweeps.totalsOf(chargeOf(topic)),
+		}).toEqual({ remaining: 30, totals: undefined });
 	});
 
 	it("counts what a retained subscription declared while a chunk runs had yet to receive as never delivered", async () => {
@@ -78,48 +84,11 @@ describe(RedisRetentionSweep, () => {
 		});
 	});
 
-	it("gives up a sweep whose chunk a retained start aborts more than 10 times", async () => {
-		const topic = uniqueTopic();
-		await harness.topics.store(topic);
-
-		const { outcome, held: attempts } = await harness.chunks.whileEveryHeld(
-			() => harness.server.client.incr(retainedStartsKey(topic)),
-			() => harness.sweeps.run(topic, { by: harness.heldSweep }),
-		);
-
-		expect({ outcome, attempts }).toEqual({
-			outcome: {
-				status: "rejected",
-				reason: expect.any(TransactionContendedError),
-			},
-			attempts: 11,
-		});
-	});
-
-	it("retries no chunk that fails for another reason", async () => {
-		const topic = uniqueTopic();
-		await harness.topics.store(topic);
-
-		const { outcome, held: attempts } = await harness.chunks.whileEveryHeld(
-			() =>
-				harness.server.client
-					.multi()
-					.del(topicStreamKey(topic))
-					.set(topicStreamKey(topic), "not a stream")
-					.exec(),
-			() => harness.sweeps.run(topic, { by: harness.heldSweep }),
-		);
-
-		expect({ outcome, attempts }).toEqual({
-			outcome: { status: "rejected", reason: expect.any(MultiErrorReply) },
-			attempts: 1,
-		});
-	});
-
 	it("trims in bounded chunks and reads no message of the topic", async () => {
 		const topic = uniqueTopic();
 		await harness.topics.store(topic);
 		await harness.topics.subscribe(chargeOf(topic));
+
 		const commands = await monitored(harness.server.client, () =>
 			harness.sweeps.run(topic),
 		);
@@ -151,6 +120,7 @@ describe(RedisRetentionSweep, () => {
 				acknowledged: 1,
 			});
 			const route = await harness.topics.redriveAcknowledged(topic, 1);
+
 			const commands = await monitored(harness.server.client, () =>
 				harness.sweeps.run(topic, { strategy }),
 			);
@@ -210,6 +180,46 @@ describe(RedisRetentionSweep, () => {
 		]);
 	});
 
+	describe("when a chunk's transaction does not commit", () => {
+		it("gives up a sweep whose chunk a retained start aborts more than 10 times", async () => {
+			const topic = uniqueTopic();
+			await harness.topics.store(topic);
+
+			const { outcome, held: attempts } = await harness.chunks.whileEveryHeld(
+				() => harness.server.client.incr(retainedStartsKey(topic)),
+				() => harness.sweeps.run(topic, { by: harness.heldSweep }),
+			);
+
+			expect({ outcome, attempts }).toEqual({
+				outcome: {
+					status: "rejected",
+					reason: expect.any(TransactionContendedError),
+				},
+				attempts: 11,
+			});
+		});
+
+		it("retries no chunk that fails for another reason", async () => {
+			const topic = uniqueTopic();
+			await harness.topics.store(topic);
+
+			const { outcome, held: attempts } = await harness.chunks.whileEveryHeld(
+				() =>
+					harness.server.client
+						.multi()
+						.del(topicStreamKey(topic))
+						.set(topicStreamKey(topic), "not a stream")
+						.exec(),
+				() => harness.sweeps.run(topic, { by: harness.heldSweep }),
+			);
+
+			expect({ outcome, attempts }).toEqual({
+				outcome: { status: "rejected", reason: expect.any(MultiErrorReply) },
+				attempts: 1,
+			});
+		});
+	});
+
 	describe("when a retire deletes the topic stream after a chunk finds it present", () => {
 		it.each(["xInfoStream", "xInfoGroups"])(
 			"ends the sweep without a failure though the stream goes before %s",
@@ -225,18 +235,9 @@ describe(RedisRetentionSweep, () => {
 					),
 				});
 
-				const ended = await harness.sweeps.run(topic, { by: retired }).then(
-					() => "ended",
-					(failure) => failure,
-				);
+				await harness.sweeps.run(topic, { by: retired });
 
-				expect({
-					ended,
-					charge: await harness.sweeps.totalsOf(chargeOf(topic)),
-				}).toEqual({
-					ended: "ended",
-					charge: undefined,
-				});
+				expect(await harness.sweeps.totalsOf(chargeOf(topic))).toBeUndefined();
 			},
 		);
 	});

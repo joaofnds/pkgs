@@ -66,7 +66,7 @@ describe(RedisRetentionSweep, () => {
 				read: 1,
 				acknowledged: 0,
 			});
-			await harness.server.client.xDel(topicStreamKey(topic), ids[3] ?? "");
+			await harness.server.client.xDel(topicStreamKey(topic), ids[3]);
 
 			const backlog = await harness.retention.backlog(topic);
 
@@ -114,7 +114,7 @@ describe(RedisRetentionSweep, () => {
 		});
 	});
 
-	describe("when its connection reconnects", () => {
+	describe("when its connection is lost", () => {
 		let observing: RedisRetentionSweep;
 
 		beforeEach(() => {
@@ -123,7 +123,7 @@ describe(RedisRetentionSweep, () => {
 
 		afterEach(() => harness.restoreProxied());
 
-		it("names a different connection in an observation after the reconnect", async () => {
+		it("names a different connection in an observation once it is back", async () => {
 			const topic = uniqueTopic();
 			const before = await observing.observePositions(topic);
 			await harness.dropProxied();
@@ -134,7 +134,7 @@ describe(RedisRetentionSweep, () => {
 			expect(after.connection).not.toBe(before.connection);
 		});
 
-		it("refuses an observation while its connection is down, so no observation reads across a reconnect", async () => {
+		it("refuses an observation until it is back, so none reads across a reconnect", async () => {
 			const topic = uniqueTopic();
 			await harness.dropProxied();
 

@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { ParkedExpiry } from "@joaofnds/flume";
+import { runThenCleanUp } from "@joaofnds/flume-test-support";
 import { parkingStreamKey } from "../../src/redis-keys";
 import { RedisRetentionSweep } from "../../src/redis-retention-sweep";
 import { chargeOf } from "../support/charge-of";
@@ -28,9 +29,24 @@ describe(RedisRetentionSweep, () => {
 		sweep = await OpenedSweep.open("sweep-node-size");
 	});
 
-	afterAll(async () => {
-		server.disconnect();
-		await sweep[Symbol.asyncDispose]();
+	afterAll(() =>
+		runThenCleanUp(
+			() => sweep[Symbol.asyncDispose](),
+			[async () => server.disconnect()],
+		),
+	);
+
+	describe("when one reply lists every pending entry a chunk removed", () => {
+		it("counts each of them", async () => {
+			const charge = await pendingInNodes(server, ONE_NODE, CHUNK_ENTRIES);
+
+			await sweep.runs.run(charge.topic, { cutoffServerMs: CHUNK_ENTRIES + 1 });
+
+			expect(await sweep.runs.totalsOf(charge)).toEqual({
+				...NO_GAPS,
+				removedWhilePending: exact(CHUNK_ENTRIES),
+			});
+		});
 	});
 
 	describe("when a chunk removes more pending entries than one reply lists", () => {
@@ -45,19 +61,6 @@ describe(RedisRetentionSweep, () => {
 				...NO_GAPS,
 				removedWhilePending: exact(PENDING_LISTED),
 				unknown: 1,
-			});
-		});
-	});
-
-	describe("when one reply lists them all", () => {
-		it("counts each pending entry a chunk removed", async () => {
-			const charge = await pendingInNodes(server, ONE_NODE, CHUNK_ENTRIES);
-
-			await sweep.runs.run(charge.topic, { cutoffServerMs: CHUNK_ENTRIES + 1 });
-
-			expect(await sweep.runs.totalsOf(charge)).toEqual({
-				...NO_GAPS,
-				removedWhilePending: exact(CHUNK_ENTRIES),
 			});
 		});
 	});

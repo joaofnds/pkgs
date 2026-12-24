@@ -115,14 +115,7 @@ describe(RedisBroker, () => {
 				slots: 1,
 			});
 			await flume.start();
-			await pollUntil(
-				"the subscription's reading connection opens",
-				async () =>
-					(await server.connections.of(flume.instanceId)).length === 4,
-				5_000,
-				systemClock,
-			);
-			const before = await server.connections.of(flume.instanceId);
+			const before = await server.connections.untilOpen(flume.instanceId, 4);
 
 			await flume.emit(topic.name, "first");
 			await flume.emit(topic.name, "second");
@@ -147,14 +140,7 @@ describe(RedisBroker, () => {
 				slots: 1,
 			});
 			await flume.start();
-			await pollUntil(
-				"the subscription's reading connection opens",
-				async () =>
-					(await server.connections.of(flume.instanceId)).length === 4,
-				5_000,
-				systemClock,
-			);
-			const before = await server.connections.of(flume.instanceId);
+			const before = await server.connections.untilOpen(flume.instanceId, 4);
 
 			await flume.emit(topic.name, "first");
 			await flume.emit(topic.name, "second");

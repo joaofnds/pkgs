@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import { SHORTEST_PERIOD_SHARE, SystemClock } from "@joaofnds/flume";
+import { SystemClock } from "@joaofnds/flume";
 import { sweepLockKey } from "../../src/redis-keys";
 import { RedisRetentionSweep } from "../../src/redis-retention-sweep";
 import { chargeOf } from "../support/charge-of";
@@ -8,7 +8,7 @@ import { PERIOD_MS } from "../support/sweep-runs";
 import { uniqueTopic } from "../support/unique-topic";
 
 const systemClock = new SystemClock();
-const NEXT_SWEEP_DUE_MS = SHORTEST_PERIOD_SHARE * PERIOD_MS;
+const NEXT_SWEEP_DUE_MS = 48_000;
 
 describe(RedisRetentionSweep, () => {
 	let harness: SweepHarness;

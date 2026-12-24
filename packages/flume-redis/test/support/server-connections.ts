@@ -21,6 +21,20 @@ export class ServerConnections {
 			.sort((a, b) => a.name.localeCompare(b.name));
 	}
 
+	async untilOpen(
+		instanceId: string,
+		count: number,
+	): Promise<NamedConnection[]> {
+		await pollUntil(
+			`${count} connections are open`,
+			async () => (await this.of(instanceId)).length === count,
+			5_000,
+			this.clock,
+		);
+
+		return this.of(instanceId);
+	}
+
 	async namesOf(instanceId: string): Promise<string[]> {
 		return (await this.of(instanceId)).map(({ name }) => name);
 	}

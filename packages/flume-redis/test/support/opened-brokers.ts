@@ -45,6 +45,11 @@ export interface HeldMessage extends DeclaredSubscription {
 	readonly msg: DeliveredMessage;
 }
 
+interface AwaitedDelivery {
+	readonly consumer: RunningConsumer;
+	readonly delivered: Promise<DeliveredMessage>;
+}
+
 export class OpenedBrokers implements AsyncDisposable {
 	private readonly brokers: Broker[] = [];
 	private readonly consumers: RunningConsumer[] = [];
@@ -114,11 +119,9 @@ export class OpenedBrokers implements AsyncDisposable {
 		broker: Broker,
 		sub: Subscription,
 	): Promise<DeliveredMessage> {
-		const delivered = Promise.withResolvers<DeliveredMessage>();
+		const { delivered } = await this.awaitDelivery(broker, sub);
 
-		await this.consume(broker, sub, async (msg) => delivered.resolve(msg));
-
-		return delivered.promise;
+		return delivered;
 	}
 
 	async hold({
@@ -126,13 +129,9 @@ export class OpenedBrokers implements AsyncDisposable {
 		...setup
 	}: HoldSetup = {}): Promise<HeldMessage> {
 		const { topic, broker, sub } = await this.declare(setup);
-		const delivered = Promise.withResolvers<DeliveredMessage>();
-		const consumer = await this.consume(
-			broker,
-			sub,
-			async (msg) => delivered.resolve(msg),
-			{ removesAcknowledged },
-		);
+		const { consumer, delivered } = await this.awaitDelivery(broker, sub, {
+			removesAcknowledged,
+		});
 
 		await broker.publish(
 			topic,
@@ -140,7 +139,7 @@ export class OpenedBrokers implements AsyncDisposable {
 			new EventId({ producer: "billing", value: "e-1" }),
 		);
 
-		return { topic, broker, sub, consumer, msg: await delivered.promise };
+		return { topic, broker, sub, consumer, msg: await delivered };
 	}
 
 	async close(): Promise<void> {
@@ -152,6 +151,22 @@ export class OpenedBrokers implements AsyncDisposable {
 
 	[Symbol.asyncDispose](): Promise<void> {
 		return this.close();
+	}
+
+	private async awaitDelivery(
+		broker: Broker,
+		sub: Subscription,
+		options: Pick<HoldSetup, "removesAcknowledged"> = {},
+	): Promise<AwaitedDelivery> {
+		const delivered = Promise.withResolvers<DeliveredMessage>();
+		const consumer = await this.consume(
+			broker,
+			sub,
+			async (msg) => delivered.resolve(msg),
+			options,
+		);
+
+		return { consumer, delivered: delivered.promise };
 	}
 
 	private async stopConsumers(): Promise<void> {

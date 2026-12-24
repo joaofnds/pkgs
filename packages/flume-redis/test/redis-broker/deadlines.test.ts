@@ -76,6 +76,7 @@ describe(RedisBroker, () => {
 				expect.objectContaining({
 					constructor: DeadlineExceededError,
 					operation: "start",
+					deadlineMs: 1_000,
 				}),
 			);
 
@@ -88,8 +89,13 @@ describe(RedisBroker, () => {
 		});
 	});
 
-	describe("when the server holds its replies to a declaration call", () => {
+	describe("when the server holds its replies to a call that declares or retires", () => {
 		const calls = [
+			{
+				name: "start",
+				call: (flume: Flume, _topic: Topic, options: RetireOptions) =>
+					flume.start(options),
+			},
 			{
 				name: "declare",
 				call: (flume: Flume, _topic: Topic, options: RetireOptions) =>
@@ -138,36 +144,6 @@ describe(RedisBroker, () => {
 				);
 			},
 		);
-
-		it("ends a start at its deadline and closes every connection it opened", async () => {
-			using proxy = await FaultProxy.start(brokerUrl());
-			const topic = uniqueTopic();
-			const flume = instances.charging(
-				topic.name,
-				{ url: proxy.url },
-				{ clock },
-			);
-			const held = proxy.stallOn(topic.name);
-
-			const starting = rejectionOf(flume.start({ deadlineMs: 1_000 }));
-			await held;
-
-			clock.advance(1_000);
-
-			expect(await starting).toEqual(
-				expect.objectContaining({
-					constructor: DeadlineExceededError,
-					operation: "start",
-				}),
-			);
-
-			await pollUntil(
-				"every connection it opened closes",
-				() => proxy.activeConnections === 0,
-				5_000,
-				systemClock,
-			);
-		});
 
 		describe("when the caller aborts mid-call", () => {
 			it.each(calls)(
@@ -249,7 +225,7 @@ describe(RedisBroker, () => {
 			},
 		);
 
-		it("leaves each message of a redrive cut after its first batch parked or redriven, and a rerun redrives the rest once each", async () => {
+		it("leaves parked what a cut redrive had yet to move, and a rerun redrives it once", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());
 			const topic = uniqueTopic();
 			const orders = new ParkedOrders(instances, server.streams);

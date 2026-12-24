@@ -12,6 +12,7 @@ import {
 	pollUntil,
 	rejectionOf,
 } from "@joaofnds/flume-test-support";
+import { DisconnectsClientError, SocketClosedUnexpectedlyError } from "redis";
 import { RedisBroker } from "../../src/redis-broker";
 import { brokerUrl } from "../broker-url";
 import { holdPublishReplies } from "../support/hold-publish-replies";
@@ -38,7 +39,7 @@ describe(RedisBroker, () => {
 			systemClock,
 		);
 
-		expect(broker.connected).toBe(false);
+		expect(proxy.activeConnections).toBe(0);
 	});
 
 	describe("when it closes while a subscription's reading connection is still dialling", () => {
@@ -66,8 +67,8 @@ describe(RedisBroker, () => {
 			expect(await preparing).toBeInstanceOf(BrokerClosedError);
 
 			await pollUntil(
-				"the dialled connection closes",
-				() => proxy.connectionsHeld === 0,
+				"every connection closes, the dialled one included",
+				() => proxy.activeConnections + proxy.connectionsHeld === 0,
 				5_000,
 				systemClock,
 			);
@@ -129,7 +130,7 @@ describe(RedisBroker, () => {
 			proxy.sever();
 
 			expect(await closing).toBeUndefined();
-			expect(await publishing).toBeInstanceOf(Error);
+			expect(await publishing).toBeInstanceOf(SocketClosedUnexpectedlyError);
 		});
 	});
 
@@ -175,7 +176,7 @@ describe(RedisBroker, () => {
 					outstanding: [`flume:${instance.id}:publish`],
 					cause: reason,
 				}),
-				expect.any(Error),
+				expect.any(DisconnectsClientError),
 			]);
 		});
 	});
