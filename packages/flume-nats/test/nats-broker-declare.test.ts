@@ -175,16 +175,17 @@ describe(NatsBroker, () => {
 				ack_wait: nanos(5_000),
 			});
 
-			await broker.topology.createPosition(subscriptions[0], "new");
+			const { leaseMs } = await broker.topology.createPosition(
+				subscriptions[0],
+				"new",
+			);
 
-			expect(
-				(
-					await inspector.consumerConfig({
-						stream: `flume__${token}`,
-						consumer: "shipping__label_print",
-					})
-				).ack_wait,
-			).toBe(nanos(5_000));
+			const { ack_wait: held } = await inspector.consumerConfig({
+				stream: `flume__${token}`,
+				consumer: "shipping__label_print",
+			});
+
+			expect({ leaseMs, held }).toEqual({ leaseMs: 5_000, held: nanos(5_000) });
 		});
 
 		it("creates the topic stream with interest retention on its subject", async () => {

@@ -3,6 +3,8 @@ import {
 	DeliveryMode,
 	EventId,
 	Flume,
+	PositionResource,
+	PresentPosition,
 	PresentTopic,
 	Topic,
 } from "@joaofnds/flume";
@@ -51,6 +53,18 @@ export class BrokerResources {
 		const broker = await this.direct.broker();
 
 		return broker.topology.createTopic(this.names.topicDeclaration);
+	}
+
+	async createPosition(name: string): Promise<PresentPosition> {
+		const broker = await this.direct.broker();
+
+		return broker.topology.createPosition(this.names.subscription(name), "new");
+	}
+
+	async inspectPosition(name: string): Promise<PositionResource> {
+		const broker = await this.direct.broker();
+
+		return broker.topology.inspectPosition(this.names.subscription(name));
 	}
 
 	createDriftedTopic(): Promise<readonly BrokerSetting[]> {
@@ -114,12 +128,7 @@ export class BrokerResources {
 	}
 
 	async positionPresent(name: string): Promise<boolean> {
-		const broker = await this.direct.broker();
-		const position = await broker.topology.inspectPosition(
-			this.names.subscription(name),
-		);
-
-		return position.kind === "present";
+		return (await this.inspectPosition(name)).kind === "present";
 	}
 
 	deleteInstancePosition(name: string, app: Flume): Promise<void> {

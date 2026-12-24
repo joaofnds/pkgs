@@ -1,4 +1,9 @@
-import { DeliveryMode, Retention, RetryPolicy } from "@joaofnds/flume";
+import {
+	DeliveryMode,
+	PositionResource,
+	Retention,
+	RetryPolicy,
+} from "@joaofnds/flume";
 import {
 	DECLARATION_REREAD_PERIOD_MS,
 	DEFAULT_MAX_ATTEMPTS,
@@ -81,6 +86,19 @@ export const declarationCases = {
 			expected: [...differing],
 		});
 	},
+
+	"creates a position another writer created first as the broker holds it":
+		async (fixture: ContractFixture) => {
+			await fixture.resources.createUnrecorded("charge", { leaseMs: 5_000 });
+
+			const created = await fixture.resources.createPosition("charge");
+
+			assertClaim<PositionResource>({
+				claim: "the create resolves with the position the broker holds",
+				actual: created,
+				expected: await fixture.resources.inspectPosition("charge"),
+			});
+		},
 
 	"reports each broker setting a topic created elsewhere holds as drift":
 		async (fixture: ContractFixture) => {

@@ -6,6 +6,7 @@ import { OwnsSubscriptionEntriesAsTopic } from "../mutants/owns-subscription-ent
 import { ReadsEveryEntryAsAbsent } from "../mutants/reads-every-entry-as-absent";
 import { RecreatesExistingTopics } from "../mutants/recreates-existing-topics";
 import { RefusesExistingPositions } from "../mutants/refuses-existing-positions";
+import { ReportsCreatedPositionsAsDeclared } from "../mutants/reports-created-positions-as-declared";
 import { ReportsCreatedTopicsAsDeclared } from "../mutants/reports-created-topics-as-declared";
 import { ReportsNoSettings } from "../mutants/reports-no-settings";
 import { SeesOnlyItsOwnEntries } from "../mutants/sees-only-its-own-entries";
@@ -34,6 +35,11 @@ export const declarationMutants: Record<keyof typeof declarationCases, Mutant> =
 				topologyMutant((store) => new ReportsCreatedTopicsAsDeclared(store)),
 			failsOn:
 				"the create resolves with each setting the other writer's topic holds differently",
+		},
+		"creates a position another writer created first as the broker holds it": {
+			decorator: () =>
+				topologyMutant((store) => new ReportsCreatedPositionsAsDeclared(store)),
+			failsOn: "the create resolves with the position the broker holds",
 		},
 		"reports each broker setting a topic created elsewhere holds as drift": {
 			decorator: () => topologyMutant((store) => new ReportsNoSettings(store)),
