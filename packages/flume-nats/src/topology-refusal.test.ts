@@ -6,6 +6,7 @@ import {
 import { rejectionOf } from "@joaofnds/flume-test-support";
 import { JetStreamApiCodes } from "@nats-io/jetstream";
 import {
+	ClosedConnectionError,
 	PermissionViolationError,
 	RequestError,
 	TimeoutError,
@@ -33,6 +34,16 @@ const CLEARS_BY_ITSELF = [
 	{ cause: "a server short of resources", failure: apiError(10023) },
 	{ cause: "a stream at its consumer limit", failure: apiError(10026) },
 	{ cause: "a server short of storage", failure: apiError(10047) },
+];
+const CUT_OFF = [
+	{
+		cause: "a request in flight as its connection closed",
+		failure: new RequestError("connection closed"),
+	},
+	{
+		cause: "a request made after its connection closed",
+		failure: new ClosedConnectionError(),
+	},
 ];
 const DENIED = new RequestError("request failed", {
 	cause: new PermissionViolationError(
@@ -98,14 +109,16 @@ describe(topologyRead, () => {
 	});
 
 	describe("when its connection breaks before the reply", () => {
-		it("refuses the read as disconnected", async () => {
+		it.each([
+			{ cause: "a request left unanswered", failure: new TimeoutError() },
+			...CUT_OFF,
+		])("refuses the read as disconnected for $cause", async ({ failure }) => {
 			const connection = { connected: true };
-			const unanswered = new TimeoutError();
 
 			const refusal = await rejectionOf(
 				topologyRead(connection, async () => {
 					connection.connected = false;
-					throw unanswered;
+					throw failure;
 				}),
 			);
 
@@ -113,7 +126,7 @@ describe(topologyRead, () => {
 				expect.objectContaining({
 					constructor: TopologyReadRefusedError,
 					reason: "disconnected",
-					cause: unanswered,
+					cause: failure,
 				}),
 			);
 		});
@@ -126,7 +139,10 @@ describe(topologyWrite, () => {
 	});
 
 	it.each([
-		...CLEARS_BY_ITSELF.map((row) => ({ ...row, reason: "unavailable" })),
+		...[...CLEARS_BY_ITSELF, ...CUT_OFF].map((row) => ({
+			...row,
+			reason: "unavailable",
+		})),
 		{
 			cause: "a server short of memory",
 			failure: apiError(10028),

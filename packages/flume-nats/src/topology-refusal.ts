@@ -2,6 +2,7 @@ import {
 	TopologyReadRefusedError,
 	TopologyWriteRefusedError,
 } from "@joaofnds/flume";
+import { ClosedConnectionError, RequestError } from "@nats-io/transport-node";
 import { ConsumerListIncompleteError } from "./consumer-list-incomplete-error";
 import { isApiError } from "./is-api-error";
 import { wentUnanswered } from "./jetstream-answers";
@@ -49,6 +50,9 @@ function readRefusalOf(
 			cause,
 		);
 
+	if (wasCutOff(cause))
+		return new TopologyReadRefusedError("disconnected", cause);
+
 	return cause;
 }
 
@@ -59,10 +63,16 @@ function writeRefusalOf(cause: unknown): unknown {
 	if (isApiError(cause, INSUFFICIENT_MEMORY))
 		return new TopologyWriteRefusedError("memory", cause);
 
-	if (clearsByItself(cause))
+	if (clearsByItself(cause) || wasCutOff(cause))
 		return new TopologyWriteRefusedError("unavailable", cause);
 
 	return cause;
+}
+
+function wasCutOff(cause: unknown): boolean {
+	return (
+		cause instanceof RequestError || cause instanceof ClosedConnectionError
+	);
 }
 
 function clearsByItself(cause: unknown): boolean {
