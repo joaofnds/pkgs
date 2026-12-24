@@ -9,17 +9,25 @@ describe("dead letters", () => {
 
 	let app: FakeApp;
 	let stream: StreamDriver;
+	let otherStream: StreamDriver;
 	let deadEvent: string;
 	let handled: unknown[];
 
 	beforeEach(async () => {
 		const name = randomUUID();
+		const otherName = `${name}-other`;
 		deadEvent = `dead:${name}`;
 		app = new FakeApp({
 			name,
 			send: `${name}-sent`,
 			receive: name,
 			eventEmitter: new EventEmitter2(),
+		});
+		app.options.receiveEvents.push({
+			name: otherName,
+			deserialize: () => {
+				throw new Error("oops");
+			},
 		});
 		app.options.reclaim.maxDeliveries = 1;
 		handled = [];
@@ -28,15 +36,20 @@ describe("dead letters", () => {
 
 			return rejectEvent();
 		};
-		stream = new StreamDriver({
-			stream: name,
-			group: app.options.stream.group,
+		stream = new StreamDriver({ stream: name, ...app.options.stream });
+		otherStream = new StreamDriver({
+			stream: otherName,
+			...app.options.stream,
 		});
-		await Promise.all([app.start(), stream.connect()]);
+		await Promise.all([app.start(), stream.connect(), otherStream.connect()]);
 	});
 
 	afterEach(async () => {
-		await Promise.all([app.stop(), stream.disconnect()]);
+		await Promise.all([
+			app.stop(),
+			stream.disconnect(),
+			otherStream.disconnect(),
+		]);
 	});
 
 	it("keeps the event under its own id", async () => {
@@ -158,6 +171,68 @@ describe("dead letters", () => {
 			await stream.untilAcknowledged(last);
 
 			expect(announced).toEqual(["A", "B"]);
+		});
+
+		it("does not pile up while Redis is slow", async () => {
+			await stream.add({ payload: "A" });
+			await stream.untilDelivered(await stream.add({ payload: "B" }), 1);
+
+			await stream.stall(4 * app.options.reclaim.interval);
+			app.resumeReclaim();
+			await app.eventEmitter.waitFor(deadEvent);
+			await stream.untilDelivered(await stream.add({ payload: "C" }), 1);
+
+			expect(announced).toEqual(["A"]);
+		});
+
+		it("goes on with the other streams when one fails", async () => {
+			const id = await otherStream.add({ payload: "A" });
+			await otherStream.untilDelivered(id, 1);
+			await stream.removeGroup();
+
+			app.resumeReclaim();
+			await otherStream.untilAcknowledged(id);
+
+			expect(await otherStream.deadLetters()).toEqual([
+				{ id, fields: { payload: "A", messageID: id } },
+			]);
+		});
+
+		describe("when many events that are not idle wait between idle ones", () => {
+			let second: string;
+			let third: string;
+
+			beforeEach(async () => {
+				const first = await stream.add({ payload: "A" });
+				for (let sent = 0; sent < 40; sent++) {
+					await stream.add({ payload: "busy" });
+				}
+				second = await stream.add({ payload: "B" });
+				third = await stream.add({ payload: "C" });
+				await stream.untilDelivered(third, 1);
+
+				app.options.reclaim.minIdleTime = 60_000;
+				await stream.leaveIdle([first, second, third], 60_000);
+			});
+
+			it("reaches the idle ones", async () => {
+				app.options.reclaim.count = 3;
+
+				app.resumeReclaim();
+				await stream.untilAcknowledged(third);
+
+				expect(announced).toEqual(["A", "B", "C"]);
+			});
+
+			it("gives up on no more than count events", async () => {
+				app.options.reclaim.count = 2;
+
+				app.resumeReclaim();
+				await stream.untilAcknowledged(second);
+				await stream.untilDelivered(await stream.add({ payload: "D" }), 1);
+
+				expect(announced).toEqual(["A", "B"]);
+			});
 		});
 	});
 

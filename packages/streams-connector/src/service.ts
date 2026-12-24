@@ -20,6 +20,7 @@ export class StreamsService
 	private readonly logger = new Logger(StreamsService.name);
 	private readonly throughput = new Throughput(60, 1000);
 	private reclaimIntervalID?: ReturnType<typeof setInterval>;
+	private isReclaiming = false;
 
 	constructor(
 		private readonly connection: RedisConnection,
@@ -40,13 +41,10 @@ export class StreamsService
 			this.logger.error(error);
 		});
 
-		this.reclaimIntervalID = setInterval(() => {
-			this.reclaim().catch((error) => {
-				if (error instanceof ClientClosedError) return;
-
-				this.logger.error(error);
-			});
-		}, this.options.reclaim.interval);
+		this.reclaimIntervalID = setInterval(
+			() => this.reclaim(),
+			this.options.reclaim.interval,
+		);
 	}
 
 	onApplicationShutdown() {
@@ -80,16 +78,28 @@ export class StreamsService
 	}
 
 	private async reclaim() {
-		if (!this.shouldReclaim()) return;
+		if (this.isReclaiming || !this.shouldReclaim()) return;
 
-		for (const stream of this.options.streams) {
-			await this.reclaimStream(stream);
-		}
+		this.isReclaiming = true;
+		await Promise.all(
+			this.options.streams.map((stream) => this.reclaimStream(stream)),
+		);
+		this.isReclaiming = false;
 	}
 
 	private async reclaimStream(stream: string) {
+		try {
+			await this.retryIdleEvents(stream);
+		} catch (error) {
+			if (error instanceof ClientClosedError) return;
+
+			this.logger.error(`failed to reclaim events of ${stream}`, error);
+		}
+	}
+
+	private async retryIdleEvents(stream: string) {
 		let start = this.OLDEST_ID;
-		let count = this.options.reclaim.count;
+		let remaining = this.options.reclaim.count;
 
 		do {
 			const claim = await this.connection.reclaimClient.xAutoClaim(
@@ -98,17 +108,17 @@ export class StreamsService
 				this.options.stream.consumer,
 				this.options.reclaim.minIdleTime,
 				start,
-				{ COUNT: count },
+				{ COUNT: remaining },
 			);
-			const refused = await this.retry(stream, claim.messages);
+			const handled = await this.retry(stream, claim.messages);
 
 			start = claim.nextId;
-			count = refused;
-		} while (count > 0 && start !== this.OLDEST_ID);
+			remaining -= handled;
+		} while (remaining > 0 && start !== this.OLDEST_ID);
 	}
 
 	private async retry(stream: string, entries: (Message | null)[]) {
-		let refused = 0;
+		let handled = 0;
 
 		for (const entry of entries) {
 			if (entry === null) continue;
@@ -125,15 +135,18 @@ export class StreamsService
 
 			if (pending.deliveriesCounter >= this.options.reclaim.maxDeliveries) {
 				const isStored = await this.storeDeadLetter(stream, entry);
-				if (isStored) this.announceDeadLetter(stream, entry);
-				else refused++;
+				if (!isStored) continue;
+
+				this.announceDeadLetter(stream, entry);
 			} else {
 				const { messageID, message } = this.parseMessage(entry);
 				this.process(stream, messageID, message);
 			}
+
+			handled++;
 		}
 
-		return refused;
+		return handled;
 	}
 
 	private async storeDeadLetter(stream: string, entry: Message) {

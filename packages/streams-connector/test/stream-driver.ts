@@ -11,11 +11,21 @@ export class StreamDriver {
 	private readonly stream: string;
 	private readonly deadStream: string;
 	private readonly group: string;
+	private readonly consumer: string;
 
-	constructor({ stream, group }: { stream: string; group: string }) {
+	constructor({
+		stream,
+		group,
+		consumer,
+	}: {
+		stream: string;
+		group: string;
+		consumer: string;
+	}) {
 		this.stream = stream;
 		this.deadStream = `dead:${stream}`;
 		this.group = group;
+		this.consumer = consumer;
 	}
 
 	async connect() {
@@ -38,6 +48,17 @@ export class StreamDriver {
 		const [pending] = await this.pending(id);
 
 		return pending?.deliveriesCounter;
+	}
+
+	async leaveIdle(ids: string[], milliseconds: number) {
+		await this.client.xClaimJustId(
+			this.stream,
+			this.group,
+			this.consumer,
+			0,
+			ids,
+			{ IDLE: milliseconds },
+		);
 	}
 
 	async untilDelivered(id: string, times: number) {
@@ -66,6 +87,14 @@ export class StreamDriver {
 
 	private async pending(id: string) {
 		return this.client.xPendingRange(this.stream, this.group, id, id, 1);
+	}
+
+	async removeGroup() {
+		await this.client.xGroupDestroy(this.stream, this.group);
+	}
+
+	async stall(milliseconds: number) {
+		await this.client.clientPause(milliseconds);
 	}
 
 	async addDeadLetter(id: string, fields: Record<string, string>) {
