@@ -21,13 +21,17 @@ export function withLastCredentials(
 
 	return (nonce, signal) => {
 		try {
-			const auth = authenticator(nonce, signal);
+			const answer = authenticator(nonce, signal);
 
-			return auth instanceof Promise
-				? auth.then(remember, lastAfter)
-				: remember(auth);
+			return isPromised(answer)
+				? answer.then(remember, lastAfter)
+				: remember(answer);
 		} catch (cause) {
 			return lastAfter(cause);
 		}
 	};
+}
+
+function isPromised(answer: Auth | Promise<Auth>): answer is Promise<Auth> {
+	return typeof answer === "object" && "then" in answer;
 }

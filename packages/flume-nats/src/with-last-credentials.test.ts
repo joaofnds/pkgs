@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "bun:test";
+import { runInNewContext } from "node:vm";
 import { observedFailure, rejectionOf } from "@joaofnds/flume-test-support";
 import {
 	Authenticator,
@@ -101,6 +102,20 @@ describe(withLastCredentials, () => {
 				secret.lose();
 
 				expect(await authenticate()).toEqual({ auth_token: "first" });
+			});
+
+			it("gives them too when the promise comes from another realm", async () => {
+				const authenticateElsewhere = withLastCredentials(
+					() =>
+						runInNewContext("(async () => ({ auth_token: secret.read() }))()", {
+							secret,
+						}),
+					new GuardedBrokerProbe(probe),
+				);
+				await authenticateElsewhere();
+				secret.lose();
+
+				expect(await authenticateElsewhere()).toEqual({ auth_token: "first" });
 			});
 
 			it("reports the failure to the broker probe", async () => {

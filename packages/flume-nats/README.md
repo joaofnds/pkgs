@@ -31,7 +31,7 @@ errors. This one covers what is different about NATS.
 | --- | --- | --- |
 | `servers` | required | the cluster's URLs, all `nats:` or all `tls:`, without credentials |
 | `replicas` | required | how many servers keep each event, 1 to 5 |
-| `authenticator` | none | the credentials, built with one of the authenticators of `@nats-io/transport-node`. One that throws, or whose promise rejects, while reconnecting is reported, and the last credentials it gave are tried again |
+| `authenticator` | none | the credentials, from one of the authenticators of `@nats-io/transport-node` or a function of your own. One that throws or rejects while reconnecting is reported, and the last credentials it gave are tried again. A promise must settle within the server's `auth_timeout`, or that attempt is lost |
 | `deduplication` | `false` | stores an event emitted twice with one id only once, within the topic's window |
 | `probe` | logs to the console | hears connection events |
 
