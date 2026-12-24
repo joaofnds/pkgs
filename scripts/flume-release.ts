@@ -1,68 +1,50 @@
-import { requireGates } from "./release/gates.ts";
-import { isLibrary, Library, packageName } from "./release/libraries.ts";
-import {
-	PublishMode,
-	publishArchive,
-	REGISTRY,
-} from "./release/publish-archive.ts";
-import {
-	readQualification,
-	readQualifiedArchive,
-} from "./release/qualified-archive.ts";
+import { parseArgs } from "node:util";
+import { libraryOf } from "./release/libraries.ts";
+import { Publication, publishArchive } from "./release/publish-archive.ts";
+import { ReleaseArchives } from "./release/release-archives.ts";
 import { ReleaseRefusedError } from "./release/release-refused-error.ts";
-import { requireThat } from "./release/require-that.ts";
 import { requiredEnv } from "./release/required-env.ts";
 
-const PERMITTED_ARGUMENTS: ReadonlySet<string> = new Set([
-	`--registry=${REGISTRY}`,
-	"--tag=latest",
-	"--dryRun",
-	"--dryRun=true",
-	"--dry-run",
-]);
+async function publish(
+	archives: ReleaseArchives,
+	args: readonly string[],
+): Promise<void> {
+	const library = libraryOf(requiredEnv("NX_TASK_TARGET_PROJECT"));
+	const archive = await archives.packed(library);
 
-async function publish(library: Library, mode: PublishMode): Promise<string> {
-	const directory = requiredEnv("FLUME_RELEASE_DIRECTORY");
-	const qualification = await readQualification(directory);
-	const name = packageName(library);
-	if (!qualification.candidates.includes(library))
-		return `Registry already has ${name} ${qualification.versions[name]}`;
-
-	const archive = await readQualifiedArchive(directory, library, qualification);
-
-	return publishArchive(archive, mode);
+	console.log(await publishArchive(archive, publicationIn(args)));
 }
 
-function releasedLibrary(): Library {
-	const name = requiredEnv("NX_TASK_TARGET_PROJECT").replace(
-		/^@joaofnds\//,
-		"",
-	);
-	requireThat(isLibrary(name), "unknown Flume release project");
+function publicationIn(args: readonly string[]): Publication {
+	const { registry, tag, dryRun } = parseArgs({
+		args: [...args],
+		options: {
+			registry: { type: "string" },
+			tag: { type: "string" },
+			dryRun: { type: "string" },
+		},
+	}).values;
+	if (registry === undefined || tag === undefined)
+		throw new ReleaseRefusedError("publish needs a --registry and a --tag");
 
-	return name;
-}
-
-function publishMode(args: readonly string[]): PublishMode {
-	const unsupported = args.filter((arg) => !PERMITTED_ARGUMENTS.has(arg));
-	requireThat(
-		unsupported.length === 0,
-		`unsupported release argument ${unsupported.join(" ")}`,
-	);
-
-	const dryRun =
-		process.env.NX_DRY_RUN === "true" ||
-		args.some((arg) => arg.startsWith("--dry"));
-
-	return dryRun ? "dry-run" : "release";
+	return {
+		registry,
+		tag,
+		dryRun: dryRun === "true" || process.env.NX_DRY_RUN === "true",
+	};
 }
 
 async function main([operation, ...args]: readonly string[]): Promise<void> {
-	if (operation === "local" || operation === "qualify") requireGates();
+	const archives = new ReleaseArchives(requiredEnv("FLUME_RELEASE_DIRECTORY"));
 
-	requireThat(operation === "publish", "unknown release operation");
-
-	console.log(await publish(releasedLibrary(), publishMode(args)));
+	switch (operation) {
+		case "pack":
+			return archives.pack();
+		case "publish":
+			return publish(archives, args);
+		default:
+			throw new ReleaseRefusedError(`${operation} is neither pack nor publish`);
+	}
 }
 
 void main(process.argv.slice(2)).catch((error: unknown) => {

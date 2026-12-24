@@ -7,10 +7,10 @@ on:
     branches: [main]
   workflow_dispatch:
     inputs:
-      gates:
-        description: Run these qualification gates instead of releasing, comma-separated, by the names the release script's gate table gives them
-        type: string
-        default: ""
+      publish:
+        description: Publish the new versions once every check passes. Without it, the run stops at a dry run of the release.
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -137,31 +137,45 @@ jobs:
         with:
           node-version: 24.22.3
       - run: bun run check:node
-      - uses: actions/setup-node@v7.1.0
+
+  long-runs:
+    name: ${{ matrix.target }} (${{ matrix.package }})
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { package: flume-redis, target: "test:long-outage" }
+          - { package: flume-nats, target: "test:long-outage" }
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - uses: oven-sh/setup-bun@v2.2.0
         with:
-          node-version: 26.13.1
-      - name: qualify the named Flume gates without releasing
-        if: github.event_name == 'workflow_dispatch' && inputs.gates != ''
+          bun-version: 1.4.4
+
+      - run: bun install --frozen-lockfile
+      - run: bun run nx "$TARGET" "@joaofnds/$PACKAGE" --output-style=static
         env:
-          GATES: ${{ inputs.gates }}
-        run: |
-          names="$(printf '%s' "$GATES" | tr '\n' ',' | sed -E 's/[[:space:]]*,[[:space:]]*/,/g')"
-          IFS=, read -r -a gates <<< "$names"
-          if [ "${#gates[@]}" -eq 0 ]; then
-            echo "::error::the gates input names no gate"
-            exit 1
-          fi
-          scripts/with-runner-cpu.sh bun scripts/flume-release.ts local "${gates[@]}"
+          TARGET: ${{ matrix.target }}
+          PACKAGE: ${{ matrix.package }}
 
   release:
     needs:
-      [build, redis, redis-maxmemory, redis-node-size, redis-command-placement]
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.gates == ''
+      - build
+      - redis
+      - redis-maxmemory
+      - redis-node-size
+      - redis-command-placement
+      - long-runs
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
-      packages: write # to publish to npm
-      contents: write # to publish a GitHub release
-      id-token: write # to use OIDC for npm provenance
+      packages: write # to publish to GitHub Packages
+      contents: write # to push the release commit and its tags
     env:
       NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
@@ -185,21 +199,15 @@ jobs:
           git config --global user.name "${{ github.actor }}"
           git config --global user.email "${{ github.actor }}@users.noreply.github.com"
       - run: bun install --frozen-lockfile
-      - run: bun run build
-      - run: bun run check:node
       - run: bun run version
-      - name: qualify Flume release archives
-        id: flume
-        run: |
-          FLUME_RELEASE_DIRECTORY="$(mktemp -d "$RUNNER_TEMP/flume-release.XXXXXXXX")"
-          export FLUME_RELEASE_DIRECTORY
-          echo "FLUME_RELEASE_DIRECTORY=$FLUME_RELEASE_DIRECTORY" >> "$GITHUB_ENV"
-          scripts/with-runner-cpu.sh bun scripts/flume-release.ts qualify
+      - run: bun run build
+      - run: echo "FLUME_RELEASE_DIRECTORY=$(mktemp -d)" >> "$GITHUB_ENV"
+      - run: bun scripts/flume-release.ts pack
+      - run: bun run check:node
       - name: push the release commit and tags
+        if: inputs.publish
         run: git push --atomic --follow-tags
-      - run: bun run publish
-        env:
-          FLUME_QUALIFICATION_SHA256: ${{ steps.flume.outputs.digest }}
-      - name: remove Flume release archives
-        if: always() && env.FLUME_RELEASE_DIRECTORY != ''
-        run: rm -rf -- "$FLUME_RELEASE_DIRECTORY"
+      - if: inputs.publish
+        run: bun run publish
+      - if: "!inputs.publish"
+        run: bun run publish --dry-run

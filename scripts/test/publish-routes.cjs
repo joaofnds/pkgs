@@ -1,7 +1,7 @@
 const { execFileSync } = require("node:child_process");
-const { readFileSync } = require("node:fs");
+const { mkdtempSync, readFileSync, rmSync } = require("node:fs");
+const { tmpdir } = require("node:os");
 const { join } = require("node:path");
-const { inScratchDirectory } = require("./in-scratch-directory.cjs");
 const { root } = require("./workspace.cjs");
 
 const PUBLISH = "nx-release-publish";
@@ -21,7 +21,9 @@ function publishRoutes() {
 }
 
 function workspaceGraph() {
-	return inScratchDirectory((directory) => {
+	const directory = mkdtempSync(join(tmpdir(), "flume-release-test-"));
+
+	try {
 		const file = join(directory, "graph.json");
 
 		execFileSync("bun", ["run", "nx", "graph", `--file=${file}`], {
@@ -30,7 +32,9 @@ function workspaceGraph() {
 		});
 
 		return JSON.parse(readFileSync(file, "utf8")).graph;
-	});
+	} finally {
+		rmSync(directory, { recursive: true, force: true });
+	}
 }
 
 module.exports = { publishRoutes };
