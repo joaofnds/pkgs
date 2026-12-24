@@ -61,67 +61,19 @@ describe("connection to Redis", () => {
 		});
 	});
 
-	describe("when Redis accepts new connections without answering them", () => {
-		beforeEach(() => proxy.holdNew());
+	describe("when Redis accepts connections and answers them later", () => {
+		it("starts once Redis answers", async () => {
+			const late = FakeApp.withOwnStreams();
+			late.options.redis.url = proxy.url;
+			proxy.stall();
+			const starting = late.start();
+			await until(() => proxy.activeConnections === 2 * app.CLIENT_COUNT);
 
-		describe("and the app starts", () => {
-			let late: FakeApp;
+			proxy.resume();
+			const started = await starting;
+			await late.stop();
 
-			beforeEach(() => {
-				late = FakeApp.withOwnStreams();
-				late.options.redis.url = proxy.url;
-			});
-
-			it("does not start", async () => {
-				const rejection = rejectionOf(late.start());
-
-				await late.expireHandshakes();
-
-				expect(await rejection).toBeInstanceOf(Error);
-			});
-
-			it("leaves no connection open", async () => {
-				const rejection = rejectionOf(late.start());
-
-				await late.expireHandshakes();
-				await rejection;
-
-				expect(await until(() => proxy.connectionsHeld === 0)).toBeUndefined();
-			});
-		});
-
-		describe("and the app lost its connections", () => {
-			beforeEach(async () => {
-				proxy.sever();
-				await until(() => proxy.connectionsHeld === app.CLIENT_COUNT);
-			});
-
-			it("sends later events once Redis answers", async () => {
-				proxy.acceptNew();
-
-				await app.expireHandshakes();
-				await sent.untilConnections(app.name, app.CLIENT_COUNT);
-
-				expect(await app.emit("A")).toBeUndefined();
-			});
-
-			it("leaves no timer that holds the process open when it stops", async () => {
-				await app.stop();
-
-				expect(app.timers.running).toEqual([]);
-			});
-
-			it("waits no longer for a connection that ends", async () => {
-				proxy.close();
-				await app.logger.untilLogged(
-					"the connection to Redis failed",
-					2 * app.CLIENT_COUNT,
-				);
-
-				await app.stop();
-
-				expect(app.timers.running).toEqual([]);
-			});
+			expect(started).toBeUndefined();
 		});
 	});
 
@@ -410,6 +362,18 @@ describe("connection to Redis", () => {
 				await watchful.reclaim();
 
 				expect(watchful.attempted).toEqual(["A", "A"]);
+			});
+		});
+
+		describe("and answers on new ones later", () => {
+			it("sends later events", async () => {
+				proxy.stall();
+				proxy.silence();
+				await watchful.untilPingsUnanswered();
+
+				proxy.resume();
+
+				expect(await watchful.emit("B")).toBeUndefined();
 			});
 		});
 

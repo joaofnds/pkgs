@@ -9,7 +9,6 @@ import { FakeTimers } from "./fake-timers";
 
 export class FakeApp {
 	readonly CLIENT_COUNT = 3;
-	private readonly COMMAND_TIMEOUT_MS = 5000;
 	private readonly READ_RETRY_DELAY_MS = 1000;
 	private readonly HANDLER_TIMEOUT_MS = 5000;
 	private readonly CLOSE_TIMEOUT_MS = 1000;
@@ -172,11 +171,6 @@ export class FakeApp {
 
 	async retryRead() {
 		await this.timers.elapseBeforeRetry(this.READ_RETRY_DELAY_MS);
-	}
-
-	/** Uses up the time Redis has to answer on each new connection. */
-	async expireHandshakes() {
-		await this.timers.elapse(this.COMMAND_TIMEOUT_MS, this.CLIENT_COUNT);
 	}
 
 	/** Waits until every connection was found dead by its unanswered ping. */

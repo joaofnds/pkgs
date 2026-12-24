@@ -132,8 +132,9 @@ connections within about ten seconds, and within `readTimeout` more on the conne
 receives events. Set `pingInterval` in `redis` to change how often it asks, or to 0 to turn
 that off.
 
-A new connection that Redis accepts has the same `timeout` to become ready. The connector
-replaces one that takes longer, and an app that is still starting fails to start.
+A Redis that is frozen still accepts connections. The connector goes on as soon as Redis
+answers, and an app that starts meanwhile waits for that. If you put another Redis behind the
+same address, end the frozen one, because the connector keeps waiting on its connections.
 
 ## Dead letters
 

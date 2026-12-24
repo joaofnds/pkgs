@@ -86,15 +86,10 @@ export class StreamDriver {
 
 	/** Waits until Redis has no connection of the app called `name`. */
 	async untilDisconnected(name: string) {
-		await this.untilConnections(name, 0);
-	}
-
-	/** Waits until Redis has `count` connections of the app called `name`. */
-	async untilConnections(name: string, count: number) {
 		await until(async () => {
 			const clients = await this.client.clientList();
 
-			return clients.filter((client) => client.name === name).length === count;
+			return clients.every((client) => client.name !== name);
 		});
 	}
 

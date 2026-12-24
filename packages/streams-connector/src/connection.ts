@@ -1,73 +1,94 @@
 import {
 	Inject,
 	Injectable,
+	Logger,
 	OnApplicationBootstrap,
 	OnApplicationShutdown,
 } from "@nestjs/common";
+import { createClient, TimeoutReadError } from "redis";
 import { NodeTimers } from "./node-timers";
 import { StreamsConnectorOptions } from "./options";
-import { SupervisedClient } from "./supervised-client";
 import type { Timers } from "./timers";
+import { waitAtMost } from "./wait-at-most";
 
 @Injectable()
 export class RedisConnection
 	implements OnApplicationBootstrap, OnApplicationShutdown
 {
-	private readonly reader: SupervisedClient;
-	private readonly writer: SupervisedClient;
-	private readonly reclaimer: SupervisedClient;
+	private readonly CLOSE_TIMEOUT_MS = 1000;
+	private readonly logger = new Logger(RedisConnection.name);
+	readonly readClient: ReturnType<typeof createClient>;
+	readonly writeClient: ReturnType<typeof createClient>;
+	readonly reclaimClient: ReturnType<typeof createClient>;
 
 	constructor(
 		private readonly options: StreamsConnectorOptions,
 		@Inject(NodeTimers) private readonly timers: Timers,
 	) {
-		this.writer = this.clientFor();
-		this.reclaimer = this.clientFor();
+		this.writeClient = this.boundedClient(options.commandTimeout);
+		this.reclaimClient = this.boundedClient(options.commandTimeout);
 		// without readTimeout, a ping that waits behind the blocking read fails
-		this.reader = this.clientFor({ blockingFor: options.stream.readTimeout });
-	}
-
-	get readClient() {
-		return this.reader.current;
-	}
-
-	get writeClient() {
-		return this.writer.current;
-	}
-
-	get reclaimClient() {
-		return this.reclaimer.current;
+		this.readClient = this.boundedClient(
+			options.commandTimeout + options.stream.readTimeout,
+		);
 	}
 
 	async onApplicationBootstrap() {
 		await Promise.all([
-			this.reader.start(),
-			this.writer.start(),
-			this.reclaimer.start(),
+			this.connect(this.readClient),
+			this.connect(this.writeClient),
+			this.connect(this.reclaimClient),
 		]);
 	}
 
 	async onApplicationShutdown() {
 		await Promise.allSettled([
-			this.reader.stop(),
-			this.writer.stop(),
-			this.reclaimer.stop(),
+			this.disconnect(this.readClient),
+			this.disconnect(this.writeClient),
+			this.disconnect(this.reclaimClient),
 		]);
 	}
 
-	private clientFor({ blockingFor = 0 } = {}) {
-		return new SupervisedClient(
-			{
-				...this.options.redis,
-				pingInterval: this.options.pingInterval,
-				commandOptions: {
-					...this.options.redis.commandOptions,
-					rejectInFlight: true,
-					timeout: this.options.commandTimeout + blockingFor,
-				},
+	private boundedClient(timeout: number) {
+		return createClient({
+			...this.options.redis,
+			pingInterval: this.options.pingInterval,
+			commandOptions: {
+				...this.options.redis.commandOptions,
+				rejectInFlight: true,
+				timeout,
 			},
-			this.options.commandTimeout,
-			this.timers,
-		);
+		});
+	}
+
+	private async connect(client: ReturnType<typeof createClient>) {
+		await client.connect();
+
+		client.on("error", (error) => {
+			this.logger.error("the connection to Redis failed", error);
+			if (error instanceof TimeoutReadError) this.reconnect(client);
+		});
+		client.on("terminated", (cause) => this.endProcess(cause));
+	}
+
+	private reconnect(client: ReturnType<typeof createClient>) {
+		client.destroy();
+		// without the catch, a stop that cuts the connect short crashes the process
+		client.connect().catch(() => {});
+	}
+
+	private endProcess(cause: Error) {
+		// thrown from the listener itself, it is swallowed while the client reconnects
+		queueMicrotask(() => {
+			throw cause;
+		});
+	}
+
+	private async disconnect(client: ReturnType<typeof createClient>) {
+		if (client.isReady) {
+			await waitAtMost(this.CLOSE_TIMEOUT_MS, client.close(), this.timers);
+		}
+
+		client.destroy();
 	}
 }
