@@ -27,7 +27,7 @@ describe(misplacedCommands, () => {
 		]);
 	});
 
-	it("passes the driver's interval ping that lands while a WATCH is open", () => {
+	it("passes the ping of a close that lands while a WATCH is open", () => {
 		const sent = [
 			{ connection: "flume:a1:transaction", signature: "watched PING" },
 		];

@@ -167,11 +167,16 @@ describe(RedisBroker, () => {
 					),
 				);
 
-				expect(rejection).toBeInstanceOf(PublishRejectedError);
-				expect(rejection).toHaveProperty("reason", "lost");
-				expect(await server.client.exists(`flume:{${topic.name}}:stream`)).toBe(
-					0,
-				);
+				expect({
+					rejection,
+					streams: await server.client.exists(`flume:{${topic.name}}:stream`),
+				}).toEqual({
+					rejection: expect.objectContaining({
+						constructor: PublishRejectedError,
+						reason: "lost",
+					}),
+					streams: 0,
+				});
 			});
 		});
 	});

@@ -250,7 +250,6 @@ describe(RedisLink, () => {
 		it("leaves a connection that breaks first to its own redial", async () => {
 			client.drop(reset);
 			await nextTurn();
-			client.answerAgain();
 
 			await passOn(clock, ANSWER_WITHIN_MS);
 
@@ -344,7 +343,7 @@ describe(RedisLink, () => {
 			await link.end();
 
 			expect(await rejection).toBeInstanceOf(BrokerClosedError);
-			expect([link.isOpen, clock.pendingTimers]).toEqual([false, 0]);
+			expect([client.socketOpen, clock.pendingTimers]).toEqual([false, 0]);
 		});
 
 		it("reports no loss", async () => {
@@ -444,12 +443,12 @@ describe(RedisLink, () => {
 			expect([client.socketOpen, clock.pendingTimers]).toEqual([false, 0]);
 		});
 
-		it("closes a connection already ended", async () => {
+		it("asks nothing of the server once the link ended", async () => {
 			await link.end();
 
 			await link.close();
 
-			expect(client.socketOpen).toBe(false);
+			expect(client.pings).toBe(0);
 		});
 
 		describe("when it overtakes a connect whose check the server has yet to answer", () => {

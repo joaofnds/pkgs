@@ -20,6 +20,7 @@ import {
 	rejectionOf,
 } from "@joaofnds/flume-test-support";
 import { RedisBroker } from "../../src/redis-broker";
+import { connectionName } from "../../src/redis-connection-names";
 import {
 	ENVELOPE_FIELD,
 	parkingStreamKey,
@@ -171,7 +172,6 @@ describe(RedisBroker, () => {
 			await server.parking.park(charge, "1-0");
 			const broker = await brokers.connect({ url: proxy.url });
 			const committing = proxy.stallOn("EXEC");
-
 			const outcome = redriving(broker, charge, { limit: 1 });
 			await committing;
 			await server.client.xReadGroup(
@@ -180,6 +180,7 @@ describe(RedisBroker, () => {
 				{ key: redrive, id: ">" },
 				{ COUNT: 1 },
 			);
+
 			proxy.resume();
 			const retried = proxy.stallOn("EXEC").then(() => "retried");
 
@@ -187,8 +188,6 @@ describe(RedisBroker, () => {
 				moved: 1,
 				skipped: [],
 			});
-
-			proxy.resume();
 		});
 
 		it("moves the page in one attempt while its subscription parks deliveries", async () => {
@@ -207,8 +206,6 @@ describe(RedisBroker, () => {
 				moved: 1,
 				skipped: [],
 			});
-
-			proxy.resume();
 		});
 
 		it("moves no message the retention sweep expired while its transaction waited", async () => {
@@ -462,23 +459,28 @@ describe(RedisBroker, () => {
 					}),
 				);
 			});
+		});
 
-			it("rejects with its signal's reason once that aborts", async () => {
+		describe("when its signal aborts before the server answers", () => {
+			it("rejects with the signal's reason", async () => {
 				using proxy = await FaultProxy.start(brokerUrl());
 				const broker = await brokers.connect({ url: proxy.url });
-				await cutOff(proxy, () => broker.connected, systemClock);
+				const deadline = new AbortController();
 				const reason = new Error("the caller gave up");
-
-				const rejection = await rejectionOf(
+				const reading = proxy.stallOn("XRANGE");
+				const rejection = rejectionOf(
 					broker.parking.redrive(
 						chargeOf(uniqueTopic()),
 						{ limit: 10 },
 						frameMover,
-						AbortSignal.abort(reason),
+						deadline.signal,
 					),
 				);
+				await reading;
 
-				expect(rejection).toBe(reason);
+				deadline.abort(reason);
+
+				expect(await rejection).toBe(reason);
 			});
 		});
 
@@ -488,15 +490,11 @@ describe(RedisBroker, () => {
 				const instance = createFlumeInstance({ clock: systemClock, random });
 				const broker = await brokers.connect({ instance, url: proxy.url });
 				proxy.refuseNew();
-				const transaction = (await server.connections.of(instance.id)).find(
-					({ name }) => name.endsWith(":transaction"),
+				await server.connections.kill(
+					await server.connections.idNamed(
+						connectionName(instance, "transaction"),
+					),
 				);
-				await server.client.sendCommand([
-					"CLIENT",
-					"KILL",
-					"ID",
-					String(transaction?.id),
-				]);
 				await pollUntil(
 					"the broker reads disconnected",
 					() => !broker.connected,

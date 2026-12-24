@@ -177,25 +177,27 @@ describe(RedisBroker, () => {
 				);
 			});
 		});
-	});
 
-	describe("when the signal of a parking listing aborts before the server answers", () => {
-		it("rejects with the signal's reason", async () => {
-			using proxy = await FaultProxy.start(brokerUrl());
-			const charge = chargeOf(uniqueTopic());
-			const broker = await brokers.connect({ url: proxy.url });
-			const deadline = new AbortController();
-			const reading = proxy.stallOn("XRANGE");
-			const listed = rejectionOf(
-				broker.parking.list(charge, { limit: 1 }, deadline.signal),
-			);
-			await reading;
+		describe("when its signal aborts before the server answers", () => {
+			it("rejects with the signal's reason", async () => {
+				using proxy = await FaultProxy.start(brokerUrl());
+				const broker = await brokers.connect({ url: proxy.url });
+				const deadline = new AbortController();
+				const reason = new Error("the listing ran out of time");
+				const reading = proxy.stallOn("XRANGE");
+				const rejection = rejectionOf(
+					broker.parking.list(
+						chargeOf(uniqueTopic()),
+						{ limit: 1 },
+						deadline.signal,
+					),
+				);
+				await reading;
 
-			deadline.abort(new Error("the listing ran out of time"));
+				deadline.abort(reason);
 
-			expect(await listed).toEqual(new Error("the listing ran out of time"));
-
-			proxy.resume();
+				expect(await rejection).toBe(reason);
+			});
 		});
 	});
 });
