@@ -82,7 +82,7 @@ export class ContractFixture {
 	}
 
 	instance(options: InstanceOptions = {}): Flume {
-		return this.instances.connected(options);
+		return this.instances.opened(options);
 	}
 
 	instanceRefusingAcknowledgements(

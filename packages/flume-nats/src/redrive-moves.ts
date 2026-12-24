@@ -30,8 +30,7 @@ export class RedriveMoves {
 				body: envelope,
 				messageId: redriveMessageId(source),
 				signals: [],
-				missing: (cause) =>
-					new TopologyLostError({ lost: ["messages"], cause }),
+				lost: (cause) => new TopologyLostError({ lost: ["messages"], cause }),
 			});
 
 			await deleteParked(

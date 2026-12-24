@@ -18,7 +18,7 @@ export class NatsParkingPublisher implements ParkingPublisher {
 			body: frame,
 			messageId,
 			signals: [signal],
-			missing: (cause) => new ParkingLostError(cause),
+			lost: (cause) => new ParkingLostError(cause),
 		});
 	}
 }

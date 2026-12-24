@@ -90,22 +90,23 @@ export class RetentionSweeper {
 	}
 
 	private run(turns: SweepTurns): void {
-		void this.inFlight.track(this.readTotals(turns.topic));
+		void this.inFlight.track(this.refreshCounts(turns.topic));
 		void this.inFlight.track(turns.run());
 	}
 
 	private async recordLoss(loss: Loss): Promise<void> {
 		const landed = await this.losses.record(loss);
 
-		if (landed) await this.readTotals(loss.subscription.topic);
+		if (landed) await this.refreshCounts(loss.subscription.topic);
 	}
 
-	private async readTotals(topic: Topic): Promise<void> {
+	private async refreshCounts(topic: Topic): Promise<void> {
 		const { store } = this.options;
 
 		await this.reporting(topic, async () => {
 			this.totals.set(topic.name, await store.gaps(topic));
 		});
+
 		await this.reporting(topic, async () => {
 			this.backlogs.set(topic.name, await store.backlog(topic));
 		});
@@ -117,7 +118,8 @@ export class RetentionSweeper {
 		await this.losses.recordPending(topic);
 
 		await this.reporting(topic, () => this.cleanup.clean(turn));
-		await this.readTotals(topic);
+
+		await this.refreshCounts(topic);
 	}
 
 	private async reporting(

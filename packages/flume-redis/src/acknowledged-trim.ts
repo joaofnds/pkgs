@@ -24,7 +24,7 @@ export interface AcknowledgedTrimOptions {
 
 export class AcknowledgedTrim {
 	private rest: Deadline;
-	private trailing?: CancelTimer;
+	private cancelTrailing?: CancelTimer;
 	private runs: Promise<void> = Promise.resolve();
 	private readonly stopping = new AbortController();
 	private readonly permissions: SweepPermissions;
@@ -48,7 +48,8 @@ export class AcknowledgedTrim {
 	}
 
 	acknowledged(): void {
-		if (this.stopping.signal.aborted || this.trailing !== undefined) return;
+		if (this.stopping.signal.aborted || this.cancelTrailing !== undefined)
+			return;
 
 		if (this.rest.passed) {
 			this.run();
@@ -56,16 +57,18 @@ export class AcknowledgedTrim {
 			return;
 		}
 
-		this.trailing = this.rest.onExpiry(() => {
-			this.trailing = undefined;
+		this.cancelTrailing = this.rest.onExpiry(() => {
+			this.cancelTrailing = undefined;
 			this.run();
 		});
 	}
 
 	async stop(): Promise<void> {
 		this.stopping.abort();
-		this.trailing?.();
-		this.trailing = undefined;
+
+		this.cancelTrailing?.();
+		this.cancelTrailing = undefined;
+
 		await this.runs;
 	}
 

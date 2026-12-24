@@ -127,6 +127,7 @@ export class DeclarationWait {
 		switch (outcome.kind) {
 			case "declared":
 				this.options.drifted(outcome.drift);
+
 				await this.options.admit(subscription, outcome.settings);
 
 				return false;

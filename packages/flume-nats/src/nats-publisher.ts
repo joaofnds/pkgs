@@ -46,7 +46,7 @@ export class NatsPublisher implements Publisher {
 				body,
 				...(deduplication && { messageId: messageIdOf(eventId) }),
 				signals: [],
-				missing: (cause) => new PublishRejectedError("lost", eventId, cause),
+				lost: (cause) => new PublishRejectedError("lost", eventId, cause),
 			});
 		} catch (cause) {
 			throw await publishFailure(session.connection, eventId, cause);

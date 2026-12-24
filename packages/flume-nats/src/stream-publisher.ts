@@ -10,7 +10,7 @@ export interface StreamMessage {
 	readonly body: Bytes;
 	readonly messageId?: string;
 	readonly signals: readonly AbortSignal[];
-	readonly missing: (cause: unknown) => Error;
+	readonly lost: (cause: unknown) => Error;
 }
 
 export interface PublishingSession {
@@ -40,7 +40,7 @@ export class StreamPublisher {
 		body,
 		messageId,
 		signals,
-		missing,
+		lost,
 	}: StreamMessage): Promise<PubAck> {
 		const { client, state } = this.session();
 		const { clock, random } = this.instance;
@@ -57,7 +57,7 @@ export class StreamPublisher {
 			);
 		} catch (cause) {
 			if (foundNoResponder(cause) && (await this.missing.has(stream)))
-				throw missing(cause);
+				throw lost(cause);
 
 			throw cause;
 		}

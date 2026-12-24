@@ -60,7 +60,7 @@ export async function deliveryEvidenceScenario(
 	return new DeliveryEvidenceRun(controls).result();
 }
 
-interface Opened {
+interface OpenedInstance {
 	readonly app: LedgerInstance;
 	readonly destination: LedgerDestination;
 }
@@ -110,7 +110,7 @@ class DeliveryEvidenceRun {
 		};
 	}
 
-	private async settleBeforeTheCut(initial: Opened): Promise<void> {
+	private async settleBeforeTheCut(initial: OpenedInstance): Promise<void> {
 		const { app } = initial;
 		const topic = this.controls.topic;
 
@@ -137,7 +137,7 @@ class DeliveryEvidenceRun {
 		);
 	}
 
-	private open(phase: DeliveryEvidencePhase): Opened {
+	private open(phase: DeliveryEvidencePhase): OpenedInstance {
 		const app = this.ledger.instance({
 			namespace: "delivery-evidence",
 			broker: this.controls.broker(phase),
@@ -181,7 +181,10 @@ class DeliveryEvidenceRun {
 		);
 	}
 
-	private async observeParking({ app, destination }: Opened): Promise<void> {
+	private async observeParking({
+		app,
+		destination,
+	}: OpenedInstance): Promise<void> {
 		for (const parked of await this.parked(app)) {
 			if (parked.kind !== "dead-letter")
 				throw new Error("the broker parked a record it could not read", {

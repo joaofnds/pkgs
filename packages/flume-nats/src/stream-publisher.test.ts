@@ -24,7 +24,7 @@ describe(StreamPublisher, () => {
 				subject: "flume.t.orders",
 				body: new Uint8Array(),
 				signals: [],
-				missing: (cause) => new Error("stream missing", { cause }),
+				lost: (cause) => new Error("stream missing", { cause }),
 			}),
 		);
 

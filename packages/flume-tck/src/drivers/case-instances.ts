@@ -44,7 +44,7 @@ export class CaseInstances {
 		private readonly names: CaseNames,
 	) {}
 
-	connected(options: InstanceOptions): Flume {
+	opened(options: InstanceOptions): Flume {
 		return this.through(
 			(instance) =>
 				options.deduplication
