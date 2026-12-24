@@ -118,10 +118,9 @@ export function subscriptionOfEntrySubject(
 	topic: Topic,
 	subject: string,
 ): SubscriptionAddress | undefined {
-	const prefix = subscriptionEntriesPrefix(topic);
-	if (!subject.startsWith(prefix)) return undefined;
+	const { length } = subscriptionEntriesPrefix(topic);
 
-	return subscriptionNamed(topic, subject.slice(prefix.length).split("."));
+	return subscriptionNamed(topic, subject.slice(length).split("."));
 }
 
 export function subscriptionOfConsumer(
