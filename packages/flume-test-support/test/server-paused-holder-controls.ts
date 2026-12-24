@@ -1,11 +1,10 @@
 import {
+	FakeBroker,
 	FakeClock,
-	FakeDeliveredMessage,
 	FakeRandom,
 	FakeServer,
 } from "@joaofnds/flume/testing";
 import { PausedHolderControls } from "../src/paused-holder-scenario";
-import { TappedBroker } from "../src/tapped-broker";
 import { serverPendingDeliveries } from "./server-pending-deliveries";
 
 const LEASE_MS = 5_000;
@@ -14,7 +13,7 @@ export function serverPausedHolderControls(
 	server: FakeServer,
 	clock: FakeClock,
 ): PausedHolderControls {
-	const held: FakeDeliveredMessage[] = [];
+	const paused: FakeBroker[] = [];
 	const releases: (() => void)[] = [];
 
 	return {
@@ -28,17 +27,13 @@ export function serverPausedHolderControls(
 		broker: (role) => (instance) => {
 			const broker = server.connect(instance);
 
-			if (role === "other") return broker;
+			if (role === "paused") paused.push(broker);
 
-			return new TappedBroker(broker, {
-				delivered: (_sub, message) => {
-					if (message instanceof FakeDeliveredMessage) held.push(message);
-					return message;
-				},
-			});
+			return broker;
 		},
 		pause: async () => {
-			for (const message of held) releases.push(message.holdExtensions());
+			for (const message of paused.flatMap(({ deliveries }) => deliveries))
+				releases.push(message.holdExtensions());
 		},
 		resume: async () => {
 			for (const release of releases.splice(0)) release();

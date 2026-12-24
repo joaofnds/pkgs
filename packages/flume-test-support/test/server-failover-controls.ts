@@ -1,7 +1,7 @@
 import { DeliveredMessage, SettlementUnconfirmedError } from "@joaofnds/flume";
 import {
+	FakeBroker,
 	FakeClock,
-	FakeDeliveredMessage,
 	FakeRandom,
 	FakeServer,
 } from "@joaofnds/flume/testing";
@@ -23,11 +23,11 @@ export function serverFailoverControls(
 		handBackAfterMs = RECLAIM_AFTER_FAILOVER_MS,
 	}: { readonly handBackAfterMs?: number } = {},
 ): FailoverControls {
-	const held: FakeDeliveredMessage[] = [];
+	const holders: FakeBroker[] = [];
 	const releases: (() => void)[] = [];
-	const holderCounts = new Map<string, number>();
 	const lost: DeliveredMessage[] = [];
 	let failedOver = false;
+	const heldDeliveries = () => holders.flatMap(({ deliveries }) => deliveries);
 
 	return {
 		clock,
@@ -41,32 +41,32 @@ export function serverFailoverControls(
 		broker: (role) => (instance) => {
 			const broker = server.connect(instance);
 
-			if (role === "claimant")
-				return new TappedBroker(broker, {
-					delivered: (_sub, message) =>
-						!failedOver &&
-						message.deliveryCount > 1 &&
-						keyOfMessage(message) === "held"
-							? withLostAcknowledgement(message, lost)
-							: message,
-				});
+			if (role === "holder") {
+				holders.push(broker);
+
+				return broker;
+			}
 
 			return new TappedBroker(broker, {
-				delivered: (_sub, message) => {
-					if (message instanceof FakeDeliveredMessage) {
-						held.push(message);
-						holderCounts.set(message.id, message.deliveryCount);
-					}
-					return message;
-				},
+				delivered: (_sub, message) =>
+					!failedOver &&
+					message.deliveryCount > 1 &&
+					keyOfMessage(message) === "held"
+						? withLostAcknowledgement(message, lost)
+						: message,
 			});
 		},
 		stopReplication: async () => {},
-		deliveryCountOnReplica: async ({ messageId }) =>
-			failedOver ? 0 : (holderCounts.get(messageId) ?? 0),
+		deliveryCountOnReplica: async ({ messageId }) => {
+			if (failedOver) return 0;
+
+			const latest = heldDeliveries().findLast(({ id }) => id === messageId);
+			return latest?.deliveryCount ?? 0;
+		},
 		settledOnReplica: async () => [],
 		stallHolder: async () => {
-			for (const message of held) releases.push(message.holdExtensions());
+			for (const message of heldDeliveries())
+				releases.push(message.holdExtensions());
 		},
 		resumeHolder: async () => {
 			for (const release of releases.splice(0)) release();
@@ -74,7 +74,7 @@ export function serverFailoverControls(
 		failover: async () => {
 			failedOver = true;
 
-			for (const message of held)
+			for (const message of heldDeliveries())
 				message.failExtensionsWith(new SettlementUnconfirmedError());
 
 			for (const message of lost.splice(0)) void message.nack(handBackAfterMs);
