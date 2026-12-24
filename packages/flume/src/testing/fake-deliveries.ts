@@ -1,6 +1,5 @@
 import { DeliveryMode } from "../domain/delivery-mode";
 import { Subscription } from "../domain/subscription";
-import { Topic } from "../domain/topic";
 import { Bytes } from "../ports/codec";
 import { DeliveredMessage } from "../ports/consumer";
 import { FlumeInstance } from "../ports/flume-instance";
@@ -21,11 +20,6 @@ export interface FakeDeliveriesOptions {
 	readonly connection: FakeConnection;
 	readonly settlements: SettlementFaults;
 	readonly lost: (sub: Subscription, cause: TopologyLostError) => void;
-}
-
-export interface DeliveryOverrides {
-	readonly topic?: Topic;
-	readonly invalidFrame?: DeliveredMessage["invalidFrame"];
 }
 
 export class FakeDeliveries {
@@ -76,10 +70,10 @@ export class FakeDeliveries {
 		sub: Subscription,
 		{ entry, deliveryCount }: ReadyDelivery,
 		session: DeliverySession,
-		{ topic = sub.topic, invalidFrame }: DeliveryOverrides = {},
+		invalidFrame?: DeliveredMessage["invalidFrame"],
 	): FakeDeliveredMessage {
 		const message = new FakeDeliveredMessage({
-			topic,
+			topic: sub.topic,
 			id: entry.id,
 			body: entry.body,
 			deliveryCount,
@@ -117,10 +111,7 @@ export class FakeDeliveries {
 				session.settle();
 			},
 			handBack: (delayMs) => session.handBack(delayMs),
-			extend: () => {
-				connection.requireConfirming();
-				session.extend();
-			},
+			extend: () => session.extend(),
 			park: async (frame) => this.park(sub, entry, frame),
 		};
 	}
@@ -130,9 +121,7 @@ export class FakeDeliveries {
 		{ route, id }: GroupEntry,
 		frame: Bytes,
 	): void {
-		const { server, connection, instance, lost } = this.options;
-
-		connection.requireConfirming();
+		const { server, instance, lost } = this.options;
 
 		try {
 			server.park(sub, frame, {

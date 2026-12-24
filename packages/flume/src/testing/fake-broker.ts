@@ -46,7 +46,6 @@ import { TopologyFaults } from "./topology-faults";
 export interface FreshMessage {
 	readonly id: string;
 	readonly body: Bytes;
-	readonly topic?: Topic;
 	readonly storedAtServerMs?: number;
 	readonly invalidFrame?: DeliveredMessage["invalidFrame"];
 }
@@ -143,10 +142,6 @@ export class FakeBroker implements Broker {
 		return this.retentionSweep;
 	}
 
-	get sweeps(): number {
-		return this.retentionSweep.sweeps;
-	}
-
 	get heldPublishes(): readonly HeldPublish[] {
 		return this.held.all;
 	}
@@ -165,8 +160,6 @@ export class FakeBroker implements Broker {
 
 	async connect(signal: AbortSignal): Promise<void> {
 		await this.connection.dialled(signal);
-
-		this.consumers.reconnect();
 	}
 
 	async close(signal: AbortSignal): Promise<void> {
@@ -436,7 +429,7 @@ export class FakeBroker implements Broker {
 
 	private async deliver(
 		sub: Subscription,
-		{ id, body, count, topic, storedAtServerMs, invalidFrame }: RepeatedMessage,
+		{ id, body, count, storedAtServerMs, invalidFrame }: RepeatedMessage,
 	): Promise<FakeDeliveredMessage> {
 		const member = this.consumers.receiving(sub);
 		const delivered = this.outgoing.message(
@@ -456,7 +449,7 @@ export class FakeBroker implements Broker {
 				handBack: () => {},
 				extend: () => {},
 			},
-			{ topic, invalidFrame },
+			invalidFrame,
 		);
 
 		await member.deliver(delivered);

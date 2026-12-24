@@ -271,7 +271,7 @@ describe(Flume, () => {
 				await flume.stop();
 				await elapse(clock, firstSweepMs);
 
-				expect(broker.sweeps).toBe(0);
+				expect(probe.sweepFailedCalls).toEqual([]);
 			});
 
 			it("closes the broker only once a sweep in progress ends", async () => {

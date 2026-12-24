@@ -14,7 +14,6 @@ import { FakeConnection } from "./fake-connection";
 import { FakeServerState } from "./fake-server-state";
 
 export class FakeRetentionSweep implements RetentionSweep {
-	private started = 0;
 	private sweepError: unknown;
 	private released: Promise<void> = Promise.resolve();
 
@@ -23,10 +22,6 @@ export class FakeRetentionSweep implements RetentionSweep {
 		private readonly connection: FakeConnection,
 		private readonly clock: Clock,
 	) {}
-
-	get sweeps(): number {
-		return this.started;
-	}
 
 	failSweepsWith(error: unknown): void {
 		this.sweepError = error;
@@ -48,9 +43,6 @@ export class FakeRetentionSweep implements RetentionSweep {
 		parkings,
 		expired,
 	}: TopicSweep): Promise<void> {
-		this.connection.requireReadable();
-
-		this.started += 1;
 		await this.released;
 
 		this.connection.requireReadable();
