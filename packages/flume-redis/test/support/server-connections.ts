@@ -40,16 +40,6 @@ export class ServerConnections {
 		return reader.id;
 	}
 
-	async waitingReaderIdsOf(instance: FlumeInstance): Promise<number[]> {
-		const clients = await this.client.clientList();
-		return clients
-			.filter(
-				({ name, flags }) =>
-					name.startsWith(`flume:${instance.id}:read:`) && flags.includes("b"),
-			)
-			.map(({ id }) => id);
-	}
-
 	async untilDialledAgain(
 		name: string,
 		{
@@ -100,5 +90,15 @@ export class ServerConnections {
 
 	async kill(id: number): Promise<void> {
 		await this.client.clientKill({ filter: "ID", id });
+	}
+
+	private async waitingReaderIdsOf(instance: FlumeInstance): Promise<number[]> {
+		const clients = await this.client.clientList();
+		return clients
+			.filter(
+				({ name, flags }) =>
+					name.startsWith(`flume:${instance.id}:read:`) && flags.includes("b"),
+			)
+			.map(({ id }) => id);
 	}
 }

@@ -182,8 +182,7 @@ describe(RedisBroker, () => {
 				);
 				const failures: unknown[] = [];
 				consumer.lifetime.observeReadFailures((cause) => failures.push(cause));
-				const [reader = 0] =
-					await server.connections.waitingReaderIdsOf(instance);
+				const reader = await server.connections.readingIdOf(instance);
 
 				await server.connections.kill(reader);
 				await server.connections.untilReadWaits(instance, [reader]);

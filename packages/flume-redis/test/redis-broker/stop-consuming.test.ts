@@ -43,7 +43,8 @@ describe(RedisBroker, () => {
 				await underWay;
 
 				const stopped = consumer.stop();
-				await broker.topology.serverTime();
+				const serverHasTheStop = broker.topology.serverTime();
+				await serverHasTheStop;
 				proxy.resume();
 				await stopped;
 
@@ -122,8 +123,7 @@ describe(RedisBroker, () => {
 					asUser({ name: user.name, server: proxy.url }),
 				);
 				const refusals: unknown[] = [];
-				const [reader = 0] =
-					await server.connections.waitingReaderIdsOf(instance);
+				const reader = await server.connections.readingIdOf(instance);
 				proxy.holdNew();
 				await server.connections.kill(reader);
 				await pollUntil(
@@ -146,9 +146,9 @@ describe(RedisBroker, () => {
 					brokers,
 					proxy.url,
 				);
-				const first = await server.connections.waitingReaderIdsOf(instance);
+				const first = await server.connections.readingIdOf(instance);
 				proxy.sever();
-				await server.connections.untilReadWaits(instance, first);
+				await server.connections.untilReadWaits(instance, [first]);
 				proxy.lingerUpstreams();
 
 				await consumer.stop();
@@ -160,8 +160,7 @@ describe(RedisBroker, () => {
 			it("reads nothing on a connection it reopened until the server has said it takes writes", async () => {
 				using proxy = await FaultProxy.start(brokerUrl());
 				const { instance } = await waitingRead(server, brokers, proxy.url);
-				const [first = 0] =
-					await server.connections.waitingReaderIdsOf(instance);
+				const first = await server.connections.readingIdOf(instance);
 
 				const commands = await monitored(server.client, async () => {
 					const unanswered = proxy.dropRepliesAfter("\r\nINFO\r\n");
@@ -180,8 +179,7 @@ describe(RedisBroker, () => {
 					brokers,
 					proxy.url,
 				);
-				const [first = 0] =
-					await server.connections.waitingReaderIdsOf(instance);
+				const first = await server.connections.readingIdOf(instance);
 				await using fault = await server.faults.replicaOfMissingPrimary();
 				await server.connections.kill(first);
 				await pollUntil(

@@ -5,7 +5,7 @@ import {
 	SystemRandom,
 	Topic,
 } from "@joaofnds/flume";
-import { rejectionOf } from "@joaofnds/flume-test-support";
+import { rejectionOf, runThenCleanUp } from "@joaofnds/flume-test-support";
 import { RedisBroker } from "../../src/redis-broker";
 import { topicStreamKey } from "../../src/redis-keys";
 import { BillingInstances } from "../support/billing-instances";
@@ -24,8 +24,10 @@ describe(RedisBroker, () => {
 		}, 120_000);
 
 		afterEach(async () => {
-			await replicated.resumeReplica();
-			await instances.stop();
+			await runThenCleanUp(
+				() => replicated.resumeReplica(),
+				[() => instances.stop()],
+			);
 		});
 
 		afterAll(async () => {
