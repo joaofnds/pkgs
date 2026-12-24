@@ -22,15 +22,19 @@ export class StreamsService
 	private readonly LATEST_ID = "$";
 	private readonly READ_RETRY_DELAY_MS = 1000;
 	private readonly logger = new Logger(StreamsService.name);
-	private readonly throughput = new Throughput(60, 1000);
 	private readonly stopping = new AbortController();
+	private readonly throughput: Throughput;
 
 	constructor(
 		private readonly connection: RedisConnection,
 		private readonly options: StreamsConnectorOptions,
 		private readonly deadLetters: DeadLetters,
 		@Inject(NodeTimers) private readonly timers: Timers,
-	) {}
+	) {
+		this.throughput = new Throughput(60, 1000, timers.ticker(), () =>
+			timers.now(),
+		);
+	}
 
 	async onApplicationBootstrap() {
 		await this.createGroups(this.LATEST_ID);

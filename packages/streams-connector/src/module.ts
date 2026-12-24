@@ -4,6 +4,7 @@ import { DeadLetters } from "./dead-letters";
 import { NodeTimers } from "./node-timers";
 import { StreamsConnectorOptions } from "./options";
 import { StreamsService } from "./service";
+import { SystemRandom } from "./system-random";
 
 export interface StreamsConnectorModuleAsyncOptions {
 	useFactory: (
@@ -24,6 +25,7 @@ export class StreamsConnectorModule {
 					useFactory: options.useFactory,
 					inject: options.inject,
 				},
+				SystemRandom,
 				NodeTimers,
 				RedisConnection,
 				DeadLetters,

@@ -149,11 +149,11 @@ export class FakeApp {
 	}
 
 	async untilReadFails() {
-		await this.timers.untilPaused(this.READ_RETRY_DELAY_MS);
+		await this.timers.untilPausedBeforeRetry(this.READ_RETRY_DELAY_MS);
 	}
 
 	async retryRead() {
-		await this.timers.elapse(this.READ_RETRY_DELAY_MS);
+		await this.timers.elapseBeforeRetry(this.READ_RETRY_DELAY_MS);
 	}
 
 	/** Waits until every connection was found dead by its unanswered ping. */

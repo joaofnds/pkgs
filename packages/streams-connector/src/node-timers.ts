@@ -1,9 +1,14 @@
 import { setTimeout } from "node:timers/promises";
-import { Injectable } from "@nestjs/common";
+import { SetIntervalTicker } from "@joaofnds/throughput";
+import { Inject, Injectable } from "@nestjs/common";
+import type { Random } from "./random";
+import { SystemRandom } from "./system-random";
 import { Timers } from "./timers";
 
 @Injectable()
 export class NodeTimers implements Timers {
+	constructor(@Inject(SystemRandom) private readonly random: Random) {}
+
 	async pause(ms: number, signal: AbortSignal) {
 		try {
 			await setTimeout(ms, undefined, { signal });
@@ -13,6 +18,14 @@ export class NodeTimers implements Timers {
 	}
 
 	async pauseBeforeRetry(ms: number, signal: AbortSignal) {
-		await this.pause(ms * (1 + Math.random()), signal);
+		await this.pause(ms * (1 + this.random.fraction()), signal);
+	}
+
+	ticker() {
+		return new SetIntervalTicker();
+	}
+
+	now() {
+		return Date.now();
 	}
 }

@@ -186,7 +186,8 @@
 				"packages/streams-connector/src/**",
 				"!packages/flume/src/clock/system-clock.ts",
 				"!packages/flume/src/random/system-random.ts",
-				"!packages/streams-connector/src/node-timers.ts"
+				"!packages/streams-connector/src/node-timers.ts",
+				"!packages/streams-connector/src/system-random.ts"
 			]
 		},
 		{
