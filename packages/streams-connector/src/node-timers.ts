@@ -5,7 +5,11 @@ import { Timers } from "./timers";
 @Injectable()
 export class NodeTimers implements Timers {
 	async pause(ms: number, signal: AbortSignal) {
-		await Promise.allSettled([setTimeout(ms, undefined, { signal })]);
+		try {
+			await setTimeout(ms, undefined, { signal });
+		} catch (error) {
+			if (!signal.aborted) throw error;
+		}
 	}
 
 	async pauseBeforeRetry(ms: number, signal: AbortSignal) {
