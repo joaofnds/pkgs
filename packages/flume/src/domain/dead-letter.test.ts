@@ -12,6 +12,7 @@ import {
 import { anError } from "../test-support/an-error";
 import { deadLetterFrame } from "../test-support/dead-letter-frame";
 import { envelopeBytes } from "../test-support/envelope-bytes";
+import { metadataFrame } from "../test-support/metadata-frame";
 import { parkingDetails } from "../test-support/parking-details";
 import { unreadableMetadata } from "../test-support/unreadable-metadata";
 import { DeadLetter, MAX_METADATA_BYTES, ParkingDetails } from "./dead-letter";
@@ -438,6 +439,57 @@ describe(DeadLetter, () => {
 		])("refuses %s", (_, bytes, field) => {
 			expect(() => DeadLetter.parse(bytes)).toThrow(
 				anError(InvalidDeadLetterError, { field }),
+			);
+		});
+	});
+
+	describe("when its metadata cannot be decoded", () => {
+		const encoder = new TextEncoder();
+		const body = Uint8Array.of(0xfe);
+
+		it("refuses metadata that is not JSON, with the parse error as cause", () => {
+			const frame = metadataFrame(4, encoder.encode("{"), body);
+
+			expect(() => DeadLetter.parse(frame)).toThrow(
+				anError(InvalidDeadLetterError, {
+					field: "metadata",
+					cause: anError(SyntaxError),
+				}),
+			);
+		});
+
+		it("refuses metadata that is not UTF-8, with the decoding error as cause", () => {
+			const metadata = encoder.encode(
+				JSON.stringify(unreadableMetadata(storedDestination)),
+			);
+
+			metadata[metadata.indexOf("7".charCodeAt(0))] = 0xff;
+
+			expect(() => DeadLetter.parse(metadataFrame(4, metadata, body))).toThrow(
+				anError(InvalidDeadLetterError, {
+					field: "metadata",
+					cause: anError(TypeError),
+				}),
+			);
+		});
+
+		it("refuses a frame that declares no metadata", () => {
+			const frame = metadataFrame(4, new Uint8Array(), body);
+
+			expect(() => DeadLetter.parse(frame)).toThrow(
+				anError(InvalidDeadLetterError, { field: "metadata length" }),
+			);
+		});
+
+		it("refuses metadata one byte past its bound", () => {
+			const metadata = encoder.encode(
+				JSON.stringify(unreadableMetadata(storedDestination)).padEnd(
+					MAX_METADATA_BYTES + 1,
+				),
+			);
+
+			expect(() => DeadLetter.parse(metadataFrame(4, metadata, body))).toThrow(
+				anError(InvalidDeadLetterError, { field: "metadata length" }),
 			);
 		});
 	});
