@@ -47,6 +47,11 @@ These go in the third argument of `on()`.
 | `delivery` | competing | competing, broadcast | whether instances share events or each see all |
 | `from` | `"new"` | `"new"`, `"retained"` (competing only) | where a new subscription starts |
 
+A slot is busy for one handler run and about one trip to the server, so `slots` caps how
+fast an instance works. Raise it when events wait while the instance has CPU to spare.
+Do so first on a server that syncs every write to disk, where each trip waits for the
+disk.
+
 ## Broadcast gives every instance every event
 
 ```ts
