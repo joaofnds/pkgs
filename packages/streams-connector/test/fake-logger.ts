@@ -14,6 +14,10 @@ export class FakeLogger implements LoggerService {
 		this.events.emit("error-logged");
 	}
 
+	get failuresToMove() {
+		return this.errors.filter((error) => error.startsWith("failed to move"));
+	}
+
 	async untilError() {
 		await once(this.events, "error-logged");
 	}

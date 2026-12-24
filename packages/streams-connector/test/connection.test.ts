@@ -1,10 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { ChildProcess, fork } from "node:child_process";
-import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { join } from "node:path";
 import { FaultProxy, rejectionOf } from "@joaofnds/flume-test-support";
-import { EventEmitter2 } from "@nestjs/event-emitter";
 import { ErrorReply } from "redis";
 import { FakeApp } from "./fake-app";
 import { StreamDriver } from "./stream-driver";
@@ -20,14 +18,7 @@ describe("connection to Redis", () => {
 
 	beforeEach(async () => {
 		proxy = await FaultProxy.start(redisUrl);
-
-		const name = randomUUID();
-		app = new FakeApp({
-			name,
-			send: `${name}-sent`,
-			receive: name,
-			eventEmitter: new EventEmitter2(),
-		});
+		app = FakeApp.withOwnStreams();
 		app.options.redis.url = proxy.url;
 		received = new StreamDriver({
 			stream: app.receive,
@@ -38,7 +29,11 @@ describe("connection to Redis", () => {
 	});
 
 	afterEach(async () => {
-		await Promise.all([app.stop(), received.disconnect(), sent.disconnect()]);
+		await Promise.all([
+			app.stopNow(),
+			received.disconnect(),
+			sent.disconnect(),
+		]);
 		proxy.close();
 	});
 
@@ -49,12 +44,8 @@ describe("connection to Redis", () => {
 			await disconnected;
 		});
 
-		it("stops at once", async () => {
-			const start = performance.now();
-
-			await app.stop();
-
-			expect(performance.now() - start).toBeLessThan(500);
+		it("stops without waiting for Redis", async () => {
+			expect(await app.stop()).toBeUndefined();
 		});
 
 		it("does not start", async () => {
@@ -66,19 +57,21 @@ describe("connection to Redis", () => {
 
 	describe("when Redis never answers the app that stops", () => {
 		it("stops", async () => {
-			proxy.dropRepliesAfter("QUIT");
+			proxy.stall();
 
-			expect(await app.stop()).toBeUndefined();
+			expect(await app.stopNow()).toBeUndefined();
 		});
 	});
 
 	describe("when Redis is slow while the app stops", () => {
 		it("sends the event it was sending", async () => {
-			await sent.stall(300);
-
+			const sending = proxy.stallOn("XADD");
 			const emitted = app.emit("A");
-			await app.stop();
-			await emitted;
+			await sending;
+
+			const stopped = app.stop();
+			proxy.resume();
+			await Promise.all([stopped, emitted]);
 
 			expect(await sent.payloads()).toEqual(["A"]);
 		});
@@ -92,18 +85,13 @@ describe("connection to Redis", () => {
 		});
 
 		it("logs no error for the reclaim it cuts short", async () => {
-			app.pauseReclaim();
-			app.handle = () => new Promise(() => {});
-			const unfinished = await received.add({ payload: "A" });
-			await received.untilDelivered(unfinished, 1);
-			await received.leaveIdle([unfinished], app.options.reclaim.minIdleTime);
-			const reclaiming = proxy.stallOn("XAUTOCLAIM");
-			app.resumeReclaim();
+			const reclaiming = proxy.stallOn("XPENDING");
+			app.hangHandlers();
+			await received.addDelivered({ payload: "A" });
+			await app.startReclaim();
 			await reclaiming;
 
-			const stopped = app.stop();
-			proxy.resume();
-			await stopped;
+			await app.stopNow();
 
 			expect(app.logger.errors).toEqual([]);
 		});
@@ -145,6 +133,8 @@ describe("connection to Redis", () => {
 			await received.add({ payload: "A" });
 			proxy.acceptNew();
 
+			await app.retryRead();
+
 			expect(await arrival).toEqual(["A"]);
 		});
 
@@ -173,26 +163,35 @@ describe("connection to Redis", () => {
 	});
 
 	describe("when Redis refuses a read", () => {
-		it("waits before it reads again", async () => {
-			app.pauseReclaim();
+		beforeEach(async () => {
 			await received.replaceStream();
-			await app.logger.untilError();
-			const start = performance.now();
+			await app.untilReadFails();
+		});
 
-			await app.logger.untilError();
+		it("waits before it reads again", () => {
+			expect(app.logger.errors).toEqual(["failed to read events"]);
+		});
 
-			expect(performance.now() - start).toBeGreaterThan(500);
+		it("receives later events once Redis accepts a read", async () => {
+			const arrival = app.eventEmitter.waitFor(app.receive);
+			await received.removeStream();
+			await received.add({ payload: "A" });
+
+			await app.retryRead();
+
+			expect(await arrival).toEqual(["A"]);
 		});
 	});
 
 	describe("when the connection ends before a dead letter is acknowledged", () => {
 		it("announces the dead letter", async () => {
 			app.options.reclaim.maxDeliveries = 1;
-			app.handle = () => Promise.reject(new Error("oops"));
+			app.failHandlers();
+			const id = await received.addDelivered({ payload: "A" });
 			const announcement = app.eventEmitter.waitFor(`dead:${app.receive}`);
 			const acknowledged = proxy.dropRepliesAfter("XACK");
 
-			const id = await received.add({ payload: "A" });
+			await app.startReclaim();
 			await acknowledged;
 			proxy.sever();
 
@@ -203,38 +202,33 @@ describe("connection to Redis", () => {
 	});
 
 	describe("when Redis lost its data", () => {
-		beforeEach(async () => {
-			const arrival = app.eventEmitter.waitFor(app.receive);
-			await received.add({ payload: "old" });
-			await arrival;
-		});
-
 		it("receives the events sent before the group exists again", async () => {
-			const arrivals: unknown[] = [];
-			app.eventEmitter.on(app.receive, (args) => arrivals.push(args));
-			const last = app.eventEmitter.waitFor(
-				app.receive,
-				(args: unknown) => args === "B",
-			);
+			app.failHandlers();
+			await received.addDelivered({ payload: "old" });
 			await received.removeStream();
-
+			await app.untilReadFails();
 			await received.add({ payload: "A" });
 			await received.add({ payload: "B" });
-			await last;
 
-			expect(arrivals).toEqual(["A", "B"]);
+			await app.retryRead();
+			await app.untilAttempted("B");
+
+			expect(app.attempted).toEqual(["old", "A", "B"]);
 		});
 	});
 
 	describe("when Redis lost the consumer group", () => {
-		it("receives later events", async () => {
+		it("receives every event the stream holds", async () => {
+			app.failHandlers();
+			await received.addDelivered({ payload: "A" });
 			await received.removeGroup();
-			await received.untilGroupExists();
+			await app.untilReadFails();
+			await received.add({ payload: "B" });
 
-			const arrival = app.eventEmitter.waitFor(app.receive);
-			await received.add({ payload: "A" });
+			await app.retryRead();
+			await app.untilAttempted("B");
 
-			expect(await arrival).toEqual(["A"]);
+			expect(app.attempted).toEqual(["A", "A", "B"]);
 		});
 	});
 });

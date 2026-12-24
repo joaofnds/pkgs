@@ -1,6 +1,7 @@
 import { Abstract, DynamicModule, Type } from "@nestjs/common";
 import { RedisConnection } from "./connection";
 import { DeadLetters } from "./dead-letters";
+import { NodeTimers } from "./node-timers";
 import { StreamsConnectorOptions } from "./options";
 import { StreamsService } from "./service";
 
@@ -23,6 +24,7 @@ export class StreamsConnectorModule {
 					useFactory: options.useFactory,
 					inject: options.inject,
 				},
+				NodeTimers,
 				RedisConnection,
 				DeadLetters,
 				StreamsService,

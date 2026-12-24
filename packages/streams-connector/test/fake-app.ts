@@ -1,63 +1,72 @@
+import { randomUUID } from "node:crypto";
 import { EventEmitter2 } from "@nestjs/event-emitter";
 import { Test, TestingModule } from "@nestjs/testing";
 import { StreamsConnectorModule, StreamsConnectorOptions } from "../src";
+import { NodeTimers } from "../src/node-timers";
 import { Options } from "../src/types";
 import { FakeLogger } from "./fake-logger";
+import { FakeTimers } from "./fake-timers";
 
 export class FakeApp {
 	private readonly CLIENT_COUNT = 3;
+	private readonly READ_RETRY_DELAY_MS = 1000;
+	private readonly CLOSE_TIMEOUT_MS = 1000;
 	private disconnectedCount = 0;
-	app?: TestingModule;
-	received: unknown[] = [];
+	private app?: TestingModule;
+	private outcome = () => Promise.resolve();
+	readonly attempted: unknown[] = [];
+	readonly received: unknown[] = [];
 	readonly logger = new FakeLogger();
-	name: string;
-	send: string;
-	receive: string;
-	eventEmitter: EventEmitter2;
-	options: Options;
+	readonly timers = new FakeTimers();
+	readonly eventEmitter = new EventEmitter2();
+	readonly send: string;
+	readonly receive: string;
+	readonly options: Options;
 
 	constructor({
 		name,
 		send,
 		receive,
-		eventEmitter,
 	}: {
 		name: string;
 		send: string;
 		receive: string;
-		eventEmitter: EventEmitter2;
 	}) {
-		this.name = name;
 		this.send = send;
 		this.receive = receive;
-		this.eventEmitter = eventEmitter;
 
 		this.options = {
 			eventEmitter: this.eventEmitter,
 			redis: {
-				name: this.name,
+				name,
 				url: process.env.WORKSPACE_TEST_BROKER_URLS,
 				socket: {
 					reconnectStrategy: (retries) => this.countDisconnected(retries),
 				},
 			},
 			stream: {
-				group: `fake-app-${this.name}`,
-				consumer: `fake-app-consumer-${this.name}`,
+				group: `fake-app-${name}`,
+				consumer: `fake-app-consumer-${name}`,
 				readTimeout: 100,
 				maxLen: 1,
 				deadMaxLen: 1,
 			},
 			reclaim: {
-				interval: 100,
+				interval: 60_000,
 				count: 10,
 				throughputThreshold: 10,
-				minIdleTime: 100,
+				minIdleTime: 0,
 				maxDeliveries: 10,
 			},
 			sendEvents: [{ name: this.send, serialize: (a) => String(a) }],
 			receiveEvents: [{ name: this.receive, deserialize: (a) => a }],
 		};
+	}
+
+	static withOwnStreams() {
+		const name = randomUUID();
+
+		return new FakeApp({ name, send: `${name}-sent`, receive: name });
 	}
 
 	async start() {
@@ -68,27 +77,83 @@ export class FakeApp {
 				}),
 			],
 		})
+			.overrideProvider(NodeTimers)
+			.useValue(this.timers)
 			.setLogger(this.logger)
 			.compile();
 
 		await this.app.init();
 
-		this.eventEmitter.on(this.receive, async (args) => {
-			try {
-				await this.handle(args);
-			} catch (error) {
-				this.eventEmitter.emit("failed");
-				throw error;
-			}
-		});
+		this.eventEmitter.on(this.receive, (args) => this.handle(args));
 	}
 
 	async stop() {
 		await this.app?.close();
 	}
 
+	/** Stops the app and gives Redis no time to answer. */
+	async stopNow() {
+		const stopped = this.stop();
+		await Promise.race([
+			stopped,
+			this.timers.elapse(
+				this.options.stream.readTimeout + this.CLOSE_TIMEOUT_MS,
+			),
+		]);
+		await stopped;
+	}
+
 	async emit(args: unknown) {
 		await this.eventEmitter.emitAsync(this.send, args);
+	}
+
+	failHandlers() {
+		this.outcome = () => Promise.reject(new Error("oops"));
+	}
+
+	hangHandlers() {
+		this.outcome = () => new Promise(() => {});
+	}
+
+	mendHandlers() {
+		this.outcome = () => Promise.resolve();
+	}
+
+	async untilAttempted(args: unknown) {
+		if (this.attempted.includes(args)) return;
+
+		await this.eventEmitter.waitFor(
+			this.receive,
+			(emitted: unknown) => emitted === args,
+		);
+	}
+
+	async startReclaim() {
+		await this.timers.elapse(
+			this.options.reclaim.interval,
+			this.options.receiveEvents.length,
+		);
+	}
+
+	async untilReclaimed() {
+		await this.timers.untilPaused(
+			this.options.reclaim.interval,
+			this.options.receiveEvents.length,
+		);
+	}
+
+	/** Runs one reclaim of every stream to its end. */
+	async reclaim() {
+		await this.startReclaim();
+		await this.untilReclaimed();
+	}
+
+	async untilReadFails() {
+		await this.timers.untilPaused(this.READ_RETRY_DELAY_MS);
+	}
+
+	async retryRead() {
+		await this.timers.elapse(this.READ_RETRY_DELAY_MS);
 	}
 
 	async untilDisconnected() {
@@ -104,21 +169,11 @@ export class FakeApp {
 		return 100;
 	}
 
-	pauseReclaim() {
-		this.options.reclaim.throughputThreshold = 0;
-	}
+	private async handle(args: unknown) {
+		this.attempted.push(args);
 
-	resumeReclaim() {
-		this.options.reclaim.throughputThreshold = 10;
-	}
+		await this.outcome();
 
-	async recoverFromFailure() {
-		await this.eventEmitter.waitFor("failed");
-		this.handle = FakeApp.prototype.handle;
-		await this.eventEmitter.waitFor(this.receive);
-	}
-
-	async handle(args: unknown) {
-		this.received.push({ event: this.receive, args });
+		this.received.push(args);
 	}
 }

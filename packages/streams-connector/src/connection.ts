@@ -1,23 +1,29 @@
 import {
+	Inject,
 	Injectable,
 	Logger,
 	OnApplicationBootstrap,
 	OnApplicationShutdown,
 } from "@nestjs/common";
 import { createClient } from "redis";
+import { NodeTimers } from "./node-timers";
 import { StreamsConnectorOptions } from "./options";
+import type { Timers } from "./timers";
 
 @Injectable()
 export class RedisConnection
 	implements OnApplicationBootstrap, OnApplicationShutdown
 {
-	private readonly QUIT_TIMEOUT_MS = 1000;
+	private readonly CLOSE_TIMEOUT_MS = 1000;
 	private readonly logger = new Logger(RedisConnection.name);
 	readonly readClient: ReturnType<typeof createClient>;
 	readonly writeClient: ReturnType<typeof createClient>;
 	readonly reclaimClient: ReturnType<typeof createClient>;
 
-	constructor(private readonly options: StreamsConnectorOptions) {
+	constructor(
+		private readonly options: StreamsConnectorOptions,
+		@Inject(NodeTimers) private readonly timers: Timers,
+	) {
 		this.readClient = createClient(options.redis);
 		this.writeClient = createClient(options.redis);
 		this.reclaimClient = createClient(options.redis);
@@ -56,13 +62,20 @@ export class RedisConnection
 	}
 
 	private async disconnect(client: ReturnType<typeof createClient>) {
-		if (!client.isReady) return client.destroy();
+		if (client.isReady) await this.closeInTime(client);
 
-		const deadline = setTimeout(
-			() => client.destroy(),
-			this.options.stream.readTimeout + this.QUIT_TIMEOUT_MS,
+		client.destroy();
+	}
+
+	private async closeInTime(client: ReturnType<typeof createClient>) {
+		const closed = new AbortController();
+		const deadline = this.timers.pause(
+			this.options.stream.readTimeout + this.CLOSE_TIMEOUT_MS,
+			closed.signal,
 		);
 
-		await client.quit().finally(() => clearTimeout(deadline));
+		await Promise.race([client.close(), deadline]).finally(() =>
+			closed.abort(),
+		);
 	}
 }

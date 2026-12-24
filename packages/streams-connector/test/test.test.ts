@@ -1,6 +1,5 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { randomUUID } from "node:crypto";
-import { EventEmitter2 } from "@nestjs/event-emitter";
 import { StreamsConnectorModule } from "../src";
 import { FakeApp } from "./fake-app";
 import { StreamDriver } from "./stream-driver";
@@ -10,44 +9,36 @@ describe(StreamsConnectorModule, () => {
 	let appB: FakeApp;
 
 	beforeEach(async () => {
+		const name = randomUUID();
 		appA = new FakeApp({
-			name: "a",
-			send: "foo",
-			receive: "bar",
-			eventEmitter: new EventEmitter2(),
+			name: `${name}-a`,
+			send: `${name}-foo`,
+			receive: `${name}-bar`,
 		});
 		appB = new FakeApp({
-			name: "b",
-			send: "bar",
-			receive: "foo",
-			eventEmitter: new EventEmitter2(),
+			name: `${name}-b`,
+			send: `${name}-bar`,
+			receive: `${name}-foo`,
 		});
 		await Promise.all([appA.start(), appB.start()]);
 	});
 
 	afterEach(async () => {
-		await Promise.all([appA.stop(), appB.stop()]);
+		await Promise.all([appA.stopNow(), appB.stopNow()]);
 	});
 
-	it("events from one app are emitted in the other", async () => {
-		appA.emit("A");
-		await appB.eventEmitter.waitFor(appA.send);
-		expect(appB.received).toContainEqual({ event: appA.send, args: "A" });
+	it("emits the events of one app in the other", async () => {
+		const arrival = appB.eventEmitter.waitFor(appA.send);
 
-		appB.emit("B");
-		await appA.eventEmitter.waitFor(appB.send);
-		expect(appA.received).toContainEqual({ event: appB.send, args: "B" });
+		await appA.emit("A");
+		await arrival;
+
+		expect(appB.attempted).toEqual(["A"]);
 	});
 
 	describe("when an app only sends events", () => {
 		it("logs no error", async () => {
-			const name = randomUUID();
-			const app = new FakeApp({
-				name,
-				send: `${name}-sent`,
-				receive: name,
-				eventEmitter: new EventEmitter2(),
-			});
+			const app = FakeApp.withOwnStreams();
 			app.options.receiveEvents = [];
 
 			await app.start();
@@ -60,23 +51,16 @@ describe(StreamsConnectorModule, () => {
 
 	describe("when events were sent before an app first started", () => {
 		it("receives only later ones", async () => {
-			const name = randomUUID();
+			const app = FakeApp.withOwnStreams();
 			const stream = new StreamDriver({
-				stream: name,
-				group: name,
-				consumer: name,
-			});
-			const app = new FakeApp({
-				name,
-				send: `${name}-sent`,
-				receive: name,
-				eventEmitter: new EventEmitter2(),
+				stream: app.receive,
+				...app.options.stream,
 			});
 			await stream.connect();
 			await stream.add({ payload: "A" });
 
 			await app.start();
-			const arrival = app.eventEmitter.waitFor(name);
+			const arrival = app.eventEmitter.waitFor(app.receive);
 			await stream.add({ payload: "B" });
 			const received = await arrival;
 			await Promise.all([app.stop(), stream.disconnect()]);
@@ -85,29 +69,39 @@ describe(StreamsConnectorModule, () => {
 		});
 	});
 
-	describe("when handler fails", () => {
-		it("retries", async () => {
-			const originalHandler = appB.handle;
-			appB.handle = vi.fn(() => Promise.reject("oops"));
-
-			appA.emit("A");
-			await appB.eventEmitter.waitFor("failed");
-			expect(appB.handle).toHaveBeenCalled();
-			expect(appB.received).toHaveLength(0);
-
-			appB.handle = originalHandler;
-			await appB.eventEmitter.waitFor(appA.send);
-			expect(appB.received).toContainEqual({ event: appA.send, args: "A" });
+	describe("when a handler fails", () => {
+		beforeEach(async () => {
+			appB.failHandlers();
+			const arrival = appB.eventEmitter.waitFor(appA.send);
+			await appA.emit("A");
+			await arrival;
 		});
 
-		describe("when exceeds maxDeliveries", () => {
-			it("is not delivered a again", async () => {
-				appB.options.reclaim.maxDeliveries = 1;
-				appB.handle = vi.fn(() => Promise.reject("oops"));
+		it("retries the event", async () => {
+			appB.mendHandlers();
 
-				appA.emit("A");
-				await appB.eventEmitter.waitFor("dead:foo");
-				expect(appB.handle).toHaveBeenCalledTimes(1);
+			await appB.reclaim();
+
+			expect(appB.received).toEqual(["A"]);
+		});
+
+		describe("and the event has reached maxDeliveries", () => {
+			it("does not retry it", async () => {
+				appB.options.reclaim.maxDeliveries = 1;
+
+				await appB.reclaim();
+
+				expect(appB.attempted).toEqual(["A"]);
+			});
+		});
+
+		describe("and the app is busy", () => {
+			it("does not retry it", async () => {
+				appB.options.reclaim.throughputThreshold = 0;
+
+				await appB.reclaim();
+
+				expect(appB.attempted).toEqual(["A"]);
 			});
 		});
 	});

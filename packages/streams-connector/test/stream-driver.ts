@@ -40,18 +40,16 @@ export class StreamDriver {
 		return this.client.xAdd(this.stream, id, fields);
 	}
 
-	async addDelivered(count: number) {
-		const ids = await Promise.all(
-			Array.from({ length: count }, () => this.add({ payload: "A" })),
-		);
-		await this.client.xReadGroup(
-			this.group,
-			this.consumer,
-			{ key: this.stream, id: ">" },
-			{ COUNT: count },
-		);
+	/** Adds an event and waits until the app has received it. */
+	async addDelivered(fields: Record<string, string>, { id = "*" } = {}) {
+		const added = await this.add(fields, { id });
+		await this.untilDelivered(added);
 
-		return ids[ids.length - 1];
+		return added;
+	}
+
+	async addMany(count: number, fields: Record<string, string>) {
+		await Promise.all(Array.from({ length: count }, () => this.add(fields)));
 	}
 
 	async payloads() {
@@ -65,9 +63,15 @@ export class StreamDriver {
 	}
 
 	async deliveries(id: string) {
-		const [pending] = await this.pending(id);
+		const [{ deliveriesCounter }] = await this.pending(id);
 
-		return pending?.deliveriesCounter;
+		return deliveriesCounter;
+	}
+
+	async isPending(id: string) {
+		const pending = await this.pending(id);
+
+		return pending.length > 0;
 	}
 
 	async leaveIdle(ids: string[], milliseconds: number) {
@@ -81,26 +85,8 @@ export class StreamDriver {
 		);
 	}
 
-	async untilDelivered(id: string, times: number) {
-		await this.untilPending(
-			id,
-			(pending) => pending?.deliveriesCounter >= times,
-		);
-	}
-
-	async untilAcknowledged(id: string) {
-		await this.untilPending(id, (pending) => pending === undefined);
-	}
-
-	private async untilPending(
-		id: string,
-		condition: (pending: { deliveriesCounter: number }) => boolean,
-	) {
-		await this.until(async () => {
-			const [pending] = await this.pending(id);
-
-			return condition(pending);
-		});
+	private async untilDelivered(id: string) {
+		await this.until(() => this.isPending(id));
 	}
 
 	private async until(condition: () => Promise<boolean>) {
@@ -119,14 +105,6 @@ export class StreamDriver {
 		await this.client.xGroupDestroy(this.stream, this.group);
 	}
 
-	async untilGroupExists() {
-		await this.until(async () => {
-			const groups = await this.client.xInfoGroups(this.stream);
-
-			return groups.some(({ name }) => name === this.group);
-		});
-	}
-
 	async removeStream() {
 		await this.client.del(this.stream);
 	}
@@ -135,12 +113,22 @@ export class StreamDriver {
 		await this.client.set(this.stream, "not a stream");
 	}
 
-	async stall(milliseconds: number) {
-		await this.client.clientPause(milliseconds);
-	}
-
 	async addDeadLetter(id: string, fields: Record<string, string>) {
 		await this.client.xAdd(this.deadStream, id, fields);
+	}
+
+	async addDeadLetters(count: number) {
+		await Promise.all(
+			Array.from({ length: count }, (_, index) =>
+				this.addDeadLetter(`1-${index + 1}`, { payload: `old ${index + 1}` }),
+			),
+		);
+	}
+
+	async deadPayloads() {
+		const letters = await this.deadLetters();
+
+		return letters?.map(({ fields }) => fields.payload);
 	}
 
 	async deadLetters() {

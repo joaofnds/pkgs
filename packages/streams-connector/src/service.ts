@@ -1,6 +1,6 @@
-import { setTimeout } from "node:timers/promises";
 import { Throughput } from "@joaofnds/throughput";
 import {
+	Inject,
 	Injectable,
 	Logger,
 	OnApplicationBootstrap,
@@ -8,7 +8,9 @@ import {
 } from "@nestjs/common";
 import { RedisConnection } from "./connection";
 import { DeadLetters } from "./dead-letters";
+import { NodeTimers } from "./node-timers";
 import { StreamsConnectorOptions } from "./options";
+import type { Timers } from "./timers";
 import { Message } from "./types";
 
 @Injectable()
@@ -21,14 +23,13 @@ export class StreamsService
 	private readonly READ_RETRY_DELAY_MS = 1000;
 	private readonly logger = new Logger(StreamsService.name);
 	private readonly throughput = new Throughput(60, 1000);
-	private readonly reclaiming = new Set<string>();
-	private reclaimIntervalID?: ReturnType<typeof setInterval>;
-	private isStopping = false;
+	private readonly stopping = new AbortController();
 
 	constructor(
 		private readonly connection: RedisConnection,
 		private readonly options: StreamsConnectorOptions,
 		private readonly deadLetters: DeadLetters,
+		@Inject(NodeTimers) private readonly timers: Timers,
 	) {}
 
 	async onApplicationBootstrap() {
@@ -36,28 +37,24 @@ export class StreamsService
 		this.throughput.start();
 		this.writeEmittedEvents();
 		if (this.options.streams.length > 0) this.listen();
-		this.reclaimIntervalID = setInterval(
-			() => this.reclaim(),
-			this.options.reclaim.interval,
-		);
+		for (const stream of this.options.streams) this.reclaimPeriodically(stream);
 	}
 
 	onApplicationShutdown() {
-		this.isStopping = true;
-		clearInterval(this.reclaimIntervalID);
+		this.stopping.abort();
 		this.throughput.stop();
 	}
 
 	private async listen() {
-		while (true) {
+		while (!this.stopping.signal.aborted) {
 			try {
 				await this.createGroups(this.OLDEST_ID);
 				await this.readEvents();
 			} catch (error) {
-				if (this.isStopping) return;
+				if (this.stopping.signal.aborted) return;
 
 				this.logger.error("failed to read events", error);
-				await setTimeout(this.READ_RETRY_DELAY_MS);
+				await this.timers.pause(this.READ_RETRY_DELAY_MS, this.stopping.signal);
 			}
 		}
 	}
@@ -87,24 +84,25 @@ export class StreamsService
 		);
 	}
 
-	private reclaim() {
-		if (!this.shouldReclaim()) return;
+	private async reclaimPeriodically(stream: string) {
+		while (true) {
+			await this.timers.pause(
+				this.options.reclaim.interval,
+				this.stopping.signal,
+			);
+			if (this.stopping.signal.aborted) return;
 
-		for (const stream of this.options.streams) this.reclaimStream(stream);
+			if (this.shouldReclaim()) await this.reclaim(stream);
+		}
 	}
 
-	private async reclaimStream(stream: string) {
-		if (this.reclaiming.has(stream)) return;
-
-		this.reclaiming.add(stream);
+	private async reclaim(stream: string) {
 		try {
 			await this.retryIdleEvents(stream);
 		} catch (error) {
-			if (this.isStopping) return;
+			if (this.stopping.signal.aborted) return;
 
 			this.logger.error(`failed to reclaim events of ${stream}`, error);
-		} finally {
-			this.reclaiming.delete(stream);
 		}
 	}
 

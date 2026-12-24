@@ -30,6 +30,11 @@
 	"formatter": {
 		"enabled": false
 	},
+	"javascript": {
+		"parser": {
+			"unsafeParameterDecoratorsEnabled": true
+		}
+	},
 	"overrides": [
 		{
 			"includes": ["packages/flume*/src/**"],
