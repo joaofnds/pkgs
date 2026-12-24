@@ -301,6 +301,20 @@ describe(RedisBroker, () => {
 				expect(subscription.status).toBe("stopped");
 			});
 
+			it("leaves no timer behind when it stops while it pauses", async () => {
+				using subscription = await GatedSubscription.start(brokers, {
+					instance: createFlumeInstance({
+						clock,
+						random: new FakeRandom(0.5),
+					}),
+				});
+				await using _ = await subscription.readFromBusyServer(server.faults);
+
+				await brokers.close();
+
+				expect(clock.pendingTimers).toBe(0);
+			});
+
 			it("reads again once its pause has passed", async () => {
 				using subscription = await GatedSubscription.start(brokers, {
 					instance: createFlumeInstance({

@@ -25,6 +25,7 @@ import {
 	pollUntil,
 	rejectionOf,
 } from "@joaofnds/flume-test-support";
+import { InvalidRedisEntryError } from "../../src/invalid-redis-entry-error";
 import { RedisBroker } from "../../src/redis-broker";
 import {
 	acknowledgedTrimKey,
@@ -368,6 +369,25 @@ describe(RedisBroker, () => {
 				expect(Buffer.from(delivery.body).toString("latin1")).toBe(body);
 			},
 		);
+
+		it("names the fields it found", async () => {
+			const { broker, sub } = await brokers.declare();
+			await server.streams.appendEntry(topicStreamKey(sub.topic), [
+				"note",
+				"late",
+				"from",
+				"",
+			]);
+
+			const { invalidFrame } = await brokers.firstDelivery(broker, sub);
+
+			expect(invalidFrame?.cause).toEqual(
+				expect.objectContaining({
+					constructor: InvalidRedisEntryError,
+					fields: ["note", "from"],
+				}),
+			);
+		});
 
 		it.each(foreign)(
 			"parks an entry with $shape once as invalid-envelope and acknowledges it without running its handler",
