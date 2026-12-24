@@ -9,6 +9,7 @@ import { createClient, TimeoutReadError } from "redis";
 import { NodeTimers } from "./node-timers";
 import { StreamsConnectorOptions } from "./options";
 import type { Timers } from "./timers";
+import { waitAtMost } from "./wait-at-most";
 
 @Injectable()
 export class RedisConnection
@@ -92,20 +93,10 @@ export class RedisConnection
 	}
 
 	private async disconnect(client: ReturnType<typeof createClient>) {
-		if (client.isReady) await this.closeInTime(client);
+		if (client.isReady) {
+			await waitAtMost(this.CLOSE_TIMEOUT_MS, client.close(), this.timers);
+		}
 
 		client.destroy();
-	}
-
-	private async closeInTime(client: ReturnType<typeof createClient>) {
-		const closed = new AbortController();
-		const deadline = this.timers.pause(
-			this.options.stream.readTimeout + this.CLOSE_TIMEOUT_MS,
-			closed.signal,
-		);
-
-		await Promise.race([client.close(), deadline]).finally(() =>
-			closed.abort(),
-		);
 	}
 }

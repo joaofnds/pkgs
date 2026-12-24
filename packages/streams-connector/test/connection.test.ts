@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { FaultProxy, rejectionOf } from "@joaofnds/flume-test-support";
 import { DisconnectsClientError, ErrorReply, TimeoutReadError } from "redis";
 import { FakeApp } from "./fake-app";
+import { stopOnLastRead } from "./stop-on-last-read";
 import { StreamDriver } from "./stream-driver";
 
 describe("connection to Redis", () => {
@@ -112,6 +113,84 @@ describe("connection to Redis", () => {
 			await app.stopNow();
 
 			expect(app.logger.errors).toEqual([]);
+		});
+	});
+
+	describe("when the app stops while it handles events", () => {
+		it("acknowledges the event that its last read returns", async () => {
+			const { id, stopped } = await stopOnLastRead({
+				app,
+				proxy,
+				received,
+				payload: "A",
+			});
+
+			await stopped;
+
+			expect(await received.isPending(id)).toBe(false);
+		});
+
+		it("waits for the handler that still runs after its last read", async () => {
+			const release = app.holdHandlers();
+			const { id, stopped } = await stopOnLastRead({
+				app,
+				proxy,
+				received,
+				payload: "A",
+			});
+
+			const pendingWhileHeld = await received.isPending(id);
+			release();
+			await stopped;
+
+			expect({
+				pendingWhileHeld,
+				pendingAfterStop: await received.isPending(id),
+			}).toEqual({ pendingWhileHeld: true, pendingAfterStop: false });
+		});
+
+		it("waits for a listener of dead letters that still runs", async () => {
+			const { promise: released, resolve: release } =
+				Promise.withResolvers<void>();
+			app.options.reclaim.maxDeliveries = 1;
+			app.failHandlers();
+			app.eventEmitter.on(`dead:${app.receive}`, async () => {
+				await released;
+				await app.emit("A died");
+			});
+			await received.addDelivered({ payload: "A" });
+			await app.reclaim();
+			const { stopped } = await stopOnLastRead({
+				app,
+				proxy,
+				received,
+				payload: "B",
+			});
+
+			const sentWhileHeld = await sent.payloads();
+			release();
+			await stopped;
+
+			expect({
+				sentWhileHeld,
+				sentAfterStop: await sent.payloads(),
+			}).toEqual({ sentWhileHeld: [], sentAfterStop: ["A died"] });
+		});
+
+		it("retries no further event", async () => {
+			app.failHandlers();
+			await received.addDelivered({ payload: "A" });
+			await received.addDelivered({ payload: "B" });
+			const claiming = proxy.stallOn("XCLAIM");
+			await app.startReclaim();
+			await claiming;
+			const stopped = app.stop();
+			await app.untilDraining();
+
+			proxy.resume();
+			await stopped;
+
+			expect(app.attempted).toEqual(["A", "B", "A"]);
 		});
 	});
 

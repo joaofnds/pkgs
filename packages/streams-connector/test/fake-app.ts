@@ -10,6 +10,7 @@ import { FakeTimers } from "./fake-timers";
 export class FakeApp {
 	private readonly CLIENT_COUNT = 3;
 	private readonly READ_RETRY_DELAY_MS = 1000;
+	private readonly HANDLER_TIMEOUT_MS = 5000;
 	private readonly CLOSE_TIMEOUT_MS = 1000;
 	private disconnectedCount = 0;
 	private app?: TestingModule;
@@ -93,16 +94,22 @@ export class FakeApp {
 		await this.app?.close();
 	}
 
-	/** Stops the app and gives Redis no time to answer. */
+	/** Stops the app and gives neither a handler nor Redis time to answer. */
 	async stopNow() {
 		const stopped = this.stop();
 		await Promise.race([
 			stopped,
-			this.timers.elapse(
-				this.options.stream.readTimeout + this.CLOSE_TIMEOUT_MS,
-			),
+			Promise.all([
+				this.timers.elapse(this.drainTimeout),
+				this.timers.elapse(this.CLOSE_TIMEOUT_MS),
+			]),
 		]);
 		await stopped;
+	}
+
+	/** Waits until the app is stopping and waits for its handlers. */
+	async untilDraining() {
+		await this.timers.untilPaused(this.drainTimeout);
 	}
 
 	async emit(args: unknown) {
@@ -115,6 +122,14 @@ export class FakeApp {
 
 	hangHandlers() {
 		this.outcome = () => new Promise(() => {});
+	}
+
+	/** Makes handlers wait until the returned function is called. */
+	holdHandlers() {
+		const { promise, resolve } = Promise.withResolvers<void>();
+		this.outcome = () => promise;
+
+		return resolve;
 	}
 
 	mendHandlers() {
@@ -168,6 +183,10 @@ export class FakeApp {
 
 	async untilDisconnected() {
 		await this.eventEmitter.waitFor("disconnected");
+	}
+
+	private get drainTimeout() {
+		return this.options.stream.readTimeout + this.HANDLER_TIMEOUT_MS;
 	}
 
 	private countDisconnected(retries: number) {

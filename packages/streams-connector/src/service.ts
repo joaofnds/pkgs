@@ -1,10 +1,10 @@
 import { Throughput } from "@joaofnds/throughput";
 import {
+	BeforeApplicationShutdown,
 	Inject,
 	Injectable,
 	Logger,
 	OnApplicationBootstrap,
-	OnApplicationShutdown,
 } from "@nestjs/common";
 import { RedisConnection } from "./connection";
 import { DeadLetters } from "./dead-letters";
@@ -12,17 +12,20 @@ import { NodeTimers } from "./node-timers";
 import { StreamsConnectorOptions } from "./options";
 import type { Timers } from "./timers";
 import { Message } from "./types";
+import { waitAtMost } from "./wait-at-most";
 
 @Injectable()
 export class StreamsService
-	implements OnApplicationBootstrap, OnApplicationShutdown
+	implements OnApplicationBootstrap, BeforeApplicationShutdown
 {
 	private readonly PAYLOAD_KEY = "payload";
 	private readonly OLDEST_ID = "0-0";
 	private readonly LATEST_ID = "$";
 	private readonly READ_RETRY_DELAY_MS = 1000;
+	private readonly HANDLER_TIMEOUT_MS = 5000;
 	private readonly logger = new Logger(StreamsService.name);
 	private readonly stopping = new AbortController();
+	private readonly work = new Set<Promise<void>>();
 	private readonly throughput: Throughput;
 
 	constructor(
@@ -40,13 +43,34 @@ export class StreamsService
 		await this.createGroups(this.LATEST_ID);
 		this.throughput.start();
 		this.writeEmittedEvents();
-		if (this.options.streams.length > 0) this.listen();
-		for (const stream of this.options.streams) this.reclaimPeriodically(stream);
+		if (this.options.streams.length > 0) this.track(this.receiveEvents());
 	}
 
-	onApplicationShutdown() {
+	async beforeApplicationShutdown() {
 		this.stopping.abort();
 		this.throughput.stop();
+
+		await waitAtMost(
+			this.options.stream.readTimeout + this.HANDLER_TIMEOUT_MS,
+			this.finishWork(),
+			this.timers,
+		);
+	}
+
+	private async finishWork() {
+		while (this.work.size > 0) await Promise.all(this.work);
+	}
+
+	private track(work: Promise<void>) {
+		this.work.add(work);
+		work.then(() => this.work.delete(work));
+	}
+
+	private async receiveEvents() {
+		await Promise.all([
+			this.listen(),
+			...this.options.streams.map((stream) => this.reclaimPeriodically(stream)),
+		]);
 	}
 
 	private async listen() {
@@ -67,7 +91,7 @@ export class StreamsService
 	}
 
 	private async readEvents() {
-		while (true) {
+		while (!this.stopping.signal.aborted) {
 			const response = await this.connection.readClient.xReadGroup(
 				this.options.stream.group,
 				this.options.stream.consumer,
@@ -77,10 +101,9 @@ export class StreamsService
 
 			if (!response) continue;
 
-			for (const msg of response) {
+			for (const { name, messages } of response) {
 				this.throughput.hit();
-				const { stream, messageID, message } = this.parseXReadGroupMessage(msg);
-				this.process(stream, messageID, message);
+				this.handle(name, messages[0]);
 			}
 		}
 	}
@@ -129,8 +152,7 @@ export class StreamsService
 				isRefused = !(await this.moveToDeadLetters(stream, entry));
 				if (isRefused) continue;
 			} else {
-				const { messageID, message } = this.parseMessage(entry);
-				this.process(stream, messageID, message);
+				this.handle(stream, entry);
 			}
 
 			remaining--;
@@ -141,7 +163,7 @@ export class StreamsService
 	private async *idleEvents(stream: string) {
 		let start = "-";
 
-		while (true) {
+		while (!this.stopping.signal.aborted) {
 			const [event] = await this.connection.reclaimClient.xPendingRange(
 				stream,
 				this.options.stream.group,
@@ -182,7 +204,7 @@ export class StreamsService
 			return false;
 		}
 
-		this.announceDeadLetter(stream, entry);
+		this.track(this.announceDeadLetter(stream, entry));
 		await this.acknowledge(stream, entry.id);
 
 		return true;
@@ -225,7 +247,13 @@ export class StreamsService
 		}
 	}
 
-	private async process(stream: string, messageID: string, message: string) {
+	private handle(stream: string, entry: Message) {
+		this.track(this.process(stream, entry));
+	}
+
+	private async process(stream: string, entry: Message) {
+		const { messageID, message } = this.parseMessage(entry);
+
 		try {
 			const event = this.options.eventFor(stream)?.deserialize(message);
 			await this.options.eventEmitter.emitAsync(stream, event);
@@ -273,16 +301,6 @@ export class StreamsService
 
 			throw error;
 		}
-	}
-
-	private parseXReadGroupMessage(message: {
-		name: string;
-		messages: Message[];
-	}) {
-		return {
-			stream: message.name,
-			...this.parseMessage(message.messages[0]),
-		};
 	}
 
 	private parseMessage(message: Message) {
