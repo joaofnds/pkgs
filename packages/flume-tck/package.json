@@ -21,7 +21,6 @@
     "@joaofnds/flume-test-support": "workspace:^"
   },
   "devDependencies": {
-    "@types/node": "^26.6.6",
-    "typescript": "6.0.3"
+    "@types/node": "^26.6.6"
   }
 }
