@@ -2,6 +2,7 @@ import { broadcastThresholdMs } from "@joaofnds/flume";
 import { MIN_LEASE_MS } from "@joaofnds/flume/testing";
 import { assertClaim } from "../assert-claim";
 import { ContractFixture } from "../contract-fixture";
+import { HELD, HeldBesideShortRuns } from "../handlers/held-beside-short-runs";
 import { ending } from "../readings/ending";
 import { unknownGapsOf } from "../readings/unknown-gaps-of";
 import { BroadcastRefresher } from "../setups/broadcast-refresher";
@@ -55,12 +56,15 @@ export const broadcastRecreationCases = {
 
 	"runs beside a handler of a deleted broadcast position only as many events of the new one as that handler leaves slots free":
 		async (fixture: ContractFixture) => {
-			const released = fixture.holds.gate();
+			const runs = new HeldBesideShortRuns(
+				fixture.holds.gate().passed,
+				fixture.clock,
+			);
 			const { app, probe, handler } = await BroadcastRefresher.start(
 				fixture,
-				() => released.passed,
+				runs.react,
 			);
-			await app.emit(fixture.topic, "held");
+			await app.emit(fixture.topic, HELD);
 			await fixture.until(
 				"one of the two slots holds the first message",
 				() => handler.events.items.length === 1,
@@ -71,17 +75,16 @@ export const broadcastRecreationCases = {
 				() => probe.gapCalls.length > 0,
 			);
 
-			await emitNumbered(app, fixture.topic, 2);
+			await emitNumbered(app, fixture.topic, 5);
 			await fixture.until(
-				"a message of the new position runs beside it",
-				() => handler.events.items.length >= 2,
+				"every message of the new position runs beside it",
+				() => handler.events.items.length === 6,
 			);
 
 			assertClaim({
-				claim:
-					"the new position runs one message in the free slot and leaves the next one waiting",
-				actual: handler.payloads,
-				expected: ["held", 1],
+				claim: "the new position runs its messages one by one in the free slot",
+				actual: { handled: handler.payloads, mostAtOnce: runs.mostAtOnce },
+				expected: { handled: [HELD, 1, 2, 3, 4, 5], mostAtOnce: 2 },
 			});
 		},
 

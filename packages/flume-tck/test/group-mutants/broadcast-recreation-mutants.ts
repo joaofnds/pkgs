@@ -16,8 +16,7 @@ export const broadcastRecreationMutants: Record<
 	"runs beside a handler of a deleted broadcast position only as many events of the new one as that handler leaves slots free":
 		{
 			decorator: () => (healthy) => new CountsSlotsPerPosition(healthy),
-			failsOn:
-				"the new position runs one message in the free slot and leaves the next one waiting",
+			failsOn: "the new position runs its messages one by one in the free slot",
 		},
 	"ends a broadcast subscription retired while its instance runs as retired once its position is deleted, with no gap":
 		{
