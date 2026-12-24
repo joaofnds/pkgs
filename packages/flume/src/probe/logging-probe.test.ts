@@ -27,27 +27,6 @@ describe(LoggingProbe, () => {
 		probe = new LoggingProbe(logger);
 	});
 
-	it("attributes a failed broadcast hand-back to the affected instance", () => {
-		const broadcast = { ...sub, delivery: DeliveryMode.Broadcast };
-		const reply = { name: "TimeoutError", message: "reply lost" };
-
-		probe.handBackFailed(
-			broadcast,
-			{ ...deliveryObservation(), instanceId: "east", stage: "nack" },
-			reply,
-		);
-		probe.handBackFailed(
-			broadcast,
-			{ ...deliveryObservation(), instanceId: "west", stage: "nack" },
-			reply,
-		);
-
-		expect(logger.lines.map((line) => line.fields.instanceId)).toEqual([
-			"east",
-			"west",
-		]);
-	});
-
 	it("logs a publish at info with the topic", () => {
 		probe.published(topic);
 
@@ -373,7 +352,11 @@ describe(LoggingProbe, () => {
 	});
 
 	it("logs a dropped broadcast delivery at error with its cause", () => {
-		probe.dropped(sub, deliveryObservation(4), "exhausted");
+		probe.dropped(
+			{ ...sub, delivery: DeliveryMode.Broadcast },
+			deliveryObservation(4),
+			"exhausted",
+		);
 
 		expect(logger.lines).toEqual([
 			{
@@ -418,8 +401,29 @@ describe(LoggingProbe, () => {
 		]);
 	});
 
-	describe("when it ended without one", () => {
-		it("logs an ended subscription without a cause", () => {
+	it("attributes a failed broadcast hand-back to the affected instance", () => {
+		const broadcast = { ...sub, delivery: DeliveryMode.Broadcast };
+		const reply = { name: "TimeoutError", message: "reply lost" };
+
+		probe.handBackFailed(
+			broadcast,
+			{ ...deliveryObservation(), instanceId: "east", stage: "nack" },
+			reply,
+		);
+		probe.handBackFailed(
+			broadcast,
+			{ ...deliveryObservation(), instanceId: "west", stage: "nack" },
+			reply,
+		);
+
+		expect(logger.lines.map((line) => line.fields.instanceId)).toEqual([
+			"east",
+			"west",
+		]);
+	});
+
+	describe("when a subscription ended without a cause", () => {
+		it("logs it at error with its reason alone", () => {
 			probe.subscriptionEnded({
 				reason: "retired",
 				topic: "orders",

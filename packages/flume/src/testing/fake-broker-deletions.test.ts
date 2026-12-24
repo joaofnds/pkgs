@@ -128,6 +128,7 @@ describe(FakeBroker, () => {
 		});
 
 		it("rejects a publish to a deleted topic as lost, recording nothing", async () => {
+			broker.server.createTopic(orders);
 			broker.server.deleteTopic(orders);
 
 			const error = await rejectionOf(
@@ -141,6 +142,7 @@ describe(FakeBroker, () => {
 		});
 
 		it("accepts a publish to a deleted topic once it is created again", async () => {
+			broker.server.createTopic(orders);
 			broker.server.deleteTopic(orders);
 			broker.server.createTopic(orders);
 
@@ -183,6 +185,7 @@ describe(FakeBroker, () => {
 		});
 
 		it("rejects a held publish as lost once its topic is deleted", async () => {
+			broker.server.createTopic(orders);
 			broker.holdPublishes();
 			const publishing = rejectionOf(
 				broker.publish(orders, Uint8Array.of(1), eventId),

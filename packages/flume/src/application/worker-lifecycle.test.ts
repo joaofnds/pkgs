@@ -375,11 +375,10 @@ describe(Worker, () => {
 		});
 
 		describe("while a later consumer is still being prepared", () => {
-			const fault = new Error("pull unavailable");
 			let second: PromiseWithResolvers<PreparedConsumer>;
 			let reader: RecordingReader;
 			let first: SubscriptionHealth;
-			let failed: SubscriptionHealth;
+			let later: SubscriptionHealth;
 			let run: DeclaredWorker;
 			let start: Promise<void>;
 
@@ -398,7 +397,7 @@ describe(Worker, () => {
 					}),
 				});
 				first = run.register(jobsSubscription("first"));
-				failed = run.register(jobsSubscription("second"));
+				later = run.register(jobsSubscription("second"));
 				start = run.startDeclared();
 				await prepared.promise;
 			});
@@ -420,20 +419,8 @@ describe(Worker, () => {
 				);
 			});
 
-			it("ends a later subscription whose pull fails", async () => {
-				second.resolve(new ScriptedConsumer({ activation: fault }));
-
-				await start;
-
-				expect(await failed.terminal).toMatchObject({
-					subscription: "second",
-					status: "terminal",
-					cause: fault,
-				});
-			});
-
 			it("pulls from the committed consumer once every consumer is prepared", async () => {
-				second.resolve(new ScriptedConsumer({ activation: fault }));
+				second.resolve(preparedHandle());
 
 				await start;
 
@@ -441,7 +428,7 @@ describe(Worker, () => {
 			});
 
 			it("lists the subscriptions in registration order", async () => {
-				second.resolve(new ScriptedConsumer({ activation: fault }));
+				second.resolve(preparedHandle());
 
 				await start;
 
@@ -452,18 +439,29 @@ describe(Worker, () => {
 			});
 
 			describe("when a later pull fails", () => {
-				it("keeps the earlier subscription running", async () => {
+				const fault = new Error("pull unavailable");
+
+				beforeEach(async () => {
 					second.resolve(new ScriptedConsumer({ activation: fault }));
-
 					await start;
+				});
 
+				it("ends the subscription it fails for", async () => {
+					expect(await later.terminal).toMatchObject({
+						subscription: "second",
+						status: "terminal",
+						cause: fault,
+					});
+				});
+
+				it("keeps the earlier subscription running", () => {
 					expect(first.state.status).toBe("running");
 				});
 			});
 		});
 
-		describe("when another consumer fails first", () => {
-			it("cancels a queued activation", async () => {
+		describe("when activating one consumer ends a later one", () => {
+			it("stops the later one without activating it", async () => {
 				const second = new RecordingReader();
 				const run = workers.create({
 					consumer: consumerBySubscription({

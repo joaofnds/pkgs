@@ -58,10 +58,15 @@ describe(RetentionSweeper, () => {
 
 		it("judges a position shown again after its delete from the first observation after it", async () => {
 			broadcast.sweepWhile();
+			await advanceInSteps(clock, { steps: 9, stepMs: PERIOD_MS });
+			const beforeItsThreshold = store.deletedPositions.length;
 
-			await advanceInSteps(clock, { steps: 6, stepMs: PERIOD_MS });
+			await advanceInSteps(clock, { steps: 1, stepMs: PERIOD_MS });
 
-			expect(store.deletedPositions).toEqual([broadcast.gone]);
+			expect({
+				beforeItsThreshold,
+				atItsThreshold: store.deletedPositions.length,
+			}).toEqual({ beforeItsThreshold: 1, atItsThreshold: 2 });
 		});
 
 		it("deletes a position at the observation exactly its threshold after the first", async () => {
