@@ -35,7 +35,6 @@ export class Retention {
 			this.maxEntries = validLimit("maxEntries", maxEntries);
 		if (maxBytes !== undefined)
 			this.maxBytes = validLimit("maxBytes", maxBytes);
-		Object.freeze(this);
 	}
 
 	static untilAcknowledged(options: RetentionOptions): Retention {

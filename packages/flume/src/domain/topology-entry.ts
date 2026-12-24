@@ -52,7 +52,6 @@ export abstract class TopologyEntry<S extends EntrySettings = EntrySettings> {
 		this.state = props.state;
 		this.settings = props.settings;
 		this.laterFields = props.laterFields;
-		Object.freeze(this);
 	}
 
 	abstract retire(): TopologyEntry<S>;

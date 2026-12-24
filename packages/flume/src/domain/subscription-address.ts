@@ -19,7 +19,6 @@ export class SubscriptionAddress {
 		this.topic = topic;
 		this.namespace = namespace;
 		this.name = name;
-		Object.freeze(this);
 	}
 
 	key(): string {

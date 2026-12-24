@@ -46,6 +46,5 @@ export class TopicDeclaration {
 		this.owner = owner;
 		this.retention = retention;
 		this.deduplicationWindowMs = deduplicationWindowMs;
-		Object.freeze(this);
 	}
 }

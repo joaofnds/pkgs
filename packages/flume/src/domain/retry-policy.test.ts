@@ -106,14 +106,4 @@ describe(RetryPolicy, () => {
 			);
 		});
 	});
-
-	describe("when its attempts are changed", () => {
-		it("refuses the change", () => {
-			const retry = new RetryPolicy({ maxAttempts: 3 });
-
-			expect(() => Object.assign(retry, { maxAttempts: 99 })).toThrow(
-				TypeError,
-			);
-		});
-	});
 });

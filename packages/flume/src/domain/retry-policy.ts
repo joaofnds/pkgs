@@ -19,7 +19,6 @@ export class RetryPolicy {
 			});
 
 		this.maxAttempts = maxAttempts;
-		Object.freeze(this);
 	}
 
 	exhaustedBy(deliveryCount: number): boolean {

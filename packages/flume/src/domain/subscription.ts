@@ -63,7 +63,6 @@ export class Subscription {
 		this.parkingAgeMs = validParkingAge(
 			props.parkingAgeMs ?? DEFAULT_PARKING_AGE_MS,
 		);
-		Object.freeze(this);
 	}
 
 	key(): string {

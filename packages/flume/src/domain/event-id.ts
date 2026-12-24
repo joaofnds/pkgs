@@ -20,7 +20,6 @@ export class EventId {
 
 		this.producer = producer;
 		this.value = value;
-		Object.freeze(this);
 	}
 
 	key(): string {
