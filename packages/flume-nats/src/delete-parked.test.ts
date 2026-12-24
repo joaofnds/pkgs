@@ -14,6 +14,16 @@ describe(deleteParked, () => {
 		});
 	});
 
+	describe("when its delete fails and the entry is still there", () => {
+		it("rejects with the delete's failure", async () => {
+			const parking = streamsFailingDeletes(deleteFailure, async () => ({}));
+
+			expect(await rejectionOf(deleteParked(parking, "parking", 7))).toBe(
+				deleteFailure,
+			);
+		});
+	});
+
 	describe("when the check that follows fails too", () => {
 		it("rejects with the delete's failure", async () => {
 			const parking = streamsFailingDeletes(deleteFailure, async () => {

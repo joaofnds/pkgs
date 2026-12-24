@@ -1,5 +1,5 @@
 import { ParkedExpiry, Topic } from "@joaofnds/flume";
-import { JetStreamManager, StreamAPI } from "@nats-io/jetstream";
+import { StreamAPI } from "@nats-io/jetstream";
 import {
 	parkingStreamName,
 	parkingSubject,
@@ -42,7 +42,7 @@ export async function purgeTopic(
 }
 
 export async function purgeParkings(
-	manager: JetStreamManager,
+	manager: PurgingManager,
 	topic: Topic,
 	parkings: ParkingBounds,
 	signal: AbortSignal,

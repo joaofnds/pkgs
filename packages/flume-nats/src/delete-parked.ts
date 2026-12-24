@@ -1,6 +1,11 @@
 import { StreamAPI } from "@nats-io/jetstream";
 
-export type ParkingStreams = Pick<StreamAPI, "deleteMessage" | "getMessage">;
+export interface ParkingStreams extends Pick<StreamAPI, "deleteMessage"> {
+	getMessage(
+		stream: string,
+		query: { readonly seq: number },
+	): Promise<object | null>;
+}
 
 export async function deleteParked(
 	streams: ParkingStreams,

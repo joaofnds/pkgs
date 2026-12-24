@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { Topic } from "@joaofnds/flume";
-import { purgeTopic } from "./bounded-purges";
+import { purgeParkings, purgeTopic } from "./bounded-purges";
 import { SpyPurges } from "./test-support/spy-purges";
 
 const topic = new Topic("orders");
@@ -35,5 +35,18 @@ describe(purgeTopic, () => {
 		);
 
 		expect(purges.requested).toEqual([{ seq: 5_000_001 }]);
+	});
+});
+
+describe(purgeParkings, () => {
+	it("lists no expiry of a parking it removed nothing from", async () => {
+		const purge = await purgeParkings(
+			new SpyPurges(),
+			topic,
+			{ billing__charge: 5 },
+			unbounded,
+		);
+
+		expect(purge).toEqual({ end: "finished", expiries: [] });
 	});
 });

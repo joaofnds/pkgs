@@ -179,7 +179,7 @@ describe(DeliveryLease, () => {
 
 	describe("when the server never confirms an extension", () => {
 		it("rejects it once the lease can no longer be counted on", async () => {
-			const failure = new SettlementUnconfirmedError();
+			const failure = new SettlementUnconfirmedError(new Error("no reply"));
 			const extensions = new FailingRequests({ clock, failure });
 			clock.advance(HELD_FOR_MS);
 
@@ -199,7 +199,7 @@ describe(DeliveryLease, () => {
 
 	describe("when nobody confirms an acknowledgement for a lease", () => {
 		it("rejects it", async () => {
-			const failure = new SettlementUnconfirmedError();
+			const failure = new SettlementUnconfirmedError(new Error("no reply"));
 			const acknowledgements = new FailingRequests({ clock, failure });
 
 			const rejection = rejectionOf(

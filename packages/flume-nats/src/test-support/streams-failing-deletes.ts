@@ -2,7 +2,7 @@ import { ParkingStreams } from "../delete-parked";
 
 export function streamsFailingDeletes(
 	failure: Error,
-	getMessage: () => Promise<null>,
+	getMessage: () => Promise<object | null>,
 ): ParkingStreams {
 	return {
 		deleteMessage: async () => {
