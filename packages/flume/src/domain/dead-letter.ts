@@ -25,7 +25,7 @@ const READABLE_CAUSES = [
 	"exhausted",
 	"delivery-limit",
 	"permanent-failure",
-	"invalid-payload",
+	"codec-failure",
 	"retention-deadline",
 ] as const;
 

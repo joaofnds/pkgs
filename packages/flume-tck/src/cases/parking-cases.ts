@@ -65,12 +65,12 @@ export const parkingCases = {
 
 			assertClaim({
 				claim:
-					"the delivery parks at once as an invalid payload and its handler never runs",
+					"the delivery parks at once as a codec failure and its handler never runs",
 				actual: {
 					runs: handler.events.items.length,
 					parked: parksOf(probe),
 				},
-				expected: { runs: 0, parked: [["invalid-payload", 1]] },
+				expected: { runs: 0, parked: [["codec-failure", 1]] },
 			});
 		},
 

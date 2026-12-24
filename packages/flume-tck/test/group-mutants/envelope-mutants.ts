@@ -19,7 +19,7 @@ export const envelopeMutants: Record<keyof typeof envelopeCases, Mutant> = {
 			failsOn:
 				"the delivery parks once with its cause and the bytes it arrived with, and its handler never runs",
 		},
-	"parks a delivery whose payload is not UTF-8 as an invalid payload, without running its handler":
+	"parks a delivery whose payload is not UTF-8 as a codec failure, without running its handler":
 		{
 			decorator: () => deliversFrame(ofALaterVersion),
 			failsOn:

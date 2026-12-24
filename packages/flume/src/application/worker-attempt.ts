@@ -83,7 +83,7 @@ export class WorkerAttempt {
 				return;
 			case "undecodable":
 				return this.giveUp(outcome.cause, "decode", {
-					cause: "invalid-payload",
+					cause: "codec-failure",
 				});
 			case "cut":
 				return this.ending.release(outcome);

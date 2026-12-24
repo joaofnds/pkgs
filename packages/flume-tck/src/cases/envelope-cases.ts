@@ -23,8 +23,8 @@ export const envelopeCases = {
 	"parks a delivery whose frame is cut short as an invalid envelope, without running its handler":
 		parksWithoutRunning(cutShort, "invalid-envelope"),
 
-	"parks a delivery whose payload is not UTF-8 as an invalid payload, without running its handler":
-		parksWithoutRunning(withPayloadNotUtf8, "invalid-payload"),
+	"parks a delivery whose payload is not UTF-8 as a codec failure, without running its handler":
+		parksWithoutRunning(withPayloadNotUtf8, "codec-failure"),
 
 	"parks a delivery whose frame is over the frame limit as an invalid envelope, without running its handler":
 		parksWithoutRunning(overTheFrameLimit, "invalid-envelope"),

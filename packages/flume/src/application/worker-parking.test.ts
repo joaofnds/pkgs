@@ -218,7 +218,7 @@ describe(Worker, () => {
 			expect(handler.events).toHaveLength(0);
 		});
 
-		it("parks a fresh delivery at once as an invalid payload, under its event id", async () => {
+		it("parks a fresh delivery at once as a codec failure, under its event id", async () => {
 			const delivery = await broker.deliverFresh(sub, {
 				id: "1",
 				body,
@@ -231,7 +231,7 @@ describe(Worker, () => {
 					eventId: JSON_EVENT_ID,
 					body,
 					details: {
-						source: { cause: "invalid-payload" },
+						source: { cause: "codec-failure" },
 						destination: new SubscriptionAddress(sub),
 						deliveryCount: 1,
 						parkedAt: clock.now(),
