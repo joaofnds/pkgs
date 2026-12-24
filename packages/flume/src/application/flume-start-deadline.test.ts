@@ -61,7 +61,6 @@ describe(Flume, () => {
 				const starting = rejectionOf(flume.start());
 
 				clock.advance(30_000);
-
 				await starting;
 
 				expect(broker.dialling).toBe(false);
@@ -102,7 +101,6 @@ describe(Flume, () => {
 					const starting = rejectionOf(flume.start({ signal: caller.signal }));
 
 					caller.abort(reason);
-
 					await starting;
 
 					expect(broker.dialling).toBe(false);
@@ -122,7 +120,6 @@ describe(Flume, () => {
 					const starting = rejectionOf(flume.start());
 
 					await flume.stop();
-
 					await starting;
 
 					expect(broker.dialling).toBe(false);
@@ -165,7 +162,6 @@ describe(Flume, () => {
 				await nextTurn();
 
 				clock.advance(30_000);
-
 				await starting;
 
 				expect(broker.connected).toBe(false);
@@ -173,6 +169,11 @@ describe(Flume, () => {
 		});
 
 		describe("when the broker holds a subscription's consumer preparation", () => {
+			const reserves = [
+				{ deadlineMs: 1_000, reserveBeginsAtMs: 500 },
+				{ deadlineMs: 1_001, reserveBeginsAtMs: 501 },
+				{ deadlineMs: 30_000, reserveBeginsAtMs: 29_000 },
+			];
 			let charge: SubscriptionHealth;
 
 			beforeEach(() => {
@@ -180,11 +181,7 @@ describe(Flume, () => {
 				broker.holdPrepares((held) => held.name === "charge");
 			});
 
-			it.each([
-				{ deadlineMs: 1_000, reserveBeginsAtMs: 500 },
-				{ deadlineMs: 1_001, reserveBeginsAtMs: 501 },
-				{ deadlineMs: 30_000, reserveBeginsAtMs: 29_000 },
-			])(
+			it.each(reserves)(
 				"keeps preparing for $reserveBeginsAtMs ms of a $deadlineMs ms deadline",
 				async ({ deadlineMs, reserveBeginsAtMs }) => {
 					const starting = rejectionOf(flume.start({ deadlineMs }));
@@ -196,11 +193,7 @@ describe(Flume, () => {
 				},
 			);
 
-			it.each([
-				{ deadlineMs: 1_000, reserveBeginsAtMs: 500 },
-				{ deadlineMs: 1_001, reserveBeginsAtMs: 501 },
-				{ deadlineMs: 30_000, reserveBeginsAtMs: 29_000 },
-			])(
+			it.each(reserves)(
 				"rejects with its deadline at the start of the rollback reserve of a $deadlineMs ms deadline",
 				async ({ deadlineMs, reserveBeginsAtMs }) => {
 					const starting = rejectionOf(flume.start({ deadlineMs }));
@@ -219,7 +212,6 @@ describe(Flume, () => {
 				await nextTurn();
 
 				clock.advance(500);
-
 				await starting;
 
 				expect(charge.state).toEqual({ status: "stopped" });
@@ -230,7 +222,6 @@ describe(Flume, () => {
 				await nextTurn();
 
 				clock.advance(500);
-
 				await starting;
 
 				expect(broker.connected).toBe(false);
@@ -251,7 +242,6 @@ describe(Flume, () => {
 					await nextTurn();
 
 					await flume.stop();
-
 					await starting;
 
 					expect(broker.connected).toBe(false);
@@ -286,7 +276,6 @@ describe(Flume, () => {
 
 			it("deletes the prepared consumer's position before it closes the broker", async () => {
 				clock.advance(4_000);
-
 				await starting;
 
 				expect(server.instancePositions(new Topic("orders"), 0)).toEqual([]);
@@ -337,7 +326,6 @@ describe(Flume, () => {
 
 			it("closes the broker at its deadline", async () => {
 				clock.advance(5_000);
-
 				await starting;
 
 				expect(rollingBack.connected).toBe(false);
@@ -441,7 +429,6 @@ describe(Flume, () => {
 				await starting;
 
 				clock.advance(5_000);
-
 				await stopping;
 
 				expect(overtaken.connected).toBe(false);
@@ -450,7 +437,6 @@ describe(Flume, () => {
 			describe("when the start rejects at its deadline", () => {
 				it("leaves the broker open", async () => {
 					clock.advance(5_000);
-
 					await starting;
 
 					expect(overtaken.connected).toBe(true);
@@ -465,16 +451,6 @@ describe(Flume, () => {
 				await flume.stop();
 
 				expect(await starting).toEqual(anError(FlumeStoppedError));
-			});
-
-			it("closes the broker", async () => {
-				const starting = rejectionOf(flume.start());
-
-				await flume.stop();
-
-				await starting;
-
-				expect(broker.connected).toBe(false);
 			});
 		});
 	});

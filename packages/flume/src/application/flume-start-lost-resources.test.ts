@@ -9,6 +9,7 @@ import {
 	TopologyLostError,
 } from "../index";
 import { ParkingLostError } from "../ports/parking-lost-error";
+import { anError } from "../test-support/an-error";
 import { Deployment } from "../test-support/deployment";
 import { nextTurn } from "../test-support/next-turn";
 import { ordersSubscription } from "../test-support/orders-subscription";
@@ -197,10 +198,7 @@ describe(Flume, () => {
 				const rejection = await rejectionOf(flume.emit("orders", "payload"));
 
 				expect(rejection).toEqual(
-					expect.objectContaining({
-						constructor: PublishRejectedError,
-						reason: "lost",
-					}),
+					anError(PublishRejectedError, { reason: "lost" }),
 				);
 			});
 
@@ -253,51 +251,51 @@ describe(Flume, () => {
 					});
 				});
 			});
+		});
 
-			describe("when a park finds the subscription's parking deleted", () => {
-				beforeEach(async () => {
-					flume.topic("orders");
-					flume.on(
-						{ topic: "orders", subscription: "charge" },
-						new RejectingHandler(
-							new PermanentFailure("the order cannot be charged"),
-						),
-						{ retry: new RetryPolicy({ maxAttempts: 1 }) },
-					);
-					await flume.start();
-					server.deleteParking(ordersSubscription("charge"));
+		describe("when a park finds the subscription's parking deleted", () => {
+			beforeEach(async () => {
+				flume.topic("orders");
+				flume.on(
+					{ topic: "orders", subscription: "charge" },
+					new RejectingHandler(
+						new PermanentFailure("the order cannot be charged"),
+					),
+					{ retry: new RetryPolicy({ maxAttempts: 1 }) },
+				);
+				await flume.start();
+				server.deleteParking(ordersSubscription("charge"));
 
-					await flume.emit("orders", "one");
-					await broker.idle();
-					await nextTurn();
-				});
+				await flume.emit("orders", "one");
+				await broker.idle();
+				await nextTurn();
+			});
 
-				it("adds an unknown count to the subscription's expired parked messages, and no gap", () => {
-					expect(flume.status().gaps).toEqual([
-						expect.objectContaining({
+			it("adds an unknown count to the subscription's expired parked messages, and no gap", () => {
+				expect(flume.status().gaps).toEqual([
+					expect.objectContaining({
+						subscription: "charge",
+						unknown: { count: 0, bound: "unknown" },
+						parkedUnknown: { count: 1, bound: "unknown" },
+					}),
+				]);
+			});
+
+			it("reports that count to the probe as expired parked messages of unknown number", () => {
+				expect({
+					gaps: probe.gapCalls,
+					expired: probe.parkedExpiredCalls,
+				}).toEqual({
+					gaps: [],
+					expired: [
+						{
+							topic: "orders",
+							namespace: "billing",
 							subscription: "charge",
-							unknown: { count: 0, bound: "unknown" },
-							parkedUnknown: { count: 1, bound: "unknown" },
-						}),
-					]);
-				});
-
-				it("reports that count to the probe as expired parked messages of unknown number", () => {
-					expect({
-						gaps: probe.gapCalls,
-						expired: probe.parkedExpiredCalls,
-					}).toEqual({
-						gaps: [],
-						expired: [
-							{
-								topic: "orders",
-								namespace: "billing",
-								subscription: "charge",
-								count: 1,
-								bound: "unknown",
-							},
-						],
-					});
+							count: 1,
+							bound: "unknown",
+						},
+					],
 				});
 			});
 		});

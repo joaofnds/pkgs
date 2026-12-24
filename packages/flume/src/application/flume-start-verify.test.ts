@@ -51,7 +51,7 @@ describe(Flume, () => {
 			} as const;
 			const charge = ordersSubscription("charge");
 
-			it("starts the subscriptions a deploy step declared", async () => {
+			it("starts a subscription a deploy step declared", async () => {
 				await deployment.declared(ordersWith(["charge"]));
 				const health = registerCharge(flume);
 
@@ -128,7 +128,7 @@ describe(Flume, () => {
 			});
 
 			describe("when nothing is declared", () => {
-				it("ends each subscription as not declared", async () => {
+				it("ends a subscription as not declared", async () => {
 					const health = registerCharge(flume);
 
 					await flume.start({ declare: "verify" });
@@ -179,7 +179,7 @@ describe(Flume, () => {
 			});
 
 			describe("when one topic is missing", () => {
-				it("starts the subscriptions of the declared topics", async () => {
+				it("starts a subscription of a declared topic", async () => {
 					await deployment.declared(ordersWith(["charge"]));
 					flume.topic("orders");
 					flume.topic("refunds");
@@ -194,7 +194,7 @@ describe(Flume, () => {
 					expect(charge.state).toEqual({ status: "running" });
 				});
 
-				it("ends the subscriptions of the missing topic as not declared", async () => {
+				it("ends a subscription of the missing topic as not declared", async () => {
 					await deployment.declared(ordersWith(["charge"]));
 					flume.topic("orders");
 					flume.topic("refunds");
@@ -252,7 +252,7 @@ describe(Flume, () => {
 			});
 
 			describe("when a declared topic's stream was deleted", () => {
-				it("ends its subscriptions as lost", async () => {
+				it("ends a subscription of it as lost", async () => {
 					await deployment.declared(ordersWith(["charge"]));
 					server.deleteTopic(new Topic("orders"));
 					const health = registerCharge(flume);
@@ -283,7 +283,7 @@ describe(Flume, () => {
 			});
 
 			describe("when the topic's entry is retired", () => {
-				it("ends its subscriptions as retired", async () => {
+				it("ends a subscription of it as retired", async () => {
 					await deployment.declared(ordersWith(["charge"]));
 					retireTopic(server, "orders");
 					const health = registerCharge(flume);

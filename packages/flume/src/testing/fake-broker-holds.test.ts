@@ -46,32 +46,34 @@ describe(FakeBroker, () => {
 		await consumeDeclared(broker, sub, async () => {});
 	});
 
-	it("refuses a close while a consumer it was never asked to stop runs", async () => {
-		expect(
-			await rejectionOf(broker.close(new AbortController().signal)),
-		).toEqual(
-			anError(FakeBrokerMisuseError, {
-				misuse: "closed-with-running-consumers",
-			}),
-		);
-	});
-
-	it("rejects a connect a close overtook before the broker answered it", async () => {
-		const dialled = new FakeServer().connect({
-			id: INSTANCE,
-			clock,
-			random: new FakeRandom(),
+	describe("when a close comes too early", () => {
+		it("refuses a close while a consumer it was never asked to stop runs", async () => {
+			expect(
+				await rejectionOf(broker.close(new AbortController().signal)),
+			).toEqual(
+				anError(FakeBrokerMisuseError, {
+					misuse: "closed-with-running-consumers",
+				}),
+			);
 		});
-		const connecting = rejectionOf(
-			dialled.connect(new AbortController().signal),
-		);
 
-		await dialled.close(new AbortController().signal);
+		it("rejects a connect a close overtook before the broker answered it", async () => {
+			const dialled = new FakeServer().connect({
+				id: INSTANCE,
+				clock,
+				random: new FakeRandom(),
+			});
+			const connecting = rejectionOf(
+				dialled.connect(new AbortController().signal),
+			);
 
-		expect([await connecting, dialled.connected]).toEqual([
-			anError(BrokerClosedError),
-			false,
-		]);
+			await dialled.close(new AbortController().signal);
+
+			expect([await connecting, dialled.connected]).toEqual([
+				anError(BrokerClosedError),
+				false,
+			]);
+		});
 	});
 
 	describe("when holding closes", () => {
@@ -373,7 +375,7 @@ describe(FakeBroker, () => {
 			["a position", () => broker.topology.inspectPosition(sub)],
 		])("refuses a read of %s as disconnected", async (_, read) => {
 			expect(await rejectionOf(read())).toEqual(
-				new TopologyReadRefusedError("disconnected"),
+				anError(TopologyReadRefusedError, { reason: "disconnected" }),
 			);
 		});
 
@@ -396,7 +398,7 @@ describe(FakeBroker, () => {
 			],
 		])("refuses a write that %s as unavailable", async (_, write) => {
 			expect(await rejectionOf(write())).toEqual(
-				new TopologyWriteRefusedError("unavailable"),
+				anError(TopologyWriteRefusedError, { reason: "unavailable" }),
 			);
 		});
 	});
@@ -446,21 +448,6 @@ describe(FakeBroker, () => {
 			expect(broker.publishedTo("a")).toHaveLength(1);
 		});
 
-		it("rejects a held publish with the error it fails with, recording nothing", async () => {
-			const seeded = new Error("broker down");
-			const publishing = broker.publish(
-				new Topic("a"),
-				new Uint8Array([1]),
-				eventId,
-			);
-			await broker.publishesHeld(1);
-
-			broker.heldPublishes[0].fail(seeded);
-
-			expect(await rejectionOf(publishing)).toBe(seeded);
-			expect(broker.published).toHaveLength(0);
-		});
-
 		it("resolves a wait for held publishes already held", async () => {
 			server.createTopic(new Topic("a"));
 			server.createTopic(new Topic("b"));
@@ -473,6 +460,23 @@ describe(FakeBroker, () => {
 				"a",
 				"b",
 			]);
+		});
+
+		describe("when a held publish fails", () => {
+			it("rejects it with that error, recording nothing", async () => {
+				const seeded = new Error("broker down");
+				const publishing = broker.publish(
+					new Topic("a"),
+					new Uint8Array([1]),
+					eventId,
+				);
+				await broker.publishesHeld(1);
+
+				broker.heldPublishes[0].fail(seeded);
+
+				expect(await rejectionOf(publishing)).toBe(seeded);
+				expect(broker.published).toHaveLength(0);
+			});
 		});
 	});
 });

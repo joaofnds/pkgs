@@ -115,7 +115,12 @@ describe(FakeBroker, () => {
 		await broker.publish(new Topic("a"), new Uint8Array([1]), eventId);
 		await broker.publish(new Topic("b"), new Uint8Array([2]), eventId);
 
-		expect(broker.published).toHaveLength(2);
+		expect(
+			broker.published.map(({ topic, body }) => [topic.name, body]),
+		).toEqual([
+			["a", Uint8Array.of(1)],
+			["b", Uint8Array.of(2)],
+		]);
 	});
 
 	it("finds the published messages of one topic", async () => {
@@ -157,9 +162,9 @@ describe(FakeBroker, () => {
 		});
 
 		it("parks the current delivery", async () => {
-			await fresh.park(fresh.body, unbounded);
+			await fresh.park(Uint8Array.of(7), unbounded);
 
-			expect(broker.parkedBy(sub)).toHaveLength(1);
+			expect(broker.parkedBy(sub)).toEqual([Uint8Array.of(7)]);
 		});
 	});
 
@@ -206,7 +211,10 @@ describe(FakeBroker, () => {
 					broker.redeliver(sub, { id: "1", body: new Uint8Array(), count: 1 }),
 				),
 			).toEqual(
-				anError(FakeBrokerMisuseError, { misuse: "fresh-redelivery-count" }),
+				anError(FakeBrokerMisuseError, {
+					misuse: "fresh-redelivery-count",
+					subject: sub.key(),
+				}),
 			);
 		});
 
@@ -218,7 +226,10 @@ describe(FakeBroker, () => {
 					broker.deliverFresh(other, { id: "1", body: new Uint8Array() }),
 				),
 			).toEqual(
-				anError(FakeBrokerMisuseError, { misuse: "unregistered-consumer" }),
+				anError(FakeBrokerMisuseError, {
+					misuse: "unregistered-consumer",
+					subject: other.key(),
+				}),
 			);
 		});
 
@@ -246,7 +257,12 @@ describe(FakeBroker, () => {
 				await rejectionOf(
 					broker.deliverFresh(audit, { id: "1", body: new Uint8Array() }),
 				),
-			).toEqual(anError(FakeBrokerMisuseError, { misuse: "stopped-consumer" }));
+			).toEqual(
+				anError(FakeBrokerMisuseError, {
+					misuse: "stopped-consumer",
+					subject: audit.key(),
+				}),
+			);
 		});
 	});
 

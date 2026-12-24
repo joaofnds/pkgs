@@ -18,9 +18,11 @@ import {
 import { anError } from "../test-support/an-error";
 import { DecliningUntilFixed } from "../test-support/declining-until-fixed";
 import { Deployment } from "../test-support/deployment";
+import { nextTurn } from "../test-support/next-turn";
 import { ordersSubscription } from "../test-support/orders-subscription";
 import { parkedPositions } from "../test-support/parked-positions";
 import { parkedSummary } from "../test-support/parked-summary";
+import { parkingDetails } from "../test-support/parking-details";
 import { RejectingHandler } from "../test-support/rejecting-handler";
 import { rejectionOf } from "../test-support/rejection-of";
 import { retireSubscription } from "../test-support/retire-subscription";
@@ -75,6 +77,7 @@ describe(Flume, () => {
 	const startedAt = new Date("2026-06-18T12:00:00.000Z");
 	const lowestFirstRetryDelayMs = 500;
 	const target = { topic: "orders", subscription: "charge" };
+	const charging = new SubscriptionAddress(ordersSubscription("charge"));
 	let server: FakeServer;
 	let clock: FakeClock;
 	let broker: FakeBroker;
@@ -119,11 +122,11 @@ describe(Flume, () => {
 		});
 
 		it("lists each original as the broker delivered it", async () => {
-			const listed = await flume.parked(target, { limit: 1 });
+			const listed = await flume.parked(target, { limit: 100 });
 
-			expect(
-				listed.map((message) => message.kind === "dead-letter" && message.body),
-			).toEqual([broker.deliveries[0].body]);
+			expect(listed).toMatchObject(
+				broker.published.map(({ body }) => ({ kind: "dead-letter", body })),
+			);
 		});
 
 		it("lists at most its limit", async () => {
@@ -152,16 +155,13 @@ describe(Flume, () => {
 			it("lists the part kept, with the size of the whole", async () => {
 				const kept = new DeadLetter({
 					body: new Uint8Array(200_000),
-					details: {
+					details: parkingDetails(charging, {
 						source: {
 							cause: "invalid-envelope",
 							messageId: "7",
 							size: 200_000,
 						},
-						destination: new SubscriptionAddress(ordersSubscription("charge")),
-						deliveryCount: 1,
-						parkedAt: startedAt,
-					},
+					}),
 				});
 				server.recordParked(ordersSubscription("charge"), kept.toBytes());
 
@@ -183,7 +183,7 @@ describe(Flume, () => {
 				expect(listed.at(-1)).toEqual({
 					kind: "undecodable",
 					position: expect.any(String),
-					error: new TruncatedDeadLetterError(1),
+					error: anError(TruncatedDeadLetterError, { length: 1 }),
 				});
 			});
 
@@ -198,7 +198,7 @@ describe(Flume, () => {
 				expect(listed.at(-1)).toEqual({
 					kind: "undecodable",
 					position: expect.any(String),
-					error: new FrameTooLargeError({
+					error: anError(FrameTooLargeError, {
 						size: MAX_PARKING_FRAME_BYTES + 1,
 						maximum: MAX_PARKING_FRAME_BYTES,
 					}),
@@ -215,12 +215,7 @@ describe(Flume, () => {
 							{ limit: 100 },
 						),
 					),
-				).toEqual(
-					expect.objectContaining({
-						constructor: ParkingRejectedError,
-						reason: "not-declared",
-					}),
-				);
+				).toEqual(anError(ParkingRejectedError, { reason: "not-declared" }));
 			});
 
 			describe.each(PARKING_REFUSALS)("when %s", (_, change, reason) => {
@@ -229,12 +224,7 @@ describe(Flume, () => {
 
 					expect(
 						await rejectionOf(flume.parked(target, { limit: 100 })),
-					).toEqual(
-						expect.objectContaining({
-							constructor: ParkingRejectedError,
-							reason,
-						}),
-					);
+					).toEqual(anError(ParkingRejectedError, { reason }));
 				});
 			});
 		});
@@ -242,15 +232,18 @@ describe(Flume, () => {
 		describe("when the broker does not answer before its deadline", () => {
 			it("rejects with DeadlineExceededError naming the listing", async () => {
 				broker.holdParkingCalls();
-				const listing = flume.parked(target, {
-					limit: 1,
-					deadlineMs: 1_000,
-				});
+				const listing = rejectionOf(
+					flume.parked(target, { limit: 1, deadlineMs: 1_000 }),
+				);
+				await nextTurn();
 
 				clock.advance(1_000);
 
-				expect(await rejectionOf(listing)).toEqual(
-					new DeadlineExceededError({ operation: "parked", deadlineMs: 1_000 }),
+				expect(await listing).toEqual(
+					anError(DeadlineExceededError, {
+						operation: "parked",
+						deadlineMs: 1_000,
+					}),
 				);
 			});
 		});
@@ -379,7 +372,7 @@ describe(Flume, () => {
 						{
 							kind: "undecodable",
 							position: expect.any(String),
-							error: new FrameTooLargeError({
+							error: anError(FrameTooLargeError, {
 								size: MAX_PARKING_FRAME_BYTES + 1,
 								maximum: MAX_PARKING_FRAME_BYTES,
 							}),
@@ -403,7 +396,7 @@ describe(Flume, () => {
 							{
 								kind: "undecodable",
 								position: expect.any(String),
-								error: new TruncatedDeadLetterError(1),
+								error: anError(TruncatedDeadLetterError, { length: 1 }),
 							},
 						],
 					},
@@ -418,14 +411,9 @@ describe(Flume, () => {
 					ordersSubscription("charge"),
 					new DeadLetter({
 						body: Uint8Array.of(1),
-						details: {
+						details: parkingDetails(charging, {
 							source: { cause: "invalid-envelope", messageId: "7", size: 1 },
-							destination: new SubscriptionAddress(
-								ordersSubscription("charge"),
-							),
-							deliveryCount: 1,
-							parkedAt: startedAt,
-						},
+						}),
 					}).toBytes(),
 				);
 
@@ -456,12 +444,7 @@ describe(Flume, () => {
 				await flume.redrive(target, { limit: 100 });
 				const runnable = new DeadLetter({
 					body: broker.published[0].body,
-					details: {
-						source: { cause: "exhausted" },
-						destination: new SubscriptionAddress(ordersSubscription("charge")),
-						deliveryCount: 2,
-						parkedAt: startedAt,
-					},
+					details: parkingDetails(charging),
 				}).toBytes();
 				server.recordParked(ordersSubscription("charge"), new Uint8Array([4]));
 				server.recordParked(ordersSubscription("charge"), runnable);
@@ -508,10 +491,7 @@ describe(Flume, () => {
 				);
 
 				expect(refusal).toEqual(
-					expect.objectContaining({
-						constructor: ParkingRejectedError,
-						reason: "not-declared",
-					}),
+					anError(ParkingRejectedError, { reason: "not-declared" }),
 				);
 			});
 
@@ -527,13 +507,7 @@ describe(Flume, () => {
 						refusal,
 						server.parkedEntries(ordersSubscription("charge"), { limit: 100 })
 							.length,
-					]).toEqual([
-						expect.objectContaining({
-							constructor: ParkingRejectedError,
-							reason,
-						}),
-						3,
-					]);
+					]).toEqual([anError(ParkingRejectedError, { reason }), 3]);
 				});
 			});
 		});
@@ -541,15 +515,15 @@ describe(Flume, () => {
 		describe("when the broker does not answer before its deadline", () => {
 			it("rejects with DeadlineExceededError naming the redrive", async () => {
 				broker.holdParkingCalls();
-				const redrive = flume.redrive(target, {
-					limit: 1,
-					deadlineMs: 1_000,
-				});
+				const redriving = rejectionOf(
+					flume.redrive(target, { limit: 1, deadlineMs: 1_000 }),
+				);
+				await nextTurn();
 
 				clock.advance(1_000);
 
-				expect(await rejectionOf(redrive)).toEqual(
-					new DeadlineExceededError({
+				expect(await redriving).toEqual(
+					anError(DeadlineExceededError, {
 						operation: "redrive",
 						deadlineMs: 1_000,
 					}),

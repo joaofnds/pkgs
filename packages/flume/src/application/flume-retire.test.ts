@@ -63,13 +63,21 @@ describe(Flume, () => {
 
 		it("keeps the entry's settings, owner and first declaration time", async () => {
 			await deployment.declared(ordersWith(["charge"]));
-			const first = chargeEntry(server);
+			clock.advance(60_000);
 
 			await flume.retire([charge]);
 
 			expect(chargeEntry(server)).toEqual({
-				...Object(first),
+				version: 1,
 				state: "retired",
+				owner: "billing",
+				declaredAt: 0,
+				settings: {
+					delivery: "competing",
+					leaseMs: 30_000,
+					maxAttempts: 5,
+					parkingAgeMs: 14 * 86_400_000,
+				},
 			});
 		});
 
@@ -317,7 +325,6 @@ describe(Flume, () => {
 				await nextTurn();
 
 				clock.advance(30_000);
-
 				await retiring;
 
 				expect(broker.connected).toBe(false);
@@ -362,7 +369,6 @@ describe(Flume, () => {
 					await nextTurn();
 
 					caller.abort(reason);
-
 					await retiring;
 
 					expect(broker.connected).toBe(false);
@@ -438,11 +444,10 @@ describe(Flume, () => {
 				const retiring = rejectionOf(flume.retire([charge]));
 
 				const refusal = await rejectionOf(flume.declare());
-
-				expect(refusal).toEqual(anError(FlumeBusyError));
-
 				await flume.stop();
 				await retiring;
+
+				expect(refusal).toEqual(anError(FlumeBusyError));
 			});
 		});
 

@@ -10,6 +10,7 @@ import {
 	Subscription,
 	TopologyReadRefusedError,
 } from "../index";
+import { agedSettings } from "../test-support/aged-settings";
 import { connectedBroker } from "../test-support/connected-broker";
 import { DecodingCodec } from "../test-support/decoding-codec";
 import { envelopeBytes } from "../test-support/envelope-bytes";
@@ -24,7 +25,6 @@ import { sendEmail } from "../test-support/send-email";
 import { settlementOf } from "../test-support/settlement-of";
 import { settlesWithinATurn } from "../test-support/settles-within-a-turn";
 import { ThrowingHandler } from "../test-support/throwing-handler";
-import { unboundedStart } from "../test-support/unbounded-start";
 import { FakeBroker } from "../testing/fake-broker";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeDeliveredMessage } from "../testing/fake-delivered-message";
@@ -207,7 +207,11 @@ describe(Worker, () => {
 		});
 
 		it("parks a fresh delivery at once as an invalid envelope", async () => {
-			const delivery = await broker.deliverFresh(sub, { id: "1", body });
+			const delivery = await broker.deliverFresh(sub, {
+				id: "1",
+				body,
+				storedAtServerMs: clock.now().getTime() - 60_000,
+			});
 
 			expect(settlementOf(delivery)).toEqual(PARKED);
 			expect(parkedRecord(broker, sub).details).toEqual({
@@ -249,7 +253,11 @@ describe(Worker, () => {
 		});
 
 		it("parks a fresh delivery at once with its cause and message id", async () => {
-			const delivery = await broker.deliverFresh(sub, { id: "1", body });
+			const delivery = await broker.deliverFresh(sub, {
+				id: "1",
+				body,
+				storedAtServerMs: clock.now().getTime() - 60_000,
+			});
 
 			expect(settlementOf(delivery)).toEqual(PARKED);
 			expect(parkedRecord(broker, sub).details).toEqual({
@@ -266,17 +274,19 @@ describe(Worker, () => {
 		it("parks the part that fits, with the size of the whole", async () => {
 			const sub = sendEmail({ handler });
 			await workers.running(sub);
-			const body = new Uint8Array(MAX_PARKING_FRAME_BYTES * 2).fill(7);
+			const body = Buffer.alloc(MAX_PARKING_FRAME_BYTES * 2, "0123456789a");
 
 			const delivery = await broker.deliverFresh(sub, { id: "1", body });
+			const record = parkedRecord(broker, sub);
 
 			expect(settlementOf(delivery)).toEqual(PARKED);
 			expect(broker.parkedBy(sub)[0].byteLength).toBe(MAX_PARKING_FRAME_BYTES);
-			expect(parkedRecord(broker, sub).details.source).toEqual({
+			expect(record.details.source).toEqual({
 				cause: "invalid-envelope",
 				messageId: "1",
 				size: MAX_PARKING_FRAME_BYTES * 2,
 			});
+			expect(record.body).toEqual(body.subarray(0, record.body.length));
 		});
 	});
 
@@ -305,94 +315,72 @@ describe(Worker, () => {
 			expect(handler.events).toHaveLength(0);
 		});
 
-		it("reports the parking's cause as delivery-limit", () => {
-			expect(probe.parkedCalls[0].cause).toBe("delivery-limit");
-		});
-
-		it("reports it parked without the handler having run", () => {
-			expect(probe.parkedCalls[0].msg).toMatchObject({
-				deliveryCount: 6,
-				handlerInvoked: false,
-			});
+		it("reports it parked at the delivery limit, without the handler having run", () => {
+			expect(probe.parkedCalls).toMatchObject([
+				{
+					cause: "delivery-limit",
+					msg: { deliveryCount: 6, handlerInvoked: false },
+				},
+			]);
 		});
 	});
 
-	describe("when a delivery fails close to its topic's age", () => {
-		const maxAgeMs = 60_000;
+	describe("when a delivery comes close to its topic's age", () => {
 		const leaseMs = 5_000;
 		let sub: Subscription;
 
 		beforeEach(async () => {
-			handler.fail();
 			sub = sendEmail({ handler, leaseMs });
 
-			const w = workers.create();
+			const w = await workers.running(sub);
 
-			w.register(sub);
-			broker.server.createTopic(sub.topic);
-			await broker.topology.createPosition(sub, "new");
-			await w.start(
-				{
-					ready: new Map([
-						[
-							sub.key(),
-							{
-								terms: { leaseMs, maxAttempts: sub.retry.maxAttempts },
-								retention: {
-									strategy: "untilAcknowledged",
-									maxAgeMs,
-									deduplicationWindowMs: maxAgeMs,
-								},
-							},
-						],
-					]),
-					ended: [],
-				},
-				unboundedStart(),
-			);
+			w.govern({
+				terms: new Map(),
+				retentions: new Map([[sub.topic.name, agedSettings(60_000)]]),
+			});
 		});
 
-		it("parks it with cause retention-deadline once its handler ran", async () => {
+		it("acknowledges it once its handler succeeds", async () => {
 			const msg = await broker.deliverFresh(sub, {
 				id: "1",
 				body: jsonEnvelope({}),
 				storedAtServerMs: clock.now().getTime() - 55_000,
 			});
 
-			expect(parkedRecord(broker, sub).details).toMatchObject({
-				source: { cause: "retention-deadline" },
-				deliveryCount: 1,
-			});
-			expect([handler.events.length, settlementOf(msg)]).toEqual([1, PARKED]);
-		});
-
-		it("retries it while its message outlasts the next retry and lease", async () => {
-			const msg = await broker.deliverFresh(sub, {
-				id: "1",
-				body: jsonEnvelope({}),
-				storedAtServerMs: clock.now().getTime() - 50_000,
-			});
-
 			expect(settlementOf(msg)).toEqual({
-				acked: false,
-				nacked: true,
+				acked: true,
+				nacked: false,
 				parked: false,
 			});
 		});
 
-		describe("when its handler succeeds", () => {
-			it("acknowledges it", async () => {
-				handler.succeed();
+		describe("when its handler fails", () => {
+			beforeEach(() => handler.fail());
 
+			it("parks it with cause retention-deadline once its handler ran", async () => {
 				const msg = await broker.deliverFresh(sub, {
 					id: "1",
 					body: jsonEnvelope({}),
 					storedAtServerMs: clock.now().getTime() - 55_000,
 				});
 
+				expect(parkedRecord(broker, sub).details).toMatchObject({
+					source: { cause: "retention-deadline" },
+					deliveryCount: 1,
+				});
+				expect([handler.events.length, settlementOf(msg)]).toEqual([1, PARKED]);
+			});
+
+			it("retries it while its message outlasts the next retry and lease", async () => {
+				const msg = await broker.deliverFresh(sub, {
+					id: "1",
+					body: jsonEnvelope({}),
+					storedAtServerMs: clock.now().getTime() - 50_000,
+				});
+
 				expect(settlementOf(msg)).toEqual({
-					acked: true,
-					nacked: false,
+					acked: false,
+					nacked: true,
 					parked: false,
 				});
 			});

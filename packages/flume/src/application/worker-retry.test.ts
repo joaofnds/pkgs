@@ -107,14 +107,18 @@ describe(Worker, () => {
 				broker.deliverFresh(sub, { id: "1", body: jsonEnvelope({}) }),
 			);
 
-			expect(probe.failedCalls[0]).toMatchObject({
-				msg: { stage: "handler", handlerInvoked: true },
-				error: { message: "retryable failure" },
-			});
-			expect(probe.handBackFailedCalls[0]).toMatchObject({
-				msg: { stage: "nack", handlerInvoked: true },
-				error: { message: "nack unconfirmed" },
-			});
+			expect(probe.failedCalls).toMatchObject([
+				{
+					msg: { stage: "handler", handlerInvoked: true },
+					error: { message: "retryable failure" },
+				},
+			]);
+			expect(probe.handBackFailedCalls).toMatchObject([
+				{
+					msg: { stage: "nack", handlerInvoked: true },
+					error: { message: "nack unconfirmed" },
+				},
+			]);
 			expect(probe.handledCalls).toHaveLength(0);
 		});
 	});
@@ -183,15 +187,15 @@ describe(Worker, () => {
 		});
 
 		describe("when maxAttempts is 2 and both attempts fail", () => {
-			let body: Bytes;
 			let sub: Subscription;
 			let dead: FakeDeliveredMessage;
 
 			beforeEach(async () => {
+				const body = jsonEnvelope({ x: 1 });
+
 				handler.fail();
 				sub = sendEmail({ handler, maxAttempts: 2 });
 				await workers.running(sub);
-				body = jsonEnvelope({ x: 1 });
 				await broker.deliverFresh(sub, { id: "1", body });
 
 				dead = await broker.redeliver(sub, { id: "1", body, count: 2 });
@@ -211,14 +215,14 @@ describe(Worker, () => {
 		});
 
 		describe("when the handler recovers on redelivery", () => {
-			let body: Bytes;
 			let sub: Subscription;
 			let second: FakeDeliveredMessage;
 
 			beforeEach(async () => {
+				const body = jsonEnvelope({ x: 1 });
+
 				sub = sendEmail({ handler, maxAttempts: 3 });
 				await workers.running(sub);
-				body = jsonEnvelope({ x: 1 });
 				handler.fail();
 				await broker.deliverFresh(sub, { id: "1", body });
 				handler.succeed();
