@@ -4,10 +4,11 @@ import {
 	runThenCleanUp,
 	SilentProbe,
 } from "@joaofnds/flume-test-support";
+import { RepeatedEventsError } from "./repeated-events-error";
 
 const EMITS_IN_FLIGHT = 1_000;
 const SLOTS = 64;
-const BODY = "x".repeat(1_000);
+const BODY_LENGTH = 1_000;
 
 export interface SpeedControls {
 	readonly clock: Clock;
@@ -41,7 +42,7 @@ function emitsPerSecond(controls: SpeedControls): Promise<number> {
 	const emitInTurn = async () => {
 		while (sent < events) {
 			sent += 1;
-			await flume.emit(topic, BODY);
+			await flume.emit(topic, String(sent).padStart(BODY_LENGTH, "0"));
 		}
 	};
 
@@ -58,9 +59,12 @@ function emitsPerSecond(controls: SpeedControls): Promise<number> {
 
 function handledPerSecond(controls: SpeedControls): Promise<number> {
 	const { clock, events, withinMs } = controls;
-	let handled = 0;
-	const flume = handling(controls, () => {
-		handled += 1;
+	const handled = new Set<number>();
+	const repeated = new Set<number>();
+	const flume = handling(controls, (event) => {
+		if (handled.has(event)) repeated.add(event);
+
+		handled.add(event);
 	});
 
 	return runThenCleanUp(async () => {
@@ -69,21 +73,27 @@ function handledPerSecond(controls: SpeedControls): Promise<number> {
 		await flume.start();
 		await pollUntil(
 			"every event is handled",
-			() => handled >= events,
+			() => handled.size === events,
 			withinMs,
 			clock,
 		);
 
-		return perSecond(events, clock.monotonicNow() - startedAtMs);
+		const tookMs = clock.monotonicNow() - startedAtMs;
+		if (repeated.size > 0) throw new RepeatedEventsError([...repeated]);
+
+		return perSecond(events, tookMs);
 	}, [() => flume.stop()]);
 }
 
-function handling(controls: SpeedControls, handled: () => void): Flume {
+function handling(
+	controls: SpeedControls,
+	handled: (event: number) => void,
+): Flume {
 	const flume = instance(controls);
 
 	flume.on(
 		{ topic: controls.topic, subscription: "worker" },
-		{ handle: async () => handled() },
+		{ handle: async ({ payload }) => handled(Number(payload)) },
 		{ slots: SLOTS },
 	);
 

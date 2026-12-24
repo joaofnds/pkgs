@@ -20,7 +20,7 @@ export const WORKERS = 4;
 
 const SLOTS = 4;
 const LOOK_AGAIN_AFTER_MS = 10;
-const QUIET_PAST_LEASE_MS = 1_000;
+const QUIET_PAST_LEASE_MS = 3_000;
 
 export interface FleetControls {
 	readonly clock: Clock;

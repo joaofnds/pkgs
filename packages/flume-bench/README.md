@@ -19,9 +19,9 @@ three servers do.
 - `speed` emits 100,000 events of 1 kB with 1,000 emits waiting at a time, then
   handles them in one instance with 64 slots and handlers that return at once.
 
-The first two fail when an event is lost or handled twice, or when an emit ends
-without a confirmation. No figure fails a run, since each depends on the machine.
-Compare only runs of one machine.
+Each fails when an event is handled twice, when an emit ends without a confirmation, or
+when an event is still unhandled after two minutes, which is how a lost one looks. No
+figure fails a run, since each depends on the machine. Compare only runs of one machine.
 
 A run that is interrupted still removes its containers. After one that was killed,
 remove the Compose project it left, whose name starts with `pkgs-test-`.

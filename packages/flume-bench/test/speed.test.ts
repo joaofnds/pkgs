@@ -1,11 +1,14 @@
 import { beforeEach, describe, expect, it } from "bun:test";
+import { BrokerFactory } from "@joaofnds/flume";
 import { FakeClock, FakeServer } from "@joaofnds/flume/testing";
 import {
 	ConditionUnmetError,
 	rejectionOf,
 	runOnClock,
 } from "@joaofnds/flume-test-support";
+import { RepeatedEventsError } from "../src/repeated-events-error";
 import { speed } from "../src/speed";
+import { handingBackOnce } from "./handing-back-once";
 import { losingOneEvent } from "./losing-one-event";
 import { speedControls } from "./speed-controls";
 import { storingAfter } from "./storing-after";
@@ -40,13 +43,25 @@ describe(speed, () => {
 		expect(handledPerSecond).toBeGreaterThan(1_000);
 	});
 
-	it("fails when an event is never handled", async () => {
-		const broker = losingOneEvent(server.connect);
+	it.each([
+		{
+			fault: "delivers a handled event again",
+			faulty: handingBackOnce,
+			error: RepeatedEventsError,
+		},
+		{
+			fault: "loses one event and delivers another again",
+			faulty: (factory: BrokerFactory) =>
+				handingBackOnce(losingOneEvent(factory)),
+			error: ConditionUnmetError,
+		},
+	])("fails when the broker $fault", async ({ faulty, error }) => {
+		const broker = faulty(server.connect);
 
 		const failure = await rejectionOf(
 			runOnClock(clock, speed(speedControls(broker, clock))),
 		);
 
-		expect(failure).toBeInstanceOf(ConditionUnmetError);
+		expect(failure).toBeInstanceOf(error);
 	});
 });
