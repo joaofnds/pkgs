@@ -36,7 +36,9 @@ const PROBE_PORT: PortContract<BrokerProbe> = {
 	},
 };
 
-export function validateNatsBrokerOptions(options: NatsBrokerOptions): void {
+export function validateNatsBrokerOptions(
+	options: ObservedNatsBrokerOptions,
+): void {
 	const {
 		servers,
 		replicas,
@@ -67,7 +69,7 @@ export function validateNatsBrokerOptions(options: NatsBrokerOptions): void {
 			requirement: "a function or a non-empty list of functions",
 		});
 
-	if (probe !== undefined) validatePort("probe", probe, PROBE_PORT);
+	validatePort("probe", probe, PROBE_PORT);
 
 	if (deduplication !== undefined && typeof deduplication !== "boolean")
 		throw new InvalidFlumeConfigurationError({

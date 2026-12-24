@@ -38,7 +38,9 @@ const PROBE_PORT: PortContract<BrokerProbe> = {
 	},
 };
 
-export function validateRedisBrokerOptions(options: RedisBrokerOptions): void {
+export function validateRedisBrokerOptions(
+	options: ObservedRedisBrokerOptions,
+): void {
 	const {
 		url,
 		probe,
@@ -56,7 +58,7 @@ export function validateRedisBrokerOptions(options: RedisBrokerOptions): void {
 			requirement: "a redis:, rediss: or unix: URL",
 		});
 
-	if (probe !== undefined) validatePort("probe", probe, PROBE_PORT);
+	validatePort("probe", probe, PROBE_PORT);
 
 	if (deduplication !== undefined && typeof deduplication !== "boolean")
 		throw new InvalidFlumeConfigurationError({

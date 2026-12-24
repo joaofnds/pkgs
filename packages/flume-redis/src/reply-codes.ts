@@ -44,5 +44,5 @@ export function isCredentialRefusal(error: unknown): boolean {
 }
 
 function replyCode(error: ErrorReply): string {
-	return error.message.split(" ", 1)[0] ?? "";
+	return error.message.split(" ", 1)[0];
 }
