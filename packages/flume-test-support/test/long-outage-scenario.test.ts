@@ -15,6 +15,7 @@ import { repeatingDeliveries } from "./repeating-deliveries";
 import { serverLongOutageControls } from "./server-long-outage-controls";
 import { SettledRepeat } from "./settled-repeat";
 import { withholdingDeliveries } from "./withholding-deliveries";
+import { withholdingDeliveriesAfter } from "./withholding-deliveries-after";
 
 const PUBLISH_WINDOW = 1_024;
 const SLOTS = 4;
@@ -210,7 +211,6 @@ describe(longOutageScenario, () => {
 	describe("when the broadcast subscription is delivered only the first events before the outage", () => {
 		it("fails the run before it cuts the broker", async () => {
 			const controls = serverLongOutageControls(server, clock);
-			let delivered = 0;
 			let cuts = 0;
 
 			const failure = await rejectionOf(
@@ -218,10 +218,10 @@ describe(longOutageScenario, () => {
 					clock,
 					longOutageScenario({
 						...controls,
-						broker: withholdingDeliveries(
-							controls.broker,
-							({ name }) => name === "cache" && ++delivered > SLOTS,
-						),
+						broker: withholdingDeliveriesAfter(controls.broker, {
+							subscription: "cache",
+							deliveries: SLOTS,
+						}),
 						pending: { count: async () => 0 },
 						cut: () => {
 							cuts += 1;
