@@ -31,10 +31,9 @@ export class RedisDeduplicationPool<Link extends PooledLink> {
 		try {
 			return await section(link);
 		} catch (cause) {
-			if (link.isOpen)
-				await link.connection.unwatch().catch(() => {
-					throw cause;
-				});
+			await link.connection.unwatch().catch(() => {
+				throw cause;
+			});
 
 			throw cause;
 		} finally {

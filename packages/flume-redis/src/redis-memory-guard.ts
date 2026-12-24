@@ -53,7 +53,6 @@ export class RedisMemoryGuard {
 	stop(): void {
 		this.running = undefined;
 		this.cancelRead?.();
-		this.cancelRead = undefined;
 	}
 
 	get memory(): MemoryUse | undefined {
