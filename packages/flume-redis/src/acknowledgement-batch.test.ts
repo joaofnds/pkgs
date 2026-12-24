@@ -32,13 +32,19 @@ describe(AcknowledgementBatch, () => {
 		turns.end();
 		await nextTurn();
 		const later = [batch.acknowledge("2-0"), batch.acknowledge("3-0")];
+		turns.end();
+		await nextTurn();
+		const whileInFlight = [...server.sent];
 
 		server.answer();
 		await first;
 		server.answer();
 		await Promise.all(later);
 
-		expect(server.sent).toEqual([["1-0"], ["2-0", "3-0"]]);
+		expect([whileInFlight, server.sent]).toEqual([
+			[["1-0"]],
+			[["1-0"], ["2-0", "3-0"]],
+		]);
 	});
 
 	it("settles each acknowledgement with the outcome of its own batch", async () => {

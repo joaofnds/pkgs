@@ -22,7 +22,8 @@ describe(requireSupportedServer, () => {
 				valkey_version: "9.2.1",
 			},
 		],
-		["Redis 8.12.0", { redis_version: "8.12.0" }],
+		["Redis 7.10.0", { redis_version: "7.10.0" }],
+		["Redis 8.0.0", { redis_version: "8.0.0" }],
 	])("accepts %s", (_, fields) => {
 		expect(() => requireSupportedServer(infoServer(fields))).not.toThrow();
 	});

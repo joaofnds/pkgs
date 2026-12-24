@@ -8,6 +8,10 @@ describe(StreamId, () => {
 		);
 	});
 
+	it("reads the milliseconds of an id as its time", () => {
+		expect(StreamId.timeOf("1700000000000-3")).toBe(1_700_000_000_000);
+	});
+
 	it("follows an id with the next sequence in the same millisecond", () => {
 		expect(StreamId.parse("5-3").next().toString()).toBe("5-4");
 	});
@@ -29,6 +33,12 @@ describe(StreamId, () => {
 			true,
 			false,
 		]);
+	});
+
+	it("puts an id nowhere before itself", () => {
+		const id = StreamId.parse("5-3");
+
+		expect(id.isBefore(id)).toBe(false);
 	});
 
 	it.each([
