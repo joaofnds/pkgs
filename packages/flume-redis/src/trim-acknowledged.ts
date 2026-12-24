@@ -1,6 +1,6 @@
 import { RedisConnection } from "./redis-connection";
 import { isErrorCode } from "./reply-codes";
-import { groupsOf, StreamGroups, streamDeleted } from "./stream-groups";
+import { groupsOf, requireDeleted, StreamGroups } from "./stream-groups";
 import { StreamId } from "./stream-id";
 import { TRIM_OPTIONS } from "./sweep-chunk";
 
@@ -88,8 +88,8 @@ async function lastGeneratedId(
 		const info = await control.xInfoStream(stream);
 		return StreamId.parse(String(info["last-generated-id"]));
 	} catch (cause) {
-		if (await streamDeleted(control, stream)) return undefined;
+		await requireDeleted(control, stream, cause);
 
-		throw cause;
+		return undefined;
 	}
 }

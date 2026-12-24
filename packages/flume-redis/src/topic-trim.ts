@@ -10,7 +10,7 @@ import {
 	topicStreamKey,
 } from "./redis-keys";
 import { isErrorCode } from "./reply-codes";
-import { StreamGroups, streamDeleted } from "./stream-groups";
+import { requireDeleted, StreamGroups, streamDeleted } from "./stream-groups";
 import { StreamId } from "./stream-id";
 import { PENDING_LISTED, TRIM_OPTIONS, TrimPrecision } from "./sweep-chunk";
 import { SweepIntents } from "./sweep-intents";
@@ -88,10 +88,9 @@ export class TopicTrim {
 				return plan && trimChunk(connection, topic, plan);
 			});
 		} catch (cause) {
-			if (await streamDeleted(this.control, topicStreamKey(topic)))
-				return undefined;
+			await requireDeleted(this.control, topicStreamKey(topic), cause);
 
-			throw cause;
+			return undefined;
 		}
 	}
 }

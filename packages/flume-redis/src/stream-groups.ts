@@ -5,13 +5,27 @@ export interface StreamGroup {
 	readonly group: string;
 }
 
+export type StreamCheck = Pick<RedisConnection, "exists">;
+
 export type StreamGroups = Awaited<ReturnType<RedisConnection["xInfoGroups"]>>;
 
 export async function streamDeleted(
-	connection: RedisConnection,
+	connection: StreamCheck,
 	stream: string,
 ): Promise<boolean> {
 	return (await connection.exists(stream)) === 0;
+}
+
+export async function requireDeleted(
+	connection: StreamCheck,
+	stream: string,
+	cause: unknown,
+): Promise<void> {
+	const deleted = await streamDeleted(connection, stream).catch(() => {
+		throw cause;
+	});
+
+	if (!deleted) throw cause;
 }
 
 export async function groupsOf(
@@ -21,9 +35,9 @@ export async function groupsOf(
 	try {
 		return await connection.xInfoGroups(stream);
 	} catch (cause) {
-		if (await streamDeleted(connection, stream)) return [];
+		await requireDeleted(connection, stream, cause);
 
-		throw cause;
+		return [];
 	}
 }
 
@@ -34,6 +48,6 @@ export async function destroyGroup(
 	try {
 		await connection.xGroupDestroy(stream, group);
 	} catch (cause) {
-		if (!(await streamDeleted(connection, stream))) throw cause;
+		await requireDeleted(connection, stream, cause);
 	}
 }

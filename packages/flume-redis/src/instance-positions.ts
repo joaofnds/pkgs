@@ -14,7 +14,7 @@ import {
 	instancePositionOfGroup,
 } from "./redis-position";
 import { isErrorCode } from "./reply-codes";
-import { destroyGroup, groupsOf, streamDeleted } from "./stream-groups";
+import { destroyGroup, groupsOf, requireDeleted } from "./stream-groups";
 import { sweepPermissions } from "./sweep-permissions";
 
 const NO_READER = "no-reader";
@@ -91,9 +91,9 @@ export class InstancePositions {
 		} catch (cause) {
 			if (isErrorCode(cause, "NOGROUP")) return undefined;
 
-			if (await streamDeleted(this.control, stream)) return undefined;
+			await requireDeleted(this.control, stream, cause);
 
-			throw cause;
+			return undefined;
 		}
 	}
 }
