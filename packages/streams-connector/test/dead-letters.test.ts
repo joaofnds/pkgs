@@ -1,0 +1,244 @@
+import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { randomUUID } from "node:crypto";
+import { EventEmitter2 } from "@nestjs/event-emitter";
+import { FakeApp } from "./fake-app";
+import { StreamDriver } from "./stream-driver";
+
+describe("dead letters", () => {
+	const rejectEvent = () => Promise.reject(new Error("oops"));
+
+	let app: FakeApp;
+	let stream: StreamDriver;
+	let deadEvent: string;
+	let handled: unknown[];
+
+	beforeEach(async () => {
+		const name = randomUUID();
+		deadEvent = `dead:${name}`;
+		app = new FakeApp({
+			name,
+			send: `${name}-sent`,
+			receive: name,
+			eventEmitter: new EventEmitter2(),
+		});
+		app.options.reclaim.maxDeliveries = 1;
+		handled = [];
+		app.handle = (args) => {
+			handled.push(args);
+
+			return rejectEvent();
+		};
+		stream = new StreamDriver({
+			stream: name,
+			group: app.options.stream.group,
+		});
+		await Promise.all([app.start(), stream.connect()]);
+	});
+
+	afterEach(async () => {
+		await Promise.all([app.stop(), stream.disconnect()]);
+	});
+
+	it("keeps the event under its own id", async () => {
+		const id = await stream.add({ payload: "A" });
+		await app.eventEmitter.waitFor(deadEvent);
+		await stream.untilAcknowledged(id);
+
+		expect(await stream.deadLetters()).toEqual([
+			{ id, fields: { payload: "A", messageID: id } },
+		]);
+	});
+
+	it("announces the event in the app that gave up on it", async () => {
+		const id = await stream.add({ payload: "A" });
+		const announced = await app.eventEmitter.waitFor(deadEvent);
+
+		expect(announced).toEqual([
+			{ stream: app.receive, messageID: id, message: "A" },
+		]);
+	});
+
+	it("retries the event until its delivery count reaches maxDeliveries", async () => {
+		app.options.reclaim.maxDeliveries = 3;
+
+		await stream.add({ payload: "A" });
+		await app.eventEmitter.waitFor(deadEvent);
+
+		expect(handled).toEqual(["A", "A"]);
+	});
+
+	it("gives up on the oldest event before it retries a later one", async () => {
+		app.options.reclaim.count = 1;
+		app.options.reclaim.maxDeliveries = 3;
+		app.options.reclaim.minIdleTime = 0;
+
+		await stream.add({ payload: "A" });
+		await stream.add({ payload: "B" });
+		await app.eventEmitter.waitFor(deadEvent);
+
+		expect(handled.filter((args) => args === "B")).toEqual(["B"]);
+	});
+
+	it("keeps an event another producer wrote without a payload", async () => {
+		const id = await stream.add({ data: "A" });
+		await app.eventEmitter.waitFor(deadEvent);
+		await stream.untilAcknowledged(id);
+
+		expect(await stream.deadLetters()).toEqual([
+			{ id, fields: { data: "A", messageID: id } },
+		]);
+	});
+
+	describe("in one reclaim", () => {
+		let announced: string[];
+
+		beforeEach(() => {
+			announced = [];
+			app.options.reclaim.count = 1;
+			app.options.reclaim.minIdleTime = 0;
+			app.pauseReclaim();
+			app.eventEmitter.on(deadEvent, ({ message }) => {
+				announced.push(message);
+				app.pauseReclaim();
+			});
+		});
+
+		it("gives up on no more than count events", async () => {
+			await stream.add({ payload: "A" });
+			await stream.untilDelivered(await stream.add({ payload: "B" }), 1);
+
+			app.resumeReclaim();
+			await app.eventEmitter.waitFor(deadEvent);
+			await stream.untilDelivered(await stream.add({ payload: "C" }), 1);
+
+			expect(announced).toEqual(["A"]);
+		});
+
+		it("tries an event Redis refuses to store once", async () => {
+			await stream.refuseDeadLetters();
+			await stream.untilDelivered(await stream.add({ payload: "A" }), 1);
+
+			app.resumeReclaim();
+			await app.eventEmitter.waitFor(deadEvent);
+			await stream.untilDelivered(await stream.add({ payload: "B" }), 1);
+
+			expect(announced).toEqual(["A"]);
+		});
+	});
+
+	describe("when a later event was dead-lettered first", () => {
+		it("keeps the event right after it", async () => {
+			await stream.addDeadLetter("7-0", { payload: "B", messageID: "7-0" });
+
+			await stream.add({ payload: "A" }, { id: "5-0" });
+			await app.eventEmitter.waitFor(deadEvent);
+			await stream.untilAcknowledged("5-0");
+
+			expect(await stream.deadLetters()).toEqual([
+				{ id: "7-0", fields: { payload: "B", messageID: "7-0" } },
+				{ id: "7-1", fields: { payload: "A", messageID: "5-0" } },
+			]);
+		});
+	});
+
+	describe("when another event took the id", () => {
+		it("keeps both events", async () => {
+			await stream.addDeadLetter("5-1", { payload: "B", messageID: "4-0" });
+
+			await stream.add({ payload: "A" }, { id: "5-1" });
+			await app.eventEmitter.waitFor(deadEvent);
+			await stream.untilAcknowledged("5-1");
+
+			expect(await stream.deadLetters()).toEqual([
+				{ id: "5-1", fields: { payload: "B", messageID: "4-0" } },
+				{ id: "5-2", fields: { payload: "A", messageID: "5-1" } },
+			]);
+		});
+	});
+
+	describe("when the event was already kept", () => {
+		it.each([
+			["this version", { payload: "A", messageID: "5-0" }],
+			["a version that wrote no messageID", { payload: "A" }],
+		])("keeps the copy of %s alone", async (_, fields) => {
+			await stream.addDeadLetter("5-0", fields);
+
+			await stream.add({ payload: "A" }, { id: "5-0" });
+			await app.eventEmitter.waitFor(deadEvent);
+			await stream.untilAcknowledged("5-0");
+
+			expect(await stream.deadLetters()).toEqual([{ id: "5-0", fields }]);
+		});
+	});
+
+	describe("when the dead letters outgrow deadMaxLen", () => {
+		it("drops the oldest", async () => {
+			const oldest = Array.from({ length: 200 }, (_, i) => `1-${i + 1}`);
+			await Promise.all(
+				oldest.map((id) => stream.addDeadLetter(id, { payload: "old" })),
+			);
+
+			const id = await stream.add({ payload: "A" });
+			await app.eventEmitter.waitFor(deadEvent);
+			await stream.untilAcknowledged(id);
+
+			const kept = (await stream.deadLetters())?.map((entry) => entry.id);
+			expect(kept).not.toContain("1-1");
+			expect(kept).toContain(id);
+		});
+	});
+
+	describe("when Redis refuses to store the event", () => {
+		beforeEach(() => stream.refuseDeadLetters());
+
+		it("announces the event", async () => {
+			const id = await stream.add({ payload: "A" });
+			const announced = await app.eventEmitter.waitFor(deadEvent);
+
+			expect(announced).toEqual([
+				{ stream: app.receive, messageID: id, message: "A" },
+			]);
+		});
+
+		it("keeps the event once Redis accepts it", async () => {
+			const id = await stream.add({ payload: "A" });
+			await stream.untilDelivered(id, 3);
+
+			await stream.acceptDeadLetters();
+			await stream.untilAcknowledged(id);
+
+			expect(await stream.deadLetters()).toEqual([
+				{ id, fields: { payload: "A", messageID: id } },
+			]);
+		});
+
+		describe("and later events wait behind it", () => {
+			beforeEach(async () => {
+				app.options.reclaim.maxDeliveries = 5;
+				app.options.reclaim.minIdleTime = 0;
+
+				for (const payload of ["A1", "A2"]) {
+					await stream.untilDelivered(await stream.add({ payload }), 6);
+				}
+			});
+
+			it.each([1, 10])("retries them, claiming %i at a time", async (count) => {
+				app.options.reclaim.count = count;
+
+				await stream.add({ payload: "B" });
+				await app.recoverFromFailure();
+
+				expect(app.received).toContainEqual({ event: app.receive, args: "B" });
+			});
+
+			it("retries them when a listener of dead letters fails", async () => {
+				app.eventEmitter.on(deadEvent, rejectEvent);
+
+				await stream.add({ payload: "B" });
+				await app.recoverFromFailure();
+
+				expect(app.received).toContainEqual({ event: app.receive, args: "B" });
+			});
+		});
+	});
+});

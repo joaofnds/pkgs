@@ -1,5 +1,6 @@
 import { Abstract, DynamicModule, Type } from "@nestjs/common";
 import { RedisConnection } from "./connection";
+import { DeadLetters } from "./dead-letters";
 import { StreamsConnectorOptions } from "./options";
 import { StreamsService } from "./service";
 
@@ -23,6 +24,7 @@ export class StreamsConnectorModule {
 					inject: options.inject,
 				},
 				RedisConnection,
+				DeadLetters,
 				StreamsService,
 			],
 		};

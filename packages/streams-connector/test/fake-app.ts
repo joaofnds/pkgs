@@ -79,6 +79,20 @@ export class FakeApp {
 		await this.eventEmitter.emitAsync(this.send, args);
 	}
 
+	pauseReclaim() {
+		this.options.reclaim.throughputThreshold = 0;
+	}
+
+	resumeReclaim() {
+		this.options.reclaim.throughputThreshold = 10;
+	}
+
+	async recoverFromFailure() {
+		await this.eventEmitter.waitFor("failed");
+		this.handle = FakeApp.prototype.handle;
+		await this.eventEmitter.waitFor(this.receive);
+	}
+
 	async handle(args: unknown) {
 		this.received.push({ event: this.receive, args });
 	}

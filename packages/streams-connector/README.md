@@ -37,6 +37,8 @@ import {
             group: "myapp",
             consumer: "myapp-consumer",
             readTimeout: 5000,
+            maxLen: 10000,
+            deadMaxLen: 10000,
           },
           reclaim: {
             count: 10,
@@ -68,3 +70,23 @@ export class AppModule {}
 If you want to now more about what each param means, please read the [redis streams doc](https://redis.io/docs/manual/data-types/streams/).
 
 The reclaim will only happen when the throughput in below the provided threshold
+
+## Dead letters
+
+An event whose delivery count reaches `maxDeliveries` moves to the stream
+`dead:my_other_event`, which keeps about the last `deadMaxLen` of them. The app also emits
+`dead:my_other_event` locally with `{ stream, messageID, message }`.
+
+Each entry has the fields of the event and a `messageID`, the id the event had in the
+stream it came from. The id of the entry itself is usually the same. It is a higher one
+when a later event moved first, because Redis only accepts growing ids. An entry without
+`messageID` was written by an older version, and its own id is the id of the event.
+
+While Redis refuses to store an event, the event stays pending, each later reclaim tries it
+again, and each try emits it locally again. It is lost if `maxLen` trims it from its own
+stream first.
+
+The Redis user needs `XADD`, `XRANGE` and `XINFO STREAM` on the `dead:` streams.
+
+An event can be stored twice, after a crash or when two groups give up on it, so compare
+`messageID` before you handle one again.
