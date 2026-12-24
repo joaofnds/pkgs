@@ -5,6 +5,7 @@ import {
 	ParkingSweep,
 	RetentionStrategy,
 	SubscriptionAddress,
+	SubscriptionGaps,
 	SweptGap,
 	Topic,
 } from "@joaofnds/flume";
@@ -79,8 +80,12 @@ export class SweepRuns {
 		return (await this.gapsOf(subscription))?.parked;
 	}
 
-	private async gapsOf({ topic, name }: SubscriptionAddress) {
-		const gaps = await this.retention.gaps(topic);
-		return gaps.find(({ subscription }) => subscription.name === name);
+	private async gapsOf(
+		address: SubscriptionAddress,
+	): Promise<SubscriptionGaps | undefined> {
+		const gaps = await this.retention.gaps(address.topic);
+		return gaps.find(
+			({ subscription }) => subscription.key() === address.key(),
+		);
 	}
 }

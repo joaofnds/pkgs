@@ -85,7 +85,11 @@ export class SweepIntents {
 			);
 			const intents = entries ?? [];
 
-			for (const intent of intents) await this.settleEntry(intent, sweep);
+			for (const intent of intents) {
+				if (signal.aborted) return;
+
+				await this.settleEntry(intent, sweep);
+			}
 
 			if (intents.length < INTENTS_SETTLED) return;
 		}

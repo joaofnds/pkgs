@@ -146,13 +146,31 @@ describe(RedisRetentionSweep, () => {
 			}).toEqual({ charge: { ...NO_GAPS, unknown: 250 }, intents: 0 });
 		});
 
-		it("leaves its intents to a later sweep once its own period has passed", async () => {
+		it("leaves that sweep's intents to a later one when its signal has aborted", async () => {
 			const topic = uniqueTopic();
 			await harness.intents.writeAgo(topic, 3 * PERIOD_MS);
 
 			await harness.sweeps.run(topic, { signal: AbortSignal.abort() });
 
 			expect(await harness.intents.count(topic)).toBe(1);
+		});
+
+		it("leaves the rest of that sweep's intents to a later one when its signal aborts between two", async () => {
+			const topic = uniqueTopic();
+			await harness.topics.store(topic);
+			await harness.topics.subscribe(chargeOf(topic), {
+				read: 5,
+				acknowledged: 5,
+			});
+			await harness.intents.writeAgo(topic, 3 * PERIOD_MS, { times: 3 });
+			const period = new AbortController();
+
+			await harness.sweeps.run(topic, {
+				signal: period.signal,
+				counted: () => period.abort(),
+			});
+
+			expect(await harness.intents.count(topic)).toBe(2);
 		});
 
 		it("leaves the intent of a sweep that may still run", async () => {
@@ -192,21 +210,15 @@ describe(RedisRetentionSweep, () => {
 					),
 				});
 
-				const ended = await harness.sweeps
-					.run(topic, {
-						by: retired,
-						periodMs: SHORT_PERIOD_MS,
-					})
-					.then(
-						() => "ended",
-						(failure) => failure,
-					);
+				await harness.sweeps.run(topic, {
+					by: retired,
+					periodMs: SHORT_PERIOD_MS,
+				});
 
 				expect({
-					ended,
 					charge: await harness.sweeps.totalsOf(chargeOf(topic)),
 					intents: await harness.intents.count(topic),
-				}).toEqual({ ended: "ended", charge: undefined, intents: 0 });
+				}).toEqual({ charge: undefined, intents: 0 });
 			});
 		});
 	});
@@ -226,16 +238,17 @@ describe(RedisRetentionSweep, () => {
 					transaction: settlingAround(
 						harness.transaction,
 						() => harness.server.client.del(sweepIntentKey(topic)),
-						{ command, when },
+						{ command, key: sweepIntentKey(topic), when },
 					),
 				});
 
 				const counted = await harness.sweeps.reported(topic, { by: settled });
 
 				expect({
+					remaining: (await harness.topics.ids(topic)).length,
 					totals: await harness.sweeps.totalsOf(chargeOf(topic)),
 					counted,
-				}).toEqual({ totals: undefined, counted: [] });
+				}).toEqual({ remaining: 2, totals: undefined, counted: [] });
 			},
 		);
 
@@ -251,7 +264,7 @@ describe(RedisRetentionSweep, () => {
 					transaction: settlingAround(
 						harness.transaction,
 						() => harness.server.client.del(sweepIntentKey(topic)),
-						{ command, when },
+						{ command, key: sweepIntentKey(topic), when },
 					),
 				});
 				const expired: ParkedExpiry[] = [];
@@ -265,9 +278,10 @@ describe(RedisRetentionSweep, () => {
 				});
 
 				expect({
-					parked: await harness.sweeps.expiredOf(chargeOf(topic)),
+					remaining: (await harness.topics.parkedIds(chargeOf(topic))).length,
+					totals: await harness.sweeps.expiredOf(chargeOf(topic)),
 					expired,
-				}).toEqual({ parked: undefined, expired: [] });
+				}).toEqual({ remaining: 2, totals: undefined, expired: [] });
 			},
 		);
 	});
@@ -281,7 +295,11 @@ describe(RedisRetentionSweep, () => {
 				transaction: settlingAround(
 					harness.transaction,
 					onCall(FIRST_CHUNK_THAT_TRIMS, () => harness.intents.write(topic)),
-					{ command: "xRange", when: "after" },
+					{
+						command: "xRange",
+						key: sweepIntentKey(topic),
+						when: "after",
+					},
 				),
 			});
 
@@ -300,7 +318,11 @@ describe(RedisRetentionSweep, () => {
 				transaction: settlingAround(
 					harness.transaction,
 					onCall(FIRST_CHUNK_THAT_TRIMS, () => harness.intents.write(topic)),
-					{ command: "xRange", when: "after" },
+					{
+						command: "xRange",
+						key: sweepIntentKey(topic),
+						when: "after",
+					},
 				),
 			});
 
@@ -328,7 +350,11 @@ describe(RedisRetentionSweep, () => {
 						attempts += 1;
 						await harness.intents.write(topic);
 					},
-					{ command: "xRange", when: "after" },
+					{
+						command: "xRange",
+						key: sweepIntentKey(topic),
+						when: "after",
+					},
 				),
 			});
 
