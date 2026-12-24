@@ -23,7 +23,6 @@ export interface SubscriptionObservation {
 }
 
 export type DeliveryStage =
-	| "delivery"
 	| "envelope"
 	| "decode"
 	| "handler"

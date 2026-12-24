@@ -1,12 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { PermanentFailure } from "../domain/permanent-failure";
-import {
-	DeliveryMode,
-	InvalidDeliveryError,
-	Subscription,
-	TopologyReadRefusedError,
-} from "../index";
-import { anError } from "../test-support/an-error";
+import { DeliveryMode, Subscription, TopologyReadRefusedError } from "../index";
 import { advanceInSteps } from "../test-support/clock-steps";
 import { connectedBroker } from "../test-support/connected-broker";
 import { elapse } from "../test-support/elapse";
@@ -46,35 +40,6 @@ describe(Worker, () => {
 	});
 
 	afterEach(() => workers.stop());
-
-	it.each(["", "fake-instance", "0123456789ABCDEF", "0123456789abcdef0"])(
-		"rejects a broadcast delivery with the instance id %p",
-		async (instanceId) => {
-			const receiver = await connectedBroker(new FakeServer(), {
-				clock,
-				id: instanceId,
-			});
-			const sub = sendEmail({
-				handler,
-				maxAttempts: 1,
-				delivery: DeliveryMode.Broadcast,
-			});
-			await workers.running(sub, {
-				consumer: receiver,
-				topology: receiver.topology,
-			});
-
-			const delivering = receiver.deliverFresh(sub, {
-				id: "1",
-				body: jsonEnvelope({}),
-			});
-
-			expect(await rejectionOf(delivering)).toEqual(
-				anError(InvalidDeliveryError, { field: "instanceId" }),
-			);
-			expect(handler.events).toHaveLength(0);
-		},
-	);
 
 	describe("when a broadcast delivery cannot run again", () => {
 		it.each([

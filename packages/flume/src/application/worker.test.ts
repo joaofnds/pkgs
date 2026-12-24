@@ -1,13 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { MAX_PAYLOAD_BYTES } from "../domain/frame-limits";
-import {
-	DuplicateSubscriptionError,
-	InvalidDeliveryError,
-	Subscription,
-	Topic,
-} from "../index";
+import { DuplicateSubscriptionError, Subscription, Topic } from "../index";
 import { anError } from "../test-support/an-error";
-import { CallbackConsumer } from "../test-support/callback-consumer";
 import { connectedBroker } from "../test-support/connected-broker";
 import { dispatcherOptions } from "../test-support/dispatcher-options";
 import { envelopeBytes } from "../test-support/envelope-bytes";
@@ -18,7 +12,6 @@ import { RunningWorkers } from "../test-support/running-workers";
 import { sendEmail } from "../test-support/send-email";
 import { TermsRecordingConsumer } from "../test-support/terms-recording-consumer";
 import { unboundedStart } from "../test-support/unbounded-start";
-import { userCreatedDelivery } from "../test-support/user-created-delivery";
 import { utf8Bytes } from "../test-support/utf8-bytes";
 import { FakeBroker } from "../testing/fake-broker";
 import { FakeClock } from "../testing/fake-clock";
@@ -144,41 +137,6 @@ describe(Worker, () => {
 			await broker.idle();
 
 			expect(handler.events[0].id).not.toBe(handler.events[1].id);
-		});
-	});
-
-	describe.each([
-		0,
-		Number.MAX_SAFE_INTEGER + 1,
-		Number.NaN,
-		Number.POSITIVE_INFINITY,
-		2.5,
-	])("with a delivery count of %p", (count) => {
-		let delivery: FakeDeliveredMessage;
-
-		beforeEach(async () => {
-			const consumer = new CallbackConsumer();
-
-			await workers.running(sendEmail({ handler }), { consumer });
-			delivery = userCreatedDelivery(clock, { deliveryCount: count });
-
-			await consumer.receive(delivery);
-		});
-
-		it("hands the delivery back", () => {
-			expect(delivery).toMatchObject({
-				nacked: true,
-				acked: false,
-				parked: undefined,
-			});
-		});
-
-		it("never runs the handler", () => {
-			expect(handler.events).toHaveLength(0);
-		});
-
-		it("reports the delivery invalid", () => {
-			expect(probe.failedCalls[0].error.name).toBe(InvalidDeliveryError.name);
 		});
 	});
 

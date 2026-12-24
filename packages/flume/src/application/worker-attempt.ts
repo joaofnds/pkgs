@@ -1,5 +1,4 @@
 import { ParkingSource } from "../domain/dead-letter";
-import { requireDeliveryCount } from "../domain/delivery-count";
 import { DeliveryMode } from "../domain/delivery-mode";
 import { Envelope } from "../domain/envelope";
 import { expiresBeforeRetry } from "../domain/retention-deadline";
@@ -15,7 +14,6 @@ import { DeliveryProbe } from "./delivery-probe";
 import { DeliverySettlement } from "./delivery-settlement";
 import { HandlerCall } from "./handler-call";
 import { LeaseExtender } from "./lease-extender";
-import { requireRoute } from "./require-route";
 
 export class WorkerAttempt {
 	private readonly probe: DeliveryProbe;
@@ -58,19 +56,6 @@ export class WorkerAttempt {
 
 	async process(): Promise<void> {
 		const { msg, terms } = this.delivery;
-
-		try {
-			requireRoute(this.delivery);
-		} catch (cause) {
-			this.probe.failed(cause, "delivery");
-			throw cause;
-		}
-
-		try {
-			requireDeliveryCount(msg.deliveryCount);
-		} catch (cause) {
-			return this.settlement.handBack({ cause, stage: "delivery" }, 0);
-		}
 
 		if (msg.invalidFrame)
 			return this.giveUpUnreadable(msg.invalidFrame.cause, "envelope");
