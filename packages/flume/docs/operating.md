@@ -64,6 +64,9 @@ it cannot read. To move the ones behind those, pass the last skipped `position` 
 `after`. `parked` takes the last `position` you saw as `after` to read the next page. Both
 need a started instance.
 
+An event whose payload your codec refuses is parked at once with the cause
+`invalid-payload`. Deploy a codec that reads it, then redrive it.
+
 A message Flume did not write is parked with the cause `invalid-envelope` and no
 `eventId`, and `redrive` never moves it. Its `body` holds the bytes as they were stored.
 

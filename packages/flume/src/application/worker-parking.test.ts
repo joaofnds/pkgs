@@ -218,7 +218,7 @@ describe(Worker, () => {
 			expect(handler.events).toHaveLength(0);
 		});
 
-		it("parks a fresh delivery at once as an invalid envelope", async () => {
+		it("parks a fresh delivery at once as an invalid payload, under its event id", async () => {
 			const delivery = await broker.deliverFresh(sub, {
 				id: "1",
 				body,
@@ -228,13 +228,10 @@ describe(Worker, () => {
 			expect(settlementOf(delivery)).toEqual(PARKED);
 			expect(parkedRecord(broker, sub)).toEqual(
 				expect.objectContaining({
+					eventId: JSON_EVENT_ID,
 					body,
 					details: {
-						source: {
-							cause: "invalid-envelope",
-							messageId: "1",
-							size: body.byteLength,
-						},
+						source: { cause: "invalid-payload" },
 						destination: new SubscriptionAddress(sub),
 						deliveryCount: 1,
 						parkedAt: clock.now(),

@@ -17,6 +17,7 @@ import {
 } from "../index";
 import { anError } from "../test-support/an-error";
 import { DecliningUntilFixed } from "../test-support/declining-until-fixed";
+import { DecodingCodec } from "../test-support/decoding-codec";
 import { Deployment } from "../test-support/deployment";
 import { nextTurn } from "../test-support/next-turn";
 import { ordersSubscription } from "../test-support/orders-subscription";
@@ -33,6 +34,7 @@ import { topicAddress } from "../test-support/topic-address";
 import { FakeBroker } from "../testing/fake-broker";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeServer } from "../testing/fake-server";
+import { RecordingHandler } from "../testing/recording-handler";
 
 const PARKING_REFUSALS: [
 	string,
@@ -450,6 +452,35 @@ describe(Flume, () => {
 					},
 					parked: redriven.skipped.map((message) => message.position),
 				});
+			});
+		});
+
+		describe("when a codec refused the payload of a parked message", () => {
+			it("runs the message on an instance whose codec reads it", async () => {
+				const receipt = { topic: "orders", subscription: "receipt" };
+				const handler = new RecordingHandler();
+				const refusing = await deployment.started(
+					(instance) => instance.on(receipt, handler),
+					{
+						codec: new DecodingCodec(() => {
+							throw new Error("the order has no currency");
+						}),
+					},
+				);
+				await refusing.emit("orders", "fourth", { id: "fourth" });
+				await server.broker(refusing.instanceId).idle();
+				await refusing.stop();
+				const reading = await deployment.started((instance) =>
+					instance.on(receipt, handler),
+				);
+
+				const redriven = await reading.redrive(receipt, { limit: 100 });
+				await server.broker(reading.instanceId).idle();
+
+				expect([redriven, handler.events.map(({ id }) => id)]).toEqual([
+					{ moved: 1, skipped: [] },
+					["fourth"],
+				]);
 			});
 		});
 

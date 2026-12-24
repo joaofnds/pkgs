@@ -57,14 +57,13 @@ export class WorkerAttempt {
 	async process(): Promise<void> {
 		const { msg, terms } = this.delivery;
 
-		if (msg.invalidFrame)
-			return this.giveUpUnreadable(msg.invalidFrame.cause, "envelope");
+		if (msg.invalidFrame) return this.giveUpUnreadable(msg.invalidFrame.cause);
 
 		let envelope: Envelope;
 		try {
 			envelope = Envelope.parse(msg.body);
 		} catch (cause) {
-			return this.giveUpUnreadable(cause, "envelope");
+			return this.giveUpUnreadable(cause);
 		}
 
 		if (terms.retry.pastLimit(msg.deliveryCount))
@@ -83,7 +82,9 @@ export class WorkerAttempt {
 
 				return;
 			case "undecodable":
-				return this.giveUpUnreadable(outcome.cause, "decode");
+				return this.giveUp(outcome.cause, "decode", {
+					cause: "invalid-payload",
+				});
 			case "cut":
 				return this.ending.release(outcome);
 			case "permanent":
@@ -143,13 +144,10 @@ export class WorkerAttempt {
 		return this.ending.giveUp(source);
 	}
 
-	private giveUpUnreadable(
-		cause: unknown,
-		stage: "envelope" | "decode",
-	): Promise<void> {
+	private giveUpUnreadable(cause: unknown): Promise<void> {
 		const unsupported = cause instanceof UnsupportedEnvelopeVersionError;
 
-		return this.giveUp(cause, stage, {
+		return this.giveUp(cause, "envelope", {
 			cause: unsupported ? "unsupported-envelope-version" : "invalid-envelope",
 			messageId: this.delivery.msg.id,
 			size: this.delivery.msg.body.byteLength,

@@ -35,6 +35,7 @@ describe(DeadLetter, () => {
 		"exhausted",
 		"delivery-limit",
 		"permanent-failure",
+		"invalid-payload",
 		"retention-deadline",
 	] as const)(
 		"round-trips a %s dead letter with the event id of its envelope",

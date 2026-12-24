@@ -25,7 +25,7 @@ export const parkingMutants: Record<keyof typeof parkingCases, Mutant> = {
 		{
 			decorator: () => countsFreshAsRedelivery,
 			failsOn:
-				"the delivery parks at once as an invalid envelope and its handler never runs",
+				"the delivery parks at once as an invalid payload and its handler never runs",
 		},
 	"lists a subscription's parked messages oldest first, a page at a time, each with its cause and delivery count, and none of a sibling subscription's":
 		{
