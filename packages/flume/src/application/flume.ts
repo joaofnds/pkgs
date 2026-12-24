@@ -377,8 +377,6 @@ export class Flume {
 			startDeadline(this.clock, operation, deadlineMs),
 			signal,
 			async (bounded) => {
-				bounded.throwIfAborted();
-
 				try {
 					return await untilAborted(call(address, page, bounded), bounded);
 				} catch (cause) {

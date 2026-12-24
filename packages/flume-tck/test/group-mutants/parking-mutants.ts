@@ -4,6 +4,7 @@ import { acknowledgesRefusedParks } from "../mutants/acknowledges-refused-parks"
 import { AdmitsEveryRedrive } from "../mutants/admits-every-redrive";
 import { countsFreshAsRedelivery } from "../mutants/counts-fresh-as-redelivery";
 import { IgnoresLostPositions } from "../mutants/ignores-lost-positions";
+import { IgnoresRedriveSignal } from "../mutants/ignores-redrive-signal";
 import { ListsFromTheStart } from "../mutants/lists-from-the-start";
 import { ListsOnlyDeadLetters } from "../mutants/lists-only-dead-letters";
 import { ListsUnderTheJoinedName } from "../mutants/lists-under-the-joined-name";
@@ -71,6 +72,10 @@ export const parkingMutants: Record<keyof typeof parkingCases, Mutant> = {
 			failsOn:
 				"each parked charge runs once more as its first attempt, no refund runs again, and the parking is left empty",
 		},
+	"moves nothing when the signal of a redrive has aborted already": {
+		decorator: () => (healthy) => new IgnoresRedriveSignal(healthy),
+		failsOn: "the message stays parked at its position",
+	},
 	"keeps the parked messages of two subscriptions apart when one's namespace and name join into the other's":
 		{
 			decorator: () => (healthy) => new ListsUnderTheJoinedName(healthy),

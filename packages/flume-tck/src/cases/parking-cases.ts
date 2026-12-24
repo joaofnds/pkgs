@@ -7,6 +7,7 @@ import { declinesEvent } from "../handlers/declines-event";
 import { ending } from "../readings/ending";
 import { listed } from "../readings/listed";
 import { lostParkingsOf } from "../readings/lost-parkings-of";
+import { outcomeOf } from "../readings/outcome-of";
 import { parkedCause } from "../readings/parked-cause";
 import { parkedExpiriesOf } from "../readings/parked-expiries-of";
 import { parkedId } from "../readings/parked-id";
@@ -345,6 +346,44 @@ export const parkingCases = {
 				},
 			});
 		},
+
+	"moves nothing when the signal of a redrive has aborted already": async (
+		fixture: ContractFixture,
+	) => {
+		const reason = new Error("the caller gave up");
+		const probe = new FakeProbe();
+		const app = fixture.instance({ probe });
+		await charging(fixture, app, fixture.handler(declines));
+		await app.emit(fixture.topic, 1, { id: "order-1" });
+		await fixture.poll(
+			"the delivery is parked",
+			() => probe.parkedCalls.length > 0,
+		);
+		const [before] = await app.parked(
+			fixture.subscription("charge"),
+			EVERY_PARKED,
+		);
+
+		const outcome = await outcomeOf(
+			app.redrive(fixture.subscription("charge"), {
+				...EVERY_PARKED,
+				signal: AbortSignal.abort(reason),
+			}),
+		);
+
+		assertClaim({
+			claim: "the redrive rejects with the signal's reason",
+			actual: outcome,
+			expected: reason,
+		});
+		assertClaim({
+			claim: "the message stays parked at its position",
+			actual: (
+				await app.parked(fixture.subscription("charge"), EVERY_PARKED)
+			).map(({ position }) => position),
+			expected: [before.position],
+		});
+	},
 
 	"keeps the parked messages of two subscriptions apart when one's namespace and name join into the other's":
 		async (fixture: ContractFixture) => {
