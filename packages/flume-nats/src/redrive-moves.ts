@@ -5,7 +5,7 @@ import {
 	redriveMessageId,
 	redriveStreamName,
 	redriveSubject,
-	StoredPosition,
+	StoredMessage,
 } from "./nats-names";
 import { StreamPublisher } from "./stream-publisher";
 import { topologyWrite } from "./topology-refusal";
@@ -13,7 +13,7 @@ import { topologyWrite } from "./topology-refusal";
 export interface RedriveMove {
 	readonly subscription: SubscriptionAddress;
 	readonly envelope: Bytes;
-	readonly source: StoredPosition;
+	readonly source: StoredMessage;
 }
 
 export class RedriveMoves {

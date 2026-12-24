@@ -11,20 +11,24 @@ import {
 export const TOPOLOGY_STREAM = "flume_topology";
 const BROADCAST_MARKER = "b";
 
-function mapped(name: string): string {
+function tokenOf(name: string): string {
 	return name.replaceAll(".", "_");
 }
 
-function unmapped(token: string): string {
+function nameOf(token: string): string {
 	return token.replaceAll("_", ".");
 }
 
+function tokensOf({ topic, namespace, name }: SubscriptionAddress): string {
+	return [topic.name, namespace, name].map(tokenOf).join(".");
+}
+
 export function topicStreamName(topic: Topic): string {
-	return `flume__${mapped(topic.name)}`;
+	return `flume__${tokenOf(topic.name)}`;
 }
 
 export function topicSubject(topic: Topic): string {
-	return `flume.t.${mapped(topic.name)}`;
+	return `flume.t.${tokenOf(topic.name)}`;
 }
 
 export function parkingStreamName(topic: Topic): string {
@@ -32,11 +36,11 @@ export function parkingStreamName(topic: Topic): string {
 }
 
 export function parkingSubjects(topic: Topic): string {
-	return `flume.p.${mapped(topic.name)}.>`;
+	return `flume.p.${tokenOf(topic.name)}.>`;
 }
 
 export function parkingSubject(sub: SubscriptionAddress): string {
-	return `flume.p.${mapped(sub.topic.name)}.${mapped(sub.namespace)}.${mapped(sub.name)}`;
+	return `flume.p.${tokensOf(sub)}`;
 }
 
 export function redriveStreamName(topic: Topic): string {
@@ -44,14 +48,14 @@ export function redriveStreamName(topic: Topic): string {
 }
 
 export function redriveSubjects(topic: Topic): string {
-	return `flume.r.${mapped(topic.name)}.>`;
+	return `flume.r.${tokenOf(topic.name)}.>`;
 }
 
 export function redriveSubject(sub: SubscriptionAddress): string {
-	return `flume.r.${mapped(sub.topic.name)}.${mapped(sub.namespace)}.${mapped(sub.name)}`;
+	return `flume.r.${tokensOf(sub)}`;
 }
 
-export interface StoredPosition {
+export interface StoredMessage {
 	readonly stream: string;
 	readonly sequence: number;
 	readonly storedAtServerMs: number;
@@ -59,17 +63,17 @@ export interface StoredPosition {
 
 export function parkMessageId(
 	subscription: SubscriptionAddress,
-	source: StoredPosition,
+	source: StoredMessage,
 ): string {
 	return `park:${subscription.namespace}:${subscription.name}:${source.stream}@${source.storedAtServerMs}:${source.sequence}`;
 }
 
-export function redriveMessageId(source: StoredPosition): string {
+export function redriveMessageId(source: StoredMessage): string {
 	return `redrive:${source.stream}@${source.storedAtServerMs}:${source.sequence}`;
 }
 
 export function consumerName(sub: SubscriptionAddress): string {
-	return `${mapped(sub.namespace)}__${mapped(sub.name)}`;
+	return `${tokenOf(sub.namespace)}__${tokenOf(sub.name)}`;
 }
 
 export function positionName(sub: Subscription, instanceId: string): string {
@@ -87,23 +91,23 @@ export function instancePositionName({
 }
 
 export function topicEntrySubject(topic: Topic): string {
-	return `${TOPOLOGY_STREAM}.topic.${mapped(topic.name)}`;
+	return `${TOPOLOGY_STREAM}.topic.${tokenOf(topic.name)}`;
 }
 
 export function gapRecordSubject(topic: Topic): string {
-	return `${TOPOLOGY_STREAM}.gaps.${mapped(topic.name)}`;
+	return `${TOPOLOGY_STREAM}.gaps.${tokenOf(topic.name)}`;
 }
 
 export function lossRecordSubject(topic: Topic): string {
-	return `${TOPOLOGY_STREAM}.losses.${mapped(topic.name)}`;
+	return `${TOPOLOGY_STREAM}.losses.${tokenOf(topic.name)}`;
 }
 
 export function subscriptionEntrySubject(sub: SubscriptionAddress): string {
-	return `${TOPOLOGY_STREAM}.sub.${mapped(sub.topic.name)}.${mapped(sub.namespace)}.${mapped(sub.name)}`;
+	return `${TOPOLOGY_STREAM}.sub.${tokensOf(sub)}`;
 }
 
 function subscriptionEntriesPrefix(topic: Topic): string {
-	return `${TOPOLOGY_STREAM}.sub.${mapped(topic.name)}.`;
+	return `${TOPOLOGY_STREAM}.sub.${tokenOf(topic.name)}.`;
 }
 
 export function subscriptionEntriesFilter(topic: Topic): string {
@@ -117,49 +121,50 @@ export function subscriptionOfEntrySubject(
 	const prefix = subscriptionEntriesPrefix(topic);
 	if (!subject.startsWith(prefix)) return undefined;
 
-	const [namespace, name, ...rest] = subject
-		.slice(prefix.length)
-		.split(".")
-		.map(unmapped);
-	if (namespace === undefined || name === undefined || rest.length > 0)
-		return undefined;
-
-	return addressOf({ topic, namespace, name });
+	return subscriptionNamed(topic, subject.slice(prefix.length).split("."));
 }
 
 export function subscriptionOfConsumer(
 	topic: Topic,
 	consumer: string,
 ): SubscriptionAddress | undefined {
-	const [namespace, name, ...rest] = consumer.split("__").map(unmapped);
-	if (namespace === undefined || name === undefined || rest.length > 0)
-		return undefined;
-
-	return addressOf({ topic, namespace, name });
+	return subscriptionNamed(topic, consumer.split("__"));
 }
 
 export function subscriptionOfPosition(
 	topic: Topic,
 	consumer: string,
 ): SubscriptionAddress | undefined {
-	const [namespace, name, marker, instanceId, ...rest] = consumer.split("__");
-	if (marker === undefined) return subscriptionOfConsumer(topic, consumer);
+	const tokens = consumer.split("__");
+	const subscription = tokens.slice(0, 2);
+	const instance = tokens.slice(2);
 
-	if (marker !== BROADCAST_MARKER || !isInstanceId(instanceId))
-		return undefined;
-
-	if (rest.length > 0) return undefined;
-
-	return subscriptionOfConsumer(topic, `${namespace}__${name}`);
+	return subscriptionNamed(
+		topic,
+		namesInstance(instance) ? subscription : tokens,
+	);
 }
 
-function addressOf(names: {
-	readonly topic: Topic;
-	readonly namespace: string;
-	readonly name: string;
-}): SubscriptionAddress | undefined {
+function namesInstance([
+	marker,
+	instanceId,
+	...rest
+]: readonly string[]): boolean {
+	return (
+		marker === BROADCAST_MARKER && isInstanceId(instanceId) && rest.length === 0
+	);
+}
+
+function subscriptionNamed(
+	topic: Topic,
+	tokens: readonly string[],
+): SubscriptionAddress | undefined {
+	const [namespace, name, ...rest] = tokens.map(nameOf);
+	if (namespace === undefined || name === undefined || rest.length > 0)
+		return undefined;
+
 	try {
-		return new SubscriptionAddress(names);
+		return new SubscriptionAddress({ topic, namespace, name });
 	} catch (cause) {
 		if (cause instanceof InvalidNameError) return undefined;
 
