@@ -33,5 +33,5 @@ export function withLastCredentials(
 }
 
 function isPromised(answer: Auth | Promise<Auth>): answer is Promise<Auth> {
-	return typeof answer === "object" && "then" in answer;
+	return "then" in Object(answer);
 }
