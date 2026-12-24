@@ -19,9 +19,11 @@ choice.
   attempt, so a reader can take it again once an optional delay passes:
   `XCLAIM ... IDLE <idle> JUSTID` on Redis, `nak()` on JetStream. Port:
   `DeliveredMessage.nack()`.
-- **at-least-once** is the delivery guarantee that a message may be delivered and
-  processed more than once and is never silently dropped. Handlers are expected to be
-  idempotent.
+- **at-least-once** is the delivery guarantee that a message is processed at least once
+  or its loss is reported. It may be processed more than once, so handlers are expected
+  to be idempotent. Two losses go unreported, because nothing that runs sees them: what
+  a broker loses in a crash or a failover, and the broadcast events a crashed instance
+  had not finished.
 - **fresh delivery** is a first read (`XREADGROUP >`). Its `deliveryCount` is 1 by
   definition, with no broker round-trip.
 - **redelivery / reclaim** is a delivery returning to a reader once it has been
@@ -43,8 +45,8 @@ choice.
   passes its retry deadline, or the event cannot be read. A broadcast event is never
   parked. It is dropped and reported.
 - **redrive** means asking the subscriber that parked an event to process it
-  again under its original event identity. One replay request can yield more
-  than one physical delivery if publication is uncertain.
+  again under its original event identity. One redrive can yield more than one
+  physical delivery if publication is uncertain.
 - **parking retention** is how long a parked event stays available for redrive, 14
   days unless the subscription declares another age. After it the event is removed
   and counted.
@@ -62,8 +64,8 @@ choice.
   topic. The delivery mode and any broadcast instance identify the durable
   broker position.
 - **logical event ID** is the producer namespace and the ID assigned to the
-  event. A new broker position can deliver the same logical event after retry or
-  replay.
+  event. A new broker position can deliver the same logical event after a retry or a
+  redrive.
 - **deduplication window** is how long a topic remembers an event's logical
   event ID after a publish, so that publishing the same event again within it
   stores nothing new. It applies only where the producer turns publish

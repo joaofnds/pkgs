@@ -118,7 +118,10 @@ needs these.
 "flume_topology.gaps.order_placed"
 ```
 
-A service without them reports `sweep_failed` once for each topic, with reason
+All the subscriptions of a topic park in one stream, so a service with these rights can
+delete the parked messages of another.
+
+A service without these rights reports `sweep_failed` once for each topic, with reason
 `permission`, and leaves the removal to the others. It asks again every five minutes, so
 rights added later need no restart. If no service has them, nothing is removed at its age
 and the streams keep growing.

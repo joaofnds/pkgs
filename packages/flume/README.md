@@ -83,8 +83,9 @@ name has at most 128 characters, a namespace or a subscription name at most 64.
   and `emit` refuses at once while the connection is down.
 
 A [broadcast subscription](docs/options.md#broadcast-gives-every-instance-every-event)
-trades some of this away. An instance misses the events sent while it is not running,
-and an event that keeps failing is dropped and reported.
+trades some of this away. An instance misses the events sent while it is not running. One
+that crashes loses the events it had not finished, and nothing reports them. An event that
+keeps failing is dropped and reported.
 
 ## A handler that fails runs again
 

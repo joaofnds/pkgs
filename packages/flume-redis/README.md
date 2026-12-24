@@ -81,9 +81,10 @@ on Redis.
 ## Server
 
 Flume runs against one primary at one address. Redis Cluster and Sentinel are not
-supported. For failover, put a proxy or a floating address in front that cuts its
-connections to the old primary before the replica is promoted. Flume then reconnects to
-the new one.
+supported. For failover, put a proxy or a floating address in front. Before the replica is
+promoted, it must cut its connections to the old primary and refuse new ones. Flume then
+reconnects to the new one. An instance left connected to the old primary goes on writing
+to it, and those events are lost.
 
 Leave `stream-node-max-entries` between 1 and 10,000 and `stream-node-max-bytes` above 0.
 `start()` refuses other values, since one trim could then hold up the whole server.
