@@ -121,11 +121,13 @@ when a later event moved first, because Redis only accepts growing ids. An entry
 `messageID` was written by an older version, and its own id is the id of the event.
 
 While Redis refuses to store an event, the event stays pending, and a reclaim tries it again
-each time it has been idle for `minIdleTime`. Each refusal is logged. The event is lost if
-`maxLen` trims it from its own stream first.
+each time it has been idle for `minIdleTime`. After the first refusal, which is logged, a
+reclaim stores no other event of that stream. The event is lost if `maxLen` trims it from
+its own stream first.
 
 The Redis user needs `XADD`, `XRANGE` and `XINFO STREAM` on the `dead:` streams. Versions up
 to 0.6.12 needed only `XADD` there, so extend a narrower user before you upgrade.
 
-An event can be stored twice, after a crash or when two groups give up on it, so compare
-`messageID` before you handle one again.
+A crash or a lost connection can make a dead letter arrive twice, in the stream or as the
+local event, and so can two groups that give up on the same event. Compare `messageID`
+before you handle one again.

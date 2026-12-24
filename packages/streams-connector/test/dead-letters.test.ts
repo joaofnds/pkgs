@@ -141,6 +141,24 @@ describe("dead letters", () => {
 			expect(await stream.deliveries(refused)).toBe(deliveries);
 		});
 
+		it("stops storing at the first event Redis refuses", async () => {
+			app.handle = () => new Promise(() => {});
+			await stream.refuseDeadLetters();
+			const first = await stream.add({ payload: "A" });
+			const second = await stream.add({ payload: "B" });
+			const last = await stream.add({ payload: "C" });
+			await stream.untilDelivered(last, 1);
+			app.options.reclaim.minIdleTime = 60_000;
+			await stream.leaveIdle([first, second, last], 60_000);
+
+			app.resumeReclaim();
+			await stream.untilDelivered(last, 2);
+
+			expect(app.logger.errors).toEqual([
+				`failed to move ${first} of ${app.receive} to ${deadEvent}`,
+			]);
+		});
+
 		it("skips an event that another consumer finished meanwhile", async () => {
 			app.options.reclaim.count = 5;
 			await stream.add({ payload: "A" });
@@ -155,6 +173,7 @@ describe("dead letters", () => {
 			await stream.untilAcknowledged(last);
 
 			expect(announced).toEqual(["A", "B", "C", "E"]);
+			expect(handled).toEqual(["A", "B", "C", "D", "E"]);
 		});
 
 		it.each([

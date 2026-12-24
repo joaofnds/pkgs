@@ -113,6 +113,7 @@ export class StreamsService
 	private async retryIdleEvents(stream: string) {
 		let start = this.OLDEST_ID;
 		let remaining = this.options.reclaim.count;
+		let isRefused = false;
 
 		do {
 			const claim = await this.connection.reclaimClient.xAutoClaim(
@@ -123,58 +124,56 @@ export class StreamsService
 				start,
 				{ COUNT: remaining },
 			);
-			const handled = await this.retry(stream, claim.messages);
-
 			start = claim.nextId;
-			remaining -= handled;
+
+			for (const entry of claim.messages) {
+				if (entry === null) continue;
+
+				const deliveries = await this.pendingDeliveries(stream, entry.id);
+				const isFinished = deliveries === 0;
+				if (isFinished) continue;
+
+				if (deliveries < this.options.reclaim.maxDeliveries) {
+					const { messageID, message } = this.parseMessage(entry);
+					this.process(stream, messageID, message);
+					remaining--;
+				} else if (!isRefused) {
+					const isMoved = await this.moveToDeadLetters(stream, entry);
+					if (isMoved) remaining--;
+					else isRefused = true;
+				}
+			}
 		} while (remaining > 0 && start !== this.OLDEST_ID);
 	}
 
-	private async retry(stream: string, entries: (Message | null)[]) {
-		let handled = 0;
+	private async pendingDeliveries(stream: string, messageID: string) {
+		const [pending] = await this.connection.reclaimClient.xPendingRange(
+			stream,
+			this.options.stream.group,
+			messageID,
+			messageID,
+			1,
+		);
 
-		for (const entry of entries) {
-			if (entry === null) continue;
-
-			const [pending] = await this.connection.reclaimClient.xPendingRange(
-				stream,
-				this.options.stream.group,
-				entry.id,
-				entry.id,
-				1,
-			);
-			const isFinished = pending === undefined;
-			if (isFinished) continue;
-
-			if (pending.deliveriesCounter >= this.options.reclaim.maxDeliveries) {
-				const isStored = await this.storeDeadLetter(stream, entry);
-				if (!isStored) continue;
-
-				this.announceDeadLetter(stream, entry);
-			} else {
-				const { messageID, message } = this.parseMessage(entry);
-				this.process(stream, messageID, message);
-			}
-
-			handled++;
-		}
-
-		return handled;
+		return pending?.deliveriesCounter ?? 0;
 	}
 
-	private async storeDeadLetter(stream: string, entry: Message) {
+	private async moveToDeadLetters(stream: string, entry: Message) {
 		try {
 			await this.deadLetters.store(stream, entry);
-
-			return true;
 		} catch (error) {
 			this.logger.error(
-				`failed to move ${entry.id} of ${stream} to ${this.deadLetters.streamFor(stream)}, so it stays pending`,
+				`failed to move ${entry.id} of ${stream} to ${this.deadLetters.streamFor(stream)}`,
 				error,
 			);
 
 			return false;
 		}
+
+		this.announceDeadLetter(stream, entry);
+		await this.acknowledge(stream, entry.id);
+
+		return true;
 	}
 
 	private async announceDeadLetter(stream: string, entry: Message) {
@@ -218,14 +217,18 @@ export class StreamsService
 		try {
 			const event = this.options.eventFor(stream)?.deserialize(message);
 			await this.options.eventEmitter.emitAsync(stream, event);
-			await this.connection.writeClient.xAck(
-				stream,
-				this.options.stream.group,
-				messageID,
-			);
+			await this.acknowledge(stream, messageID);
 		} catch (error) {
 			this.logger.error("failed to process message", error);
 		}
+	}
+
+	private async acknowledge(stream: string, messageID: string) {
+		await this.connection.writeClient.xAck(
+			stream,
+			this.options.stream.group,
+			messageID,
+		);
 	}
 
 	private async createGroups(startID: string) {

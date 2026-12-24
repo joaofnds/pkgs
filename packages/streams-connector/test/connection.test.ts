@@ -180,6 +180,23 @@ describe("connection to Redis", () => {
 		});
 	});
 
+	describe("when the connection ends before a dead letter is acknowledged", () => {
+		it("announces the dead letter", async () => {
+			app.options.reclaim.maxDeliveries = 1;
+			app.handle = () => Promise.reject(new Error("oops"));
+			const announcement = app.eventEmitter.waitFor(`dead:${app.receive}`);
+			const acknowledged = proxy.dropRepliesAfter("XACK");
+
+			const id = await received.add({ payload: "A" });
+			await acknowledged;
+			proxy.sever();
+
+			expect(await announcement).toEqual([
+				{ stream: app.receive, messageID: id, message: "A" },
+			]);
+		});
+	});
+
 	describe("when Redis lost its data", () => {
 		beforeEach(async () => {
 			const arrival = app.eventEmitter.waitFor(app.receive);

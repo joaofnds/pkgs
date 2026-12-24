@@ -15,16 +15,8 @@ export class DeadLetters {
 	}
 
 	async store(stream: string, entry: Message) {
-		await this.keep(this.streamFor(stream), entry);
+		const deadStream = this.streamFor(stream);
 
-		await this.connection.reclaimClient.xAck(
-			stream,
-			this.options.stream.group,
-			entry.id,
-		);
-	}
-
-	private async keep(deadStream: string, entry: Message) {
 		try {
 			await this.add(deadStream, entry.id, entry);
 		} catch (error) {
