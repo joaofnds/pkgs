@@ -1,9 +1,5 @@
 import { BrokerFactory, Clock, Flume, Random } from "@joaofnds/flume";
-import {
-	pollUntil,
-	runThenCleanUp,
-	SilentProbe,
-} from "@joaofnds/flume-test-support";
+import { pollUntil, runThenCleanUp } from "@joaofnds/flume-test-support";
 import { RepeatedEventsError } from "./repeated-events-error";
 
 const EMITS_IN_FLIGHT = 1_000;
@@ -106,7 +102,6 @@ function instance({ clock, random, broker, topic }: SpeedControls): Flume {
 		broker,
 		clock,
 		random,
-		probe: new SilentProbe(),
 	});
 
 	flume.topic(topic);

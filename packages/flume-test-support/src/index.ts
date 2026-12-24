@@ -66,7 +66,6 @@ export { runOnClock } from "./run-on-clock";
 export { runThenCleanUp } from "./run-then-clean-up";
 export { severInFlight } from "./sever-in-flight";
 export { shortestSweepDelayMs } from "./shortest-sweep-delay-ms";
-export { SilentProbe } from "./silent-probe";
 export type { StoredEvents } from "./stored-events";
 export { TappedBroker } from "./tapped-broker";
 export { untilStored } from "./until-stored";
