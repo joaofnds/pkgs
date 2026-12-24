@@ -436,6 +436,14 @@ describe(Flume, () => {
 					);
 				},
 			);
+
+			it("refuses an option it does not know", async () => {
+				const options = { deadlineMs: 1_000, force: true };
+
+				expect(await rejectionOf(flume.retire([charge], options))).toEqual(
+					anError(InvalidFlumeConfigurationError, { field: "retire.force" }),
+				);
+			});
 		});
 
 		describe("when a declare comes while it runs", () => {

@@ -460,6 +460,17 @@ describe(Flume, () => {
 			});
 		});
 
+		describe("when closing the broker fails after the declaration", () => {
+			afterEach(() => broker.restoreCloses());
+
+			it("rejects with that failure", async () => {
+				const closing = new Error("close failed");
+				broker.failClosesWith(closing);
+
+				expect(await rejectionOf(flume.declare())).toBe(closing);
+			});
+		});
+
 		describe("when the declaration fails and closing the broker fails too", () => {
 			const refused = new Error("declaration refused");
 			const closing = new Error("close failed");
@@ -488,6 +499,16 @@ describe(Flume, () => {
 					);
 				},
 			);
+
+			it("refuses an option it does not know", async () => {
+				const options = { deadlineMs: 1_000, recreated: [] };
+
+				expect(await rejectionOf(flume.declare(options))).toEqual(
+					anError(InvalidFlumeConfigurationError, {
+						field: "declare.recreated",
+					}),
+				);
+			});
 		});
 
 		describe("when something registers once it is called", () => {

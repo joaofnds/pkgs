@@ -277,6 +277,16 @@ describe(Flume, () => {
 				);
 			});
 		});
+
+		describe("when an option is not one it knows", () => {
+			it("refuses, naming the option", async () => {
+				const options = { limit: 1, before: "next" };
+
+				expect(await rejectionOf(flume.parked(target, options))).toEqual(
+					anError(InvalidFlumeConfigurationError, { field: "parked.before" }),
+				);
+			});
+		});
 	});
 
 	describe("redrive", () => {
@@ -547,6 +557,16 @@ describe(Flume, () => {
 			it.each([0, 101, 1.5])("refuses %p", async (limit) => {
 				expect(await rejectionOf(flume.redrive(target, { limit }))).toEqual(
 					anError(InvalidFlumeConfigurationError, { field: "redrive.limit" }),
+				);
+			});
+		});
+
+		describe("when an option is not one it knows", () => {
+			it("refuses, naming the option", async () => {
+				const options = { limit: 1, before: "next" };
+
+				expect(await rejectionOf(flume.redrive(target, options))).toEqual(
+					anError(InvalidFlumeConfigurationError, { field: "redrive.before" }),
 				);
 			});
 		});
