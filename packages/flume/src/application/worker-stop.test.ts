@@ -5,6 +5,7 @@ import {
 	DeliveryMode,
 	SettlementUnconfirmedError,
 	Subscription,
+	SubscriptionEndedError,
 	TopologyReadRefusedError,
 	WorkerAlreadyStartedError,
 	WorkerStopFailedError,
@@ -317,11 +318,46 @@ describe(Worker, () => {
 		});
 	});
 
-	describe("when its subscription is refused while a handler runs", () => {
-		const unconfirmed = [{ error: { name: SettlementUnconfirmedError.name } }];
+	describe("when its subscription ends while a handler runs", () => {
 		const refusal = new TopologyReadRefusedError("permission");
 		let held: HeldHandler;
-		let signal: AbortSignal;
+
+		beforeEach(() => {
+			held = new HeldHandler();
+		});
+
+		afterEach(() => held.release());
+
+		it.each([
+			{
+				ending: "refused",
+				end: (w: DeclaredWorker, sub: Subscription) => w.refuse(sub, refusal),
+				says: { reason: "refused", cause: refusal },
+			},
+			{
+				ending: "retired",
+				end: (w: DeclaredWorker, sub: Subscription) =>
+					w.end({ subscription: sub, reason: "retired" }),
+				says: { reason: "retired" },
+			},
+		])(
+			"aborts the handler's signal with an error that says it was $ending",
+			async ({ end, says }) => {
+				const sub = sendEmail({ handler: held });
+				const w = await workers.running(sub);
+				void broker.deliverFresh(sub, { id: "1", body: jsonEnvelope({}) });
+				const signal = await held.entered;
+
+				end(w, sub);
+
+				expect(signal.reason).toEqual(anError(SubscriptionEndedError, says));
+			},
+		);
+	});
+
+	describe("when its subscription is refused while a handler runs", () => {
+		const unconfirmed = [{ error: { name: SettlementUnconfirmedError.name } }];
+		let held: HeldHandler;
 		let delivery: FakeDeliveredMessage;
 		let settled: Promise<unknown>;
 
@@ -336,18 +372,14 @@ describe(Worker, () => {
 			});
 
 			settled = Promise.allSettled([pending]);
-			signal = await held.entered;
+			await held.entered;
 			delivery = broker.deliveries[0];
-			w.refuse(sub, refusal);
+			w.refuse(sub, new TopologyReadRefusedError("permission"));
 		});
 
 		afterEach(async () => {
 			held.release();
 			await settled;
-		});
-
-		it("aborts the handler's signal with the refusal", () => {
-			expect(signal.reason).toBe(refusal);
 		});
 
 		describe("when the handler finishes", () => {

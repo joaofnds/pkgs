@@ -18,6 +18,7 @@ import { GoverningTerms } from "./governing-terms";
 import { Attempt, LastCopies } from "./last-copies";
 import { observeSubscription } from "./observe-subscription";
 import { RecordedSettings } from "./recorded-settings";
+import { SubscriptionEndedError } from "./subscription-ended-error";
 import { failedBy } from "./terminal-failure";
 
 type TerminalOutcome = ConsumerOutcome & SubscriptionObservation;
@@ -131,7 +132,7 @@ export class WorkerSubscription {
 		if (this.closing) return;
 
 		this.reports.failed(failure);
-		this.shutdown.abort(failure.cause);
+		this.shutdown.abort(new SubscriptionEndedError(failure));
 		this.lifetime.end(failure);
 	}
 

@@ -40,6 +40,7 @@ export type {
 	RetryOptions,
 	SubscribeOptions,
 } from "./application/subscribe-options";
+export { SubscriptionEndedError } from "./application/subscription-ended-error";
 export type { SubscriptionTarget } from "./application/subscription-target";
 export type { TopicOptions } from "./application/topic-options";
 export type { TopologyEndReason } from "./application/topology-end";
