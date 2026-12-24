@@ -18,6 +18,7 @@ import { ending } from "../readings/ending";
 import { outcomeOf } from "../readings/outcome-of";
 import { ownerOf } from "../readings/owner-of";
 import { ownershipOf } from "../readings/ownership-of";
+import { allowingAttempts } from "../setups/allowing-attempts";
 import { createdRecord } from "../setups/created-record";
 import { declared } from "../setups/declared";
 import { emitNumbered } from "../setups/emit-numbered";
@@ -120,20 +121,12 @@ export const declarationCases = {
 
 	"reports what the record holds differently from a later declaration as drift without overwriting it":
 		async (fixture: ContractFixture) => {
-			const earlier = fixture.instance();
-			earlier.topic(fixture.topic, {
+			const earlier = allowingAttempts(fixture, 3, {
 				retention: Retention.untilAcknowledged({ maxAgeMs: HOUR_MS }),
 			});
-			earlier.on(fixture.subscription("charge"), fixture.handler(), {
-				retry: new RetryPolicy({ maxAttempts: 3 }),
-			});
 			await earlier.start();
-			const later = fixture.instance();
-			later.topic(fixture.topic, {
+			const later = allowingAttempts(fixture, 7, {
 				retention: Retention.untilAcknowledged({ maxAgeMs: DAY_MS }),
-			});
-			later.on(fixture.subscription("charge"), fixture.handler(), {
-				retry: new RetryPolicy({ maxAttempts: 7 }),
 			});
 
 			await later.start();
