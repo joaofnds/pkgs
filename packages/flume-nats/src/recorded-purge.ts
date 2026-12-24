@@ -51,6 +51,8 @@ export class RecordedPurge {
 	) {}
 
 	async run(sweep: TopicSweep, steps: PermittedSteps): Promise<void> {
+		if (sweep.signal.aborted) return;
+
 		const found = await this.sweepState(sweep);
 		if (found === undefined) return;
 
@@ -70,7 +72,7 @@ export class RecordedPurge {
 			found,
 			record.intent,
 		);
-		if (completion === "held") return;
+		if (completion === "held" || sweep.signal.aborted) return;
 
 		const completed = await this.sweepState(sweep);
 		if (completed === undefined) return;
@@ -83,10 +85,7 @@ export class RecordedPurge {
 	private async sweepState({
 		topic,
 		periodMs,
-		signal,
 	}: TopicSweep): Promise<SweepState | undefined> {
-		if (signal.aborted) return undefined;
-
 		const stored = await this.records.read(topic);
 		const info = await this.streamInfo(topicStreamName(topic));
 		const timed = info ?? (await this.streamInfo(parkingStreamName(topic)));

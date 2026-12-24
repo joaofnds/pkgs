@@ -81,21 +81,22 @@ export function validateNatsBrokerOptions(
 function isServerList(servers: unknown): boolean {
 	if (!Array.isArray(servers) || servers.length === 0) return false;
 
-	const protocols = new Set(servers.map(protocolOf));
-
-	return (
-		protocols.size === 1 &&
-		(protocols.has("nats:") || protocols.has(TLS_PROTOCOL))
+	return ["nats:", TLS_PROTOCOL].some((protocol) =>
+		servers.every((server) => isServerUrl(server, protocol)),
 	);
 }
 
-function protocolOf(server: unknown): string | undefined {
-	if (typeof server !== "string" || !URL.canParse(server)) return undefined;
+function isServerUrl(server: unknown, protocol: string): boolean {
+	if (typeof server !== "string" || !URL.canParse(server)) return false;
 
-	const { protocol, hostname, username, password } = new URL(server);
-	if (hostname === "" || username !== "" || password !== "") return undefined;
+	const url = new URL(server);
 
-	return protocol;
+	return (
+		url.protocol === protocol &&
+		url.hostname !== "" &&
+		url.username === "" &&
+		url.password === ""
+	);
 }
 
 function isReplicaCount(replicas: unknown): boolean {
