@@ -45,7 +45,7 @@ export class DeliverySettlement {
 
 	async handBack(
 		{ cause, stage }: DeliveryFailure,
-		delayMs?: number,
+		delayMs: number,
 	): Promise<void> {
 		try {
 			this.requireRunning();

@@ -17,7 +17,7 @@ export interface JetStreamDelivery {
 	readonly timestampNanos: bigint;
 	/** Each settlement resolves once the server confirmed it, and rejects with `SettlementUnconfirmedError` when it never did. */
 	extend(): Promise<void>;
-	handBack(delayMs?: number): Promise<void>;
+	handBack(delayMs: number): Promise<void>;
 	acknowledge(): Promise<void>;
 }
 
@@ -95,7 +95,7 @@ export class NatsDeliveredMessage implements DeliveredMessage {
 		return "held";
 	}
 
-	async nack(delayMs?: number): Promise<Hold> {
+	async nack(delayMs: number): Promise<Hold> {
 		if (this.lease.fenced()) return "fenced";
 
 		await this.lease.handBack(() =>

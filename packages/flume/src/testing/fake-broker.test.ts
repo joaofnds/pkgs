@@ -100,7 +100,7 @@ describe(FakeBroker, () => {
 		broker.failHandBacksWith(refusal);
 		await broker.deliverFresh(sub, { id: "1", body: new Uint8Array() });
 
-		expect(await rejectionOf(delivered[0].nack())).toBe(refusal);
+		expect(await rejectionOf(delivered[0].nack(0))).toBe(refusal);
 	});
 
 	it("reports a running consumer as consuming", () => {

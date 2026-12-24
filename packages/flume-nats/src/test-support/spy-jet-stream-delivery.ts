@@ -6,7 +6,7 @@ export class SpyJetStreamDelivery implements JetStreamDelivery {
 	readonly info = { deliveryCount: 1 };
 	readonly timestampNanos = 1_700_000_000_123_456_789n;
 	extensions = 0;
-	readonly handBacks: (number | undefined)[] = [];
+	readonly handBacks: number[] = [];
 	acknowledgements = 0;
 	private answer: () => Promise<void> = async () => {};
 
@@ -20,7 +20,7 @@ export class SpyJetStreamDelivery implements JetStreamDelivery {
 		return this.answer();
 	}
 
-	handBack(delayMs?: number): Promise<void> {
+	handBack(delayMs: number): Promise<void> {
 		this.handBacks.push(delayMs);
 
 		return this.answer();

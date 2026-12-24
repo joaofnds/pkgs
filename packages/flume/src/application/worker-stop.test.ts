@@ -230,7 +230,7 @@ describe(Worker, () => {
 			expect(delivery).toMatchObject({
 				acked: false,
 				nacked: true,
-				retryDelayMs: undefined,
+				retryDelayMs: 0,
 			});
 		});
 
@@ -339,7 +339,7 @@ describe(Worker, () => {
 				expect(await pending).toMatchObject({
 					acked: false,
 					nacked: true,
-					retryDelayMs: undefined,
+					retryDelayMs: 0,
 				});
 			});
 

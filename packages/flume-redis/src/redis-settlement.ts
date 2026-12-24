@@ -55,7 +55,7 @@ export class RedisSettlement implements Settlement {
 		return this.reclaimIfHeld(entry, 0);
 	}
 
-	handBack(entry: HeldEntry, delayMs = 0): Promise<Hold> {
+	handBack(entry: HeldEntry, delayMs: number): Promise<Hold> {
 		const { leaseMs } = this.options.terms;
 		return this.reclaimIfHeld(entry, leaseMs - Math.min(delayMs, leaseMs));
 	}

@@ -34,10 +34,11 @@ export class ReplyDelivery implements JetStreamDelivery {
 		return this.confirmed("+WPI");
 	}
 
-	handBack(delayMs?: number): Promise<void> {
-		const payload = delayMs
-			? `-NAK ${JSON.stringify({ delay: nanos(delayMs) })}`
-			: "-NAK";
+	handBack(delayMs: number): Promise<void> {
+		const payload =
+			delayMs > 0
+				? `-NAK ${JSON.stringify({ delay: nanos(delayMs) })}`
+				: "-NAK";
 
 		return this.confirmed(payload);
 	}

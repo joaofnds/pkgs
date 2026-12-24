@@ -3,6 +3,6 @@ import { altered, TappedBroker } from "@joaofnds/flume-test-support";
 
 export function retriesAtOnce(healthy: Broker): Broker {
 	return new TappedBroker(healthy, {
-		delivered: (_sub, msg) => altered(msg, { nack: () => msg.nack() }),
+		delivered: (_sub, msg) => altered(msg, { nack: () => msg.nack(0) }),
 	});
 }

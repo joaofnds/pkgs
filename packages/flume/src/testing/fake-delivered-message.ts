@@ -104,12 +104,12 @@ export class FakeDeliveredMessage implements DeliveredMessage {
 		this.acked = true;
 	}
 
-	async nack(delayMs?: number): Promise<Hold> {
+	async nack(delayMs: number): Promise<Hold> {
 		this.faults.throwIfHandBackFails();
 
 		if (this.fenced()) return "fenced";
 
-		this.binding?.handBack(delayMs ?? 0);
+		this.binding?.handBack(delayMs);
 		this.nacked = true;
 		this.retryDelayMs = delayMs;
 

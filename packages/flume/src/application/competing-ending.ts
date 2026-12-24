@@ -24,7 +24,7 @@ export class CompetingEnding implements DeliveryEnding {
 	release(cut: HandlerCut): Promise<void> {
 		void this.reportLateSuccess(cut);
 
-		return this.settlement.handBack({ cause: cut.cause, stage: "handler" });
+		return this.settlement.handBack({ cause: cut.cause, stage: "handler" }, 0);
 	}
 
 	private async reportLateSuccess({

@@ -256,7 +256,7 @@ export class Worker {
 		if (sub.delivery === DeliveryMode.Broadcast) return;
 
 		try {
-			await msg.nack();
+			await msg.nack(0);
 		} catch (cause) {
 			this.probe.delivery({ identity, msg }).handBackFailed(cause);
 		}

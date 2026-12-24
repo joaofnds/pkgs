@@ -198,7 +198,7 @@ describe(RedisBroker, () => {
 					const delivery = await ClaimedDelivery.start({ server, brokers });
 					const msg = await delivery.first();
 
-					const holds = [await msg.extend(), await msg.nack()];
+					const holds = [await msg.extend(), await msg.nack(0)];
 
 					expect(holds).toEqual(["held", "held"]);
 				});
@@ -210,7 +210,7 @@ describe(RedisBroker, () => {
 						idleMs: OTHER_CLAIM_IDLE_MS,
 					});
 
-					const holds = [await msg.extend(), await msg.nack()];
+					const holds = [await msg.extend(), await msg.nack(0)];
 
 					expect(holds).toEqual(["fenced", "fenced"]);
 				});
@@ -223,7 +223,7 @@ describe(RedisBroker, () => {
 					});
 
 					await msg.extend();
-					await msg.nack();
+					await msg.nack(0);
 
 					const [entry] = await delivery.group.pendingEntries(delivery.id);
 					const idle = entry.millisecondsSinceLastDelivery;

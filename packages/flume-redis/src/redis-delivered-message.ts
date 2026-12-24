@@ -20,7 +20,7 @@ export interface HeldEntry {
 export interface Settlement {
 	acknowledge(id: string): Promise<void>;
 	extend(entry: HeldEntry): Promise<Hold>;
-	handBack(entry: HeldEntry, delayMs?: number): Promise<Hold>;
+	handBack(entry: HeldEntry, delayMs: number): Promise<Hold>;
 	park(entry: HeldEntry, frame: Bytes): Promise<Hold>;
 }
 
@@ -85,7 +85,7 @@ export class RedisDeliveredMessage implements DeliveredMessage {
 		return this.settlement.extend(this);
 	}
 
-	nack(delayMs?: number): Promise<Hold> {
+	nack(delayMs: number): Promise<Hold> {
 		return this.settlement.handBack(this, delayMs);
 	}
 

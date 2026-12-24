@@ -167,7 +167,7 @@ describe(NatsBroker, () => {
 			},
 			{
 				action: "a hand-back",
-				settle: (msg: DeliveredMessage): Promise<unknown> => msg.nack(),
+				settle: (msg: DeliveredMessage): Promise<unknown> => msg.nack(0),
 			},
 		])(
 			"ends the subscription as failed, with the denial, once the server denies $action",

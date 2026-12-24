@@ -138,7 +138,7 @@ describe(RedisBroker, () => {
 				await deliveries.untilCount(1);
 				await consumer.stop();
 
-				await deliveries.messages[0].nack();
+				await deliveries.messages[0].nack(0);
 
 				const [entry] = await server.redriveGroupOf(sub).pendingEntries(id);
 

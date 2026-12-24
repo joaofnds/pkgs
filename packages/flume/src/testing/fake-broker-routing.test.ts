@@ -227,7 +227,7 @@ describe(FakeBroker, () => {
 			const charge = await RecordingMember.join(
 				broker,
 				ordersSubscription("charge"),
-				nacksAttempt(1, { otherwise: acks }),
+				nacksAttempt(1, { delayMs: 0, otherwise: acks }),
 			);
 
 			await publishOrders(broker, 1);
@@ -339,7 +339,7 @@ describe(FakeBroker, () => {
 					ordersSubscription("charge"),
 					async (msg) => {
 						await held.promise;
-						await nacksAttempt(1, { otherwise: acks })(msg);
+						await nacksAttempt(1, { delayMs: 0, otherwise: acks })(msg);
 					},
 				);
 				await publishOrders(broker, 1);

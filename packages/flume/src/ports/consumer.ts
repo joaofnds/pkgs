@@ -44,7 +44,7 @@ export interface DeliveredMessage {
 	 * deliveries that wait for it stay bounded.
 	 */
 	ack(): Promise<void>;
-	nack(delayMs?: number): Promise<Hold>;
+	nack(delayMs: number): Promise<Hold>;
 	/**
 	 * Keeps the delivery held for another lease. Rejects when the broker did
 	 * not take the extension, and the delivery then keeps the lease it had.

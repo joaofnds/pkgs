@@ -64,7 +64,7 @@ describe(ReplyDelivery, () => {
 		},
 		{
 			settlement: "a hand-back",
-			settle: (delivery: ReplyDelivery) => delivery.handBack(),
+			settle: (delivery: ReplyDelivery) => delivery.handBack(0),
 			payload: "-NAK",
 		},
 		{
@@ -101,7 +101,7 @@ describe(ReplyDelivery, () => {
 				new SpyRequests(() => Promise.reject(failure)),
 			);
 
-			expect(await rejectionOf(delivery.handBack())).toEqual(
+			expect(await rejectionOf(delivery.handBack(0))).toEqual(
 				expect.objectContaining({
 					constructor: SettlementUnconfirmedError,
 					cause: failure,

@@ -6,7 +6,7 @@ export function nacksAttempt(
 		delayMs,
 		otherwise,
 	}: {
-		readonly delayMs?: number;
+		readonly delayMs: number;
 		readonly otherwise: (msg: DeliveredMessage) => Promise<void>;
 	},
 ): (msg: DeliveredMessage) => Promise<void> {

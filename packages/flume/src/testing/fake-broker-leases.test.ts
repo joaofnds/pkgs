@@ -33,7 +33,7 @@ describe(FakeBroker, () => {
 	describe("when routing what is published to a live topic", () => {
 		const settlements = [
 			["extend", (msg: DeliveredMessage) => msg.extend()],
-			["nack", (msg: DeliveredMessage) => msg.nack()],
+			["nack", (msg: DeliveredMessage) => msg.nack(0)],
 			[
 				"park",
 				(msg: DeliveredMessage) => msg.park(new Uint8Array(), unbounded),
@@ -215,7 +215,7 @@ describe(FakeBroker, () => {
 		it("records no hand-back and no park a holder asks for after its lease ended", async () => {
 			const expired = await expiredOrder(broker, clock);
 
-			await expired.nack();
+			await expired.nack(0);
 			await expired.park(new Uint8Array(), unbounded);
 
 			expect(broker.deliveries[0]).toMatchObject({
@@ -276,7 +276,7 @@ describe(FakeBroker, () => {
 			await publishOrders(broker, 1);
 			await broker.idle();
 
-			const again = await charge.seen[0].nack();
+			const again = await charge.seen[0].nack(0);
 
 			expect(again).toBe("fenced");
 			expect(charge.attempts()).toEqual([[1, 1]]);
@@ -485,7 +485,7 @@ describe(FakeBroker, () => {
 				await broker.idle();
 
 				await charge.seen[0].ack();
-				const current = await charge.seen[1].nack();
+				const current = await charge.seen[1].nack(0);
 				clock.advance(DEFAULT_LEASE_MS);
 				await broker.idle();
 

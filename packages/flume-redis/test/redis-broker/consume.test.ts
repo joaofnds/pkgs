@@ -271,7 +271,7 @@ describe(RedisBroker, () => {
 		describe("when it hands a delivery back", () => {
 			it.each([
 				{
-					delayMs: undefined,
+					delayMs: 0,
 					idleFromMs: DEFAULT_LEASE_MS,
 					idleBelowMs: DEFAULT_LEASE_MS + 1_000,
 				},

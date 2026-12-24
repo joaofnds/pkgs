@@ -83,13 +83,13 @@ describe(NatsDeliveredMessage, () => {
 		const failure = new TimeoutError();
 		delivery.answerWith(() => Promise.reject(failure));
 
-		expect(await rejectionOf(msg.nack())).toBe(failure);
+		expect(await rejectionOf(msg.nack(0))).toBe(failure);
 	});
 
 	it("hands nothing back while the connection is down, since a hand-back that lands later can take the delivery from another holder", async () => {
 		connection.reconnecting = true;
 
-		const rejection = await rejectionOf(msg.nack());
+		const rejection = await rejectionOf(msg.nack(0));
 
 		expect({ rejection, handBacks: delivery.handBacks }).toEqual({
 			rejection: expect.any(SettlementUnconfirmedError),
@@ -143,7 +143,7 @@ describe(NatsDeliveredMessage, () => {
 		},
 		{
 			settlement: "a hand-back",
-			settle: (msg: NatsDeliveredMessage) => msg.nack(),
+			settle: (msg: NatsDeliveredMessage) => msg.nack(0),
 		},
 	])("tells its consumer of $settlement that failed", async ({ settle }) => {
 		delivery.answerWith(() => Promise.reject(new Error("refused")));
@@ -222,7 +222,7 @@ describe(NatsDeliveredMessage, () => {
 		it("neither extends nor hands back the delivery", async () => {
 			clock.advance(TWO_THIRDS_MS + 1);
 
-			const holds = [await msg.extend(), await msg.nack()];
+			const holds = [await msg.extend(), await msg.nack(0)];
 
 			expect({
 				holds,
@@ -257,7 +257,7 @@ describe(NatsDeliveredMessage, () => {
 			await extension;
 			clock.advance(TWO_THIRDS_MS - 1_000 + 1);
 
-			const hold = await msg.nack();
+			const hold = await msg.nack(0);
 
 			expect(hold).toBe("fenced");
 		});
@@ -268,7 +268,7 @@ describe(NatsDeliveredMessage, () => {
 			void msg.extend();
 			clock.advance(1_001);
 
-			const hold = await msg.nack();
+			const hold = await msg.nack(0);
 
 			expect(hold).toBe("fenced");
 		});

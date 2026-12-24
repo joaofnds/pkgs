@@ -69,7 +69,7 @@ export class WorkerAttempt {
 		try {
 			requireDeliveryCount(msg.deliveryCount);
 		} catch (cause) {
-			return this.settlement.handBack({ cause, stage: "delivery" });
+			return this.settlement.handBack({ cause, stage: "delivery" }, 0);
 		}
 
 		if (msg.invalidFrame)

@@ -32,7 +32,7 @@ export class SlottedMessage implements DeliveredMessage {
 		return this.message.ack();
 	}
 
-	nack(delayMs?: number): Promise<Hold> {
+	nack(delayMs: number): Promise<Hold> {
 		return this.message.nack(delayMs);
 	}
 

@@ -572,7 +572,7 @@ describe(NatsBroker, () => {
 			await claimed.held(1);
 			const handedBackAtMs = systemClock.monotonicNow();
 
-			const hold = await held.messages[0].nack();
+			const hold = await held.messages[0].nack(0);
 			await claimed.held(2);
 
 			expect({
