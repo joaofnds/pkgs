@@ -164,12 +164,6 @@ async function appendWithMarker(
 }
 
 function rejectionOf(cause: unknown, eventId: EventId): unknown {
-	if (
-		cause instanceof PublishRejectedError ||
-		cause instanceof PublishRefusedError
-	)
-		return cause;
-
 	if (cause instanceof UnreadableRecordEntryError)
 		return new PublishRejectedError(cause.reason, eventId, cause);
 
