@@ -257,6 +257,36 @@ describe("connection to Redis", () => {
 
 			expect(app.attempted).toEqual(["A", "B", "A"]);
 		});
+
+		it("looks for no further event", async () => {
+			app.failHandlers();
+			await received.addDelivered({ payload: "A" });
+			const claiming = proxy.stallOn("XCLAIM");
+			await app.startReclaim();
+			await claiming;
+			const stopped = app.stop();
+			await app.untilDraining();
+
+			proxy.resume();
+			proxy.stallOn("XPENDING");
+
+			expect(await stopped).toBeUndefined();
+		});
+
+		it("retries no event that a reclaim has found but not claimed", async () => {
+			app.failHandlers();
+			await received.addDelivered({ payload: "A" });
+			const listing = proxy.stallOn("XPENDING");
+			await app.startReclaim();
+			await listing;
+			const stopped = app.stop();
+			await app.untilDraining();
+
+			proxy.resume();
+			await stopped;
+
+			expect(app.attempted).toEqual(["A"]);
+		});
 	});
 
 	describe("when reconnectStrategy gives up", () => {

@@ -97,10 +97,12 @@ an event whose handler failed, and the event is lost. With the option off, the e
 pending, a later reclaim delivers it again, and it becomes a dead letter at
 `maxDeliveries`. A listener added with `eventEmitter.on` is retried without any option.
 
-When the app stops, the connector takes no new event and waits for the handlers that still
-run, for up to `readTimeout` plus five seconds. The event of a handler that takes longer
-stays pending and is delivered again. Call `app.enableShutdownHooks()`, because Nest does not
-stop its modules on `SIGTERM` without it.
+When the app stops, the connector finishes the read it waits on, which can still bring an
+event, and waits for the handlers that still run. It gives up on both after `readTimeout`
+plus five seconds, and the event of a handler that takes longer stays pending and is
+delivered again. All of that happens in `beforeApplicationShutdown`, after `onModuleDestroy`,
+so close what a handler needs in `onApplicationShutdown`. Call `app.enableShutdownHooks()`,
+because Nest does not stop its modules on `SIGTERM` without it.
 
 ## When Redis is away
 

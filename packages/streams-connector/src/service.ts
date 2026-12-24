@@ -172,7 +172,7 @@ export class StreamsService
 				1,
 				{ IDLE: this.options.reclaim.minIdleTime },
 			);
-			if (!event) return;
+			if (!event || this.stopping.signal.aborted) return;
 
 			yield event;
 
