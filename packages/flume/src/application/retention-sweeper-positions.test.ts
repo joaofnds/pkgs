@@ -1,10 +1,13 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 import { DeliveryMode } from "../domain/delivery-mode";
+import { SubscriptionAddress } from "../domain/subscription-address";
 import { Topic } from "../domain/topic";
 import { advanceInSteps } from "../test-support/clock-steps";
+import { drainsWhileHeld } from "../test-support/drains-while-held";
 import { inTurn } from "../test-support/in-turn";
 import { ObservedBroadcast } from "../test-support/observed-broadcast";
 import { ordersSubscription } from "../test-support/orders-subscription";
+import { recordSubscription } from "../test-support/record-subscription";
 import { RecordingRetentionSweep } from "../test-support/recording-retention-sweep";
 import { SweepingInstance } from "../test-support/sweeping-instance";
 import { FakeClock } from "../testing/fake-clock";
@@ -92,6 +95,27 @@ describe(RetentionSweeper, () => {
 			expect(store.deletedPositions).toEqual([broadcast.gone]);
 		});
 
+		it("judges each position of a topic by its own activity", async () => {
+			const clearCache = ordersSubscription("clear-cache", {
+				delivery: DeliveryMode.Broadcast,
+				leaseMs: BROADCAST_LEASE_MS,
+			});
+			recordSubscription(server, clearCache);
+			broadcast.sweepWhile({
+				stillRead: [
+					{ ...broadcast.gone, instanceId: "00000000000000cc" },
+					{
+						...broadcast.gone,
+						subscription: new SubscriptionAddress(clearCache),
+					},
+				],
+			});
+
+			await advanceInSteps(clock, { steps: 5, stepMs: PERIOD_MS });
+
+			expect(store.deletedPositions).toEqual([broadcast.gone]);
+		});
+
 		it("deletes nothing before its threshold passes between two observations", async () => {
 			broadcast.sweepWhile();
 
@@ -165,7 +189,7 @@ describe(RetentionSweeper, () => {
 
 		it("keeps its own instance's position", async () => {
 			broadcast.sweepWhile({
-				instanceIds: [SweepingInstance.ID],
+				positions: [{ ...broadcast.gone, instanceId: SweepingInstance.ID }],
 			});
 
 			await advanceInSteps(clock, { steps: 10, stepMs: PERIOD_MS });
@@ -184,6 +208,24 @@ describe(RetentionSweeper, () => {
 			await advanceInSteps(clock, { steps: 10, stepMs: PERIOD_MS });
 
 			expect(store.deletedPositions).toEqual([]);
+		});
+
+		describe("when stopped", () => {
+			it("waits for an observation in progress to end", async () => {
+				const release = store.hold("observePositions");
+				const started = broadcast.sweepWhile();
+				await advanceInSteps(clock, { steps: 1, stepMs: PERIOD_MS });
+
+				expect(await drainsWhileHeld(started, release)).toBe(false);
+			});
+
+			it("waits for a delete in progress to end", async () => {
+				const release = store.hold("deleteInstancePosition");
+				const started = broadcast.sweepWhile();
+				await advanceInSteps(clock, { steps: 5, stepMs: PERIOD_MS });
+
+				expect(await drainsWhileHeld(started, release)).toBe(false);
+			});
 		});
 
 		describe("when deleting a dead position fails", () => {
@@ -211,16 +253,18 @@ describe(RetentionSweeper, () => {
 
 		describe("when deleting the first of two dead positions fails", () => {
 			it("deletes the other at that observation", async () => {
+				const otherInstance = {
+					...broadcast.gone,
+					instanceId: "00000000000000cc",
+				};
 				store.failNextPositionDeleteWith(new Error("refused"));
 				broadcast.sweepWhile({
-					instanceIds: [broadcast.gone.instanceId, "00000000000000cc"],
+					positions: [broadcast.gone, otherInstance],
 				});
 
 				await advanceInSteps(clock, { steps: 5, stepMs: PERIOD_MS });
 
-				expect(store.deletedPositions).toEqual([
-					{ ...broadcast.gone, instanceId: "00000000000000cc" },
-				]);
+				expect(store.deletedPositions).toEqual([otherInstance]);
 			});
 		});
 

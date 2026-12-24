@@ -1,3 +1,4 @@
+import { RetentionSweeper } from "../application/retention-sweeper";
 import { Subscription, SubscriptionAddress, Topic } from "../index";
 import { InstancePosition, PositionActivity } from "../ports/retention-sweep";
 import { FakeServer } from "../testing/fake-server";
@@ -14,6 +15,8 @@ interface ObservedBroadcastProps {
 	readonly maxAgeMs: number;
 }
 
+const IDLE_JUST_NOW: PositionActivity = { kind: "idle", idleMs: 0 };
+
 export class ObservedBroadcast {
 	readonly gone: InstancePosition;
 
@@ -27,32 +30,38 @@ export class ObservedBroadcast {
 	sweepWhile({
 		activity = () => ({ kind: "marked", mark: "1700000000000" }),
 		connection = () => "first",
-		instanceIds = [this.gone.instanceId],
+		positions = [this.gone],
+		stillRead = [],
 		declaredAs = this.props.subscription,
 		alsoSweeping = [],
 	}: {
 		readonly activity?: () => PositionActivity;
 		readonly connection?: () => string;
-		readonly instanceIds?: readonly string[];
+		readonly positions?: readonly InstancePosition[];
+		readonly stillRead?: readonly InstancePosition[];
 		readonly declaredAs?: Subscription;
 		readonly alsoSweeping?: readonly Topic[];
-	} = {}): void {
+	} = {}): RetentionSweeper {
 		const { subscription, sweeping, store, server, maxAgeMs } = this.props;
 		const sweeper = sweeping.sweeper(0);
 
 		recordSubscription(server, declaredAs);
 		store.showPositions(() => ({
 			connection: connection(),
-			positions: instanceIds.map((instanceId) => ({
-				...this.gone,
-				instanceId,
-				activity: activity(),
-			})),
+			positions: [
+				...positions.map((position) => ({ ...position, activity: activity() })),
+				...stillRead.map((position) => ({
+					...position,
+					activity: IDLE_JUST_NOW,
+				})),
+			],
 		}));
 
 		sweeper.govern(
 			windowSettings(maxAgeMs, [subscription.topic, ...alsoSweeping]),
 		);
 		sweeper.start();
+
+		return sweeper;
 	}
 }

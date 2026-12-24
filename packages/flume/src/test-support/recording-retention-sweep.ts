@@ -23,7 +23,7 @@ export class RecordingRetentionSweep implements RetentionSweep {
 	private failingTopic?: Topic;
 	private gapsFailure?: unknown;
 	private lossFailure?: unknown;
-	private hold?: Promise<void>;
+	private readonly holds = new Map<keyof RetentionSweep, Promise<void>>();
 	private totals: readonly SubscriptionGaps[] = [];
 	private held: readonly SubscriptionBacklog[] = [];
 	private swept: readonly SweptGap[] = [];
@@ -58,15 +58,19 @@ export class RecordingRetentionSweep implements RetentionSweep {
 		this.lossFailure = undefined;
 	}
 
-	holdUntil(release: Promise<void>): void {
-		this.hold = release;
+	hold(call: keyof RetentionSweep): () => void {
+		const released = Promise.withResolvers<void>();
+
+		this.holds.set(call, released.promise);
+
+		return () => released.resolve();
 	}
 
-	holdGaps(totals: readonly SubscriptionGaps[]): void {
+	showGaps(totals: readonly SubscriptionGaps[]): void {
 		this.totals = totals;
 	}
 
-	holdBacklog(backlog: readonly SubscriptionBacklog[]): void {
+	showBacklog(backlog: readonly SubscriptionBacklog[]): void {
 		this.held = backlog;
 	}
 
@@ -92,7 +96,7 @@ export class RecordingRetentionSweep implements RetentionSweep {
 
 	async sweep(sweep: TopicSweep): Promise<void> {
 		this.sweeps.push(sweep);
-		await this.hold;
+		await this.holds.get("sweep");
 
 		for (const gap of this.swept) sweep.counted(gap);
 
@@ -109,6 +113,8 @@ export class RecordingRetentionSweep implements RetentionSweep {
 
 	async gaps(topic: Topic): Promise<readonly SubscriptionGaps[]> {
 		this.totalReads += 1;
+		await this.holds.get("gaps");
+
 		if (this.gapsFailure !== undefined) throw this.gapsFailure;
 
 		return this.totals.filter(({ subscription }) =>
@@ -117,6 +123,8 @@ export class RecordingRetentionSweep implements RetentionSweep {
 	}
 
 	async backlog(topic: Topic): Promise<readonly SubscriptionBacklog[]> {
+		await this.holds.get("backlog");
+
 		return this.held.filter(({ subscription }) =>
 			subscription.topic.equals(topic),
 		);
@@ -127,12 +135,14 @@ export class RecordingRetentionSweep implements RetentionSweep {
 		resource: LostResource,
 	): Promise<void> {
 		this.losses.push({ subscription, resource });
-		await this.hold;
+		await this.holds.get("lost");
 
 		if (this.lossFailure !== undefined) throw this.lossFailure;
 	}
 
 	async observePositions(topic: Topic): Promise<PositionObservation> {
+		await this.holds.get("observePositions");
+
 		if (this.observationFailure !== undefined) throw this.observationFailure;
 
 		const { connection, positions } = this.observation();
@@ -146,6 +156,8 @@ export class RecordingRetentionSweep implements RetentionSweep {
 	}
 
 	async deleteInstancePosition(position: InstancePosition): Promise<void> {
+		await this.holds.get("deleteInstancePosition");
+
 		const failure = this.deleteFailure;
 
 		this.deleteFailure = undefined;

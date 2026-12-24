@@ -2,6 +2,7 @@ import { RetentionSweeper } from "../application/retention-sweeper";
 import { ServerClock } from "../application/server-clock";
 import { Topic } from "../index";
 import { ParkedExpiry, SweptGap } from "../ports/retention-sweep";
+import { TopologyEntryAddress } from "../ports/topology-store";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeRandom } from "../testing/fake-random";
 import { FakeServer } from "../testing/fake-server";
@@ -30,8 +31,21 @@ export class SweepingInstance {
 
 	constructor(private readonly props: SweepingInstanceProps) {}
 
-	failEntryReadsWith(cause: Error): void {
-		this.guards = { ...UNGUARDED, entryRead: () => Promise.reject(cause) };
+	failEntryReadsOf(kind: TopologyEntryAddress["kind"], cause: Error): void {
+		this.guards = {
+			...UNGUARDED,
+			entryRead: async (address) => {
+				if (address.kind === kind) throw cause;
+			},
+		};
+	}
+
+	holdTopologyDeletes(): () => void {
+		const released = Promise.withResolvers<void>();
+
+		this.guards = { ...UNGUARDED, write: () => released.promise };
+
+		return () => released.resolve();
 	}
 
 	sweeper(fraction = 0.5): RetentionSweeper {

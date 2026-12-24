@@ -10,13 +10,13 @@ import {
 	SweptGap,
 } from "../ports/retention-sweep";
 import { SweepRefusedError } from "../ports/sweep-refused-error";
+import { drainsWhileHeld } from "../test-support/drains-while-held";
 import { elapse } from "../test-support/elapse";
 import { nextTurn } from "../test-support/next-turn";
 import { ordersSubscription } from "../test-support/orders-subscription";
 import { recordSubscription } from "../test-support/record-subscription";
 import { RecordingRetentionSweep } from "../test-support/recording-retention-sweep";
 import { rejectionOf } from "../test-support/rejection-of";
-import { settlesWithinATurn } from "../test-support/settles-within-a-turn";
 import { SweepingInstance } from "../test-support/sweeping-instance";
 import { utf8Bytes } from "../test-support/utf8-bytes";
 import { windowSettings } from "../test-support/window-settings";
@@ -214,7 +214,7 @@ describe(RetentionSweeper, () => {
 		};
 		const started = sweeping.sweepOrdersKeptFor(MINUTE_MS);
 		await nextTurn();
-		store.holdGaps([{ subscription: charge, totals, parked: NONE_EXPIRED }]);
+		store.showGaps([{ subscription: charge, totals, parked: NONE_EXPIRED }]);
 
 		await elapse(clock, SWEEP_DUE_MS);
 
@@ -229,7 +229,7 @@ describe(RetentionSweeper, () => {
 		];
 		const started = sweeping.sweepOrdersKeptFor(MINUTE_MS);
 		await nextTurn();
-		store.holdBacklog(backlog);
+		store.showBacklog(backlog);
 
 		await elapse(clock, SWEEP_DUE_MS);
 
@@ -241,8 +241,8 @@ describe(RetentionSweeper, () => {
 			{ subscription: charge, totals: NONE_LOST, parked: NONE_EXPIRED },
 		];
 		const backlog = [{ subscription: charge, lag: 3, parked: 1 }];
-		store.holdGaps(gaps);
-		store.holdBacklog(backlog);
+		store.showGaps(gaps);
+		store.showBacklog(backlog);
 		const topics = sweeping.sweeper();
 		topics.govern(windowSettings(HOUR_MS));
 
@@ -262,7 +262,7 @@ describe(RetentionSweeper, () => {
 				parked: 2,
 			},
 		];
-		store.holdBacklog(backlog);
+		store.showBacklog(backlog);
 		const topics = sweeping.sweeper();
 		topics.start();
 
@@ -303,8 +303,7 @@ describe(RetentionSweeper, () => {
 	});
 
 	it("ends a sweep's signal once its period passes", async () => {
-		const release = Promise.withResolvers<void>();
-		store.holdUntil(release.promise);
+		store.hold("sweep");
 		sweeping.sweepOrdersKeptFor(MINUTE_MS);
 		await elapse(clock, SWEEP_DUE_MS);
 		const [running] = store.sweeps;
@@ -326,6 +325,18 @@ describe(RetentionSweeper, () => {
 		await elapse(clock, SWEEP_DUE_MS);
 
 		expect(store.sweeps).toHaveLength(1);
+	});
+
+	it("sweeps at the period of the retention it read last", async () => {
+		const started = sweeping.sweepOrdersKeptFor(10 * MINUTE_MS);
+
+		started.govern(windowSettings(MINUTE_MS));
+		await elapse(clock, 48_000);
+		await elapse(clock, SWEEP_DUE_MS);
+
+		expect(store.sweeps.map(({ periodMs }) => periodMs)).toEqual([
+			6_000, 6_000,
+		]);
 	});
 
 	it("sweeps a topic it starts using while running", async () => {
@@ -385,7 +396,7 @@ describe(RetentionSweeper, () => {
 		it("still reports the backlog the broker holds", async () => {
 			const backlog = { subscription: charge, lag: 4, parked: 2 };
 			store.failGapsWith(new Error("refused"));
-			store.holdBacklog([backlog]);
+			store.showBacklog([backlog]);
 
 			const started = sweeping.sweepOrdersKeptFor(MINUTE_MS);
 			await nextTurn();
@@ -441,6 +452,31 @@ describe(RetentionSweeper, () => {
 					counted: sweeping.counted,
 				}).toEqual({
 					failures: [{ topic: orders, cause: refused }],
+					counted: [],
+				});
+			});
+
+			it("reads no counts again", async () => {
+				store.failLossesWith(refused);
+
+				await sweeping.sweeper().lost(charge, "messages");
+
+				expect(store.totalReads).toBe(0);
+			});
+
+			it("reports the failure again at each turn that cannot record it", async () => {
+				store.failLossesWith(refused);
+				const started = sweeping.sweepOrdersKeptFor(MINUTE_MS);
+				await started.lost(charge, "messages");
+
+				await elapse(clock, SWEEP_DUE_MS);
+				await elapse(clock, SWEEP_DUE_MS);
+
+				expect({
+					failures: sweeping.failures,
+					counted: sweeping.counted,
+				}).toEqual({
+					failures: Array(3).fill({ topic: orders, cause: refused }),
 					counted: [],
 				});
 			});
@@ -520,7 +556,7 @@ describe(RetentionSweeper, () => {
 			store.failWith(cause);
 			const started = sweeping.sweepOrdersKeptFor(MINUTE_MS);
 			await nextTurn();
-			store.holdGaps([{ subscription: charge, totals, parked: NONE_EXPIRED }]);
+			store.showGaps([{ subscription: charge, totals, parked: NONE_EXPIRED }]);
 
 			await elapse(clock, SWEEP_DUE_MS);
 
@@ -549,80 +585,74 @@ describe(RetentionSweeper, () => {
 
 	describe("when stopped", () => {
 		it("ends the signal of a sweep in progress", async () => {
-			const release = Promise.withResolvers<void>();
-			store.holdUntil(release.promise);
+			const release = store.hold("sweep");
 			store.failWith(new Error("closed"));
 			const started = sweeping.sweepOrdersKeptFor(MINUTE_MS);
 			await elapse(clock, SWEEP_DUE_MS);
 
 			started.stop();
-			release.resolve();
+			release();
 			await nextTurn();
 
 			expect(store.sweeps[0].signal.aborted).toBe(true);
 		});
 
 		it("reports no failure of the sweep it ends", async () => {
-			const release = Promise.withResolvers<void>();
-			store.holdUntil(release.promise);
+			const release = store.hold("sweep");
 			store.failWith(new Error("closed"));
 			const started = sweeping.sweepOrdersKeptFor(MINUTE_MS);
 			await elapse(clock, SWEEP_DUE_MS);
 
 			started.stop();
-			release.resolve();
+			release();
 			await nextTurn();
 
 			expect(sweeping.failures).toEqual([]);
 		});
 
 		it("waits for a sweep in progress to end", async () => {
-			const release = Promise.withResolvers<void>();
-			store.holdUntil(release.promise);
+			const release = store.hold("sweep");
 			const started = sweeping.sweepOrdersKeptFor(MINUTE_MS);
 			await elapse(clock, SWEEP_DUE_MS);
 
-			started.stop();
-			const drained = started.drained(new AbortController().signal);
-			const drainedWhileSweeping = await settlesWithinATurn(drained);
-			release.resolve();
-			await drained;
-
-			expect(drainedWhileSweeping).toBe(false);
+			expect(await drainsWhileHeld(started, release)).toBe(false);
 		});
 
 		it("waits for a loss record in progress to end", async () => {
-			const release = Promise.withResolvers<void>();
-			store.holdUntil(release.promise);
+			const release = store.hold("lost");
 			const started = sweeping.sweeper(0);
-			const recording = started.lost(charge, "messages");
+			void started.lost(charge, "messages");
 
-			started.stop();
-			const drained = started.drained(new AbortController().signal);
-			const drainedWhileRecording = await settlesWithinATurn(drained);
-			release.resolve();
-			await Promise.all([drained, recording]);
+			expect(await drainsWhileHeld(started, release)).toBe(false);
+		});
 
-			expect(drainedWhileRecording).toBe(false);
+		it("waits for a loss it records again to end", async () => {
+			store.failLossesWith(new Error("refused"));
+			const started = sweeping.sweepOrdersKeptFor(MINUTE_MS);
+			await started.lost(charge, "messages");
+			store.restoreLosses();
+			const release = store.hold("lost");
+			await elapse(clock, SWEEP_DUE_MS);
+
+			expect(await drainsWhileHeld(started, release)).toBe(false);
 		});
 
 		it("reports a loss record in progress that fails", async () => {
 			const refused = new Error("refused");
-			const release = Promise.withResolvers<void>();
-			store.holdUntil(release.promise);
+			const release = store.hold("lost");
 			store.failLossesWith(refused);
 			const started = sweeping.sweeper(0);
 			const recording = started.lost(charge, "messages");
 
 			started.stop();
-			release.resolve();
+			release();
 			await recording;
 
 			expect(sweeping.failures).toEqual([{ topic: orders, cause: refused }]);
 		});
 
 		it("rejects with its signal's reason once the signal aborts while a sweep is in progress", async () => {
-			store.holdUntil(new Promise<void>(() => {}));
+			store.hold("sweep");
 			const started = sweeping.sweepOrdersKeptFor(MINUTE_MS);
 			await elapse(clock, SWEEP_DUE_MS);
 			const deadline = new AbortController();
@@ -645,13 +675,12 @@ describe(RetentionSweeper, () => {
 		});
 
 		it("leaves no timer behind once a sweep in progress ends", async () => {
-			const release = Promise.withResolvers<void>();
-			store.holdUntil(release.promise);
+			const release = store.hold("sweep");
 			const started = sweeping.sweepOrdersKeptFor(MINUTE_MS);
 			await elapse(clock, SWEEP_DUE_MS);
 
 			started.stop();
-			release.resolve();
+			release();
 			await started.drained(new AbortController().signal);
 
 			expect(clock.pendingTimers).toBe(0);
@@ -665,6 +694,46 @@ describe(RetentionSweeper, () => {
 
 			expect(store.sweeps).toEqual([]);
 		});
+
+		it("reads nothing for a topic whose retention it reads afterwards", async () => {
+			const started = sweeping.sweeper(0);
+			started.start();
+
+			started.stop();
+			started.govern(windowSettings(MINUTE_MS));
+			await nextTurn();
+
+			expect(store.totalReads).toBe(0);
+		});
+
+		describe.each(["gaps", "backlog"] as const)(
+			"when a read of its %s is in progress",
+			(call) => {
+				it("waits for the read it started with", async () => {
+					const release = store.hold(call);
+					const started = sweeping.sweepOrdersKeptFor(MINUTE_MS);
+
+					expect(await drainsWhileHeld(started, release)).toBe(false);
+				});
+
+				it("waits for the read after a sweep", async () => {
+					const started = sweeping.sweepOrdersKeptFor(MINUTE_MS);
+					await nextTurn();
+					const release = store.hold(call);
+					await elapse(clock, SWEEP_DUE_MS);
+
+					expect(await drainsWhileHeld(started, release)).toBe(false);
+				});
+
+				it("waits for the read after a recorded loss", async () => {
+					const release = store.hold(call);
+					const started = sweeping.sweeper(0);
+					void started.lost(charge, "messages");
+
+					expect(await drainsWhileHeld(started, release)).toBe(false);
+				});
+			},
+		);
 
 		describe("when no sweep is in progress", () => {
 			it("ends at once under an aborted signal", async () => {

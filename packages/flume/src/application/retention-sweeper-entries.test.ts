@@ -5,6 +5,7 @@ import { REFUSED_STEP_REST_MS } from "../mechanism/refused-steps";
 import { SweepRefusedError } from "../ports/sweep-refused-error";
 import { TopologyWriteRefusedError } from "../ports/topology-write-refused-error";
 import { anError } from "../test-support/an-error";
+import { drainsWhileHeld } from "../test-support/drains-while-held";
 import { elapse } from "../test-support/elapse";
 import { jsonBytes } from "../test-support/json-bytes";
 import { ordersSubscription } from "../test-support/orders-subscription";
@@ -60,6 +61,15 @@ describe(RetentionSweeper, () => {
 			await elapse(clock, SWEEP_DUE_MS);
 
 			expect(store.sweeps.length).toBe(1);
+		});
+
+		it("waits for a delete of the position in progress once stopped", async () => {
+			const release = sweeping.holdTopologyDeletes();
+			retireKeepingPosition(server, ordersSubscription("charge"));
+			const started = sweeping.sweepOrdersKeptFor(MINUTE_MS);
+			await elapse(clock, SWEEP_DUE_MS);
+
+			expect(await drainsWhileHeld(started, release)).toBe(false);
 		});
 
 		describe("when deleting the position fails", () => {
@@ -177,6 +187,28 @@ describe(RetentionSweeper, () => {
 			await elapse(clock, SWEEP_DUE_MS);
 
 			expect(store.sweeps).toEqual([]);
+		});
+
+		describe("when deleting a position fails", () => {
+			it("reports the failure and leaves the topic to its next turn", async () => {
+				const refused = new Error("refused");
+				recordSubscription(server, ordersSubscription("charge"));
+				recordTopic(server, orders, MINUTE_MS);
+				retireTopic(server, "orders");
+				server.createTopic(orders);
+				server.failPositionDeletesWith(refused);
+				sweeping.sweepOrdersKeptFor(MINUTE_MS);
+
+				await elapse(clock, SWEEP_DUE_MS);
+
+				expect({
+					failures: sweeping.failures,
+					topic: server.inspectTopic(orders).kind,
+				}).toEqual({
+					failures: [{ topic: orders, cause: refused }],
+					topic: "present",
+				});
+			});
 		});
 
 		describe("when deleting the topic fails", () => {
@@ -330,10 +362,26 @@ describe(RetentionSweeper, () => {
 		});
 	});
 
+	describe("when the entry of a subscription the topic's index lists cannot be read", () => {
+		it("reports the failure and sweeps nothing of the topic", async () => {
+			const refused = new Error("refused");
+			recordSubscription(server, ordersSubscription("charge"));
+			sweeping.failEntryReadsOf("subscription", refused);
+			sweeping.sweepOrdersKeptFor(MINUTE_MS);
+
+			await elapse(clock, SWEEP_DUE_MS);
+
+			expect({ failures: sweeping.failures, sweeps: store.sweeps }).toEqual({
+				failures: [{ topic: orders, cause: refused }],
+				sweeps: [],
+			});
+		});
+	});
+
 	describe("when the topic's entry cannot be read", () => {
 		it("reports the failure and sweeps nothing of it", async () => {
 			const refused = new Error("refused");
-			sweeping.failEntryReadsWith(refused);
+			sweeping.failEntryReadsOf("topic", refused);
 			sweeping.sweepOrdersKeptFor(MINUTE_MS);
 
 			await elapse(clock, SWEEP_DUE_MS);
