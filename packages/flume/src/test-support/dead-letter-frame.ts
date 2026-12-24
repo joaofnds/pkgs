@@ -5,9 +5,9 @@ export function deadLetterFrame(
 	metadata: unknown,
 	body: Uint8Array = Uint8Array.of(0xfe),
 ): Uint8Array {
-	return metadataFrame(
+	return metadataFrame({
 		version,
-		new TextEncoder().encode(JSON.stringify(metadata)),
+		metadata: new TextEncoder().encode(JSON.stringify(metadata)),
 		body,
-	);
+	});
 }

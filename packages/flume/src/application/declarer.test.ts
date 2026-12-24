@@ -268,7 +268,7 @@ describe(Declarer, () => {
 	});
 
 	describe("when it recreates a topic", () => {
-		const recreation = { topics: [orders], subscriptions: [] };
+		const declaration = { topics: [orders], subscriptions: [] };
 
 		it("rejects with the failure of the read that looks for its owner", async () => {
 			const failure = new TopologyReadRefusedError("disconnected");
@@ -279,7 +279,7 @@ describe(Declarer, () => {
 			store.failNextRead(failure);
 
 			const rejection = await rejectionOf(
-				new Declarer(store).declare(recreation, recreation),
+				new Declarer(store).declare(declaration, { recreate: declaration }),
 			);
 
 			expect(rejection).toBe(failure);
@@ -292,10 +292,9 @@ describe(Declarer, () => {
 			retireTopic(server, "orders");
 
 			const rejection = await rejectionOf(
-				new Declarer(refusingWrites(server, refusal)).declare(
-					recreation,
-					recreation,
-				),
+				new Declarer(refusingWrites(server, refusal)).declare(declaration, {
+					recreate: declaration,
+				}),
 			);
 
 			expect(rejection).toBe(refusal);

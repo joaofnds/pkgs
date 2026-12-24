@@ -130,7 +130,9 @@ describe(NatsBroker, () => {
 			await deliveries.held(SLOTS);
 			await deliveries.messages[0].park(before, unbounded);
 			await inspector.manager.streams.delete(topicStreamName(sub.topic));
-			await new Declarer(publisher.topology).declare(declared, declared);
+			await new Declarer(publisher.topology).declare(declared, {
+				recreate: declared,
+			});
 			await publishedEach(publisher, sub.topic, [5]);
 			deliveries.release();
 			await deliveries.held(SLOTS + 1);

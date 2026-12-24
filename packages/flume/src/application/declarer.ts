@@ -38,14 +38,14 @@ export class Declarer {
 
 	async declare(
 		declaration: Declaration,
-		recreation = NOTHING_RECREATED,
+		{ recreate }: { readonly recreate: Recreation } = {
+			recreate: NOTHING_RECREATED,
+		},
 	): Promise<DeclarationOutcome> {
-		for (const topic of recreation.topics)
+		for (const topic of recreate.topics)
 			await this.topics.requireRecreatable(topic);
 
-		return this.rulesCreatingWith(this.deploying, recreation).apply(
-			declaration,
-		);
+		return this.rulesCreatingWith(this.deploying, recreate).apply(declaration);
 	}
 
 	rulesToDeclare(): DeclarationRules {

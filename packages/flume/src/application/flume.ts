@@ -271,7 +271,7 @@ export class Flume {
 		const declaration = this.registrations.declaration();
 		const carryOut = reconcile
 			? () => this.reconciler.reconcile(declaration)
-			: () => this.declarer.declare(declaration, recreation);
+			: () => this.declarer.declare(declaration, { recreate: recreation });
 
 		return this.whileConnected(
 			{ operation: "declare", deadlineMs, signal },

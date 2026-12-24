@@ -460,7 +460,11 @@ describe(DeadLetter, () => {
 		const body = Uint8Array.of(0xfe);
 
 		it("refuses metadata that is not JSON, with the parse error as cause", () => {
-			const frame = metadataFrame(4, encoder.encode("{"), body);
+			const frame = metadataFrame({
+				version: 4,
+				metadata: encoder.encode("{"),
+				body,
+			});
 
 			expect(() => DeadLetter.parse(frame)).toThrow(
 				anError(InvalidDeadLetterError, {
@@ -477,7 +481,9 @@ describe(DeadLetter, () => {
 
 			metadata[metadata.indexOf("7".charCodeAt(0))] = 0xff;
 
-			expect(() => DeadLetter.parse(metadataFrame(4, metadata, body))).toThrow(
+			expect(() =>
+				DeadLetter.parse(metadataFrame({ version: 4, metadata, body })),
+			).toThrow(
 				anError(InvalidDeadLetterError, {
 					field: "metadata",
 					cause: anError(TypeError),
@@ -486,7 +492,11 @@ describe(DeadLetter, () => {
 		});
 
 		it("refuses a frame that ends after its header", () => {
-			const frame = metadataFrame(4, new Uint8Array(), new Uint8Array());
+			const frame = metadataFrame({
+				version: 4,
+				metadata: new Uint8Array(),
+				body: new Uint8Array(),
+			});
 
 			expect(() => DeadLetter.parse(frame)).toThrow(
 				anError(InvalidDeadLetterError, {
