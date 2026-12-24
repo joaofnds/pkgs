@@ -18,6 +18,7 @@ permissions:
 jobs:
   servers:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     outputs:
       redis: ${{ steps.read.outputs.redis }}
       redis-maxmemory: ${{ steps.read.outputs.redis-maxmemory }}
@@ -39,6 +40,7 @@ jobs:
     name: redis (${{ matrix.image }})
     needs: servers
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
@@ -59,6 +61,7 @@ jobs:
     name: redis over maxmemory (${{ matrix.image }})
     needs: servers
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
@@ -79,6 +82,7 @@ jobs:
     name: redis with large stream nodes (${{ matrix.image }})
     needs: servers
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
@@ -99,6 +103,7 @@ jobs:
     name: redis command placement (${{ matrix.image }})
     needs: servers
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
@@ -117,6 +122,7 @@ jobs:
 
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7.0.1
 
