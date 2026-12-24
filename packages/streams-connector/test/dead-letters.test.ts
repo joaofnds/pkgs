@@ -188,7 +188,7 @@ describe("dead letters", () => {
 		it("goes on with the other streams when one fails", async () => {
 			const id = await otherStream.add({ payload: "A" });
 			await otherStream.untilDelivered(id, 1);
-			await stream.removeGroup();
+			await stream.replaceStream();
 
 			app.resumeReclaim();
 			await otherStream.untilAcknowledged(id);

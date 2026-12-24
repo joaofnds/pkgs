@@ -1,8 +1,8 @@
 import { setInterval } from "node:timers/promises";
 import { createClient } from "redis";
 
-const PENDING_DEADLINE_MS = 3000;
-const PENDING_POLL_MS = 10;
+const DEADLINE_MS = 3000;
+const POLL_MS = 10;
 
 export class StreamDriver {
 	private readonly client = createClient({
@@ -38,6 +38,12 @@ export class StreamDriver {
 
 	async add(fields: Record<string, string>, { id = "*" } = {}) {
 		return this.client.xAdd(this.stream, id, fields);
+	}
+
+	async payloads() {
+		const entries = await this.client.xRange(this.stream, "-", "+");
+
+		return entries?.map(({ message }) => message.payload);
 	}
 
 	async acknowledge(id: string) {
@@ -76,12 +82,18 @@ export class StreamDriver {
 		id: string,
 		condition: (pending: { deliveriesCounter: number }) => boolean,
 	) {
-		const signal = AbortSignal.timeout(PENDING_DEADLINE_MS);
-
-		for await (const _ of setInterval(PENDING_POLL_MS, undefined, { signal })) {
+		await this.until(async () => {
 			const [pending] = await this.pending(id);
 
-			if (condition(pending)) return;
+			return condition(pending);
+		});
+	}
+
+	private async until(condition: () => Promise<boolean>) {
+		const signal = AbortSignal.timeout(DEADLINE_MS);
+
+		for await (const _ of setInterval(POLL_MS, undefined, { signal })) {
+			if (await condition()) return;
 		}
 	}
 
@@ -91,6 +103,22 @@ export class StreamDriver {
 
 	async removeGroup() {
 		await this.client.xGroupDestroy(this.stream, this.group);
+	}
+
+	async untilGroupExists() {
+		await this.until(async () => {
+			const groups = await this.client.xInfoGroups(this.stream);
+
+			return groups.some(({ name }) => name === this.group);
+		});
+	}
+
+	async removeStream() {
+		await this.client.del(this.stream);
+	}
+
+	async replaceStream() {
+		await this.client.set(this.stream, "not a stream");
 	}
 
 	async stall(milliseconds: number) {

@@ -2,10 +2,14 @@ import { EventEmitter2 } from "@nestjs/event-emitter";
 import { Test, TestingModule } from "@nestjs/testing";
 import { StreamsConnectorModule, StreamsConnectorOptions } from "../src";
 import { Options } from "../src/types";
+import { FakeLogger } from "./fake-logger";
 
 export class FakeApp {
+	private readonly CLIENT_COUNT = 3;
+	private disconnectedCount = 0;
 	app?: TestingModule;
 	received: unknown[] = [];
+	readonly logger = new FakeLogger();
 	name: string;
 	send: string;
 	receive: string;
@@ -30,7 +34,13 @@ export class FakeApp {
 
 		this.options = {
 			eventEmitter: this.eventEmitter,
-			redis: { name: this.name, url: process.env.WORKSPACE_TEST_BROKER_URLS },
+			redis: {
+				name: this.name,
+				url: process.env.WORKSPACE_TEST_BROKER_URLS,
+				socket: {
+					reconnectStrategy: (retries) => this.countDisconnected(retries),
+				},
+			},
 			stream: {
 				group: `fake-app-${this.name}`,
 				consumer: `fake-app-consumer-${this.name}`,
@@ -51,15 +61,17 @@ export class FakeApp {
 	}
 
 	async start() {
-		const module = await Test.createTestingModule({
+		this.app = await Test.createTestingModule({
 			imports: [
 				StreamsConnectorModule.registerAsync({
 					useFactory: () => new StreamsConnectorOptions(this.options),
 				}),
 			],
-		}).compile();
+		})
+			.setLogger(this.logger)
+			.compile();
 
-		this.app = await module.init();
+		await this.app.init();
 
 		this.eventEmitter.on(this.receive, async (args) => {
 			try {
@@ -77,6 +89,19 @@ export class FakeApp {
 
 	async emit(args: unknown) {
 		await this.eventEmitter.emitAsync(this.send, args);
+	}
+
+	async untilDisconnected() {
+		await this.eventEmitter.waitFor("disconnected");
+	}
+
+	private countDisconnected(retries: number) {
+		if (retries === 0) this.disconnectedCount++;
+		if (this.disconnectedCount === this.CLIENT_COUNT) {
+			this.eventEmitter.emit("disconnected");
+		}
+
+		return 100;
 	}
 
 	pauseReclaim() {

@@ -121,6 +121,7 @@
         "redis": "^6.3.1",
       },
       "devDependencies": {
+        "@joaofnds/flume-test-support": "workspace:^",
         "@nestjs/platform-express": "^12.5.0",
         "@nestjs/testing": "^12.5.0",
         "@types/node": "^26.6.6",

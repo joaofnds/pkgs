@@ -1,3 +1,4 @@
+import { setTimeout } from "node:timers/promises";
 import { Throughput } from "@joaofnds/throughput";
 import {
 	Injectable,
@@ -17,10 +18,13 @@ export class StreamsService
 {
 	private readonly PAYLOAD_KEY = "payload";
 	private readonly OLDEST_ID = "0-0";
+	private readonly LATEST_ID = "$";
+	private readonly READ_RETRY_DELAY_MS = 1000;
 	private readonly logger = new Logger(StreamsService.name);
 	private readonly throughput = new Throughput(60, 1000);
 	private reclaimIntervalID?: ReturnType<typeof setInterval>;
 	private isReclaiming = false;
+	private isStopping = false;
 
 	constructor(
 		private readonly connection: RedisConnection,
@@ -29,18 +33,10 @@ export class StreamsService
 	) {}
 
 	async onApplicationBootstrap() {
-		for (const stream of this.options.streams) {
-			await this.createGroupIfNotExists(stream);
-		}
+		await this.createGroups(this.LATEST_ID);
 		this.throughput.start();
 		this.writeEmittedEvents();
-
-		this.listen().catch((error) => {
-			if (error instanceof ClientClosedError) return;
-
-			this.logger.error(error);
-		});
-
+		if (this.options.streams.length > 0) this.listen();
 		this.reclaimIntervalID = setInterval(
 			() => this.reclaim(),
 			this.options.reclaim.interval,
@@ -48,11 +44,27 @@ export class StreamsService
 	}
 
 	onApplicationShutdown() {
+		this.isStopping = true;
 		clearInterval(this.reclaimIntervalID);
 		this.throughput.stop();
 	}
 
 	private async listen() {
+		while (true) {
+			try {
+				await this.createGroups(this.OLDEST_ID);
+				await this.readEvents();
+			} catch (error) {
+				if (this.isStopping) return;
+				if (error instanceof ClientClosedError) throw error;
+
+				this.logger.error("failed to read events", error);
+				await setTimeout(this.READ_RETRY_DELAY_MS);
+			}
+		}
+	}
+
+	private async readEvents() {
 		while (true) {
 			const response = await this.connection.readClient.xReadGroup(
 				this.options.stream.group,
@@ -91,7 +103,7 @@ export class StreamsService
 		try {
 			await this.retryIdleEvents(stream);
 		} catch (error) {
-			if (error instanceof ClientClosedError) return;
+			if (this.isStopping) return;
 
 			this.logger.error(`failed to reclaim events of ${stream}`, error);
 		}
@@ -179,8 +191,8 @@ export class StreamsService
 
 	private writeEmittedEvents() {
 		for (const event of this.options.sendEvents) {
-			this.options.eventEmitter.on(event.name, (eventData) =>
-				this.connection.writeClient.xAdd(
+			this.options.eventEmitter.on(event.name, (eventData) => {
+				const sent = this.connection.writeClient.xAdd(
 					event.name,
 					"*",
 					{ [this.PAYLOAD_KEY]: event.serialize(eventData) },
@@ -191,8 +203,13 @@ export class StreamsService
 							threshold: this.options.stream.maxLen,
 						},
 					},
-				),
-			);
+				);
+				sent.catch((error) =>
+					this.logger.error(`failed to send ${event.name}`, error),
+				);
+
+				return sent;
+			});
 		}
 	}
 
@@ -210,12 +227,24 @@ export class StreamsService
 		}
 	}
 
-	private async createGroupIfNotExists(stream: string) {
+	private async createGroups(startID: string) {
+		for (const stream of this.options.streams) {
+			await this.createGroupIfNotExists({ stream, startID });
+		}
+	}
+
+	private async createGroupIfNotExists({
+		stream,
+		startID,
+	}: {
+		stream: string;
+		startID: string;
+	}) {
 		try {
 			await this.connection.writeClient.xGroupCreate(
 				stream,
 				this.options.stream.group,
-				"$",
+				startID,
 				{ MKSTREAM: true },
 			);
 			this.logger.log(

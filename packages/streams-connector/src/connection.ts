@@ -1,5 +1,6 @@
 import {
 	Injectable,
+	Logger,
 	OnApplicationBootstrap,
 	OnApplicationShutdown,
 } from "@nestjs/common";
@@ -10,11 +11,13 @@ import { StreamsConnectorOptions } from "./options";
 export class RedisConnection
 	implements OnApplicationBootstrap, OnApplicationShutdown
 {
+	private readonly QUIT_TIMEOUT_MS = 1000;
+	private readonly logger = new Logger(RedisConnection.name);
 	readonly readClient: ReturnType<typeof createClient>;
 	readonly writeClient: ReturnType<typeof createClient>;
 	readonly reclaimClient: ReturnType<typeof createClient>;
 
-	constructor(options: StreamsConnectorOptions) {
+	constructor(private readonly options: StreamsConnectorOptions) {
 		this.readClient = createClient(options.redis);
 		this.writeClient = createClient(options.redis);
 		this.reclaimClient = createClient(options.redis);
@@ -22,17 +25,36 @@ export class RedisConnection
 
 	async onApplicationBootstrap() {
 		await Promise.all([
-			this.readClient.connect(),
-			this.writeClient.connect(),
-			this.reclaimClient.connect(),
+			this.connect(this.readClient),
+			this.connect(this.writeClient),
+			this.connect(this.reclaimClient),
 		]);
 	}
 
 	async onApplicationShutdown() {
 		await Promise.allSettled([
-			this.readClient.quit(),
-			this.writeClient.quit(),
-			this.reclaimClient.quit(),
+			this.disconnect(this.readClient),
+			this.disconnect(this.writeClient),
+			this.disconnect(this.reclaimClient),
 		]);
+	}
+
+	private async connect(client: ReturnType<typeof createClient>) {
+		await client.connect();
+
+		client.on("error", (error) =>
+			this.logger.error("the connection to Redis failed", error),
+		);
+	}
+
+	private async disconnect(client: ReturnType<typeof createClient>) {
+		if (!client.isReady) return client.destroy();
+
+		const deadline = setTimeout(
+			() => client.destroy(),
+			this.options.stream.readTimeout + this.QUIT_TIMEOUT_MS,
+		);
+
+		await client.quit().finally(() => clearTimeout(deadline));
 	}
 }

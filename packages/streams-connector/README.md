@@ -87,6 +87,27 @@ an event whose handler failed, and the event is lost. With the option off, the e
 pending, a later reclaim delivers it again, and it becomes a dead letter at
 `maxDeliveries`. A listener added with `eventEmitter.on` is retried without any option.
 
+## When Redis is away
+
+The connector logs the failure, reconnects by itself and then receives the events that were
+stored before the outage and after it. If Redis lost the consumer group, the connector
+creates it again and receives every event the stream holds. An event can arrive twice that
+way when only the group was lost. A group that does not exist yet when the app starts
+receives the events sent from then on.
+
+An event the app emits meanwhile waits up to five seconds for the connection. Send with
+`emitAsync`, which rejects when Redis did not confirm the event, and handle the error:
+
+```ts
+await eventEmitter.emitAsync("my_event", event);
+```
+
+Redis can have stored the event even so, when the connection ended before the answer
+arrived. The failure of an `emit` is only logged.
+
+An app does not start while Redis is away, and its process ends when your
+`reconnectStrategy` gives up, so let a supervisor restart it.
+
 ## Dead letters
 
 An event whose delivery count reaches `maxDeliveries` moves to the stream
