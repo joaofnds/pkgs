@@ -101,6 +101,17 @@ export class StreamDriver {
 		return this.client.xPendingRange(this.stream, this.group, id, id, 1);
 	}
 
+	/** Claims an event the way another instance of the app does. */
+	async claimElsewhere(id: string) {
+		await this.client.xClaimJustId(
+			this.stream,
+			this.group,
+			`${this.consumer}-elsewhere`,
+			0,
+			id,
+		);
+	}
+
 	async removeGroup() {
 		await this.client.xGroupDestroy(this.stream, this.group);
 	}

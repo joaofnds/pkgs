@@ -3,7 +3,7 @@ import { ChildProcess, fork } from "node:child_process";
 import { once } from "node:events";
 import { join } from "node:path";
 import { FaultProxy, rejectionOf } from "@joaofnds/flume-test-support";
-import { ErrorReply, TimeoutReadError } from "redis";
+import { DisconnectsClientError, ErrorReply, TimeoutReadError } from "redis";
 import { FakeApp } from "./fake-app";
 import { StreamDriver } from "./stream-driver";
 
@@ -44,8 +44,12 @@ describe("connection to Redis", () => {
 			await disconnected;
 		});
 
-		it("stops without waiting for Redis", async () => {
-			expect(await app.stop()).toBeUndefined();
+		it("stops without waiting for Redis to take an event", async () => {
+			const rejection = rejectionOf(app.emit("A"));
+
+			await app.stop();
+
+			expect(await rejection).toBeInstanceOf(DisconnectsClientError);
 		});
 
 		it("does not start", async () => {
@@ -82,6 +86,12 @@ describe("connection to Redis", () => {
 			await app.stop();
 
 			expect(app.logger.errors).toEqual([]);
+		});
+
+		it("leaves no timer that holds the process open", async () => {
+			await app.stop();
+
+			expect(app.timers.running).toEqual([]);
 		});
 
 		it("logs no error for the reclaim it cuts short", async () => {
@@ -147,24 +157,31 @@ describe("connection to Redis", () => {
 		});
 	});
 
-	describe("when Redis never answers an event the app sends", () => {
-		let sender: FakeApp;
+	describe("when Redis never answers the app", () => {
+		let impatient: FakeApp;
 
 		beforeEach(async () => {
-			sender = FakeApp.withOwnStreams();
-			sender.options.redis.url = proxy.url;
-			sender.options.redis.commandOptions = { timeout: 200 };
-			sender.options.receiveEvents = [];
-			await sender.start();
+			impatient = FakeApp.withOwnStreams();
+			impatient.options.redis.url = proxy.url;
+			impatient.options.redis.commandOptions = { timeout: 500 };
+			await impatient.start();
 			proxy.stall();
 		});
 
-		afterEach(() => sender.stopNow());
+		afterEach(() => impatient.stopNow());
 
 		it("rejects an emitAsync", async () => {
-			const rejection = await rejectionOf(sender.emit("A"));
+			const rejection = await rejectionOf(impatient.emit("A"));
 
 			expect(rejection).toBeInstanceOf(TimeoutReadError);
+		});
+
+		it("gives up on the reclaim", async () => {
+			await impatient.reclaim();
+
+			expect(impatient.logger.errors).toContain(
+				`failed to reclaim events of ${impatient.receive}`,
+			);
 		});
 	});
 

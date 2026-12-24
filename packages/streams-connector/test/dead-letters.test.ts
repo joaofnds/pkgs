@@ -128,12 +128,23 @@ describe("dead letters", () => {
 		]);
 	});
 
+	it("claims no event that is not idle", async () => {
+		app.options.reclaim.minIdleTime = 60_000;
+		await stream.addDelivered({ payload: "A" });
+		proxy.stallOn("XCLAIM");
+
+		expect(await app.reclaim()).toBeUndefined();
+	});
+
 	describe("while an event is being stored", () => {
 		let next: string;
 
 		beforeEach(async () => {
-			await stream.addDelivered({ payload: "A" });
+			app.options.reclaim.minIdleTime = 60_000;
+			const first = await stream.addDelivered({ payload: "A" });
 			next = await stream.addDelivered({ payload: "B" });
+			const last = await stream.addDelivered({ payload: "C" });
+			await stream.leaveIdle([first, next, last], 60_000);
 			const storing = proxy.stallOn("XADD");
 			await app.startReclaim();
 			await storing;
@@ -143,13 +154,22 @@ describe("dead letters", () => {
 			expect(await stream.deliveries(next)).toBe(1);
 		});
 
+		it("skips the next one when another instance claims it", async () => {
+			await stream.claimElsewhere(next);
+
+			proxy.resume();
+			await app.untilReclaimed();
+
+			expect(await stream.deadPayloads()).toEqual(["A", "C"]);
+		});
+
 		it("skips the next one when it is acknowledged", async () => {
 			await stream.acknowledge(next);
 
 			proxy.resume();
 			await app.untilReclaimed();
 
-			expect(await stream.deadPayloads()).toEqual(["A"]);
+			expect(await stream.deadPayloads()).toEqual(["A", "C"]);
 		});
 	});
 

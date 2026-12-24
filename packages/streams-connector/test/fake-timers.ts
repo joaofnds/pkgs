@@ -24,6 +24,10 @@ export class FakeTimers implements Timers {
 		await this.pause(ms, signal);
 	}
 
+	get running() {
+		return [...this.pauses.values()];
+	}
+
 	async untilPaused(ms: number, times = 1) {
 		while (this.pausesOf(ms).length < times) await once(this.events, "paused");
 	}
