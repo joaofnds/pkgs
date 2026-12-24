@@ -1,5 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { DeliveryMode, Flume, Topic, TopologyLostError } from "../index";
+import {
+	DeliveryMode,
+	Flume,
+	Topic,
+	TopologyLostError,
+	TopologyWriteRefusedError,
+} from "../index";
 import { MAX_RECONNECT_DELAY_MS } from "../mechanism/reconnect-delay";
 import { Deployment } from "../test-support/deployment";
 import { elapse } from "../test-support/elapse";
@@ -14,6 +20,7 @@ import { FakeBroker } from "../testing/fake-broker";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeProbe } from "../testing/fake-probe";
 import { FakeServer } from "../testing/fake-server";
+import { DECLARATION_REREAD_PERIOD_MS } from "./declaration-reread-period";
 
 describe(Flume, () => {
 	let server: FakeServer;
@@ -138,6 +145,75 @@ describe(Flume, () => {
 			expect(await charge.terminal).toEqual(
 				expect.objectContaining({ status: "terminal", reason: "retired" }),
 			);
+		});
+
+		it("creates a broadcast position deleted while its entry is active again and records the loss", async () => {
+			flume.topic("orders");
+			const notify = subscribeToOrders(flume, "notify", {
+				delivery: DeliveryMode.Broadcast,
+			});
+			await flume.start();
+
+			server.deletePosition(ordersSubscription("notify"));
+			await elapse(clock, MAX_RECONNECT_DELAY_MS);
+
+			expect({
+				state: notify.state,
+				positions: server.instancePositions(new Topic("orders"), 0).length,
+				lost: flume.status().gaps.map(({ unknown }) => unknown.count),
+			}).toEqual({ state: { status: "running" }, positions: 1, lost: [1] });
+		});
+
+		it("creates a deleted broadcast position again once the server takes it", async () => {
+			flume.topic("orders");
+			const notify = subscribeToOrders(flume, "notify", {
+				delivery: DeliveryMode.Broadcast,
+			});
+			await flume.start();
+			const restore = server.failPositionCreatesWith(
+				new TopologyWriteRefusedError("unavailable"),
+			);
+			server.deletePosition(ordersSubscription("notify"));
+			await nextTurn();
+
+			restore();
+			await elapse(clock, MAX_RECONNECT_DELAY_MS);
+
+			expect({
+				state: notify.state,
+				positions: server.instancePositions(new Topic("orders"), 0).length,
+			}).toEqual({ state: { status: "running" }, positions: 1 });
+		});
+
+		describe("when a periodic re-read finds a retired entry whose resources the server refuses to delete", () => {
+			const denied = new TopologyWriteRefusedError("permission");
+
+			it("ends the subscription of a retired subscription entry as retired", async () => {
+				server.failPositionDeletesWith(denied);
+				const charge = registerCharge(flume);
+				await flume.start();
+				retireSubscription(server, "charge");
+
+				await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
+
+				expect(charge.state).toEqual(
+					expect.objectContaining({ status: "terminal", reason: "retired" }),
+				);
+			});
+
+			it("ends the subscriptions of a retired topic entry as retired", async () => {
+				server.failTopicDeletesWith(denied);
+				server.failPositionDeletesWith(denied);
+				const charge = registerCharge(flume);
+				await flume.start();
+				retireTopic(server, "orders");
+
+				await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
+
+				expect(charge.state).toEqual(
+					expect.objectContaining({ status: "terminal", reason: "retired" }),
+				);
+			});
 		});
 
 		describe("when the first re-read after a broadcast position's deletion fails", () => {

@@ -58,6 +58,13 @@ describe(observeFailure, () => {
 		});
 	});
 
+	it("observes a thrown object that cannot be written as a string", () => {
+		expect(observeFailure(Object.create(null))).toEqual({
+			name: "ThrownValue",
+			message: "Non-Error object thrown",
+		});
+	});
+
 	it("keeps a thrown string as the message", () => {
 		expect(observeFailure("storage unavailable")).toEqual({
 			name: "ThrownValue",

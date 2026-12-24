@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { DEFAULT_LEASE_MS } from "../domain/subscription";
-import { type Bytes, Subscription } from "../index";
+import { type Bytes, DeliveryMode, Subscription } from "../index";
 import { advanceInSteps } from "../test-support/clock-steps";
 import { connectedBroker } from "../test-support/connected-broker";
 import { consumerBySubscription } from "../test-support/consumer-by-subscription";
@@ -54,6 +54,17 @@ describe(Worker, () => {
 			handlerDurationMs: 30,
 			endToEndLatencyMs: 530,
 		});
+	});
+
+	it("names the instance a broadcast delivery is for", async () => {
+		const sub = sendEmail({ handler, delivery: DeliveryMode.Broadcast });
+		await workers.running(sub);
+
+		await broker.deliverFresh(sub, { id: "1", body: jsonEnvelope({}) });
+
+		expect(probe.handledCalls.map(({ msg }) => msg.instanceId)).toEqual([
+			"0000000000000001",
+		]);
 	});
 
 	it("reports a sweep step its subscription's consumer failed", async () => {

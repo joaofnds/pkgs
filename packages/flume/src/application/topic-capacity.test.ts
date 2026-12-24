@@ -11,7 +11,7 @@ import { windowSettings } from "../test-support/window-settings";
 import { FakeBroker } from "../testing/fake-broker";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeServer } from "../testing/fake-server";
-import { LENGTH_READ_PERIOD_MS, TopicCapacity } from "./topic-capacity";
+import { TopicCapacity } from "./topic-capacity";
 
 describe(TopicCapacity, () => {
 	const topic = new Topic("orders");
@@ -46,24 +46,24 @@ describe(TopicCapacity, () => {
 		);
 	});
 
-	it("admits on the length it read until the read period has passed", async () => {
+	it("admits on the length it read for one second", async () => {
 		appendCopies(server, topic, 1);
 		const capacity = ordersCapacity({ maxEntries: 2, broker, clock });
 		await capacity.admit(topic, eventId);
 		appendCopies(server, topic, 1);
-		clock.advance(LENGTH_READ_PERIOD_MS - 1);
+		clock.advance(999);
 
 		const admitted = capacity.admit(topic, eventId);
 
 		expect(await admitted).toBeUndefined();
 	});
 
-	it("reads the length again once the read period has passed", async () => {
+	it("reads the length again after one second", async () => {
 		appendCopies(server, topic, 1);
 		const capacity = ordersCapacity({ maxEntries: 2, broker, clock });
 		await capacity.admit(topic, eventId);
 		appendCopies(server, topic, 1);
-		clock.advance(LENGTH_READ_PERIOD_MS);
+		clock.advance(1_000);
 
 		const refusal = await rejectionOf(capacity.admit(topic, eventId));
 

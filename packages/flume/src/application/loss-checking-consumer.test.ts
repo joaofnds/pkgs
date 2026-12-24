@@ -7,6 +7,7 @@ import { elapse } from "../test-support/elapse";
 import { nextTurn } from "../test-support/next-turn";
 import { ordersSubscription } from "../test-support/orders-subscription";
 import { preparedHandle } from "../test-support/prepared-handle";
+import { rejectionOf } from "../test-support/rejection-of";
 import { ScriptedEnding } from "../test-support/scripted-ending";
 import { consume } from "../testing/consume";
 import { FakeClock } from "../testing/fake-clock";
@@ -67,6 +68,19 @@ describe(LossCheckingConsumer, () => {
 		reading.lifetime.sweepFailed("sweep refused");
 
 		expect(failures).toEqual(["read cut off", "sweep refused"]);
+	});
+
+	describe("when the consumer fails to activate", () => {
+		it("rejects with its error", async () => {
+			const refused = new Error("activation refused");
+			reading = preparedHandle({ activate: () => Promise.reject(refused) });
+
+			const rejection = await rejectionOf(
+				consume(consumer, charge, async () => {}),
+			);
+
+			expect(rejection).toBe(refused);
+		});
 	});
 
 	describe("when the consumer ends for a reason other than a loss", () => {

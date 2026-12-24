@@ -24,7 +24,6 @@ import { FakeClock } from "../testing/fake-clock";
 import { FakeServer } from "../testing/fake-server";
 import { RecordingHandler } from "../testing/recording-handler";
 import { DECLARATION_REREAD_PERIOD_MS } from "./declaration-reread-period";
-import { LENGTH_READ_PERIOD_MS } from "./topic-capacity";
 
 describe(Flume, () => {
 	let server: FakeServer;
@@ -382,13 +381,12 @@ describe(Flume, () => {
 
 		describe("when the broker cannot cap a topic's entries", () => {
 			const limited = Retention.window({ maxAgeMs: 3_600_000, maxEntries: 1 });
+			let uncapped: FakeServer;
 			let onUncapped: Deployment;
 
 			beforeEach(() => {
-				onUncapped = new Deployment(
-					new FakeServer({ capsTopicEntries: false }),
-					clock,
-				);
+				uncapped = new FakeServer({ capsTopicEntries: false });
+				onUncapped = new Deployment(uncapped, clock);
 			});
 
 			afterEach(() => onUncapped.stop());
@@ -398,7 +396,7 @@ describe(Flume, () => {
 				owner.topic("orders", { retention: limited });
 				await owner.start();
 				await owner.emit("orders", "one");
-				clock.advance(LENGTH_READ_PERIOD_MS);
+				clock.advance(1_000);
 
 				const refusal = await rejectionOf(owner.emit("orders", "two"));
 
@@ -437,6 +435,33 @@ describe(Flume, () => {
 				const emitted = owner.emit("orders", "two");
 
 				expect(await emitted).toBeUndefined();
+			});
+
+			it("governs a topic declared again after its retire by the new maxEntries", async () => {
+				const owner = onUncapped.instance({ namespace: "orders" });
+				owner.topic("orders", {
+					retention: Retention.window({ maxAgeMs: 3_600_000, maxEntries: 2 }),
+				});
+				await owner.start();
+				const producer = onUncapped.instance({ namespace: "billing" });
+				await producer.start();
+				await producer.emit("orders", "one");
+				retireTopic(uncapped, "orders");
+				uncapped.deleteTopic(new Topic("orders"));
+				await rejectionOf(producer.emit("orders", "two"));
+				const successor = onUncapped.instance({ namespace: "orders" });
+				successor.topic("orders", {
+					retention: Retention.window({ maxAgeMs: 3_600_000, maxEntries: 1 }),
+				});
+				await successor.declare({ recreate: [{ topic: "orders" }] });
+				await producer.emit("orders", "three");
+				clock.advance(1_000);
+
+				const refusal = await rejectionOf(producer.emit("orders", "four"));
+
+				expect(refusal).toEqual(
+					anError(PublishRefusedError, { reason: "full" }),
+				);
 			});
 
 			it("takes the maxEntries a reconcile records from the next re-read on an instance that only emits to the topic", async () => {

@@ -8,6 +8,7 @@ describe(reconnectDelayMs, () => {
 		{ failedAttempts: 1, fraction: 0.5, delayMs: 250 },
 		{ failedAttempts: 5, fraction: 0.5, delayMs: 4_000 },
 		{ failedAttempts: 6, fraction: 0.5, delayMs: 5_000 },
+		{ failedAttempts: 6, fraction: 0.99995, delayMs: 9_999 },
 		{ failedAttempts: 2_000, fraction: 0.5, delayMs: 5_000 },
 		{ failedAttempts: 3, fraction: 0, delayMs: 0 },
 		{ failedAttempts: 3, fraction: 0.25, delayMs: 500 },

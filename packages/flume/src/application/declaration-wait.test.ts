@@ -52,7 +52,10 @@ describe(DeclarationWait, () => {
 
 		await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
 
-		expect(recorded.admitted).toEqual([charge]);
+		expect({
+			admitted: recorded.admitted,
+			pending: clock.pendingTimers,
+		}).toEqual({ admitted: [charge], pending: 0 });
 	});
 
 	it("waits the delay its rereads so far call for before each reread", async () => {
@@ -171,9 +174,14 @@ describe(DeclarationWait, () => {
 
 			await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
 
-			expect({ admitted: recorded.admitted, ended: recorded.ended }).toEqual({
+			expect({
+				admitted: recorded.admitted,
+				ended: recorded.ended,
+				pending: clock.pendingTimers,
+			}).toEqual({
 				admitted: [],
 				ended: [{ subscription: charge, reason: "lost", lost: ["messages"] }],
+				pending: 0,
 			});
 		});
 	});

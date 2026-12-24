@@ -113,6 +113,26 @@ describe(Flume, () => {
 				]);
 			});
 
+			it("waits for the topic again when the server loses its data, and runs once the topic is declared", async () => {
+				const { refresh, memoryFalls } = await startOverMemory({
+					server,
+					deployment,
+					flume,
+				});
+				server.reset();
+				memoryFalls();
+				await elapse(clock, 0);
+				const withoutTopic = refresh.state;
+
+				await deployment.startedOwnerOf("orders");
+				await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
+
+				expect({ withoutTopic, declared: refresh.state }).toEqual({
+					withoutTopic: { status: "starting" },
+					declared: { status: "running" },
+				});
+			});
+
 			it("keeps the subscription starting while the server refuses", async () => {
 				const { refresh } = await startOverMemory({
 					server,

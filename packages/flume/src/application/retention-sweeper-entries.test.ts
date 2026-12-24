@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 import { Topic } from "../domain/topic";
 import { UnsupportedRecordVersionError } from "../domain/unsupported-record-version-error";
-import { REFUSED_STEP_REST_MS } from "../mechanism/refused-steps";
 import { SweepRefusedError } from "../ports/sweep-refused-error";
 import { TopologyWriteRefusedError } from "../ports/topology-write-refused-error";
 import { anError } from "../test-support/an-error";
@@ -24,6 +23,7 @@ import { RetentionSweeper } from "./retention-sweeper";
 
 const MINUTE_MS = 60_000;
 const SWEEP_DUE_MS = 4_800;
+const FIVE_MINUTES_MS = 300_000;
 const orders = new Topic("orders");
 const refunds = new Topic("refunds");
 
@@ -70,6 +70,18 @@ describe(RetentionSweeper, () => {
 			await elapse(clock, SWEEP_DUE_MS);
 
 			expect(await drainsWhileHeld(started, release)).toBe(false);
+		});
+
+		it("reports no failure of a delete in progress as it stops", async () => {
+			const release = sweeping.holdTopologyDeletes();
+			retireKeepingPosition(server, ordersSubscription("charge"));
+			server.failPositionDeletesWith(new Error("connection closed"));
+			const started = sweeping.sweepOrdersKeptFor(MINUTE_MS);
+			await elapse(clock, SWEEP_DUE_MS);
+
+			await drainsWhileHeld(started, release);
+
+			expect(sweeping.failures).toEqual([]);
 		});
 
 		describe("when deleting the position fails", () => {
@@ -121,10 +133,10 @@ describe(RetentionSweeper, () => {
 				]);
 			});
 
-			it("deletes the position once the right is given and the refusal has rested", async () => {
+			it("deletes the position once the right is given and the refusal has rested five minutes", async () => {
 				allow();
 
-				await elapse(clock, REFUSED_STEP_REST_MS);
+				await elapse(clock, FIVE_MINUTES_MS);
 
 				expect(server.inspectPosition(ordersSubscription("charge"))).toEqual({
 					kind: "absent",
@@ -260,10 +272,10 @@ describe(RetentionSweeper, () => {
 				]);
 			});
 
-			it("deletes the topic once the right is given and the refusal has rested", async () => {
+			it("deletes the topic once the right is given and the refusal has rested five minutes", async () => {
 				allow();
 
-				await elapse(clock, REFUSED_STEP_REST_MS);
+				await elapse(clock, FIVE_MINUTES_MS);
 
 				expect(server.inspectTopic(orders)).toEqual({ kind: "absent" });
 			});

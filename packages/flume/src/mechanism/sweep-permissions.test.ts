@@ -6,11 +6,11 @@ import { deniedStep } from "../test-support/denied-step";
 import { rejectionOf } from "../test-support/rejection-of";
 import { sweepPermissions } from "../test-support/sweep-permissions";
 import { FakeClock } from "../testing/fake-clock";
-import { REFUSED_STEP_REST_MS } from "./refused-steps";
 import { SweepPermissions } from "./sweep-permissions";
 
 const orders = new Topic("orders");
 const refunds = new Topic("refunds");
+const FIVE_MINUTES_MS = 300_000;
 
 describe(SweepPermissions, () => {
 	let clock: FakeClock;
@@ -116,12 +116,12 @@ describe(SweepPermissions, () => {
 		});
 	});
 
-	describe("while a refused step rests", () => {
+	describe("for the five minutes a refused step rests", () => {
 		beforeEach(async () => {
 			await rejectionOf(
 				permissions.attempt(orders, (steps) => steps.run("topic", deniedStep)),
 			);
-			clock.advance(REFUSED_STEP_REST_MS - 1);
+			clock.advance(FIVE_MINUTES_MS - 1);
 		});
 
 		it("answers the step as refused without running it or reporting it again", async () => {
@@ -160,12 +160,12 @@ describe(SweepPermissions, () => {
 		});
 	});
 
-	describe("when a refused step has rested", () => {
+	describe("when a refused step has rested five minutes", () => {
 		beforeEach(async () => {
 			await rejectionOf(
 				permissions.attempt(orders, (steps) => steps.run("topic", deniedStep)),
 			);
-			clock.advance(REFUSED_STEP_REST_MS);
+			clock.advance(FIVE_MINUTES_MS);
 		});
 
 		it("runs it again", async () => {

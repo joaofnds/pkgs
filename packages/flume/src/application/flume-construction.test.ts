@@ -105,6 +105,21 @@ describe(Flume, () => {
 		});
 	});
 
+	it.each([1, 2 ** 31 - 1])(
+		"takes a stop deadline of %p ms",
+		(stopDeadlineMs) => {
+			expect(
+				() =>
+					new Flume({
+						namespace: "billing",
+						broker: server.connect,
+						probe: new FakeProbe(),
+						stopDeadlineMs,
+					}),
+			).not.toThrow();
+		},
+	);
+
 	describe("when the stop deadline is out of range", () => {
 		it.each([0, -1, 1.5, Number.NaN, 2 ** 31])(
 			"refuses a deadline of %p naming the stop deadline",

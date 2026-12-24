@@ -1,7 +1,7 @@
 import { Clock } from "../ports/clock";
 import { Deadline } from "./deadline";
 
-export const REFUSED_STEP_REST_MS = 5 * 60_000;
+const REFUSED_STEP_REST_MS = 5 * 60_000;
 
 export class RefusedSteps {
 	private readonly restEnds = new Map<string, Deadline>();

@@ -357,6 +357,27 @@ describe(Flume, () => {
 				).toEqual([{ extensions: 0, fencedExtensions: 0 }]);
 			});
 
+			it("extends a delivery it holds on its old schedule when a reconcile records the same lease", async () => {
+				flume.topic("orders");
+				flume.on({ topic: "orders", subscription: "charge" }, untilReleased, {
+					leaseMs: 300_000,
+					retry: { maxAttempts: 3 },
+				});
+				await flume.start();
+				await flume.emit("orders", 1);
+				await nextTurn();
+				await deployment.reconciled(
+					ordersWith(["charge"], {
+						leaseMs: 300_000,
+						retry: { maxAttempts: 7 },
+					}),
+				);
+
+				await advanceInSteps(clock, { steps: 9, stepMs: 10_000 });
+
+				expect(broker.deliveries.map((msg) => msg.extensions)).toEqual([0]);
+			});
+
 			describe("when a re-read finds a shorter lease", () => {
 				it("extends a delivery it holds at once", async () => {
 					flume.topic("orders");
@@ -374,6 +395,24 @@ describe(Flume, () => {
 					await advanceInSteps(clock, { steps: 7, stepMs: 1_000 });
 
 					expect(broker.deliveries.map((msg) => msg.extensions)).toEqual([4]);
+				});
+
+				it("extends it on the new lease alone from then on", async () => {
+					flume.topic("orders");
+					flume.on({ topic: "orders", subscription: "charge" }, untilReleased, {
+						leaseMs: 60_000,
+					});
+					await flume.start();
+					await deployment.reconciled(
+						ordersWith(["charge"], { leaseMs: 6_000 }),
+					);
+					await advanceInSteps(clock, { steps: 47, stepMs: 1_000 });
+					await flume.emit("orders", 1);
+					await nextTurn();
+
+					await advanceInSteps(clock, { steps: 27, stepMs: 1_000 });
+
+					expect(broker.deliveries.map((msg) => msg.extensions)).toEqual([14]);
 				});
 			});
 		});

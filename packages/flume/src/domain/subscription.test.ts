@@ -89,6 +89,14 @@ describe(Subscription, () => {
 		});
 	});
 
+	it("refuses retry terms that are no RetryPolicy", () => {
+		const terms: object = { retry: { maxAttempts: 3 } };
+
+		expect(() => ordersSubscription("charge", terms)).toThrow(
+			anError(InvalidDeclarationError, { field: "subscription.retry" }),
+		);
+	});
+
 	describe("lease", () => {
 		it.each([5_000, 300_000])("keeps a declared lease of %p ms", (leaseMs) => {
 			expect(ordersSubscription("charge", { leaseMs }).leaseMs).toBe(leaseMs);

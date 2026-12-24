@@ -105,6 +105,15 @@ describe(Dispatcher, () => {
 		expect(publishedEnvelope(broker).payload).toEqual(bytes);
 	});
 
+	it("publishes an empty payload its codec writes", async () => {
+		await new Dispatcher({ ...options, codec: new RawBytesCodec() }).dispatch(
+			topic,
+			new Uint8Array(0),
+		);
+
+		expect(publishedEnvelope(broker).payload).toEqual(new Uint8Array(0));
+	});
+
 	it("reports the publish to the probe", async () => {
 		await new Dispatcher(options).dispatch(topic, { userId: "123" });
 

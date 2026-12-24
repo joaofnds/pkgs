@@ -52,12 +52,37 @@ describe(Flume, () => {
 			});
 		});
 
+		it("records the maxBytes it declares in the topic's entry", async () => {
+			flume.topic("orders", {
+				retention: Retention.window({ maxAgeMs: 3_600_000, maxBytes: 1_024 }),
+			});
+
+			await flume.declare();
+
+			expect(server.topicEntry("orders")).toMatchObject({
+				settings: { maxBytes: 1_024 },
+			});
+		});
+
 		describe("when the broker cannot cap a topic's bytes", () => {
-			const retention = Retention.window({ maxAgeMs: 3_600_000, maxBytes: 1 });
+			let uncapped: Flume;
+
+			beforeEach(() => {
+				uncapped = deployment.instance({
+					broker: new FakeServer({ capsTopicBytes: false }).connect,
+				});
+			});
+
+			it("takes a topic declared without maxBytes", () => {
+				const retention = Retention.window({ maxAgeMs: 3_600_000 });
+
+				expect(() => uncapped.topic("orders", { retention })).not.toThrow();
+			});
 
 			it("refuses a topic declared with maxBytes", () => {
-				const uncapped = deployment.instance({
-					broker: new FakeServer({ capsTopicBytes: false }).connect,
+				const retention = Retention.window({
+					maxAgeMs: 3_600_000,
+					maxBytes: 1_024,
 				});
 
 				expect(() => uncapped.topic("orders", { retention })).toThrow(

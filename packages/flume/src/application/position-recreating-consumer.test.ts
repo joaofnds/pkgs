@@ -194,6 +194,22 @@ describe(PositionRecreatingConsumer, () => {
 		});
 	});
 
+	describe("when its first consumer fails to activate", () => {
+		it("rejects with its error", async () => {
+			const refused = new Error("activation refused");
+			consumer = {
+				prepare: async () =>
+					preparedHandle({ activate: () => Promise.reject(refused) }),
+			};
+
+			const rejection = await rejectionOf(
+				positions.consumeThrough(consumer, refreshCache),
+			);
+
+			expect(rejection).toBe(refused);
+		});
+	});
+
 	describe("when its position is lost while it stops", () => {
 		beforeEach(() => {
 			consumer = new LosingOnStop(broker);

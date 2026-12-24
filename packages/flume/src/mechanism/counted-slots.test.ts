@@ -76,6 +76,15 @@ describe(CountedSlots, () => {
 		expect(slots.free).toBe(1);
 	});
 
+	it("keeps no reader waiting while a slot is free", async () => {
+		const slots = new CountedSlots(2);
+		slots.run(heldOrdersDelivery(), neverReturns);
+
+		const freed = slots.freed();
+
+		expect(await settlesWithinATurn(freed)).toBe(true);
+	});
+
 	it("wakes a reader that waits for a slot once a delivery is acknowledged", async () => {
 		const slots = new CountedSlots(1);
 		const handled = Promise.withResolvers<void>();
@@ -87,6 +96,20 @@ describe(CountedSlots, () => {
 		handled.resolve();
 
 		expect(await settlesWithinATurn(freed)).toBe(true);
+	});
+
+	it("keeps a reader waiting again once the slot it was woken for is taken", async () => {
+		const slots = new CountedSlots(1);
+		const handled = Promise.withResolvers<void>();
+		slots.run(heldOrdersDelivery(), () => handled.promise);
+		const woken = slots.freed();
+		handled.resolve();
+		await woken;
+		slots.run(heldOrdersDelivery(), neverReturns);
+
+		const freed = slots.freed();
+
+		expect(await settlesWithinATurn(freed)).toBe(false);
 	});
 
 	it("keeps a reader waiting while every slot is held", async () => {

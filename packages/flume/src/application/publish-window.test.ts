@@ -63,6 +63,19 @@ describe(PublishWindow, () => {
 		expect(clock.pendingTimers).toBe(0);
 	});
 
+	it("has all its room again once an admitted publish that waited is released", async () => {
+		const held = await window.admit(2 * MIB, eventId, deadline);
+		const waiting = window.admit(MIB, eventId, deadline);
+		held.release();
+		const admitted = await waiting;
+
+		admitted.release();
+
+		expect(
+			await settlesWithinATurn(window.admit(2 * MIB, eventId, deadline)),
+		).toBe(true);
+	});
+
 	describe("when a waiting publish reaches its deadline", () => {
 		it("admits a smaller one behind it", async () => {
 			await window.admit(MIB, eventId, deadline);

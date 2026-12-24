@@ -15,7 +15,7 @@ import { TruncatedDeadLetterError } from "./truncated-dead-letter-error";
 const VERSION = 4;
 const METADATA_LENGTH_OFFSET = 1;
 const HEADER_BYTES = 3;
-export const MAX_METADATA_BYTES =
+const MAX_METADATA_BYTES =
 	MAX_PARKING_FRAME_BYTES - MAX_LIVE_FRAME_BYTES - HEADER_BYTES;
 
 const encoder = new TextEncoder();

@@ -15,7 +15,7 @@ import { envelopeBytes } from "../test-support/envelope-bytes";
 import { metadataFrame } from "../test-support/metadata-frame";
 import { parkingDetails } from "../test-support/parking-details";
 import { unreadableMetadata } from "../test-support/unreadable-metadata";
-import { DeadLetter, MAX_METADATA_BYTES, ParkingDetails } from "./dead-letter";
+import { DeadLetter, ParkingDetails } from "./dead-letter";
 import { MAX_LIVE_FRAME_BYTES, MAX_PARKING_FRAME_BYTES } from "./frame-limits";
 
 const eventId = new EventId({ producer: "billing", value: "order-42" });
@@ -320,16 +320,17 @@ describe(DeadLetter, () => {
 
 	describe("when its metadata is past its frame bound", () => {
 		it("refuses it", () => {
+			const metadataBytes = 16_381;
 			const details = parkingDetails(destination, {
 				source: {
 					cause: "invalid-envelope",
-					messageId: "7".repeat(MAX_METADATA_BYTES),
+					messageId: "7".repeat(metadataBytes),
 					size: 0,
 				},
 			});
 
 			expect(() => new DeadLetter({ body: new Uint8Array(), details })).toThrow(
-				anError(FrameTooLargeError, { maximum: MAX_METADATA_BYTES }),
+				anError(FrameTooLargeError, { maximum: metadataBytes }),
 			);
 		});
 	});

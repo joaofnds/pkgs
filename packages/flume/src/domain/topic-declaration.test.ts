@@ -1,5 +1,11 @@
 import { describe, expect, it } from "bun:test";
-import { InvalidDeclarationError, TopicDeclaration } from "../index";
+import {
+	InvalidDeclarationError,
+	InvalidNameError,
+	Retention,
+	Topic,
+	TopicDeclaration,
+} from "../index";
 import { anError } from "../test-support/an-error";
 import { ordersCreatedDeclaration } from "../test-support/orders-created-declaration";
 
@@ -8,6 +14,17 @@ const MINUTE = 60 * SECOND;
 const DAY = 24 * 60 * MINUTE;
 
 describe(TopicDeclaration, () => {
+	it("refuses an ill-formed owner", () => {
+		expect(
+			() =>
+				new TopicDeclaration({
+					topic: new Topic("orders.created"),
+					owner: "Billing",
+					retention: Retention.untilAcknowledged({ maxAgeMs: DAY }),
+				}),
+		).toThrow(anError(InvalidNameError, { kind: "namespace" }));
+	});
+
 	describe("deduplicationWindowMs", () => {
 		it.each([
 			["1 second", SECOND, DAY],
