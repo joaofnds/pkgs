@@ -103,7 +103,8 @@ While Redis refuses to store an event, the event stays pending, and a reclaim tr
 each time it has been idle for `minIdleTime`. Each refusal is logged. The event is lost if
 `maxLen` trims it from its own stream first.
 
-The Redis user needs `XADD`, `XRANGE` and `XINFO STREAM` on the `dead:` streams.
+The Redis user needs `XADD`, `XRANGE` and `XINFO STREAM` on the `dead:` streams. Versions up
+to 0.6.12 needed only `XADD` there, so extend a narrower user before you upgrade.
 
 An event can be stored twice, after a crash or when two groups give up on it, so compare
 `messageID` before you handle one again.
