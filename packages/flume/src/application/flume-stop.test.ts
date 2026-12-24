@@ -14,6 +14,7 @@ import { chargingAndRefunding } from "../test-support/charging-and-refunding";
 import { Deployment } from "../test-support/deployment";
 import { elapse } from "../test-support/elapse";
 import { nextTurn } from "../test-support/next-turn";
+import { RecoveringBrokers } from "../test-support/recovering-brokers";
 import { registerCharge } from "../test-support/register-charge";
 import { rejectionOf } from "../test-support/rejection-of";
 import { retireSubscription } from "../test-support/retire-subscription";
@@ -182,6 +183,36 @@ describe(Flume, () => {
 						deadlineMs: 30_000,
 					}),
 				);
+			});
+		});
+
+		describe("while a lost position is created again", () => {
+			it("closes the broker only once the loss is recorded", async () => {
+				const brokers = new RecoveringBrokers(server);
+				const recovering = deployment.instance({ broker: brokers.connect });
+				const [recoveringBroker] = brokers.opened;
+				recovering.topic("orders");
+				subscribeToOrders(recovering, "refresh-cache", {
+					delivery: DeliveryMode.Broadcast,
+				});
+				await recovering.start();
+				const finishCreate = recoveringBroker.topology.holdCreates();
+				const finishRecord = recoveringBroker.retention.hold("lost");
+				recoveringBroker.lose(() => true);
+				await nextTurn();
+
+				const stopping = recovering.stop();
+				await nextTurn();
+				finishCreate();
+				await nextTurn();
+				const connectedWhileRecording = recoveringBroker.connected;
+				finishRecord();
+				await stopping;
+
+				expect({
+					connectedWhileRecording,
+					connected: recoveringBroker.connected,
+				}).toEqual({ connectedWhileRecording: true, connected: false });
 			});
 		});
 

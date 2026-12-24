@@ -127,7 +127,7 @@ export class InstanceLifecycle {
 		sweeper.start();
 	}
 
-	private windDown({
+	private async windDown({
 		cutoff,
 		deadline,
 	}: ReservedTimers): Promise<readonly PromiseSettledResult<void>[]> {
@@ -137,11 +137,13 @@ export class InstanceLifecycle {
 		upkeep.stop();
 		sweeper.stop();
 
-		return Promise.allSettled([
-			stopping,
+		const stopped = await Promise.allSettled([stopping]);
+		const drained = await Promise.allSettled([
 			upkeep.drained(deadline),
 			sweeper.drained(deadline),
 		]);
+
+		return [...stopped, ...drained];
 	}
 }
 
