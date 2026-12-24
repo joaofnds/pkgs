@@ -130,7 +130,7 @@ describe(DeliveryLedger, () => {
 					clock.advance(30);
 					await app.emit({ topic: ORDERS, key: SECOND_ORDER });
 					await app.broker.idle();
-					ledger.observe(committed(charge, SECOND_ORDER));
+					ledger.observe(committed(charge, { key: SECOND_ORDER }));
 
 					clock.advance(30);
 

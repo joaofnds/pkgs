@@ -159,7 +159,13 @@ export class FailoverServers implements AsyncDisposable {
 		return this.replica.xLen(topicStreamKey(new Topic(topic)));
 	}
 
-	async parkedOnReplica(topic: string, subscription: string): Promise<number> {
+	async parkedOnReplica({
+		topic,
+		subscription,
+	}: {
+		readonly topic: string;
+		readonly subscription: string;
+	}): Promise<number> {
 		return this.replica.xLen(
 			parkingStreamKey(billingSubscription(new Topic(topic), subscription)),
 		);

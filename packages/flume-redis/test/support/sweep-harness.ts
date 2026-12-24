@@ -76,7 +76,7 @@ export class SweepHarness {
 		const [control, transaction, proxied] = await Promise.all([
 			connections.open("sweep-test"),
 			connections.open("sweep-test-transaction"),
-			connections.open("sweep-test-held", proxy.url),
+			connections.open("sweep-test-held", { url: proxy.url }),
 		]);
 
 		return new SweepHarness({

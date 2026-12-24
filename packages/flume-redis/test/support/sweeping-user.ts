@@ -22,11 +22,14 @@ export async function sweepingUser(
 	const { name, url } = user;
 	const connections = opening.use(new OpenedConnections());
 	const sweep = new RedisRetentionSweep(
-		await connections.open(`${name}-control`, url),
-		new RedisTransactions(await connections.open(`${name}-transaction`, url), {
-			clock,
-			random: new SystemRandom(),
-		}),
+		await connections.open(`${name}-control`, { url }),
+		new RedisTransactions(
+			await connections.open(`${name}-transaction`, { url }),
+			{
+				clock,
+				random: new SystemRandom(),
+			},
+		),
 		{ id: SWEEP_INSTANCE_ID, clock },
 	);
 	const opened = opening.move();

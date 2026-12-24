@@ -125,7 +125,9 @@ describe(RedisBroker, () => {
 				await deliveries.untilCount(1);
 
 				await deliveries.messages[0].nack(RETRY_DELAY_MS);
-				await deliveries.untilCount(2, RETRY_DELAY_MS + CLAIMED_WITHIN_MS);
+				await deliveries.untilCount(2, {
+					withinMs: RETRY_DELAY_MS + CLAIMED_WITHIN_MS,
+				});
 
 				expect(
 					deliveries.messages.map(({ deliveryCount }) => deliveryCount),
@@ -307,7 +309,7 @@ describe(RedisBroker, () => {
 					const claimable = await abandonDelivery(broker, topic, group);
 
 					gate.open();
-					await gate.deliveries.untilCount(2, CLAIMED_WITHIN_MS);
+					await gate.deliveries.untilCount(2, { withinMs: CLAIMED_WITHIN_MS });
 
 					expect(gate.deliveries.ids[1]).toBe(claimable);
 				});

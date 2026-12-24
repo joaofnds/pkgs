@@ -159,7 +159,9 @@ describe(RedisBroker, () => {
 				systemClock,
 			);
 
-			expect(await servers.parkedOnReplica(topic, "charge")).toBe(1);
+			expect(
+				await servers.parkedOnReplica({ topic, subscription: "charge" }),
+			).toBe(1);
 		}, 120_000);
 
 		describe("when the primary it was connected to is demoted with its connections left open", () => {

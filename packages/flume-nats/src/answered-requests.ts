@@ -55,7 +55,7 @@ export class AnsweredRequests {
 		readonly lost: LostResources;
 	}): Promise<T> {
 		try {
-			return await this.createdOrRead(create, read);
+			return await this.createdOrRead({ create, read });
 		} catch (cause) {
 			if (isMissing(cause)) throw new TopologyLostError({ lost, cause });
 
@@ -63,10 +63,13 @@ export class AnsweredRequests {
 		}
 	}
 
-	private async createdOrRead<T>(
-		create: () => Promise<T>,
-		read: () => Promise<T>,
-	): Promise<T> {
+	private async createdOrRead<T>({
+		create,
+		read,
+	}: {
+		readonly create: () => Promise<T>;
+		readonly read: () => Promise<T>;
+	}): Promise<T> {
 		try {
 			return await this.untilFound(() => this.send(create));
 		} catch (cause) {

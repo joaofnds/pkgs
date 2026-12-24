@@ -51,8 +51,8 @@ describe(DeliveryLedger, () => {
 		await app.emit({ topic: ORDERS, key: SECOND_ORDER });
 
 		ledger.observe(committed(charge));
-		ledger.observe(committed(charge, SECOND_ORDER));
-		ledger.observe(committed(audit, SECOND_ORDER));
+		ledger.observe(committed(charge, { key: SECOND_ORDER }));
+		ledger.observe(committed(audit, { key: SECOND_ORDER }));
 
 		expect(await ledger.verifyNow()).toBeUndefined();
 	});
@@ -303,7 +303,7 @@ describe(DeliveryLedger, () => {
 				await app.emit({ topic: REFUNDS, key: ORDER });
 
 				await deliverPublished(app.broker, {
-					sub: route(REFUNDS, "notify"),
+					sub: route({ topic: REFUNDS, name: "notify" }),
 					from: ORDERS,
 				});
 

@@ -14,7 +14,9 @@ export async function connectionWithout(
 	await using opening = new AsyncDisposableStack();
 	const user = opening.use(await server.userWithout(command));
 	const connections = opening.use(new OpenedConnections());
-	const connection = await connections.open(`without-${command}`, user.url);
+	const connection = await connections.open(`without-${command}`, {
+		url: user.url,
+	});
 	const opened = opening.move();
 
 	return {

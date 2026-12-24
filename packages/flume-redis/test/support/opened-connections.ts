@@ -8,7 +8,10 @@ export class OpenedConnections implements AsyncDisposable {
 	private readonly random = new SystemRandom();
 	private readonly links: RedisLink[] = [];
 
-	async open(name: string, url = brokerUrl()): Promise<RedisConnection> {
+	async open(
+		name: string,
+		{ url }: { readonly url: string } = { url: brokerUrl() },
+	): Promise<RedisConnection> {
 		const link = createLink({
 			url,
 			name,

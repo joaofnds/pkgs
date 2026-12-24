@@ -207,7 +207,7 @@ describe(DeliveryLedger, () => {
 		it("still reports distinct committed effects", async () => {
 			ledger.observe(committed(charge));
 
-			ledger.observe(committed(charge, ORDER, "commit-2"));
+			ledger.observe(committed(charge, { recordId: "commit-2" }));
 
 			expect(await rejectionOf(ledger.verifyNow())).toEqual(
 				anError(LedgerEvidenceError, {

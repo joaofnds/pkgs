@@ -12,7 +12,10 @@ export class RecordingDeliveries {
 		return this.messages.map(({ id }) => id);
 	}
 
-	async untilCount(count: number, withinMs = 10_000): Promise<void> {
+	async untilCount(
+		count: number,
+		{ withinMs }: { readonly withinMs: number } = { withinMs: 10_000 },
+	): Promise<void> {
 		await pollUntil(
 			`${count} deliveries arrive`,
 			() => this.messages.length === count,

@@ -35,7 +35,11 @@ export class BroadcastCopies {
 		const [{ body }] = this.first.broker.publishedTo(ORDERS);
 
 		await this.second.broker.deliverFresh(
-			route(ORDERS, "audit", DeliveryMode.Broadcast),
+			route({
+				topic: ORDERS,
+				name: "audit",
+				delivery: DeliveryMode.Broadcast,
+			}),
 			{ id: "record-0", body },
 		);
 	}
