@@ -451,6 +451,22 @@ describe(RedisLink, () => {
 			expect(client.pings).toBe(0);
 		});
 
+		describe("when it is asked again while it waits for the server", () => {
+			it("waits for the same answer", async () => {
+				client.fallSilent();
+				const closing = link.close();
+				await nextTurn();
+
+				const closingAgain = link.close();
+				await nextTurn();
+				const openWhileWaiting = client.socketOpen;
+				client.answerAgain();
+				await Promise.all([closing, closingAgain]);
+
+				expect([openWhileWaiting, client.socketOpen]).toEqual([true, false]);
+			});
+		});
+
 		describe("when it overtakes a connect whose check the server has yet to answer", () => {
 			it("rejects the connect", async () => {
 				await link.end();

@@ -97,14 +97,8 @@ export class RedisLink<Connection extends LinkedConnection = LinkedConnection> {
 	}
 
 	async close(): Promise<void> {
-		if (!this.isOpen) return this.end();
-
-		this.established = false;
-		this.closing.abort(new BrokerClosedError());
-		this.settling = Promise.allSettled([
-			this.settling,
-			this.connection.ping(),
-		]).then(() => this.release());
+		if (this.isOpen) this.releaseOnceAnswered();
+		else if (!this.closing.signal.aborted) this.halt(new BrokerClosedError());
 
 		await this.settling;
 	}
@@ -112,6 +106,15 @@ export class RedisLink<Connection extends LinkedConnection = LinkedConnection> {
 	async end(): Promise<void> {
 		this.halt(new BrokerClosedError());
 		await this.settling;
+	}
+
+	private releaseOnceAnswered(): void {
+		this.established = false;
+		this.closing.abort(new BrokerClosedError());
+		this.settling = Promise.allSettled([
+			this.settling,
+			this.connection.ping(),
+		]).then(() => this.release());
 	}
 
 	private halt(reason: unknown): void {
