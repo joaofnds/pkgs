@@ -15,32 +15,34 @@ async function run(command: readonly string[]): Promise<void> {
 		lab.composeWith(WORKLOAD_COMPOSE_FILES, ...args);
 
 	console.log("Disposable benchmark project", lab.project);
-	try {
-		await compose("up", "-d", "--wait", "--wait-timeout", "40");
 
-		const redis = await compose("port", "primary", "6379");
-		const nats = await compose("port", "nats-a", "4222");
+	await using project = new AsyncDisposableStack();
 
-		assert.match(redis, LOOPBACK_PORT);
-		assert.match(nats, LOOPBACK_PORT);
-		await untilReplicated(lab, redis);
-
-		process.exitCode = await runUntilInterrupted(command, {
-			interrupted: lab.interrupted,
-			env: {
-				...process.env,
-				DOCKER_CONTEXT: "",
-				DOCKER_HOST: lab.endpoint,
-				COMPOSE_PROJECT_NAME: lab.project,
-				COMPOSE_FILE: WORKLOAD_COMPOSE_FILES.join(":"),
-				FLUME_LAB_PASSWORD: lab.password,
-				FLUME_BENCH_REDIS: redis,
-				FLUME_BENCH_NATS: nats,
-			},
-		});
-	} finally {
+	project.defer(async () => {
 		await compose("down", "--volumes", "--rmi", "local", "--timeout", "2");
-	}
+	});
+	await compose("up", "-d", "--wait", "--wait-timeout", "40");
+
+	const redis = await compose("port", "primary", "6379");
+	const nats = await compose("port", "nats-a", "4222");
+
+	assert.match(redis, LOOPBACK_PORT);
+	assert.match(nats, LOOPBACK_PORT);
+	await untilReplicated(lab, redis);
+
+	process.exitCode = await runUntilInterrupted(command, {
+		interrupted: lab.interrupted,
+		env: {
+			...process.env,
+			DOCKER_CONTEXT: "",
+			DOCKER_HOST: lab.endpoint,
+			COMPOSE_PROJECT_NAME: lab.project,
+			COMPOSE_FILE: WORKLOAD_COMPOSE_FILES.join(":"),
+			FLUME_LAB_PASSWORD: lab.password,
+			FLUME_BENCH_REDIS: redis,
+			FLUME_BENCH_NATS: nats,
+		},
+	});
 }
 
 void run(process.argv.slice(2)).catch(reportFailure);
