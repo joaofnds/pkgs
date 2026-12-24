@@ -56,6 +56,11 @@ export class ConsumerGroup {
 		await this.client.xGroupDestroy(this.stream, this.name);
 	}
 
+	async skipToEnd(): Promise<void> {
+		await this.destroy();
+		await this.create("$");
+	}
+
 	async read(count: number): Promise<string[]> {
 		const reply = await this.client.xReadGroup(
 			this.name,

@@ -9,7 +9,7 @@ import { claimKey } from "./key-claim";
 import { RedisConnection } from "./redis-connection";
 import { acknowledgedTrimKey } from "./redis-keys";
 import { sweepPermissions } from "./sweep-permissions";
-import { RemovedWithoutGroups, trimAcknowledged } from "./trim-acknowledged";
+import { trimAcknowledged } from "./trim-acknowledged";
 
 export const ACKNOWLEDGED_TRIM_PERIOD_MS = 1_000;
 
@@ -17,7 +17,6 @@ export interface AcknowledgedTrimOptions {
 	readonly control: RedisConnection;
 	readonly topic: Topic;
 	readonly stream: string;
-	readonly withoutGroups: RemovedWithoutGroups;
 	readonly instance: FlumeInstance;
 	readonly failed: (cause: unknown) => void;
 }
@@ -32,7 +31,6 @@ export class AcknowledgedTrim {
 	private readonly control: RedisConnection;
 	private readonly topic: Topic;
 	private readonly stream: string;
-	private readonly withoutGroups: RemovedWithoutGroups;
 	private readonly instance: FlumeInstance;
 	private readonly failed: (cause: unknown) => void;
 
@@ -40,7 +38,6 @@ export class AcknowledgedTrim {
 		this.control = options.control;
 		this.topic = options.topic;
 		this.stream = options.stream;
-		this.withoutGroups = options.withoutGroups;
 		this.instance = options.instance;
 		this.failed = options.failed;
 		this.permissions = sweepPermissions(options.instance.clock);
@@ -102,7 +99,7 @@ export class AcknowledgedTrim {
 		await trimAcknowledged(
 			this.control,
 			this.stream,
-			this.withoutGroups,
+			"nothing",
 			this.stopping.signal,
 		);
 	}

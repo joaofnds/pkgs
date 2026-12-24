@@ -52,7 +52,6 @@ export class RedisRoute {
 				control,
 				topic: sub.topic,
 				stream: this.stream,
-				withoutGroups: route === "topic" ? "everything" : "nothing",
 				instance,
 				failed: context.sweepFailed,
 			});

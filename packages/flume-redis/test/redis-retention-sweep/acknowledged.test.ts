@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import { subscriptionIndexKey } from "../../src/redis-keys";
+import { subscriptionIndexKey, topicStreamKey } from "../../src/redis-keys";
 import { RedisRetentionSweep } from "../../src/redis-retention-sweep";
+import { afterGroupsRead } from "../support/after-groups-read";
 import { chargeOf } from "../support/charge-of";
 import { SweepHarness } from "../support/sweep-harness";
 import { uniqueTopic } from "../support/unique-topic";
@@ -67,6 +68,27 @@ describe(RedisRetentionSweep, () => {
 				});
 
 				expect(await harness.topics.ids(topic)).toEqual([]);
+			});
+
+			it("keeps what a subscription created while it reads has yet to read", async () => {
+				const topic = uniqueTopic();
+				await harness.topics.store(topic);
+				let arrived: string[] = [];
+				const control = afterGroupsRead(harness.control, async () => {
+					await harness.server.groupOf(chargeOf(topic)).create("$");
+					arrived = await harness.server.streams.append(
+						topicStreamKey(topic),
+						2,
+					);
+				});
+
+				await harness.sweeps.run(topic, {
+					strategy: "untilAcknowledged",
+					cutoffServerMs: 0,
+					by: harness.sweepOver({ control }),
+				});
+
+				expect(await harness.topics.ids(topic)).toEqual(arrived);
 			});
 		});
 	});

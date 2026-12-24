@@ -342,7 +342,8 @@ describe(RedisBroker, () => {
 		it("runs an acknowledged trim whose key the server refuses, so it frees memory, reports nothing, and schedules no retry", async () => {
 			const topic = uniqueTopic();
 			const stream = topicStreamKey(topic);
-			await server.client.xAdd(stream, "*", { envelope: "1" });
+			await server.streams.append(stream, 1);
+			await server.groupOf(chargeOf(topic)).skipToEnd();
 			await using connections = new OpenedConnections();
 			const control = await connections.open("acktrim-over-maxmemory");
 			const { trim, clock, failures } = trims.open({ control, topic, stream });

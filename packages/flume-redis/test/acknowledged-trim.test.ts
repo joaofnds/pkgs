@@ -70,37 +70,12 @@ describe(AcknowledgedTrim, () => {
 		expect(await server.streams.ids(stream)).toEqual(ids);
 	});
 
-	it("removes every entry of a topic stream no group reads", async () => {
-		const topic = uniqueTopic();
-		const stream = topicStreamKey(topic);
-		await server.streams.append(stream, 3);
-
-		await trims.run({ control, topic, stream, withoutGroups: "everything" });
-
-		expect(await server.streams.ids(stream)).toEqual([]);
-	});
-
-	it("keeps what a group created while it reads has yet to read", async () => {
-		const topic = uniqueTopic();
-		const stream = topicStreamKey(topic);
-		await server.streams.append(stream, 2);
-		let arrived: string[] = [];
-		const connection = afterGroupsRead(control, async () => {
-			await server.groupOf(chargeOf(topic)).create("$");
-			arrived = await server.streams.append(stream, 2);
-		});
-
-		await trims.run({ control: connection, topic, stream });
-
-		expect(await server.streams.ids(stream)).toEqual(arrived);
-	});
-
-	it("leaves a redrive stream no group reads as it is", async () => {
+	it("leaves a stream no group reads as it is", async () => {
 		const topic = uniqueTopic();
 		const stream = topicStreamKey(topic);
 		const ids = await server.streams.append(stream, 3);
 
-		await trims.run({ control, topic, stream, withoutGroups: "nothing" });
+		await trims.run({ control, topic, stream });
 
 		expect(await server.streams.ids(stream)).toEqual(ids);
 	});
@@ -124,6 +99,7 @@ describe(AcknowledgedTrim, () => {
 		const topic = uniqueTopic();
 		const stream = topicStreamKey(topic);
 		const ids = await server.streams.append(stream, 3);
+		await server.groupOf(chargeOf(topic)).skipToEnd();
 		await control.set(acknowledgedTrimKey(topic, stream), "another", {
 			expiration: { type: "PX", value: 60_000 },
 		});
@@ -140,6 +116,7 @@ describe(AcknowledgedTrim, () => {
 			const key = acknowledgedTrimKey(topic, stream);
 			const { trim, clock } = trims.open({ control, topic, stream });
 			await server.streams.append(stream, 1);
+			await server.groupOf(chargeOf(topic)).skipToEnd();
 			trim.acknowledged();
 			await pollUntil(
 				"the first run empties the stream",
@@ -149,6 +126,7 @@ describe(AcknowledgedTrim, () => {
 			);
 			await control.del(key);
 			await server.streams.append(stream, 2);
+			await server.groupOf(chargeOf(topic)).skipToEnd();
 
 			trim.acknowledged();
 			trim.acknowledged();
@@ -171,6 +149,7 @@ describe(AcknowledgedTrim, () => {
 				const stream = topicStreamKey(topic);
 				const { trim, clock } = trims.open({ control, topic, stream });
 				await server.streams.append(stream, 1);
+				await server.groupOf(chargeOf(topic)).skipToEnd();
 				trim.acknowledged();
 				await pollUntil(
 					"the first run empties the stream",
@@ -180,6 +159,7 @@ describe(AcknowledgedTrim, () => {
 				);
 				await control.del(acknowledgedTrimKey(topic, stream));
 				await server.streams.append(stream, 1);
+				await server.groupOf(chargeOf(topic)).skipToEnd();
 				clock.advance(0.5);
 
 				trim.acknowledged();
@@ -196,6 +176,7 @@ describe(AcknowledgedTrim, () => {
 			const topic = uniqueTopic();
 			const stream = topicStreamKey(topic);
 			await server.streams.append(stream, 3);
+			await server.groupOf(chargeOf(topic)).skipToEnd();
 			const key = acknowledgedTrimKey(topic, stream);
 			await control.set(key, "another", {
 				expiration: { type: "PX", value: 60_000 },
@@ -246,6 +227,7 @@ describe(AcknowledgedTrim, () => {
 				stream,
 				count: CHUNK_ENTRIES + 200,
 			});
+			await server.groupOf(chargeOf(topic)).skipToEnd();
 			const held = heldAtGroupsRead(control);
 			const { trim } = trims.open({ control: held.connection, topic, stream });
 			trim.acknowledged();
@@ -260,22 +242,14 @@ describe(AcknowledgedTrim, () => {
 	});
 
 	describe("when a retire has deleted the stream", () => {
-		it.each(["everything", "nothing"] as const)(
-			"reports no failure for a stream no group reads that loses %s",
-			async (withoutGroups) => {
-				const topic = uniqueTopic();
-				const stream = topicStreamKey(topic);
+		it("reports no failure", async () => {
+			const topic = uniqueTopic();
+			const stream = topicStreamKey(topic);
 
-				const { failures } = await trims.run({
-					control,
-					topic,
-					stream,
-					withoutGroups,
-				});
+			const { failures } = await trims.run({ control, topic, stream });
 
-				expect(failures).toEqual([]);
-			},
-		);
+			expect(failures).toEqual([]);
+		});
 	});
 
 	describe("when a step of its run fails", () => {
@@ -296,6 +270,7 @@ describe(AcknowledgedTrim, () => {
 			const stream = topicStreamKey(topic);
 			const key = acknowledgedTrimKey(topic, stream);
 			await server.streams.append(stream, 1);
+			await server.groupOf(chargeOf(topic)).skipToEnd();
 			await using denied = await connectionWithout(server, "xtrim");
 			const { trim, clock, failures } = trims.open({
 				control: denied.connection,
@@ -334,6 +309,7 @@ describe(AcknowledgedTrim, () => {
 			const topic = uniqueTopic();
 			const stream = topicStreamKey(topic);
 			await server.streams.append(stream, 1);
+			await server.groupOf(chargeOf(topic)).skipToEnd();
 			await using denied = await connectionWithout(server, "xtrim");
 			const { trim, clock, failures } = trims.open({
 				control: denied.connection,
@@ -361,6 +337,7 @@ describe(AcknowledgedTrim, () => {
 			const topic = uniqueTopic();
 			const stream = topicStreamKey(topic);
 			await server.streams.append(stream, 1);
+			await server.groupOf(chargeOf(topic)).skipToEnd();
 			await using denied = await connectionWithout(server, "xtrim");
 			const held = heldAtGroupsRead(denied.connection);
 			const { trim, clock, failures } = trims.open({

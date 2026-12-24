@@ -9,7 +9,6 @@ export interface TrimSetup {
 	readonly control: RedisConnection;
 	readonly topic: Topic;
 	readonly stream: string;
-	readonly withoutGroups?: "everything" | "nothing";
 }
 
 export interface OpenedTrim {
@@ -21,12 +20,11 @@ export interface OpenedTrim {
 export class OpenedTrims implements AsyncDisposable {
 	private readonly trims: AcknowledgedTrim[] = [];
 
-	open({ withoutGroups = "everything", ...setup }: TrimSetup): OpenedTrim {
+	open(setup: TrimSetup): OpenedTrim {
 		const clock = new FakeClock();
 		const failures: unknown[] = [];
 		const trim = new AcknowledgedTrim({
 			...setup,
-			withoutGroups,
 			instance: createFlumeInstance({ clock, random }),
 			failed: (cause) => failures.push(cause),
 		});
