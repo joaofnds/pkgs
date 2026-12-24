@@ -218,7 +218,7 @@ describe(FakeBroker, () => {
 			await expired.nack();
 			await expired.park(new Uint8Array(), unbounded);
 
-			expect(expired).toMatchObject({
+			expect(broker.deliveries[0]).toMatchObject({
 				nacked: false,
 				parked: undefined,
 			});
@@ -359,12 +359,10 @@ describe(FakeBroker, () => {
 			it.each(asked)(
 				"fails the %s as unconfirmed and records no settlement",
 				async (_, settle) => {
-					const [delivery] = charge.seen;
-
-					const failure = await rejectionOf(settle(delivery));
+					const failure = await rejectionOf(settle(charge.seen[0]));
 
 					expect(failure).toEqual(anError(SettlementUnconfirmedError));
-					expect(delivery).toMatchObject({
+					expect(broker.deliveries[0]).toMatchObject({
 						acked: false,
 						nacked: false,
 						parked: undefined,

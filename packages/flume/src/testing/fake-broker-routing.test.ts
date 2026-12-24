@@ -180,6 +180,25 @@ describe(FakeBroker, () => {
 			]);
 		});
 
+		it("takes the next message once a callback acknowledged, though it still runs", async () => {
+			const busy = await RecordingMember.join(
+				broker,
+				ordersSubscription("charge", { slots: 1 }),
+				async (msg) => {
+					await msg.ack();
+					await held.promise;
+				},
+			);
+
+			await publishOrders(broker, 1, 2);
+			await nextTurn();
+
+			expect(busy.attempts()).toEqual([
+				[1, 1],
+				[2, 1],
+			]);
+		});
+
 		it("bounds each member by its own subscription's slots", async () => {
 			const one = await RecordingMember.join(
 				broker,

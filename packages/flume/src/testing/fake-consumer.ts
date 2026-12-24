@@ -124,8 +124,8 @@ export class FakeConsumer implements PreparedConsumer {
 		const { terms, deliver, deliveries } = this.options;
 		const ran = Promise.withResolvers<void>();
 
-		terms.slots.run(msg, () => {
-			const run = deliveries.run(msg, deliver);
+		terms.slots.run(msg, (slotted) => {
+			const run = deliveries.run(slotted, deliver);
 
 			ran.resolve(run);
 
