@@ -308,35 +308,66 @@ describe(RedisBroker, () => {
 		const foreign = [
 			{
 				shape: "a field beyond its envelope",
-				fields: () => ({
-					[ENVELOPE_FIELD]: foreignFrame('"charge"'),
-					note: "written outside flume",
-				}),
+				fields: () => [
+					ENVELOPE_FIELD,
+					foreignFrame('"charge"'),
+					"note",
+					"written outside flume",
+				],
+			},
+			{
+				shape: "two envelopes",
+				fields: () => [
+					ENVELOPE_FIELD,
+					foreignFrame('"charge"'),
+					ENVELOPE_FIELD,
+					foreignFrame('"refund"'),
+				],
 			},
 			{
 				shape: "an envelope above the frame limit",
-				fields: () => ({
-					[ENVELOPE_FIELD]: Buffer.concat([
+				fields: () => [
+					ENVELOPE_FIELD,
+					Buffer.concat([
 						foreignFrame('"charge"'),
 						Buffer.alloc(MAX_LIVE_FRAME_BYTES),
 					]),
-				}),
+				],
 			},
 		];
 
-		it("hands over the entry's fields as the array Redis replies with", async () => {
-			const { broker, sub } = await brokers.declare();
-			await server.client.xAdd(topicStreamKey(sub.topic), "*", {
-				note: "héllo",
-				from: "",
-			});
+		it.each([
+			{
+				holding: "text",
+				fields: ["note", "late", "from", ""],
+				body: "*4\r\n$4\r\nnote\r\n$4\r\nlate\r\n$4\r\nfrom\r\n$0\r\n\r\n",
+			},
+			{
+				holding: "one name twice",
+				fields: ["a", "x", "a", "y"],
+				body: "*4\r\n$1\r\na\r\n$1\r\nx\r\n$1\r\na\r\n$1\r\ny\r\n",
+			},
+			{
+				holding: "numbers as names",
+				fields: ["2", "x", "1", "y"],
+				body: "*4\r\n$1\r\n2\r\n$1\r\nx\r\n$1\r\n1\r\n$1\r\ny\r\n",
+			},
+			{
+				holding: "bytes that are not text",
+				fields: [Buffer.from([0xff]), Buffer.from([0xfe])],
+				body: "*2\r\n$1\r\n\xff\r\n$1\r\n\xfe\r\n",
+			},
+		])(
+			"hands over fields holding $holding as the array Redis replies with",
+			async ({ fields, body }) => {
+				const { broker, sub } = await brokers.declare();
+				await server.streams.appendEntry(topicStreamKey(sub.topic), fields);
 
-			const { body } = await brokers.firstDelivery(broker, sub);
+				const delivery = await brokers.firstDelivery(broker, sub);
 
-			expect(Buffer.from(body).toString()).toBe(
-				"*4\r\n$4\r\nnote\r\n$6\r\nhéllo\r\n$4\r\nfrom\r\n$0\r\n\r\n",
-			);
-		});
+				expect(Buffer.from(delivery.body).toString("latin1")).toBe(body);
+			},
+		);
 
 		it.each(foreign)(
 			"parks an entry with $shape once as invalid-envelope and acknowledges it without running its handler",
@@ -349,7 +380,7 @@ describe(RedisBroker, () => {
 				flume.on({ topic: topic.name, subscription: "charge" }, handler);
 				await flume.start();
 
-				await server.client.xAdd(topicStreamKey(topic), "*", fields());
+				await server.streams.appendEntry(topicStreamKey(topic), fields());
 				await pollUntil(
 					"the entry is parked",
 					() => probe.parkedCalls.length > 0,

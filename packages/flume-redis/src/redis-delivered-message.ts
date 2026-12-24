@@ -10,6 +10,8 @@ import { ENVELOPE_FIELD } from "./redis-keys";
 import { respArray } from "./resp-array";
 import { StreamId } from "./stream-id";
 
+const ENVELOPE_NAME = Buffer.from(ENVELOPE_FIELD);
+
 export interface HeldEntry {
 	readonly id: string;
 	readonly deliveryCount: number;
@@ -58,25 +60,20 @@ export class RedisDeliveredMessage implements DeliveredMessage {
 		readonly topic: Topic;
 		readonly route: DeliveryRoute;
 		readonly id: string;
-		readonly fields: Readonly<Record<string, Buffer>>;
+		readonly fields: readonly Buffer[];
 		readonly deliveryCount: number;
 		readonly settlement: Settlement;
 		readonly instanceId?: string;
 	}): RedisDeliveredMessage {
 		const { fields, ...delivery } = entry;
-		const envelope = fields[ENVELOPE_FIELD];
-		const names = Object.keys(fields);
-		if (envelope !== undefined && names.length === 1)
+		const [name, envelope] = fields;
+		if (fields.length === 2 && name.equals(ENVELOPE_NAME))
 			return new RedisDeliveredMessage({ ...delivery, body: envelope });
-
-		const strings = names.flatMap((name) => [Buffer.from(name), fields[name]]);
 
 		return new RedisDeliveredMessage({
 			...delivery,
-			body: respArray(strings),
-			invalidFrame: {
-				cause: new InvalidRedisEntryError(names),
-			},
+			body: respArray(fields),
+			invalidFrame: { cause: new InvalidRedisEntryError(namesOf(fields)) },
 		});
 	}
 
@@ -95,4 +92,8 @@ export class RedisDeliveredMessage implements DeliveredMessage {
 	park(frame: Bytes): Promise<Hold> {
 		return this.settlement.park(this, frame);
 	}
+}
+
+function namesOf(fields: readonly Buffer[]): string[] {
+	return fields.filter((_, index) => index % 2 === 0).map(String);
 }

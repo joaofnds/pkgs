@@ -1,6 +1,6 @@
 import { SystemClock } from "@joaofnds/flume";
 import { pollUntil } from "@joaofnds/flume-test-support";
-import { RESP_TYPES } from "redis";
+import { RESP_TYPES, RedisArgument } from "redis";
 import { RedisClient } from "./redis-client";
 
 export class StreamInspector {
@@ -44,6 +44,13 @@ export class StreamInspector {
 			);
 
 		return ids;
+	}
+
+	async appendEntry(
+		stream: string,
+		fields: readonly RedisArgument[],
+	): Promise<void> {
+		await this.client.sendCommand(["XADD", stream, "*", ...fields]);
 	}
 
 	async append(stream: string, count: number): Promise<string[]> {

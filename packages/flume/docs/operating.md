@@ -64,6 +64,9 @@ it cannot read. To move the ones behind those, pass the last skipped `position` 
 `after`. `parked` takes the last `position` you saw as `after` to read the next page. Both
 need a started instance.
 
+A message Flume did not write is parked with the cause `invalid-envelope` and no
+`eventId`, and `redrive` never moves it. Its `body` holds the bytes as they were stored.
+
 ## What to watch
 
 `flume.status()` answers from memory with `connected`, the state and drop count of each

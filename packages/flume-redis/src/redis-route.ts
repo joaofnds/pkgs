@@ -6,6 +6,7 @@ import {
 	Subscription,
 	TopologyLostError,
 } from "@joaofnds/flume";
+import { RedisArgument } from "redis";
 import { AcknowledgedTrim } from "./acknowledged-trim";
 import { RedisConnection, RedisReadingConnection } from "./redis-connection";
 import { RedisDeliveredMessage } from "./redis-delivered-message";
@@ -136,14 +137,16 @@ export class RedisRoute {
 
 	private message(
 		id: string,
-		fields: Record<string, Buffer>,
+		fields: readonly RedisArgument[],
 		deliveryCount: number,
 	): RedisDeliveredMessage {
 		return RedisDeliveredMessage.read({
 			topic: this.context.sub.topic,
 			route: this.route,
 			id,
-			fields,
+			// node-redis types a field's name as text or bytes, though this
+			// connection's type mapping makes it bytes.
+			fields: fields as readonly Buffer[],
 			deliveryCount,
 			settlement: this.settlement,
 			instanceId:

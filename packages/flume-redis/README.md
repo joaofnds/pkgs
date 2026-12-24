@@ -116,6 +116,10 @@ A topic lives in `flume:{<topic>}:stream`, and a subscription reads it through t
 `<namespace>:<subscription>`. Read them freely. Deleting or trimming one by hand loses
 events that Flume cannot count.
 
+An entry added to a topic by hand is parked as `invalid-envelope`. The `body` that
+`flume.parked()` returns for it lists every field name and value as an array in Redis's
+own protocol, or holds only the value when `envelope` was the one field.
+
 ## Reading a gap report
 
 A gap counts events that left a topic before a subscription confirmed them.
