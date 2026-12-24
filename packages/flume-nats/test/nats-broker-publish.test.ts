@@ -152,49 +152,6 @@ describe(NatsBroker, () => {
 			);
 		});
 
-		it("refuses as disconnected at once while the server is unreachable, so nothing queues", async () => {
-			using proxy = await FaultProxy.start(brokerUrl());
-			const { topic } = uniqueTestTopic();
-			const broker = await brokers.connect({ servers: [proxy.url] });
-			await new Declarer(broker.topology).declare(declaration(topic));
-			await cutOff(proxy, () => broker.connected, systemClock);
-			const eventId = new EventId({ producer: "billing", value: "e-1" });
-
-			const refusal = await Promise.race([
-				rejectionOf(broker.publish(topic, new Uint8Array([1]), eventId)),
-				elapsed(0, systemClock).then(() => "still waiting"),
-			]);
-
-			expect(refusal).toEqual(
-				expect.objectContaining({
-					constructor: PublishRefusedError,
-					reason: "disconnected",
-					eventId,
-				}),
-			);
-		});
-
-		it("rejects as lost once its topic stream was deleted, keeping the server's error", async () => {
-			const { topic, token } = uniqueTestTopic();
-			const broker = await brokers.connect();
-			await new Declarer(broker.topology).declare(declaration(topic));
-			await inspector.manager.streams.delete(`flume__${token}`);
-			const eventId = new EventId({ producer: "billing", value: "e-1" });
-
-			const rejection = await rejectionOf(
-				broker.publish(topic, new Uint8Array([1]), eventId),
-			);
-
-			expect(rejection).toEqual(
-				expect.objectContaining({
-					constructor: PublishRejectedError,
-					reason: "lost",
-					eventId,
-					cause: expect.objectContaining({ cause: expect.any(RequestError) }),
-				}),
-			);
-		});
-
 		describe("when its user may not publish to the topic", () => {
 			it("rejects as permission, keeping the server's error and storing nothing", async () => {
 				const { topic, token } = uniqueTestTopic();
@@ -223,6 +180,53 @@ describe(NatsBroker, () => {
 					}),
 					stored: 0,
 				});
+			});
+		});
+
+		describe("when the server is unreachable", () => {
+			it("refuses as disconnected at once, so nothing queues", async () => {
+				using proxy = await FaultProxy.start(brokerUrl());
+				const { topic } = uniqueTestTopic();
+				const broker = await brokers.connect({ servers: [proxy.url] });
+				await new Declarer(broker.topology).declare(declaration(topic));
+				await cutOff(proxy, () => broker.connected, systemClock);
+				const eventId = new EventId({ producer: "billing", value: "e-1" });
+
+				const refusal = await Promise.race([
+					rejectionOf(broker.publish(topic, new Uint8Array([1]), eventId)),
+					elapsed(0, systemClock).then(() => "still waiting"),
+				]);
+
+				expect(refusal).toEqual(
+					expect.objectContaining({
+						constructor: PublishRefusedError,
+						reason: "disconnected",
+						eventId,
+					}),
+				);
+			});
+		});
+
+		describe("when its topic stream was deleted", () => {
+			it("rejects as lost, keeping the server's error", async () => {
+				const { topic, token } = uniqueTestTopic();
+				const broker = await brokers.connect();
+				await new Declarer(broker.topology).declare(declaration(topic));
+				await inspector.manager.streams.delete(`flume__${token}`);
+				const eventId = new EventId({ producer: "billing", value: "e-1" });
+
+				const rejection = await rejectionOf(
+					broker.publish(topic, new Uint8Array([1]), eventId),
+				);
+
+				expect(rejection).toEqual(
+					expect.objectContaining({
+						constructor: PublishRejectedError,
+						reason: "lost",
+						eventId,
+						cause: expect.objectContaining({ cause: expect.any(RequestError) }),
+					}),
+				);
 			});
 		});
 	});

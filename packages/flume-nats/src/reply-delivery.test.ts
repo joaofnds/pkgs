@@ -85,41 +85,6 @@ describe(ReplyDelivery, () => {
 		},
 	);
 
-	it.each([
-		{ unanswered: "a timeout", failure: new TimeoutError() },
-		{
-			unanswered: "no leader to take it",
-			failure: new RequestError("no responders", {
-				cause: new NoRespondersError(ACK_SUBJECT),
-			}),
-		},
-	])(
-		"fails a settlement that met $unanswered as unconfirmed",
-		async ({ failure }) => {
-			const delivery = new ReplyDelivery(
-				new StubReply(ACK_SUBJECT),
-				new SpyRequests(() => Promise.reject(failure)),
-			);
-
-			expect(await rejectionOf(delivery.handBack(0))).toEqual(
-				expect.objectContaining({
-					constructor: SettlementUnconfirmedError,
-					cause: failure,
-				}),
-			);
-		},
-	);
-
-	it("fails a settlement the server denies with the denial", async () => {
-		const denial = new RequestError("denied");
-		const delivery = new ReplyDelivery(
-			new StubReply(ACK_SUBJECT),
-			new SpyRequests(() => Promise.reject(denial)),
-		);
-
-		expect(await rejectionOf(delivery.acknowledge())).toBe(denial);
-	});
-
 	describe("when its reply is not an acknowledgement subject", () => {
 		it.each([
 			undefined,
@@ -133,6 +98,42 @@ describe(ReplyDelivery, () => {
 			expect(
 				() => new ReplyDelivery(new StubReply(reply), new SpyRequests()),
 			).toThrow(NotAJetStreamDeliveryError);
+		});
+	});
+
+	describe("when the server confirms no settlement", () => {
+		it.each([
+			{ unanswered: "a timeout", failure: new TimeoutError() },
+			{
+				unanswered: "no leader to take it",
+				failure: new RequestError("no responders", {
+					cause: new NoRespondersError(ACK_SUBJECT),
+				}),
+			},
+		])("fails one that met $unanswered as unconfirmed", async ({ failure }) => {
+			const delivery = new ReplyDelivery(
+				new StubReply(ACK_SUBJECT),
+				new SpyRequests(() => Promise.reject(failure)),
+			);
+
+			expect(await rejectionOf(delivery.handBack(0))).toEqual(
+				expect.objectContaining({
+					constructor: SettlementUnconfirmedError,
+					cause: failure,
+				}),
+			);
+		});
+	});
+
+	describe("when the server denies a settlement", () => {
+		it("fails it with the denial", async () => {
+			const denial = new RequestError("denied");
+			const delivery = new ReplyDelivery(
+				new StubReply(ACK_SUBJECT),
+				new SpyRequests(() => Promise.reject(denial)),
+			);
+
+			expect(await rejectionOf(delivery.acknowledge())).toBe(denial);
 		});
 	});
 });

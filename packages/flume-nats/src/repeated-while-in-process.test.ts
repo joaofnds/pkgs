@@ -96,99 +96,6 @@ describe(repeatedWhileInProcess, () => {
 		]);
 	});
 
-	it.each([0, 0.5])(
-		"rejects as undecided with %p ms left for a repeat, which the client would refuse to send",
-		async (leftMs) => {
-			const clock = new FakeClock();
-			const publishes = new FailingRequests({
-				clock,
-				failure: inProcess,
-				takesMs: PUBLISH_REQUEST_TIMEOUT_MS - delayMs - leftMs,
-			});
-
-			const rejection = rejectionOf(
-				repeatedWhileInProcess(publishes.send, {
-					clock,
-					random,
-					connection,
-					signals: [],
-				}),
-			);
-			await nextTurn();
-			clock.advance(delayMs);
-
-			expect({
-				rejection: await rejection,
-				sentAt: publishes.sentAt,
-			}).toEqual({ rejection: undecided(inProcess), sentAt: [0] });
-		},
-	);
-
-	it("rejects as undecided without a repeat once the connection is down, so the repeat does not queue", async () => {
-		const clock = new FakeClock();
-		const dropping = { connected: true };
-		const publishes = new FailingRequests({ clock, failure: inProcess });
-
-		const rejection = rejectionOf(
-			repeatedWhileInProcess(publishes.send, {
-				clock,
-				random,
-				connection: dropping,
-				signals: [],
-			}),
-		);
-		await nextTurn();
-		dropping.connected = false;
-		clock.advance(delayMs);
-
-		expect({
-			rejection: await rejection,
-			sentAt: publishes.sentAt,
-		}).toEqual({ rejection: undecided(inProcess), sentAt: [0] });
-	});
-
-	it("rejects as undecided without a repeat once its caller stops waiting", async () => {
-		const clock = new FakeClock();
-		const caller = new AbortController();
-		const publishes = new FailingRequests({ clock, failure: inProcess });
-
-		const rejection = rejectionOf(
-			repeatedWhileInProcess(publishes.send, {
-				clock,
-				random,
-				connection,
-				signals: [caller.signal],
-			}),
-		);
-		await nextTurn();
-		caller.abort();
-
-		expect({
-			rejection: await rejection,
-			sentAt: publishes.sentAt,
-		}).toEqual({ rejection: undecided(inProcess), sentAt: [0] });
-	});
-
-	it("rejects with any other failure without a repeat", async () => {
-		const clock = new FakeClock();
-		const failure = new Error("the connection closed");
-		const publishes = new FailingRequests({ clock, failure });
-
-		const rejection = await rejectionOf(
-			repeatedWhileInProcess(publishes.send, {
-				clock,
-				random,
-				connection,
-				signals: [],
-			}),
-		);
-
-		expect({ rejection, sentAt: publishes.sentAt }).toEqual({
-			rejection: failure,
-			sentAt: [0],
-		});
-	});
-
 	describe("when a repeat fails", () => {
 		it("rejects as undecided", async () => {
 			const clock = new FakeClock();
@@ -207,6 +114,107 @@ describe(repeatedWhileInProcess, () => {
 			clock.advance(delayMs);
 
 			expect(await rejection).toEqual(undecided(full));
+		});
+	});
+
+	describe("when the client would refuse to send a repeat in the time left", () => {
+		it.each([0, 0.5])(
+			"rejects as undecided with %p ms left",
+			async (leftMs) => {
+				const clock = new FakeClock();
+				const publishes = new FailingRequests({
+					clock,
+					failure: inProcess,
+					takesMs: PUBLISH_REQUEST_TIMEOUT_MS - delayMs - leftMs,
+				});
+
+				const rejection = rejectionOf(
+					repeatedWhileInProcess(publishes.send, {
+						clock,
+						random,
+						connection,
+						signals: [],
+					}),
+				);
+				await nextTurn();
+				clock.advance(delayMs);
+
+				expect({
+					rejection: await rejection,
+					sentAt: publishes.sentAt,
+				}).toEqual({ rejection: undecided(inProcess), sentAt: [0] });
+			},
+		);
+	});
+
+	describe("when the connection is down", () => {
+		it("rejects as undecided without a repeat, so none queues", async () => {
+			const clock = new FakeClock();
+			const dropping = { connected: true };
+			const publishes = new FailingRequests({ clock, failure: inProcess });
+
+			const rejection = rejectionOf(
+				repeatedWhileInProcess(publishes.send, {
+					clock,
+					random,
+					connection: dropping,
+					signals: [],
+				}),
+			);
+			await nextTurn();
+			dropping.connected = false;
+			clock.advance(delayMs);
+
+			expect({
+				rejection: await rejection,
+				sentAt: publishes.sentAt,
+			}).toEqual({ rejection: undecided(inProcess), sentAt: [0] });
+		});
+	});
+
+	describe("when its caller stops waiting", () => {
+		it("rejects as undecided without a repeat", async () => {
+			const clock = new FakeClock();
+			const caller = new AbortController();
+			const publishes = new FailingRequests({ clock, failure: inProcess });
+
+			const rejection = rejectionOf(
+				repeatedWhileInProcess(publishes.send, {
+					clock,
+					random,
+					connection,
+					signals: [caller.signal],
+				}),
+			);
+			await nextTurn();
+			caller.abort();
+
+			expect({
+				rejection: await rejection,
+				sentAt: publishes.sentAt,
+			}).toEqual({ rejection: undecided(inProcess), sentAt: [0] });
+		});
+	});
+
+	describe("when the publish fails for another reason", () => {
+		it("rejects with the failure without a repeat", async () => {
+			const clock = new FakeClock();
+			const failure = new Error("the connection closed");
+			const publishes = new FailingRequests({ clock, failure });
+
+			const rejection = await rejectionOf(
+				repeatedWhileInProcess(publishes.send, {
+					clock,
+					random,
+					connection,
+					signals: [],
+				}),
+			);
+
+			expect({ rejection, sentAt: publishes.sentAt }).toEqual({
+				rejection: failure,
+				sentAt: [0],
+			});
 		});
 	});
 });

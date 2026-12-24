@@ -42,20 +42,6 @@ describe(Flume, () => {
 	afterEach(() => deployment.stop());
 
 	describe("topic", () => {
-		it("refuses a second declaration of the same topic", () => {
-			flume.topic("orders");
-
-			expect(() => flume.topic("orders")).toThrow(
-				anError(InvalidDeclarationError, { field: "topic" }),
-			);
-		});
-
-		it("refuses an ill-formed topic name", () => {
-			expect(() => flume.topic("Orders")).toThrow(
-				anError(InvalidNameError, { kind: "topic", value: "Orders" }),
-			);
-		});
-
 		it("records the deduplication window it declares in the topic's entry", async () => {
 			flume.topic("orders", { deduplicationWindowMs: 300_000 });
 
@@ -64,17 +50,6 @@ describe(Flume, () => {
 			expect(server.topicEntry("orders")).toMatchObject({
 				settings: { deduplicationWindowMs: 300_000 },
 			});
-		});
-
-		it("refuses a deduplication window longer than the topic's age", () => {
-			expect(() =>
-				flume.topic("orders", {
-					retention: Retention.window({ maxAgeMs: 60_000 }),
-					deduplicationWindowMs: 60_001,
-				}),
-			).toThrow(
-				anError(InvalidDeclarationError, { field: "deduplicationWindowMs" }),
-			);
 		});
 
 		describe("when the broker cannot cap a topic's bytes", () => {
@@ -87,6 +62,37 @@ describe(Flume, () => {
 
 				expect(() => uncapped.topic("orders", { retention })).toThrow(
 					anError(InvalidDeclarationError, { field: "retention.maxBytes" }),
+				);
+			});
+		});
+
+		describe("when the topic is declared already", () => {
+			it("refuses a second declaration", () => {
+				flume.topic("orders");
+
+				expect(() => flume.topic("orders")).toThrow(
+					anError(InvalidDeclarationError, { field: "topic" }),
+				);
+			});
+		});
+
+		describe("when its name is ill-formed", () => {
+			it("refuses it", () => {
+				expect(() => flume.topic("Orders")).toThrow(
+					anError(InvalidNameError, { kind: "topic", value: "Orders" }),
+				);
+			});
+		});
+
+		describe("when its deduplication window is longer than its age", () => {
+			it("refuses it", () => {
+				expect(() =>
+					flume.topic("orders", {
+						retention: Retention.window({ maxAgeMs: 60_000 }),
+						deduplicationWindowMs: 60_001,
+					}),
+				).toThrow(
+					anError(InvalidDeclarationError, { field: "deduplicationWindowMs" }),
 				);
 			});
 		});
@@ -120,75 +126,6 @@ describe(Flume, () => {
 			});
 		});
 
-		it("refuses a retry option it does not know", () => {
-			const retry = { maxAttempts: 5, delayMs: 100 };
-
-			expect(() => subscribeToOrders(flume, "charge", { retry })).toThrow(
-				anError(InvalidDeclarationError, {
-					field: "subscription.retry.delayMs",
-				}),
-			);
-		});
-
-		it("rejects a second subscription with the same identity, naming it", () => {
-			flume.on(
-				{ topic: "user.created", subscription: "send-welcome" },
-				new RecordingHandler(),
-			);
-
-			expect(() =>
-				flume.on(
-					{ topic: "user.created", subscription: "send-welcome" },
-					new RecordingHandler(),
-				),
-			).toThrow(
-				anError(DuplicateSubscriptionError, {
-					topic: "user.created",
-					namespace: "billing",
-					subscription: "send-welcome",
-				}),
-			);
-		});
-
-		it("rejects a second subscription with the same identity and another delivery mode", () => {
-			flume.on(
-				{ topic: "user.created", subscription: "send-welcome" },
-				new RecordingHandler(),
-			);
-
-			expect(() =>
-				flume.on(
-					{ topic: "user.created", subscription: "send-welcome" },
-					new RecordingHandler(),
-					{
-						delivery: DeliveryMode.Broadcast,
-					},
-				),
-			).toThrow(
-				anError(DuplicateSubscriptionError, {
-					topic: "user.created",
-					namespace: "billing",
-					subscription: "send-welcome",
-				}),
-			);
-		});
-
-		it("refuses a slot count below 1", () => {
-			expect(() =>
-				flume.on(
-					{ topic: "user.created", subscription: "send-welcome" },
-					new RecordingHandler(),
-					{
-						slots: 0,
-					},
-				),
-			).toThrow(
-				anError(InvalidDeclarationError, {
-					field: "subscription.slots",
-				}),
-			);
-		});
-
 		it("runs each instance in one process up to its own slots of one subscription", async () => {
 			const oneSlot = new HeldHandler();
 			const threeSlots = new HeldHandler();
@@ -214,21 +151,98 @@ describe(Flume, () => {
 			expect(running).toEqual([1, 3]);
 		});
 
-		it("refuses a function where a handler object is required", () => {
-			const callable = Object.assign(async () => {}, {
-				handle: async () => {},
-			});
+		describe("when given a retry option it does not know", () => {
+			it("refuses it", () => {
+				const retry = { maxAttempts: 5, delayMs: 100 };
 
-			expect(() =>
+				expect(() => subscribeToOrders(flume, "charge", { retry })).toThrow(
+					anError(InvalidDeclarationError, {
+						field: "subscription.retry.delayMs",
+					}),
+				);
+			});
+		});
+
+		describe("when a subscription with its identity is registered", () => {
+			it("rejects a second one, naming it", () => {
 				flume.on(
 					{ topic: "user.created", subscription: "send-welcome" },
-					callable,
-				),
-			).toThrow(
-				anError(InvalidDeclarationError, {
-					field: "subscription.handler",
-				}),
-			);
+					new RecordingHandler(),
+				);
+
+				expect(() =>
+					flume.on(
+						{ topic: "user.created", subscription: "send-welcome" },
+						new RecordingHandler(),
+					),
+				).toThrow(
+					anError(DuplicateSubscriptionError, {
+						topic: "user.created",
+						namespace: "billing",
+						subscription: "send-welcome",
+					}),
+				);
+			});
+
+			it("rejects a second one with another delivery mode", () => {
+				flume.on(
+					{ topic: "user.created", subscription: "send-welcome" },
+					new RecordingHandler(),
+				);
+
+				expect(() =>
+					flume.on(
+						{ topic: "user.created", subscription: "send-welcome" },
+						new RecordingHandler(),
+						{
+							delivery: DeliveryMode.Broadcast,
+						},
+					),
+				).toThrow(
+					anError(DuplicateSubscriptionError, {
+						topic: "user.created",
+						namespace: "billing",
+						subscription: "send-welcome",
+					}),
+				);
+			});
+		});
+
+		describe("when given a slot count below 1", () => {
+			it("refuses it", () => {
+				expect(() =>
+					flume.on(
+						{ topic: "user.created", subscription: "send-welcome" },
+						new RecordingHandler(),
+						{
+							slots: 0,
+						},
+					),
+				).toThrow(
+					anError(InvalidDeclarationError, {
+						field: "subscription.slots",
+					}),
+				);
+			});
+		});
+
+		describe("when given a function where a handler object is required", () => {
+			it("refuses it", () => {
+				const callable = Object.assign(async () => {}, {
+					handle: async () => {},
+				});
+
+				expect(() =>
+					flume.on(
+						{ topic: "user.created", subscription: "send-welcome" },
+						callable,
+					),
+				).toThrow(
+					anError(InvalidDeclarationError, {
+						field: "subscription.handler",
+					}),
+				);
+			});
 		});
 	});
 });

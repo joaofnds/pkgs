@@ -53,17 +53,19 @@ describe(RequestsPerTurn, () => {
 		]);
 	});
 
-	it("fails a request with the connection's own refusal", async () => {
-		const denial = new RequestError("denied");
-		const requests = new RequestsPerTurn(
-			new SpyRequests(() => Promise.reject(denial)),
-			new FakeClock(),
-		);
+	describe("when the connection refuses a request", () => {
+		it("fails it with the connection's own refusal", async () => {
+			const denial = new RequestError("denied");
+			const requests = new RequestsPerTurn(
+				new SpyRequests(() => Promise.reject(denial)),
+				new FakeClock(),
+			);
 
-		const failure = await rejectionOf(
-			requests.request("$JS.ACK.7", "+ACK", { timeout: 1_000 }),
-		);
+			const failure = await rejectionOf(
+				requests.request("$JS.ACK.7", "+ACK", { timeout: 1_000 }),
+			);
 
-		expect(failure).toBe(denial);
+			expect(failure).toBe(denial);
+		});
 	});
 });

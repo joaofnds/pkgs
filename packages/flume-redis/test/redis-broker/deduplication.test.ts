@@ -93,54 +93,6 @@ describe(RedisBroker, () => {
 			).toEqual(ids.sort());
 		});
 
-		it("rejects an event and its retry as lost once its topic stream was deleted, though the first stored it", async () => {
-			const { topic, broker } = await brokers.declare({ deduplication: true });
-			const eventId = new EventId({ producer: "billing", value: "e-1" });
-			await broker.publish(topic, new Uint8Array([1]), eventId);
-			await server.client.del(topicStreamKey(topic));
-
-			const retry = await rejectionOf(publishNamed(broker, topic, eventId));
-			const fresh = await rejectionOf(
-				publishNamed(
-					broker,
-					topic,
-					new EventId({ producer: "billing", value: "e-2" }),
-				),
-			);
-
-			expect({ retry, fresh }).toEqual({
-				retry: expect.objectContaining({
-					constructor: PublishRejectedError,
-					reason: "lost",
-					eventId,
-				}),
-				fresh: expect.objectContaining({
-					constructor: PublishRejectedError,
-					reason: "lost",
-				}),
-			});
-		});
-
-		it("rejects an event as retired once its topic's entry is a tombstone", async () => {
-			const { topic, broker } = await brokers.declare({ deduplication: true });
-			await server.entries.retire(topicEntryKey(topic));
-			const eventId = new EventId({ producer: "billing", value: "e-1" });
-
-			const rejection = await rejectionOf(publishNamed(broker, topic, eventId));
-
-			expect({
-				rejection,
-				stored: await server.client.xLen(topicStreamKey(topic)),
-			}).toEqual({
-				rejection: expect.objectContaining({
-					constructor: PublishRejectedError,
-					reason: "retired",
-					eventId,
-				}),
-				stored: 0,
-			});
-		});
-
 		it("publishes over its deduplication connections in place of the publishing connection", async () => {
 			const instance = createFlumeInstance({ clock: systemClock, random });
 			await brokers.connect({
@@ -187,76 +139,6 @@ describe(RedisBroker, () => {
 				connections: new Set(pooled.map(({ connection }) => connection)).size,
 				overlapping: connectionsWatchingTwice(pooled),
 			}).toEqual({ emits: 32, connections: 16, overlapping: [] });
-		});
-
-		it("refuses an emit as unavailable once it waited the longest publish deadline for a connection", async () => {
-			using proxy = await FaultProxy.start(brokerUrl());
-			const clock = new FakeClock();
-			const topic = uniqueTopic();
-			const broker = await brokers.connect({
-				instance: createFlumeInstance({ clock, random }),
-				url: proxy.url,
-				deduplication: true,
-				deduplicationConnections: 1,
-			});
-			await new Declarer(broker.topology).declare(declaration(topic));
-			const held = proxy.stallOn("EXEC");
-			void rejectionOf(
-				publishNamed(
-					broker,
-					topic,
-					new EventId({ producer: "billing", value: "e-1" }),
-				),
-			);
-			await held;
-
-			const waiting = rejectionOf(
-				publishNamed(
-					broker,
-					topic,
-					new EventId({ producer: "billing", value: "e-2" }),
-				),
-			);
-			clock.advance(MAX_PUBLISH_DEADLINE_MS);
-
-			expect(await waiting).toEqual(
-				expect.objectContaining({
-					constructor: PublishRefusedError,
-					reason: "unavailable",
-				}),
-			);
-		});
-
-		it("refuses as disconnected on a connection it reopened until the server has said it takes writes", async () => {
-			using proxy = await FaultProxy.start(brokerUrl());
-			const instance = createFlumeInstance({ clock: systemClock, random });
-			const { topic, broker } = await brokers.declare({
-				instance,
-				url: proxy.url,
-				deduplication: true,
-				deduplicationConnections: 1,
-			});
-			const publishing = await server.connections.idNamed(
-				deduplicationConnectionName(instance, 1),
-			);
-			const unanswered = dropRedialRepliesAfter(proxy, "\r\nINFO\r\n");
-			await server.connections.kill(publishing);
-			await unanswered;
-
-			const refusal = await rejectionOf(
-				broker.publish(
-					topic,
-					new Uint8Array([1]),
-					new EventId({ producer: "billing", value: "e-1" }),
-				),
-			);
-
-			expect(refusal).toEqual(
-				expect.objectContaining({
-					constructor: PublishRefusedError,
-					reason: "disconnected",
-				}),
-			);
 		});
 
 		describe("when its topic's key comes to hold another type before its transaction", () => {
@@ -416,6 +298,138 @@ describe(RedisBroker, () => {
 						name.startsWith(`flume:${instance.id}:publish:`),
 					),
 				).toHaveLength(16);
+			});
+		});
+
+		describe("when its topic stream was deleted", () => {
+			it("rejects an event and its retry as lost, though the first stored it", async () => {
+				const { topic, broker } = await brokers.declare({
+					deduplication: true,
+				});
+				const eventId = new EventId({ producer: "billing", value: "e-1" });
+				await broker.publish(topic, new Uint8Array([1]), eventId);
+				await server.client.del(topicStreamKey(topic));
+
+				const retry = await rejectionOf(publishNamed(broker, topic, eventId));
+				const fresh = await rejectionOf(
+					publishNamed(
+						broker,
+						topic,
+						new EventId({ producer: "billing", value: "e-2" }),
+					),
+				);
+
+				expect({ retry, fresh }).toEqual({
+					retry: expect.objectContaining({
+						constructor: PublishRejectedError,
+						reason: "lost",
+						eventId,
+					}),
+					fresh: expect.objectContaining({
+						constructor: PublishRejectedError,
+						reason: "lost",
+					}),
+				});
+			});
+		});
+
+		describe("when its topic's entry is a tombstone", () => {
+			it("rejects an event as retired", async () => {
+				const { topic, broker } = await brokers.declare({
+					deduplication: true,
+				});
+				await server.entries.retire(topicEntryKey(topic));
+				const eventId = new EventId({ producer: "billing", value: "e-1" });
+
+				const rejection = await rejectionOf(
+					publishNamed(broker, topic, eventId),
+				);
+
+				expect({
+					rejection,
+					stored: await server.client.xLen(topicStreamKey(topic)),
+				}).toEqual({
+					rejection: expect.objectContaining({
+						constructor: PublishRejectedError,
+						reason: "retired",
+						eventId,
+					}),
+					stored: 0,
+				});
+			});
+		});
+
+		describe("when no connection comes free within the longest publish deadline", () => {
+			it("refuses the emit as unavailable", async () => {
+				using proxy = await FaultProxy.start(brokerUrl());
+				const clock = new FakeClock();
+				const topic = uniqueTopic();
+				const broker = await brokers.connect({
+					instance: createFlumeInstance({ clock, random }),
+					url: proxy.url,
+					deduplication: true,
+					deduplicationConnections: 1,
+				});
+				await new Declarer(broker.topology).declare(declaration(topic));
+				const held = proxy.stallOn("EXEC");
+				void rejectionOf(
+					publishNamed(
+						broker,
+						topic,
+						new EventId({ producer: "billing", value: "e-1" }),
+					),
+				);
+				await held;
+
+				const waiting = rejectionOf(
+					publishNamed(
+						broker,
+						topic,
+						new EventId({ producer: "billing", value: "e-2" }),
+					),
+				);
+				clock.advance(MAX_PUBLISH_DEADLINE_MS);
+
+				expect(await waiting).toEqual(
+					expect.objectContaining({
+						constructor: PublishRefusedError,
+						reason: "unavailable",
+					}),
+				);
+			});
+		});
+
+		describe("when it reopened its connection", () => {
+			it("refuses as disconnected until the server has said it takes writes", async () => {
+				using proxy = await FaultProxy.start(brokerUrl());
+				const instance = createFlumeInstance({ clock: systemClock, random });
+				const { topic, broker } = await brokers.declare({
+					instance,
+					url: proxy.url,
+					deduplication: true,
+					deduplicationConnections: 1,
+				});
+				const publishing = await server.connections.idNamed(
+					deduplicationConnectionName(instance, 1),
+				);
+				const unanswered = dropRedialRepliesAfter(proxy, "\r\nINFO\r\n");
+				await server.connections.kill(publishing);
+				await unanswered;
+
+				const refusal = await rejectionOf(
+					broker.publish(
+						topic,
+						new Uint8Array([1]),
+						new EventId({ producer: "billing", value: "e-1" }),
+					),
+				);
+
+				expect(refusal).toEqual(
+					expect.objectContaining({
+						constructor: PublishRefusedError,
+						reason: "disconnected",
+					}),
+				);
 			});
 		});
 	});

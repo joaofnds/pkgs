@@ -121,20 +121,6 @@ describe(AnsweredRequests, () => {
 			},
 		);
 
-		it("rejects with any other refusal of the create", async () => {
-			const refusal = apiError(10023);
-
-			const rejection = await rejectionOf(
-				requests.ensureExists({
-					create: () => Promise.reject(refusal),
-					read: async () => "read",
-					lost: ["messages"],
-				}),
-			);
-
-			expect(rejection).toBe(refusal);
-		});
-
 		describe("when what it needs is gone", () => {
 			const gone = apiError(JetStreamApiCodes.StreamNotFound);
 
@@ -172,6 +158,22 @@ describe(AnsweredRequests, () => {
 						cause: gone,
 					}),
 				);
+			});
+		});
+
+		describe("when the server refuses the create for another reason", () => {
+			it("rejects with the refusal", async () => {
+				const refusal = apiError(10023);
+
+				const rejection = await rejectionOf(
+					requests.ensureExists({
+						create: () => Promise.reject(refusal),
+						read: async () => "read",
+						lost: ["messages"],
+					}),
+				);
+
+				expect(rejection).toBe(refusal);
 			});
 		});
 	});

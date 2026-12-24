@@ -8,15 +8,17 @@ describe(publishDeadline, () => {
 		expect(publishDeadline(inputMs)).toBe(inputMs);
 	});
 
-	it.each([99, 10_001, 1_000.5, Number.NaN])("refuses %p ms", (inputMs) => {
-		expect(() => publishDeadline(inputMs)).toThrow(
-			anError(InvalidFlumeConfigurationError, { field: "publishDeadlineMs" }),
-		);
-	});
-
 	describe("when the host sets none", () => {
 		it("is 5 s", () => {
 			expect(publishDeadline(undefined)).toBe(5_000);
+		});
+	});
+
+	describe("when the host sets one outside its range", () => {
+		it.each([99, 10_001, 1_000.5, Number.NaN])("refuses %p ms", (inputMs) => {
+			expect(() => publishDeadline(inputMs)).toThrow(
+				anError(InvalidFlumeConfigurationError, { field: "publishDeadlineMs" }),
+			);
 		});
 	});
 });

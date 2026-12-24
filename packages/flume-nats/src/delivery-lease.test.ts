@@ -96,21 +96,6 @@ describe(DeliveryLease, () => {
 		expect(extensions.sentAt).toEqual([RETRY_DELAY_MS]);
 	});
 
-	it("rejects an extension the server never confirmed once the lease can no longer be counted on", async () => {
-		const failure = new SettlementUnconfirmedError();
-		const extensions = new FailingRequests({ clock, failure });
-		clock.advance(HELD_FOR_MS);
-
-		const rejection = rejectionOf(lease.renew(extensions.confirm));
-		await nextTurn();
-		clock.advance(RETRY_DELAY_MS);
-
-		expect({ rejection: await rejection, sentAt: extensions.sentAt }).toEqual({
-			rejection: failure,
-			sentAt: [HELD_FOR_MS],
-		});
-	});
-
 	it("sends no extension again once the delivery is handed back, which would take it again", async () => {
 		const extensions = new FailingRequests({
 			clock,
@@ -192,35 +177,58 @@ describe(DeliveryLease, () => {
 		expect([waiting, acknowledgements.sentAt.length]).toEqual([1, 2]);
 	});
 
-	it("rejects an acknowledgement nobody confirmed for a lease", async () => {
-		const failure = new SettlementUnconfirmedError();
-		const acknowledgements = new FailingRequests({ clock, failure });
+	describe("when the server never confirms an extension", () => {
+		it("rejects it once the lease can no longer be counted on", async () => {
+			const failure = new SettlementUnconfirmedError();
+			const extensions = new FailingRequests({ clock, failure });
+			clock.advance(HELD_FOR_MS);
 
-		const rejection = rejectionOf(
-			lease.acknowledge(acknowledgements.confirm, unbounded),
-		);
-		await nextTurn();
-		clock.advance(HELD_FOR_MS);
-		await nextTurn();
-		clock.advance(LEASE_MS - HELD_FOR_MS);
+			const rejection = rejectionOf(lease.renew(extensions.confirm));
+			await nextTurn();
+			clock.advance(RETRY_DELAY_MS);
 
-		expect({
-			rejection: await rejection,
-			sentAt: acknowledgements.sentAt,
-		}).toEqual({ rejection: failure, sentAt: [0, HELD_FOR_MS] });
+			expect({ rejection: await rejection, sentAt: extensions.sentAt }).toEqual(
+				{
+					rejection: failure,
+					sentAt: [HELD_FOR_MS],
+				},
+			);
+		});
 	});
 
-	it("rejects at once with a denial, which another send would meet again", async () => {
-		const failure = new RequestError("denied", {
-			cause: new PermissionViolationError("denied", "publish", "$JS.ACK.x"),
+	describe("when nobody confirms an acknowledgement for a lease", () => {
+		it("rejects it", async () => {
+			const failure = new SettlementUnconfirmedError();
+			const acknowledgements = new FailingRequests({ clock, failure });
+
+			const rejection = rejectionOf(
+				lease.acknowledge(acknowledgements.confirm, unbounded),
+			);
+			await nextTurn();
+			clock.advance(HELD_FOR_MS);
+			await nextTurn();
+			clock.advance(LEASE_MS - HELD_FOR_MS);
+
+			expect({
+				rejection: await rejection,
+				sentAt: acknowledgements.sentAt,
+			}).toEqual({ rejection: failure, sentAt: [0, HELD_FOR_MS] });
 		});
-		const extensions = new FailingRequests({ clock, failure });
+	});
 
-		const rejection = await rejectionOf(lease.renew(extensions.confirm));
+	describe("when the server denies a settlement", () => {
+		it("rejects at once with the denial, which another send would meet again", async () => {
+			const failure = new RequestError("denied", {
+				cause: new PermissionViolationError("denied", "publish", "$JS.ACK.x"),
+			});
+			const extensions = new FailingRequests({ clock, failure });
 
-		expect({ rejection, sentAt: extensions.sentAt }).toEqual({
-			rejection: failure,
-			sentAt: [0],
+			const rejection = await rejectionOf(lease.renew(extensions.confirm));
+
+			expect({ rejection, sentAt: extensions.sentAt }).toEqual({
+				rejection: failure,
+				sentAt: [0],
+			});
 		});
 	});
 });

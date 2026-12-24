@@ -49,12 +49,6 @@ describe(FakeTopics, () => {
 		expect(server.topicLength(orders)).toBe(0);
 	});
 
-	it("refuses a body over a byte limit it enforces", () => {
-		server.createTopic(orders, oneByte);
-
-		expect(server.isFull(orders, Uint8Array.of(1, 2))).toBe(true);
-	});
-
 	it("takes a body over a byte limit it cannot enforce", () => {
 		const uncapped = new FakeServer({ capsTopicBytes: false });
 		uncapped.createTopic(orders, oneByte);
@@ -73,6 +67,14 @@ describe(FakeTopics, () => {
 				kind: "present",
 				settings: [drifted],
 			});
+		});
+	});
+
+	describe("when a body is over a byte limit it enforces", () => {
+		it("refuses it", () => {
+			server.createTopic(orders, oneByte);
+
+			expect(server.isFull(orders, Uint8Array.of(1, 2))).toBe(true);
 		});
 	});
 });

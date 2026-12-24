@@ -42,15 +42,6 @@ describe(dropNatsPublishes, () => {
 		).toBe("PING\r\n");
 	});
 
-	it.each(["1a", "-1", "1.5"])("refuses a publish whose size is %s", (size) => {
-		expect(() => publishesPast(HELD, `PUB ${HELD} ${size}\r\nhi\r\n`)).toThrow(
-			expect.objectContaining({
-				constructor: MalformedFrameError,
-				line: `PUB ${HELD} ${size}`,
-			}),
-		);
-	});
-
 	it("passes publishes to its subject once dropping ends, one split across the end included", () => {
 		let dropping = true;
 		const filter = dropNatsPublishes(HELD, () => dropping);
@@ -83,5 +74,18 @@ describe(dropNatsPublishes, () => {
 		expect(publishesPast(HELD, frame, `PUB ${HELD} 4\r\n\r\n\r\n\r\n`)).toBe(
 			frame,
 		);
+	});
+
+	describe("when a publish states no whole size", () => {
+		it.each(["1a", "-1", "1.5"])("refuses a size of %s", (size) => {
+			expect(() =>
+				publishesPast(HELD, `PUB ${HELD} ${size}\r\nhi\r\n`),
+			).toThrow(
+				expect.objectContaining({
+					constructor: MalformedFrameError,
+					line: `PUB ${HELD} ${size}`,
+				}),
+			);
+		});
 	});
 });

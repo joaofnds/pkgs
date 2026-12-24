@@ -48,102 +48,7 @@ describe(RedisBroker, () => {
 
 	afterAll(() => server.disconnect());
 
-	it("appends nothing for an emit a byte over the payload bound", async () => {
-		const topic = uniqueTopic();
-		const flume = instances.open();
-		flume.topic(topic.name, {
-			retention: Retention.window({ maxAgeMs: HOUR_MS }),
-		});
-		await flume.start();
-
-		let rejection: unknown;
-		const commands = await monitored(server.client, async () => {
-			rejection = await rejectionOf(
-				flume.emitEncoded(topic.name, new Uint8Array(MAX_PAYLOAD_BYTES + 1)),
-			);
-		});
-
-		expect({
-			rejection,
-			appends: commands.filter(({ args }) => args[0] === "XADD"),
-		}).toEqual({
-			rejection: expect.objectContaining({
-				constructor: PublishRejectedError,
-				reason: "frame-too-large",
-			}),
-			appends: [],
-		});
-	});
-
 	describe("publish", () => {
-		it("rejects a publish to a missing topic stream as lost without creating it", async () => {
-			const topic = uniqueTopic();
-			const broker = await brokers.connect();
-
-			const rejection = await rejectionOf(
-				broker.publish(
-					topic,
-					new Uint8Array([1]),
-					new EventId({ producer: "billing", value: "e-1" }),
-				),
-			);
-
-			expect(rejection).toBeInstanceOf(PublishRejectedError);
-			expect(rejection).toHaveProperty("reason", "lost");
-			expect(await server.client.exists(`flume:{${topic.name}}:stream`)).toBe(
-				0,
-			);
-		});
-
-		it("refuses as disconnected on a connection it reopened until the server has said it takes writes", async () => {
-			using proxy = await FaultProxy.start(brokerUrl());
-			const instance = createFlumeInstance({ clock: systemClock, random });
-			const { topic, broker } = await brokers.declare({
-				instance,
-				url: proxy.url,
-			});
-			const publishing = await server.connections.idNamed(
-				connectionName(instance, "publish"),
-			);
-			const unanswered = dropRedialRepliesAfter(proxy, "\r\nINFO\r\n");
-			await server.connections.kill(publishing);
-			await unanswered;
-
-			const refusal = await rejectionOf(
-				broker.publish(
-					topic,
-					new Uint8Array([1]),
-					new EventId({ producer: "billing", value: "e-1" }),
-				),
-			);
-
-			expect(refusal).toEqual(
-				expect.objectContaining({
-					constructor: PublishRefusedError,
-					reason: "disconnected",
-				}),
-			);
-		});
-
-		it("refuses as disconnected while the server is unreachable, so nothing queues", async () => {
-			using proxy = await FaultProxy.start(brokerUrl());
-			const { topic, broker } = await brokers.declare({ url: proxy.url });
-			await cutOff(proxy, () => broker.connected, systemClock);
-			const eventId = new EventId({ producer: "billing", value: "e-1" });
-
-			const refusal = await rejectionOf(
-				broker.publish(topic, new Uint8Array([1]), eventId),
-			);
-
-			expect(refusal).toEqual(
-				expect.objectContaining({
-					constructor: PublishRefusedError,
-					reason: "disconnected",
-					eventId,
-				}),
-			);
-		});
-
 		describe("when a key of another type holds the topic stream's name", () => {
 			it("rejects a publish as lost", async () => {
 				const topic = uniqueTopic();
@@ -193,6 +98,109 @@ describe(RedisBroker, () => {
 					}),
 					stored: 0,
 				});
+			});
+		});
+
+		describe("when it reopened its connection", () => {
+			it("refuses as disconnected until the server has said it takes writes", async () => {
+				using proxy = await FaultProxy.start(brokerUrl());
+				const instance = createFlumeInstance({ clock: systemClock, random });
+				const { topic, broker } = await brokers.declare({
+					instance,
+					url: proxy.url,
+				});
+				const publishing = await server.connections.idNamed(
+					connectionName(instance, "publish"),
+				);
+				const unanswered = dropRedialRepliesAfter(proxy, "\r\nINFO\r\n");
+				await server.connections.kill(publishing);
+				await unanswered;
+
+				const refusal = await rejectionOf(
+					broker.publish(
+						topic,
+						new Uint8Array([1]),
+						new EventId({ producer: "billing", value: "e-1" }),
+					),
+				);
+
+				expect(refusal).toEqual(
+					expect.objectContaining({
+						constructor: PublishRefusedError,
+						reason: "disconnected",
+					}),
+				);
+			});
+		});
+
+		describe("when the server is unreachable", () => {
+			it("refuses as disconnected", async () => {
+				using proxy = await FaultProxy.start(brokerUrl());
+				const { topic, broker } = await brokers.declare({ url: proxy.url });
+				await cutOff(proxy, () => broker.connected, systemClock);
+				const eventId = new EventId({ producer: "billing", value: "e-1" });
+
+				const refusal = await rejectionOf(
+					broker.publish(topic, new Uint8Array([1]), eventId),
+				);
+
+				expect(refusal).toEqual(
+					expect.objectContaining({
+						constructor: PublishRefusedError,
+						reason: "disconnected",
+						eventId,
+					}),
+				);
+			});
+		});
+
+		describe("when nobody created the topic's stream", () => {
+			it("rejects as lost without creating it", async () => {
+				const topic = uniqueTopic();
+				const broker = await brokers.connect();
+
+				const rejection = await rejectionOf(
+					broker.publish(
+						topic,
+						new Uint8Array([1]),
+						new EventId({ producer: "billing", value: "e-1" }),
+					),
+				);
+
+				expect(rejection).toBeInstanceOf(PublishRejectedError);
+				expect(rejection).toHaveProperty("reason", "lost");
+				expect(await server.client.exists(`flume:{${topic.name}}:stream`)).toBe(
+					0,
+				);
+			});
+		});
+	});
+
+	describe("when an emit is a byte over the payload bound", () => {
+		it("appends nothing", async () => {
+			const topic = uniqueTopic();
+			const flume = instances.open();
+			flume.topic(topic.name, {
+				retention: Retention.window({ maxAgeMs: HOUR_MS }),
+			});
+			await flume.start();
+
+			let rejection: unknown;
+			const commands = await monitored(server.client, async () => {
+				rejection = await rejectionOf(
+					flume.emitEncoded(topic.name, new Uint8Array(MAX_PAYLOAD_BYTES + 1)),
+				);
+			});
+
+			expect({
+				rejection,
+				appends: commands.filter(({ args }) => args[0] === "XADD"),
+			}).toEqual({
+				rejection: expect.objectContaining({
+					constructor: PublishRejectedError,
+					reason: "frame-too-large",
+				}),
+				appends: [],
 			});
 		});
 	});

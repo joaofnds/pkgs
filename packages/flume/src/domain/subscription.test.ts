@@ -81,22 +81,24 @@ describe(Subscription, () => {
 			expect(ordersSubscription("charge", { leaseMs }).leaseMs).toBe(leaseMs);
 		});
 
-		it.each([
-			["below 5 seconds", 4_999],
-			["above 5 minutes", 300_001],
-			["a fraction", 5_000.5],
-			["not a number", Number.NaN],
-		])("refuses a lease %s", (_, leaseMs) => {
-			expect(() => ordersSubscription("charge", { leaseMs })).toThrow(
-				anError(InvalidDeclarationError, {
-					field: "subscription.leaseMs",
-				}),
-			);
-		});
-
 		describe("when none is declared", () => {
 			it("holds a delivery for 30 seconds", () => {
 				expect(ordersSubscription("charge").leaseMs).toBe(30_000);
+			});
+		});
+
+		describe("when it is no whole number within its bounds", () => {
+			it.each([
+				["below 5 seconds", 4_999],
+				["above 5 minutes", 300_001],
+				["a fraction", 5_000.5],
+				["not a number", Number.NaN],
+			])("refuses a lease %s", (_, leaseMs) => {
+				expect(() => ordersSubscription("charge", { leaseMs })).toThrow(
+					anError(InvalidDeclarationError, {
+						field: "subscription.leaseMs",
+					}),
+				);
 			});
 		});
 	});
@@ -112,24 +114,26 @@ describe(Subscription, () => {
 			},
 		);
 
-		it.each([
-			["of 0", 0],
-			["above 1 hour", 3_600_001],
-			["a fraction", 1.5],
-			["not a number", Number.NaN],
-		])("refuses a deadline %s", (_, ms) => {
-			expect(() =>
-				ordersSubscription("charge", { handlerDeadlineMs: ms }),
-			).toThrow(
-				anError(InvalidDeclarationError, {
-					field: "subscription.handlerDeadlineMs",
-				}),
-			);
-		});
-
 		describe("when none is declared", () => {
 			it("ends a handler at 5 minutes", () => {
 				expect(ordersSubscription("charge").handlerDeadlineMs).toBe(300_000);
+			});
+		});
+
+		describe("when it is no whole number within its bounds", () => {
+			it.each([
+				["of 0", 0],
+				["above 1 hour", 3_600_001],
+				["a fraction", 1.5],
+				["not a number", Number.NaN],
+			])("refuses a deadline %s", (_, ms) => {
+				expect(() =>
+					ordersSubscription("charge", { handlerDeadlineMs: ms }),
+				).toThrow(
+					anError(InvalidDeclarationError, {
+						field: "subscription.handlerDeadlineMs",
+					}),
+				);
 			});
 		});
 	});
@@ -144,23 +148,27 @@ describe(Subscription, () => {
 			},
 		);
 
-		it.each([
-			["below 1 hour", 3_599_999],
-			["above 365 days", 365 * 24 * 3_600_000 + 1],
-			["a fraction", 3_600_000.5],
-			["not a number", Number.NaN],
-		])("refuses a parking age %s", (_, ms) => {
-			expect(() => ordersSubscription("charge", { parkingAgeMs: ms })).toThrow(
-				anError(InvalidDeclarationError, {
-					field: "subscription.parkingAgeMs",
-				}),
-			);
-		});
-
 		describe("when none is declared", () => {
 			it("keeps a parked message 14 days", () => {
 				expect(ordersSubscription("charge").parkingAgeMs).toBe(
 					14 * 24 * 3_600_000,
+				);
+			});
+		});
+
+		describe("when it is no whole number within its bounds", () => {
+			it.each([
+				["below 1 hour", 3_599_999],
+				["above 365 days", 365 * 24 * 3_600_000 + 1],
+				["a fraction", 3_600_000.5],
+				["not a number", Number.NaN],
+			])("refuses a parking age %s", (_, ms) => {
+				expect(() =>
+					ordersSubscription("charge", { parkingAgeMs: ms }),
+				).toThrow(
+					anError(InvalidDeclarationError, {
+						field: "subscription.parkingAgeMs",
+					}),
 				);
 			});
 		});
@@ -174,26 +182,28 @@ describe(Subscription, () => {
 			).toBe(1);
 		});
 
-		it.each([
-			["0", 0],
-			["a fraction", 1.5],
-			["infinity", Infinity],
-			["not a number", Number.NaN],
-		])("refuses %s slots", (_, slots) => {
-			expect(() =>
-				billingSubscription({ topic: "orders", name: "charge", slots }),
-			).toThrow(
-				anError(InvalidDeclarationError, {
-					field: "subscription.slots",
-				}),
-			);
-		});
-
 		describe("when none are given", () => {
 			it("runs 4 handlers at once", () => {
 				expect(
 					billingSubscription({ topic: "orders", name: "charge" }).slots,
 				).toBe(4);
+			});
+		});
+
+		describe("when given no whole number of at least 1", () => {
+			it.each([
+				["0", 0],
+				["a fraction", 1.5],
+				["infinity", Infinity],
+				["not a number", Number.NaN],
+			])("refuses %s slots", (_, slots) => {
+				expect(() =>
+					billingSubscription({ topic: "orders", name: "charge", slots }),
+				).toThrow(
+					anError(InvalidDeclarationError, {
+						field: "subscription.slots",
+					}),
+				);
 			});
 		});
 	});

@@ -108,12 +108,6 @@ describe(FakeClock, () => {
 		expect(seen).toEqual([1020]);
 	});
 
-	it("refuses a delay that is no number", () => {
-		expect(() => new FakeClock().after(Number.NaN, () => {})).toThrow(
-			anError(InvalidTimerDelayError),
-		);
-	});
-
 	describe("reset", () => {
 		const start = new Date("2026-01-01T00:00:00Z");
 
@@ -157,6 +151,14 @@ describe(FakeClock, () => {
 			clock.advance(10);
 
 			expect(clock.monotonicNow()).toBe(30);
+		});
+	});
+
+	describe("when a delay is no number", () => {
+		it("refuses it", () => {
+			expect(() => new FakeClock().after(Number.NaN, () => {})).toThrow(
+				anError(InvalidTimerDelayError),
+			);
 		});
 	});
 });

@@ -79,13 +79,6 @@ describe(NatsDeliveredMessage, () => {
 		});
 	});
 
-	it("fails a hand-back the server did not confirm", async () => {
-		const failure = new TimeoutError();
-		delivery.answerWith(() => Promise.reject(failure));
-
-		expect(await rejectionOf(msg.nack(0))).toBe(failure);
-	});
-
 	it("hands nothing back while the connection is down, since a hand-back that lands later can take the delivery from another holder", async () => {
 		connection.reconnecting = true;
 
@@ -271,6 +264,15 @@ describe(NatsDeliveredMessage, () => {
 			const hold = await msg.nack(0);
 
 			expect(hold).toBe("fenced");
+		});
+	});
+
+	describe("when the server does not confirm a hand-back", () => {
+		it("fails the hand-back", async () => {
+			const failure = new TimeoutError();
+			delivery.answerWith(() => Promise.reject(failure));
+
+			expect(await rejectionOf(msg.nack(0))).toBe(failure);
 		});
 	});
 });

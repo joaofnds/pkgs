@@ -161,22 +161,6 @@ describe(RedisBroker, () => {
 			});
 		});
 
-		it("refuses to start under the allkeys-lru policy", async () => {
-			await using _ = await serverConfig(server.client, {
-				"maxmemory-policy": "allkeys-lru",
-			});
-			const topic = `orders.${random.id()}`;
-
-			const refused = await rejectionOf(instances.onTopic(topic).start());
-
-			expect(refused).toEqual(
-				expect.objectContaining({
-					constructor: UnsupportedEvictionPolicyError,
-					policy: "allkeys-lru",
-				}),
-			);
-		});
-
 		it.each(["volatile-lru", "noeviction"])(
 			"starts under the %s policy",
 			async (policy) => {
@@ -191,5 +175,23 @@ describe(RedisBroker, () => {
 				expect(flume.status().connected).toBe(true);
 			},
 		);
+
+		describe("when the server may evict topics", () => {
+			it("refuses to start under the allkeys-lru policy", async () => {
+				await using _ = await serverConfig(server.client, {
+					"maxmemory-policy": "allkeys-lru",
+				});
+				const topic = `orders.${random.id()}`;
+
+				const refused = await rejectionOf(instances.onTopic(topic).start());
+
+				expect(refused).toEqual(
+					expect.objectContaining({
+						constructor: UnsupportedEvictionPolicyError,
+						policy: "allkeys-lru",
+					}),
+				);
+			});
+		});
 	});
 });

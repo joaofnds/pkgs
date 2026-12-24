@@ -109,26 +109,6 @@ describe(RedisBroker, () => {
 			).toEqual(["shipping:label"]);
 		});
 
-		it("refuses a stream key of another type without overwriting it", async () => {
-			const topic = uniqueTopic();
-			const key = `flume:{${topic.name}}:stream`;
-			const broker = await brokers.connect();
-			await server.client.set(key, "kept");
-
-			const failure = await rejectionOf(
-				new Declarer(broker.topology).declare(declaration(topic)),
-			);
-
-			expect([failure, await server.client.get(key)]).toEqual([
-				expect.objectContaining({
-					constructor: UnexpectedRedisTypeError,
-					key,
-					type: "string",
-				}),
-				"kept",
-			]);
-		});
-
 		it("writes each record entry at the server time of the first declaration", async () => {
 			const topic = uniqueTopic();
 			const broker = await brokers.connect({
@@ -194,6 +174,28 @@ describe(RedisBroker, () => {
 				expect(await server.client.xLen(`flume:{${topic.name}}:stream`)).toBe(
 					1,
 				);
+			});
+		});
+
+		describe("when a key of another type holds the stream's name", () => {
+			it("refuses it without overwriting it", async () => {
+				const topic = uniqueTopic();
+				const key = `flume:{${topic.name}}:stream`;
+				const broker = await brokers.connect();
+				await server.client.set(key, "kept");
+
+				const failure = await rejectionOf(
+					new Declarer(broker.topology).declare(declaration(topic)),
+				);
+
+				expect([failure, await server.client.get(key)]).toEqual([
+					expect.objectContaining({
+						constructor: UnexpectedRedisTypeError,
+						key,
+						type: "string",
+					}),
+					"kept",
+				]);
 			});
 		});
 	});

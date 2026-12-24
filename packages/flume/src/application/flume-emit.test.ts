@@ -104,18 +104,6 @@ describe(Flume, () => {
 	});
 
 	describe("emit", () => {
-		it.each(["*", ">", "orders:dead:billing", "Orders"])(
-			"refuses the ill-formed topic name %s",
-			async (topic) => {
-				const emitted = flume.emit(topic, "payload");
-
-				expect(await rejectionOf(emitted)).toEqual(
-					anError(InvalidNameError, { kind: "topic", value: topic }),
-				);
-				expect(broker.published).toHaveLength(0);
-			},
-		);
-
 		it("publishes to a topic it declared without reading the topic's entry", async () => {
 			flume.topic("orders");
 			await flume.start();
@@ -470,6 +458,20 @@ describe(Flume, () => {
 
 				expect(await emitted).toBeUndefined();
 			});
+		});
+
+		describe("when the topic's name is ill-formed", () => {
+			it.each(["*", ">", "orders:dead:billing", "Orders"])(
+				"refuses %s",
+				async (topic) => {
+					const emitted = flume.emit(topic, "payload");
+
+					expect(await rejectionOf(emitted)).toEqual(
+						anError(InvalidNameError, { kind: "topic", value: topic }),
+					);
+					expect(broker.published).toHaveLength(0);
+				},
+			);
 		});
 	});
 });

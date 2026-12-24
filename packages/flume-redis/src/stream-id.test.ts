@@ -32,18 +32,6 @@ describe(StreamId, () => {
 	});
 
 	it.each([
-		"",
-		"5",
-		"5-3-1",
-		"x-1",
-		"05-3",
-		"18446744073709551616-0",
-		"0-18446744073709551616",
-	])("refuses %p as an id", (id) => {
-		expect(() => StreamId.parse(id)).toThrow(RangeError);
-	});
-
-	it.each([
 		["5-3", true],
 		["18446744073709551615-18446744073709551615", true],
 		["18446744073709551616-0", false],
@@ -68,5 +56,19 @@ describe(StreamId, () => {
 		].map(StreamId.parse);
 
 		expect(ids.map((id) => id.isLast)).toEqual([true, false]);
+	});
+
+	describe("when the text is no stream id", () => {
+		it.each([
+			"",
+			"5",
+			"5-3-1",
+			"x-1",
+			"05-3",
+			"18446744073709551616-0",
+			"0-18446744073709551616",
+		])("refuses %p", (id) => {
+			expect(() => StreamId.parse(id)).toThrow(RangeError);
+		});
 	});
 });

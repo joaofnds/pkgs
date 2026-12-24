@@ -73,54 +73,6 @@ describe(NatsBroker, () => {
 			expect(await billing.open()).toBe(1);
 		});
 
-		it("refuses a second connect without dialling again", async () => {
-			const broker = brokers.create({ authenticator: asUser("billing") });
-			await broker.connect(unbounded);
-			const billing = await UserConnections.watch("billing");
-
-			const failure = await rejectionOf(broker.connect(unbounded));
-
-			expect([failure, await billing.open()]).toEqual([
-				expect.any(NatsBrokerAlreadyConnectedError),
-				0,
-			]);
-		});
-
-		it("refuses a connect made while the first is still dialling", async () => {
-			const broker = brokers.create({ authenticator: asUser("billing") });
-			const billing = await UserConnections.watch("billing");
-
-			const outcomes = await Promise.allSettled([
-				broker.connect(unbounded),
-				broker.connect(unbounded),
-			]);
-
-			expect({ outcomes, open: await billing.open() }).toEqual({
-				outcomes: [
-					{ status: "fulfilled", value: undefined },
-					{
-						status: "rejected",
-						reason: expect.any(NatsBrokerAlreadyConnectedError),
-					},
-				],
-				open: 1,
-			});
-		});
-
-		it("rejects with its signal's reason while the server has not answered the handshake", async () => {
-			using proxy = await FaultProxy.start(brokerUrl());
-			proxy.holdNew();
-			const broker = brokers.create({ servers: [proxy.url] });
-			const dial = new AbortController();
-			const reason = new Error("gave up");
-			const connecting = rejectionOf(broker.connect(dial.signal));
-			await untilDialled(proxy);
-
-			dial.abort(reason);
-
-			expect(await connecting).toBe(reason);
-		});
-
 		it("dials again once the server has left a dial unanswered", async () => {
 			let dials = 0;
 			using proxy = await FaultProxy.start(brokerUrl(), () => {
@@ -207,27 +159,6 @@ describe(NatsBroker, () => {
 			}).toEqual({
 				abandoned: [expect.objectContaining({ message: refusal.message })],
 				dials: [],
-			});
-		});
-
-		it("rejects a connect overtaken by a close and closes its connection once it arrives", async () => {
-			const broker = brokers.create({ authenticator: asUser("billing") });
-			const billing = await UserConnections.watch("billing");
-			const connecting = rejectionOf(broker.connect(unbounded));
-
-			await broker.close(unbounded);
-
-			const failure = await connecting;
-			await billing.untilOneClosed();
-
-			expect({
-				failure,
-				connected: broker.connected,
-				connections: await billing.counts(),
-			}).toEqual({
-				failure: expect.objectContaining({ constructor: BrokerClosedError }),
-				connected: false,
-				connections: { open: 0, closed: 1 },
 			});
 		});
 
@@ -353,6 +284,83 @@ describe(NatsBroker, () => {
 				expect(failure).toEqual(
 					expect.objectContaining({ constructor: AuthorizationError }),
 				);
+			});
+		});
+
+		describe("when it has connected already", () => {
+			it("refuses a second connect without dialling again", async () => {
+				const broker = brokers.create({ authenticator: asUser("billing") });
+				await broker.connect(unbounded);
+				const billing = await UserConnections.watch("billing");
+
+				const failure = await rejectionOf(broker.connect(unbounded));
+
+				expect([failure, await billing.open()]).toEqual([
+					expect.any(NatsBrokerAlreadyConnectedError),
+					0,
+				]);
+			});
+		});
+
+		describe("when the first connect is still dialling", () => {
+			it("refuses a second", async () => {
+				const broker = brokers.create({ authenticator: asUser("billing") });
+				const billing = await UserConnections.watch("billing");
+
+				const outcomes = await Promise.allSettled([
+					broker.connect(unbounded),
+					broker.connect(unbounded),
+				]);
+
+				expect({ outcomes, open: await billing.open() }).toEqual({
+					outcomes: [
+						{ status: "fulfilled", value: undefined },
+						{
+							status: "rejected",
+							reason: expect.any(NatsBrokerAlreadyConnectedError),
+						},
+					],
+					open: 1,
+				});
+			});
+		});
+
+		describe("when the server has not answered the handshake", () => {
+			it("rejects with its signal's reason", async () => {
+				using proxy = await FaultProxy.start(brokerUrl());
+				proxy.holdNew();
+				const broker = brokers.create({ servers: [proxy.url] });
+				const dial = new AbortController();
+				const reason = new Error("gave up");
+				const connecting = rejectionOf(broker.connect(dial.signal));
+				await untilDialled(proxy);
+
+				dial.abort(reason);
+
+				expect(await connecting).toBe(reason);
+			});
+		});
+
+		describe("when a close overtakes the connect", () => {
+			it("rejects it and closes its connection once it arrives", async () => {
+				const broker = brokers.create({ authenticator: asUser("billing") });
+				const billing = await UserConnections.watch("billing");
+				const connecting = rejectionOf(broker.connect(unbounded));
+
+				await broker.close(unbounded);
+
+				const failure = await connecting;
+				await billing.untilOneClosed();
+
+				expect({
+					failure,
+					connected: broker.connected,
+					connections: await billing.counts(),
+				}).toEqual({
+					failure: expect.objectContaining({ constructor: BrokerClosedError }),
+					connected: false,
+					connections: { open: 0, closed: 1 },
+				});
 			});
 		});
 	});

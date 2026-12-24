@@ -17,29 +17,33 @@ describe(EventId, () => {
 		expect(new EventId({ producer, value: "e" }).producer).toBe(producer);
 	});
 
-	it.each([
-		["an empty", ""],
-		["an uppercase", "Billing"],
-		["a colon-bearing", "bill:ing"],
-		["a non-ASCII", "facturação"],
-		["a 65-character", "a".repeat(65)],
-	])("refuses %s producer as a namespace name", (_, producer) => {
-		expect(() => new EventId({ producer, value: "e" })).toThrow(
-			anError(InvalidNameError, {
-				kind: "namespace",
-				value: producer,
-				maxLength: 64,
-			}),
-		);
+	describe("when its producer is no namespace name", () => {
+		it.each([
+			["an empty", ""],
+			["an uppercase", "Billing"],
+			["a colon-bearing", "bill:ing"],
+			["a non-ASCII", "facturação"],
+			["a 65-character", "a".repeat(65)],
+		])("refuses %s producer", (_, producer) => {
+			expect(() => new EventId({ producer, value: "e" })).toThrow(
+				anError(InvalidNameError, {
+					kind: "namespace",
+					value: producer,
+					maxLength: 64,
+				}),
+			);
+		});
 	});
 
-	it.each([
-		["an empty", ""],
-		["a space-bearing", "order 42"],
-		["a 129-character", "a".repeat(MAX_EVENT_ID_LENGTH + 1)],
-	])("refuses %s event id", (_, value) => {
-		expect(() => new EventId({ producer: "billing", value })).toThrow(
-			anError(InvalidEventIdError, { id: value, maxLength: 128 }),
-		);
+	describe("when its value breaks the event id rule", () => {
+		it.each([
+			["an empty", ""],
+			["a space-bearing", "order 42"],
+			["a 129-character", "a".repeat(MAX_EVENT_ID_LENGTH + 1)],
+		])("refuses %s event id", (_, value) => {
+			expect(() => new EventId({ producer: "billing", value })).toThrow(
+				anError(InvalidEventIdError, { id: value, maxLength: 128 }),
+			);
+		});
 	});
 });

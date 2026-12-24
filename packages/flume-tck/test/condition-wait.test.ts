@@ -16,22 +16,24 @@ describe(ConditionWait, () => {
 			expect(await waiting).toBeUndefined();
 		});
 
-		it("rejects naming the condition once its time runs out", async () => {
-			const clock = new FakeClock();
-			const wait = new ConditionWait(clock, 1_000);
-			const waiting = wait.until("the condition holds", () => false, {
-				afterMs: 500,
+		describe("when its time runs out", () => {
+			it("rejects naming the condition", async () => {
+				const clock = new FakeClock();
+				const wait = new ConditionWait(clock, 1_000);
+				const waiting = wait.until("the condition holds", () => false, {
+					afterMs: 500,
+				});
+
+				clock.advance(1_500);
+
+				expect(await rejectionOf(waiting)).toEqual(
+					expect.objectContaining({
+						constructor: ConditionUnmetError,
+						condition: "the condition holds",
+						withinMs: 1_500,
+					}),
+				);
 			});
-
-			clock.advance(1_500);
-
-			expect(await rejectionOf(waiting)).toEqual(
-				expect.objectContaining({
-					constructor: ConditionUnmetError,
-					condition: "the condition holds",
-					withinMs: 1_500,
-				}),
-			);
 		});
 	});
 });

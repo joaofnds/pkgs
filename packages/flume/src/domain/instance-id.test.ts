@@ -16,9 +16,11 @@ describe(instanceIdFrom, () => {
 		expect(isInstanceId(id)).toBe(true);
 	});
 
-	it.each([7, 9])("refuses %p bytes, naming the random source", (count) => {
-		expect(() => instanceIdFrom(new Uint8Array(count))).toThrow(
-			anError(InvalidFlumeConfigurationError, { field: "random.bytes" }),
-		);
+	describe("when the random source gives another number of bytes", () => {
+		it.each([7, 9])("refuses %p bytes, naming the random source", (count) => {
+			expect(() => instanceIdFrom(new Uint8Array(count))).toThrow(
+				anError(InvalidFlumeConfigurationError, { field: "random.bytes" }),
+			);
+		});
 	});
 });

@@ -147,47 +147,6 @@ describe(NatsBroker, () => {
 			);
 		});
 
-		it("counts a topic stream another writer created first with other settings as created", async () => {
-			const { topic, token } = uniqueTestTopic();
-			const { topics } = declaration(topic);
-			const broker = await brokers.connect();
-			await inspector.manager.streams.add({
-				name: `flume__${token}`,
-				subjects: [`flume.t.${token}`],
-				retention: RetentionPolicy.Limits,
-			});
-
-			await broker.topology.createTopic(topics[0]);
-
-			expect(await inspector.streamConfig(`flume__${token}`)).toEqual(
-				expect.objectContaining({ retention: RetentionPolicy.Limits }),
-			);
-		});
-
-		it("counts a position another writer created first with other settings as created", async () => {
-			const { topic, token } = uniqueTestTopic();
-			const { topics, subscriptions } = declaration(topic);
-			const broker = await brokers.connect();
-			await broker.topology.createTopic(topics[0]);
-			await inspector.manager.consumers.add(`flume__${token}`, {
-				durable_name: "shipping__label_print",
-				ack_policy: AckPolicy.Explicit,
-				ack_wait: nanos(5_000),
-			});
-
-			const { leaseMs } = await broker.topology.createPosition(
-				subscriptions[0],
-				"new",
-			);
-
-			const { ack_wait: held } = await inspector.consumerConfig({
-				stream: `flume__${token}`,
-				consumer: "shipping__label_print",
-			});
-
-			expect({ leaseMs, held }).toEqual({ leaseMs: 5_000, held: nanos(5_000) });
-		});
-
 		it("creates the topic stream with interest retention on its subject", async () => {
 			const { topic, token } = uniqueTestTopic();
 			const broker = await brokers.connect();
@@ -285,26 +244,6 @@ describe(NatsBroker, () => {
 				nanos(60_000),
 				nanos(60_000),
 			]);
-		});
-
-		it("refuses to reconcile a subscription whose parked events are held in memory, since the server cannot move them to disk", async () => {
-			const { topic, token } = uniqueTestTopic();
-			const broker = await brokers.connect();
-			const { topics, subscriptions } = declaration(topic);
-			await inspector.manager.streams.add({
-				name: `flume__${token}__park`,
-				subjects: [`flume.p.${token}.>`],
-				storage: StorageType.Memory,
-			});
-			await new Declarer(broker.topology).declare({ topics, subscriptions });
-
-			const refusal = await rejectionOf(
-				broker.topology.reconcilePosition(subscriptions[0]),
-			);
-
-			expect(refusal).toEqual(
-				expect.objectContaining({ code: STREAM_CONFIG_REFUSED }),
-			);
 		});
 
 		it("creates the competing consumer at new messages with the lease as its ack wait and no cap on unacknowledged deliveries", async () => {
@@ -560,6 +499,74 @@ describe(NatsBroker, () => {
 				await broker.topology.reconcilePosition(subscriptions[0]);
 
 				expect((await inspector.consumerConfig(consumer)).max_deliver).toBe(-1);
+			});
+		});
+
+		describe("when another writer created it first with other settings", () => {
+			it("counts the topic stream as created", async () => {
+				const { topic, token } = uniqueTestTopic();
+				const { topics } = declaration(topic);
+				const broker = await brokers.connect();
+				await inspector.manager.streams.add({
+					name: `flume__${token}`,
+					subjects: [`flume.t.${token}`],
+					retention: RetentionPolicy.Limits,
+				});
+
+				await broker.topology.createTopic(topics[0]);
+
+				expect(await inspector.streamConfig(`flume__${token}`)).toEqual(
+					expect.objectContaining({ retention: RetentionPolicy.Limits }),
+				);
+			});
+
+			it("counts the position as created", async () => {
+				const { topic, token } = uniqueTestTopic();
+				const { topics, subscriptions } = declaration(topic);
+				const broker = await brokers.connect();
+				await broker.topology.createTopic(topics[0]);
+				await inspector.manager.consumers.add(`flume__${token}`, {
+					durable_name: "shipping__label_print",
+					ack_policy: AckPolicy.Explicit,
+					ack_wait: nanos(5_000),
+				});
+
+				const { leaseMs } = await broker.topology.createPosition(
+					subscriptions[0],
+					"new",
+				);
+
+				const { ack_wait: held } = await inspector.consumerConfig({
+					stream: `flume__${token}`,
+					consumer: "shipping__label_print",
+				});
+
+				expect({ leaseMs, held }).toEqual({
+					leaseMs: 5_000,
+					held: nanos(5_000),
+				});
+			});
+		});
+
+		describe("when a subscription's parked events are held in memory", () => {
+			it("refuses to reconcile it, since the server cannot move them to disk", async () => {
+				const { topic, token } = uniqueTestTopic();
+				const broker = await brokers.connect();
+				const { topics, subscriptions } = declaration(topic);
+				await inspector.manager.streams.add({
+					name: `flume__${token}__park`,
+					subjects: [`flume.p.${token}.>`],
+					storage: StorageType.Memory,
+				});
+				await new Declarer(broker.topology).declare({ topics, subscriptions });
+
+				const refusal = await rejectionOf(
+					broker.topology.reconcilePosition(subscriptions[0]),
+				);
+
+				expect(refusal).toEqual(
+					expect.objectContaining({ code: STREAM_CONFIG_REFUSED }),
+				);
 			});
 		});
 	});

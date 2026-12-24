@@ -30,26 +30,6 @@ describe(untilCommitted, () => {
 		});
 	});
 
-	it("rejects with any other failure without another attempt", async () => {
-		const failure = new Error("the connection closed");
-		let attempts = 0;
-
-		const rejection = await rejectionOf(
-			untilCommitted(
-				async () => {
-					attempts += 1;
-					throw failure;
-				},
-				{ clock, random, signals: [] },
-			),
-		);
-
-		expect({ rejection, attempts }).toEqual({
-			rejection: failure,
-			attempts: 1,
-		});
-	});
-
 	describe("when another write aborts the transaction", () => {
 		it("attempts it again after a random share of a delay that doubles", async () => {
 			const commits = new ContendedCommits(clock, 4);
@@ -94,6 +74,28 @@ describe(untilCommitted, () => {
 			const [last = 0, beforeLast = 0] = commits.startedAt.toReversed();
 
 			expect(last - beforeLast).toBe(499);
+		});
+	});
+
+	describe("when the transaction fails for another reason", () => {
+		it("rejects with the failure without another attempt", async () => {
+			const failure = new Error("the connection closed");
+			let attempts = 0;
+
+			const rejection = await rejectionOf(
+				untilCommitted(
+					async () => {
+						attempts += 1;
+						throw failure;
+					},
+					{ clock, random, signals: [] },
+				),
+			);
+
+			expect({ rejection, attempts }).toEqual({
+				rejection: failure,
+				attempts: 1,
+			});
 		});
 	});
 });

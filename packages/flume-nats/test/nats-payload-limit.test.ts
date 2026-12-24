@@ -44,20 +44,6 @@ describe(NatsBroker, () => {
 
 	afterEach(() => disposeInTurn(consumers, brokers));
 
-	it("refuses to connect to a server that cannot hold the largest dead letter", async () => {
-		await server.limitPayload(MIN_MAX_PAYLOAD_BYTES - 1);
-
-		const refusal = await rejectionOf(brokers.connect(settings));
-
-		expect(refusal).toEqual(
-			expect.objectContaining({
-				constructor: MaxPayloadTooSmallError,
-				maxPayload: MIN_MAX_PAYLOAD_BYTES - 1,
-				required: MIN_MAX_PAYLOAD_BYTES,
-			}),
-		);
-	});
-
 	it("holds the largest frames under the longest names at the smallest maximum payload it accepts", async () => {
 		await server.limitPayload(MIN_MAX_PAYLOAD_BYTES);
 		const broker = await brokers.connect(settings);
@@ -85,5 +71,21 @@ describe(NatsBroker, () => {
 		);
 
 		expect(hold).toBe("held");
+	});
+
+	describe("when the server cannot hold the largest dead letter", () => {
+		it("refuses to connect", async () => {
+			await server.limitPayload(MIN_MAX_PAYLOAD_BYTES - 1);
+
+			const refusal = await rejectionOf(brokers.connect(settings));
+
+			expect(refusal).toEqual(
+				expect.objectContaining({
+					constructor: MaxPayloadTooSmallError,
+					maxPayload: MIN_MAX_PAYLOAD_BYTES - 1,
+					required: MIN_MAX_PAYLOAD_BYTES,
+				}),
+			);
+		});
 	});
 });

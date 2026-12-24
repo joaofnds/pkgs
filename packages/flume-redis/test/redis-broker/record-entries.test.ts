@@ -154,23 +154,6 @@ describe(RedisBroker, () => {
 			expect(length).toBe(2);
 		});
 
-		it("refuses as disconnected while the server is unreachable", async () => {
-			using proxy = await FaultProxy.start(brokerUrl());
-			const broker = await brokers.connect({ url: proxy.url });
-			await cutOff(proxy, () => broker.connected, systemClock);
-
-			const refusal = await rejectionOf(
-				broker.topology.topicLength(uniqueTopic()),
-			);
-
-			expect(refusal).toEqual(
-				expect.objectContaining({
-					constructor: TopologyReadRefusedError,
-					reason: "disconnected",
-				}),
-			);
-		});
-
 		describe("when its user may not read the stream's length", () => {
 			it("refuses as permission, keeping the server's error", async () => {
 				await using user = await server.userWithout("xlen");
@@ -185,6 +168,25 @@ describe(RedisBroker, () => {
 						constructor: TopologyReadRefusedError,
 						reason: "permission",
 						cause: errorReply("NOPERM"),
+					}),
+				);
+			});
+		});
+
+		describe("when the server is unreachable", () => {
+			it("refuses as disconnected", async () => {
+				using proxy = await FaultProxy.start(brokerUrl());
+				const broker = await brokers.connect({ url: proxy.url });
+				await cutOff(proxy, () => broker.connected, systemClock);
+
+				const refusal = await rejectionOf(
+					broker.topology.topicLength(uniqueTopic()),
+				);
+
+				expect(refusal).toEqual(
+					expect.objectContaining({
+						constructor: TopologyReadRefusedError,
+						reason: "disconnected",
 					}),
 				);
 			});

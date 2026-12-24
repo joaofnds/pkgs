@@ -15,23 +15,6 @@ describe(withinDeadline, () => {
 		expect(result).toBe("done");
 	});
 
-	it("rejects with what its work rejects with", async () => {
-		const failure = new Error("the work failed");
-
-		const rejection = await rejectionOf(
-			withinDeadline(
-				"the work finishes",
-				async () => {
-					throw failure;
-				},
-				1_000,
-				new FakeClock(),
-			),
-		);
-
-		expect(rejection).toBe(failure);
-	});
-
 	it("aborts its work at the deadline naming the condition, then settles as the work does", async () => {
 		const clock = new FakeClock();
 		const outcome = withinDeadline(
@@ -77,5 +60,24 @@ describe(withinDeadline, () => {
 		clock.advance(30);
 
 		expect([signal?.aborted, clock.pendingTimers]).toEqual([false, 0]);
+	});
+
+	describe("when its work fails", () => {
+		it("rejects with the failure", async () => {
+			const failure = new Error("the work failed");
+
+			const rejection = await rejectionOf(
+				withinDeadline(
+					"the work finishes",
+					async () => {
+						throw failure;
+					},
+					1_000,
+					new FakeClock(),
+				),
+			);
+
+			expect(rejection).toBe(failure);
+		});
 	});
 });

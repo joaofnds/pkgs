@@ -35,12 +35,14 @@ describe(SubscriptionAddress, () => {
 		expect(address.key()).not.toBe(other.key());
 	});
 
-	it.each<[NameKind, Partial<Props>]>([
-		["namespace", { namespace: "Billing" }],
-		["subscription", { name: "old charge" }],
-	])("refuses an invalid %s name", (kind, change) => {
-		expect(() => new SubscriptionAddress({ ...charge, ...change })).toThrow(
-			anError(InvalidNameError, { kind }),
-		);
+	describe("when a name breaks the rule of its kind", () => {
+		it.each<[NameKind, Partial<Props>]>([
+			["namespace", { namespace: "Billing" }],
+			["subscription", { name: "old charge" }],
+		])("refuses the %s name", (kind, change) => {
+			expect(() => new SubscriptionAddress({ ...charge, ...change })).toThrow(
+				anError(InvalidNameError, { kind }),
+			);
+		});
 	});
 });

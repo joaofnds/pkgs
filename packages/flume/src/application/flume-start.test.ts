@@ -120,69 +120,6 @@ describe(Flume, () => {
 			});
 		});
 
-		it("refuses a second start", async () => {
-			await flume.start();
-
-			expect(await rejectionOf(flume.start())).toEqual(
-				anError(FlumeAlreadyStartedError),
-			);
-		});
-
-		it("refuses a start after a stop", async () => {
-			await flume.stop();
-
-			const starting = await rejectionOf(flume.start());
-
-			expect(starting).toEqual(anError(FlumeStoppedError));
-		});
-
-		it("refuses every later start after a stop as stopped", async () => {
-			await flume.stop();
-			await rejectionOf(flume.start());
-
-			const starting = await rejectionOf(flume.start());
-
-			expect(starting).toEqual(anError(FlumeStoppedError));
-		});
-
-		it("refuses a topic declared after start", async () => {
-			await flume.start();
-
-			expect(() => flume.topic("order.shipped")).toThrow(
-				RegistrationClosedError,
-			);
-		});
-
-		it("refuses a subscription registered after start", async () => {
-			await flume.start();
-
-			expect(() =>
-				flume.on(
-					{ topic: "order.shipped", subscription: "notify" },
-					new RecordingHandler(),
-				),
-			).toThrow(RegistrationClosedError);
-		});
-
-		it.each([
-			["topic", (flume: Flume) => flume.topic("order.shipped")],
-			[
-				"subscription",
-				(flume: Flume) =>
-					flume.on(
-						{ topic: "order.shipped", subscription: "notify" },
-						new RecordingHandler(),
-					),
-			],
-		])(
-			"refuses a %s registered after a stop with no start",
-			async (_, register) => {
-				await flume.stop();
-
-				expect(() => register(flume)).toThrow(RegistrationClosedError);
-			},
-		);
-
 		it("leaves only its entry re-read pending once it starts", async () => {
 			await flume.start();
 
@@ -304,6 +241,72 @@ describe(Flume, () => {
 				await rejectionOf(flume.start());
 
 				expect(broker.connected).toBe(false);
+			});
+		});
+
+		describe("when it has started", () => {
+			it("refuses a second start", async () => {
+				await flume.start();
+
+				expect(await rejectionOf(flume.start())).toEqual(
+					anError(FlumeAlreadyStartedError),
+				);
+			});
+
+			it("refuses a topic declared after", async () => {
+				await flume.start();
+
+				expect(() => flume.topic("order.shipped")).toThrow(
+					RegistrationClosedError,
+				);
+			});
+
+			it("refuses a subscription registered after", async () => {
+				await flume.start();
+
+				expect(() =>
+					flume.on(
+						{ topic: "order.shipped", subscription: "notify" },
+						new RecordingHandler(),
+					),
+				).toThrow(RegistrationClosedError);
+			});
+		});
+
+		describe("when it has stopped", () => {
+			it("refuses a start", async () => {
+				await flume.stop();
+
+				const starting = await rejectionOf(flume.start());
+
+				expect(starting).toEqual(anError(FlumeStoppedError));
+			});
+
+			it("refuses every later start as stopped", async () => {
+				await flume.stop();
+				await rejectionOf(flume.start());
+
+				const starting = await rejectionOf(flume.start());
+
+				expect(starting).toEqual(anError(FlumeStoppedError));
+			});
+		});
+
+		describe("when it has stopped without a start", () => {
+			it.each([
+				["topic", (flume: Flume) => flume.topic("order.shipped")],
+				[
+					"subscription",
+					(flume: Flume) =>
+						flume.on(
+							{ topic: "order.shipped", subscription: "notify" },
+							new RecordingHandler(),
+						),
+				],
+			])("refuses a %s registered after", async (_, register) => {
+				await flume.stop();
+
+				expect(() => register(flume)).toThrow(RegistrationClosedError);
 			});
 		});
 	});

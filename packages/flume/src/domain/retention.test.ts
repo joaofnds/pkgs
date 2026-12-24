@@ -23,29 +23,6 @@ describe(Retention, () => {
 			expect(retention({ maxAgeMs })).toEqual({ strategy, maxAgeMs });
 		});
 
-		it.each([
-			["just under 1 minute", MINUTE - 1],
-			["just over 365 days", 365 * DAY + 1],
-			["a fraction", MINUTE + 0.5],
-			["infinity", Infinity],
-			["not a number", Number.NaN],
-		])(
-			"refuses an age of %s, outside its bounds of 1 minute to 365 days",
-			(_, maxAgeMs) => {
-				expect(() => retention({ maxAgeMs })).toThrow(
-					anError(InvalidDeclarationError, { field: "retention.maxAgeMs" }),
-				);
-			},
-		);
-
-		it("refuses an option it does not know", () => {
-			const misspelled = { maxAgeMs: DAY, maxEntry: 5 };
-
-			expect(() => retention(misspelled)).toThrow(
-				anError(InvalidDeclarationError, { field: "retention.maxEntry" }),
-			);
-		});
-
 		it.each(["maxEntries", "maxBytes"] as const)(
 			"keeps a %s of 1, the least it may be",
 			(limit) => {
@@ -67,6 +44,30 @@ describe(Retention, () => {
 			])("refuses %s, below the least of 1", (_, value) => {
 				expect(() => retention({ maxAgeMs: DAY, [limit]: value })).toThrow(
 					anError(InvalidDeclarationError, { field: `retention.${limit}` }),
+				);
+			});
+		});
+
+		describe("when its age is outside its bounds of 1 minute to 365 days", () => {
+			it.each([
+				["just under 1 minute", MINUTE - 1],
+				["just over 365 days", 365 * DAY + 1],
+				["a fraction", MINUTE + 0.5],
+				["infinity", Infinity],
+				["not a number", Number.NaN],
+			])("refuses an age of %s", (_, maxAgeMs) => {
+				expect(() => retention({ maxAgeMs })).toThrow(
+					anError(InvalidDeclarationError, { field: "retention.maxAgeMs" }),
+				);
+			});
+		});
+
+		describe("when given an option it does not know", () => {
+			it("refuses it", () => {
+				const misspelled = { maxAgeMs: DAY, maxEntry: 5 };
+
+				expect(() => retention(misspelled)).toThrow(
+					anError(InvalidDeclarationError, { field: "retention.maxEntry" }),
 				);
 			});
 		});

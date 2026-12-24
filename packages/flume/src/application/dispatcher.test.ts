@@ -171,20 +171,6 @@ describe(Dispatcher, () => {
 			);
 		});
 
-		it("rejects a payload over the payload limit as too large without publishing", async () => {
-			const oversized = new Uint8Array(MAX_PAYLOAD_BYTES + 1);
-
-			const dispatched = new Dispatcher(options).dispatchEncoded(
-				topic,
-				oversized,
-			);
-
-			expect(await rejectionOf(dispatched)).toEqual(
-				anError(PublishRejectedError, { reason: "frame-too-large" }),
-			);
-			expect(broker.published).toHaveLength(0);
-		});
-
 		it("reports a payload over the payload limit as a failed publish", async () => {
 			const oversized = new Uint8Array(MAX_PAYLOAD_BYTES + 1);
 
@@ -201,6 +187,22 @@ describe(Dispatcher, () => {
 					}),
 				},
 			]);
+		});
+
+		describe("when a payload is over the payload limit", () => {
+			it("rejects it as too large without publishing", async () => {
+				const oversized = new Uint8Array(MAX_PAYLOAD_BYTES + 1);
+
+				const dispatched = new Dispatcher(options).dispatchEncoded(
+					topic,
+					oversized,
+				);
+
+				expect(await rejectionOf(dispatched)).toEqual(
+					anError(PublishRejectedError, { reason: "frame-too-large" }),
+				);
+				expect(broker.published).toHaveLength(0);
+			});
 		});
 	});
 

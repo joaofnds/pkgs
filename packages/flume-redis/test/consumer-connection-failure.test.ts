@@ -94,26 +94,6 @@ describe(RedisBroker, () => {
 			});
 		});
 
-		it("rejects an acknowledgement at once while its connection dials, so nothing queues", async () => {
-			using proxy = await FaultProxy.start(brokerUrl());
-			await using brokers = new OpenedBrokers({ clock: systemClock, random });
-			const subscription = await ProxiedSubscription.start(brokers, proxy.url);
-			const msg = await subscription.deliveredOnceConnected();
-			const connections = proxy.activeConnections;
-			proxy.holdNew();
-			proxy.sever();
-			await pollUntil(
-				"every connection dials",
-				() => proxy.connectionsHeld === connections,
-				5_000,
-				systemClock,
-			);
-
-			const rejection = await rejectionOf(msg.ack());
-
-			expect(rejection).toEqual(new ClientOfflineError());
-		});
-
 		it("delivers again after the connection drops once", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());
 			await using brokers = new OpenedBrokers({ clock: systemClock, random });
@@ -188,6 +168,31 @@ describe(RedisBroker, () => {
 				await server.connections.untilReadWaits(instance, [reader]);
 
 				expect(failures).toEqual([new SocketClosedUnexpectedlyError()]);
+			});
+		});
+
+		describe("while the connection dials", () => {
+			it("rejects an acknowledgement at once, so nothing queues", async () => {
+				using proxy = await FaultProxy.start(brokerUrl());
+				await using brokers = new OpenedBrokers({ clock: systemClock, random });
+				const subscription = await ProxiedSubscription.start(
+					brokers,
+					proxy.url,
+				);
+				const msg = await subscription.deliveredOnceConnected();
+				const connections = proxy.activeConnections;
+				proxy.holdNew();
+				proxy.sever();
+				await pollUntil(
+					"every connection dials",
+					() => proxy.connectionsHeld === connections,
+					5_000,
+					systemClock,
+				);
+
+				const rejection = await rejectionOf(msg.ack());
+
+				expect(rejection).toEqual(new ClientOfflineError());
 			});
 		});
 	});

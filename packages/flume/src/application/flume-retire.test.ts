@@ -115,26 +115,6 @@ describe(Flume, () => {
 			expect(flume.status().connected).toBe(true);
 		});
 
-		it("refuses a declare as busy while it runs", async () => {
-			broker.holdConnects();
-			const retiring = rejectionOf(flume.retire([charge]));
-
-			const refusal = await rejectionOf(flume.declare());
-
-			expect(refusal).toEqual(anError(FlumeBusyError));
-
-			await flume.stop();
-			await retiring;
-		});
-
-		it("is refused once started", async () => {
-			await flume.start();
-
-			expect(await rejectionOf(flume.retire([charge]))).toBeInstanceOf(
-				FlumeAlreadyStartedError,
-			);
-		});
-
 		describe("a topic", () => {
 			const orders = { topic: "orders" };
 
@@ -450,6 +430,30 @@ describe(Flume, () => {
 					);
 				},
 			);
+		});
+
+		describe("when a declare comes while it runs", () => {
+			it("refuses it as busy", async () => {
+				broker.holdConnects();
+				const retiring = rejectionOf(flume.retire([charge]));
+
+				const refusal = await rejectionOf(flume.declare());
+
+				expect(refusal).toEqual(anError(FlumeBusyError));
+
+				await flume.stop();
+				await retiring;
+			});
+		});
+
+		describe("when it has started", () => {
+			it("is refused", async () => {
+				await flume.start();
+
+				expect(await rejectionOf(flume.retire([charge]))).toBeInstanceOf(
+					FlumeAlreadyStartedError,
+				);
+			});
 		});
 	});
 });

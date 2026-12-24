@@ -78,24 +78,6 @@ describe(RedisMemoryGuard, () => {
 		);
 	});
 
-	it.each(["allkeys-lru", "allkeys-lfu", "allkeys-random"])(
-		"refuses to start under the %s policy",
-		async (policy) => {
-			info.answer(infoMemory({ used: 100, max: 1_000, policy }));
-
-			const refusal = await rejectionOf(
-				guard.start(new AbortController().signal),
-			);
-
-			expect(refusal).toEqual(
-				expect.objectContaining({
-					constructor: UnsupportedEvictionPolicyError,
-					policy,
-				}),
-			);
-		},
-	);
-
 	it.each(["noeviction", "volatile-lru", "volatile-ttl"])(
 		"starts under the %s policy",
 		async (policy) => {
@@ -104,57 +86,6 @@ describe(RedisMemoryGuard, () => {
 			await guard.start(new AbortController().signal);
 
 			expect(refusalOf(guard, eventId)).toBe("admitted");
-		},
-	);
-
-	it.each([
-		{
-			report: "lacks used_memory",
-			field: "used_memory",
-			answer: "# Memory\r\nmaxmemory:1000\r\nmaxmemory_policy:noeviction\r\n",
-		},
-		{
-			report: "lacks maxmemory",
-			field: "maxmemory",
-			answer: "# Memory\r\nused_memory:100\r\nmaxmemory_policy:noeviction\r\n",
-		},
-		{
-			report: "lacks maxmemory_policy",
-			field: "maxmemory_policy",
-			answer: "# Memory\r\nused_memory:100\r\nmaxmemory:1000\r\n",
-		},
-		{
-			report: "lacks loading",
-			field: "loading",
-			answer:
-				"# Memory\r\nused_memory:100\r\nmaxmemory:1000\r\nmaxmemory_policy:noeviction\r\n",
-		},
-		{
-			report: "gives used_memory as no number",
-			field: "used_memory",
-			answer: infoMemory({ used: Number.NaN, max: 1_000 }),
-		},
-		{
-			report: "gives maxmemory empty",
-			field: "maxmemory",
-			answer:
-				"# Memory\r\nused_memory:100\r\nmaxmemory:\r\nmaxmemory_policy:noeviction\r\n",
-		},
-	])(
-		"refuses to start on a server whose memory report $report",
-		async ({ field, answer }) => {
-			info.answer(answer);
-
-			const refusal = await rejectionOf(
-				guard.start(new AbortController().signal),
-			);
-
-			expect(refusal).toEqual(
-				expect.objectContaining({
-					constructor: UnreadableMemoryInfoError,
-					field,
-				}),
-			);
 		},
 	);
 
@@ -355,6 +286,77 @@ describe(RedisMemoryGuard, () => {
 			await starting;
 
 			expect(clock.pendingTimers).toBe(0);
+		});
+	});
+
+	describe("when the server may evict topics", () => {
+		it.each(["allkeys-lru", "allkeys-lfu", "allkeys-random"])(
+			"refuses to start under the %s policy",
+			async (policy) => {
+				info.answer(infoMemory({ used: 100, max: 1_000, policy }));
+
+				const refusal = await rejectionOf(
+					guard.start(new AbortController().signal),
+				);
+
+				expect(refusal).toEqual(
+					expect.objectContaining({
+						constructor: UnsupportedEvictionPolicyError,
+						policy,
+					}),
+				);
+			},
+		);
+	});
+
+	describe("when the server's memory report is unreadable", () => {
+		it.each([
+			{
+				report: "lacks used_memory",
+				field: "used_memory",
+				answer: "# Memory\r\nmaxmemory:1000\r\nmaxmemory_policy:noeviction\r\n",
+			},
+			{
+				report: "lacks maxmemory",
+				field: "maxmemory",
+				answer:
+					"# Memory\r\nused_memory:100\r\nmaxmemory_policy:noeviction\r\n",
+			},
+			{
+				report: "lacks maxmemory_policy",
+				field: "maxmemory_policy",
+				answer: "# Memory\r\nused_memory:100\r\nmaxmemory:1000\r\n",
+			},
+			{
+				report: "lacks loading",
+				field: "loading",
+				answer:
+					"# Memory\r\nused_memory:100\r\nmaxmemory:1000\r\nmaxmemory_policy:noeviction\r\n",
+			},
+			{
+				report: "gives used_memory as no number",
+				field: "used_memory",
+				answer: infoMemory({ used: Number.NaN, max: 1_000 }),
+			},
+			{
+				report: "gives maxmemory empty",
+				field: "maxmemory",
+				answer:
+					"# Memory\r\nused_memory:100\r\nmaxmemory:\r\nmaxmemory_policy:noeviction\r\n",
+			},
+		])("refuses to start on one that $report", async ({ field, answer }) => {
+			info.answer(answer);
+
+			const refusal = await rejectionOf(
+				guard.start(new AbortController().signal),
+			);
+
+			expect(refusal).toEqual(
+				expect.objectContaining({
+					constructor: UnreadableMemoryInfoError,
+					field,
+				}),
+			);
 		});
 	});
 });

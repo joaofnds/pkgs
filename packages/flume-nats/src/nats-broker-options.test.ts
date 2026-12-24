@@ -68,61 +68,66 @@ describe(natsBroker, () => {
 		expect(() => natsBroker(options)(instance)).not.toThrow();
 	});
 
-	it.each([
-		["no servers", { servers: [], replicas: 1 }, "servers"],
-		[
-			"a server without a protocol",
-			{ servers: ["nats:4222"], replicas: 1 },
-			"servers",
-		],
-		[
-			"a server of another protocol",
-			{ servers: ["ws://a:4222"], replicas: 1 },
-			"servers",
-		],
-		[
-			"servers that disagree on TLS",
-			{ servers: ["nats://a:4222", "tls://b:4222"], replicas: 1 },
-			"servers",
-		],
-		[
-			"a server without a host",
-			{ servers: ["nats://"], replicas: 1 },
-			"servers",
-		],
-		["an empty server", { servers: [""], replicas: 1 }, "servers"],
-		[
-			"a server that names a user",
-			{ servers: ["nats://billing@a:4222"], replicas: 1 },
-			"servers",
-		],
-		[
-			"a server that holds a password",
-			{ servers: ["nats://:secret@a:4222"], replicas: 1 },
-			"servers",
-		],
-		["no replica", { servers: ["nats://a:4222"], replicas: 0 }, "replicas"],
-		[
-			"more replicas than JetStream keeps",
-			{ servers: ["nats://a:4222"], replicas: 6 },
-			"replicas",
-		],
-		[
-			"a fractional replica count",
-			{ servers: ["nats://a:4222"], replicas: 1.5 },
-			"replicas",
-		],
-		[
-			"an empty list of authenticators",
-			{ servers: ["nats://a:4222"], replicas: 1, authenticator: [] },
-			"authenticator",
-		],
-	])("refuses %s, naming its field", (_, options: NatsBrokerOptions, field) => {
-		expect(() => natsBroker(options)(instance)).toThrow(
-			expect.objectContaining({
-				constructor: InvalidFlumeConfigurationError,
-				field,
-			}),
+	describe("when an option breaks its rule", () => {
+		it.each([
+			["no servers", { servers: [], replicas: 1 }, "servers"],
+			[
+				"a server without a protocol",
+				{ servers: ["nats:4222"], replicas: 1 },
+				"servers",
+			],
+			[
+				"a server of another protocol",
+				{ servers: ["ws://a:4222"], replicas: 1 },
+				"servers",
+			],
+			[
+				"servers that disagree on TLS",
+				{ servers: ["nats://a:4222", "tls://b:4222"], replicas: 1 },
+				"servers",
+			],
+			[
+				"a server without a host",
+				{ servers: ["nats://"], replicas: 1 },
+				"servers",
+			],
+			["an empty server", { servers: [""], replicas: 1 }, "servers"],
+			[
+				"a server that names a user",
+				{ servers: ["nats://billing@a:4222"], replicas: 1 },
+				"servers",
+			],
+			[
+				"a server that holds a password",
+				{ servers: ["nats://:secret@a:4222"], replicas: 1 },
+				"servers",
+			],
+			["no replica", { servers: ["nats://a:4222"], replicas: 0 }, "replicas"],
+			[
+				"more replicas than JetStream keeps",
+				{ servers: ["nats://a:4222"], replicas: 6 },
+				"replicas",
+			],
+			[
+				"a fractional replica count",
+				{ servers: ["nats://a:4222"], replicas: 1.5 },
+				"replicas",
+			],
+			[
+				"an empty list of authenticators",
+				{ servers: ["nats://a:4222"], replicas: 1, authenticator: [] },
+				"authenticator",
+			],
+		])(
+			"refuses %s, naming its field",
+			(_, options: NatsBrokerOptions, field) => {
+				expect(() => natsBroker(options)(instance)).toThrow(
+					expect.objectContaining({
+						constructor: InvalidFlumeConfigurationError,
+						field,
+					}),
+				);
+			},
 		);
 	});
 });

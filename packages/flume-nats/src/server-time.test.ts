@@ -11,12 +11,14 @@ describe(serverTimeMs, () => {
 		);
 	});
 
-	it.each([undefined, "", "yesterday"])(
-		"refuses stream info whose time reads %p",
-		(ts) => {
-			expect(() => serverTimeMs({ config, ts })).toThrow(
-				ServerTimeMissingError,
-			);
-		},
-	);
+	describe("when the stream info holds no readable time", () => {
+		it.each([undefined, "", "yesterday"])(
+			"refuses info whose time reads %p",
+			(ts) => {
+				expect(() => serverTimeMs({ config, ts })).toThrow(
+					ServerTimeMissingError,
+				);
+			},
+		);
+	});
 });

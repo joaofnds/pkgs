@@ -23,24 +23,6 @@ describe(TopicDeclaration, () => {
 			},
 		);
 
-		it.each([
-			["just under 1 second", SECOND - 1, DAY],
-			["just over 1 day", DAY + 1, 2 * DAY],
-			["just over the topic's age", 90 * SECOND + 1, 90 * SECOND],
-			["a fraction", 2 * SECOND + 0.5, DAY],
-			["infinity", Infinity, DAY],
-			["not a number", Number.NaN, DAY],
-		])(
-			"refuses a window of %s, outside its bounds of 1 second to 1 day and at most the age",
-			(_, deduplicationWindowMs, maxAgeMs) => {
-				expect(() =>
-					ordersCreatedDeclaration({ maxAgeMs, deduplicationWindowMs }),
-				).toThrow(
-					anError(InvalidDeclarationError, { field: "deduplicationWindowMs" }),
-				);
-			},
-		);
-
 		describe("when the topic declares none", () => {
 			it("is 2 minutes", () => {
 				expect(
@@ -55,6 +37,23 @@ describe(TopicDeclaration, () => {
 					ordersCreatedDeclaration({ maxAgeMs: 90 * SECOND })
 						.deduplicationWindowMs,
 				).toBe(90 * SECOND);
+			});
+		});
+
+		describe("when it is outside its bounds of 1 second to 1 day and at most the age", () => {
+			it.each([
+				["just under 1 second", SECOND - 1, DAY],
+				["just over 1 day", DAY + 1, 2 * DAY],
+				["just over the topic's age", 90 * SECOND + 1, 90 * SECOND],
+				["a fraction", 2 * SECOND + 0.5, DAY],
+				["infinity", Infinity, DAY],
+				["not a number", Number.NaN, DAY],
+			])("refuses a window of %s", (_, deduplicationWindowMs, maxAgeMs) => {
+				expect(() =>
+					ordersCreatedDeclaration({ maxAgeMs, deduplicationWindowMs }),
+				).toThrow(
+					anError(InvalidDeclarationError, { field: "deduplicationWindowMs" }),
+				);
 			});
 		});
 	});

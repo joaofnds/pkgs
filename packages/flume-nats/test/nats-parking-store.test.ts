@@ -111,20 +111,22 @@ describe(NatsParkingStore, () => {
 		}).toEqual({ refusal: reason, waiting: 0 });
 	});
 
-	it("refuses as unavailable an entry whose delete the server never answers", async () => {
-		const deleting = proxy.stallOn(`MSG.DELETE.${stream}`);
-		const refusal = rejectionOf(
-			parking.redrive(subscription, { limit: 1 }, frameMover, unbounded),
-		);
+	describe("when the server never answers an entry's delete", () => {
+		it("refuses the entry as unavailable", async () => {
+			const deleting = proxy.stallOn(`MSG.DELETE.${stream}`);
+			const refusal = rejectionOf(
+				parking.redrive(subscription, { limit: 1 }, frameMover, unbounded),
+			);
 
-		await deleting;
+			await deleting;
 
-		expect(await refusal).toEqual(
-			expect.objectContaining({
-				constructor: TopologyWriteRefusedError,
-				reason: "unavailable",
-				cause: expect.any(TimeoutError),
-			}),
-		);
+			expect(await refusal).toEqual(
+				expect.objectContaining({
+					constructor: TopologyWriteRefusedError,
+					reason: "unavailable",
+					cause: expect.any(TimeoutError),
+				}),
+			);
+		});
 	});
 });

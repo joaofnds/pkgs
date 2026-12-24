@@ -92,21 +92,6 @@ describe(Worker, () => {
 	});
 
 	describe("register", () => {
-		it("rejects a second subscription with the same topic and name", () => {
-			const w = workers.create();
-			w.register(sendEmail({ handler, name: "send-email" }));
-
-			expect(() =>
-				w.register(sendEmail({ handler, name: "send-email" })),
-			).toThrow(
-				anError(DuplicateSubscriptionError, {
-					topic: "user.created",
-					namespace: "billing",
-					subscription: "send-email",
-				}),
-			);
-		});
-
 		it("accepts subscriptions that differ in name", () => {
 			const w = workers.create();
 			w.register(sendEmail({ handler, name: "one" }));
@@ -114,6 +99,23 @@ describe(Worker, () => {
 			const health = w.register(sendEmail({ handler, name: "two" }));
 
 			expect(health.identity).toMatchObject({ subscription: "two" });
+		});
+
+		describe("when a subscription with its topic and name is registered", () => {
+			it("rejects a second one", () => {
+				const w = workers.create();
+				w.register(sendEmail({ handler, name: "send-email" }));
+
+				expect(() =>
+					w.register(sendEmail({ handler, name: "send-email" })),
+				).toThrow(
+					anError(DuplicateSubscriptionError, {
+						topic: "user.created",
+						namespace: "billing",
+						subscription: "send-email",
+					}),
+				);
+			});
 		});
 	});
 

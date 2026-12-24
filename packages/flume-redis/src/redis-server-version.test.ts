@@ -27,49 +27,53 @@ describe(requireSupportedServer, () => {
 		expect(() => requireSupportedServer(infoServer(fields))).not.toThrow();
 	});
 
-	it("refuses Redis 7.0, naming the version", () => {
-		expect(() =>
-			requireSupportedServer(infoServer({ redis_version: "7.0.15" })),
-		).toThrow(
-			expect.objectContaining({
-				constructor: UnsupportedRedisServerError,
-				server: "redis",
-				version: "7.0.15",
-				problem: "older",
-			}),
-		);
+	describe("when the server is too old", () => {
+		it("refuses Redis 7.0, naming the version", () => {
+			expect(() =>
+				requireSupportedServer(infoServer({ redis_version: "7.0.15" })),
+			).toThrow(
+				expect.objectContaining({
+					constructor: UnsupportedRedisServerError,
+					server: "redis",
+					version: "7.0.15",
+					problem: "older",
+				}),
+			);
+		});
+
+		it("reads the Valkey version over the Redis version a Valkey server reports", () => {
+			expect(() =>
+				requireSupportedServer(
+					infoServer({ redis_version: "7.2.4", valkey_version: "7.0.0" }),
+				),
+			).toThrow(
+				expect.objectContaining({
+					constructor: UnsupportedRedisServerError,
+					server: "valkey",
+					version: "7.0.0",
+					problem: "older",
+				}),
+			);
+		});
 	});
 
-	it("reads the Valkey version over the Redis version a Valkey server reports", () => {
-		expect(() =>
-			requireSupportedServer(
-				infoServer({ redis_version: "7.2.4", valkey_version: "7.0.0" }),
-			),
-		).toThrow(
-			expect.objectContaining({
-				constructor: UnsupportedRedisServerError,
-				server: "valkey",
-				version: "7.0.0",
-				problem: "older",
-			}),
-		);
-	});
-
-	it.each([
-		["no version", {}, undefined],
-		[
-			"a version that is not a release number",
-			{ redis_version: "unstable" },
-			"unstable",
-		],
-	])("refuses a server that reports %s as unreadable", (_, fields, version) => {
-		expect(() => requireSupportedServer(infoServer(fields))).toThrow(
-			expect.objectContaining({
-				constructor: UnsupportedRedisServerError,
-				server: "redis",
-				version,
-				problem: "unreadable",
-			}),
-		);
+	describe("when the server's version is unreadable", () => {
+		it.each([
+			["no version", {}, undefined],
+			[
+				"a version that is not a release number",
+				{ redis_version: "unstable" },
+				"unstable",
+			],
+		])("refuses a server that reports %s", (_, fields, version) => {
+			expect(() => requireSupportedServer(infoServer(fields))).toThrow(
+				expect.objectContaining({
+					constructor: UnsupportedRedisServerError,
+					server: "redis",
+					version,
+					problem: "unreadable",
+				}),
+			);
+		});
 	});
 });

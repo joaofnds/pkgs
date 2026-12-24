@@ -118,17 +118,6 @@ describe(Flume, () => {
 			);
 		});
 
-		it.each([
-			["topic", (flume: Flume) => flume.topic("orders")],
-			["subscription", (flume: Flume) => subscribeToOrders(flume, "charge")],
-		])("refuses a %s registered once it is called", async (_, register) => {
-			const declaring = flume.declare();
-
-			expect(() => register(flume)).toThrow(RegistrationClosedError);
-
-			await declaring;
-		});
-
 		describe.each([
 			["declares", {}],
 			["reconciles", { reconcile: true }],
@@ -499,6 +488,19 @@ describe(Flume, () => {
 					);
 				},
 			);
+		});
+
+		describe("when something registers once it is called", () => {
+			it.each([
+				["topic", (flume: Flume) => flume.topic("orders")],
+				["subscription", (flume: Flume) => subscribeToOrders(flume, "charge")],
+			])("refuses the %s", async (_, register) => {
+				const declaring = flume.declare();
+
+				expect(() => register(flume)).toThrow(RegistrationClosedError);
+
+				await declaring;
+			});
 		});
 	});
 });

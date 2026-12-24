@@ -87,91 +87,6 @@ describe(DeadLetter, () => {
 		});
 	});
 
-	it.each<[string, Uint8Array, abstract new (...args: never[]) => Error]>([
-		["an empty body", new Uint8Array(), InvalidEnvelopeError],
-		[
-			"a truncated envelope",
-			envelopeBytes(eventId).subarray(0, 20),
-			InvalidEnvelopeError,
-		],
-		[
-			"a body past the live frame bound",
-			new Uint8Array(MAX_LIVE_FRAME_BYTES + 1),
-			FrameTooLargeError,
-		],
-	])(
-		"refuses a readable dead letter holding %s, naming its body",
-		(_, body, cause) => {
-			expect(
-				() => new DeadLetter({ body, details: parkingDetails(destination) }),
-			).toThrow(
-				anError(InvalidDeadLetterError, {
-					field: "body",
-					cause: anError(cause),
-				}),
-			);
-		},
-	);
-
-	it.each<[string, Partial<ParkingDetails>, string]>([
-		[
-			"an empty message id",
-			{ source: { cause: "invalid-envelope", messageId: "", size: 1 } },
-			"message id",
-		],
-		[
-			"an ill-formed message id",
-			{
-				source: {
-					cause: "unsupported-envelope-version",
-					messageId: "\udc00",
-					size: 1,
-				},
-			},
-			"message id",
-		],
-		[
-			"a size smaller than its body",
-			{ source: { cause: "invalid-envelope", messageId: "7", size: 0 } },
-			"size",
-		],
-		[
-			"a fractional size",
-			{ source: { cause: "invalid-envelope", messageId: "7", size: 1.5 } },
-			"size",
-		],
-		["a delivery count of 0", { deliveryCount: 0 }, "delivery count"],
-		["a fractional delivery count", { deliveryCount: 1.5 }, "delivery count"],
-		[
-			"a delivery count past the safe integers",
-			{ deliveryCount: 2 ** 53 },
-			"delivery count",
-		],
-		["an invalid parked time", { parkedAt: new Date(Number.NaN) }, "parked at"],
-	])("refuses %s at construction", (_, invalid, field) => {
-		expect(
-			() =>
-				new DeadLetter({
-					body: Uint8Array.of(2),
-					details: parkingDetails(destination, invalid),
-				}),
-		).toThrow(anError(InvalidDeadLetterError, { field }));
-	});
-
-	it("refuses metadata past its frame bound at construction", () => {
-		const details = parkingDetails(destination, {
-			source: {
-				cause: "invalid-envelope",
-				messageId: "7".repeat(MAX_METADATA_BYTES),
-				size: 0,
-			},
-		});
-
-		expect(() => new DeadLetter({ body: new Uint8Array(), details })).toThrow(
-			anError(FrameTooLargeError, { maximum: MAX_METADATA_BYTES }),
-		);
-	});
-
 	it("parks an unreadable frame past the live frame bound", () => {
 		const body = new Uint8Array(MAX_LIVE_FRAME_BYTES + 1);
 
@@ -204,121 +119,6 @@ describe(DeadLetter, () => {
 		expect(parsed.body).toEqual(body);
 	});
 
-	it.each([
-		[
-			"a version 3 frame",
-			deadLetterFrame(3, unreadableMetadata(storedDestination)),
-			"version",
-		],
-		[
-			"metadata that is not an object",
-			deadLetterFrame(4, ["invalid-envelope"]),
-			"metadata",
-		],
-		["metadata that is null", deadLetterFrame(4, null), "metadata"],
-		[
-			"a delivery count that is not a number",
-			deadLetterFrame(
-				4,
-				unreadableMetadata(storedDestination, { deliveryCount: "1" }),
-			),
-			"metadata",
-		],
-		[
-			"a parked time that is not a number",
-			deadLetterFrame(
-				4,
-				unreadableMetadata(storedDestination, { parkedAt: "42" }),
-			),
-			"metadata",
-		],
-		[
-			"a fractional parked time",
-			deadLetterFrame(
-				4,
-				unreadableMetadata(storedDestination, { parkedAt: 42.5 }),
-			),
-			"metadata",
-		],
-		[
-			"a parked time past the date range",
-			deadLetterFrame(
-				4,
-				unreadableMetadata(storedDestination, { parkedAt: 8.64e15 + 1 }),
-			),
-			"parked at",
-		],
-		[
-			"an unknown cause",
-			deadLetterFrame(
-				4,
-				unreadableMetadata(storedDestination, { cause: "expired" }),
-			),
-			"source",
-		],
-		[
-			"a message id on a readable record",
-			deadLetterFrame(
-				4,
-				unreadableMetadata(storedDestination, {
-					cause: "exhausted",
-					size: undefined,
-				}),
-				envelopeBytes(eventId),
-			),
-			"source",
-		],
-		[
-			"a size on a readable record",
-			deadLetterFrame(
-				4,
-				unreadableMetadata(storedDestination, {
-					cause: "exhausted",
-					messageId: undefined,
-				}),
-				envelopeBytes(eventId),
-			),
-			"source",
-		],
-		[
-			"a message id that is not text",
-			deadLetterFrame(
-				4,
-				unreadableMetadata(storedDestination, { messageId: 7 }),
-			),
-			"message id",
-		],
-		[
-			"a size that is not a number",
-			deadLetterFrame(4, unreadableMetadata(storedDestination, { size: "1" })),
-			"size",
-		],
-		[
-			"a destination that is not an object",
-			deadLetterFrame(
-				4,
-				unreadableMetadata(storedDestination, {
-					destination: "orders parking",
-				}),
-			),
-			"destination",
-		],
-		[
-			"a readable record whose body is not an envelope",
-			deadLetterFrame(4, {
-				...unreadableMetadata(storedDestination),
-				cause: "exhausted",
-				messageId: undefined,
-				size: undefined,
-			}),
-			"body",
-		],
-	])("refuses %s", (_, bytes, field) => {
-		expect(() => DeadLetter.parse(bytes)).toThrow(
-			anError(InvalidDeadLetterError, { field }),
-		);
-	});
-
 	it("reads a destination parked with the delivery mode and instance its address once carried", () => {
 		const bytes = deadLetterFrame(
 			4,
@@ -332,36 +132,6 @@ describe(DeadLetter, () => {
 		);
 
 		expect(DeadLetter.parse(bytes).details.destination).toEqual(destination);
-	});
-
-	it("refuses a destination whose names break the name rule, with the name error as cause", () => {
-		const bytes = deadLetterFrame(
-			4,
-			unreadableMetadata(storedDestination, {
-				destination: { ...storedDestination, namespace: "Billing" },
-			}),
-		);
-
-		expect(() => DeadLetter.parse(bytes)).toThrow(
-			anError(InvalidDeadLetterError, {
-				field: "destination",
-				cause: anError(InvalidNameError, { kind: "namespace" }),
-			}),
-		);
-	});
-
-	it("rejects a frame too short to hold its header", () => {
-		expect(() => DeadLetter.parse(new Uint8Array([0, 0]))).toThrow(
-			anError(TruncatedDeadLetterError, { length: 2 }),
-		);
-	});
-
-	it("rejects a frame whose declared metadata length overruns the buffer", () => {
-		const overrun = new Uint8Array([4, 0, 9, 1, 2]);
-
-		expect(() => DeadLetter.parse(overrun)).toThrow(
-			anError(TruncatedDeadLetterError, { length: 5 }),
-		);
 	});
 
 	describe("for an unreadable record", () => {
@@ -457,6 +227,252 @@ describe(DeadLetter, () => {
 			letter.toBytes().fill(0);
 
 			expect(DeadLetter.parse(letter.toBytes()).eventId).toEqual(eventId);
+		});
+	});
+
+	describe("when a readable dead letter's body is unreadable", () => {
+		it.each<[string, Uint8Array, abstract new (...args: never[]) => Error]>([
+			["an empty body", new Uint8Array(), InvalidEnvelopeError],
+			[
+				"a truncated envelope",
+				envelopeBytes(eventId).subarray(0, 20),
+				InvalidEnvelopeError,
+			],
+			[
+				"a body past the live frame bound",
+				new Uint8Array(MAX_LIVE_FRAME_BYTES + 1),
+				FrameTooLargeError,
+			],
+		])("refuses %s, naming the body", (_, body, cause) => {
+			expect(
+				() => new DeadLetter({ body, details: parkingDetails(destination) }),
+			).toThrow(
+				anError(InvalidDeadLetterError, {
+					field: "body",
+					cause: anError(cause),
+				}),
+			);
+		});
+	});
+
+	describe("when a part breaks its rule", () => {
+		it.each<[string, Partial<ParkingDetails>, string]>([
+			[
+				"an empty message id",
+				{ source: { cause: "invalid-envelope", messageId: "", size: 1 } },
+				"message id",
+			],
+			[
+				"an ill-formed message id",
+				{
+					source: {
+						cause: "unsupported-envelope-version",
+						messageId: "\udc00",
+						size: 1,
+					},
+				},
+				"message id",
+			],
+			[
+				"a size smaller than its body",
+				{ source: { cause: "invalid-envelope", messageId: "7", size: 0 } },
+				"size",
+			],
+			[
+				"a fractional size",
+				{ source: { cause: "invalid-envelope", messageId: "7", size: 1.5 } },
+				"size",
+			],
+			["a delivery count of 0", { deliveryCount: 0 }, "delivery count"],
+			["a fractional delivery count", { deliveryCount: 1.5 }, "delivery count"],
+			[
+				"a delivery count past the safe integers",
+				{ deliveryCount: 2 ** 53 },
+				"delivery count",
+			],
+			[
+				"an invalid parked time",
+				{ parkedAt: new Date(Number.NaN) },
+				"parked at",
+			],
+		])("refuses %s at construction", (_, invalid, field) => {
+			expect(
+				() =>
+					new DeadLetter({
+						body: Uint8Array.of(2),
+						details: parkingDetails(destination, invalid),
+					}),
+			).toThrow(anError(InvalidDeadLetterError, { field }));
+		});
+	});
+
+	describe("when its metadata is past its frame bound", () => {
+		it("refuses it", () => {
+			const details = parkingDetails(destination, {
+				source: {
+					cause: "invalid-envelope",
+					messageId: "7".repeat(MAX_METADATA_BYTES),
+					size: 0,
+				},
+			});
+
+			expect(() => new DeadLetter({ body: new Uint8Array(), details })).toThrow(
+				anError(FrameTooLargeError, { maximum: MAX_METADATA_BYTES }),
+			);
+		});
+	});
+
+	describe("when a frame holds no dead letter it can read", () => {
+		it.each([
+			[
+				"a version 3 frame",
+				deadLetterFrame(3, unreadableMetadata(storedDestination)),
+				"version",
+			],
+			[
+				"metadata that is not an object",
+				deadLetterFrame(4, ["invalid-envelope"]),
+				"metadata",
+			],
+			["metadata that is null", deadLetterFrame(4, null), "metadata"],
+			[
+				"a delivery count that is not a number",
+				deadLetterFrame(
+					4,
+					unreadableMetadata(storedDestination, { deliveryCount: "1" }),
+				),
+				"metadata",
+			],
+			[
+				"a parked time that is not a number",
+				deadLetterFrame(
+					4,
+					unreadableMetadata(storedDestination, { parkedAt: "42" }),
+				),
+				"metadata",
+			],
+			[
+				"a fractional parked time",
+				deadLetterFrame(
+					4,
+					unreadableMetadata(storedDestination, { parkedAt: 42.5 }),
+				),
+				"metadata",
+			],
+			[
+				"a parked time past the date range",
+				deadLetterFrame(
+					4,
+					unreadableMetadata(storedDestination, { parkedAt: 8.64e15 + 1 }),
+				),
+				"parked at",
+			],
+			[
+				"an unknown cause",
+				deadLetterFrame(
+					4,
+					unreadableMetadata(storedDestination, { cause: "expired" }),
+				),
+				"source",
+			],
+			[
+				"a message id on a readable record",
+				deadLetterFrame(
+					4,
+					unreadableMetadata(storedDestination, {
+						cause: "exhausted",
+						size: undefined,
+					}),
+					envelopeBytes(eventId),
+				),
+				"source",
+			],
+			[
+				"a size on a readable record",
+				deadLetterFrame(
+					4,
+					unreadableMetadata(storedDestination, {
+						cause: "exhausted",
+						messageId: undefined,
+					}),
+					envelopeBytes(eventId),
+				),
+				"source",
+			],
+			[
+				"a message id that is not text",
+				deadLetterFrame(
+					4,
+					unreadableMetadata(storedDestination, { messageId: 7 }),
+				),
+				"message id",
+			],
+			[
+				"a size that is not a number",
+				deadLetterFrame(
+					4,
+					unreadableMetadata(storedDestination, { size: "1" }),
+				),
+				"size",
+			],
+			[
+				"a destination that is not an object",
+				deadLetterFrame(
+					4,
+					unreadableMetadata(storedDestination, {
+						destination: "orders parking",
+					}),
+				),
+				"destination",
+			],
+			[
+				"a readable record whose body is not an envelope",
+				deadLetterFrame(4, {
+					...unreadableMetadata(storedDestination),
+					cause: "exhausted",
+					messageId: undefined,
+					size: undefined,
+				}),
+				"body",
+			],
+		])("refuses %s", (_, bytes, field) => {
+			expect(() => DeadLetter.parse(bytes)).toThrow(
+				anError(InvalidDeadLetterError, { field }),
+			);
+		});
+	});
+
+	describe("when a name in its destination breaks the name rule", () => {
+		it("refuses it, with the name error as cause", () => {
+			const bytes = deadLetterFrame(
+				4,
+				unreadableMetadata(storedDestination, {
+					destination: { ...storedDestination, namespace: "Billing" },
+				}),
+			);
+
+			expect(() => DeadLetter.parse(bytes)).toThrow(
+				anError(InvalidDeadLetterError, {
+					field: "destination",
+					cause: anError(InvalidNameError, { kind: "namespace" }),
+				}),
+			);
+		});
+	});
+
+	describe("when the frame is cut short", () => {
+		it("rejects one too short to hold its header", () => {
+			expect(() => DeadLetter.parse(new Uint8Array([0, 0]))).toThrow(
+				anError(TruncatedDeadLetterError, { length: 2 }),
+			);
+		});
+
+		it("rejects one whose declared metadata length overruns the buffer", () => {
+			const overrun = new Uint8Array([4, 0, 9, 1, 2]);
+
+			expect(() => DeadLetter.parse(overrun)).toThrow(
+				anError(TruncatedDeadLetterError, { length: 5 }),
+			);
 		});
 	});
 });

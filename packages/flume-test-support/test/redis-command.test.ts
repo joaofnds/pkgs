@@ -9,35 +9,33 @@ describe(commandAt, () => {
 		expect(commandAt(bytes)).toEqual({ length: 20, args: ["GET", "k"] });
 	});
 
-	it.each(["*x", "*-1", "*1.5"])(
-		"refuses a command whose argument count is %s",
-		(header) => {
+	describe("when the command is incomplete", () => {
+		it("reads nothing", () => {
+			expect(
+				commandAt(Buffer.from("*2\r\n$3\r\nGET\r\n$1\r\n")),
+			).toBeUndefined();
+		});
+	});
+
+	describe("when its argument count is malformed", () => {
+		it.each(["*x", "*-1", "*1.5"])("refuses a count of %s", (header) => {
 			expect(() => commandAt(Buffer.from(`${header}\r\n`))).toThrow(
 				expect.objectContaining({
 					constructor: MalformedFrameError,
 					line: header,
 				}),
 			);
-		},
-	);
+		});
+	});
 
-	it.each(["$x", "$-1", "$1.5"])(
-		"refuses an argument whose size is %s",
-		(size) => {
+	describe("when an argument's size is malformed", () => {
+		it.each(["$x", "$-1", "$1.5"])("refuses a size of %s", (size) => {
 			expect(() => commandAt(Buffer.from(`*1\r\n${size}\r\nk\r\n`))).toThrow(
 				expect.objectContaining({
 					constructor: MalformedFrameError,
 					line: size,
 				}),
 			);
-		},
-	);
-
-	describe("when the command is incomplete", () => {
-		it("reads nothing", () => {
-			expect(
-				commandAt(Buffer.from("*2\r\n$3\r\nGET\r\n$1\r\n")),
-			).toBeUndefined();
 		});
 	});
 });

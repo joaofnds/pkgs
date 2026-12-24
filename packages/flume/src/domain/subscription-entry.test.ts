@@ -95,35 +95,37 @@ describe(SubscriptionEntry, () => {
 			);
 		});
 
-		it.each([
-			["a delivery it does not know", { ...settings, delivery: "fanout" }],
-			["a leaseMs that is text", { ...settings, leaseMs: "1" }],
-			["a maxAttempts that is text", { ...settings, maxAttempts: "1" }],
-			["no parkingAgeMs", { ...settings, parkingAgeMs: undefined }],
-			["0 attempts", { ...settings, maxAttempts: 0 }],
-			["21 attempts", { ...settings, maxAttempts: 21 }],
-			["a lease just under 5 seconds", { ...settings, leaseMs: 4_999 }],
-			["a lease just over 5 minutes", { ...settings, leaseMs: 300_001 }],
-			[
-				"a parking age just under 1 hour",
-				{ ...settings, parkingAgeMs: HOUR_MS - 1 },
-			],
-			[
-				"a parking age just over 365 days",
-				{ ...settings, parkingAgeMs: 365 * DAY_MS + 1 },
-			],
-			[
-				"a topic's settings",
-				{
-					strategy: "untilAcknowledged",
-					maxAgeMs: 60_000,
-					deduplicationWindowMs: 60_000,
-				},
-			],
-		])("refuses settings holding %s", (_, stored) => {
-			expect(() => SubscriptionEntry.decode(storedEntry(stored))).toThrow(
-				anError(InvalidRecordEntryError, { field: "settings" }),
-			);
+		describe("when a stored setting breaks its rule", () => {
+			it.each([
+				["a delivery it does not know", { ...settings, delivery: "fanout" }],
+				["a leaseMs that is text", { ...settings, leaseMs: "1" }],
+				["a maxAttempts that is text", { ...settings, maxAttempts: "1" }],
+				["no parkingAgeMs", { ...settings, parkingAgeMs: undefined }],
+				["0 attempts", { ...settings, maxAttempts: 0 }],
+				["21 attempts", { ...settings, maxAttempts: 21 }],
+				["a lease just under 5 seconds", { ...settings, leaseMs: 4_999 }],
+				["a lease just over 5 minutes", { ...settings, leaseMs: 300_001 }],
+				[
+					"a parking age just under 1 hour",
+					{ ...settings, parkingAgeMs: HOUR_MS - 1 },
+				],
+				[
+					"a parking age just over 365 days",
+					{ ...settings, parkingAgeMs: 365 * DAY_MS + 1 },
+				],
+				[
+					"a topic's settings",
+					{
+						strategy: "untilAcknowledged",
+						maxAgeMs: 60_000,
+						deduplicationWindowMs: 60_000,
+					},
+				],
+			])("refuses settings holding %s", (_, stored) => {
+				expect(() => SubscriptionEntry.decode(storedEntry(stored))).toThrow(
+					anError(InvalidRecordEntryError, { field: "settings" }),
+				);
+			});
 		});
 	});
 });

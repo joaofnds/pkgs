@@ -19,59 +19,63 @@ describe(requireBoundedNodeSize, () => {
 		).not.toThrow();
 	});
 
-	it.each([
-		{
-			node: "no bound on entries",
-			entries: "0",
-			bytes: "4096",
-			setting: "stream-node-max-entries",
-			value: "0",
-		},
-		{
-			node: "more entries a node than a chunk removes",
-			entries: "10001",
-			bytes: "4096",
-			setting: "stream-node-max-entries",
-			value: "10001",
-		},
-		{
-			node: "no bound on bytes",
-			entries: "100",
-			bytes: "0",
-			setting: "stream-node-max-bytes",
-			value: "0",
-		},
-		{
-			node: "an entries setting that is not a number",
-			entries: "many",
-			bytes: "4096",
-			setting: "stream-node-max-entries",
-			value: "many",
-		},
-	])(
-		"refuses $node, naming the setting",
-		({ entries, bytes, setting, value }) => {
+	describe("when a node may grow past what a trim removes", () => {
+		it.each([
+			{
+				node: "no bound on entries",
+				entries: "0",
+				bytes: "4096",
+				setting: "stream-node-max-entries",
+				value: "0",
+			},
+			{
+				node: "more entries a node than a chunk removes",
+				entries: "10001",
+				bytes: "4096",
+				setting: "stream-node-max-entries",
+				value: "10001",
+			},
+			{
+				node: "no bound on bytes",
+				entries: "100",
+				bytes: "0",
+				setting: "stream-node-max-bytes",
+				value: "0",
+			},
+			{
+				node: "an entries setting that is not a number",
+				entries: "many",
+				bytes: "4096",
+				setting: "stream-node-max-entries",
+				value: "many",
+			},
+		])(
+			"refuses $node, naming the setting",
+			({ entries, bytes, setting, value }) => {
+				expect(() =>
+					requireBoundedNodeSize(nodeSizeSettings({ entries, bytes })),
+				).toThrow(
+					expect.objectContaining({
+						constructor: UnsupportedNodeSizeError,
+						setting,
+						value,
+					}),
+				);
+			},
+		);
+	});
+
+	describe("when the reply leaves out a setting", () => {
+		it("refuses it", () => {
 			expect(() =>
-				requireBoundedNodeSize(nodeSizeSettings({ entries, bytes })),
+				requireBoundedNodeSize({ "stream-node-max-entries": "100" }),
 			).toThrow(
 				expect.objectContaining({
 					constructor: UnsupportedNodeSizeError,
-					setting,
-					value,
+					setting: "stream-node-max-bytes",
+					value: undefined,
 				}),
 			);
-		},
-	);
-
-	it("refuses a reply that leaves out a setting", () => {
-		expect(() =>
-			requireBoundedNodeSize({ "stream-node-max-entries": "100" }),
-		).toThrow(
-			expect.objectContaining({
-				constructor: UnsupportedNodeSizeError,
-				setting: "stream-node-max-bytes",
-				value: undefined,
-			}),
-		);
+		});
 	});
 });

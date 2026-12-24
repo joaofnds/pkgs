@@ -51,53 +51,59 @@ describe(redisBroker, () => {
 		expect(() => redisBroker(options)(instance)).not.toThrow();
 	});
 
-	it.each([
-		["an empty URL", { url: "" }, "url"],
-		["a URL of another protocol", { url: "http://cache:6379" }, "url"],
-		["a URL whose database is not a number", { url: "redis://cache/x" }, "url"],
-		["a host and port without a protocol", { url: "cache:6379" }, "url"],
-		[
-			"no deduplication connection",
-			{
-				url: "redis://cache:6379",
-				deduplication: true,
-				deduplicationConnections: 0,
+	describe("when an option breaks its rule", () => {
+		it.each([
+			["an empty URL", { url: "" }, "url"],
+			["a URL of another protocol", { url: "http://cache:6379" }, "url"],
+			[
+				"a URL whose database is not a number",
+				{ url: "redis://cache/x" },
+				"url",
+			],
+			["a host and port without a protocol", { url: "cache:6379" }, "url"],
+			[
+				"no deduplication connection",
+				{
+					url: "redis://cache:6379",
+					deduplication: true,
+					deduplicationConnections: 0,
+				},
+				"deduplicationConnections",
+			],
+			[
+				"a fractional number of deduplication connections",
+				{
+					url: "redis://cache:6379",
+					deduplication: true,
+					deduplicationConnections: 1.5,
+				},
+				"deduplicationConnections",
+			],
+			[
+				"deduplication connections without deduplication",
+				{ url: "redis://cache:6379", deduplicationConnections: 4 },
+				"deduplicationConnections",
+			],
+			[
+				"confirmation by no replica",
+				{ url: "redis://cache:6379", confirm: { replicas: 0 } },
+				"confirm",
+			],
+			[
+				"confirmation by a fractional number of replicas",
+				{ url: "redis://cache:6379", confirm: { replicas: 1.5 } },
+				"confirm",
+			],
+		])(
+			"refuses %s, naming its field",
+			(_, options: RedisBrokerOptions, field) => {
+				expect(() => redisBroker(options)(instance)).toThrow(
+					expect.objectContaining({
+						constructor: InvalidFlumeConfigurationError,
+						field,
+					}),
+				);
 			},
-			"deduplicationConnections",
-		],
-		[
-			"a fractional number of deduplication connections",
-			{
-				url: "redis://cache:6379",
-				deduplication: true,
-				deduplicationConnections: 1.5,
-			},
-			"deduplicationConnections",
-		],
-		[
-			"deduplication connections without deduplication",
-			{ url: "redis://cache:6379", deduplicationConnections: 4 },
-			"deduplicationConnections",
-		],
-		[
-			"confirmation by no replica",
-			{ url: "redis://cache:6379", confirm: { replicas: 0 } },
-			"confirm",
-		],
-		[
-			"confirmation by a fractional number of replicas",
-			{ url: "redis://cache:6379", confirm: { replicas: 1.5 } },
-			"confirm",
-		],
-	])(
-		"refuses %s, naming its field",
-		(_, options: RedisBrokerOptions, field) => {
-			expect(() => redisBroker(options)(instance)).toThrow(
-				expect.objectContaining({
-					constructor: InvalidFlumeConfigurationError,
-					field,
-				}),
-			);
-		},
-	);
+		);
+	});
 });

@@ -26,48 +26,6 @@ describe(topologyRead, () => {
 		expect(await topologyRead(READY, async () => "entry")).toBe("entry");
 	});
 
-	it.each([
-		...CLEARS_BY_ITSELF.map((message) => ({ message, reason: "unavailable" })),
-		{ message: NOPERM, reason: "permission" },
-	])(
-		"refuses the read as $reason for $message",
-		async ({ message, reason }) => {
-			const reply = new ErrorReply(message);
-
-			const refusal = await rejectionOf(
-				topologyRead(READY, () => Promise.reject(reply)),
-			);
-
-			expect(refusal).toEqual(
-				expect.objectContaining({
-					constructor: TopologyReadRefusedError,
-					reason,
-					cause: reply,
-				}),
-			);
-		},
-	);
-
-	it("passes on the refusal of a write made within the read, though the connection is down", async () => {
-		const refused = new TopologyWriteRefusedError("unavailable");
-
-		const failure = await rejectionOf(
-			topologyRead(DOWN, () => Promise.reject(refused)),
-		);
-
-		expect(failure).toBe(refused);
-	});
-
-	it("passes on a reply no code it knows names, though the connection is down", async () => {
-		const reply = new ErrorReply("ERR an error no code names");
-
-		const failure = await rejectionOf(
-			topologyRead(DOWN, () => Promise.reject(reply)),
-		);
-
-		expect(failure).toBe(reply);
-	});
-
 	describe("when its connection breaks before the reply", () => {
 		it("refuses the read as disconnected", async () => {
 			const broke = new SocketClosedUnexpectedlyError();
@@ -85,44 +43,59 @@ describe(topologyRead, () => {
 			);
 		});
 	});
+
+	describe("when the server refuses the read", () => {
+		it.each([
+			...CLEARS_BY_ITSELF.map((message) => ({
+				message,
+				reason: "unavailable",
+			})),
+			{ message: NOPERM, reason: "permission" },
+		])("refuses it as $reason for $message", async ({ message, reason }) => {
+			const reply = new ErrorReply(message);
+
+			const refusal = await rejectionOf(
+				topologyRead(READY, () => Promise.reject(reply)),
+			);
+
+			expect(refusal).toEqual(
+				expect.objectContaining({
+					constructor: TopologyReadRefusedError,
+					reason,
+					cause: reply,
+				}),
+			);
+		});
+	});
+
+	describe("when a write made within the read was refused", () => {
+		it("passes on that refusal, though the connection is down", async () => {
+			const refused = new TopologyWriteRefusedError("unavailable");
+
+			const failure = await rejectionOf(
+				topologyRead(DOWN, () => Promise.reject(refused)),
+			);
+
+			expect(failure).toBe(refused);
+		});
+	});
+
+	describe("when no code it knows names the reply", () => {
+		it("passes it on, though the connection is down", async () => {
+			const reply = new ErrorReply("ERR an error no code names");
+
+			const failure = await rejectionOf(
+				topologyRead(DOWN, () => Promise.reject(reply)),
+			);
+
+			expect(failure).toBe(reply);
+		});
+	});
 });
 
 describe(topologyWrite, () => {
 	it("resolves with what the write gives", async () => {
 		expect(await topologyWrite(READY, async () => "stored")).toBe("stored");
-	});
-
-	it.each([
-		...CLEARS_BY_ITSELF.map((message) => ({ message, reason: "unavailable" })),
-		{ message: OOM, reason: "memory" },
-		{ message: NOPERM, reason: "permission" },
-	])(
-		"refuses the write as $reason for $message",
-		async ({ message, reason }) => {
-			const reply = new ErrorReply(message);
-
-			const refusal = await rejectionOf(
-				topologyWrite(READY, () => Promise.reject(reply)),
-			);
-
-			expect(refusal).toEqual(
-				expect.objectContaining({
-					constructor: TopologyWriteRefusedError,
-					reason,
-					cause: reply,
-				}),
-			);
-		},
-	);
-
-	it("passes on a reply no code it knows names, though the connection is down", async () => {
-		const reply = new ErrorReply("ERR an error no code names");
-
-		const failure = await rejectionOf(
-			topologyWrite(DOWN, () => Promise.reject(reply)),
-		);
-
-		expect(failure).toBe(reply);
 	});
 
 	describe("when its connection breaks before the reply", () => {
@@ -140,6 +113,43 @@ describe(topologyWrite, () => {
 					cause: broke,
 				}),
 			);
+		});
+	});
+
+	describe("when the server refuses the write", () => {
+		it.each([
+			...CLEARS_BY_ITSELF.map((message) => ({
+				message,
+				reason: "unavailable",
+			})),
+			{ message: OOM, reason: "memory" },
+			{ message: NOPERM, reason: "permission" },
+		])("refuses it as $reason for $message", async ({ message, reason }) => {
+			const reply = new ErrorReply(message);
+
+			const refusal = await rejectionOf(
+				topologyWrite(READY, () => Promise.reject(reply)),
+			);
+
+			expect(refusal).toEqual(
+				expect.objectContaining({
+					constructor: TopologyWriteRefusedError,
+					reason,
+					cause: reply,
+				}),
+			);
+		});
+	});
+
+	describe("when no code it knows names the reply", () => {
+		it("passes it on, though the connection is down", async () => {
+			const reply = new ErrorReply("ERR an error no code names");
+
+			const failure = await rejectionOf(
+				topologyWrite(DOWN, () => Promise.reject(reply)),
+			);
+
+			expect(failure).toBe(reply);
 		});
 	});
 });

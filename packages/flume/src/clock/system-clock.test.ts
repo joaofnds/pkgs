@@ -12,12 +12,6 @@ describe(SystemClock, () => {
 		expect(await woken.promise).toBe("woken");
 	});
 
-	it("refuses a delay that is no number", () => {
-		expect(() => new SystemClock().after(Number.NaN, () => {})).toThrow(
-			anError(InvalidTimerDelayError),
-		);
-	});
-
 	it("ends a turn once the work already queued in it has run", async () => {
 		const clock = new SystemClock();
 		const log: string[] = [];
@@ -29,5 +23,13 @@ describe(SystemClock, () => {
 		await ended;
 
 		expect(log).toEqual(["first step", "second step", "ended"]);
+	});
+
+	describe("when a delay is no number", () => {
+		it("refuses it", () => {
+			expect(() => new SystemClock().after(Number.NaN, () => {})).toThrow(
+				anError(InvalidTimerDelayError),
+			);
+		});
 	});
 });

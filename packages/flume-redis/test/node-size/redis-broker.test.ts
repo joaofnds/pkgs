@@ -35,25 +35,6 @@ describe(RedisBroker, () => {
 		}).toEqual({ connected: true, unknown: [] });
 	});
 
-	it("refuses to start on a server whose stream nodes have no bound on entries", async () => {
-		await using _ = await serverConfig(server.client, {
-			"stream-node-max-entries": "0",
-		});
-		const broker = brokers.build({ probe: new RecordingBrokerProbe() });
-
-		const refusal = await rejectionOf(
-			broker.connect(new AbortController().signal),
-		);
-
-		expect(refusal).toEqual(
-			expect.objectContaining({
-				constructor: UnsupportedNodeSizeError,
-				setting: "stream-node-max-entries",
-				value: "0",
-			}),
-		);
-	});
-
 	describe("when its credentials cannot read the server's configuration", () => {
 		it("starts and warns once that the stream node size is unknown", async () => {
 			await using _ = await serverConfig(server.client, {
@@ -77,6 +58,27 @@ describe(RedisBroker, () => {
 					}),
 				],
 			});
+		});
+	});
+
+	describe("when the server's stream nodes have no bound on entries", () => {
+		it("refuses to start", async () => {
+			await using _ = await serverConfig(server.client, {
+				"stream-node-max-entries": "0",
+			});
+			const broker = brokers.build({ probe: new RecordingBrokerProbe() });
+
+			const refusal = await rejectionOf(
+				broker.connect(new AbortController().signal),
+			);
+
+			expect(refusal).toEqual(
+				expect.objectContaining({
+					constructor: UnsupportedNodeSizeError,
+					setting: "stream-node-max-entries",
+					value: "0",
+				}),
+			);
 		});
 	});
 });

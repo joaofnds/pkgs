@@ -138,63 +138,6 @@ describe(NatsBroker, () => {
 			]);
 		});
 
-		it("rejects with its signal's reason once the signal has aborted", async () => {
-			const { topic } = uniqueTestTopic();
-			const broker = await brokers.connect();
-			await new Declarer(broker.topology).declare(declaration(topic));
-			const reason = new Error("the operator cancelled the listing");
-
-			const refusal = await rejectionOf(
-				broker.parking.list(
-					labelPrintOf(topic),
-					{ limit: 10 },
-					AbortSignal.abort(reason),
-				),
-			);
-
-			expect(refusal).toBe(reason);
-		});
-
-		it.each([
-			["not a sequence", "next"],
-			["zero", "0"],
-			["a sequence with a leading zero", "01"],
-			["a sequence whose successor the client cannot read", "9007199254740991"],
-		])("refuses an after that is %s", async (_, after) => {
-			const broker = await brokers.connect();
-
-			const refusal = await rejectionOf(
-				broker.parking.list(
-					labelPrintOf(uniqueTestTopic().topic),
-					{ limit: 10, after },
-					unbounded,
-				),
-			);
-
-			expect(refusal).toEqual(new UnlistedPositionError(after));
-		});
-
-		it("refuses as disconnected while the server is unreachable", async () => {
-			using proxy = await FaultProxy.start(brokerUrl());
-			const broker = await brokers.connect({ servers: [proxy.url] });
-			await cutOff(proxy, () => broker.connected, systemClock);
-
-			const refusal = await rejectionOf(
-				broker.parking.list(
-					labelPrintOf(uniqueTestTopic().topic),
-					{ limit: 10 },
-					unbounded,
-				),
-			);
-
-			expect(refusal).toEqual(
-				expect.objectContaining({
-					constructor: TopologyReadRefusedError,
-					reason: "disconnected",
-				}),
-			);
-		});
-
 		describe("when its user may not read the parking stream", () => {
 			it("refuses as permission, keeping the server's error", async () => {
 				const { topic } = uniqueTestTopic();
@@ -214,6 +157,72 @@ describe(NatsBroker, () => {
 						constructor: TopologyReadRefusedError,
 						reason: "permission",
 						cause: deniedByServer(),
+					}),
+				);
+			});
+		});
+
+		describe("when its signal has aborted", () => {
+			it("rejects with its reason", async () => {
+				const { topic } = uniqueTestTopic();
+				const broker = await brokers.connect();
+				await new Declarer(broker.topology).declare(declaration(topic));
+				const reason = new Error("the operator cancelled the listing");
+
+				const refusal = await rejectionOf(
+					broker.parking.list(
+						labelPrintOf(topic),
+						{ limit: 10 },
+						AbortSignal.abort(reason),
+					),
+				);
+
+				expect(refusal).toBe(reason);
+			});
+		});
+
+		describe("when it starts after no sequence", () => {
+			it.each([
+				["not a sequence", "next"],
+				["zero", "0"],
+				["a sequence with a leading zero", "01"],
+				[
+					"a sequence whose successor the client cannot read",
+					"9007199254740991",
+				],
+			])("refuses an after that is %s", async (_, after) => {
+				const broker = await brokers.connect();
+
+				const refusal = await rejectionOf(
+					broker.parking.list(
+						labelPrintOf(uniqueTestTopic().topic),
+						{ limit: 10, after },
+						unbounded,
+					),
+				);
+
+				expect(refusal).toEqual(new UnlistedPositionError(after));
+			});
+		});
+
+		describe("when the server is unreachable", () => {
+			it("refuses as disconnected", async () => {
+				using proxy = await FaultProxy.start(brokerUrl());
+				const broker = await brokers.connect({ servers: [proxy.url] });
+				await cutOff(proxy, () => broker.connected, systemClock);
+
+				const refusal = await rejectionOf(
+					broker.parking.list(
+						labelPrintOf(uniqueTestTopic().topic),
+						{ limit: 10 },
+						unbounded,
+					),
+				);
+
+				expect(refusal).toEqual(
+					expect.objectContaining({
+						constructor: TopologyReadRefusedError,
+						reason: "disconnected",
 					}),
 				);
 			});
@@ -437,155 +446,6 @@ describe(NatsBroker, () => {
 			});
 		});
 
-		it("refuses an entry another redrive is still sending after 10 s, leaving it parked", async () => {
-			const clock = new FakeClock();
-			const redriver = await brokers.connect({ clock });
-			await labelPrint.park("first");
-			await inspector.manager.streams.delete(`flume__${token}__redrive`);
-			await using _ = await inProcessAnswers(
-				`flume.r.${token}.shipping.label_print`,
-			);
-			const idle = clock.pendingTimers;
-
-			const refusal = rejectionOf(
-				redriver.parking.redrive(
-					labelPrintOf(topic),
-					{ limit: 10 },
-					frameMover,
-					unbounded,
-				),
-			);
-			await untilWaitingPast(idle, clock);
-			clock.advance(PUBLISH_REQUEST_TIMEOUT_MS);
-
-			expect({
-				refusal: await refusal,
-				parked: await labelPrint.parked(),
-			}).toEqual({
-				refusal: expect.objectContaining({
-					constructor: TopologyWriteRefusedError,
-					reason: "unavailable",
-				}),
-				parked: ["first"],
-			});
-		});
-
-		it("refuses an entry whose repeated send the server never answers, leaving it parked", async () => {
-			const clock = new FakeClock();
-			const redriver = await brokers.connect({ clock });
-			await labelPrint.park("first");
-			await inspector.manager.streams.delete(`flume__${token}__redrive`);
-			await using answers = await inProcessAnswers(
-				`flume.r.${token}.shipping.label_print`,
-			);
-			const idle = clock.pendingTimers;
-			const refusal = rejectionOf(
-				redriver.parking.redrive(
-					labelPrintOf(topic),
-					{ limit: 10 },
-					frameMover,
-					unbounded,
-				),
-			);
-			await untilWaitingPast(idle, clock);
-
-			answers.silence();
-			clock.advance(PUBLISH_REQUEST_TIMEOUT_MS - 200);
-
-			expect({
-				refusal: await refusal,
-				parked: await labelPrint.parked(),
-			}).toEqual({
-				refusal: expect.objectContaining({
-					constructor: TopologyWriteRefusedError,
-					reason: "unavailable",
-				}),
-				parked: ["first"],
-			});
-		});
-
-		it("refuses an entry while no server answers for the redrive stream, leaving it parked", async () => {
-			await labelPrint.park("first");
-			await inspector.manager.streams.delete(`flume__${token}__redrive`);
-			await inspector.manager.streams.add({
-				name: `flume__${token}__redrive`,
-				subjects: [`unanswered.${token}`],
-			});
-
-			const refusal = await rejectionOf(
-				broker.parking.redrive(
-					labelPrintOf(topic),
-					{ limit: 10 },
-					frameMover,
-					unbounded,
-				),
-			);
-
-			expect({ refusal, parked: await labelPrint.parked() }).toEqual({
-				refusal: expect.objectContaining({
-					constructor: TopologyWriteRefusedError,
-					reason: "unavailable",
-				}),
-				parked: ["first"],
-			});
-		});
-
-		it("rejects with its signal's reason once the signal aborts, moving nothing", async () => {
-			await labelPrint.park("first");
-			const reason = new Error("the operator cancelled the redrive");
-
-			const refusal = await rejectionOf(
-				broker.parking.redrive(
-					labelPrintOf(topic),
-					{ limit: 10 },
-					frameMover,
-					AbortSignal.abort(reason),
-				),
-			);
-
-			expect({ refusal, parked: await labelPrint.parked() }).toEqual({
-				refusal: reason,
-				parked: ["first"],
-			});
-		});
-
-		it("refuses an after that is not a sequence", async () => {
-			const broker = await brokers.connect();
-
-			const refusal = await rejectionOf(
-				broker.parking.redrive(
-					labelPrintOf(uniqueTestTopic().topic),
-					{ limit: 10, after: "next" },
-					frameMover,
-					unbounded,
-				),
-			);
-
-			expect(refusal).toEqual(new UnlistedPositionError("next"));
-		});
-
-		it("refuses as disconnected while the server is unreachable", async () => {
-			using proxy = await FaultProxy.start(brokerUrl());
-			const broker = await brokers.connect({ servers: [proxy.url] });
-			await cutOff(proxy, () => broker.connected, systemClock);
-
-			const refusal = await rejectionOf(
-				broker.parking.redrive(
-					labelPrintOf(uniqueTestTopic().topic),
-					{ limit: 10 },
-					frameMover,
-					unbounded,
-				),
-			);
-
-			expect(refusal).toEqual(
-				expect.objectContaining({
-					constructor: TopologyReadRefusedError,
-					reason: "disconnected",
-				}),
-			);
-		});
-
 		describe("when its rules refuse the entries", () => {
 			it("moves nothing, rejecting with their refusal", async () => {
 				await labelPrint.park("first");
@@ -685,6 +545,167 @@ describe(NatsBroker, () => {
 					refusal: await refusal,
 					waiting: clock.pendingTimers - idle,
 				}).toEqual({ refusal: reason, waiting: 0 });
+			});
+		});
+
+		describe("when another redrive is still sending an entry after 10 s", () => {
+			it("refuses the entry, leaving it parked", async () => {
+				const clock = new FakeClock();
+				const redriver = await brokers.connect({ clock });
+				await labelPrint.park("first");
+				await inspector.manager.streams.delete(`flume__${token}__redrive`);
+				await using _ = await inProcessAnswers(
+					`flume.r.${token}.shipping.label_print`,
+				);
+				const idle = clock.pendingTimers;
+
+				const refusal = rejectionOf(
+					redriver.parking.redrive(
+						labelPrintOf(topic),
+						{ limit: 10 },
+						frameMover,
+						unbounded,
+					),
+				);
+				await untilWaitingPast(idle, clock);
+				clock.advance(PUBLISH_REQUEST_TIMEOUT_MS);
+
+				expect({
+					refusal: await refusal,
+					parked: await labelPrint.parked(),
+				}).toEqual({
+					refusal: expect.objectContaining({
+						constructor: TopologyWriteRefusedError,
+						reason: "unavailable",
+					}),
+					parked: ["first"],
+				});
+			});
+		});
+
+		describe("when the server never answers an entry's repeated send", () => {
+			it("refuses the entry, leaving it parked", async () => {
+				const clock = new FakeClock();
+				const redriver = await brokers.connect({ clock });
+				await labelPrint.park("first");
+				await inspector.manager.streams.delete(`flume__${token}__redrive`);
+				await using answers = await inProcessAnswers(
+					`flume.r.${token}.shipping.label_print`,
+				);
+				const idle = clock.pendingTimers;
+				const refusal = rejectionOf(
+					redriver.parking.redrive(
+						labelPrintOf(topic),
+						{ limit: 10 },
+						frameMover,
+						unbounded,
+					),
+				);
+				await untilWaitingPast(idle, clock);
+
+				answers.silence();
+				clock.advance(PUBLISH_REQUEST_TIMEOUT_MS - 200);
+
+				expect({
+					refusal: await refusal,
+					parked: await labelPrint.parked(),
+				}).toEqual({
+					refusal: expect.objectContaining({
+						constructor: TopologyWriteRefusedError,
+						reason: "unavailable",
+					}),
+					parked: ["first"],
+				});
+			});
+		});
+
+		describe("when no server answers for the redrive stream", () => {
+			it("refuses the entry, leaving it parked", async () => {
+				await labelPrint.park("first");
+				await inspector.manager.streams.delete(`flume__${token}__redrive`);
+				await inspector.manager.streams.add({
+					name: `flume__${token}__redrive`,
+					subjects: [`unanswered.${token}`],
+				});
+
+				const refusal = await rejectionOf(
+					broker.parking.redrive(
+						labelPrintOf(topic),
+						{ limit: 10 },
+						frameMover,
+						unbounded,
+					),
+				);
+
+				expect({ refusal, parked: await labelPrint.parked() }).toEqual({
+					refusal: expect.objectContaining({
+						constructor: TopologyWriteRefusedError,
+						reason: "unavailable",
+					}),
+					parked: ["first"],
+				});
+			});
+		});
+
+		describe("when its signal aborts", () => {
+			it("rejects with its reason, moving nothing", async () => {
+				await labelPrint.park("first");
+				const reason = new Error("the operator cancelled the redrive");
+
+				const refusal = await rejectionOf(
+					broker.parking.redrive(
+						labelPrintOf(topic),
+						{ limit: 10 },
+						frameMover,
+						AbortSignal.abort(reason),
+					),
+				);
+
+				expect({ refusal, parked: await labelPrint.parked() }).toEqual({
+					refusal: reason,
+					parked: ["first"],
+				});
+			});
+		});
+
+		describe("when it starts after no sequence", () => {
+			it("refuses the after it is given", async () => {
+				const broker = await brokers.connect();
+
+				const refusal = await rejectionOf(
+					broker.parking.redrive(
+						labelPrintOf(uniqueTestTopic().topic),
+						{ limit: 10, after: "next" },
+						frameMover,
+						unbounded,
+					),
+				);
+
+				expect(refusal).toEqual(new UnlistedPositionError("next"));
+			});
+		});
+
+		describe("when the server is unreachable", () => {
+			it("refuses as disconnected", async () => {
+				using proxy = await FaultProxy.start(brokerUrl());
+				const broker = await brokers.connect({ servers: [proxy.url] });
+				await cutOff(proxy, () => broker.connected, systemClock);
+
+				const refusal = await rejectionOf(
+					broker.parking.redrive(
+						labelPrintOf(uniqueTestTopic().topic),
+						{ limit: 10 },
+						frameMover,
+						unbounded,
+					),
+				);
+
+				expect(refusal).toEqual(
+					expect.objectContaining({
+						constructor: TopologyReadRefusedError,
+						reason: "disconnected",
+					}),
+				);
 			});
 		});
 	});

@@ -57,16 +57,18 @@ describe(RedisLink, () => {
 			expect(observer.events).toEqual([["dialFailed", refused], ["ready"]]);
 		});
 
-		it("rejects with a permanent failure and leaves nothing running", async () => {
-			client.refuseDials(wrongPassword);
+		describe("when a dial fails for good", () => {
+			it("rejects with the failure and leaves nothing running", async () => {
+				client.refuseDials(wrongPassword);
 
-			const rejection = await rejectionOf(link.connect(unaborted));
+				const rejection = await rejectionOf(link.connect(unaborted));
 
-			expect({
-				rejection,
-				dials: client.dials,
-				pendingTimers: clock.pendingTimers,
-			}).toEqual({ rejection: wrongPassword, dials: 1, pendingTimers: 0 });
+				expect({
+					rejection,
+					dials: client.dials,
+					pendingTimers: clock.pendingTimers,
+				}).toEqual({ rejection: wrongPassword, dials: 1, pendingTimers: 0 });
+			});
 		});
 	});
 
@@ -442,23 +444,25 @@ describe(RedisLink, () => {
 			expect([client.socketOpen, clock.pendingTimers]).toEqual([false, 0]);
 		});
 
-		it("rejects a connect it overtakes while the server has yet to answer the check", async () => {
-			await link.end();
-			client.fallSilentOnceOpen();
-			const rejection = rejectionOf(link.connect(unaborted));
-			await nextTurn();
-
-			await link.close();
-
-			expect(await rejection).toBeInstanceOf(BrokerClosedError);
-		});
-
 		it("closes a connection already ended", async () => {
 			await link.end();
 
 			await link.close();
 
 			expect(client.socketOpen).toBe(false);
+		});
+
+		describe("when it overtakes a connect whose check the server has yet to answer", () => {
+			it("rejects the connect", async () => {
+				await link.end();
+				client.fallSilentOnceOpen();
+				const rejection = rejectionOf(link.connect(unaborted));
+				await nextTurn();
+
+				await link.close();
+
+				expect(await rejection).toBeInstanceOf(BrokerClosedError);
+			});
 		});
 	});
 

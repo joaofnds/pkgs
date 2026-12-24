@@ -84,30 +84,6 @@ describe(untilAnswered, () => {
 		expect(requests.sentAt).toEqual([0, 15, 45, 105, 225, 465, 840, 1_215]);
 	});
 
-	it("rejects with the last failure once it has sent the request for thirty seconds", async () => {
-		const clock = new FakeClock();
-		const failure = new TimeoutError();
-		const requests = new FailingRequests({
-			clock,
-			failure,
-			takesMs: 15_000,
-		});
-
-		const rejection = rejectionOf(
-			untilAnswered(requests.send, { clock, random, signal: unaborted }),
-		);
-		await nextTurn();
-		clock.advance(firstDelayMs);
-
-		expect({
-			rejection: await rejection,
-			sentAt: requests.sentAt,
-		}).toEqual({
-			rejection: failure,
-			sentAt: [0, 15_000 + firstDelayMs],
-		});
-	});
-
 	it("sends a request the server refused for any other cause once", async () => {
 		const clock = new FakeClock();
 		const failure = apiError(JetStreamApiCodes.StreamNotFound);
@@ -121,44 +97,6 @@ describe(untilAnswered, () => {
 			rejection: failure,
 			sentAt: [0],
 		});
-	});
-
-	it("rejects with its signal's reason once the signal aborts, sending the request no more", async () => {
-		const clock = new FakeClock();
-		const requests = new FailingRequests({
-			clock,
-			failure: new TimeoutError(),
-		});
-		const caller = new AbortController();
-		const reason = new Error("the caller gave up");
-		const rejection = rejectionOf(
-			untilAnswered(requests.send, { clock, random, signal: caller.signal }),
-		);
-		await nextTurn();
-
-		caller.abort(reason);
-
-		expect({
-			rejection: await rejection,
-			sentAt: requests.sentAt,
-			pendingTimers: clock.pendingTimers,
-		}).toEqual({ rejection: reason, sentAt: [0], pendingTimers: 0 });
-	});
-
-	it("rejects with its signal's reason once the signal aborts while the server still owes an answer", async () => {
-		const caller = new AbortController();
-		const reason = new Error("the caller gave up");
-		const rejection = rejectionOf(
-			untilAnswered(() => new Promise(() => {}), {
-				clock: new FakeClock(),
-				random,
-				signal: caller.signal,
-			}),
-		);
-
-		caller.abort(reason);
-
-		expect(await rejection).toBe(reason);
 	});
 
 	it("sends nothing for a signal that has already aborted", async () => {
@@ -182,6 +120,74 @@ describe(untilAnswered, () => {
 			sentAt: [],
 		});
 	});
+
+	describe("when no answer comes for thirty seconds", () => {
+		it("rejects with the last failure", async () => {
+			const clock = new FakeClock();
+			const failure = new TimeoutError();
+			const requests = new FailingRequests({
+				clock,
+				failure,
+				takesMs: 15_000,
+			});
+
+			const rejection = rejectionOf(
+				untilAnswered(requests.send, { clock, random, signal: unaborted }),
+			);
+			await nextTurn();
+			clock.advance(firstDelayMs);
+
+			expect({
+				rejection: await rejection,
+				sentAt: requests.sentAt,
+			}).toEqual({
+				rejection: failure,
+				sentAt: [0, 15_000 + firstDelayMs],
+			});
+		});
+	});
+
+	describe("when the signal aborts", () => {
+		it("rejects with its reason, sending the request no more", async () => {
+			const clock = new FakeClock();
+			const requests = new FailingRequests({
+				clock,
+				failure: new TimeoutError(),
+			});
+			const caller = new AbortController();
+			const reason = new Error("the caller gave up");
+			const rejection = rejectionOf(
+				untilAnswered(requests.send, { clock, random, signal: caller.signal }),
+			);
+			await nextTurn();
+
+			caller.abort(reason);
+
+			expect({
+				rejection: await rejection,
+				sentAt: requests.sentAt,
+				pendingTimers: clock.pendingTimers,
+			}).toEqual({ rejection: reason, sentAt: [0], pendingTimers: 0 });
+		});
+	});
+
+	describe("when the signal aborts while the server still owes an answer", () => {
+		it("rejects with its reason", async () => {
+			const caller = new AbortController();
+			const reason = new Error("the caller gave up");
+			const rejection = rejectionOf(
+				untilAnswered(() => new Promise(() => {}), {
+					clock: new FakeClock(),
+					random,
+					signal: caller.signal,
+				}),
+			);
+
+			caller.abort(reason);
+
+			expect(await rejection).toBe(reason);
+		});
+	});
 });
 
 describe(unlessMissing, () => {
@@ -194,12 +200,14 @@ describe(unlessMissing, () => {
 		).toBeUndefined();
 	});
 
-	it("rejects with any other refusal", async () => {
-		const refusal = apiError(JetStreamApiCodes.NoMessageFound);
+	describe("when the server refuses the request for another reason", () => {
+		it("rejects with the refusal", async () => {
+			const refusal = apiError(JetStreamApiCodes.NoMessageFound);
 
-		expect(
-			await rejectionOf(unlessMissing(() => Promise.reject(refusal))),
-		).toBe(refusal);
+			expect(
+				await rejectionOf(unlessMissing(() => Promise.reject(refusal))),
+			).toBe(refusal);
+		});
 	});
 });
 

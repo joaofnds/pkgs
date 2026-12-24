@@ -102,38 +102,6 @@ describe(RedisBroker, () => {
 			expect(page).toEqual([]);
 		});
 
-		it("refuses an after that is not a stream id", async () => {
-			const broker = await brokers.connect();
-
-			const refusal = await rejectionOf(
-				parkingListed(broker, chargeOf(uniqueTopic()), {
-					limit: 10,
-					after: "next",
-				}),
-			);
-
-			expect(refusal).toEqual(new UnlistedPositionError("next"));
-		});
-
-		it("refuses as disconnected while the server is unreachable", async () => {
-			using proxy = await FaultProxy.start(brokerUrl());
-			const broker = await brokers.connect({ url: proxy.url });
-			await cutOff(proxy, () => broker.connected, systemClock);
-
-			const refusal = await rejectionOf(
-				parkingListed(broker, chargeOf(uniqueTopic()), {
-					limit: 10,
-				}),
-			);
-
-			expect(refusal).toEqual(
-				expect.objectContaining({
-					constructor: TopologyReadRefusedError,
-					reason: "disconnected",
-				}),
-			);
-		});
-
 		describe("when the parking key holds another type", () => {
 			it("rejects as lost, keeping the server's error", async () => {
 				const charge = chargeOf(uniqueTopic());
@@ -169,6 +137,42 @@ describe(RedisBroker, () => {
 						constructor: TopologyReadRefusedError,
 						reason: "permission",
 						cause: errorReply("NOPERM"),
+					}),
+				);
+			});
+		});
+
+		describe("when it starts after no stream id", () => {
+			it("refuses the after it is given", async () => {
+				const broker = await brokers.connect();
+
+				const refusal = await rejectionOf(
+					parkingListed(broker, chargeOf(uniqueTopic()), {
+						limit: 10,
+						after: "next",
+					}),
+				);
+
+				expect(refusal).toEqual(new UnlistedPositionError("next"));
+			});
+		});
+
+		describe("when the server is unreachable", () => {
+			it("refuses as disconnected", async () => {
+				using proxy = await FaultProxy.start(brokerUrl());
+				const broker = await brokers.connect({ url: proxy.url });
+				await cutOff(proxy, () => broker.connected, systemClock);
+
+				const refusal = await rejectionOf(
+					parkingListed(broker, chargeOf(uniqueTopic()), {
+						limit: 10,
+					}),
+				);
+
+				expect(refusal).toEqual(
+					expect.objectContaining({
+						constructor: TopologyReadRefusedError,
+						reason: "disconnected",
 					}),
 				);
 			});

@@ -21,18 +21,22 @@ describe(Event, () => {
 		});
 	});
 
-	it.each([0, 1.5, Number.MAX_SAFE_INTEGER + 1])(
-		"refuses a delivery count of %p",
-		(deliveryCount) => {
-			expect(() => new Event({ ...props, deliveryCount })).toThrow(
-				anError(InvalidDeliveryError, { field: "count" }),
-			);
-		},
-	);
+	describe("when its delivery count is no count of deliveries", () => {
+		it.each([0, 1.5, Number.MAX_SAFE_INTEGER + 1])(
+			"refuses a count of %p",
+			(deliveryCount) => {
+				expect(() => new Event({ ...props, deliveryCount })).toThrow(
+					anError(InvalidDeliveryError, { field: "count" }),
+				);
+			},
+		);
+	});
 
-	it("refuses an invalid dispatch date", () => {
-		expect(
-			() => new Event({ ...props, dispatchedAt: new Date(Number.NaN) }),
-		).toThrow(anError(InvalidDeliveryError, { field: "dispatch date" }));
+	describe("when its dispatch date is invalid", () => {
+		it("refuses it", () => {
+			expect(
+				() => new Event({ ...props, dispatchedAt: new Date(Number.NaN) }),
+			).toThrow(anError(InvalidDeliveryError, { field: "dispatch date" }));
+		});
 	});
 });

@@ -12,26 +12,6 @@ describe(untilAborted, () => {
 		);
 	});
 
-	it("rejects at once with the reason of a signal already aborted", async () => {
-		const reason = new Error("gave up");
-
-		expect(
-			await rejectionOf(
-				untilAborted(Promise.resolve("done"), AbortSignal.abort(reason)),
-			),
-		).toBe(reason);
-	});
-
-	it("rejects with the work's own failure", async () => {
-		const failure = new Error("refused");
-
-		expect(
-			await rejectionOf(
-				untilAborted(Promise.reject(failure), new AbortController().signal),
-			),
-		).toBe(failure);
-	});
-
 	describe("when the signal aborts first", () => {
 		it("rejects with the signal's reason", async () => {
 			const controller = new AbortController();
@@ -58,6 +38,30 @@ describe(untilAborted, () => {
 			await nextTurn();
 
 			expect(await waiting).toBe(reason);
+		});
+	});
+
+	describe("when the signal has aborted already", () => {
+		it("rejects at once with its reason", async () => {
+			const reason = new Error("gave up");
+
+			expect(
+				await rejectionOf(
+					untilAborted(Promise.resolve("done"), AbortSignal.abort(reason)),
+				),
+			).toBe(reason);
+		});
+	});
+
+	describe("when the work fails", () => {
+		it("rejects with its failure", async () => {
+			const failure = new Error("refused");
+
+			expect(
+				await rejectionOf(
+					untilAborted(Promise.reject(failure), new AbortController().signal),
+				),
+			).toBe(failure);
 		});
 	});
 });

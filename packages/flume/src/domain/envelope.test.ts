@@ -76,80 +76,6 @@ describe(Envelope, () => {
 	});
 
 	it.each([
-		["an earlier", "02"],
-		["a later", "04"],
-	])("refuses a frame of %s version as unsupported", (_, version) => {
-		const bytes = Uint8Array.fromHex(
-			`${version}001340977000000000000001000100017065ff`,
-		);
-
-		expect(() => Envelope.parse(bytes)).toThrow(
-			anError(UnsupportedEnvelopeVersionError, {
-				version: Number.parseInt(version, 16),
-			}),
-		);
-	});
-
-	it.each([
-		["with no bytes", "", "version"],
-		["cut inside the fixed header", "0300134097", "header length"],
-		[
-			"cut inside the identity",
-			"0300134097700000000000000100010001",
-			"payload length",
-		],
-		[
-			"cut inside the payload",
-			"03001340977000000000000001000100027065ff",
-			"payload length",
-		],
-		[
-			"running past its payload",
-			"03001340977000000000000001000100017065ff00",
-			"payload length",
-		],
-		[
-			"whose header length runs past the frame",
-			"03001840977000000000000001000100017065ff",
-			"payload length",
-		],
-		[
-			"whose header length ends inside the identity",
-			"03001240977000000000000001000100027065ff",
-			"identity length",
-		],
-	])("refuses as invalid a frame %s, naming its %s", (_, hex, field) => {
-		expect(() => Envelope.parse(Uint8Array.fromHex(hex))).toThrow(
-			anError(InvalidEnvelopeError, { field }),
-		);
-	});
-
-	it("rejects oversized input", () => {
-		expect(() =>
-			Envelope.parse(new Uint8Array(MAX_LIVE_FRAME_BYTES + 1)),
-		).toThrow(
-			anError(FrameTooLargeError, {
-				size: MAX_LIVE_FRAME_BYTES + 1,
-				maximum: MAX_LIVE_FRAME_BYTES,
-			}),
-		);
-	});
-
-	it.each([
-		["not a number", Number.NaN],
-		["fractional", 42.5],
-		["past the date range", 8.64e15 + 1],
-		["before the date range", -8.64e15 - 1],
-	])("rejects a timestamp that is %s", (_, time) => {
-		const frame = envelopeBytes(id, new Uint8Array());
-		new DataView(frame.buffer).setFloat64(TIMESTAMP_OFFSET, time);
-
-		expect(() => Envelope.parse(frame)).toThrow(
-			anError(InvalidEnvelopeError, { field: "timestamp" }),
-		);
-	});
-
-	it.each([
 		["the latest", 8.64e15],
 		["the earliest", -8.64e15],
 	])("reads %s time a date can hold", (_, time) => {
@@ -158,51 +84,6 @@ describe(Envelope, () => {
 
 		expect(Envelope.parse(frame).dispatchedAt.getTime()).toBe(time);
 	});
-
-	it("refuses an invalid date at construction", () => {
-		const dispatchedAt = new Date(Number.NaN);
-
-		expect(
-			() => new Envelope({ id, dispatchedAt, payload: new Uint8Array() }),
-		).toThrow(anError(InvalidEnvelopeError, { field: "timestamp" }));
-	});
-
-	it("refuses a payload past its limit at construction", () => {
-		const payload = new Uint8Array(MAX_PAYLOAD_BYTES + 1);
-
-		expect(
-			() => new Envelope({ id, dispatchedAt: new Date(0), payload }),
-		).toThrow(
-			anError(FrameTooLargeError, {
-				size: MAX_PAYLOAD_BYTES + 1,
-				maximum: MAX_PAYLOAD_BYTES,
-			}),
-		);
-	});
-
-	it.each<[string, string, string, abstract new (...args: never[]) => Error]>([
-		["an uppercase producer", "Billing", "order-42", InvalidNameError],
-		[
-			"a producer led by a byte order mark",
-			"\uFEFFbilling",
-			"order-42",
-			InvalidNameError,
-		],
-		["a 65-character producer", "a".repeat(65), "order-42", InvalidNameError],
-		["an event id with a space", "billing", "order 42", InvalidEventIdError],
-	])(
-		"refuses a frame carrying %s, naming its identity",
-		(_, producer, value, cause) => {
-			const frame = frameWithIdentity({ producer, value });
-
-			expect(() => Envelope.parse(frame)).toThrow(
-				anError(InvalidEnvelopeError, {
-					field: "identity",
-					cause: anError(cause),
-				}),
-			);
-		},
-	);
 
 	describe("when a driver writes over the buffer it was read from", () => {
 		it("keeps its payload", () => {
@@ -213,6 +94,148 @@ describe(Envelope, () => {
 			received.fill(0);
 
 			expect(parsed.payload).toEqual(payload);
+		});
+	});
+
+	describe("when a frame has a version it does not read", () => {
+		it.each([
+			["an earlier", "02"],
+			["a later", "04"],
+		])("refuses %s version as unsupported", (_, version) => {
+			const bytes = Uint8Array.fromHex(
+				`${version}001340977000000000000001000100017065ff`,
+			);
+
+			expect(() => Envelope.parse(bytes)).toThrow(
+				anError(UnsupportedEnvelopeVersionError, {
+					version: Number.parseInt(version, 16),
+				}),
+			);
+		});
+	});
+
+	describe("when a frame's lengths disagree with its bytes", () => {
+		it.each([
+			["with no bytes", "", "version"],
+			["cut inside the fixed header", "0300134097", "header length"],
+			[
+				"cut inside the identity",
+				"0300134097700000000000000100010001",
+				"payload length",
+			],
+			[
+				"cut inside the payload",
+				"03001340977000000000000001000100027065ff",
+				"payload length",
+			],
+			[
+				"running past its payload",
+				"03001340977000000000000001000100017065ff00",
+				"payload length",
+			],
+			[
+				"whose header length runs past the frame",
+				"03001840977000000000000001000100017065ff",
+				"payload length",
+			],
+			[
+				"whose header length ends inside the identity",
+				"03001240977000000000000001000100027065ff",
+				"identity length",
+			],
+		])("refuses one %s, naming its %s", (_, hex, field) => {
+			expect(() => Envelope.parse(Uint8Array.fromHex(hex))).toThrow(
+				anError(InvalidEnvelopeError, { field }),
+			);
+		});
+	});
+
+	describe("when a frame is past its size bound", () => {
+		it("rejects it", () => {
+			expect(() =>
+				Envelope.parse(new Uint8Array(MAX_LIVE_FRAME_BYTES + 1)),
+			).toThrow(
+				anError(FrameTooLargeError, {
+					size: MAX_LIVE_FRAME_BYTES + 1,
+					maximum: MAX_LIVE_FRAME_BYTES,
+				}),
+			);
+		});
+	});
+
+	describe("when a frame's timestamp is no date", () => {
+		it.each([
+			["not a number", Number.NaN],
+			["fractional", 42.5],
+			["past the date range", 8.64e15 + 1],
+			["before the date range", -8.64e15 - 1],
+		])("rejects a timestamp that is %s", (_, time) => {
+			const frame = envelopeBytes(id, new Uint8Array());
+			new DataView(frame.buffer).setFloat64(TIMESTAMP_OFFSET, time);
+
+			expect(() => Envelope.parse(frame)).toThrow(
+				anError(InvalidEnvelopeError, { field: "timestamp" }),
+			);
+		});
+	});
+
+	describe("when a frame's identity breaks a name rule", () => {
+		it.each<[string, string, string, abstract new (...args: never[]) => Error]>(
+			[
+				["an uppercase producer", "Billing", "order-42", InvalidNameError],
+				[
+					"a producer led by a byte order mark",
+					"\uFEFFbilling",
+					"order-42",
+					InvalidNameError,
+				],
+				[
+					"a 65-character producer",
+					"a".repeat(65),
+					"order-42",
+					InvalidNameError,
+				],
+				[
+					"an event id with a space",
+					"billing",
+					"order 42",
+					InvalidEventIdError,
+				],
+			],
+		)("refuses %s, naming the identity", (_, producer, value, cause) => {
+			const frame = frameWithIdentity({ producer, value });
+
+			expect(() => Envelope.parse(frame)).toThrow(
+				anError(InvalidEnvelopeError, {
+					field: "identity",
+					cause: anError(cause),
+				}),
+			);
+		});
+	});
+
+	describe("when constructed with an invalid date", () => {
+		it("refuses it", () => {
+			const dispatchedAt = new Date(Number.NaN);
+
+			expect(
+				() => new Envelope({ id, dispatchedAt, payload: new Uint8Array() }),
+			).toThrow(anError(InvalidEnvelopeError, { field: "timestamp" }));
+		});
+	});
+
+	describe("when constructed with a payload past its limit", () => {
+		it("refuses it", () => {
+			const payload = new Uint8Array(MAX_PAYLOAD_BYTES + 1);
+
+			expect(
+				() => new Envelope({ id, dispatchedAt: new Date(0), payload }),
+			).toThrow(
+				anError(FrameTooLargeError, {
+					size: MAX_PAYLOAD_BYTES + 1,
+					maximum: MAX_PAYLOAD_BYTES,
+				}),
+			);
 		});
 	});
 });

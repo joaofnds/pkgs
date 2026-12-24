@@ -245,128 +245,6 @@ describe(RedisBroker, () => {
 			});
 		});
 
-		it("refuses as unavailable once 11 attempts were aborted by other redrives, leaving the page parked", async () => {
-			using proxy = await FaultProxy.start(brokerUrl());
-			const charge = await server.parking.redrivable("1-0");
-			const broker = await brokers.connect({
-				instance: createFlumeInstance({
-					clock: systemClock,
-					random: new FakeRandom(0),
-				}),
-				url: proxy.url,
-			});
-
-			const { outcome, held: attempts } = await new HeldCommands(
-				proxy,
-				"EXEC",
-			).whileEveryHeld(
-				() => server.client.set(unparkMarkKey(charge), ""),
-				() => redriving(broker, charge, { limit: 1 }),
-			);
-
-			expect({
-				outcome,
-				attempts,
-				parked: await server.parking.parkedIds(charge),
-			}).toEqual({
-				outcome: {
-					status: "rejected",
-					reason: expect.objectContaining({
-						constructor: TopologyReadRefusedError,
-						reason: "unavailable",
-						cause: expect.any(TransactionContendedError),
-					}),
-				},
-				attempts: 11,
-				parked: ["1-0"],
-			});
-		});
-
-		it("refuses an after that is not a stream id", async () => {
-			const broker = await brokers.connect();
-
-			const refusal = await rejectionOf(
-				redriving(broker, chargeOf(uniqueTopic()), {
-					limit: 10,
-					after: "next",
-				}),
-			);
-
-			expect(refusal).toEqual(new UnlistedPositionError("next"));
-		});
-
-		it("refuses as disconnected while the server is unreachable", async () => {
-			using proxy = await FaultProxy.start(brokerUrl());
-			const broker = await brokers.connect({ url: proxy.url });
-			await cutOff(proxy, () => broker.connected, systemClock);
-
-			const refusal = await rejectionOf(
-				redriving(broker, chargeOf(uniqueTopic()), {
-					limit: 10,
-				}),
-			);
-
-			expect(refusal).toEqual(
-				expect.objectContaining({
-					constructor: TopologyReadRefusedError,
-					reason: "disconnected",
-				}),
-			);
-		});
-
-		it("rejects with its signal's reason once that aborts while the server is unreachable", async () => {
-			using proxy = await FaultProxy.start(brokerUrl());
-			const broker = await brokers.connect({ url: proxy.url });
-			await cutOff(proxy, () => broker.connected, systemClock);
-			const reason = new Error("the caller gave up");
-
-			const rejection = await rejectionOf(
-				broker.parking.redrive(
-					chargeOf(uniqueTopic()),
-					{ limit: 10 },
-					frameMover,
-					AbortSignal.abort(reason),
-				),
-			);
-
-			expect(rejection).toBe(reason);
-		});
-
-		it("refuses as disconnected while its transaction connection is down", async () => {
-			using proxy = await FaultProxy.start(brokerUrl());
-			const instance = createFlumeInstance({ clock: systemClock, random });
-			const broker = await brokers.connect({ instance, url: proxy.url });
-			proxy.refuseNew();
-			const transaction = (await server.connections.of(instance.id)).find(
-				({ name }) => name.endsWith(":transaction"),
-			);
-			await server.client.sendCommand([
-				"CLIENT",
-				"KILL",
-				"ID",
-				String(transaction?.id),
-			]);
-			await pollUntil(
-				"the broker reads disconnected",
-				() => !broker.connected,
-				5_000,
-				systemClock,
-			);
-
-			const refusal = await rejectionOf(
-				redriving(broker, chargeOf(uniqueTopic()), {
-					limit: 10,
-				}),
-			);
-
-			expect(refusal).toEqual(
-				expect.objectContaining({
-					constructor: TopologyReadRefusedError,
-					reason: "disconnected",
-				}),
-			);
-		});
-
 		describe("when the redrive stream is gone", () => {
 			it("rejects as lost, leaving the page parked", async () => {
 				const { broker, sub } = await brokers.declare();
@@ -506,6 +384,136 @@ describe(RedisBroker, () => {
 					expect.objectContaining({
 						constructor: TopologyWriteRefusedError,
 						reason: "unavailable",
+					}),
+				);
+			});
+		});
+
+		describe("when other redrives abort 11 attempts", () => {
+			it("refuses as unavailable, leaving the page parked", async () => {
+				using proxy = await FaultProxy.start(brokerUrl());
+				const charge = await server.parking.redrivable("1-0");
+				const broker = await brokers.connect({
+					instance: createFlumeInstance({
+						clock: systemClock,
+						random: new FakeRandom(0),
+					}),
+					url: proxy.url,
+				});
+
+				const { outcome, held: attempts } = await new HeldCommands(
+					proxy,
+					"EXEC",
+				).whileEveryHeld(
+					() => server.client.set(unparkMarkKey(charge), ""),
+					() => redriving(broker, charge, { limit: 1 }),
+				);
+
+				expect({
+					outcome,
+					attempts,
+					parked: await server.parking.parkedIds(charge),
+				}).toEqual({
+					outcome: {
+						status: "rejected",
+						reason: expect.objectContaining({
+							constructor: TopologyReadRefusedError,
+							reason: "unavailable",
+							cause: expect.any(TransactionContendedError),
+						}),
+					},
+					attempts: 11,
+					parked: ["1-0"],
+				});
+			});
+		});
+
+		describe("when it starts after no stream id", () => {
+			it("refuses the after it is given", async () => {
+				const broker = await brokers.connect();
+
+				const refusal = await rejectionOf(
+					redriving(broker, chargeOf(uniqueTopic()), {
+						limit: 10,
+						after: "next",
+					}),
+				);
+
+				expect(refusal).toEqual(new UnlistedPositionError("next"));
+			});
+		});
+
+		describe("when the server is unreachable", () => {
+			it("refuses as disconnected", async () => {
+				using proxy = await FaultProxy.start(brokerUrl());
+				const broker = await brokers.connect({ url: proxy.url });
+				await cutOff(proxy, () => broker.connected, systemClock);
+
+				const refusal = await rejectionOf(
+					redriving(broker, chargeOf(uniqueTopic()), {
+						limit: 10,
+					}),
+				);
+
+				expect(refusal).toEqual(
+					expect.objectContaining({
+						constructor: TopologyReadRefusedError,
+						reason: "disconnected",
+					}),
+				);
+			});
+
+			it("rejects with its signal's reason once that aborts", async () => {
+				using proxy = await FaultProxy.start(brokerUrl());
+				const broker = await brokers.connect({ url: proxy.url });
+				await cutOff(proxy, () => broker.connected, systemClock);
+				const reason = new Error("the caller gave up");
+
+				const rejection = await rejectionOf(
+					broker.parking.redrive(
+						chargeOf(uniqueTopic()),
+						{ limit: 10 },
+						frameMover,
+						AbortSignal.abort(reason),
+					),
+				);
+
+				expect(rejection).toBe(reason);
+			});
+		});
+
+		describe("when its transaction connection is down", () => {
+			it("refuses as disconnected", async () => {
+				using proxy = await FaultProxy.start(brokerUrl());
+				const instance = createFlumeInstance({ clock: systemClock, random });
+				const broker = await brokers.connect({ instance, url: proxy.url });
+				proxy.refuseNew();
+				const transaction = (await server.connections.of(instance.id)).find(
+					({ name }) => name.endsWith(":transaction"),
+				);
+				await server.client.sendCommand([
+					"CLIENT",
+					"KILL",
+					"ID",
+					String(transaction?.id),
+				]);
+				await pollUntil(
+					"the broker reads disconnected",
+					() => !broker.connected,
+					5_000,
+					systemClock,
+				);
+
+				const refusal = await rejectionOf(
+					redriving(broker, chargeOf(uniqueTopic()), {
+						limit: 10,
+					}),
+				);
+
+				expect(refusal).toEqual(
+					expect.objectContaining({
+						constructor: TopologyReadRefusedError,
+						reason: "disconnected",
 					}),
 				);
 			});

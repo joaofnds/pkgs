@@ -58,56 +58,6 @@ describe(topologyRead, () => {
 		expect(await topologyRead(UP, async () => "entry")).toBe("entry");
 	});
 
-	it("refuses the read as disconnected without asking while the connection is down", async () => {
-		let asked = false;
-
-		const refusal = await rejectionOf(
-			topologyRead(DOWN, async () => {
-				asked = true;
-			}),
-		);
-
-		expect({ refusal, asked }).toEqual({
-			refusal: expect.objectContaining({
-				constructor: TopologyReadRefusedError,
-				reason: "disconnected",
-			}),
-			asked: false,
-		});
-	});
-
-	it.each([
-		...CLEARS_BY_ITSELF.map((row) => ({ ...row, reason: "unavailable" })),
-		{ cause: "a denied request", failure: DENIED, reason: "permission" },
-	])("refuses the read as $reason for $cause", async ({ failure, reason }) => {
-		const refusal = await rejectionOf(
-			topologyRead(UP, () => Promise.reject(failure)),
-		);
-
-		expect(refusal).toEqual(
-			expect.objectContaining({
-				constructor: TopologyReadRefusedError,
-				reason,
-				cause: failure,
-			}),
-		);
-	});
-
-	it.each([
-		{
-			failed: "the refusal of a write made within the read",
-			failure: new TopologyWriteRefusedError("unavailable"),
-		},
-		{
-			failed: "an answer no code it knows names",
-			failure: apiError(JetStreamApiCodes.StreamNotFound),
-		},
-	])("passes on $failed", async ({ failure }) => {
-		expect(
-			await rejectionOf(topologyRead(UP, () => Promise.reject(failure))),
-		).toBe(failure);
-	});
-
 	describe("when its connection breaks before the reply", () => {
 		it.each([
 			{ cause: "a request left unanswered", failure: new TimeoutError() },
@@ -131,6 +81,62 @@ describe(topologyRead, () => {
 			);
 		});
 	});
+
+	describe("when the connection is down", () => {
+		it("refuses the read as disconnected without asking", async () => {
+			let asked = false;
+
+			const refusal = await rejectionOf(
+				topologyRead(DOWN, async () => {
+					asked = true;
+				}),
+			);
+
+			expect({ refusal, asked }).toEqual({
+				refusal: expect.objectContaining({
+					constructor: TopologyReadRefusedError,
+					reason: "disconnected",
+				}),
+				asked: false,
+			});
+		});
+	});
+
+	describe("when the server refuses the read", () => {
+		it.each([
+			...CLEARS_BY_ITSELF.map((row) => ({ ...row, reason: "unavailable" })),
+			{ cause: "a denied request", failure: DENIED, reason: "permission" },
+		])("refuses it as $reason for $cause", async ({ failure, reason }) => {
+			const refusal = await rejectionOf(
+				topologyRead(UP, () => Promise.reject(failure)),
+			);
+
+			expect(refusal).toEqual(
+				expect.objectContaining({
+					constructor: TopologyReadRefusedError,
+					reason,
+					cause: failure,
+				}),
+			);
+		});
+	});
+
+	describe("when the read fails for another reason", () => {
+		it.each([
+			{
+				failed: "the refusal of a write made within the read",
+				failure: new TopologyWriteRefusedError("unavailable"),
+			},
+			{
+				failed: "an answer no code it knows names",
+				failure: apiError(JetStreamApiCodes.StreamNotFound),
+			},
+		])("passes on $failed", async ({ failure }) => {
+			expect(
+				await rejectionOf(topologyRead(UP, () => Promise.reject(failure))),
+			).toBe(failure);
+		});
+	});
 });
 
 describe(topologyWrite, () => {
@@ -138,36 +144,40 @@ describe(topologyWrite, () => {
 		expect(await topologyWrite(async () => "stored")).toBe("stored");
 	});
 
-	it.each([
-		...[...CLEARS_BY_ITSELF, ...CUT_OFF].map((row) => ({
-			...row,
-			reason: "unavailable",
-		})),
-		{
-			cause: "a server short of memory",
-			failure: apiError(10028),
-			reason: "memory",
-		},
-		{ cause: "a denied request", failure: DENIED, reason: "permission" },
-	])("refuses the write as $reason for $cause", async ({ failure, reason }) => {
-		const refusal = await rejectionOf(
-			topologyWrite(() => Promise.reject(failure)),
-		);
+	describe("when the server refuses the write", () => {
+		it.each([
+			...[...CLEARS_BY_ITSELF, ...CUT_OFF].map((row) => ({
+				...row,
+				reason: "unavailable",
+			})),
+			{
+				cause: "a server short of memory",
+				failure: apiError(10028),
+				reason: "memory",
+			},
+			{ cause: "a denied request", failure: DENIED, reason: "permission" },
+		])("refuses it as $reason for $cause", async ({ failure, reason }) => {
+			const refusal = await rejectionOf(
+				topologyWrite(() => Promise.reject(failure)),
+			);
 
-		expect(refusal).toEqual(
-			expect.objectContaining({
-				constructor: TopologyWriteRefusedError,
-				reason,
-				cause: failure,
-			}),
-		);
+			expect(refusal).toEqual(
+				expect.objectContaining({
+					constructor: TopologyWriteRefusedError,
+					reason,
+					cause: failure,
+				}),
+			);
+		});
 	});
 
-	it("passes on an answer no code it knows names", async () => {
-		const failure = apiError(JetStreamApiCodes.StreamNotFound);
+	describe("when the write fails for another reason", () => {
+		it("passes on an answer no code it knows names", async () => {
+			const failure = apiError(JetStreamApiCodes.StreamNotFound);
 
-		expect(
-			await rejectionOf(topologyWrite(() => Promise.reject(failure))),
-		).toBe(failure);
+			expect(
+				await rejectionOf(topologyWrite(() => Promise.reject(failure))),
+			).toBe(failure);
+		});
 	});
 });

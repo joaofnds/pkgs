@@ -24,22 +24,6 @@ describe(listedConsumers, () => {
 		}).toEqual({ listed: names, offsets: [0, 2, 4] });
 	});
 
-	it("rejects naming each consumer whose server did not answer", async () => {
-		const server = new FakeConsumerList({
-			names: ["a", "b", "c"],
-			pageSize: 3,
-			unanswered: ["b"],
-		});
-
-		expect(await rejectionOf(listedConsumers(server, STREAM))).toEqual(
-			expect.objectContaining({
-				constructor: ConsumerListIncompleteError,
-				stream: STREAM,
-				missing: ["b"],
-			}),
-		);
-	});
-
 	it("lists a consumer created after the page before", async () => {
 		const server = new FakeConsumerList({
 			names: ["a", "b", "c", "d"],
@@ -76,6 +60,24 @@ describe(listedConsumers, () => {
 
 			expect(await rejectionOf(listedConsumers(server, STREAM))).toBeInstanceOf(
 				ConsumerListIncompleteError,
+			);
+		});
+	});
+
+	describe("when a consumer's server does not answer", () => {
+		it("rejects naming each such consumer", async () => {
+			const server = new FakeConsumerList({
+				names: ["a", "b", "c"],
+				pageSize: 3,
+				unanswered: ["b"],
+			});
+
+			expect(await rejectionOf(listedConsumers(server, STREAM))).toEqual(
+				expect.objectContaining({
+					constructor: ConsumerListIncompleteError,
+					stream: STREAM,
+					missing: ["b"],
+				}),
 			);
 		});
 	});

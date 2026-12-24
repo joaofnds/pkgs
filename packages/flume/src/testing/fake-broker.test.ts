@@ -95,14 +95,6 @@ describe(FakeBroker, () => {
 		expect(delivered[0].invalidFrame).toBe(invalidFrame);
 	});
 
-	it("rejects a hand-back a test makes it fail", async () => {
-		const refusal = new Error("nack unconfirmed");
-		broker.failHandBacksWith(refusal);
-		await broker.deliverFresh(sub, { id: "1", body: new Uint8Array() });
-
-		expect(await rejectionOf(delivered[0].nack(0))).toBe(refusal);
-	});
-
 	it("reports a running consumer as consuming", () => {
 		expect(broker.isConsuming(sub)).toBe(true);
 	});
@@ -114,81 +106,6 @@ describe(FakeBroker, () => {
 		await running.stop();
 
 		expect(broker.isConsuming(audit)).toBe(false);
-	});
-
-	it("refuses a redelivery with a fresh-delivery count", async () => {
-		expect(
-			await rejectionOf(
-				broker.redeliver(sub, { id: "1", body: new Uint8Array(), count: 1 }),
-			),
-		).toEqual(
-			anError(FakeBrokerMisuseError, { misuse: "fresh-redelivery-count" }),
-		);
-	});
-
-	it("refuses to deliver to a subscription with no consumer", async () => {
-		const other = ordersSubscription("other");
-
-		expect(
-			await rejectionOf(
-				broker.deliverFresh(other, { id: "1", body: new Uint8Array() }),
-			),
-		).toEqual(
-			anError(FakeBrokerMisuseError, { misuse: "unregistered-consumer" }),
-		);
-	});
-
-	it("refuses to deliver while its connection is dropped", async () => {
-		broker.dropConnection();
-
-		const refusal = await rejectionOf(
-			broker.deliverFresh(sub, { id: "1", body: new Uint8Array() }),
-		);
-
-		expect(refusal).toEqual(
-			anError(FakeBrokerMisuseError, {
-				misuse: "delivered-while-disconnected",
-				subject: sub.key(),
-			}),
-		);
-	});
-
-	it("refuses to deliver to a stopped consumer", async () => {
-		const audit = ordersSubscription("audit");
-		const running = await consumeDeclared(broker, audit, async () => {});
-		await running.stop();
-
-		expect(
-			await rejectionOf(
-				broker.deliverFresh(audit, { id: "1", body: new Uint8Array() }),
-			),
-		).toEqual(anError(FakeBrokerMisuseError, { misuse: "stopped-consumer" }));
-	});
-
-	it("fails delivered acks with the seeded error, leaving the message unacked", async () => {
-		const seeded = new Error("ack rejected");
-		broker.failAcksWith(seeded);
-
-		const msg = await broker.deliverFresh(sub, {
-			id: "1",
-			body: new Uint8Array(),
-		});
-
-		expect(await rejectionOf(msg.ack())).toBe(seeded);
-		expect(msg.acked).toBe(false);
-	});
-
-	it("fails delivered parks with the seeded error, leaving the message unparked", async () => {
-		const seeded = new Error("parking refused");
-		broker.failParksWith(seeded);
-
-		const msg = await broker.deliverFresh(sub, {
-			id: "1",
-			body: new Uint8Array(),
-		});
-
-		expect(await rejectionOf(msg.park(msg.body, unbounded))).toBe(seeded);
-		expect(broker.parkedBy(sub)).toHaveLength(0);
 	});
 
 	it("records every published message", async () => {
@@ -210,54 +127,6 @@ describe(FakeBroker, () => {
 		expect(broker.publishedTo("b").map(({ body }) => body)).toEqual([
 			Uint8Array.of(2),
 		]);
-	});
-
-	it("rejects a publish to a topic that was never created as lost", async () => {
-		const publishing = broker.publish(
-			new Topic("a"),
-			new Uint8Array([1]),
-			eventId,
-		);
-
-		expect(await rejectionOf(publishing)).toEqual(
-			anError(PublishRejectedError, { reason: "lost", eventId }),
-		);
-	});
-
-	it("refuses publishes with the seeded cause and the event id, recording nothing", async () => {
-		broker.refusePublishes("disconnected");
-
-		const publishing = broker.publish(
-			new Topic("a"),
-			new Uint8Array([1]),
-			eventId,
-		);
-
-		expect(await rejectionOf(publishing)).toEqual(
-			anError(PublishRefusedError, {
-				reason: "disconnected",
-				eventId,
-			}),
-		);
-		expect(broker.published).toHaveLength(0);
-	});
-
-	it("rejects publishes with the seeded cause and the event id, recording nothing", async () => {
-		broker.rejectPublishes("not-declared");
-
-		const publishing = broker.publish(
-			new Topic("a"),
-			new Uint8Array([1]),
-			eventId,
-		);
-
-		expect(await rejectionOf(publishing)).toEqual(
-			anError(PublishRejectedError, {
-				reason: "not-declared",
-				eventId,
-			}),
-		);
-		expect(broker.published).toHaveLength(0);
 	});
 
 	describe("when a member stops holding a delivery", () => {
@@ -291,6 +160,145 @@ describe(FakeBroker, () => {
 			await fresh.park(fresh.body, unbounded);
 
 			expect(broker.parkedBy(sub)).toHaveLength(1);
+		});
+	});
+
+	describe("when a test makes a settlement fail", () => {
+		it("rejects a hand-back with the seeded error", async () => {
+			const refusal = new Error("nack unconfirmed");
+			broker.failHandBacksWith(refusal);
+			await broker.deliverFresh(sub, { id: "1", body: new Uint8Array() });
+
+			expect(await rejectionOf(delivered[0].nack(0))).toBe(refusal);
+		});
+
+		it("rejects an acknowledgement with the seeded error, leaving the message unacked", async () => {
+			const seeded = new Error("ack rejected");
+			broker.failAcksWith(seeded);
+
+			const msg = await broker.deliverFresh(sub, {
+				id: "1",
+				body: new Uint8Array(),
+			});
+
+			expect(await rejectionOf(msg.ack())).toBe(seeded);
+			expect(msg.acked).toBe(false);
+		});
+
+		it("rejects a parking with the seeded error, leaving the message unparked", async () => {
+			const seeded = new Error("parking refused");
+			broker.failParksWith(seeded);
+
+			const msg = await broker.deliverFresh(sub, {
+				id: "1",
+				body: new Uint8Array(),
+			});
+
+			expect(await rejectionOf(msg.park(msg.body, unbounded))).toBe(seeded);
+			expect(broker.parkedBy(sub)).toHaveLength(0);
+		});
+	});
+
+	describe("when a test makes a delivery no server would", () => {
+		it("refuses a redelivery with a fresh-delivery count", async () => {
+			expect(
+				await rejectionOf(
+					broker.redeliver(sub, { id: "1", body: new Uint8Array(), count: 1 }),
+				),
+			).toEqual(
+				anError(FakeBrokerMisuseError, { misuse: "fresh-redelivery-count" }),
+			);
+		});
+
+		it("refuses one to a subscription with no consumer", async () => {
+			const other = ordersSubscription("other");
+
+			expect(
+				await rejectionOf(
+					broker.deliverFresh(other, { id: "1", body: new Uint8Array() }),
+				),
+			).toEqual(
+				anError(FakeBrokerMisuseError, { misuse: "unregistered-consumer" }),
+			);
+		});
+
+		it("refuses one while its connection is dropped", async () => {
+			broker.dropConnection();
+
+			const refusal = await rejectionOf(
+				broker.deliverFresh(sub, { id: "1", body: new Uint8Array() }),
+			);
+
+			expect(refusal).toEqual(
+				anError(FakeBrokerMisuseError, {
+					misuse: "delivered-while-disconnected",
+					subject: sub.key(),
+				}),
+			);
+		});
+
+		it("refuses one to a stopped consumer", async () => {
+			const audit = ordersSubscription("audit");
+			const running = await consumeDeclared(broker, audit, async () => {});
+			await running.stop();
+
+			expect(
+				await rejectionOf(
+					broker.deliverFresh(audit, { id: "1", body: new Uint8Array() }),
+				),
+			).toEqual(anError(FakeBrokerMisuseError, { misuse: "stopped-consumer" }));
+		});
+	});
+
+	describe("when a topic was never created", () => {
+		it("rejects a publish to it as lost", async () => {
+			const publishing = broker.publish(
+				new Topic("a"),
+				new Uint8Array([1]),
+				eventId,
+			);
+
+			expect(await rejectionOf(publishing)).toEqual(
+				anError(PublishRejectedError, { reason: "lost", eventId }),
+			);
+		});
+	});
+
+	describe("when a test makes publishes fail", () => {
+		it("refuses one with the seeded cause and the event id, recording nothing", async () => {
+			broker.refusePublishes("disconnected");
+
+			const publishing = broker.publish(
+				new Topic("a"),
+				new Uint8Array([1]),
+				eventId,
+			);
+
+			expect(await rejectionOf(publishing)).toEqual(
+				anError(PublishRefusedError, {
+					reason: "disconnected",
+					eventId,
+				}),
+			);
+			expect(broker.published).toHaveLength(0);
+		});
+
+		it("rejects one with the seeded cause and the event id, recording nothing", async () => {
+			broker.rejectPublishes("not-declared");
+
+			const publishing = broker.publish(
+				new Topic("a"),
+				new Uint8Array([1]),
+				eventId,
+			);
+
+			expect(await rejectionOf(publishing)).toEqual(
+				anError(PublishRejectedError, {
+					reason: "not-declared",
+					eventId,
+				}),
+			);
+			expect(broker.published).toHaveLength(0);
 		});
 	});
 });

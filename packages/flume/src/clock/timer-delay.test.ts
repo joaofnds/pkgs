@@ -13,17 +13,19 @@ describe(wholeTimerDelay, () => {
 		expect(wholeTimerDelay(1.2)).toBe(2);
 	});
 
-	it.each([
-		["a negative delay", -1],
-		["a delay that is no number", Number.NaN],
-		["an infinite delay", Number.POSITIVE_INFINITY],
-		["a delay past the timer limit", MAX_TIMER_DELAY_MS + 0.5],
-	])("refuses %s", (_, delayMs) => {
-		expect(() => wholeTimerDelay(delayMs)).toThrow(
-			anError(InvalidTimerDelayError, {
-				delayMs,
-				maximumMs: MAX_TIMER_DELAY_MS,
-			}),
-		);
+	describe("when no timer can hold the delay", () => {
+		it.each([
+			["a negative delay", -1],
+			["a delay that is no number", Number.NaN],
+			["an infinite delay", Number.POSITIVE_INFINITY],
+			["a delay past the timer limit", MAX_TIMER_DELAY_MS + 0.5],
+		])("refuses %s", (_, delayMs) => {
+			expect(() => wholeTimerDelay(delayMs)).toThrow(
+				anError(InvalidTimerDelayError, {
+					delayMs,
+					maximumMs: MAX_TIMER_DELAY_MS,
+				}),
+			);
+		});
 	});
 });

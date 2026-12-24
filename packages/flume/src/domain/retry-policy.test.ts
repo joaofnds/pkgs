@@ -13,26 +13,6 @@ describe(RetryPolicy, () => {
 		},
 	);
 
-	it.each([
-		["0", 0],
-		["21", 21],
-		["a fraction", 2.5],
-		["infinity", Infinity],
-		["not a number", Number.NaN],
-	])("refuses %s attempts, outside the range of 1 to 20", (_, maxAttempts) => {
-		expect(() => new RetryPolicy({ maxAttempts })).toThrow(
-			anError(InvalidDeclarationError, {
-				field: "subscription.maxAttempts",
-			}),
-		);
-	});
-
-	it("refuses a change to its attempts", () => {
-		const retry = new RetryPolicy({ maxAttempts: 3 });
-
-		expect(() => Object.assign(retry, { maxAttempts: 99 })).toThrow(TypeError);
-	});
-
 	describe("exhaustedBy", () => {
 		it.each([
 			{ maxAttempts: 1, deliveryCount: 1 },
@@ -109,5 +89,31 @@ describe(RetryPolicy, () => {
 				expect(retryDelayMs({ deliveryCount, leaseMs, jitter })).toBe(delayMs);
 			},
 		);
+	});
+
+	describe("when given attempts outside the range of 1 to 20", () => {
+		it.each([
+			["0", 0],
+			["21", 21],
+			["a fraction", 2.5],
+			["infinity", Infinity],
+			["not a number", Number.NaN],
+		])("refuses %s attempts", (_, maxAttempts) => {
+			expect(() => new RetryPolicy({ maxAttempts })).toThrow(
+				anError(InvalidDeclarationError, {
+					field: "subscription.maxAttempts",
+				}),
+			);
+		});
+	});
+
+	describe("when its attempts are changed", () => {
+		it("refuses the change", () => {
+			const retry = new RetryPolicy({ maxAttempts: 3 });
+
+			expect(() => Object.assign(retry, { maxAttempts: 99 })).toThrow(
+				TypeError,
+			);
+		});
 	});
 });

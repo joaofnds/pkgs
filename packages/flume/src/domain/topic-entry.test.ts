@@ -171,55 +171,57 @@ describe(TopicEntry, () => {
 			expect(TopicEntry.decode(storedEntry(stored)).settings).toEqual(stored);
 		});
 
-		it.each([
-			["a strategy it does not know", { ...settings, strategy: "forever" }],
-			["a maxAgeMs that is text", { ...settings, maxAgeMs: "60000" }],
-			["an age just under 1 minute", { ...settings, maxAgeMs: 59_999 }],
-			[
-				"an age just over 365 days",
-				{ ...settings, maxAgeMs: 365 * DAY_MS + 1 },
-			],
-			["an age that is a fraction", { ...settings, maxAgeMs: 60_000.5 }],
-			[
-				"no deduplication window",
-				{ ...settings, deduplicationWindowMs: undefined },
-			],
-			[
-				"a deduplication window just under 1 second",
-				{ ...settings, deduplicationWindowMs: 999 },
-			],
-			[
-				"a deduplication window just over 1 day",
-				{
-					...settings,
-					maxAgeMs: 2 * DAY_MS,
-					deduplicationWindowMs: DAY_MS + 1,
-				},
-			],
-			[
-				"a deduplication window just over the topic's age",
-				{ ...settings, deduplicationWindowMs: MINUTE_MS + 1 },
-			],
-			[
-				"a deduplication window that is a fraction",
-				{ ...settings, deduplicationWindowMs: 1_000.5 },
-			],
-			["a maxEntries of 0", { ...settings, maxEntries: 0 }],
-			["a maxBytes that is a fraction", { ...settings, maxBytes: 1.5 }],
-			["a maxEntries that is text", { ...settings, maxEntries: "10" }],
-			[
-				"a subscription's settings",
-				{
-					delivery: "competing",
-					leaseMs: 30_000,
-					maxAttempts: 3,
-					parkingAgeMs: 3_600_000,
-				},
-			],
-		])("refuses settings holding %s", (_, stored) => {
-			expect(() => TopicEntry.decode(storedEntry(stored))).toThrow(
-				anError(InvalidRecordEntryError, { field: "settings" }),
-			);
+		describe("when a stored setting breaks its rule", () => {
+			it.each([
+				["a strategy it does not know", { ...settings, strategy: "forever" }],
+				["a maxAgeMs that is text", { ...settings, maxAgeMs: "60000" }],
+				["an age just under 1 minute", { ...settings, maxAgeMs: 59_999 }],
+				[
+					"an age just over 365 days",
+					{ ...settings, maxAgeMs: 365 * DAY_MS + 1 },
+				],
+				["an age that is a fraction", { ...settings, maxAgeMs: 60_000.5 }],
+				[
+					"no deduplication window",
+					{ ...settings, deduplicationWindowMs: undefined },
+				],
+				[
+					"a deduplication window just under 1 second",
+					{ ...settings, deduplicationWindowMs: 999 },
+				],
+				[
+					"a deduplication window just over 1 day",
+					{
+						...settings,
+						maxAgeMs: 2 * DAY_MS,
+						deduplicationWindowMs: DAY_MS + 1,
+					},
+				],
+				[
+					"a deduplication window just over the topic's age",
+					{ ...settings, deduplicationWindowMs: MINUTE_MS + 1 },
+				],
+				[
+					"a deduplication window that is a fraction",
+					{ ...settings, deduplicationWindowMs: 1_000.5 },
+				],
+				["a maxEntries of 0", { ...settings, maxEntries: 0 }],
+				["a maxBytes that is a fraction", { ...settings, maxBytes: 1.5 }],
+				["a maxEntries that is text", { ...settings, maxEntries: "10" }],
+				[
+					"a subscription's settings",
+					{
+						delivery: "competing",
+						leaseMs: 30_000,
+						maxAttempts: 3,
+						parkingAgeMs: 3_600_000,
+					},
+				],
+			])("refuses settings holding %s", (_, stored) => {
+				expect(() => TopicEntry.decode(storedEntry(stored))).toThrow(
+					anError(InvalidRecordEntryError, { field: "settings" }),
+				);
+			});
 		});
 	});
 });
