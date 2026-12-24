@@ -159,12 +159,17 @@ export class Worker {
 		this.open = false;
 
 		this.cutAt(cutoff);
-		this.shutdown.abort(this.failure && new WorkerEndedError(this.failure));
+		this.abortShutdown();
 		this.activation.resolve();
 
 		void this.close().then(barrier.resolve, barrier.reject);
 
 		return this.stopping;
+	}
+
+	private abortShutdown(): void {
+		if (this.failure === undefined) this.shutdown.abort();
+		else this.shutdown.abort(new WorkerEndedError(this.failure));
 	}
 
 	private requireUnused(): void {
