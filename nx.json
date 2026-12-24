@@ -41,6 +41,11 @@
 		"load:nats": { "dependsOn": ["^build"] }
 	},
 	"plugins": [],
+	"pluginsConfig": {
+		"@nx/js": {
+			"projectsAffectedByDependencyUpdates": []
+		}
+	},
 	"release": {
 		"groups": {
 			"flume": {
