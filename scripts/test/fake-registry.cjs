@@ -8,7 +8,7 @@ const { buffer } = require("node:stream/consumers");
 class FakeRegistry {
 	published = [];
 	#versions = new Map();
-	#directory = mkdtempSync(join(tmpdir(), "flume-release-test-"));
+	#home = mkdtempSync(join(tmpdir(), "flume-release-test-"));
 	#server = createServer((request, response) =>
 		this.#answer(request, response),
 	);
@@ -18,7 +18,7 @@ class FakeRegistry {
 
 		registry.#server.listen(0, "127.0.0.1");
 		await once(registry.#server, "listening");
-		writeFileSync(registry.settings, settingsFor(registry.url));
+		writeFileSync(registry.#settings, settingsFor(registry.url));
 
 		return registry;
 	}
@@ -27,8 +27,13 @@ class FakeRegistry {
 		return `http://127.0.0.1:${this.#server.address().port}`;
 	}
 
-	get settings() {
-		return join(this.#directory, ".npmrc");
+	/** Hides the settings of whoever runs the tests, which could name another registry. */
+	get env() {
+		return {
+			HOME: this.#home,
+			XDG_CONFIG_HOME: this.#home,
+			NPM_CONFIG_USERCONFIG: this.#settings,
+		};
 	}
 
 	holds(name, version) {
@@ -43,7 +48,11 @@ class FakeRegistry {
 	async stop() {
 		this.#server.close();
 		await once(this.#server, "close");
-		rmSync(this.#directory, { recursive: true, force: true });
+		rmSync(this.#home, { recursive: true, force: true });
+	}
+
+	get #settings() {
+		return join(this.#home, ".npmrc");
 	}
 
 	async #answer(request, response) {

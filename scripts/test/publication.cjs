@@ -7,8 +7,8 @@ function publication({ directory, registry, library = "flume", args = [] }) {
 		["publish", `--registry=${registry.url}`, "--tag=latest", ...args],
 		{
 			...directory.env,
+			...registry.env,
 			NX_TASK_TARGET_PROJECT: scoped(library),
-			NPM_CONFIG_USERCONFIG: registry.settings,
 			NODE_AUTH_TOKEN: TOKEN,
 		},
 	];
