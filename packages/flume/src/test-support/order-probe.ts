@@ -1,40 +1,17 @@
-import { Consumer } from "../ports/consumer";
 import { Probe } from "../ports/probe";
-import { FakeDeliveredMessage } from "../testing/fake-delivered-message";
+import { FakeBroker } from "../testing/fake-broker";
+import { settlementOf } from "./settlement-of";
 
-export interface ProbeCall {
-	readonly call: "published" | "handled" | "failed" | "ackFailed" | "parked";
-	readonly acked: boolean;
-	readonly nacked: boolean;
-	readonly parked?: true;
-}
+export type ProbeCall = ReturnType<typeof settlementOf> & {
+	readonly call: "handled" | "failed" | "ackFailed" | "parked";
+};
 
 export class OrderProbe implements Probe {
 	readonly calls: ProbeCall[] = [];
-	private current?: FakeDeliveredMessage;
 
-	observe(consumer: Consumer): Consumer {
-		return {
-			prepare: (sub, lease, deliver, signal) =>
-				consumer.prepare(
-					sub,
-					lease,
-					(msg) => {
-						if (!(msg instanceof FakeDeliveredMessage))
-							throw new Error("expected a fake broker delivery");
+	constructor(private readonly broker: FakeBroker) {}
 
-						this.current = msg;
-
-						return deliver(msg);
-					},
-					signal,
-				),
-		};
-	}
-
-	published(): void {
-		this.calls.push({ call: "published", acked: false, nacked: false });
-	}
+	published(): void {}
 
 	publishFailed(): void {}
 
@@ -77,16 +54,6 @@ export class OrderProbe implements Probe {
 	parkFailed(): void {}
 
 	private record(call: ProbeCall["call"]): void {
-		if (!this.current)
-			throw new Error("expected a broker delivery before its probe event");
-
-		const { acked, nacked, parked } = this.current;
-
-		this.calls.push({
-			call,
-			acked,
-			nacked,
-			...(parked !== undefined && { parked: true }),
-		});
+		this.calls.push({ call, ...settlementOf(this.broker.deliveries[0]) });
 	}
 }
