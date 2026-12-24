@@ -213,7 +213,7 @@ export class NatsBroker implements Broker {
 				kind,
 				clock,
 				lookup: () =>
-					this.requests.existing(() =>
+					this.requests.untilFound(() =>
 						manager.consumers.info(stream, consumer),
 					),
 			}),

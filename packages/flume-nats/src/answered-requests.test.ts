@@ -13,7 +13,7 @@ const CLUSTERED = { info: { cluster: "orders" } };
 const ALONE = { info: {} };
 
 describe(AnsweredRequests, () => {
-	describe("existing", () => {
+	describe("untilFound", () => {
 		const firstDelayMs = FIRST_RESEND_DELAY_MS * 1.5;
 
 		it("resolves with the answer", async () => {
@@ -22,7 +22,7 @@ describe(AnsweredRequests, () => {
 				random: new FakeRandom(0.5),
 			});
 
-			expect(await requests.existing(async () => "answer")).toBe("answer");
+			expect(await requests.untilFound(async () => "answer")).toBe("answer");
 		});
 
 		describe("when a server of a cluster denies what exists", () => {
@@ -41,7 +41,7 @@ describe(AnsweredRequests, () => {
 					random: new FakeRandom(0.5),
 				});
 
-				const answer = requests.existing(denied.send);
+				const answer = requests.untilFound(denied.send);
 				await sentAgainAfter(firstDelayMs, clock);
 
 				expect({ answer: await answer, sentAt: denied.sentAt }).toEqual({
@@ -59,7 +59,7 @@ describe(AnsweredRequests, () => {
 					random: new FakeRandom(0.5),
 				});
 
-				const rejection = await rejectionOf(requests.existing(denied.send));
+				const rejection = await rejectionOf(requests.untilFound(denied.send));
 
 				expect({ rejection, sentAt: denied.sentAt }).toEqual({
 					rejection: failure,
@@ -78,7 +78,7 @@ describe(AnsweredRequests, () => {
 					random: new FakeRandom(0.5),
 				});
 
-				const rejection = await rejectionOf(requests.existing(denied.send));
+				const rejection = await rejectionOf(requests.untilFound(denied.send));
 
 				expect({ rejection, sentAt: denied.sentAt }).toEqual({
 					rejection: failure,

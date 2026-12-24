@@ -37,7 +37,7 @@ export class AnsweredRequests {
 		return unlessMissing(() => this.send(request));
 	}
 
-	existing<T>(request: () => Promise<T>): Promise<T> {
+	untilFound<T>(request: () => Promise<T>): Promise<T> {
 		if (this.server().info?.cluster === undefined) return request();
 
 		const { clock, random } = this.instance;
@@ -68,7 +68,7 @@ export class AnsweredRequests {
 		read: () => Promise<T>,
 	): Promise<T> {
 		try {
-			return await this.existing(() => this.send(create));
+			return await this.untilFound(() => this.send(create));
 		} catch (cause) {
 			if (
 				!isApiError(cause, STREAM_EXISTS_WITH_OTHER_SETTINGS) &&
@@ -77,6 +77,6 @@ export class AnsweredRequests {
 				throw cause;
 		}
 
-		return this.existing(() => this.send(read));
+		return this.untilFound(() => this.send(read));
 	}
 }
