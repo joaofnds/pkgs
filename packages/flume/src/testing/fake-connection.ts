@@ -67,7 +67,7 @@ export class FakeConnection {
 
 		this.dial = dial;
 
-		await (this.holdingDials ? pendingUntil(cut) : Promise.resolve());
+		await this.dialAnswered(cut);
 
 		cut.throwIfAborted();
 
@@ -111,6 +111,10 @@ export class FakeConnection {
 
 	requireConfirming(): void {
 		if (!this.isConnected) throw new SettlementUnconfirmedError();
+	}
+
+	private async dialAnswered(cut: AbortSignal): Promise<void> {
+		if (this.holdingDials) await pendingUntil(cut);
 	}
 
 	private async closeAnswered(
