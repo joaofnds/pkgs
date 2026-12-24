@@ -97,10 +97,10 @@ three times as long, on a connection of its own.
 ## One layer reconnects
 
 Two layers that both reconnect fight each other. On NATS the driver does it. On Redis the
-adapter does, because the driver counts every write as a sign of life and so misses a
-dead connection while it keeps writing. Each wait is random, up to a limit that
-starts at 250 ms and doubles to 10 seconds. An error that reconnecting cannot fix, such as
-a revoked permission, ends the one subscription it hits.
+adapter does, because the driver counts every write as a sign of life and misses a
+dead connection. The first dial is immediate and each later wait random, up to a limit
+that starts at 250 ms and doubles to 10 seconds. An error that reconnecting cannot
+fix, such as a revoked permission, ends the one subscription it hits.
 
 ## Ages use the server's clock
 
