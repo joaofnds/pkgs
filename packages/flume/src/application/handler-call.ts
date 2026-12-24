@@ -21,8 +21,6 @@ export class HandlerCall {
 	) {}
 
 	async run(envelope: Envelope, attempt: number): Promise<HandlerOutcome> {
-		if (this.stopped) return this.notAdmitted();
-
 		let event: Event;
 		try {
 			event = this.eventOf(envelope, attempt);

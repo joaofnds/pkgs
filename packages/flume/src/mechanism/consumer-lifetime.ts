@@ -93,7 +93,5 @@ export class ConsumerLifetime implements ConsumerObservation {
 		this.completion.resolve(final);
 
 		for (const listener of this.listeners) observeSafely(() => listener(final));
-
-		this.listeners.clear();
 	}
 }

@@ -28,8 +28,8 @@ export class HandlerRun {
 			this.abort(this.exceeded);
 		});
 
-		signal.addEventListener("abort", this.onStop, { once: true });
-		cutoff.addEventListener("abort", this.onCut, { once: true });
+		signal.addEventListener("abort", this.onStop);
+		cutoff.addEventListener("abort", this.onCut);
 
 		extension.hold();
 	}

@@ -58,8 +58,6 @@ export class DeclarationWait {
 		this.stopped = true;
 
 		for (const cancel of this.timers) cancel();
-
-		this.timers.clear();
 	}
 
 	drained(signal: AbortSignal): Promise<void> {

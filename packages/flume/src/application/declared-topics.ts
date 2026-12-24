@@ -3,7 +3,6 @@ import { Topic } from "../domain/topic";
 import { TopicEntry, TopicSettings } from "../domain/topic-entry";
 import { UnreadableRecordEntryError } from "../domain/unreadable-record-entry-error";
 import { Clock } from "../ports/clock";
-import { PublishRefusedError } from "../ports/publish-refused-error";
 import { PublishRejectedError } from "../ports/publish-rejected-error";
 import { StoredEntry, TopologyStore } from "../ports/topology-store";
 import { publishFailureOfRead } from "./publish-failure-of-read";
@@ -72,7 +71,7 @@ export class DeclaredTopics {
 		const recorded = await this.recorded(topic, loss.eventId);
 		if (recorded === "active" || recorded === "unknown") return loss;
 
-		if (recorded === "retired") this.forget(topic);
+		this.forget(topic);
 
 		return new PublishRejectedError(recorded, loss.eventId);
 	}
@@ -83,14 +82,8 @@ export class DeclaredTopics {
 	): Promise<"active" | "retired" | "not-declared" | "unknown"> {
 		try {
 			return (await this.entry(topic, eventId))?.state ?? "not-declared";
-		} catch (cause) {
-			if (
-				cause instanceof PublishRefusedError ||
-				cause instanceof PublishRejectedError
-			)
-				return "unknown";
-
-			throw cause;
+		} catch {
+			return "unknown";
 		}
 	}
 

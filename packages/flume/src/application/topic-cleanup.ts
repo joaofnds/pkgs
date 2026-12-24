@@ -192,29 +192,25 @@ export class TopicCleanup {
 		{ topic, retention: { strategy, maxAgeMs }, periodMs, signal }: SweepTurn,
 		listed: readonly ListedSubscription[],
 	): Promise<void> {
-		const { store, serverClock, counted, expired, failed } = this.options;
+		const { store, serverClock, counted, expired } = this.options;
 
-		try {
-			await serverClock.sample();
+		await serverClock.sample();
 
-			await store.sweep({
-				topic,
-				strategy,
-				cutoffServerMs: serverClock.agoMs(maxAgeMs),
-				periodMs,
-				signal,
-				counted,
-				parkings: activeIn(listed, DeliveryMode.Competing).map(
-					({ subscription, settings }) => ({
-						subscription,
-						cutoffServerMs: serverClock.agoMs(settings.parkingAgeMs),
-					}),
-				),
-				expired,
-			});
-		} catch (cause) {
-			failed(topic, cause);
-		}
+		await store.sweep({
+			topic,
+			strategy,
+			cutoffServerMs: serverClock.agoMs(maxAgeMs),
+			periodMs,
+			signal,
+			counted,
+			parkings: activeIn(listed, DeliveryMode.Competing).map(
+				({ subscription, settings }) => ({
+					subscription,
+					cutoffServerMs: serverClock.agoMs(settings.parkingAgeMs),
+				}),
+			),
+			expired,
+		});
 	}
 }
 

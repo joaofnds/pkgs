@@ -305,7 +305,7 @@ export class Worker {
 		const cut = () => this.cut.abort(cutoff.reason);
 
 		if (cutoff.aborted) cut();
-		else cutoff.addEventListener("abort", cut, { once: true });
+		else cutoff.addEventListener("abort", cut);
 	}
 
 	private async close(): Promise<void> {

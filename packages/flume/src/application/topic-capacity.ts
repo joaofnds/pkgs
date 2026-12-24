@@ -61,9 +61,7 @@ export class TopicCapacity {
 		};
 
 		this.reads.set(key, read);
-		read.length.catch(() => {
-			if (this.reads.get(key) === read) this.reads.delete(key);
-		});
+		read.length.catch(() => this.reads.delete(key));
 
 		return read.length;
 	}
