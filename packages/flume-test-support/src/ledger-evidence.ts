@@ -48,19 +48,19 @@ export class LedgerEvidence {
 		this.records[kind].add(recordId);
 	}
 
-	problemWith(emission: EmissionRecord): LedgerEvidenceProblem | undefined {
+	problemWith(emission: EmissionRecord): LedgerEvidenceProblem | "none" {
 		const { effects, parking } = this.counts;
 
 		if (emission.failed) return "evidence-for-failed-publish";
 
 		if (effects > 1) return "multiple-effects";
 
-		if (this.deliveries.interrupted) return undefined;
+		if (this.deliveries.interrupted) return "none";
 
 		if (parking > 1) return "multiple-parked-records";
 
 		if (effects > 0 && parking > 0) return "effect-and-parking";
 
-		return undefined;
+		return "none";
 	}
 }
