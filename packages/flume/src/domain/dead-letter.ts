@@ -113,7 +113,8 @@ function writeMetadata(details: ParkingDetails): Record<string, unknown> {
 function readSource(metadata: Record<string, unknown>): ParkingSource {
 	const { cause, messageId, size } = metadata;
 	if (isOneOf(READABLE_CAUSES, cause)) {
-		if (messageId !== undefined) throw new InvalidDeadLetterError("source");
+		if (messageId !== undefined || size !== undefined)
+			throw new InvalidDeadLetterError("source");
 
 		return { cause };
 	}

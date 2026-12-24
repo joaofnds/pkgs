@@ -260,7 +260,22 @@ describe(DeadLetter, () => {
 			"a message id on a readable record",
 			deadLetterFrame(
 				4,
-				unreadableMetadata(storedDestination, { cause: "exhausted" }),
+				unreadableMetadata(storedDestination, {
+					cause: "exhausted",
+					size: undefined,
+				}),
+				envelopeBytes(eventId),
+			),
+			"source",
+		],
+		[
+			"a size on a readable record",
+			deadLetterFrame(
+				4,
+				unreadableMetadata(storedDestination, {
+					cause: "exhausted",
+					messageId: undefined,
+				}),
 				envelopeBytes(eventId),
 			),
 			"source",
