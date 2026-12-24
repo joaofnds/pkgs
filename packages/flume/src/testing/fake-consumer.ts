@@ -48,9 +48,6 @@ export class FakeConsumer implements PreparedConsumer {
 	}
 
 	async activate(): Promise<void> {
-		if (this.lifetime.state.status !== "starting")
-			throw new Error("consumer cannot activate");
-
 		const { sub, instanceId, server, connection } = this.options;
 		const group = server.groupOf({ subscription: sub, instanceId });
 
@@ -90,8 +87,7 @@ export class FakeConsumer implements PreparedConsumer {
 	}
 
 	readFailed(cause: unknown): void {
-		if (this.membership?.member.stopped === false)
-			this.lifetime.readFailed(cause);
+		this.lifetime.readFailed(cause);
 	}
 
 	markLost(cause: TopologyLostError): void {

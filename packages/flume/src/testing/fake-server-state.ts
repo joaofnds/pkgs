@@ -55,15 +55,13 @@ export interface LostPositions {
 export class FakeServerState {
 	readonly capsTopicBytes: boolean;
 	readonly capsTopicEntries: boolean;
-	private readonly publishes: PublishedMessage[] = [];
-	private readonly topics: FakeTopics;
-	private readonly topologyRecord = new FakeRecord();
-	private readonly parkings = new FakeParkings();
-	private readonly gapTotals = new FakeGapTotals();
-	private readonly positions = new FakePositions((topic, entry) =>
-		this.acknowledged(topic, entry),
-	);
-	private readonly lossListeners: ((lost: LostPositions) => void)[] = [];
+	private publishes: PublishedMessage[] = [];
+	private topics: FakeTopics;
+	private topologyRecord = new FakeRecord();
+	private parkings = new FakeParkings();
+	private gapTotals = new FakeGapTotals();
+	private positions = this.noPositions();
+	private lossListeners: ((lost: LostPositions) => void)[] = [];
 	private clock?: Clock;
 	private sequence = 0;
 	private positionCreateError: unknown;
@@ -74,10 +72,7 @@ export class FakeServerState {
 		this.clock = options.clock;
 		this.capsTopicBytes = options.capsTopicBytes ?? true;
 		this.capsTopicEntries = options.capsTopicEntries ?? true;
-		this.topics = new FakeTopics({
-			capsBytes: this.capsTopicBytes,
-			capsEntries: this.capsTopicEntries,
-		});
+		this.topics = this.noTopics();
 	}
 
 	get published(): readonly PublishedMessage[] {
@@ -85,13 +80,13 @@ export class FakeServerState {
 	}
 
 	reset(): void {
-		this.publishes.length = 0;
-		this.topics.reset();
-		this.topologyRecord.reset();
-		this.parkings.reset();
-		this.gapTotals.reset();
-		this.positions.reset();
-		this.lossListeners.length = 0;
+		this.publishes = [];
+		this.topics = this.noTopics();
+		this.topologyRecord = new FakeRecord();
+		this.parkings = new FakeParkings();
+		this.gapTotals = new FakeGapTotals();
+		this.positions = this.noPositions();
+		this.lossListeners = [];
 		this.clock = this.options.clock;
 		this.sequence = 0;
 		this.positionCreateError = undefined;
@@ -221,7 +216,7 @@ export class FakeServerState {
 		this.topicDeleteError = error;
 
 		return () => {
-			if (this.topicDeleteError === error) this.topicDeleteError = undefined;
+			this.topicDeleteError = undefined;
 		};
 	}
 
@@ -322,8 +317,7 @@ export class FakeServerState {
 		this.positionCreateError = error;
 
 		return () => {
-			if (this.positionCreateError === error)
-				this.positionCreateError = undefined;
+			this.positionCreateError = undefined;
 		};
 	}
 
@@ -362,8 +356,8 @@ export class FakeServerState {
 		this.positions.seed({ subscription, instanceId }, settings);
 	}
 
-	reconcilePosition(subscription: Subscription, instanceId?: string): void {
-		this.positions.reconcile({ subscription, instanceId });
+	reconcilePosition(subscription: Subscription): void {
+		this.positions.reconcile({ subscription });
 	}
 
 	deletePosition(subscription: SubscriptionAddress): void {
@@ -374,8 +368,7 @@ export class FakeServerState {
 		this.positionDeleteError = error;
 
 		return () => {
-			if (this.positionDeleteError === error)
-				this.positionDeleteError = undefined;
+			this.positionDeleteError = undefined;
 		};
 	}
 
@@ -470,6 +463,17 @@ export class FakeServerState {
 
 	parkedBy(subscription: SubscriptionAddress): readonly Bytes[] {
 		return this.parkings.frames(subscription);
+	}
+
+	private noTopics(): FakeTopics {
+		return new FakeTopics({
+			capsBytes: this.capsTopicBytes,
+			capsEntries: this.capsTopicEntries,
+		});
+	}
+
+	private noPositions(): FakePositions {
+		return new FakePositions((topic, entry) => this.acknowledged(topic, entry));
 	}
 
 	private entry(entry: Omit<GroupEntry, "id">): GroupEntry {

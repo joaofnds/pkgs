@@ -25,6 +25,6 @@ export class FakeRandom implements Random {
 	}
 
 	bytes(count: number): Uint8Array {
-		return Uint8Array.from({ length: count }, () => this.drawn++ % 256);
+		return Uint8Array.from({ length: count }, () => this.drawn++);
 	}
 }

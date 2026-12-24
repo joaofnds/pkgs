@@ -21,12 +21,6 @@ export class FakeRecord {
 	>();
 	private replacementsToLose = 0;
 
-	reset(): void {
-		this.entries.clear();
-		this.indexes.clear();
-		this.replacementsToLose = 0;
-	}
-
 	read(address: TopologyEntryAddress): StoredEntry {
 		const bytes = this.entries.get(entryKey(address));
 		if (bytes === undefined) return { kind: "absent" };

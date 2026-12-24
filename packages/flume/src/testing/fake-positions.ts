@@ -34,12 +34,6 @@ export class FakePositions {
 		private readonly acknowledged: (topic: Topic, entry: GroupEntry) => void,
 	) {}
 
-	reset(): void {
-		this.positions.clear();
-		this.removed.clear();
-		this.redriven.clear();
-	}
-
 	inspect(address: PositionAddress): BrokerResource {
 		const position = this.positions.get(positionKey(address));
 		if (position === undefined) return { kind: "absent" };
@@ -59,9 +53,7 @@ export class FakePositions {
 		owed: readonly GroupEntry[],
 	): PresentPosition {
 		const group = this.opened(address);
-		const key = address.subscription.key();
-		const waiting =
-			group.instanceId === undefined ? this.waitingRedriven(key) : [];
+		const waiting = this.waitingRedriven(address.subscription);
 
 		for (const entry of [...waiting, ...owed]) group.offer(entry);
 
@@ -156,7 +148,10 @@ export class FakePositions {
 		return group;
 	}
 
-	private waitingRedriven(key: string): readonly GroupEntry[] {
+	private waitingRedriven(
+		subscription: SubscriptionAddress,
+	): readonly GroupEntry[] {
+		const key = subscription.key();
 		const waiting = this.redriven.get(key) ?? [];
 
 		this.redriven.delete(key);

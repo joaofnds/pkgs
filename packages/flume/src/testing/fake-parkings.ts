@@ -30,14 +30,6 @@ export class FakeParkings {
 	private readonly parked = new Map<string, readonly ParkedFrame[]>();
 	private nextPosition = 0;
 
-	reset(): void {
-		this.refusals.clear();
-		this.lost.clear();
-		this.deliveries.clear();
-		this.parked.clear();
-		this.nextPosition = 0;
-	}
-
 	park(
 		subscription: SubscriptionAddress,
 		frame: Bytes,
@@ -54,19 +46,15 @@ export class FakeParkings {
 	}
 
 	record(subscription: SubscriptionAddress, frame: Bytes): void {
-		this.admit(subscription);
 		this.append(subscription, frame, Infinity);
 	}
 
 	refuseWith(subscription: SubscriptionIdentity, error: unknown): () => void {
 		const key = subscriptionKey(subscription);
-		const refusal = { error };
 
-		this.refusals.set(key, refusal);
+		this.refusals.set(key, { error });
 
-		return () => {
-			if (this.refusals.get(key) === refusal) this.refusals.delete(key);
-		};
+		return () => this.refusals.delete(key);
 	}
 
 	lose(subscription: SubscriptionIdentity): void {

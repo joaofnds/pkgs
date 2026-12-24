@@ -22,13 +22,6 @@ export class FakeTopics {
 
 	constructor(private readonly options: TopicCaps) {}
 
-	reset(): void {
-		this.settings.clear();
-		this.retentions.clear();
-		this.held.clear();
-		this.emitMarkers.clear();
-	}
-
 	inspect(topic: Topic): BrokerResource {
 		const settings = this.settings.get(topic.name);
 		if (settings === undefined) return { kind: "absent" };

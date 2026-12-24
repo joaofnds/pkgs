@@ -58,7 +58,7 @@ interface HeldDelivery extends ReadyDelivery {
 
 export class FakeGroup {
 	private readonly members: GroupMember[] = [];
-	private readonly ready: ReadyDelivery[] = [];
+	private ready: ReadyDelivery[] = [];
 	private readonly held = new Map<FakeDeliveredMessage, HeldDelivery>();
 	private readonly owed = new Set<string>();
 	private readonly acknowledged: (entry: GroupEntry) => void;
@@ -104,9 +104,7 @@ export class FakeGroup {
 			this.owed.delete(id);
 		}
 
-		const kept = this.ready.filter(({ entry }) => !entryIds.has(entry.id));
-
-		this.ready.splice(0, this.ready.length, ...kept);
+		this.ready = this.ready.filter(({ entry }) => !entryIds.has(entry.id));
 
 		return { neverDelivered, removedWhilePending };
 	}
@@ -127,7 +125,6 @@ export class FakeGroup {
 		this.activeAtMs = member.clock.monotonicNow();
 		this.members.push(member);
 		this.dispatchOnceFreed(member);
-		this.dispatchReady();
 
 		return member;
 	}
@@ -195,11 +192,9 @@ export class FakeGroup {
 		const msg = member.message(delivery, {
 			isCurrent: () => this.held.has(msg),
 			settle: () => {
-				this.release(msg, held);
 				this.withdraw(held.entry);
 				this.owed.delete(held.entry.id);
 				this.acknowledged(held.entry);
-				this.dispatchReady();
 			},
 			handBack: (delayMs) => {
 				this.release(msg, held);
@@ -207,8 +202,6 @@ export class FakeGroup {
 				this.dispatchReady();
 			},
 			extend: () => {
-				if (!this.held.has(msg)) return;
-
 				held.cancelLease();
 				held.cancelLease = lease();
 				this.activeAtMs = member.clock.monotonicNow();
@@ -223,17 +216,14 @@ export class FakeGroup {
 	}
 
 	private dispatchOnceFreed({ terms: { slots } }: GroupMember): void {
-		if (slots.free === 0) void slots.freed().then(() => this.dispatchReady());
+		void slots.freed().then(() => this.dispatchReady());
 	}
 
 	private withdraw(entry: GroupEntry): void {
 		for (const [msg, held] of this.held)
 			if (held.entry.id === entry.id) this.release(msg, held);
 
-		const waiting = this.ready.findIndex(
-			(ready) => ready.entry.id === entry.id,
-		);
-		if (waiting >= 0) this.ready.splice(waiting, 1);
+		this.ready = this.ready.filter((ready) => ready.entry.id !== entry.id);
 	}
 
 	private expire(msg: FakeDeliveredMessage, held: HeldDelivery): void {
