@@ -6,6 +6,7 @@ import { topicStreamKey } from "../../src/redis-keys";
 import { brokerUrl } from "../broker-url";
 import { monitored } from "../monitored-commands";
 import { asUser } from "../support/as-user";
+import { dropRedialRepliesAfter } from "../support/drop-redial-replies";
 import { errorReply } from "../support/error-reply";
 import { InspectedServer } from "../support/inspected-server";
 import { isRead } from "../support/is-read";
@@ -163,7 +164,7 @@ describe(RedisBroker, () => {
 				const first = await server.connections.readingIdOf(instance);
 
 				const commands = await monitored(server.client, async () => {
-					const unanswered = proxy.dropRepliesAfter("\r\nINFO\r\n");
+					const unanswered = dropRedialRepliesAfter(proxy, "\r\nINFO\r\n");
 
 					await server.connections.kill(first);
 					await unanswered;

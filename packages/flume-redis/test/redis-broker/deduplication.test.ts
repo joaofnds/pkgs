@@ -27,6 +27,7 @@ import { brokerUrl } from "../broker-url";
 import { monitored } from "../monitored-commands";
 import { connectionsWatchingTwice } from "../support/connections-watching-twice";
 import { declaration } from "../support/declaration";
+import { dropRedialRepliesAfter } from "../support/drop-redial-replies";
 import { errorReply } from "../support/error-reply";
 import { HeldCommands } from "../support/held-commands";
 import { InspectedServer } from "../support/inspected-server";
@@ -235,10 +236,10 @@ describe(RedisBroker, () => {
 				deduplication: true,
 				deduplicationConnections: 1,
 			});
-			const [publishing = 0] = await server.connections.idsNamed(
+			const publishing = await server.connections.idNamed(
 				deduplicationConnectionName(instance, 1),
 			);
-			const unanswered = proxy.dropRepliesAfter("\r\nINFO\r\n");
+			const unanswered = dropRedialRepliesAfter(proxy, "\r\nINFO\r\n");
 			await server.connections.kill(publishing);
 			await unanswered;
 

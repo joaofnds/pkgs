@@ -30,6 +30,13 @@ export class ServerConnections {
 		return clients.filter((client) => client.name === name).map(({ id }) => id);
 	}
 
+	async idNamed(name: string): Promise<number> {
+		const [id] = await this.idsNamed(name);
+		if (id === undefined) throw new Error(`no connection is named ${name}`);
+
+		return id;
+	}
+
 	async readingIdOf(instance: FlumeInstance): Promise<number> {
 		const reader = (await this.of(instance.id)).find(({ name }) =>
 			name.startsWith(`flume:${instance.id}:read:`),

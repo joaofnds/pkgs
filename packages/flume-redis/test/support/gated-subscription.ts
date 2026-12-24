@@ -71,10 +71,11 @@ export class GatedSubscription implements Disposable {
 	async readFromBusyServer(faults: ServerFaults): Promise<ServerFault> {
 		await this.holdFirst();
 
-		const fault = await faults.busyScript();
-
+		await using holding = new AsyncDisposableStack();
+		const fault = holding.use(await faults.busyScript());
 		this.release();
 		await this.untilReadFails();
+		holding.move();
 
 		return fault;
 	}

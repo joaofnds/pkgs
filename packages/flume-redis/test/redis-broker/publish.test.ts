@@ -25,6 +25,7 @@ import { brokerUrl } from "../broker-url";
 import { monitored } from "../monitored-commands";
 import { BillingInstances } from "../support/billing-instances";
 import { declaration } from "../support/declaration";
+import { dropRedialRepliesAfter } from "../support/drop-redial-replies";
 import { errorReply } from "../support/error-reply";
 import { InspectedServer } from "../support/inspected-server";
 import { OpenedBrokers } from "../support/opened-brokers";
@@ -101,10 +102,10 @@ describe(RedisBroker, () => {
 				instance,
 				url: proxy.url,
 			});
-			const [publishing = 0] = await server.connections.idsNamed(
+			const publishing = await server.connections.idNamed(
 				connectionName(instance, "publish"),
 			);
-			const unanswered = proxy.dropRepliesAfter("\r\nINFO\r\n");
+			const unanswered = dropRedialRepliesAfter(proxy, "\r\nINFO\r\n");
 			await server.connections.kill(publishing);
 			await unanswered;
 
