@@ -23,6 +23,7 @@ export interface RouteContext {
 	readonly control: RedisConnection;
 	readonly transactions: RedisTransactions;
 	readonly instance: FlumeInstance;
+	readonly stopping: AbortSignal;
 	readonly lost: (cause: TopologyLostError) => void;
 	readonly failed: (cause: unknown) => void;
 	readonly sweepFailed: (cause: unknown) => void;
@@ -80,7 +81,7 @@ export class RedisRoute {
 	}
 
 	async claim(free: number): Promise<RedisDeliveredMessage[]> {
-		const { reader, terms } = this.context;
+		const { reader, terms, stopping } = this.context;
 		const listed = await reader.xPendingRange(
 			this.stream,
 			this.group,
@@ -89,6 +90,9 @@ export class RedisRoute {
 			free,
 			{ IDLE: terms.leaseMs },
 		);
+
+		stopping.throwIfAborted();
+
 		const claims = await Promise.all(
 			listed.map(({ id }) => this.claimEntry(id.toString())),
 		);
@@ -100,7 +104,11 @@ export class RedisRoute {
 		free: number,
 		wait: { readonly BLOCK?: number },
 	): Promise<RedisDeliveredMessage[]> {
-		const reply = await this.context.reader.xReadGroup(
+		const { reader, stopping } = this.context;
+
+		stopping.throwIfAborted();
+
+		const reply = await reader.xReadGroup(
 			this.group,
 			this.consumer,
 			{ key: this.stream, id: ">" },

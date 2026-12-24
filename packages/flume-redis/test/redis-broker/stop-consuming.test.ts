@@ -57,7 +57,7 @@ describe(RedisBroker, () => {
 			it("begins no wait for a new entry", async () => {
 				using proxy = await FaultProxy.start(brokerUrl());
 				const { broker, sub } = await brokers.declare({ url: proxy.url });
-				const looking = proxy.holdRepliesAfter("XPENDING");
+				const looking = proxy.holdRepliesAfter("XREADGROUP");
 				const consumer = await brokers.consume(broker, sub, async () => {});
 				await looking;
 
@@ -70,6 +70,23 @@ describe(RedisBroker, () => {
 				expect(commands.filter(({ args }) => args.includes("BLOCK"))).toEqual(
 					[],
 				);
+			});
+
+			it("spends no attempt of an idle delivery it found", async () => {
+				using proxy = await FaultProxy.start(brokerUrl());
+				const { broker, sub } = await brokers.declare({ url: proxy.url });
+				await server.parking.putOnRedrive(sub, new Uint8Array([9]));
+				const redriven = server.redriveGroupOf(sub);
+				const id = await redriven.readAndLeaveIdle();
+				const looking = proxy.holdRepliesAfter("XPENDING");
+				const consumer = await brokers.consume(broker, sub, async () => {});
+				await looking;
+
+				const stopped = consumer.stop();
+				proxy.resume();
+				await stopped;
+
+				expect(await redriven.deliveryCounts(id)).toEqual([1]);
 			});
 		});
 

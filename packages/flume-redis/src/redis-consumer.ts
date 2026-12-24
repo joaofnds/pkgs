@@ -43,7 +43,7 @@ export class RedisConsumer implements PreparedConsumer {
 	private reads?: Promise<void>;
 	private readerId?: number;
 	private failedReads = 0;
-	private stopping = false;
+	private readonly stopping = new AbortController();
 
 	private readonly sub: Subscription;
 	private readonly deliver: (msg: DeliveredMessage) => Promise<void>;
@@ -65,6 +65,7 @@ export class RedisConsumer implements PreparedConsumer {
 			control,
 			transactions,
 			instance,
+			stopping: this.stopping.signal,
 			lost: (cause: TopologyLostError) => this.end("lost", cause),
 			failed: (cause: unknown) => this.end("failed", cause),
 			sweepFailed: (cause: unknown) => this.owner.sweepFailed(cause),
@@ -95,7 +96,7 @@ export class RedisConsumer implements PreparedConsumer {
 	}
 
 	async stop(): Promise<void> {
-		this.stopping = true;
+		this.stopping.abort();
 		this.wake();
 
 		await this.unblockReader();
@@ -112,7 +113,7 @@ export class RedisConsumer implements PreparedConsumer {
 	}
 
 	private async read(): Promise<void> {
-		while (!this.stopping) {
+		while (!this.stopping.signal.aborted) {
 			const { free } = this.slots;
 
 			if (!this.reading.isOpen) await this.untilWoken();
@@ -131,7 +132,7 @@ export class RedisConsumer implements PreparedConsumer {
 	}
 
 	private async recover(cause: unknown): Promise<void> {
-		if (this.stopping) return;
+		if (this.stopping.signal.aborted) return;
 
 		if (isErrorCode(cause, "NOGROUP"))
 			return this.end(
@@ -200,7 +201,7 @@ export class RedisConsumer implements PreparedConsumer {
 	}
 
 	private async untilWoken(): Promise<void> {
-		if (this.stopping) return;
+		if (this.stopping.signal.aborted) return;
 
 		const woken = Promise.withResolvers<void>();
 
@@ -210,9 +211,9 @@ export class RedisConsumer implements PreparedConsumer {
 	}
 
 	private end(reason: ConsumerFailureReason, cause: unknown): void {
-		if (this.stopping) return;
+		if (this.stopping.signal.aborted) return;
 
-		this.stopping = true;
+		this.stopping.abort();
 		this.wake();
 		void this.reading.end();
 
@@ -223,7 +224,6 @@ export class RedisConsumer implements PreparedConsumer {
 
 	private async readTopic(free: number): Promise<void> {
 		this.readerId ??= await this.reader.clientId();
-		if (this.stopping) return;
 
 		// BLOCK 0 waits without an end.
 		const blockMs = Math.max(SHORTEST_BLOCK_MS, this.redeliveries.dueInMs);
