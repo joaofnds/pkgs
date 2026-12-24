@@ -55,8 +55,6 @@ export class Retirer {
 			if (current === undefined)
 				throw new RetireRejectedError("not-declared", target);
 
-			if (current.entry.state === "retired") return;
-
 			const next = current.entry.retire();
 			if (await this.record.replace(ref, { current, next })) return;
 		}
