@@ -296,10 +296,10 @@ describe(RedisBroker, () => {
 					).pendingEntries(msg.id);
 
 					expect(entry.deliveriesCounter).toBe(1);
-					expect(entry.millisecondsSinceLastDelivery).toBeGreaterThanOrEqual(
+					expect(entry.millisecondsSinceLastDelivery).toBeWithin(
 						idleFromMs,
+						idleBelowMs,
 					);
-					expect(entry.millisecondsSinceLastDelivery).toBeLessThan(idleBelowMs);
 				},
 			);
 		});
@@ -488,14 +488,14 @@ describe(RedisBroker, () => {
 
 			stopping.abort(new Error("the consumer stopped"));
 
-			expect(await prepared).toEqual(new Error("the consumer stopped"));
-
 			await pollUntil(
 				"the reading connection is closed",
 				() => proxy.connectionsHeld === 0,
 				5_000,
 				systemClock,
 			);
+
+			expect(await prepared).toEqual(new Error("the consumer stopped"));
 		});
 	});
 });

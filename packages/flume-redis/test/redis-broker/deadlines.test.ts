@@ -72,19 +72,19 @@ describe(RedisBroker, () => {
 
 			clock.advance(1_000);
 
+			await pollUntil(
+				"every dialled connection closes",
+				() => proxy.connectionsHeld === 0,
+				5_000,
+				systemClock,
+			);
+
 			expect(await starting).toEqual(
 				expect.objectContaining({
 					constructor: DeadlineExceededError,
 					operation: "start",
 					deadlineMs: 1_000,
 				}),
-			);
-
-			await pollUntil(
-				"every dialled connection closes",
-				() => proxy.connectionsHeld === 0,
-				5_000,
-				systemClock,
 			);
 		});
 	});
@@ -128,19 +128,19 @@ describe(RedisBroker, () => {
 
 				clock.advance(1_000);
 
+				await pollUntil(
+					"every connection it opened closes",
+					() => proxy.activeConnections === 0,
+					5_000,
+					systemClock,
+				);
+
 				expect(await ending).toEqual(
 					expect.objectContaining({
 						constructor: DeadlineExceededError,
 						operation: name,
 						deadlineMs: 1_000,
 					}),
-				);
-
-				await pollUntil(
-					"every connection it opened closes",
-					() => proxy.activeConnections === 0,
-					5_000,
-					systemClock,
 				);
 			},
 		);
@@ -166,14 +166,14 @@ describe(RedisBroker, () => {
 
 					caller.abort(reason);
 
-					expect(await ending).toBe(reason);
-
 					await pollUntil(
 						"every connection it opened closes",
 						() => proxy.activeConnections === 0,
 						5_000,
 						systemClock,
 					);
+
+					expect(await ending).toBe(reason);
 				},
 			);
 		});

@@ -87,14 +87,14 @@ describe(RedisBroker, () => {
 
 			await broker.close(new AbortController().signal);
 
-			expect(await preparing).toBeInstanceOf(BrokerClosedError);
-
 			await pollUntil(
 				"every connection closes, the dialled one included",
 				() => proxy.activeConnections + proxy.connectionsHeld === 0,
 				5_000,
 				systemClock,
 			);
+
+			expect(await preparing).toBeInstanceOf(BrokerClosedError);
 		});
 	});
 
@@ -115,17 +115,17 @@ describe(RedisBroker, () => {
 
 			await broker.close(new AbortController().signal);
 
-			expect([await connecting, broker.connected]).toEqual([
-				expect.objectContaining({ constructor: BrokerClosedError }),
-				false,
-			]);
-
 			await pollUntil(
 				"every dialled connection closes",
 				() => proxy.connectionsHeld === 0,
 				5_000,
 				systemClock,
 			);
+
+			expect([await connecting, broker.connected]).toEqual([
+				expect.objectContaining({ constructor: BrokerClosedError }),
+				false,
+			]);
 		});
 	});
 

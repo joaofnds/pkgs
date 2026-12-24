@@ -249,6 +249,8 @@ describe(FaultProxy, () => {
 			proxy.sever();
 
 			await Promise.all([first.closed, second.closed]);
+
+			expect(proxy.activeConnections).toBe(0);
 		});
 
 		it("forwards a connection dialled afterwards", async () => {
@@ -399,6 +401,8 @@ describe(FaultProxy, () => {
 				1_000,
 				clock,
 			);
+
+			expect(proxy.connectionsHeld).toBe(0);
 		});
 
 		it("forwards nothing a held connection sends", async () => {

@@ -196,8 +196,6 @@ describe(RedisBroker, () => {
 					const retried = proxy.stallOn("EXEC").then(() => "retried");
 
 					expect(await Promise.race([parked, retried])).toBe("held");
-
-					proxy.resume();
 				});
 			});
 
