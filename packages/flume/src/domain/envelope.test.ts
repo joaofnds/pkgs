@@ -214,6 +214,17 @@ describe(Envelope, () => {
 		});
 	});
 
+	describe("when a frame's event id is not UTF-8", () => {
+		it("refuses it, naming the identity", () => {
+			const frame = frameWithIdentity({ producer: "billing", value: "order" });
+			frame[frame.byteLength - 1] = 0xff;
+
+			expect(() => Envelope.parse(frame)).toThrow(
+				anError(InvalidEnvelopeError, { field: "identity" }),
+			);
+		});
+	});
+
 	describe("when constructed with an invalid date", () => {
 		it("refuses it", () => {
 			const dispatchedAt = new Date(Number.NaN);

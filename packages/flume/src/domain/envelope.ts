@@ -17,7 +17,7 @@ import { InvalidEnvelopeError } from "./invalid-envelope-error";
 import { UnsupportedEnvelopeVersionError } from "./unsupported-envelope-version-error";
 
 const encoder = new TextEncoder();
-const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+const decoder = new TextDecoder("utf-8", { ignoreBOM: true });
 
 export class Envelope {
 	readonly id: EventId;
