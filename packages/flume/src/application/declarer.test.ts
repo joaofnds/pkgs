@@ -9,6 +9,7 @@ import { fakeInstance } from "../test-support/fake-instance";
 import { ordersSubscription } from "../test-support/orders-subscription";
 import { RacedTopologyStore } from "../test-support/raced-topology-store";
 import { StaleTopologyStore } from "../test-support/stale-topology-store";
+import { VanishingTopologyStore } from "../test-support/vanishing-topology-store";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeServer } from "../testing/fake-server";
 import { FakeTopologyStore } from "../testing/fake-topology-store";
@@ -172,6 +173,39 @@ describe(Declarer, () => {
 					declared: 30_000,
 					actual: 5_000,
 				},
+			]);
+		});
+	});
+
+	describe("when a resource is gone again as soon as it is created", () => {
+		let server: FakeServer;
+		let store: VanishingTopologyStore;
+
+		beforeEach(() => {
+			server = new FakeServer();
+			store = new VanishingTopologyStore(server, fakeInstance(new FakeClock()));
+		});
+
+		it("ends the topic as lost", async () => {
+			const { endedTopics } = await new Declarer(store).declare({
+				topics: [orders],
+				subscriptions: [],
+			});
+
+			expect(endedTopics).toEqual([{ topic, reason: "lost" }]);
+		});
+
+		it("ends the subscription as lost, naming what was lost with its position", async () => {
+			server.createTopic(topic);
+			store.losePositionCreates(["parking"]);
+
+			const { ended } = await new Declarer(store).declare({
+				topics: [orders],
+				subscriptions: [charge],
+			});
+
+			expect(ended).toEqual([
+				{ subscription: charge, reason: "lost", lost: ["parking"] },
 			]);
 		});
 	});
