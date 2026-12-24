@@ -49,6 +49,10 @@ describe(gapRecordOf, () => {
 				intent: { purgeBelow: 1, counts: {} },
 			},
 		},
+		{
+			missing: "what its intent holds",
+			record: { totals: {}, parked: {}, intent: null },
+		},
 	])("refuses a record without $missing", ({ record }) => {
 		const message = new StubRecordMessage(JSON.stringify(record));
 
