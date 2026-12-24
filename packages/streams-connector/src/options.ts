@@ -51,6 +51,10 @@ export class StreamsConnectorOptions {
 			{ from: 1, to: Number.MAX_SAFE_INTEGER },
 			{ "reclaim.count": reclaim.count },
 		);
+		this.requireNumbers({
+			"reclaim.maxDeliveries": reclaim.maxDeliveries,
+			"reclaim.throughputThreshold": reclaim.throughputThreshold,
+		});
 		this.requireOneDirection();
 	}
 
@@ -77,6 +81,14 @@ export class StreamsConnectorOptions {
 			throw new Error(
 				`${event.name} is both sent and received, so the app would send each event again without end`,
 			);
+		}
+	}
+
+	private requireNumbers(settings: Record<string, number>) {
+		for (const [name, value] of Object.entries(settings)) {
+			if (!Number.isNaN(value)) continue;
+
+			throw new RangeError(`${name} must be a number, got ${value}`);
 		}
 	}
 

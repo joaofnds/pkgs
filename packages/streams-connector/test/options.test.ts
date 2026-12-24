@@ -37,6 +37,20 @@ describe(StreamsConnectorOptions, () => {
 			},
 		},
 	];
+	const limits = [
+		{
+			setting: "reclaim.maxDeliveries",
+			configure: (options: Options, value: number) => {
+				options.reclaim.maxDeliveries = value;
+			},
+		},
+		{
+			setting: "reclaim.throughputThreshold",
+			configure: (options: Options, value: number) => {
+				options.reclaim.throughputThreshold = value;
+			},
+		},
+	];
 
 	describe.each([count, pingInterval, ...durations])(
 		"$setting",
@@ -77,6 +91,22 @@ describe(StreamsConnectorOptions, () => {
 		it("rejects a longer time", () => {
 			const options = FakeApp.withOwnStreams().options;
 			configure(options, LONGEST_MS + 1);
+
+			expect(() => new StreamsConnectorOptions(options)).toThrow(RangeError);
+		});
+	});
+
+	describe.each(limits)("$setting", ({ configure }) => {
+		it("accepts Infinity", () => {
+			const options = FakeApp.withOwnStreams().options;
+			configure(options, Number.POSITIVE_INFINITY);
+
+			expect(() => new StreamsConnectorOptions(options)).not.toThrow();
+		});
+
+		it("rejects NaN", () => {
+			const options = FakeApp.withOwnStreams().options;
+			configure(options, Number.NaN);
 
 			expect(() => new StreamsConnectorOptions(options)).toThrow(RangeError);
 		});

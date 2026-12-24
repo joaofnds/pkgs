@@ -74,6 +74,8 @@ The reclaim will only happen when the throughput in below the provided threshold
 `readTimeout`, `interval`, `count` and the `timeout` in `redis.commandOptions` must be whole
 numbers above zero, and `pingInterval` in `redis` can also be zero. The app does not start with
 another value, nor with a time longer than 2^30 - 1 milliseconds, which is about 12 days.
+It does not start either when `maxDeliveries` or `throughputThreshold` is `NaN`, which is what
+`Number` makes of an environment variable that is not set.
 
 An app cannot list one event under both `sendEvents` and `receiveEvents`. It emits each event it
 receives, so it would send that event again without end, and it does not start.
