@@ -26,6 +26,7 @@ import { startedOwner } from "../setups/started-owner";
 import { startedProducer } from "../setups/started-producer";
 
 const DAY_MS = 24 * HOUR_MS;
+const OTHER_WRITERS_LEASE_MS = 5_000;
 
 export const declarationCases = {
 	"writes each entry of a first declaration with its owner and the server time":
@@ -90,7 +91,9 @@ export const declarationCases = {
 
 	"creates a position another writer created first as the broker holds it":
 		async (fixture: ContractFixture) => {
-			await fixture.resources.createUnrecorded("charge", { leaseMs: 5_000 });
+			await fixture.resources.createUnrecorded("charge", {
+				leaseMs: OTHER_WRITERS_LEASE_MS,
+			});
 
 			const created = await fixture.resources.createPosition("charge");
 
@@ -348,6 +351,7 @@ export const declarationCases = {
 				"the two events are handled",
 				() => handlers.flatMap((handler) => handler.events.items).length >= 2,
 			);
+			await Promise.all(apps.map((app) => app.stop()));
 
 			assertClaim({
 				claim:
