@@ -17,6 +17,15 @@ describe(RedisDeduplicationPool, () => {
 		expect(lent).toBe("open");
 	});
 
+	it("lends a link again once its section finished", async () => {
+		const pool = poolOf([new SpyLink({ name: "only", isOpen: true })]);
+		await pool.run(async () => "stored");
+
+		const lent = await pool.run(async (link) => link.name);
+
+		expect(lent).toBe("only");
+	});
+
 	it("clears the watch of a link whose section failed", async () => {
 		const link = new SpyLink({ name: "only", isOpen: true });
 		const pool = poolOf([link]);
