@@ -73,14 +73,14 @@ A message Flume did not write is parked with the cause `invalid-envelope` and no
 subscription, its unread and parked counts, its gaps, and any drift. `on()` returns the
 health of one subscription, whose `terminal` promise resolves with the reason it ended.
 
-The default probe writes one JSON line per event to the console. Each adapter adds the
-lines its own guide lists.
+The default probe writes a JSON line to the console when something goes wrong, and nothing
+for an event that was published or handled. Each adapter adds the lines its own guide
+lists.
 
 | Level | `event` | Response |
 | --- | --- | --- |
 | `error` | `flume.publish_failed`, `flume.parked`, `flume.dropped`, `flume.park_failed`, `flume.gap`, `flume.parked_expired`, `flume.subscription_ended`, `flume.topology_drift`, `flume.topology_reread_failed`, `flume.read_failed`, `flume.sweep_failed` | Act now. |
 | `warn` | `flume.failed`, `flume.ack_failed`, `flume.hand_back_failed`, `flume.lease_extension_failed` | Flume is handling it. An `error` follows if it cannot. |
-| `info` | `flume.published`, `flume.handled` | None. |
 
 A worker whose only job is handling events should report itself unready while
 `connected` is false. A web service should not.

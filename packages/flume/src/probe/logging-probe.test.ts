@@ -27,16 +27,10 @@ describe(LoggingProbe, () => {
 		probe = new LoggingProbe(logger);
 	});
 
-	it("logs a publish at info with the topic", () => {
+	it("writes nothing for a publish", () => {
 		probe.published(topic);
 
-		expect(logger.lines).toEqual([
-			{
-				level: "info",
-				event: "flume.published",
-				fields: { topic: "user.created" },
-			},
-		]);
+		expect(logger.lines).toEqual([]);
 	});
 
 	it("logs a publish failure at error with the topic, the error's message and the reason", () => {
@@ -59,29 +53,13 @@ describe(LoggingProbe, () => {
 		]);
 	});
 
-	it("logs a handled message at info with subscription, delivery, and timing context", () => {
+	it("writes nothing for a handled message", () => {
 		probe.handled(sub, deliveryObservation(2), {
 			handlerDurationMs: 8,
 			endToEndLatencyMs: 42,
 		});
 
-		expect(logger.lines).toEqual([
-			{
-				level: "info",
-				event: "flume.handled",
-				fields: {
-					subscription: "send-email",
-					namespace: "svc",
-					topic: "user.created",
-					id: "1718-0",
-					deliveryCount: 2,
-					stage: "handler",
-					handlerInvoked: true,
-					handlerDurationMs: 8,
-					endToEndLatencyMs: 42,
-				},
-			},
-		]);
+		expect(logger.lines).toEqual([]);
 	});
 
 	it("logs a failure at warn with the error message and where it was thrown", () => {

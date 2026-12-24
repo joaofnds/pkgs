@@ -137,22 +137,23 @@ describe("flume consumer", () => {
 		await flume.stop();
 	});
 
-	test("logs a Flume built from only a namespace and a broker as JSON lines on the console", async () => {
+	test("writes only what goes wrong to the console, as JSON lines, in a Flume built from a namespace and a broker", async () => {
 		const program = `
-			const { Flume } = require("@joaofnds/flume");
+			const { Flume, PermanentFailure } = require("@joaofnds/flume");
 			const { FakeServer, RecordingHandler } = require("@joaofnds/flume/testing");
 			(async () => {
 				const server = new FakeServer();
 				const flume = new Flume({ namespace: "billing", broker: server.connect });
-				const handler = new RecordingHandler();
+				const receipts = new RecordingHandler();
+				const declined = async () => { throw new PermanentFailure("card declined"); };
 				flume.topic("orders");
-				flume.on({ topic: "orders", subscription: "charge" }, handler);
-				const broker = server.broker(flume.instanceId);
+				flume.on({ topic: "orders", subscription: "send-receipt" }, receipts);
+				flume.on({ topic: "orders", subscription: "charge-card" }, { handle: declined });
 				await flume.start();
 				await flume.emit("orders", { orderId: "o-1" });
-				await broker.idle();
+				await server.broker(flume.instanceId).idle();
 				await flume.stop();
-				process.stderr.write(JSON.stringify(handler.payloads()));
+				process.stdout.write(JSON.stringify(receipts.payloads()));
 			})();
 		`;
 
@@ -162,19 +163,18 @@ describe("flume consumer", () => {
 			{ cwd: join(packagesRoot, "flume") },
 		);
 
-		const lines = stdout
+		const lines = stderr
 			.trim()
 			.split("\n")
 			.map((line) => JSON.parse(line));
-		assert.deepEqual(JSON.parse(stderr), [{ orderId: "o-1" }]);
+		assert.deepEqual(JSON.parse(stdout), [{ orderId: "o-1" }]);
 		assert.deepEqual(
-			lines.find(({ event }) => event === "flume.published"),
-			{ event: "flume.published", topic: "orders" },
+			lines.map(({ event, subscription }) => ({ event, subscription })),
+			[
+				{ event: "flume.failed", subscription: "charge-card" },
+				{ event: "flume.parked", subscription: "charge-card" },
+			],
 		);
-		assert.deepEqual(lines.map(({ event }) => event).sort(), [
-			"flume.handled",
-			"flume.published",
-		]);
 	});
 });
 

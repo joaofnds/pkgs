@@ -47,9 +47,35 @@ these fakes has a `reset()`, which makes it as new for the next test.
 Each part is an interface you can implement and pass to `new Flume()`.
 
 - `Codec` turns a payload into bytes and back. The default is JSON.
-- `Probe` hears every event in the
-  [table of what to watch](operating.md#what-to-watch). To keep the default events and
-  send them to your own logger, pass `new LoggingProbe(logger)` with a `ProbeLogger`.
+- `Probe` hears everything in the
+  [table of what to watch](operating.md#what-to-watch), and each publish and each handled
+  event with its timing. To send the default lines to your own logger, pass
+  `new LoggingProbe(logger)` with a `ProbeLogger`.
 - `Clock` and `Random` give time, timers, jitter and ids.
 
-An error thrown by a probe never reaches your events.
+Extend `LoggingProbe` to keep its lines and add metrics. An error thrown by a probe never
+reaches your events.
+
+```ts
+import {
+  ConsoleProbeLogger,
+  LoggingProbe,
+  type DeliveryObservation,
+  type ProcessingTiming,
+  type SubscriptionObservation,
+} from "@joaofnds/flume";
+
+class SlowestHandler extends LoggingProbe {
+  slowestMs = 0;
+
+  override handled(
+    _subscription: SubscriptionObservation,
+    _delivery: DeliveryObservation,
+    timing: ProcessingTiming,
+  ): void {
+    this.slowestMs = Math.max(this.slowestMs, timing.handlerDurationMs);
+  }
+}
+
+const probe = new SlowestHandler(new ConsoleProbeLogger(console));
+```

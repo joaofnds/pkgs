@@ -74,9 +74,7 @@ export class LoggingProbe implements Probe {
 		return this.logger.error("flume.parked_expired", { ...expiry });
 	}
 
-	published(topic: TopicObservation): void | PromiseLike<void> {
-		return this.logger.info("flume.published", { topic: topic.name });
-	}
+	published(_topic: TopicObservation): void | PromiseLike<void> {}
 
 	publishFailed(
 		topic: TopicObservation,
@@ -90,16 +88,10 @@ export class LoggingProbe implements Probe {
 	}
 
 	handled(
-		sub: SubscriptionObservation,
-		msg: DeliveryObservation,
-		timing: ProcessingTiming,
-	): void | PromiseLike<void> {
-		return this.logger.info("flume.handled", {
-			...this.context(sub, msg),
-			handlerDurationMs: timing.handlerDurationMs,
-			endToEndLatencyMs: timing.endToEndLatencyMs,
-		});
-	}
+		_sub: SubscriptionObservation,
+		_msg: DeliveryObservation,
+		_timing: ProcessingTiming,
+	): void | PromiseLike<void> {}
 
 	failed(
 		sub: SubscriptionObservation,
