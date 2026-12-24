@@ -173,6 +173,26 @@ describe("dead letters", () => {
 		});
 	});
 
+	describe("when another instance retried a later event while one was stored", () => {
+		it("gives up on the later one at maxDeliveries", async () => {
+			app.options.reclaim.maxDeliveries = 3;
+			app.options.reclaim.minIdleTime = 60_000;
+			const first = await stream.addDelivered({ payload: "A" });
+			const later = await stream.addDelivered({ payload: "B" });
+			await stream.abandon(first, { deliveries: 2, idle: 60_000 });
+			await stream.abandon(later, { deliveries: 1, idle: 60_000 });
+			const storing = proxy.stallOn("XADD");
+			await app.startReclaim();
+			await storing;
+			await stream.abandon(later, { deliveries: 2, idle: 60_000 });
+
+			proxy.resume();
+			await app.untilReclaimed();
+
+			expect(await stream.deadPayloads()).toEqual(["A", "B"]);
+		});
+	});
+
 	describe.each([
 		["hangs", () => new Promise(() => {})],
 		["fails", () => Promise.reject(new Error("oops"))],

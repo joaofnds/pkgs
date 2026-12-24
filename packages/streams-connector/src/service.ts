@@ -135,24 +135,22 @@ export class StreamsService
 	}
 
 	private async *idleEvents(stream: string) {
-		const { count, minIdleTime } = this.options.reclaim;
 		let start = "-";
 
 		while (true) {
-			const page = await this.connection.reclaimClient.xPendingRange(
+			const [event] = await this.connection.reclaimClient.xPendingRange(
 				stream,
 				this.options.stream.group,
 				start,
 				"+",
-				count,
-				{ IDLE: minIdleTime },
+				1,
+				{ IDLE: this.options.reclaim.minIdleTime },
 			);
-			yield* page;
+			if (!event) return;
 
-			const last = page.at(-1);
-			if (!last || page.length < count) return;
+			yield event;
 
-			start = `(${last.id}`;
+			start = `(${event.id}`;
 		}
 	}
 

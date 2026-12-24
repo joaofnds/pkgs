@@ -112,6 +112,21 @@ export class StreamDriver {
 		);
 	}
 
+	/** Leaves an event as an instance does that got it last and then stopped. */
+	async abandon(
+		id: string,
+		{ deliveries, idle }: { deliveries: number; idle: number },
+	) {
+		await this.client.xClaimJustId(
+			this.stream,
+			this.group,
+			`${this.consumer}-elsewhere`,
+			0,
+			id,
+			{ IDLE: idle, RETRYCOUNT: deliveries },
+		);
+	}
+
 	async removeGroup() {
 		await this.client.xGroupDestroy(this.stream, this.group);
 	}
