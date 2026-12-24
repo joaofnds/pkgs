@@ -309,7 +309,7 @@ describe(PositionRecreatingConsumer, () => {
 			expect(stopped).toBe(false);
 		});
 
-		it("leaves no position and records no loss", async () => {
+		it("leaves no position, and records the loss", async () => {
 			const handle = await positions.consumeThrough(consumer, refreshCache);
 			endAsLost(broker, refreshCache);
 			await nextTurn();
@@ -325,7 +325,7 @@ describe(PositionRecreatingConsumer, () => {
 				terminal: await handle.lifetime.terminal,
 			}).toEqual({
 				positions: [],
-				lost: [],
+				lost: [refreshCache],
 				terminal: { status: "stopped" },
 			});
 		});
