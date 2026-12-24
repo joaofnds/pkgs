@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it, jest } from "bun:test";
 import { ChildProcess, fork } from "node:child_process";
 import { once } from "node:events";
 import { join } from "node:path";
@@ -330,6 +330,40 @@ describe("connection to Redis", () => {
 
 				expect(watchful.logger.errors).toEqual(loggedBefore);
 			});
+		});
+	});
+
+	describe("when the app sets neither pingInterval nor timeout", () => {
+		let untuned: FakeApp;
+
+		beforeEach(async () => {
+			untuned = FakeApp.withOwnStreams();
+			untuned.options.redis.url = proxy.url;
+			jest.useFakeTimers();
+			await untuned.start();
+		});
+
+		afterEach(async () => {
+			jest.useRealTimers();
+			await untuned.stopNow();
+		});
+
+		it("pings Redis after five seconds", async () => {
+			const pinged = proxy.stallOn("PING");
+
+			jest.advanceTimersByTime(5000);
+
+			expect(await pinged).toBeUndefined();
+		});
+
+		it("gives Redis five seconds to confirm an event", async () => {
+			const sending = proxy.stallOn("XADD");
+			const rejection = rejectionOf(untuned.emit("A"));
+			await sending;
+
+			jest.advanceTimersByTime(5000);
+
+			expect(await rejection).toBeInstanceOf(TimeoutReadError);
 		});
 	});
 

@@ -3,14 +3,16 @@ import { LoggerService } from "@nestjs/common";
 
 export class FakeLogger implements LoggerService {
 	readonly errors: string[] = [];
+	readonly causes: unknown[] = [];
 	private readonly events = new EventEmitter();
 
 	log() {}
 
 	warn() {}
 
-	error(message: string) {
+	error(message: string, cause: unknown) {
 		this.errors.push(message);
+		this.causes.push(cause);
 		this.events.emit("error-logged");
 	}
 

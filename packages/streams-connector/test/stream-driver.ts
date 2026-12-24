@@ -3,6 +3,7 @@ import { createClient } from "redis";
 
 const DEADLINE_MS = 3000;
 const POLL_MS = 10;
+const LAST_POSSIBLE_ID = `${2n ** 64n - 1n}-${2n ** 64n - 1n}`;
 
 export class StreamDriver {
 	private readonly client = createClient({
@@ -172,8 +173,9 @@ export class StreamDriver {
 		return entries?.map(({ id, message }) => ({ id, fields: { ...message } }));
 	}
 
+	/** Makes Redis refuse every later dead letter, because no higher id is left. */
 	async refuseDeadLetters() {
-		await this.client.set(this.deadStream, "not a stream");
+		await this.addDeadLetter(LAST_POSSIBLE_ID, { payload: "last" });
 	}
 
 	async acceptDeadLetters() {

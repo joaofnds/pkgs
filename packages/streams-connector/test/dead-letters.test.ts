@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { FaultProxy } from "@joaofnds/flume-test-support";
+import { ErrorReply } from "redis";
 import { FakeApp } from "./fake-app";
 import { StreamDriver } from "./stream-driver";
 
@@ -137,39 +138,47 @@ describe("dead letters", () => {
 	});
 
 	describe("while an event is being stored", () => {
-		let next: string;
+		it("leaves the next one to the other instances", async () => {
+			await stream.addDelivered({ payload: "A" });
+			const next = await stream.addDelivered({ payload: "B" });
+			const storing = proxy.stallOn("XADD");
+			await app.startReclaim();
+
+			await storing;
+
+			expect(await stream.deliveries(next)).toBe(1);
+		});
+	});
+
+	describe("while an event is being claimed", () => {
+		let claimed: string;
 
 		beforeEach(async () => {
 			app.options.reclaim.minIdleTime = 60_000;
-			const first = await stream.addDelivered({ payload: "A" });
-			next = await stream.addDelivered({ payload: "B" });
-			const last = await stream.addDelivered({ payload: "C" });
-			await stream.leaveIdle([first, next, last], 60_000);
-			const storing = proxy.stallOn("XADD");
+			claimed = await stream.addDelivered({ payload: "A" });
+			const next = await stream.addDelivered({ payload: "B" });
+			await stream.leaveIdle([claimed, next], 60_000);
+			const claiming = proxy.stallOn("XCLAIM");
 			await app.startReclaim();
-			await storing;
+			await claiming;
 		});
 
-		it("leaves the next one to the other instances", async () => {
-			expect(await stream.deliveries(next)).toBe(1);
-		});
-
-		it("skips the next one when another instance claims it", async () => {
-			await stream.claimElsewhere(next);
+		it("goes on with the next one when another instance claims it", async () => {
+			await stream.claimElsewhere(claimed);
 
 			proxy.resume();
 			await app.untilReclaimed();
 
-			expect(await stream.deadPayloads()).toEqual(["A", "C"]);
+			expect(await stream.deadPayloads()).toEqual(["B"]);
 		});
 
-		it("skips the next one when it is acknowledged", async () => {
-			await stream.acknowledge(next);
+		it("goes on with the next one when it is acknowledged", async () => {
+			await stream.acknowledge(claimed);
 
 			proxy.resume();
 			await app.untilReclaimed();
 
-			expect(await stream.deadPayloads()).toEqual(["A", "C"]);
+			expect(await stream.deadPayloads()).toEqual(["B"]);
 		});
 	});
 
@@ -346,6 +355,16 @@ describe("dead letters", () => {
 			await app.reclaim();
 
 			expect(await stream.deliveries(refused)).toBe(2);
+		});
+
+		it("logs the reason that Redis gave", async () => {
+			await app.reclaim();
+
+			expect(app.logger.causes).toContainEqual(
+				new ErrorReply(
+					"ERR The stream has exhausted the last possible ID, unable to add more items",
+				),
+			);
 		});
 
 		it("does not announce the event", async () => {
