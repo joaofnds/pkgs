@@ -71,6 +71,22 @@ If you want to now more about what each param means, please read the [redis stre
 
 The reclaim will only happen when the throughput in below the provided threshold
 
+## Handling events
+
+Turn `suppressErrors` off on every `@OnEvent` handler of a received event:
+
+```ts
+@OnEvent("my_other_event", { suppressErrors: false })
+async handle(event: MyOtherEvent) {
+  await this.orders.ship(event);
+}
+```
+
+Nest hides the error of an `@OnEvent` handler by default, so the connector acknowledges
+an event whose handler failed, and the event is lost. With the option off, the event stays
+pending, a later reclaim delivers it again, and it becomes a dead letter at
+`maxDeliveries`. A listener added with `eventEmitter.on` is retried without any option.
+
 ## Dead letters
 
 An event whose delivery count reaches `maxDeliveries` moves to the stream
