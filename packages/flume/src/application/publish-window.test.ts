@@ -1,0 +1,95 @@
+import { beforeEach, describe, expect, it } from "bun:test";
+import { EventId } from "../domain/event-id";
+import { Deadline } from "../mechanism/deadline";
+import { rejectionOf } from "../test-support/rejection-of";
+import { settlesWithinATurn } from "../test-support/settles-within-a-turn";
+import { FakeClock } from "../testing/fake-clock";
+import { PublishWindow } from "./publish-window";
+
+describe(PublishWindow, () => {
+	const MIB = 1024 * 1024;
+	const eventId = new EventId({ producer: "billing", value: "e-1" });
+	let clock: FakeClock;
+	let deadline: Deadline;
+	let window: PublishWindow;
+
+	beforeEach(() => {
+		clock = new FakeClock();
+		deadline = new Deadline(clock, 5_000);
+		window = new PublishWindow();
+	});
+
+	it("holds 1,024 publishes at once", async () => {
+		const admissions = Array.from({ length: 1_025 }, () =>
+			window.admit(1, eventId, deadline),
+		);
+
+		expect({
+			last: await settlesWithinATurn(admissions[1_023]),
+			next: await settlesWithinATurn(admissions[1_024]),
+		}).toEqual({ last: true, next: false });
+	});
+
+	it("holds 2 MiB at once", async () => {
+		const filling = window.admit(2 * MIB, eventId, deadline);
+		const next = window.admit(1, eventId, deadline);
+
+		expect({
+			filling: await settlesWithinATurn(filling),
+			next: await settlesWithinATurn(next),
+		}).toEqual({ filling: true, next: false });
+	});
+
+	it("admits as many waiting publishes as a release makes room for", async () => {
+		const held = await window.admit(2 * MIB, eventId, deadline);
+		const fitting = window.admit(MIB, eventId, deadline);
+		const over = window.admit(MIB + 1, eventId, deadline);
+
+		held.release();
+
+		expect({
+			fitting: await settlesWithinATurn(fitting),
+			over: await settlesWithinATurn(over),
+		}).toEqual({ fitting: true, over: false });
+	});
+
+	it("leaves no timer behind once a waiting publish is admitted", async () => {
+		const held = await window.admit(2 * MIB, eventId, deadline);
+		const waiting = window.admit(MIB, eventId, deadline);
+
+		held.release();
+		await waiting;
+
+		expect(clock.pendingTimers).toBe(0);
+	});
+
+	describe("when a waiting publish reaches its deadline", () => {
+		it("admits a smaller one behind it", async () => {
+			await window.admit(MIB, eventId, deadline);
+			const refused = rejectionOf(
+				window.admit(2 * MIB, eventId, new Deadline(clock, 100)),
+			);
+			const smaller = window.admit(MIB, eventId, deadline);
+
+			clock.advance(100);
+			await refused;
+
+			expect(await settlesWithinATurn(smaller)).toBe(true);
+		});
+
+		it("never takes the room it waited for", async () => {
+			const held = await window.admit(2 * MIB, eventId, deadline);
+			const refused = rejectionOf(
+				window.admit(2 * MIB, eventId, new Deadline(clock, 100)),
+			);
+			clock.advance(100);
+			await refused;
+
+			held.release();
+
+			expect(
+				await settlesWithinATurn(window.admit(2 * MIB, eventId, deadline)),
+			).toBe(true);
+		});
+	});
+});
