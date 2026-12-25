@@ -171,6 +171,11 @@ describe(topologyWrite, () => {
 				reason: "unavailable",
 			})),
 			{
+				cause: "a cluster with too few servers up for the replicas",
+				failure: apiError(10005),
+				reason: "unavailable",
+			},
+			{
 				cause: "a server short of memory",
 				failure: apiError(10028),
 				reason: "memory",

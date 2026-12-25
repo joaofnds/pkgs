@@ -1,4 +1,5 @@
 import {
+	InvalidFlumeConfigurationError,
 	SweepRefusedError,
 	TopologyReadRefusedError,
 	TopologyWriteRefusedError,
@@ -8,7 +9,9 @@ import { ConsumerListIncompleteError } from "./consumer-list-incomplete-error";
 import { PublishUndecidedError } from "./publish-undecided-error";
 import {
 	deniedPermission,
+	keepsReplicasOutsideCluster,
 	lacksMemory,
+	lacksServers,
 	maybeNoResponders,
 	reachedConsumerLimit,
 	reachedServerLimit,
@@ -86,7 +89,14 @@ function writeRefusalOf(cause: unknown): unknown {
 		return new TopologyWriteRefusedError("memory", cause);
 	}
 
-	if (clearsByItself(cause) || wasCutOff(cause)) {
+	if (keepsReplicasOutsideCluster(cause)) {
+		return new InvalidFlumeConfigurationError({
+			field: "replicas",
+			requirement: "1, since the server is not part of a cluster",
+		});
+	}
+
+	if (clearsByItself(cause) || lacksServers(cause) || wasCutOff(cause)) {
 		return new TopologyWriteRefusedError("unavailable", cause);
 	}
 

@@ -14,6 +14,7 @@ import {
 	SystemClock,
 	SystemRandom,
 	Topic,
+	TopologyWriteRefusedError,
 } from "@joaofnds/flume";
 import { createFlumeInstance } from "@joaofnds/flume/testing";
 import {
@@ -94,6 +95,23 @@ describe(NatsBroker, () => {
 			expect(Array.from(new Set(reads.map((read) => read.join(" "))))).toEqual([
 				`$JS.API.STREAM.MSG.GET.${TOPOLOGY_STREAM} last_by_subj`,
 			]);
+		});
+
+		it("refuses as unavailable a topic whose replicas need more servers than answer", async () => {
+			const topic = `orders.${random.id()}`;
+			const wider = { servers: urls, replicas: 4 };
+
+			const refusal = await rejectionOf(
+				withCharge(flumes.open({ broker: wider }), topic).declare(),
+			);
+
+			expect(refusal).toEqual(
+				expect.objectContaining({
+					constructor: TopologyWriteRefusedError,
+					reason: "unavailable",
+					cause: expect.objectContaining({ code: 10005 }),
+				}),
+			);
 		});
 
 		it("starts every instance that declares the same new topics at once", async () => {

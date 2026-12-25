@@ -6,12 +6,14 @@ import {
 } from "@nats-io/transport-node";
 
 const ACCOUNT_LIMITS_EXCEEDED = 10002;
+const NO_SUITABLE_PEERS = 10005;
 const SYSTEM_TEMPORARILY_UNAVAILABLE = 10008;
 const INSUFFICIENT_RESOURCES = 10023;
 const CONSUMER_LIMIT_REACHED = 10026;
 const INSUFFICIENT_MEMORY = 10028;
 const INSUFFICIENT_STORAGE = 10047;
 const STREAM_EXISTS_WITH_OTHER_SETTINGS = 10058;
+const REPLICAS_OUTSIDE_CLUSTER = 10074;
 const STREAM_STORE_FAILED = 10077;
 const CONSUMER_EXISTS_WITH_OTHER_SETTINGS = 10148;
 const DUPLICATE_MESSAGE_IN_PROCESS = 10158;
@@ -60,6 +62,14 @@ export function reachedServerLimit(cause: unknown): boolean {
 
 export function reachedConsumerLimit(cause: unknown): boolean {
 	return isApiError(cause, CONSUMER_LIMIT_REACHED);
+}
+
+export function lacksServers(cause: unknown): boolean {
+	return isApiError(cause, NO_SUITABLE_PEERS);
+}
+
+export function keepsReplicasOutsideCluster(cause: unknown): boolean {
+	return isApiError(cause, REPLICAS_OUTSIDE_CLUSTER);
 }
 
 export function lacksMemory(cause: unknown): boolean {

@@ -61,7 +61,9 @@ export type PositionResource =
  * cause that clears by itself. A method that writes rejects with
  * TopologyWriteRefusedError: reason memory or unavailable when the broker
  * refuses the write for a cause that clears by itself or leaves it unanswered,
- * and permission when it denies these credentials the write.
+ * and permission when it denies these credentials the write. A write the
+ * broker can never hold because of one of the adapter's options rejects with
+ * the InvalidFlumeConfigurationError that names it.
  */
 export interface TopologyStore {
 	readonly capsTopicBytes: boolean;
