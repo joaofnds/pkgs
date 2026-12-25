@@ -134,6 +134,10 @@ describe(isPermanentDialError, () => {
 		},
 		{ failure: "an unanswered handshake", cause: new TimeoutError() },
 		{
+			failure: "a login the server stopped waiting for",
+			cause: new AuthorizationError("Authentication Timeout"),
+		},
+		{
 			failure: "a server at its connection limit",
 			cause: new ProtocolError("maximum connections exceeded"),
 		},

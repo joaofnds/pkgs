@@ -21,6 +21,7 @@ export interface ConnectionSettings {
 const DIAL_TIMEOUT_MS = 5_000;
 const PING_INTERVAL_MS = 10_000;
 const MAX_UNANSWERED_PINGS = 2;
+const LOGIN_TIMED_OUT = "authentication timeout";
 
 export function connectionOptions(
 	{ servers, authenticators }: ConnectionSettings,
@@ -64,8 +65,15 @@ export function isPermanentDialError(cause: unknown): boolean {
 			: cause;
 	return (
 		failure instanceof MaxPayloadTooSmallError ||
-		failure instanceof AuthorizationError ||
+		isRefusedLogin(failure) ||
 		failure instanceof UserAuthenticationExpiredError ||
 		failure instanceof PermissionViolationError
+	);
+}
+
+function isRefusedLogin(failure: unknown): boolean {
+	return (
+		failure instanceof AuthorizationError &&
+		!failure.message.toLowerCase().includes(LOGIN_TIMED_OUT)
 	);
 }

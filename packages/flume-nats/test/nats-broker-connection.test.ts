@@ -39,6 +39,7 @@ import { declaration } from "./support/declaration";
 import { deniedByServer } from "./support/denied-by-server";
 import { dialFailingToClose } from "./support/dial-failing-to-close";
 import { dialHeldWhileClosing } from "./support/dial-held-while-closing";
+import { dropFirstLogin } from "./support/drop-first-login";
 import { JetStreamInspector } from "./support/jetstream-inspector";
 import { OpenedBrokers } from "./support/opened-brokers";
 import { OpenedFlumes } from "./support/opened-flumes";
@@ -100,6 +101,25 @@ describe(NatsBroker, () => {
 			]);
 
 			expect(dials).toBe(2);
+		});
+
+		it("dials again once the server has stopped waiting for its login", async () => {
+			using proxy = await FaultProxy.start(brokerUrl());
+			dropFirstLogin(proxy);
+			const probe = new RecordingBrokerProbe();
+			const broker = brokers.create({ servers: [proxy.url], probe });
+
+			await broker.connect(unbounded);
+
+			expect({
+				connected: broker.connected,
+				dialFailures: probe.dialFailures,
+			}).toEqual({
+				connected: true,
+				dialFailures: [
+					expect.objectContaining({ message: "Authentication Timeout" }),
+				],
+			});
 		});
 
 		it("closes a connection that arrives after its signal aborted", async () => {
