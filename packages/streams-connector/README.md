@@ -154,8 +154,14 @@ length uses up only a fifth of `timeout`. Set `pingInterval` in `redis` to chang
 it asks, or to 0 to turn that off. The pings start once a connection is ready, so it is the
 operating system that notices a host that vanishes just before.
 
-An event that takes longer than `timeout` to cross the connection may never arrive, so raise
-`timeout` when you send large events over a slow link.
+An event that takes longer than `timeout` to cross the connection may never arrive, and it
+crosses after the events sent before it. Raise `timeout` when you send large events, or many
+at once, over a slow link.
+
+When Redis Cloud or Redis Software moves a database during maintenance, the connector
+reconnects as it does after any other outage. It turns off
+[smart client handoffs](https://redis.io/docs/latest/develop/clients/sch), which do not work
+with the connection that receives events, so `maintNotifications` in `redis` has no effect.
 
 Remove the `socketTimeout` that this section advised up to version 0.6.13. It closes healthy
 connections after a pause, and the default `reconnectStrategy` then ends the process.

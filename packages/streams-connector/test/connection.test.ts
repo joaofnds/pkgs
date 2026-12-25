@@ -6,7 +6,7 @@ import { FaultProxy, rejectionOf } from "@joaofnds/flume-test-support";
 import { DisconnectsClientError, ErrorReply, TimeoutReadError } from "redis";
 import { FakeApp } from "./fake-app";
 import { FakeApps } from "./fake-apps";
-import { MaintenanceAnnouncer } from "./maintenance-announcer";
+import { MoveAnnouncer } from "./move-announcer";
 import { PingRefuser } from "./ping-refuser";
 import { stopOnLastRead } from "./stop-on-last-read";
 import { StreamDriver } from "./stream-driver";
@@ -485,20 +485,16 @@ describe("connection to Redis", () => {
 		});
 	});
 
-	describe("when Redis goes silent during its maintenance", () => {
-		it("logs that a ping went unanswered", async () => {
-			const maintained = apps.withOwnStreams();
-			maintained.options.redis.url = proxy.url;
-			maintained.options.redis.maintRelaxedCommandTimeout = 50;
-			proxy.filterConnections(() => new MaintenanceAnnouncer());
-			await maintained.start();
-			proxy.silence();
-			await maintained.startPings();
-			await rejectionOf(maintained.emit("A"));
+	describe("when Redis moves to an address that does not answer yet", () => {
+		it("sends later events", async () => {
+			const moved = apps.withOwnStreams();
+			moved.options.redis.url = proxy.url;
+			proxy.filterConnections(() => new MoveAnnouncer(new URL(proxy.url).host));
+			await moved.start();
+			proxy.holdNew();
+			await moved.emit("A");
 
-			await maintained.missPings();
-
-			expect(maintained.logger.errors).toContain(UNANSWERED_PING);
+			expect(await moved.emit("B")).toBeUndefined();
 		});
 	});
 

@@ -56,6 +56,7 @@ export class RedisConnection
 		return createClient({
 			...this.options.redis,
 			pingInterval: 0,
+			maintNotifications: "disabled",
 			commandOptions: {
 				rejectInFlight: true,
 				timeout: this.options.commandTimeout,
@@ -103,11 +104,7 @@ export class RedisConnection
 		const settle = () => settled.abort();
 
 		client
-			.sendCommand(["PING"], {
-				asap: true,
-				rejectInFlight: false,
-				timeout: undefined,
-			})
+			.sendCommand(["PING"], { asap: true, timeout: undefined })
 			.then(settle, settle);
 
 		// in one long wait, a process that was blocked blames Redis for its own silence
