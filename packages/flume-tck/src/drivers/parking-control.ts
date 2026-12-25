@@ -1,3 +1,4 @@
+import { Broker } from "@joaofnds/flume";
 import { EVERY_PARKED } from "../every-parked";
 import { BrokerServer } from "../profile";
 import { ConditionWait } from "../wait";
@@ -15,7 +16,10 @@ export class ParkingControl {
 	) {}
 
 	async count(name: string): Promise<number> {
-		const broker = await this.direct.broker();
+		return this.countThrough(await this.direct.broker(), name);
+	}
+
+	async countThrough(broker: Broker, name: string): Promise<number> {
 		const parked = await this.wait.within(
 			`the parking of ${name} is listed`,
 			(signal) =>

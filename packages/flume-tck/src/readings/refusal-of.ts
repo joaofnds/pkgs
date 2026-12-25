@@ -6,6 +6,7 @@ import {
 	PublishRejectedError,
 	RetireRejectedError,
 	TopologyMismatchError,
+	TopologyReadRefusedError,
 } from "@joaofnds/flume";
 
 export function refusalOf(error: unknown): unknown {
@@ -13,7 +14,8 @@ export function refusalOf(error: unknown): unknown {
 		error instanceof PublishRefusedError ||
 		error instanceof PublishRejectedError ||
 		error instanceof ParkingRejectedError ||
-		error instanceof RetireRejectedError
+		error instanceof RetireRejectedError ||
+		error instanceof TopologyReadRefusedError
 	) {
 		return `${error.name}: ${error.reason}`;
 	}

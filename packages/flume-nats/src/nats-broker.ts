@@ -16,6 +16,7 @@ import {
 	Subscription,
 	SystemClock,
 	Topic,
+	TopologyReadRefusedError,
 } from "@joaofnds/flume";
 import { connect } from "@nats-io/transport-node";
 import { AnsweredRequests } from "./answered-requests";
@@ -24,7 +25,6 @@ import { GuardedBrokerProbe } from "./guarded-broker-probe";
 import { NatsSession } from "./jetstream-session";
 import { LoggingBrokerProbe } from "./logging-broker-probe";
 import { NatsBrokerAlreadyConnectedError } from "./nats-broker-already-connected-error";
-import { NatsBrokerNotConnectedError } from "./nats-broker-not-connected-error";
 import {
 	NatsBrokerOptions,
 	ObservedNatsBrokerOptions,
@@ -252,7 +252,7 @@ export class NatsBroker implements Broker {
 	}
 
 	private open(): NatsSession {
-		if (!this.session) throw new NatsBrokerNotConnectedError();
+		if (!this.session) throw new TopologyReadRefusedError("disconnected");
 
 		return this.session;
 	}

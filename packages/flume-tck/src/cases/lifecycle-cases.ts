@@ -22,6 +22,22 @@ export const lifecycleCases = {
 		});
 	},
 
+	"refuses to list parked events before it connects as disconnected": async (
+		fixture: ContractFixture,
+	) => {
+		await fixture.resources.createTopic();
+		const broker = fixture.unconnectedBroker();
+
+		assertClaim({
+			claim:
+				"a listing of parked events before the broker connects is refused as disconnected",
+			actual: await outcomeOf(
+				fixture.parking.countThrough(broker, "charge-card"),
+			),
+			expected: "TopologyReadRefusedError: disconnected",
+		});
+	},
+
 	"refuses a publish after it closes as disconnected": async (
 		fixture: ContractFixture,
 	) => {
