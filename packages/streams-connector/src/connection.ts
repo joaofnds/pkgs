@@ -5,7 +5,7 @@ import {
 	OnApplicationBootstrap,
 	OnApplicationShutdown,
 } from "@nestjs/common";
-import { createClient, ErrorReply } from "redis";
+import { createClient } from "redis";
 import { NodeTimers } from "./node-timers";
 import { StreamsConnectorOptions } from "./options";
 import type { Timers } from "./timers";
@@ -16,6 +16,7 @@ export class RedisConnection
 	implements OnApplicationBootstrap, OnApplicationShutdown
 {
 	private readonly CLOSE_TIMEOUT_MS = 1000;
+	private readonly PING_WAIT_STEPS = 5;
 	private readonly logger = new Logger(RedisConnection.name);
 	readonly readClient: ReturnType<typeof createClient>;
 	readonly writeClient: ReturnType<typeof createClient>;
@@ -89,28 +90,29 @@ export class RedisConnection
 			if (this.stopping.signal.aborted) return;
 			if (!client.isReady) continue;
 
-			const isAnswered = await this.ping(client, pingTimeout);
-			if (!isAnswered && client.isReady) this.reconnect(client);
+			const isSettled = await this.ping(client, pingTimeout);
+			if (isSettled || this.stopping.signal.aborted) continue;
+
+			if (client.isReady) this.reconnect(client);
 		}
 	}
 
 	private async ping(client: ReturnType<typeof createClient>, timeout: number) {
-		let isAnswered = false;
-		const answer = client.sendCommand(["PING"], { rejectInFlight: false }).then(
-			() => {
-				isAnswered = true;
-			},
-			(error) => {
-				isAnswered = error instanceof ErrorReply;
-			},
-		);
+		const step = this.options.commandTimeout / this.PING_WAIT_STEPS;
+		const settled = new AbortController();
+		const settle = () => settled.abort();
 
-		// without a pause for I/O on each side, a blocked process blames Redis for its own silence
-		await this.timers.pauseForIO();
-		await waitAtMost(timeout, answer, this.timers);
-		await this.timers.pauseForIO();
+		client
+			.sendCommand(["PING"], { rejectInFlight: false, timeout: undefined })
+			.then(settle, settle);
 
-		return isAnswered;
+		// in one long wait, a process that was blocked blames Redis for its own silence
+		for (let waited = 0; waited < timeout; waited += step) {
+			await this.timers.pause(step, settled.signal);
+			if (settled.signal.aborted) return true;
+		}
+
+		return false;
 	}
 
 	private reconnect(client: ReturnType<typeof createClient>) {

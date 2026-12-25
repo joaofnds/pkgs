@@ -1,4 +1,4 @@
-import { setImmediate, setTimeout } from "node:timers/promises";
+import { setTimeout } from "node:timers/promises";
 import { SetIntervalTicker } from "@joaofnds/throughput";
 import { Inject, Injectable } from "@nestjs/common";
 import type { Random } from "./random";
@@ -19,10 +19,6 @@ export class NodeTimers implements Timers {
 
 	async pauseBeforeRetry(ms: number, signal: AbortSignal) {
 		await this.pause(ms * (1 + this.random.fraction()), signal);
-	}
-
-	async pauseForIO() {
-		await setImmediate();
 	}
 
 	ticker() {

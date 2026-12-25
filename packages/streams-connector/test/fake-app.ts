@@ -114,6 +114,12 @@ export class FakeApp {
 		await this.timers.untilPaused(this.drainTimeout);
 	}
 
+	/** Waits until the app that is stopping waits for its connections to close. */
+	async untilClosing() {
+		await this.timers.elapse(this.drainTimeout);
+		await this.timers.untilPaused(this.CLOSE_TIMEOUT_MS, this.CLIENT_COUNT);
+	}
+
 	async emit(args: unknown) {
 		await this.eventEmitter.emitAsync(this.send, args);
 	}
@@ -168,26 +174,25 @@ export class FakeApp {
 	}
 
 	/** Lets the next ping of each connection fall due. */
-	async startPings() {
-		await this.timers.elapse(this.PING_INTERVAL_MS, this.CLIENT_COUNT);
+	async elapsePingInterval() {
+		await this.timers.elapse(this.pingInterval, this.CLIENT_COUNT);
 	}
 
-	/** Ends every wait for the answer to a ping. */
-	endPingWaits() {
-		this.timers.advance(this.commandTimeout + this.options.stream.readTimeout);
+	/** Sends a ping on each connection. */
+	async startPings() {
+		await this.elapsePingInterval();
+		await this.timers.untilPaused(this.pingStep, this.CLIENT_COUNT);
 	}
 
 	/** Waits until as many connections wait for their next ping. */
 	async untilPingsEnd(connections = this.CLIENT_COUNT) {
-		await this.timers.untilPaused(this.PING_INTERVAL_MS, connections);
+		await this.timers.untilPaused(this.pingInterval, connections);
 	}
 
-	/** Lets a ping on each connection go unanswered. */
+	/** Gives no ping that is on its way more time for an answer. */
 	async missPings() {
-		await this.startPings();
-		await this.timers.elapse(this.commandTimeout, this.CLIENT_COUNT - 1);
-		await this.timers.elapse(
-			this.commandTimeout + this.options.stream.readTimeout,
+		await this.timers.advance(
+			this.commandTimeout + this.options.stream.readTimeout + this.pingStep,
 		);
 		await this.untilPingsEnd();
 	}
@@ -208,6 +213,14 @@ export class FakeApp {
 		return (
 			this.options.redis.commandOptions?.timeout ?? this.COMMAND_TIMEOUT_MS
 		);
+	}
+
+	private get pingInterval() {
+		return this.options.redis.pingInterval ?? this.PING_INTERVAL_MS;
+	}
+
+	private get pingStep() {
+		return this.commandTimeout / 5;
 	}
 
 	private get drainTimeout() {

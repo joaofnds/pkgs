@@ -2,10 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, jest } from "bun:test";
 import { ChildProcess, fork } from "node:child_process";
 import { once } from "node:events";
 import { join } from "node:path";
-import { setImmediate } from "node:timers/promises";
 import { FaultProxy, rejectionOf } from "@joaofnds/flume-test-support";
 import { DisconnectsClientError, ErrorReply, TimeoutReadError } from "redis";
-import { blockProcess } from "./block-process";
 import { FakeApp } from "./fake-app";
 import { MaintenanceAnnouncer } from "./maintenance-announcer";
 import { PingRefuser } from "./ping-refuser";
@@ -80,7 +78,7 @@ describe("connection to Redis", () => {
 			await greeted;
 
 			jest.advanceTimersByTime(60_000);
-			late.timers.advance(60_000);
+			late.timers.block(60_000);
 			proxy.resume();
 			const started = await starting;
 			await late.stop();
@@ -340,6 +338,7 @@ describe("connection to Redis", () => {
 		describe("and answers on new ones", () => {
 			beforeEach(async () => {
 				proxy.silence();
+				await app.startPings();
 				await app.missPings();
 			});
 
@@ -372,6 +371,7 @@ describe("connection to Redis", () => {
 			it("sends later events", async () => {
 				proxy.stall();
 				proxy.silence();
+				await app.startPings();
 				await app.missPings();
 
 				proxy.resume();
@@ -384,6 +384,7 @@ describe("connection to Redis", () => {
 			it("logs no error for the connects that a stop cuts short", async () => {
 				proxy.holdNew();
 				proxy.silence();
+				await app.startPings();
 				await app.missPings();
 				await app.untilReadFails();
 				await until(() => proxy.connectionsHeld === app.CLIENT_COUNT);
@@ -410,36 +411,20 @@ describe("connection to Redis", () => {
 			expect(refused.logger.errors).toEqual([]);
 		});
 
-		it("leaves a connection that ends before the answer to the driver", async () => {
-			const pinged = proxy.stallOn("PING");
-			await app.startPings();
-			await pinged;
+		it("replaces no connection that the stop is closing", async () => {
+			const closing = FakeApp.withOwnStreams();
+			closing.options.redis.url = proxy.url;
+			closing.options.redis.commandOptions = { timeout: 500 };
+			await closing.start();
+			proxy.silence();
+			await closing.startPings();
 
-			proxy.sever();
-			await app.untilPingsEnd();
+			const stopped = closing.stop();
+			await closing.untilClosing();
+			await closing.timers.advance(1000);
+			await stopped;
 
-			expect(app.logger.errors).not.toContain(UNANSWERED_PING);
-		});
-
-		it("replaces a connection too full to send it", async () => {
-			const crowded = FakeApp.withOwnStreams();
-			crowded.options.redis.url = proxy.url;
-			crowded.options.redis.commandOptions = { timeout: 50 };
-			await crowded.start();
-			const filled = proxy.stopReadingAfter("XADD");
-			const rejections = Promise.all([
-				rejectionOf(crowded.emit("A".repeat(8_000_000))),
-				rejectionOf(crowded.emit("B")),
-			]);
-			await filled;
-
-			await crowded.startPings();
-			await crowded.untilPingsEnd();
-			await rejections;
-			const emitted = await crowded.emit("C");
-			await crowded.stop();
-
-			expect(emitted).toBeUndefined();
+			expect(closing.logger.errors).not.toContain(UNANSWERED_PING);
 		});
 
 		it("asks nothing while Redis is away", async () => {
@@ -447,85 +432,82 @@ describe("connection to Redis", () => {
 			proxy.close();
 			await disconnected;
 
-			await app.startPings();
+			await app.elapsePingInterval();
 
 			expect(await app.untilPingsEnd()).toBeUndefined();
 		});
 	});
 
-	describe("when the answer to a ping takes longer than the timeout of a command", () => {
-		let hasty: FakeApp;
+	describe("when a ping waits to be sent behind other commands", () => {
+		let crowded: FakeApp;
 
-		beforeEach(() => {
-			hasty = FakeApp.withOwnStreams();
-			hasty.options.redis.url = proxy.url;
-			hasty.options.redis.commandOptions = { timeout: 50 };
+		beforeEach(async () => {
+			crowded = FakeApp.withOwnStreams();
+			crowded.options.redis.url = proxy.url;
+			crowded.options.redis.commandOptions = { timeout: 50 };
+			await crowded.start();
+			const filled = proxy.stopReadingAfter("XADD");
+			const rejections = ["A".repeat(8_000_000), "B", "C", "D"].map((event) =>
+				rejectionOf(crowded.emit(event)),
+			);
+			await filled;
+			await crowded.startPings();
+			await rejectionOf(crowded.emit("E"));
+			await Promise.all(rejections);
 		});
 
-		afterEach(() => hasty.stopNow());
+		afterEach(() => crowded.stopNow());
 
-		it("keeps the connections", async () => {
-			await hasty.start();
-			const pinged = proxy.stallOn("PING");
-			await hasty.startPings();
-			await pinged;
-			await rejectionOf(hasty.emit("A"));
+		it("logs that a ping went unanswered", async () => {
+			await crowded.missPings();
 
-			proxy.resume();
-			await hasty.untilPingsEnd();
-
-			expect(hasty.logger.errors).not.toContain(UNANSWERED_PING);
+			expect(crowded.logger.errors).toContain(UNANSWERED_PING);
 		});
 
-		it("keeps the connections while Redis announces its maintenance", async () => {
-			hasty.options.redis.maintRelaxedCommandTimeout = 50;
-			proxy.filterConnections(() => new MaintenanceAnnouncer());
-			await hasty.start();
-			const pinged = proxy.stallOn("PING");
-			await hasty.startPings();
-			await pinged;
-			await rejectionOf(hasty.emit("A"));
+		it("leaves a connection that has ended to the driver", async () => {
+			const disconnected = crowded.untilDisconnected();
+			proxy.close();
+			await disconnected;
 
-			proxy.resume();
-			await hasty.untilPingsEnd();
+			await crowded.missPings();
 
-			expect(hasty.logger.errors).not.toContain(UNANSWERED_PING);
+			expect(crowded.logger.errors).not.toContain(UNANSWERED_PING);
 		});
 	});
 
-	describe("when the process is blocked while a ping is on its way", () => {
-		let blocked: FakeApp;
+	describe("when Redis goes silent during its maintenance", () => {
+		it("logs that a ping went unanswered", async () => {
+			const maintained = FakeApp.withOwnStreams();
+			maintained.options.redis.url = proxy.url;
+			maintained.options.redis.maintRelaxedCommandTimeout = 50;
+			proxy.filterConnections(() => new MaintenanceAnnouncer());
+			await maintained.start();
+			proxy.silence();
+			await maintained.startPings();
+			await rejectionOf(maintained.emit("A"));
 
-		beforeEach(async () => {
-			blocked = FakeApp.withOwnStreams();
-			blocked.options.redis.url = proxy.url;
-			blocked.options.redis.commandOptions = { timeout: 50 };
-			await blocked.start();
+			await maintained.missPings();
+			await maintained.stopNow();
+
+			expect(maintained.logger.errors).toContain(UNANSWERED_PING);
 		});
+	});
 
-		afterEach(() => blocked.stopNow());
-
-		it("reads an answer that arrived meanwhile before it judges the connection", async () => {
-			const answered = proxy.holdRepliesAfter("PING");
+	describe("when the process is blocked while a ping waits behind the blocking read", () => {
+		it("waits on for the answer", async () => {
+			const blocked = FakeApp.withOwnStreams();
+			blocked.options.redis.url = proxy.url;
+			blocked.options.redis.commandOptions = { timeout: 100 };
+			blocked.options.stream.readTimeout = 500;
+			await blocked.start();
+			await received.untilReadBegins(blocked.name);
 			await blocked.startPings();
-			await answered;
 			await blocked.untilPingsEnd(blocked.CLIENT_COUNT - 1);
 
-			proxy.resume();
-			blockProcess(20);
-			blocked.endPingWaits();
+			await blocked.timers.advance(blocked.options.stream.readTimeout);
+			blocked.timers.block(60_000);
 			await blocked.untilPingsEnd();
-
-			expect(blocked.logger.errors).not.toContain(UNANSWERED_PING);
-		});
-
-		it("gives Redis the whole wait once the ping is sent", async () => {
-			const turned = setImmediate();
-			await blocked.startPings();
-			await turned;
-
-			blocked.endPingWaits();
-			await blocked.untilPingsEnd();
+			await blocked.stop();
 
 			expect(blocked.logger.errors).not.toContain(UNANSWERED_PING);
 		});
@@ -558,23 +540,37 @@ describe("connection to Redis", () => {
 	});
 
 	describe("when the app sets pingInterval", () => {
-		afterEach(() => {
+		let watched: FakeApp;
+
+		beforeEach(() => {
+			watched = FakeApp.withOwnStreams();
+			watched.options.redis.url = proxy.url;
+			watched.options.redis.pingInterval = 1000;
+		});
+
+		afterEach(async () => {
 			jest.useRealTimers();
+			proxy.resume();
+			await watched.stop();
+		});
+
+		it("pings Redis as often as the app asks", async () => {
+			await watched.start();
+			const pinged = proxy.stallOn("PING");
+
+			await watched.timers.elapse(1000, watched.CLIENT_COUNT);
+
+			expect(await pinged).toBeUndefined();
 		});
 
 		it("leaves the driver without pings of its own", async () => {
-			const watched = FakeApp.withOwnStreams();
-			watched.options.redis.url = proxy.url;
-			watched.options.redis.pingInterval = 5000;
 			jest.useFakeTimers();
 			await watched.start();
 			proxy.stallOn("PING");
 
-			jest.advanceTimersByTime(5000);
-			const emitted = await watched.emit("A");
-			await watched.stop();
+			jest.advanceTimersByTime(1000);
 
-			expect(emitted).toBeUndefined();
+			expect(await watched.emit("A")).toBeUndefined();
 		});
 	});
 

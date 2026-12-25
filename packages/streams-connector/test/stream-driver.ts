@@ -93,15 +93,26 @@ export class StreamDriver {
 		});
 	}
 
+	/** Waits until a connection of the app called `name` waits for an event. */
+	async untilReadBegins(name: string) {
+		await until(() => this.isReading(name));
+	}
+
 	/** Waits until no connection of the app called `name` waits for an event. */
 	async untilReadEnds(name: string) {
 		await until(async () => {
-			const clients = await this.client.clientList();
+			const isReading = await this.isReading(name);
 
-			return clients.every(
-				(client) => client.name !== name || !client.flags.includes("b"),
-			);
+			return !isReading;
 		});
+	}
+
+	private async isReading(name: string) {
+		const clients = await this.client.clientList();
+
+		return clients.some(
+			(client) => client.name === name && client.flags.includes("b"),
+		);
 	}
 
 	private async untilDelivered(id: string) {

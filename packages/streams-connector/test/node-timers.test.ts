@@ -20,17 +20,6 @@ describe(NodeTimers, () => {
 		expect(performance.now() - startedAt).toBeGreaterThan(28);
 	});
 
-	it("pauses until the I/O that was due is done", async () => {
-		let isDone = false;
-		setImmediate(() => {
-			isDone = true;
-		});
-
-		await timers.pauseForIO();
-
-		expect(isDone).toBe(true);
-	});
-
 	describe("when the signal aborts", () => {
 		it("settles at once", async () => {
 			const stopping = new AbortController();

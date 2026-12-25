@@ -149,9 +149,10 @@ An app does not start while Redis is away, and its process ends when your
 The connector pings Redis every five seconds and replaces a connection that gives no answer
 within `timeout`. It notices a Redis host that vanished without closing its connections
 within about ten seconds, and within `readTimeout` more on the connection that receives
-events. A process that was paused keeps its connections, because the connector first reads
-the answers that arrived meanwhile. Set `pingInterval` in `redis` to change how often it
-asks, or to 0 to turn that off.
+events. A process that was paused keeps its connections, because a pause of any length uses
+up only a fifth of `timeout`. Set `pingInterval` in `redis` to change how often it asks, or
+to 0 to turn that off. The pings start once a connection is ready, so it is the operating
+system that notices a host that vanishes just before.
 
 Remove the `socketTimeout` that this section advised up to version 0.6.13. It closes healthy
 connections after a pause, and the default `reconnectStrategy` then ends the process.
