@@ -117,6 +117,7 @@ export { TopologyMismatchError } from "./domain/topology-mismatch-error";
 export type { TopologyTarget } from "./domain/topology-target";
 export { TruncatedDeadLetterError } from "./domain/truncated-dead-letter-error";
 export { UnreadableRecordEntryError } from "./domain/unreadable-record-entry-error";
+export { UnsupportedDeadLetterVersionError } from "./domain/unsupported-dead-letter-version-error";
 export { UnsupportedEnvelopeVersionError } from "./domain/unsupported-envelope-version-error";
 export { UnsupportedRecordVersionError } from "./domain/unsupported-record-version-error";
 export { ConsumerLifetime } from "./mechanism/consumer-lifetime";

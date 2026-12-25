@@ -11,6 +11,7 @@ import { isRecord } from "./is-record";
 import { SubscriptionAddress } from "./subscription-address";
 import { Topic } from "./topic";
 import { TruncatedDeadLetterError } from "./truncated-dead-letter-error";
+import { UnsupportedDeadLetterVersionError } from "./unsupported-dead-letter-version-error";
 
 const VERSION = 4;
 const METADATA_LENGTH_OFFSET = 1;
@@ -247,8 +248,9 @@ export class DeadLetter {
 		}
 
 		const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-		if (view.getUint8(0) !== VERSION) {
-			throw new InvalidDeadLetterError("version");
+		const version = view.getUint8(0);
+		if (version !== VERSION) {
+			throw new UnsupportedDeadLetterVersionError(version);
 		}
 
 		const metadataLength = view.getUint16(METADATA_LENGTH_OFFSET);

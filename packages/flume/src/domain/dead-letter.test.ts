@@ -8,6 +8,7 @@ import {
 	SubscriptionAddress,
 	Topic,
 	TruncatedDeadLetterError,
+	UnsupportedDeadLetterVersionError,
 } from "../index";
 import { anError } from "../test-support/an-error";
 import { deadLetterFrame } from "../test-support/dead-letter-frame";
@@ -348,11 +349,6 @@ describe(DeadLetter, () => {
 	describe("when a frame holds no dead letter it can read", () => {
 		it.each([
 			[
-				"a version 3 frame",
-				deadLetterFrame(3, unreadableMetadata(storedDestination)),
-				"version",
-			],
-			[
 				"metadata that is not an object",
 				deadLetterFrame(4, ["invalid-envelope"]),
 				"metadata",
@@ -461,6 +457,20 @@ describe(DeadLetter, () => {
 		])("refuses %s", (_, bytes, field) => {
 			expect(() => DeadLetter.parse(bytes)).toThrow(
 				anError(InvalidDeadLetterError, { field }),
+			);
+		});
+	});
+
+	describe("when another version wrote it", () => {
+		it.each([3, 5])("refuses version %d, naming it", (version) => {
+			const frame = metadataFrame({
+				version,
+				metadata: new Uint8Array(),
+				body: Uint8Array.of(0xfe),
+			});
+
+			expect(() => DeadLetter.parse(frame)).toThrow(
+				anError(UnsupportedDeadLetterVersionError, { version }),
 			);
 		});
 	});

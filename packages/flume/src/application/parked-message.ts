@@ -2,6 +2,7 @@ import { DeadLetter, ParkingCause } from "../domain/dead-letter";
 import { FrameTooLargeError } from "../domain/frame-too-large-error";
 import { InvalidDeadLetterError } from "../domain/invalid-dead-letter-error";
 import { TruncatedDeadLetterError } from "../domain/truncated-dead-letter-error";
+import { UnsupportedDeadLetterVersionError } from "../domain/unsupported-dead-letter-version-error";
 import { Bytes } from "../ports/codec";
 import { ParkedEntry } from "../ports/parking-store";
 
@@ -41,6 +42,7 @@ export function parkedMessage(entry: ParkedEntry): ParkedMessage {
 	} catch (error) {
 		if (
 			error instanceof InvalidDeadLetterError ||
+			error instanceof UnsupportedDeadLetterVersionError ||
 			error instanceof TruncatedDeadLetterError ||
 			error instanceof FrameTooLargeError
 		) {

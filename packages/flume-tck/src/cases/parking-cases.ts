@@ -461,7 +461,7 @@ export const parkingCases = {
 				claim:
 					"the listing holds the undecodable record between the two parked messages, with the error that refused it",
 				actual: parked.map(maybeParkedId),
-				expected: ["first", "InvalidDeadLetterError", "second"],
+				expected: ["first", "UnsupportedDeadLetterVersionError", "second"],
 			});
 		},
 };

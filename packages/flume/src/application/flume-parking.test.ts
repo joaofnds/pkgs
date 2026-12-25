@@ -15,6 +15,7 @@ import {
 	SubscriptionAddress,
 	TopologyTarget,
 	TruncatedDeadLetterError,
+	UnsupportedDeadLetterVersionError,
 } from "../index";
 import { anError } from "../test-support/an-error";
 import { DecliningUntilFixed } from "../test-support/declining-until-fixed";
@@ -205,6 +206,21 @@ describe(Flume, () => {
 					kind: "undecodable",
 					position: expect.any(String),
 					error: anError(TruncatedDeadLetterError, { length: 1 }),
+				});
+			});
+
+			it("lists one a newer version of flume parked with that version", async () => {
+				server.recordParked(
+					ordersSubscription("charge"),
+					new Uint8Array([5, 0, 0]),
+				);
+
+				const listed = await flume.parked(target, { limit: 100 });
+
+				expect(listed.at(-1)).toEqual({
+					kind: "undecodable",
+					position: expect.any(String),
+					error: anError(UnsupportedDeadLetterVersionError, { version: 5 }),
 				});
 			});
 
