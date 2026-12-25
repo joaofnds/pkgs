@@ -4,6 +4,7 @@ import { TopologyEntry, TopologyEntryState } from "../domain/topology-entry";
 import { TopologyTarget } from "../domain/topology-target";
 import { TopologyStore } from "../ports/topology-store";
 import { EntryRef, subscriptionEntry, topicEntry } from "./entry-ref";
+import { subscriptionSource } from "./entry-source";
 import { RetireRejectedError } from "./retire-rejected-error";
 import { TopologyRecord } from "./topology-record";
 
@@ -40,7 +41,7 @@ export class Retirer {
 		const subscriptions = await this.recordedSubscriptions(topic);
 		const activeSubscriptions = subscriptions
 			.filter(({ state }) => state === "active")
-			.map(({ address }) => address);
+			.map(({ address }) => subscriptionSource(address));
 		if (activeSubscriptions.length > 0) {
 			throw new RetireRejectedError(target, {
 				reason: "active-subscriptions",

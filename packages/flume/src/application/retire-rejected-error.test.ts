@@ -1,8 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { SubscriptionAddress } from "../adapter";
-import { RetireRejectedError, type RetireRejection, Topic } from "../index";
-
-const orders = new Topic("orders");
+import { RetireRejectedError, type RetireRejection } from "../index";
 
 const REJECTIONS: readonly [RetireRejection, string][] = [
 	[
@@ -17,16 +14,8 @@ const REJECTIONS: readonly [RetireRejection, string][] = [
 		{
 			reason: "active-subscriptions",
 			activeSubscriptions: [
-				new SubscriptionAddress({
-					topic: orders,
-					namespace: "billing",
-					name: "charge",
-				}),
-				new SubscriptionAddress({
-					topic: orders,
-					namespace: "analytics",
-					name: "report",
-				}),
+				{ topic: "orders", namespace: "billing", subscription: "charge" },
+				{ topic: "orders", namespace: "analytics", subscription: "report" },
 			],
 		},
 		'retire of topic "orders" rejected (active-subscriptions): retire its active subscriptions first, which are "charge" in namespace "billing", "report" in namespace "analytics"',

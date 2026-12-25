@@ -203,14 +203,16 @@ describe(Flume, () => {
 							rejection: {
 								reason: "active-subscriptions",
 								activeSubscriptions: [
-									expect.objectContaining({
+									{
+										topic: "orders",
 										namespace: "billing",
-										name: "charge",
-									}),
-									expect.objectContaining({
+										subscription: "charge",
+									},
+									{
+										topic: "orders",
 										namespace: "analytics",
-										name: "report",
-									}),
+										subscription: "report",
+									},
 								],
 							},
 						}),

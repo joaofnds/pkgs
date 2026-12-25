@@ -1,12 +1,12 @@
-import { SubscriptionAddress } from "../domain/subscription-address";
 import { describeTarget, TopologyTarget } from "../domain/topology-target";
+import { SubscriptionSource } from "./entry-source";
 
 export type RetireRejection =
 	| { readonly reason: "not-declared" }
 	| { readonly reason: "not-owner"; readonly owner: string }
 	| {
 			readonly reason: "active-subscriptions";
-			readonly activeSubscriptions: readonly SubscriptionAddress[];
+			readonly activeSubscriptions: readonly SubscriptionSource[];
 	  };
 
 export type RetireRejectedReason = RetireRejection["reason"];
@@ -37,8 +37,11 @@ function meaningOf(rejection: RetireRejection): string {
 	}
 }
 
-function listed(subscriptions: readonly SubscriptionAddress[]): string {
+function listed(subscriptions: readonly SubscriptionSource[]): string {
 	return subscriptions
-		.map(({ name, namespace }) => `"${name}" in namespace "${namespace}"`)
+		.map(
+			({ subscription, namespace }) =>
+				`"${subscription}" in namespace "${namespace}"`,
+		)
 		.join(", ");
 }
