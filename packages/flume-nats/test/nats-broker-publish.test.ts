@@ -231,7 +231,7 @@ describe(NatsBroker, () => {
 						constructor: PublishRejectedError,
 						reason: "lost",
 						eventId: eventId.value,
-						cause: expect.objectContaining({ cause: expect.any(RequestError) }),
+						cause: expect.any(RequestError),
 					}),
 				);
 			});
