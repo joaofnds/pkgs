@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { runInNewContext } from "node:vm";
 import { DeliveryMode, Event, EventId, Flume, Topic } from "../index";
 import { chargeEntry } from "../test-support/charge-entry";
 import { Deployment } from "../test-support/deployment";
@@ -128,6 +129,10 @@ describe(Flume, () => {
 		it.each([
 			["resolves", async () => order],
 			["rejects", () => Promise.reject(new Error("refused later"))],
+			[
+				"rejects a promise of another realm",
+				() => runInNewContext("Promise.reject(new Error())"),
+			],
 		])(
 			"parks an event whose parse %s, before any handler run",
 			async (_, parse) => {

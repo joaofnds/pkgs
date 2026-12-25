@@ -39,8 +39,8 @@ export function unchecked(payload: unknown): unknown {
 function checked(topic: TypedTopic, payload: unknown): unknown {
 	const parsed = topic.parse(payload);
 
-	if (parsed instanceof Promise) {
-		parsed.catch(() => {});
+	if (isPromise(parsed)) {
+		void Promise.resolve(parsed).catch(() => {});
 
 		throw new TypeError(
 			`the parse of topic "${topic.name}" returned a promise, and it must return the payload`,
@@ -48,4 +48,13 @@ function checked(topic: TypedTopic, payload: unknown): unknown {
 	}
 
 	return parsed;
+}
+
+function isPromise(value: unknown): value is PromiseLike<unknown> {
+	return (
+		typeof value === "object" &&
+		value !== null &&
+		"then" in value &&
+		typeof value.then === "function"
+	);
 }
