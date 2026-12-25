@@ -1,6 +1,12 @@
 import { CausedError } from "./caused-error";
 
-export type SweepRefusedReason = "memory" | "permission";
+export type SweepRefusedReason = "memory" | "permission" | "unavailable";
+
+const MEANING: Readonly<Record<SweepRefusedReason, string>> = {
+	memory: "the server is close to its memory limit",
+	permission: "the credentials do not allow it",
+	unavailable: "the server cannot remove old events right now",
+};
 
 export interface SweepRefusal {
 	readonly reason: SweepRefusedReason;
@@ -24,8 +30,8 @@ function messageOf(
 	reason: SweepRefusedReason,
 	steps: readonly string[],
 ): string {
-	const message = `sweep refused for ${reason}`;
+	const message = `sweep refused (${reason}): ${MEANING[reason]}`;
 	if (steps.length === 0) return message;
 
-	return `${message}: ${steps.join(", ")}`;
+	return `${message} to ${steps.join(", ")}`;
 }

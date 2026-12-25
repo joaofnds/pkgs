@@ -12,6 +12,8 @@ import {
 import { PublishFailure } from "../ports/publish-failure";
 import { ParkedExpiry, SweptGap } from "../ports/retention-sweep";
 import { SweepRefusedError } from "../ports/sweep-refused-error";
+import { TopologyReadRefusedError } from "../ports/topology-read-refused-error";
+import { TopologyWriteRefusedError } from "../ports/topology-write-refused-error";
 import { DeliveryProbe, ObservedDelivery } from "./delivery-probe";
 import { subscriptionSource } from "./entry-source";
 import { observeSubscription } from "./observe-subscription";
@@ -137,7 +139,13 @@ export class GuardedProbe {
 function observeSweepFailure(cause: unknown): SweepFailureObservation {
 	const failure = observeFailure(cause);
 
-	if (!(cause instanceof SweepRefusedError)) return failure;
+	if (
+		cause instanceof SweepRefusedError ||
+		cause instanceof TopologyReadRefusedError ||
+		cause instanceof TopologyWriteRefusedError
+	) {
+		return Object.freeze({ ...failure, reason: cause.reason });
+	}
 
-	return Object.freeze({ ...failure, reason: cause.reason });
+	return failure;
 }

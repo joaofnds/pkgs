@@ -9,6 +9,7 @@ import {
 	SubscriptionAddress,
 	SweepRefusedError,
 	Topic,
+	TopologyReadRefusedError,
 	TopologyWriteRefusedError,
 } from "../index";
 import { AnsweringProbe } from "../test-support/answering-probe";
@@ -423,6 +424,16 @@ describe(GuardedProbe, () => {
 			}),
 			reason: "permission",
 		});
+	});
+
+	it.each([
+		new SweepRefusedError({ reason: "unavailable" }),
+		new TopologyReadRefusedError("disconnected"),
+		new TopologyWriteRefusedError("permission"),
+	])("observes the reason of a sweep that $name ended", (refusal) => {
+		probe.sweepFailed(topic, refusal);
+
+		expect(delegate.sweepFailedCalls[0].error.reason).toBe(refusal.reason);
 	});
 
 	it("observes any other failed sweep step with no reason", () => {

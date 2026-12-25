@@ -15,7 +15,7 @@ const MEANING: Readonly<Record<PublishRejectedReason, string>> = {
 	"not-declared": "declare the topic before you emit to it",
 	lost: "the topic was declared, and the server no longer has it",
 	retired: "the topic was retired",
-	permission: "the server denied the credentials",
+	permission: "the credentials do not allow it",
 	"unsupported-record-version":
 		"a newer version of flume wrote the topic's record",
 	"invalid-record": "the topic's record is damaged",

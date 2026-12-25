@@ -27,7 +27,7 @@ describe(isPublishFailure, () => {
 		{
 			failure: new PublishRejectedError("permission", event, denied),
 			message:
-				'event "order-42" for topic "orders" was rejected (permission): the server denied the credentials (Error: NOPERM)',
+				'event "order-42" for topic "orders" was rejected (permission): the credentials do not allow it (Error: NOPERM)',
 		},
 		{
 			failure: new PublishUnknownError("deadline", event),

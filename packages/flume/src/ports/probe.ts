@@ -9,7 +9,9 @@ import { PublishRejectedReason } from "./publish-rejected-error";
 import { PublishUnknownReason } from "./publish-unknown-error";
 import { CountBound, CountedCause } from "./retention-sweep";
 import { SweepRefusedReason } from "./sweep-refused-error";
+import { TopologyReadRefusedReason } from "./topology-read-refused-error";
 import { SettingValue } from "./topology-store";
+import { TopologyWriteRefusedReason } from "./topology-write-refused-error";
 
 export interface TopicObservation {
 	readonly name: string;
@@ -54,7 +56,8 @@ export interface PublishFailureObservation extends FailureObservation {
 }
 
 export interface SweepFailureObservation extends FailureObservation {
-	readonly reason?: SweepRefusedReason;
+	readonly reason?:
+		SweepRefusedReason | TopologyReadRefusedReason | TopologyWriteRefusedReason;
 }
 
 export interface SubscriptionEndObservation extends SubscriptionObservation {
