@@ -153,6 +153,7 @@ describe(FakeBroker, () => {
 				() => calls.listParked(),
 			],
 			["sweeps", () => broker.holdSweeps(), () => calls.sweep()],
+			["publishes", () => broker.holdPublishes(), () => calls.publish()],
 			[
 				"parks",
 				() => broker.holdParks(),

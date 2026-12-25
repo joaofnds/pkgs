@@ -12,7 +12,6 @@ import {
 } from "../index";
 import { anError } from "../test-support/an-error";
 import { billingSubscription } from "../test-support/billing-subscription";
-import { confirmHeld } from "../test-support/confirm-held";
 import { connectedBroker } from "../test-support/connected-broker";
 import { consumeDeclared } from "../test-support/consume-declared";
 import { MOVE_EVERY_FRAME } from "../test-support/move-every-frame";
@@ -545,9 +544,13 @@ describe(FakeBroker, () => {
 	});
 
 	describe("when holding publishes", () => {
-		beforeEach(() => broker.holdPublishes());
+		let release: () => void;
 
-		afterEach(() => confirmHeld(broker));
+		beforeEach(() => {
+			release = broker.holdPublishes();
+		});
+
+		afterEach(() => release());
 
 		it("records a held publish once it is confirmed", async () => {
 			server.state.createTopic(new Topic("a"));

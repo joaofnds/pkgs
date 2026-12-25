@@ -25,6 +25,10 @@ export class HeldPublishes {
 		return reached.promise;
 	}
 
+	confirm(): void {
+		for (const publish of this.all) publish.confirm();
+	}
+
 	private wake(): void {
 		for (const waiter of this.waiters) {
 			if (this.all.length >= waiter.count) waiter.reached();

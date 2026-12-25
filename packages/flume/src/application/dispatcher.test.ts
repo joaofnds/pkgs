@@ -10,7 +10,6 @@ import {
 } from "../index";
 import { agedTopic } from "../test-support/aged-topic";
 import { anError } from "../test-support/an-error";
-import { confirmHeld } from "../test-support/confirm-held";
 import { connectedBroker } from "../test-support/connected-broker";
 import { dispatcherOptions } from "../test-support/dispatcher-options";
 import { FailingPublisher } from "../test-support/failing-publisher";
@@ -51,8 +50,6 @@ describe(Dispatcher, () => {
 		probe = new FakeProbe();
 		options = dispatcherOptions(broker, { topic, clock, probe });
 	});
-
-	afterEach(() => confirmHeld(broker));
 
 	it("dispatches arbitrary bytes from a bounded custom codec", async () => {
 		const bytes = Uint8Array.of(0xff, 0, 0xfe);

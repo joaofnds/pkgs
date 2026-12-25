@@ -8,7 +8,6 @@ import {
 	TopologyLostError,
 } from "../index";
 import { billingSubscription } from "../test-support/billing-subscription";
-import { confirmHeld } from "../test-support/confirm-held";
 import { connectedBroker } from "../test-support/connected-broker";
 import { consumeDeclared } from "../test-support/consume-declared";
 import { holds } from "../test-support/holds";
@@ -202,14 +201,14 @@ describe(FakeBroker, () => {
 
 		it("rejects a held publish as lost once its topic is deleted", async () => {
 			broker.server.createTopic(orders);
-			broker.holdPublishes();
+			const release = broker.holdPublishes();
 			const publishing = rejectionOf(
 				broker.publish(orders, Uint8Array.of(1), eventId),
 			);
 			await broker.publishesHeld(1);
 			broker.server.deleteTopic(orders);
 
-			confirmHeld(broker);
+			release();
 
 			expect(await publishing).toEqual(
 				new PublishRejectedError("lost", { topic: orders, eventId }),

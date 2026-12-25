@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { PublishRefusedError, PublishUnknownError, Topic } from "../index";
 import { anError } from "../test-support/an-error";
-import { confirmHeld } from "../test-support/confirm-held";
 import { connectedBroker } from "../test-support/connected-broker";
 import { dispatcherOptions } from "../test-support/dispatcher-options";
 import { heldEventIds } from "../test-support/held-event-ids";
@@ -32,17 +31,18 @@ describe(Dispatcher, () => {
 		options = dispatcherOptions(broker, { topic, clock, probe });
 	});
 
-	afterEach(() => confirmHeld(broker));
-
 	describe("publish window", () => {
 		let windowed: Dispatcher;
 		let emits: WindowedEmits;
+		let release: () => void;
 
 		beforeEach(() => {
-			broker.holdPublishes();
+			release = broker.holdPublishes();
 			windowed = new Dispatcher(options);
 			emits = new WindowedEmits(windowed, topic);
 		});
+
+		afterEach(() => release());
 
 		it("sends a publish past the count once a held publish settles", async () => {
 			void emits.payloads({

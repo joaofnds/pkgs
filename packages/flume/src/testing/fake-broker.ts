@@ -297,7 +297,12 @@ export class FakeBroker implements Broker {
 	}
 
 	holdPublishes(): () => void {
-		return this.publishHold.inject(true);
+		const undo = this.publishHold.inject(true);
+
+		return () => {
+			undo();
+			this.held.confirm();
+		};
 	}
 
 	publishesHeld(count: number): Promise<void> {
