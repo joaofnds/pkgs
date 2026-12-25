@@ -44,9 +44,9 @@ describe("connection to Redis", () => {
 
 	describe("when Redis is away", () => {
 		beforeEach(async () => {
-			const disconnected = app.untilDisconnected();
+			const redialsFailed = app.untilRedialsFail();
 			proxy.close();
-			await disconnected;
+			await redialsFailed;
 		});
 
 		it("stops without waiting for Redis to take an event", async () => {
@@ -276,10 +276,10 @@ describe("connection to Redis", () => {
 
 	describe("when Redis is back", () => {
 		beforeEach(async () => {
-			const disconnected = app.untilDisconnected();
+			const redialsFailed = app.untilRedialsFail();
 			proxy.refuseNew();
 			proxy.sever();
-			await disconnected;
+			await redialsFailed;
 		});
 
 		it("receives the events stored meanwhile", async () => {
@@ -428,9 +428,9 @@ describe("connection to Redis", () => {
 		});
 
 		it("asks nothing while Redis is away", async () => {
-			const disconnected = app.untilDisconnected();
+			const redialsFailed = app.untilRedialsFail();
 			proxy.close();
-			await disconnected;
+			await redialsFailed;
 
 			await app.elapsePingInterval();
 
@@ -465,9 +465,9 @@ describe("connection to Redis", () => {
 		});
 
 		it("leaves a connection that has ended to the driver", async () => {
-			const disconnected = crowded.untilDisconnected();
+			const redialsFailed = crowded.untilRedialsFail();
 			proxy.close();
-			await disconnected;
+			await redialsFailed;
 
 			await crowded.missPings();
 

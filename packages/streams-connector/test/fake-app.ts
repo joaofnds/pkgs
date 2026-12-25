@@ -14,7 +14,7 @@ export class FakeApp {
 	private readonly CLOSE_TIMEOUT_MS = 1000;
 	private readonly PING_INTERVAL_MS = 5000;
 	private readonly COMMAND_TIMEOUT_MS = 5000;
-	private disconnectedCount = 0;
+	private failedRedials = 0;
 	private app?: TestingModule;
 	private outcome = () => Promise.resolve();
 	readonly attempted: unknown[] = [];
@@ -46,7 +46,7 @@ export class FakeApp {
 				name,
 				url: process.env.WORKSPACE_TEST_BROKER_URLS,
 				socket: {
-					reconnectStrategy: (retries) => this.countDisconnected(retries),
+					reconnectStrategy: (retries) => this.countFailedRedial(retries),
 				},
 			},
 			stream: {
@@ -205,8 +205,9 @@ export class FakeApp {
 		await this.timers.elapseBeforeRetry(this.READ_RETRY_DELAY_MS);
 	}
 
-	async untilDisconnected() {
-		await this.eventEmitter.waitFor("disconnected");
+	/** Waits until each connection has ended and the first dial for a new one has failed. */
+	async untilRedialsFail() {
+		await this.eventEmitter.waitFor("redials failed");
 	}
 
 	private get commandTimeout() {
@@ -227,10 +228,10 @@ export class FakeApp {
 		return this.options.stream.readTimeout + this.HANDLER_TIMEOUT_MS;
 	}
 
-	private countDisconnected(retries: number) {
-		if (retries === 0) this.disconnectedCount++;
-		if (this.disconnectedCount === this.CLIENT_COUNT) {
-			this.eventEmitter.emit("disconnected");
+	private countFailedRedial(retries: number) {
+		if (retries === 1) this.failedRedials++;
+		if (this.failedRedials === this.CLIENT_COUNT) {
+			this.eventEmitter.emit("redials failed");
 		}
 
 		return 100;
