@@ -141,36 +141,44 @@ describe(RedisBroker, () => {
 				}),
 			);
 		});
-
-		it("forgets why an earlier dial of it failed", async () => {
-			await using user = await server.unrestrictedUser();
-			using proxy = await FaultProxy.start(brokerUrl());
-			const { broker, sub } = await brokers.declare({
-				url: asUser({ name: user.name, server: proxy.url }),
-			});
-			await user.grant(["-info"]);
-			proxy.refuseNew();
-			const preparing = rejectionOf(
-				broker.prepare(
-					sub,
-					consumerTerms(sub),
-					async () => {},
-					new AbortController().signal,
-				),
-			);
-			await pollUntil(
-				"a dial fails",
-				() => broker.dialFailure !== undefined,
-				5_000,
-				systemClock,
-			);
-
-			proxy.acceptNew();
-			await preparing;
-
-			expect(broker.dialFailure).toBeUndefined();
-		});
 	});
+
+	describe.each([
+		{ reply: "NOPERM", rules: ["-info"] },
+		{ reply: "WRONGPASS", rules: ["resetpass", ">rotated"] },
+	])(
+		"when the server refuses a reading connection with $reply",
+		({ rules }) => {
+			it("forgets why an earlier dial of it failed", async () => {
+				await using user = await server.unrestrictedUser();
+				using proxy = await FaultProxy.start(brokerUrl());
+				const { broker, sub } = await brokers.declare({
+					url: asUser({ name: user.name, server: proxy.url }),
+				});
+				await user.grant(rules);
+				proxy.refuseNew();
+				const preparing = rejectionOf(
+					broker.prepare(
+						sub,
+						consumerTerms(sub),
+						async () => {},
+						new AbortController().signal,
+					),
+				);
+				await pollUntil(
+					"a dial fails",
+					() => broker.dialFailure !== undefined,
+					5_000,
+					systemClock,
+				);
+
+				proxy.acceptNew();
+				await preparing;
+
+				expect(broker.dialFailure).toBeUndefined();
+			});
+		},
+	);
 
 	describe("when the server's release cannot be read", () => {
 		it("refuses to connect", async () => {
