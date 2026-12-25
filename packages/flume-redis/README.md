@@ -24,7 +24,7 @@ errors. This one covers what is different about Redis.
 
 | Option | Default | What it sets |
 | --- | --- | --- |
-| `url` | required | a `redis:`, `rediss:` or `unix:` URL, with the credentials in it |
+| `url` | required | a `redis:`, `rediss:` or `unix:` URL, with the user and password in it, percent-encoded |
 | `confirm` | `"primary"` | what `emit` waits for, see [Durability](#durability) |
 | `deduplication` | `false` | stores an event emitted twice with one id only once, within the topic's window |
 | `deduplicationConnections` | 16 | how many deduplicated emits run at once |

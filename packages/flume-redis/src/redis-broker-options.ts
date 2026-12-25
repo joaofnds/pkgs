@@ -55,7 +55,8 @@ export function validateRedisBrokerOptions(
 	if (!isRedisUrl(url)) {
 		throw new InvalidFlumeConfigurationError({
 			field: "url",
-			requirement: "a redis:, rediss: or unix: URL",
+			requirement:
+				"a redis:, rediss: or unix: URL such as redis://user:password@host:6379/0, with the user and password percent-encoded and the database a number",
 		});
 	}
 

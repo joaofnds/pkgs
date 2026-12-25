@@ -106,4 +106,22 @@ describe(redisBroker, () => {
 			},
 		);
 	});
+
+	describe("when the driver cannot read the URL", () => {
+		it.each([
+			[
+				"credentials that are not percent-encoded",
+				"redis://billing:p%ss@cache",
+			],
+			["a database that is not a number", "redis://billing:p4ss@cache/orders"],
+		])("says how to write one with %s, and repeats none of it", (_, url) => {
+			expect(() => redisBroker({ url })(instance)).toThrow(
+				new InvalidFlumeConfigurationError({
+					field: "url",
+					requirement:
+						"a redis:, rediss: or unix: URL such as redis://user:password@host:6379/0, with the user and password percent-encoded and the database a number",
+				}),
+			);
+		});
+	});
 });
