@@ -19,6 +19,7 @@ import {
 } from "@nats-io/transport-node";
 import { clusterInspector } from "./support/cluster-inspector";
 import { startedCluster } from "./support/started-cluster";
+import { StreamLeaders } from "./support/stream-leaders";
 import { whileDown } from "./support/while-down";
 
 const SIGKILL_EXIT_CODE = 137;
@@ -119,6 +120,7 @@ describe(NatsCluster, () => {
 		);
 
 		await using n2 = await clusterInspector([await cluster.url("n2")]);
+		await new StreamLeaders(n2, "killed", systemClock).moveStream("n2");
 		const kept = await n2.manager.streams.getMessage("killed", { seq: 1 });
 
 		expect({
