@@ -18,7 +18,7 @@ import {
 	Topic,
 	TopologyReadRefusedError,
 } from "@joaofnds/flume";
-import { connect } from "@nats-io/transport-node";
+import { Authenticator, connect } from "@nats-io/transport-node";
 import { AnsweredRequests } from "./answered-requests";
 import { ConsumerPulls, PullKind } from "./consumer-pulls";
 import { GuardedBrokerProbe } from "./guarded-broker-probe";
@@ -59,6 +59,15 @@ export function natsBroker(options: NatsBrokerOptions): BrokerFactory {
 	return (instance) => new NatsBroker(instance, { ...options, probe }, connect);
 }
 
+function authenticatorsOf(
+	authenticator: NatsBrokerOptions["authenticator"],
+): readonly Authenticator[] {
+	if (authenticator === undefined) return [];
+	if (typeof authenticator === "function") return [authenticator];
+
+	return authenticator;
+}
+
 interface Connecting {
 	readonly controller: AbortController;
 	readonly attempt: Promise<unknown>;
@@ -86,7 +95,7 @@ export class NatsBroker implements Broker {
 
 		const {
 			servers,
-			authenticator = [],
+			authenticator,
 			replicas,
 			probe,
 			deduplication = false,
@@ -97,9 +106,9 @@ export class NatsBroker implements Broker {
 			dialServer,
 			{
 				servers: Array.from(servers),
-				authenticators: [authenticator]
-					.flat()
-					.map((each) => withLastCredentials(each, this.probe)),
+				authenticators: authenticatorsOf(authenticator).map((each) =>
+					withLastCredentials(each, this.probe),
+				),
 			},
 			instance,
 			this.probe,

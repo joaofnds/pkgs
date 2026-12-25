@@ -79,6 +79,20 @@ describe(NatsBroker, () => {
 			expect(await billing.open()).toBe(1);
 		});
 
+		it("authenticates with what every authenticator of its list gives", async () => {
+			const broker = brokers.create({
+				authenticator: [
+					() => ({ user: "billing" }),
+					() => ({ pass: "billing" }),
+				],
+			});
+			const billing = await UserConnections.watch("billing");
+
+			await broker.connect(unbounded);
+
+			expect(await billing.open()).toBe(1);
+		});
+
 		it("names its connection after its instance", async () => {
 			const instance = createFlumeInstance({ clock: systemClock, random });
 			const broker = brokers.create({
