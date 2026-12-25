@@ -98,15 +98,6 @@ describe(Flume, () => {
 			expect(charge.state).toEqual({ status: "running" });
 		});
 
-		it("reports no failed read when a subscription stops", async () => {
-			registerCharge(flume);
-			await flume.start();
-
-			await flume.stop();
-
-			expect(probe.readFailedCalls).toEqual([]);
-		});
-
 		it("reports a read the broker refuses to end while the subscription stops", async () => {
 			registerCharge(flume);
 			await flume.start();

@@ -3,6 +3,7 @@ import { Mutant } from "../mutant";
 import { countsEveryDeliveryAsFirst } from "../mutants/counts-every-delivery-as-first";
 import { DropsAcksOnceStopping } from "../mutants/drops-acks-once-stopping";
 import { nackAcknowledges } from "../mutants/nack-acknowledges";
+import { ReportsReadsItsStopCuts } from "../mutants/reports-reads-its-stop-cuts";
 
 export const stopMutants: Record<keyof typeof stopCases, Mutant> = {
 	"acknowledges a handler that finishes while its instance stops, so no instance runs its event again":
@@ -20,5 +21,10 @@ export const stopMutants: Record<keyof typeof stopCases, Mutant> = {
 			decorator: () => countsEveryDeliveryAsFirst,
 			failsOn:
 				"the stopped instance reports the late end as an unconfirmed acknowledgement and handles nothing, and the survivor runs the event again",
+		},
+	"reports no failed read when an instance stops while its subscriptions wait for events":
+		{
+			decorator: () => (healthy) => new ReportsReadsItsStopCuts(healthy),
+			failsOn: "the stopped instance reports no failed read",
 		},
 };

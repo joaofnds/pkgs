@@ -1,3 +1,5 @@
+import { DeliveryMode } from "@joaofnds/flume";
+import { FakeProbe } from "@joaofnds/flume/testing";
 import { assertClaim } from "../assert-claim";
 import { ContractFixture } from "../contract-fixture";
 import { stoppingWhileHandling } from "../setups/stopping-while-handling";
@@ -80,6 +82,35 @@ export const stopCases = {
 					ackFailed: ["SettlementUnconfirmedError"],
 					survivor: [2],
 				},
+			});
+		},
+
+	"reports no failed read when an instance stops while its subscriptions wait for events":
+		async (fixture: ContractFixture) => {
+			const probe = new FakeProbe();
+			const app = fixture.instance({ probe });
+			const charge = fixture.handler();
+			const refresh = fixture.handler();
+
+			app.topic(fixture.topic);
+			app.on(fixture.subscription("charge"), charge);
+			app.on(fixture.subscription("refresh-cache"), refresh, {
+				delivery: DeliveryMode.Broadcast,
+			});
+			await app.start();
+			await app.emit(fixture.topic, 1);
+			await fixture.until(
+				"both subscriptions handle the event",
+				() =>
+					charge.events.items.length === 1 && refresh.events.items.length === 1,
+			);
+
+			await app.stop();
+
+			assertClaim({
+				claim: "the stopped instance reports no failed read",
+				actual: probe.readFailedCalls,
+				expected: [],
 			});
 		},
 };
