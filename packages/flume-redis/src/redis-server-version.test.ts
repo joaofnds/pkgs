@@ -28,6 +28,25 @@ describe(requireSupportedServer, () => {
 		expect(() => requireSupportedServer(infoServer(fields))).not.toThrow();
 	});
 
+	describe("when the server is not a single primary", () => {
+		it.each([
+			["a Redis Cluster node", { redis_mode: "cluster" }, "cluster"],
+			["a Valkey cluster node", { server_mode: "cluster" }, "cluster"],
+			["a Sentinel", { redis_mode: "sentinel" }, "sentinel"],
+		])("refuses %s", (_, mode, problem) => {
+			expect(() =>
+				requireSupportedServer(infoServer({ redis_version: "7.2.0", ...mode })),
+			).toThrow(
+				expect.objectContaining({
+					constructor: UnsupportedRedisServerError,
+					server: "redis",
+					version: "7.2.0",
+					problem,
+				}),
+			);
+		});
+	});
+
 	describe("when the server is too old", () => {
 		it("refuses Redis 7.0, naming the version", () => {
 			expect(() =>

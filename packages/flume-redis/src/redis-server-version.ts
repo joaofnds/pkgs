@@ -10,6 +10,12 @@ export function requireSupportedServer(info: string): void {
 	const server = valkey === undefined ? "redis" : "valkey";
 	const version = valkey ?? reply.maybeField("redis_version");
 
+	const mode =
+		reply.maybeField("redis_mode") ?? reply.maybeField("server_mode");
+	if (mode === "cluster" || mode === "sentinel") {
+		throw new UnsupportedRedisServerError({ server, version, problem: mode });
+	}
+
 	const [, major, minor] = RELEASE.exec(version ?? "") ?? [];
 	if (major === undefined || minor === undefined) {
 		throw new UnsupportedRedisServerError({

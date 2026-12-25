@@ -80,11 +80,11 @@ on Redis.
 
 ## Server
 
-Flume runs against one primary at one address. Redis Cluster and Sentinel are not
-supported. For failover, put a proxy or a floating address in front. Before the replica is
-promoted, it must cut its connections to the old primary and refuse new ones. Flume then
-reconnects to the new one. An instance left connected to the old primary goes on writing
-to it, and those events are lost.
+Flume runs against one primary at one address. `start()` refuses a server in cluster mode
+and a Sentinel. For failover, put a proxy or a floating address in front. Before the
+replica is promoted, it must cut its connections to the old primary and refuse new ones.
+Flume then reconnects to the new one. An instance left connected to the old primary goes
+on writing to it, and those events are lost.
 
 Leave `stream-node-max-entries` between 1 and 10,000 and `stream-node-max-bytes` above 0.
 `start()` refuses other values, since one trim could then hold up the whole server.
@@ -102,7 +102,7 @@ the commands it sends. Whether their failovers cut the connections to the old pr
 first, as Flume needs, has not been checked, so ask before you rely on one.
 
 - **ElastiCache** fits as a node-based cache with cluster mode disabled. A serverless
-  cache does not, since it refuses `CLIENT ID` and no subscription could read.
+  cache does not, since it always runs in cluster mode.
 - **Memorystore for Valkey** fits with cluster mode disabled. It refuses
   `CLIENT UNBLOCK`, so a subscription with nothing to read can take a second longer to
   stop, and logs `flume.read_failed` as it does.
