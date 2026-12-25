@@ -199,7 +199,6 @@ export class StreamsService
 				`failed to move ${entry.id} of ${stream} to ${this.deadLetters.streamFor(stream)}`,
 				error,
 			);
-
 			return false;
 		}
 

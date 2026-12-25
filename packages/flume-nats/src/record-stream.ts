@@ -110,7 +110,6 @@ export class RecordStream {
 					expect: { lastSubjectSequence: over },
 				}),
 			);
-
 			return true;
 		} catch (cause) {
 			if (isLostWrite(cause)) return false;

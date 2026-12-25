@@ -221,8 +221,8 @@ describe(NatsRetentionSweep, () => {
 					}),
 				),
 			);
-
 			const storedAtMs = await orders.storedAt(STORED);
+
 			await retention.sweep(topicSweep(orders.topic, storedAtMs + 1));
 
 			expect(await orders.remaining()).toEqual([4, 5]);

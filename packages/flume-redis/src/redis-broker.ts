@@ -63,7 +63,6 @@ export function redisBroker(options: RedisBrokerOptions): BrokerFactory {
 		options.probe === undefined
 			? new LoggingBrokerProbe(new ConsoleProbeLogger(console))
 			: options.probe;
-
 	return (instance) =>
 		new RedisBroker(instance, { ...options, probe }, new SystemClock());
 }
@@ -224,7 +223,6 @@ export class RedisBroker implements Broker {
 			await reading.connect(signal);
 		} catch (cause) {
 			this.readings.delete(reading);
-
 			throw cause;
 		}
 

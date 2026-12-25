@@ -151,7 +151,6 @@ export class RecordedPurge {
 
 		if (removesNothing(plan)) {
 			if (plan.purgesTopic) await this.recordSwept(topic, stored);
-
 			return;
 		}
 

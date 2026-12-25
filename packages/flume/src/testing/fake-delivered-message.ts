@@ -123,7 +123,6 @@ export class FakeDeliveredMessage implements DeliveredMessage {
 
 		if (this.fenced()) {
 			this.fencedExtensions += 1;
-
 			return "fenced";
 		}
 

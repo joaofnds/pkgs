@@ -21,7 +21,6 @@ export function interruptedAtPurgeOf(
 			manager: withStreamCalls(inspector.manager, {
 				purge: async (stream, options) => {
 					if (stream === purged) await interrupt();
-
 					return inspector.manager.streams.purge(stream, options);
 				},
 			}),

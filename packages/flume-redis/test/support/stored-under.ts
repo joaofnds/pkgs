@@ -21,7 +21,6 @@ async function contentsOf(client: RedisClient, key: string): Promise<unknown> {
 
 	if (type === "set") {
 		const members = await client.sMembers(key);
-
 		return members.sort();
 	}
 

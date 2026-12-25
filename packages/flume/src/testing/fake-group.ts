@@ -134,7 +134,6 @@ export class FakeGroup {
 
 	disconnect(member: GroupMember): void {
 		if (this.canTake(member)) this.activeAtMs = member.clock.monotonicNow();
-
 		member.connected = false;
 	}
 

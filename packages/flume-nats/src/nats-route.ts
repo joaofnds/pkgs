@@ -104,6 +104,7 @@ export class NatsRoute {
 				return new TopologyLostError({ lost: ["messages"], cause });
 			}
 		}
+
 		return undefined;
 	}
 }

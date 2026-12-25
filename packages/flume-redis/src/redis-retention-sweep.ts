@@ -129,7 +129,6 @@ export class RedisRetentionSweep implements RetentionSweep {
 			await this.lock.release(topic).catch(() => {
 				throw cause;
 			});
-
 			throw cause;
 		}
 

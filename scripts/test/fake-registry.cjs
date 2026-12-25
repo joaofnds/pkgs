@@ -61,6 +61,7 @@ class FakeRegistry {
 		if (request.method === "PUT") {
 			this.published.push(await publicationIn(request));
 			response.writeHead(201).end("{}");
+
 			return;
 		}
 

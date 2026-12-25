@@ -72,11 +72,9 @@ export class HandlerCall {
 	): Promise<HandlerEnding> {
 		try {
 			await this.delivery.sub.handler.handle(event, Object.freeze({ signal }));
-
 			return { status: "returned" };
 		} catch (cause) {
 			const permanent = cause instanceof PermanentFailure;
-
 			return { status: permanent ? "permanent" : "failed", cause };
 		}
 	}

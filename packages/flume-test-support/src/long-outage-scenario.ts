@@ -184,6 +184,7 @@ class LongOutageRun {
 			);
 
 			const emitted = await this.emitWhileCut();
+
 			return { ...emitted, heldSlots: this.held };
 		} finally {
 			this.controls.restore();

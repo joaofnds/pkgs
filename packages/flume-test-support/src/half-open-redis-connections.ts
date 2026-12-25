@@ -43,6 +43,7 @@ export class HalfOpenRedisConnections {
 
 			return name;
 		}
+
 		throw new UnnamedConnectionError();
 	}
 }

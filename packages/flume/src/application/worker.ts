@@ -104,7 +104,6 @@ export class Worker {
 			await this.install(plan, cutoff);
 		} catch (failure) {
 			await this.rollBack(failure, deadline);
-
 			throw failure;
 		}
 	}
@@ -119,7 +118,6 @@ export class Worker {
 				settings,
 				this.shutdown.signal,
 			);
-
 			startPulling();
 		} catch (cause) {
 			workerSub.reportFailure(failedBy(cause));
@@ -200,7 +198,6 @@ export class Worker {
 				starts.push(await this.prepare(workerSub, settings, signal));
 			} catch (cause) {
 				if (!signal.aborted) workerSub.reportFailure(failedBy(cause));
-
 				throw cause;
 			}
 		}

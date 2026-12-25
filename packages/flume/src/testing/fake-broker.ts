@@ -329,7 +329,6 @@ export class FakeBroker implements Broker {
 
 		if (!this.deduplicating) {
 			this.server.append(topic, body, nowMs);
-
 			return;
 		}
 

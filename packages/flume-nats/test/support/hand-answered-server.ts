@@ -26,6 +26,7 @@ export class HandAnsweredServer implements AsyncDisposable {
 
 	async nextRequest(): Promise<Msg> {
 		for await (const request of this.requests) return request;
+
 		throw new Error("the server closed before a request arrived");
 	}
 

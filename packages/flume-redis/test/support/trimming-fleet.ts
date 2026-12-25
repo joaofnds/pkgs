@@ -46,7 +46,6 @@ export class TrimmingFleet {
 					new EventId({ producer: "billing", value: `${round}-${index}` }),
 				);
 			}
-
 			await this.server.streams.untilEmpty(topicStreamKey(this.topic));
 		}
 	}

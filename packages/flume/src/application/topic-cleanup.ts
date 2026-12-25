@@ -163,7 +163,6 @@ export class TopicCleanup {
 				thresholds: broadcastThresholds(listed),
 				observe: () => store.observePositions(topic),
 			});
-
 			for (const position of dead) {
 				await this.deleteDeadPosition(topic, position);
 			}
@@ -182,7 +181,6 @@ export class TopicCleanup {
 			await store.deleteInstancePosition(position);
 		} catch (cause) {
 			failed(topic, cause);
-
 			return;
 		}
 

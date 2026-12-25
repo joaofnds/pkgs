@@ -31,7 +31,6 @@ export class MissingStreams {
 
 		try {
 			await untilAborted(this.info(stream), limit.signal);
-
 			return false;
 		} catch (cause) {
 			return isApiError(cause, JetStreamApiCodes.StreamNotFound);

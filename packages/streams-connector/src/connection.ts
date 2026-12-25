@@ -134,7 +134,6 @@ export class RedisConnection
 		if (client.isReady) {
 			await waitAtMost(this.CLOSE_TIMEOUT_MS, client.close(), this.timers);
 		}
-
 		client.destroy();
 	}
 }

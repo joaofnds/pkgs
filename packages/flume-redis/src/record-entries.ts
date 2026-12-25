@@ -109,7 +109,6 @@ async function setUnlessChanged(
 ): Promise<boolean> {
 	try {
 		await watching.multi().set(key, asBuffer(next)).exec();
-
 		return true;
 	} catch (cause) {
 		if (cause instanceof WatchError) return false;

@@ -43,7 +43,6 @@ function readable(bytes: Bytes, address: TopologyEntryAddress): boolean {
 		address.kind === "topic" ? TopicEntry.decode : SubscriptionEntry.decode;
 	try {
 		decode(bytes);
-
 		return true;
 	} catch (cause) {
 		if (cause instanceof UnreadableRecordEntryError) return false;

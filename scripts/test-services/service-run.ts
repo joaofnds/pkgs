@@ -93,7 +93,6 @@ export class ServiceRun {
 			return await this.leftovers.remove();
 		} catch (error) {
 			console.error(error);
-
 			return 1;
 		}
 	}

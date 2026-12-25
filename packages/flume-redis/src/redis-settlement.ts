@@ -85,7 +85,6 @@ export class RedisSettlement implements Settlement {
 			await control.xAck(stream, position.group, Array.from(ids));
 		} catch (cause) {
 			if (isPermanentReply(cause)) failed(cause);
-
 			throw cause;
 		}
 

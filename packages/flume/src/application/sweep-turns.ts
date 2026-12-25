@@ -38,7 +38,6 @@ export class SweepTurns {
 				clock,
 				signals: [stopping],
 			});
-
 			if (!stopping.aborted) await this.turn();
 		}
 	}

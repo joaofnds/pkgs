@@ -52,7 +52,6 @@ export function natsBroker(options: NatsBrokerOptions): BrokerFactory {
 		options.probe === undefined
 			? new LoggingBrokerProbe(new ConsoleProbeLogger(console))
 			: options.probe;
-
 	return (instance) => new NatsBroker(instance, { ...options, probe }, connect);
 }
 

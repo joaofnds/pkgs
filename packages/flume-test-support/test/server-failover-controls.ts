@@ -43,7 +43,6 @@ export function serverFailoverControls(
 
 			if (role === "holder") {
 				holders.push(broker);
-
 				return broker;
 			}
 

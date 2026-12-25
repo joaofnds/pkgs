@@ -102,7 +102,6 @@ export class RedisLink<Connection extends LinkedConnection = LinkedConnection> {
 		} else if (!this.closing.signal.aborted) {
 			this.halt(new BrokerClosedError());
 		}
-
 		await this.settling;
 	}
 

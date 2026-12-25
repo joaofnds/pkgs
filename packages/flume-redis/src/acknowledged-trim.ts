@@ -51,7 +51,6 @@ export class AcknowledgedTrim {
 
 		if (this.rest.passed) {
 			this.run();
-
 			return;
 		}
 
@@ -93,7 +92,6 @@ export class AcknowledgedTrim {
 		});
 		if (claim === "held") {
 			this.acknowledged();
-
 			return;
 		}
 

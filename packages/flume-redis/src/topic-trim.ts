@@ -90,7 +90,6 @@ export class TopicTrim {
 			});
 		} catch (cause) {
 			await requireDeleted(this.control, topicStreamKey(topic), cause);
-
 			return "nothing-aged";
 		}
 	}

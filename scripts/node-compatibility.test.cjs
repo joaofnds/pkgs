@@ -32,7 +32,6 @@ describe("published packages under Node", () => {
 			const specifier = manifest.exports
 				? manifest.name + subpath.slice(1)
 				: root;
-
 			test(`loads ${manifest.name}${subpath.slice(1)} through CommonJS and ESM`, async () => {
 				const consumerRequire = createRequire(join(root, "package.json"));
 

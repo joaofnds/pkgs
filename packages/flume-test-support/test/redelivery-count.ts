@@ -12,7 +12,6 @@ export class RedeliveryCount {
 			new TappedBroker(factory(instance), {
 				delivered: (_sub, message) => {
 					if (counting() && message.deliveryCount > 1) this.count += 1;
-
 					return message;
 				},
 			});

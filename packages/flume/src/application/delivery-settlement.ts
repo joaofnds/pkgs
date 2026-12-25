@@ -32,7 +32,6 @@ export class DeliverySettlement {
 			return true;
 		} catch (cause) {
 			this.probe.ackFailed(cause);
-
 			return false;
 		}
 	}

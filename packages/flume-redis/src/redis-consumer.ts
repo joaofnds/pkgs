@@ -115,7 +115,6 @@ export class RedisConsumer implements PreparedConsumer {
 	private async read(): Promise<void> {
 		while (!this.stopping.signal.aborted) {
 			const free = this.slots.free;
-
 			if (!this.reading.isOpen) {
 				await this.untilWoken();
 			} else if (free === 0) {

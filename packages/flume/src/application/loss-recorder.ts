@@ -49,7 +49,6 @@ export class LossRecorder {
 				await this.options.store.lost(loss.subscription, loss.resource);
 			} catch (cause) {
 				this.options.failed(topic, cause);
-
 				return;
 			}
 

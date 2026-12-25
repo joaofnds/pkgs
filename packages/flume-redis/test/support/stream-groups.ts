@@ -6,7 +6,6 @@ export async function streamGroups(
 ): Promise<readonly string[]> {
 	try {
 		const groups = await client.xInfoGroups(stream);
-
 		return groups.map(({ name }) => String(name));
 	} catch (cause) {
 		const existing = await client.exists(stream);

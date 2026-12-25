@@ -7,7 +7,6 @@ export function declinesOneFailsRest(
 ): (event: Event) => Promise<void> {
 	return async (event) => {
 		if (event.id === id) await declines();
-
 		await fails();
 	};
 }

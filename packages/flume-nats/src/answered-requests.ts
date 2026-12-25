@@ -79,6 +79,7 @@ export class AnsweredRequests {
 				throw cause;
 			}
 		}
+
 		return this.untilFound(() => this.send(read));
 	}
 }

@@ -23,7 +23,6 @@ export function withLastCredentials(
 	return (nonce, signal) => {
 		try {
 			const answer = authenticator(nonce, signal);
-
 			return isPromised(answer)
 				? answer.then(remember, lastAfter)
 				: remember(answer);

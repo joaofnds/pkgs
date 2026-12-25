@@ -58,7 +58,6 @@ function handledPerSecond(controls: SpeedControls): Promise<number> {
 	const repeated = new Set<number>();
 	const flume = handling(controls, (event) => {
 		if (handled.has(event)) repeated.add(event);
-
 		handled.add(event);
 	});
 

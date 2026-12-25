@@ -51,7 +51,6 @@ export class SweptTopic {
 
 		for (let from = 1; from <= count; from += PUBLISH_BATCH) {
 			const batch = Math.min(PUBLISH_BATCH, count - from + 1);
-
 			await Promise.all(
 				Array.from({ length: batch }, (_, index) => this.publish(from + index)),
 			);

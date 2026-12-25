@@ -42,7 +42,6 @@ async function emitAll(
 ): Promise<void> {
 	for (let sent = 0; sent < events; sent += EMITS_IN_FLIGHT) {
 		const count = Math.min(EMITS_IN_FLIGHT, events - sent);
-
 		await fleet.confirmed(
 			Array.from({ length: count }, () => fleet.emit(clock.monotonicNow())),
 		);

@@ -58,7 +58,6 @@ export class FakeRetentionSweep implements RetentionSweep {
 				parking.subscription,
 				parking.cutoffServerMs,
 			);
-
 			if (count > 0) {
 				expired({ subscription: parking.subscription, count, bound: "exact" });
 			}

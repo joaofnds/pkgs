@@ -89,7 +89,6 @@ async function maybeLastGeneratedId(
 		return StreamId.parse(String(info["last-generated-id"]));
 	} catch (cause) {
 		await requireDeleted(control, stream, cause);
-
 		return undefined;
 	}
 }

@@ -177,7 +177,6 @@ export class NatsConsumer implements PreparedConsumer {
 
 		try {
 			this.pull = route.pull(this.slots.free);
-
 			for await (const msg of this.pull) {
 				end = "delivered";
 				this.slots.run(route.delivered(msg, pulledAtMs), this.deliver);

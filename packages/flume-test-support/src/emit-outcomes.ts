@@ -3,7 +3,6 @@ import { PublishRefusedError, PublishUnknownError } from "@joaofnds/flume";
 export async function outcomeOf(emit: Promise<void>): Promise<string> {
 	try {
 		await emit;
-
 		return "stored";
 	} catch (error) {
 		if (error instanceof PublishRefusedError) return error.reason;

@@ -31,7 +31,6 @@ export class NatsDialler {
 			return await untilAborted(dialled, signal);
 		} catch (cause) {
 			if (signal.aborted) this.closeOnArrival(dialled);
-
 			throw cause;
 		}
 	}
@@ -67,7 +66,6 @@ export class NatsDialler {
 			};
 		} catch (cause) {
 			await connection.close();
-
 			throw cause;
 		}
 	}

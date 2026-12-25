@@ -22,7 +22,6 @@ describe("a service installed from the packed libraries", () => {
 		test(`handles, retries and broadcasts an event on ${adapter} under Node, and exits once stopped`, async () => {
 			await assert.doesNotReject(service.runOn(adapter));
 		});
-
 		test(`shares its core with flume-${adapter}, which asks for the version packed beside it`, () => {
 			const { dependencies, peerDependencies } = service.manifestOf(
 				`flume-${adapter}`,

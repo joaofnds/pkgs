@@ -10,7 +10,6 @@ export async function consumerLifetime(
 		"charge",
 		async (msg) => {
 			if (msg.body[0] === settled) await msg.ack();
-
 			finished.add(msg.body[0]);
 		},
 		{ leaseMs: MIN_LEASE_MS },

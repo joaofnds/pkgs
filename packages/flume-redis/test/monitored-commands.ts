@@ -49,7 +49,6 @@ export async function monitoredLines(
 
 	try {
 		await act();
-
 		return await recording.take();
 	} finally {
 		recording.stop();

@@ -119,7 +119,6 @@ export class GapRecordStore {
 				JSON.stringify({ ...record, [consumer]: next }),
 				{ expect: { lastSubjectSequence: stored?.seq ?? 0 } },
 			);
-
 			return true;
 		} catch (cause) {
 			if (meetsAnotherWrite(cause)) return false;

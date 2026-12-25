@@ -45,6 +45,7 @@ export class Retirer {
 			);
 			if (recorded?.state === "active") return true;
 		}
+
 		return false;
 	}
 

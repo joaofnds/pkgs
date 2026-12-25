@@ -46,7 +46,6 @@ export class FakeRecord {
 	): boolean {
 		if (this.replacementsToLose > 0) {
 			this.replacementsToLose -= 1;
-
 			return false;
 		}
 

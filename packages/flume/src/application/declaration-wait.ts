@@ -108,7 +108,6 @@ export class DeclarationWait {
 				refusedPermission(cause)
 			) {
 				this.options.refuse(subscription, cause);
-
 				return false;
 			}
 

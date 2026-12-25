@@ -18,7 +18,6 @@ export async function claimKey(
 			condition: "NX",
 			expiration: { type: "PX", value: ttlMs },
 		});
-
 		return reply === null ? "held" : "claimed";
 	} catch (cause) {
 		if (isErrorCode(cause, "OOM")) return "out-of-memory";

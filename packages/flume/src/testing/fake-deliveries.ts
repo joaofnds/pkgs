@@ -51,7 +51,6 @@ export class FakeDeliveries {
 	): Promise<void> {
 		if (this.toLose > 0) {
 			this.toLose -= 1;
-
 			return;
 		}
 
@@ -124,7 +123,6 @@ export class FakeDeliveries {
 			});
 		} catch (cause) {
 			if (cause instanceof TopologyLostError) lost(sub, cause);
-
 			throw cause;
 		}
 	}

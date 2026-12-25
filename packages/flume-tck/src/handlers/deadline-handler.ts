@@ -23,7 +23,6 @@ export class DeadlineHandler implements EventHandler {
 				signal.addEventListener("abort", aborted, { once: true }),
 			);
 		}
-
 		this.runs.add({
 			deliveryCount,
 			abortedAtDeadline: signal.reason instanceof DeadlineExceededError,

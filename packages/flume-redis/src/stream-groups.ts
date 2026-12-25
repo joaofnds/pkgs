@@ -36,7 +36,6 @@ export async function groupsOf(
 		return await connection.xInfoGroups(stream);
 	} catch (cause) {
 		await requireDeleted(connection, stream, cause);
-
 		return [];
 	}
 }

@@ -37,7 +37,6 @@ export class LosingOnePublish extends BrokerDecorator {
 		signal: AbortSignal,
 	): Promise<PreparedConsumer> {
 		if (sub.delivery === DeliveryMode.Broadcast) this.broadcast = sub;
-
 		return this.inner.prepare(sub, terms, deliver, signal);
 	}
 

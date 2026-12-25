@@ -17,7 +17,6 @@ export class LossReportingPublisher implements ParkingPublisher {
 			await this.parking.publish(subscription, frame, messageId, signal);
 		} catch (cause) {
 			if (cause instanceof TopologyLostError) this.lost(cause);
-
 			throw cause;
 		}
 	}

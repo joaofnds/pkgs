@@ -33,7 +33,6 @@ export class RedisDeduplicationPool<Link extends PooledLink> {
 			await link.connection.unwatch().catch(() => {
 				throw cause;
 			});
-
 			throw cause;
 		} finally {
 			this.give(link);

@@ -37,7 +37,6 @@ export function holdRedisRepliesFrom(
 					Math.max(0, recent.length - sought.length + 1),
 				);
 			}
-
 			return held ? Buffer.alloc(0) : chunk;
 		},
 	};

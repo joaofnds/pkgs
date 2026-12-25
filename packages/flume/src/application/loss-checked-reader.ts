@@ -83,7 +83,6 @@ export class LossCheckedReader implements PreparedConsumer {
 			return await untilAborted(reading, signal);
 		} catch (cause) {
 			if (!stopping.aborted) this.owner.readFailed(cause);
-
 			return "lost";
 		} finally {
 			cancel();
