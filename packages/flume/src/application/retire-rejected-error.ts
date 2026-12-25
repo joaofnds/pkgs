@@ -31,7 +31,7 @@ function meaningOf(rejection: RetireRejection): string {
 		case "not-declared":
 			return "nothing was declared under that name";
 		case "not-owner":
-			return `the ${rejection.owner} namespace owns it, so retire it from there`;
+			return `namespace "${rejection.owner}" owns it, so retire it from there`;
 		case "active-subscriptions":
 			return `retire its active subscriptions first, which are ${listed(rejection.activeSubscriptions)}`;
 	}
@@ -39,6 +39,6 @@ function meaningOf(rejection: RetireRejection): string {
 
 function listed(subscriptions: readonly SubscriptionAddress[]): string {
 	return subscriptions
-		.map(({ name, namespace }) => `${name} in ${namespace}`)
+		.map(({ name, namespace }) => `"${name}" in namespace "${namespace}"`)
 		.join(", ");
 }

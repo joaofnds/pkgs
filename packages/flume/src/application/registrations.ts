@@ -29,7 +29,7 @@ export class Registrations {
 		if (this.topics.has(declaration.topic.name)) {
 			throw new InvalidDeclarationError({
 				field: "topic",
-				requirement: `declared once per instance, and ${declaration.topic.name} already is`,
+				requirement: `declared once per instance, and "${declaration.topic.name}" already is`,
 			});
 		}
 
@@ -79,7 +79,7 @@ export class Registrations {
 		if (declaration === undefined) {
 			throw new InvalidDeclarationError({
 				field: "declare.recreate",
-				requirement: `topics this instance declared, and ${topic.name} is not one`,
+				requirement: `topics this instance declared, and "${topic.name}" is not one`,
 			});
 		}
 

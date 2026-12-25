@@ -11,11 +11,11 @@ const orders = new Topic("orders");
 const REJECTIONS: readonly [RetireRejection, string][] = [
 	[
 		{ reason: "not-declared" },
-		"retire of topic orders rejected (not-declared): nothing was declared under that name",
+		'retire of topic "orders" rejected (not-declared): nothing was declared under that name',
 	],
 	[
 		{ reason: "not-owner", owner: "shipping" },
-		"retire of topic orders rejected (not-owner): the shipping namespace owns it, so retire it from there",
+		'retire of topic "orders" rejected (not-owner): namespace "shipping" owns it, so retire it from there',
 	],
 	[
 		{
@@ -33,7 +33,7 @@ const REJECTIONS: readonly [RetireRejection, string][] = [
 				}),
 			],
 		},
-		"retire of topic orders rejected (active-subscriptions): retire its active subscriptions first, which are charge in billing, report in analytics",
+		'retire of topic "orders" rejected (active-subscriptions): retire its active subscriptions first, which are "charge" in namespace "billing", "report" in namespace "analytics"',
 	],
 ];
 

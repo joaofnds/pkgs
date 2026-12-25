@@ -143,7 +143,7 @@ describe(TopicEntry, () => {
 				anError(TopologyMismatchError, {
 					field: "topic.retention",
 					requirement:
-						"untilAcknowledged on topic orders.created, as its record entry holds, since a topic that needs another strategy is a new topic",
+						'untilAcknowledged on topic "orders.created", as its record entry holds, since a topic that needs another strategy is a new topic',
 				}),
 			);
 		});

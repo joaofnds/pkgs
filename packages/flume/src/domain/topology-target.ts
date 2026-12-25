@@ -9,9 +9,10 @@ export function describeTarget({
 	topic,
 	subscription,
 }: TopologyTarget): string {
-	return subscription === undefined
-		? `topic ${topic}`
-		: `subscription ${subscription} on ${topic}`;
+	const named = `topic "${topic}"`;
+	if (subscription === undefined) return named;
+
+	return `subscription "${subscription}" on ${named}`;
 }
 
 export function describeSubscription({

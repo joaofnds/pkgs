@@ -55,7 +55,7 @@ describe(SubscriptionEntry, () => {
 				anError(TopologyMismatchError, {
 					field: "subscription.delivery",
 					requirement:
-						"competing for subscription charge on orders, as its record entry holds, since competing and broadcast positions are different broker resources",
+						'competing for subscription "charge" on topic "orders", as its record entry holds, since competing and broadcast positions are different broker resources',
 				}),
 			);
 		});

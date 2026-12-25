@@ -254,7 +254,7 @@ describe(Flume, () => {
 					expect(failure).toEqual(
 						anError(InvalidDeclarationError, {
 							message:
-								"subscription.from must be new for subscription archive on orders, unless that topic keeps its events with Retention.window",
+								'subscription.from must be new for subscription "archive" on topic "orders", unless that topic keeps its events with Retention.window',
 						}),
 					);
 				});
