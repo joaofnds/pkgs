@@ -438,7 +438,24 @@ describe("connection to Redis", () => {
 		});
 	});
 
-	describe("when a ping waits to be sent behind other commands", () => {
+	describe("when a ping is due while an event waits to be sent", () => {
+		it("gets its answer before Redis takes the event", async () => {
+			const busy = FakeApp.withOwnStreams();
+			busy.options.redis.url = proxy.url;
+			await busy.start();
+			proxy.stopReadingAfter("XADD");
+			const rejection = rejectionOf(busy.emit("A".repeat(8_000_000)));
+
+			await busy.startPings();
+			await busy.untilPingsEnd();
+			await busy.stopNow();
+			await rejection;
+
+			expect(busy.logger.errors).not.toContain(UNANSWERED_PING);
+		});
+	});
+
+	describe("when Redis takes no more of the events that wait to be sent", () => {
 		let crowded: FakeApp;
 
 		beforeEach(async () => {
@@ -447,13 +464,11 @@ describe("connection to Redis", () => {
 			crowded.options.redis.commandOptions = { timeout: 50 };
 			await crowded.start();
 			const filled = proxy.stopReadingAfter("XADD");
-			const rejections = ["A".repeat(8_000_000), "B", "C", "D"].map((event) =>
-				rejectionOf(crowded.emit(event)),
-			);
+			const rejection = rejectionOf(crowded.emit("A".repeat(8_000_000)));
 			await filled;
 			await crowded.startPings();
-			await rejectionOf(crowded.emit("E"));
-			await Promise.all(rejections);
+			await rejectionOf(crowded.emit("B"));
+			await rejection;
 		});
 
 		afterEach(() => crowded.stopNow());
