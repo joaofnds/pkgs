@@ -252,7 +252,7 @@ export class StreamsService
 	private async process(stream: string, entry: Message) {
 		const { messageID, message } = this.parseMessage(entry);
 		try {
-			const event = this.options.deserialize(stream, message);
+			const event = this.options.eventFor(stream).deserialize(message);
 			await this.options.eventEmitter.emitAsync(stream, event);
 			await this.acknowledge(stream, messageID);
 		} catch (error) {

@@ -146,13 +146,13 @@ describe(StreamsConnectorOptions, () => {
 		});
 	});
 
-	describe("when an event is of a stream that the app does not receive", () => {
-		it("rejects the event", () => {
+	describe("when it is asked for the event of a stream that the app does not receive", () => {
+		it("rejects the stream", () => {
 			const options = new StreamsConnectorOptions(
 				FakeApp.withOwnStreams().options,
 			);
 
-			expect(() => options.deserialize("unknown", "A")).toThrow(Error);
+			expect(() => options.eventFor("unknown")).toThrow(Error);
 		});
 	});
 
