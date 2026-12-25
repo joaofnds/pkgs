@@ -8,8 +8,8 @@ export class GuardedBrokerProbe implements BrokerProbe {
 		observeSafely(() => this.delegate.connected());
 	}
 
-	disconnected(): void {
-		observeSafely(() => this.delegate.disconnected());
+	disconnected(cause: unknown): void {
+		observeSafely(() => this.delegate.disconnected(observeFailure(cause)));
 	}
 
 	reconnected(): void {

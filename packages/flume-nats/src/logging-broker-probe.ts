@@ -8,8 +8,10 @@ export class LoggingBrokerProbe implements BrokerProbe {
 		return this.logger.info("flume.broker.connected", {});
 	}
 
-	disconnected() {
-		return this.logger.error("flume.broker.disconnected", {});
+	disconnected(failure: FailureObservation) {
+		return this.logger.error("flume.broker.disconnected", {
+			error: failure.message,
+		});
 	}
 
 	reconnected() {

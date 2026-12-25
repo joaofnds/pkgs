@@ -19,11 +19,19 @@ describe(LoggingBrokerProbe, () => {
 		]);
 	});
 
-	it("logs a disconnection at error", () => {
-		probe.disconnected();
+	it("logs a disconnection at error with the failure", () => {
+		probe.disconnected({
+			name: "ConnectionError",
+			message: "connection lost",
+			stack: "ConnectionError: connection lost\n    at close (driver.js:1:1)",
+		});
 
 		expect(logger.lines).toEqual([
-			{ level: "error", event: "flume.broker.disconnected", fields: {} },
+			{
+				level: "error",
+				event: "flume.broker.disconnected",
+				fields: { error: "connection lost" },
+			},
 		]);
 	});
 

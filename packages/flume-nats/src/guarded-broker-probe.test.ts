@@ -22,8 +22,13 @@ const calls: readonly ProbeCall[] = [
 	},
 	{
 		call: "disconnected",
-		invoke: (probe) => probe.disconnected(),
-		recorded: { connectionEvents: ["disconnected"] },
+		invoke: (probe) => probe.disconnected(new Error("connection lost")),
+		recorded: {
+			connectionEvents: ["disconnected"],
+			disconnections: [
+				observedFailure({ name: "Error", message: "connection lost" }),
+			],
+		},
 	},
 	{
 		call: "reconnected",

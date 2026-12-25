@@ -132,7 +132,7 @@ export class NatsBroker implements Broker {
 	}
 
 	get dialFailure(): unknown {
-		return this.lastDialFailure;
+		return this.session?.state.dialFailure ?? this.lastDialFailure;
 	}
 
 	async connect(signal: AbortSignal): Promise<void> {

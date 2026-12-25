@@ -5,11 +5,13 @@ import {
 } from "@joaofnds/flume";
 import { jetstream, jetstreamManager } from "@nats-io/jetstream";
 import { connect } from "@nats-io/transport-node";
+import { DialFailedError } from "./dial-failed-error";
 import { GuardedBrokerProbe } from "./guarded-broker-probe";
 import { NatsSession } from "./jetstream-session";
 import {
 	ConnectionSettings,
 	connectionOptions,
+	isPermanentDialError,
 	requireMaxPayload,
 } from "./nats-connection";
 import { NatsConnectionState } from "./nats-connection-state";
@@ -49,6 +51,16 @@ export class NatsDialler {
 	}
 
 	private async open(): Promise<NatsSession> {
+		try {
+			return await this.startSession();
+		} catch (cause) {
+			if (isPermanentDialError(cause)) throw cause;
+
+			throw new DialFailedError(this.settings.servers, cause);
+		}
+	}
+
+	private async startSession(): Promise<NatsSession> {
 		const connection = await this.dialServer(
 			connectionOptions(this.settings, this.instance.random),
 		);

@@ -1,6 +1,11 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 import { observedFailure } from "@joaofnds/flume-test-support";
-import { PermissionViolationError, Status } from "@nats-io/transport-node";
+import {
+	AuthorizationError,
+	PermissionViolationError,
+	Status,
+	UserAuthenticationExpiredError,
+} from "@nats-io/transport-node";
 import { GuardedBrokerProbe } from "./guarded-broker-probe";
 import { NatsConnectionState } from "./nats-connection-state";
 import { FakeStatusFeed } from "./test-support/fake-status-feed";
@@ -8,6 +13,8 @@ import { RecordingBrokerProbe } from "./test-support/recording-broker-probe";
 
 const disconnect: Status = { type: "disconnect", server: "127.0.0.1:4222" };
 const reconnect: Status = { type: "reconnect", server: "127.0.0.1:4222" };
+const refusedLogin = new AuthorizationError("Authorization Violation");
+const refusal: Status = { type: "error", error: refusedLogin };
 
 describe(NatsConnectionState, () => {
 	let feed: FakeStatusFeed;
@@ -67,6 +74,77 @@ describe(NatsConnectionState, () => {
 		await feed.push(reconnect);
 
 		expect(probe.connectionEvents).toEqual(["disconnected", "reconnected"]);
+	});
+
+	it("names the server it lost when that server gave no reason", async () => {
+		await feed.push(disconnect);
+
+		expect(probe.disconnections).toEqual([
+			observedFailure({
+				name: "ConnectionError",
+				message: "lost the connection to 127.0.0.1:4222",
+			}),
+		]);
+	});
+
+	it("reports the reason a server gave before it closed the connection", async () => {
+		await feed.push({
+			type: "error",
+			error: new UserAuthenticationExpiredError("User Authentication Expired"),
+		});
+		await feed.push(disconnect);
+
+		expect(probe.disconnections).toEqual([
+			observedFailure({
+				name: "UserAuthenticationExpiredError",
+				message: "User Authentication Expired",
+			}),
+		]);
+	});
+
+	it("reports the reason a server gave for one outage in that outage alone", async () => {
+		await feed.push(refusal);
+		await feed.push(disconnect);
+		await feed.push(reconnect);
+
+		await feed.push(disconnect);
+
+		expect(probe.disconnections.map(({ name }) => name)).toEqual([
+			"AuthorizationError",
+			"ConnectionError",
+		]);
+	});
+
+	it("reports each new reason a server refuses a redial once in an outage", async () => {
+		await feed.push(disconnect);
+		await feed.push(refusal);
+		await feed.push(refusal);
+		await feed.push({
+			type: "error",
+			error: new UserAuthenticationExpiredError("User Authentication Expired"),
+		});
+		await feed.push(reconnect);
+
+		await feed.push(disconnect);
+		await feed.push(refusal);
+
+		expect(probe.dialFailures.map(({ message }) => message)).toEqual([
+			"Authorization Violation",
+			"User Authentication Expired",
+			"Authorization Violation",
+		]);
+	});
+
+	it("reads why the last redial was refused until the driver is back", async () => {
+		await feed.push(disconnect);
+		const readings = [state.dialFailure];
+
+		await feed.push(refusal);
+		readings.push(state.dialFailure);
+		await feed.push(reconnect);
+		readings.push(state.dialFailure);
+
+		expect(readings).toEqual([undefined, refusedLogin, undefined]);
 	});
 
 	it("tells each change listener of a drop, a reconnect and the close, once each reads", async () => {

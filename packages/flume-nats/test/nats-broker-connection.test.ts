@@ -28,6 +28,7 @@ import {
 	RequestError,
 	usernamePasswordAuthenticator,
 } from "@nats-io/transport-node";
+import { DialFailedError } from "../src/dial-failed-error";
 import { NatsBroker } from "../src/nats-broker";
 import { NatsBrokerAlreadyConnectedError } from "../src/nats-broker-already-connected-error";
 import { FakeSecret } from "../src/test-support/fake-secret";
@@ -117,7 +118,9 @@ describe(NatsBroker, () => {
 			}).toEqual({
 				connected: true,
 				dialFailures: [
-					expect.objectContaining({ message: "Authentication Timeout" }),
+					expect.objectContaining({
+						message: `could not connect to ${proxy.url}: Authentication Timeout`,
+					}),
 				],
 			});
 		});
@@ -223,7 +226,10 @@ describe(NatsBroker, () => {
 			await connecting;
 
 			expect([whileRefused, broker.dialFailure]).toEqual([
-				expect.any(Error),
+				expect.objectContaining({
+					constructor: DialFailedError,
+					servers: [proxy.url],
+				}),
 				undefined,
 			]);
 		});
@@ -265,9 +271,9 @@ describe(NatsBroker, () => {
 
 			const firstTwo = probe.dialFailures.slice(0, 2);
 
-			expect(firstTwo.map(({ name }) => name)).toEqual([
-				"ConnectionError",
-				"ConnectionError",
+			expect(firstTwo.map(({ message }) => message)).toEqual([
+				"could not connect to nats://127.0.0.1:1: connection refused",
+				"could not connect to nats://127.0.0.1:1: connection refused",
 			]);
 		});
 
@@ -646,6 +652,35 @@ describe(NatsBroker, () => {
 				expect(broker.connected).toBe(true);
 			},
 		);
+	});
+
+	describe("when the server refuses its credentials after an outage", () => {
+		it("reports why, and reads it as the dial's failure", async () => {
+			using proxy = await FaultProxy.start(brokerUrl());
+			const secret = new FakeSecret("billing");
+			const probe = new RecordingBrokerProbe();
+			const broker = await brokers.connect({
+				servers: [proxy.url],
+				probe,
+				authenticator: usernamePasswordAuthenticator("billing", () =>
+					secret.read(),
+				),
+			});
+			secret.rotate("no longer valid");
+
+			proxy.sever();
+			await pollUntil(
+				"the refused redial is reported",
+				() => probe.dialFailures.length > 0,
+				10_000,
+				systemClock,
+			);
+
+			expect([probe.dialFailures, broker.dialFailure]).toEqual([
+				[expect.objectContaining({ name: "AuthorizationError" })],
+				expect.any(AuthorizationError),
+			]);
+		});
 	});
 
 	describe("when the server refuses every redial", () => {

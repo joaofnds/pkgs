@@ -2,7 +2,7 @@ import { FailureObservation } from "@joaofnds/flume";
 
 export interface BrokerProbe {
 	connected(): void;
-	disconnected(): void;
+	disconnected(cause: FailureObservation): void;
 	reconnected(): void;
 	dialFailed(cause: FailureObservation): void;
 	authenticatorFailed(cause: FailureObservation): void;
