@@ -9,7 +9,7 @@ describe(StopFailedError, () => {
 		]);
 
 		expect(error.message).toBe(
-			"stopping failed in 2 ways: RangeError: reply timed out; Error: connection reset",
+			"stopping failed: RangeError: reply timed out; Error: connection reset",
 		);
 	});
 });

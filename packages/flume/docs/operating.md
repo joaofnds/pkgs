@@ -47,9 +47,9 @@ await deploy.stop();
 All of them run on an instance that has not started.
 
 A service can also start with `flume.start({ declare: "verify" })`, after a deploy step ran
-`declare()`. It then creates no topic and no shared subscription, and ends one that was
-never declared as `not-declared`. It still creates the position of its own instance on a
-broadcast subscription, so its credentials need that right.
+`declare()`. It then creates no topic and no shared subscription. One that was never
+declared, or whose topic was not, ends as `not-declared`. It still creates the position of
+its own instance on a broadcast subscription, so its credentials need that right.
 
 ## Why an emit failed
 
@@ -89,16 +89,17 @@ A `PublishUnknownError` may have stored the event. Emit it again with the same `
 
 ## Why a subscription ended
 
-A subscription that ends stays ended in that instance, and the others go on. Its events
-stay on the server until their age, unless the server lost them. Fix the cause, then
-restart the service.
+A subscription that ends stays ended in that instance, and the others go on. Fix the cause,
+then restart the service. A competing subscription goes on where it was, since its events
+stay on the server until their age. One that was retired or lost starts empty instead. A
+broadcast subscription starts at new events, so it misses what was sent while it was down.
 
 | `reason` | Meaning | Response |
 | --- | --- | --- |
 | `permission` | The credentials lack a right it needs. | Grant the rights your adapter's guide lists. |
 | `lost` | Something other than Flume deleted the topic, or what the server kept for the subscription. | Run `declare({ recreate: [target] })` from this service. When the topic is gone too, the service that owns it recreates it first. |
-| `retired` | A deploy step retired it or its topic. | Remove the `on()` call, or bring it back with `recreate`. |
-| `not-declared` | The service started with `declare: "verify"`, and nothing had declared it. | Run `declare()` in a deploy step. |
+| `retired` | A deploy step retired it or its topic. | Remove the `on()` call, or bring it back with `recreate`. When the topic was retired too, the service that owns it recreates it first. |
+| `not-declared` | The service started with `declare: "verify"`, and nothing had declared it or its topic. | Run `declare()` in a deploy step of this service, and of the one that owns the topic. |
 | `unsupported-record-version` | A newer Flume wrote its record or its topic's. | Upgrade this service. |
 | `invalid-record` | Flume cannot read its record or its topic's. | Something else wrote to Flume's keys. The `cause` names the damaged part. |
 | `failed` | Any other failure that trying again cannot fix. | Look at the `cause`. |

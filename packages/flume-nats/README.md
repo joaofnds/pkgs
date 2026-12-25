@@ -40,10 +40,11 @@ that runs `declare({ reconcile: true })`. That raises and lowers the topic's own
 The streams that hold parked and redriven events serve every service on the topic, so
 their replicas only go up.
 
-A server outside a cluster keeps one replica, so `start()` rejects with an
-`InvalidFlumeConfigurationError` when you ask it for more. A cluster with fewer servers
-than `replicas` refuses the topic with a `TopologyWriteRefusedError` whose `reason` is
-`unavailable`, until you add servers or ask for fewer.
+A server outside a cluster keeps one replica, so a `start()` that creates a topic or a
+subscription there rejects with an `InvalidFlumeConfigurationError` when you ask it for
+more. A cluster with fewer servers than `replicas` refuses them with a
+`TopologyWriteRefusedError` whose `reason` is `unavailable`, until you add servers or ask
+for fewer. For a topic that exists already, a different `replicas` is reported as drift.
 
 ### Credentials
 

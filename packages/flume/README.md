@@ -160,8 +160,9 @@ its deadline, 30 seconds unless `deadlineMs` says otherwise. A subscription wait
 topic has no owner yet, or when the server is out of memory for a broadcast position. It
 ends alone when what the server holds for it was retired, deleted or cannot be read. After
 any other failure `start()` rejects and undoes what it began. The error is a
-`TopologyWriteRefusedError` when the server refuses to create a topic or a subscription,
-and a `SubscriptionEndedError` when a subscription fails as it begins to read. Read
+`TopologyWriteRefusedError` when the server refuses to create a topic or a subscription, a
+`TopologyReadRefusedError` when it refuses to say what was declared, and a
+`SubscriptionEndedError` when a subscription fails as it begins to read. Read
 [`status()`](docs/operating.md#what-to-watch) to see which are running.
 
 `stop()` takes no new events and waits for the running handlers. One second before its
