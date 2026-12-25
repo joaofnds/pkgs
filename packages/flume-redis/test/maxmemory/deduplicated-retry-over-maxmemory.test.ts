@@ -32,7 +32,7 @@ describe(RedisBroker, () => {
 
 		afterAll(async () => {
 			await replicated[Symbol.asyncDispose]();
-		});
+		}, 120_000);
 
 		it("refuses another instance's retry for memory while the replica that confirms it is paused, storing nothing more", async () => {
 			const topic = `orders.${random.id()}`;

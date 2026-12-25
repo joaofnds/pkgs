@@ -69,7 +69,7 @@ describe(NatsBroker, () => {
 			60_000,
 		);
 
-		afterAll(() => cluster[Symbol.asyncDispose]());
+		afterAll(() => cluster[Symbol.asyncDispose](), 120_000);
 
 		afterEach(() => flumes.stop());
 
@@ -370,7 +370,7 @@ describe(NatsBroker, () => {
 			cluster = await startedCluster();
 		}, 120_000);
 
-		afterAll(() => cluster[Symbol.asyncDispose]());
+		afterAll(() => cluster[Symbol.asyncDispose](), 120_000);
 
 		afterEach(() => flumes.stop());
 

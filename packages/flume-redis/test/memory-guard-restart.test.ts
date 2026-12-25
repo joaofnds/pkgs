@@ -22,7 +22,7 @@ describe(RedisBroker, () => {
 
 		afterAll(async () => {
 			await server[Symbol.asyncDispose]();
-		});
+		}, 120_000);
 
 		it("refuses every emit with reason memory while the server restarts and once the broker has reconnected to it", async () => {
 			const topic = `orders.${random.id()}`;

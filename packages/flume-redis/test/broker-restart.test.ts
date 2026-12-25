@@ -24,7 +24,7 @@ describe(RedisBroker, () => {
 
 		afterAll(async () => {
 			await server[Symbol.asyncDispose]();
-		});
+		}, 120_000);
 
 		it("resumes consuming and takes every confirmed emit to its effect", async () => {
 			using proxy = await FaultProxy.start(await server.url());

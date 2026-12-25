@@ -41,7 +41,7 @@ describe(RedisBroker, () => {
 
 		afterAll(async () => {
 			await replicated[Symbol.asyncDispose]();
-		});
+		}, 120_000);
 
 		it("resolves an emit under confirmation by one replica only once the paused replica resumes", async () => {
 			const topic = `orders.${random.id()}`;

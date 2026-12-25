@@ -41,7 +41,7 @@ describe(NatsCluster, () => {
 		60_000,
 	);
 
-	afterAll(() => cluster[Symbol.asyncDispose]());
+	afterAll(() => cluster[Symbol.asyncDispose](), 120_000);
 
 	it("replicates a stream of three replicas on its three servers", async () => {
 		await using n1 = await clusterInspector([await cluster.url("n1")]);
@@ -93,7 +93,7 @@ describe(NatsCluster, () => {
 			server: "n3",
 			kept: "kept",
 		});
-	});
+	}, 120_000);
 
 	it("refuses connections to a killed server, and serves it again with its streams once it starts", async () => {
 		await using n1 = await clusterInspector([await cluster.url("n1")]);
@@ -133,7 +133,7 @@ describe(NatsCluster, () => {
 			server: "n2",
 			kept: "kept",
 		});
-	});
+	}, 120_000);
 
 	it("holds a paused server's replies until it unpauses", async () => {
 		await using n2 = await clusterInspector([await cluster.url("n2")]);

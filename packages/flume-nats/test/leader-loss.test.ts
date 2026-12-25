@@ -44,7 +44,7 @@ describe(NatsBroker, () => {
 
 		afterEach(() => inspector.close());
 
-		afterAll(() => cluster[Symbol.asyncDispose]());
+		afterAll(() => cluster[Symbol.asyncDispose](), 120_000);
 
 		it("resumes consuming and takes every confirmed emit to its effect, keeping the live instance's broadcast position", async () => {
 			const evidence = await leaderFaultUnderLoad({

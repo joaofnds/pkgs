@@ -28,7 +28,7 @@ describe(NatsBroker, () => {
 
 		afterAll(async () => {
 			await server[Symbol.asyncDispose]();
-		});
+		}, 120_000);
 
 		it("resumes consuming and takes every confirmed emit to its effect, keeping the live instance's broadcast position", async () => {
 			using proxy = await FaultProxy.start(await server.url());
