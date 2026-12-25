@@ -77,8 +77,9 @@ the same topic with its own namespace, and it gets its own copy of every event.
 
 A service that only publishes registers no handler and still calls `start()`. It can
 emit to a topic another service owns without declaring it. Services can start in any
-order. A subscription whose topic nobody owns yet logs that it waits, runs within a minute
-of the owner's first start, and gets every event sent in between.
+order. A subscription whose topic nobody owns yet logs that it waits, and runs within a
+minute of the owner's first start. It gets every event sent in between, unless it is a
+broadcast subscription.
 
 Names are lowercase letters, digits and hyphens, in segments joined by dots. A topic
 name has at most 128 characters, a namespace or a subscription name at most 64.
@@ -158,8 +159,9 @@ can outpace the server. A payload type is never checked, so validate it in the h
 its deadline, 30 seconds unless `deadlineMs` says otherwise. A subscription waits when its
 topic has no owner yet, or when the server is out of memory for a broadcast position. It
 ends alone when what the server holds for it was retired, deleted or cannot be read. After
-any other failure `start()` rejects and undoes what it began. When one subscription
-caused it, the error is a `SubscriptionEndedError` that names it. Read
+any other failure `start()` rejects and undoes what it began. The error is a
+`TopologyWriteRefusedError` when the server refuses to create a topic or a subscription,
+and a `SubscriptionEndedError` when a subscription fails as it begins to read. Read
 [`status()`](docs/operating.md#what-to-watch) to see which are running.
 
 `stop()` takes no new events and waits for the running handlers. One second before its

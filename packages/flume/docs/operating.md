@@ -74,7 +74,7 @@ A `PublishRejectedError` stored nothing, and the same emit fails until you fix t
 | --- | --- | --- |
 | `not-declared` | No service has declared the topic. | Check the topic's name. The service that owns it registers it with `topic()` and starts or runs `declare()`. |
 | `retired` | A deploy step retired the topic. | Stop emitting to it. |
-| `lost` | The topic was declared, and something other than Flume deleted it. | Run `declare({ recreate: [{ topic }] })`. |
+| `lost` | The topic was declared, and something other than Flume deleted it. | Run `declare({ recreate: [{ topic }] })` from the service that owns it. |
 | `frame-too-large` | The payload is over 60 KiB. | Store it elsewhere and emit a reference. |
 | `permission` | The credentials do not allow it. | Grant the rights your adapter's guide lists. |
 | `unsupported-record-version` | A newer Flume wrote the topic's record. | Upgrade this service. |
@@ -128,7 +128,7 @@ subscription, whose `ended` promise resolves once it ends. The `status` it resol
 end.
 
 Its `backlog` and `gaps` cover every service's subscriptions on the topics this instance
-declares or subscribes to, since any one of them can fill a topic. In `backlog`, `lag`
+declares, subscribes to or has emitted to, since any one of them can fill a topic. In `backlog`, `lag`
 counts the events a subscription was never sent and `parked` the ones it parked. `lag` is
 missing while the server cannot count it, and a broadcast subscription has no entry. Events
 that a redrive moved and that still wait for a handler are in neither count. Both lists are
