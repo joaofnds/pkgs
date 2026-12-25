@@ -69,7 +69,7 @@ export class GapRecordStore {
 		return published.seq;
 	}
 
-	async lost(
+	async recordLoss(
 		subscription: SubscriptionAddress,
 		resource: LostResource,
 	): Promise<void> {

@@ -199,7 +199,7 @@ describe(Flume, () => {
 				});
 				await recovering.start();
 				const finishCreate = recoveringBroker.topology.holdCreates();
-				const finishRecord = recoveringBroker.retention.hold("lost");
+				const finishRecord = recoveringBroker.retention.hold("recordLoss");
 				recoveringBroker.lose(() => true);
 				await nextTurn();
 

@@ -50,8 +50,8 @@ describe(NatsRetentionSweep, () => {
 
 	describe("when a subscription loses messages or its parking outside flume", () => {
 		it("adds a gap of unknown size to the subscription's totals for each loss of its messages", async () => {
-			await retention.lost(charge.address, "messages");
-			await retention.lost(charge.address, "messages");
+			await retention.recordLoss(charge.address, "messages");
+			await retention.recordLoss(charge.address, "messages");
 
 			expect(await maybeTotalsOf(retention, charge.address)).toEqual({
 				...NOTHING,
@@ -60,7 +60,7 @@ describe(NatsRetentionSweep, () => {
 		});
 
 		it("adds an unknown count to the subscription's expired parked messages for each loss of its parking", async () => {
-			await retention.lost(charge.address, "parking");
+			await retention.recordLoss(charge.address, "parking");
 
 			expect(await maybeExpiredOf(retention, charge.address)).toEqual({
 				expired: 0,
@@ -73,7 +73,7 @@ describe(NatsRetentionSweep, () => {
 			await charge.consume({ read: 0, acknowledged: [] });
 			await retention.sweep(topicSweep(topic, cutoffServerMs));
 
-			await retention.lost(charge.address, "messages");
+			await retention.recordLoss(charge.address, "messages");
 
 			expect(await maybeTotalsOf(retention, charge.address)).toEqual({
 				...NOTHING,
@@ -84,7 +84,7 @@ describe(NatsRetentionSweep, () => {
 
 		it("sweeps the topic as if no loss had been recorded", async () => {
 			const cutoffServerMs = await orders.store();
-			await retention.lost(charge.address, "messages");
+			await retention.recordLoss(charge.address, "messages");
 
 			await retention.sweep(topicSweep(topic, cutoffServerMs));
 
@@ -95,7 +95,7 @@ describe(NatsRetentionSweep, () => {
 			it("counts every loss", async () => {
 				await Promise.all(
 					Array.from({ length: 5 }, () =>
-						retention.lost(charge.address, "messages"),
+						retention.recordLoss(charge.address, "messages"),
 					),
 				);
 
@@ -120,7 +120,7 @@ describe(NatsRetentionSweep, () => {
 					clock,
 				);
 
-				const recorded = beaten.lost(charge.address, "messages");
+				const recorded = beaten.recordLoss(charge.address, "messages");
 				await pollUntil(
 					"the loss waits",
 					() => clock.pendingTimers === 1,
@@ -154,7 +154,7 @@ describe(NatsRetentionSweep, () => {
 				);
 
 				const failure = await rejectionOf(
-					contended.lost(charge.address, "messages"),
+					contended.recordLoss(charge.address, "messages"),
 				);
 
 				expect({

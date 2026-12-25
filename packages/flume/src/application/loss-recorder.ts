@@ -13,7 +13,7 @@ export interface Loss {
 }
 
 export interface LossRecorderOptions {
-	readonly store: Pick<RetentionSweep, "lost">;
+	readonly store: Pick<RetentionSweep, "recordLoss">;
 	readonly failed: (topic: Topic, cause: unknown) => void;
 	readonly counted: (gap: SweptGap) => void;
 	readonly expired: (expiry: ParkedExpiry) => void;
@@ -26,7 +26,7 @@ export class LossRecorder {
 
 	async record(loss: Loss): Promise<boolean> {
 		try {
-			await this.options.store.lost(loss.subscription, loss.resource);
+			await this.options.store.recordLoss(loss.subscription, loss.resource);
 		} catch (cause) {
 			this.unrecorded.set(loss.subscription.topic.name, [
 				...this.pending(loss.subscription.topic),
@@ -46,7 +46,7 @@ export class LossRecorder {
 	async recordPending(topic: Topic): Promise<void> {
 		for (const loss of this.pending(topic)) {
 			try {
-				await this.options.store.lost(loss.subscription, loss.resource);
+				await this.options.store.recordLoss(loss.subscription, loss.resource);
 			} catch (cause) {
 				this.options.failed(topic, cause);
 				return;

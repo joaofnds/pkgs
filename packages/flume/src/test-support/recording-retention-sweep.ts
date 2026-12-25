@@ -130,12 +130,12 @@ export class RecordingRetentionSweep implements RetentionSweep {
 		);
 	}
 
-	async lost(
+	async recordLoss(
 		subscription: SubscriptionAddress,
 		resource: LostResource,
 	): Promise<void> {
 		this.losses.push({ subscription, resource });
-		await this.holds.get("lost");
+		await this.holds.get("recordLoss");
 
 		if (this.lossFailure !== undefined) throw this.lossFailure;
 	}

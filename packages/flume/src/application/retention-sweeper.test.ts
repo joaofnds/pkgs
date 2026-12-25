@@ -410,7 +410,7 @@ describe(RetentionSweeper, () => {
 
 	describe("when a subscription lost a resource deleted outside flume", () => {
 		it("records the loss", async () => {
-			await sweeping.sweeper().lost(charge, "messages");
+			await sweeping.sweeper().recordLoss(charge, "messages");
 
 			expect(store.losses).toEqual([
 				{ subscription: charge, resource: "messages" },
@@ -418,7 +418,7 @@ describe(RetentionSweeper, () => {
 		});
 
 		it("reports lost messages as a gap of unknown size", async () => {
-			await sweeping.sweeper().lost(charge, "messages");
+			await sweeping.sweeper().recordLoss(charge, "messages");
 
 			expect({ counted: sweeping.counted, expired: sweeping.expired }).toEqual({
 				counted: [
@@ -434,7 +434,7 @@ describe(RetentionSweeper, () => {
 		});
 
 		it("reports a lost parking as parked messages of unknown number that expired", async () => {
-			await sweeping.sweeper().lost(charge, "parking");
+			await sweeping.sweeper().recordLoss(charge, "parking");
 
 			expect({ counted: sweeping.counted, expired: sweeping.expired }).toEqual({
 				counted: [],
@@ -448,7 +448,7 @@ describe(RetentionSweeper, () => {
 			it("reports the failure and nothing lost", async () => {
 				store.failLossesWith(refused);
 
-				await sweeping.sweeper().lost(charge, "messages");
+				await sweeping.sweeper().recordLoss(charge, "messages");
 
 				expect({
 					failures: sweeping.failures,
@@ -462,7 +462,7 @@ describe(RetentionSweeper, () => {
 			it("reads no counts again", async () => {
 				store.failLossesWith(refused);
 
-				await sweeping.sweeper().lost(charge, "messages");
+				await sweeping.sweeper().recordLoss(charge, "messages");
 
 				expect(store.totalReads).toBe(0);
 			});
@@ -470,7 +470,7 @@ describe(RetentionSweeper, () => {
 			it("reports the failure again at each turn that cannot record it", async () => {
 				store.failLossesWith(refused);
 				const started = sweeping.sweepOrdersKeptFor(MINUTE_MS);
-				await started.lost(charge, "messages");
+				await started.recordLoss(charge, "messages");
 
 				await elapse(clock, SWEEP_DUE_MS);
 				await elapse(clock, SWEEP_DUE_MS);
@@ -487,7 +487,7 @@ describe(RetentionSweeper, () => {
 			it("records the loss at the topic's next turn and reports it then", async () => {
 				store.failLossesWith(refused);
 				const started = sweeping.sweepOrdersKeptFor(MINUTE_MS);
-				await started.lost(charge, "messages");
+				await started.recordLoss(charge, "messages");
 				store.restoreLosses();
 
 				await elapse(clock, SWEEP_DUE_MS);
@@ -511,7 +511,7 @@ describe(RetentionSweeper, () => {
 			it("records it no more once a turn succeeds", async () => {
 				store.failLossesWith(refused);
 				const started = sweeping.sweepOrdersKeptFor(MINUTE_MS);
-				await started.lost(charge, "messages");
+				await started.recordLoss(charge, "messages");
 				await elapse(clock, SWEEP_DUE_MS);
 				store.restoreLosses();
 
@@ -622,9 +622,9 @@ describe(RetentionSweeper, () => {
 		});
 
 		it("waits for a loss record in progress to end", async () => {
-			const release = store.hold("lost");
+			const release = store.hold("recordLoss");
 			const started = sweeping.sweeper(0);
-			void started.lost(charge, "messages");
+			void started.recordLoss(charge, "messages");
 
 			expect(await drainsWhileHeld(started, release)).toBe(false);
 		});
@@ -632,9 +632,9 @@ describe(RetentionSweeper, () => {
 		it("waits for a loss it records again to end", async () => {
 			store.failLossesWith(new Error("refused"));
 			const started = sweeping.sweepOrdersKeptFor(MINUTE_MS);
-			await started.lost(charge, "messages");
+			await started.recordLoss(charge, "messages");
 			store.restoreLosses();
-			const release = store.hold("lost");
+			const release = store.hold("recordLoss");
 			await elapse(clock, SWEEP_DUE_MS);
 
 			expect(await drainsWhileHeld(started, release)).toBe(false);
@@ -642,10 +642,10 @@ describe(RetentionSweeper, () => {
 
 		it("reports a loss record in progress that fails", async () => {
 			const refused = new Error("refused");
-			const release = store.hold("lost");
+			const release = store.hold("recordLoss");
 			store.failLossesWith(refused);
 			const started = sweeping.sweeper(0);
-			const recording = started.lost(charge, "messages");
+			const recording = started.recordLoss(charge, "messages");
 
 			started.stop();
 			release();
@@ -731,7 +731,7 @@ describe(RetentionSweeper, () => {
 				it("waits for the read after a recorded loss", async () => {
 					const release = store.hold(call);
 					const started = sweeping.sweeper(0);
-					void started.lost(charge, "messages");
+					void started.recordLoss(charge, "messages");
 
 					expect(await drainsWhileHeld(started, release)).toBe(false);
 				});

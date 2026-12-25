@@ -72,12 +72,12 @@ export class RedisRetentionSweep implements RetentionSweep {
 		);
 	}
 
-	lost(
+	recordLoss(
 		subscription: SubscriptionAddress,
 		resource: LostResource,
 	): Promise<void> {
 		return topologyWrite(this.control, () =>
-			this.totals.lost(subscription, resource),
+			this.totals.recordLoss(subscription, resource),
 		);
 	}
 

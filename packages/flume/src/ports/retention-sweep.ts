@@ -94,7 +94,7 @@ export interface RetentionSweep {
 	 * for its parking, one removal no count could size to its expired parked
 	 * messages.
 	 */
-	lost(
+	recordLoss(
 		subscription: SubscriptionAddress,
 		resource: LostResource,
 	): Promise<void>;

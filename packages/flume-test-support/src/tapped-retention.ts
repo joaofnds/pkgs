@@ -7,7 +7,7 @@ import {
 import { RetentionSweepDecorator } from "./retention-sweep-decorator";
 
 export interface RetentionTaps {
-	lost?(subscription: SubscriptionAddress, resource: LostResource): void;
+	recordLoss?(subscription: SubscriptionAddress, resource: LostResource): void;
 	observe?(
 		read: () => Promise<PositionObservation>,
 	): Promise<PositionObservation>;
@@ -21,12 +21,12 @@ export class TappedRetention extends RetentionSweepDecorator {
 		super(inner);
 	}
 
-	override lost(
+	override recordLoss(
 		subscription: SubscriptionAddress,
 		resource: LostResource,
 	): Promise<void> {
-		this.taps.lost?.(subscription, resource);
-		return super.lost(subscription, resource);
+		this.taps.recordLoss?.(subscription, resource);
+		return super.recordLoss(subscription, resource);
 	}
 
 	override observePositions(topic: Topic): Promise<PositionObservation> {

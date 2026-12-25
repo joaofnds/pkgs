@@ -289,8 +289,8 @@ describe(RedisRetentionSweep, () => {
 		it("adds a gap of unknown size to the subscription's totals for each loss of its messages", async () => {
 			const topic = uniqueTopic();
 
-			await harness.retention.lost(chargeOf(topic), "messages");
-			await harness.retention.lost(chargeOf(topic), "messages");
+			await harness.retention.recordLoss(chargeOf(topic), "messages");
+			await harness.retention.recordLoss(chargeOf(topic), "messages");
 
 			expect(await harness.sweeps.maybeTotalsOf(chargeOf(topic))).toEqual({
 				...NO_GAPS,
@@ -301,7 +301,7 @@ describe(RedisRetentionSweep, () => {
 		it("adds an unknown count to the subscription's expired parked messages for each loss of its parking", async () => {
 			const topic = uniqueTopic();
 
-			await harness.retention.lost(chargeOf(topic), "parking");
+			await harness.retention.recordLoss(chargeOf(topic), "parking");
 
 			expect(await harness.sweeps.maybeExpiredOf(chargeOf(topic))).toEqual({
 				expired: 0,

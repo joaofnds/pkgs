@@ -295,7 +295,7 @@ export class DeliveryLedger {
 		return new TappedBroker(broker, {
 			delivered: (sub, message) =>
 				this.delivered(sub, instanceId, codec, message),
-			lost: (subscription, resource) => {
+			recordLoss: (subscription, resource) => {
 				if (resource !== "messages") return;
 
 				const id = destinationId({

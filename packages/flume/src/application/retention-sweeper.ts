@@ -67,11 +67,11 @@ export class RetentionSweeper {
 		return Array.from(this.backlogs.values()).flat();
 	}
 
-	lost(
+	recordLoss(
 		subscription: SubscriptionAddress,
 		resource: LostResource,
 	): Promise<void> {
-		return this.inFlight.track(this.recordLoss({ subscription, resource }));
+		return this.inFlight.track(this.record({ subscription, resource }));
 	}
 
 	private add(topic: Topic, settings: TopicSettings): void {
@@ -95,7 +95,7 @@ export class RetentionSweeper {
 		void this.inFlight.track(turns.run());
 	}
 
-	private async recordLoss(loss: Loss): Promise<void> {
+	private async record(loss: Loss): Promise<void> {
 		const landed = await this.losses.record(loss);
 		if (landed) await this.refreshCounts(loss.subscription.topic);
 	}

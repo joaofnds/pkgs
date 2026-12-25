@@ -38,7 +38,7 @@ export interface GapIncrement {
 export class GapTotalsStore {
 	constructor(private readonly control: RedisConnection) {}
 
-	async lost(
+	async recordLoss(
 		subscription: SubscriptionAddress,
 		resource: LostResource,
 	): Promise<void> {

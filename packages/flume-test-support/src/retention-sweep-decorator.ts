@@ -24,11 +24,11 @@ export class RetentionSweepDecorator implements RetentionSweep {
 		return this.inner.backlog(topic);
 	}
 
-	lost(
+	recordLoss(
 		subscription: SubscriptionAddress,
 		resource: LostResource,
 	): Promise<void> {
-		return this.inner.lost(subscription, resource);
+		return this.inner.recordLoss(subscription, resource);
 	}
 
 	observePositions(topic: Topic): Promise<PositionObservation> {

@@ -228,7 +228,7 @@ describe(NatsBroker, () => {
 				});
 				const retention = retentionSweepOver(service, systemClock);
 
-				await retention.lost(subscription, "messages");
+				await retention.recordLoss(subscription, "messages");
 
 				expect(await maybeTotalsOf(retention, subscription)).toMatchObject({
 					unknown: 1,

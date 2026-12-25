@@ -349,7 +349,7 @@ export class Flume {
 						await this.broker.topology.createPosition(subscription, "new");
 					},
 					lost: (subscription) => {
-						void this.sweeper.lost(subscription, "messages");
+						void this.sweeper.recordLoss(subscription, "messages");
 					},
 					clock,
 					random,
@@ -359,7 +359,7 @@ export class Flume {
 				random,
 			}),
 			lost: (subscription, resource) => {
-				void this.sweeper.lost(subscription, resource);
+				void this.sweeper.recordLoss(subscription, resource);
 			},
 		});
 	}

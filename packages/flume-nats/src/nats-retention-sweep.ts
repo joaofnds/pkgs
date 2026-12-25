@@ -63,11 +63,11 @@ export class NatsRetentionSweep implements RetentionSweep {
 		);
 	}
 
-	lost(
+	recordLoss(
 		subscription: SubscriptionAddress,
 		resource: LostResource,
 	): Promise<void> {
-		return topologyWrite(() => this.records.lost(subscription, resource));
+		return topologyWrite(() => this.records.recordLoss(subscription, resource));
 	}
 
 	async gaps(topic: Topic): Promise<readonly SubscriptionGaps[]> {

@@ -64,7 +64,9 @@ describe(NatsRetentionSweep, () => {
 		});
 
 		it("refuses to record a loss as unavailable", async () => {
-			expect(await rejectionOf(cutOff.lost(subscription, "messages"))).toEqual(
+			expect(
+				await rejectionOf(cutOff.recordLoss(subscription, "messages")),
+			).toEqual(
 				expect.objectContaining({
 					constructor: TopologyWriteRefusedError,
 					reason: "unavailable",

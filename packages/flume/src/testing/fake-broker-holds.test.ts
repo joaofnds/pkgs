@@ -448,7 +448,7 @@ describe(FakeBroker, () => {
 
 		it.each([
 			["a sweep", () => broker.retention.sweep(windowSweep(sub.topic, 60_000))],
-			["a loss record", () => broker.retention.lost(sub, "messages")],
+			["a loss record", () => broker.retention.recordLoss(sub, "messages")],
 			[
 				"the removal of a dead instance's position",
 				() =>

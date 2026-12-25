@@ -82,7 +82,7 @@ describe(RedisRetentionSweep, () => {
 			},
 			{
 				call: "the record of a loss",
-				run: () => cutOff.lost(subscription, "messages"),
+				run: () => cutOff.recordLoss(subscription, "messages"),
 				refusal: {
 					constructor: TopologyWriteRefusedError,
 					reason: "unavailable",

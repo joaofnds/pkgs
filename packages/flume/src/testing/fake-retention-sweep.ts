@@ -71,7 +71,7 @@ export class FakeRetentionSweep implements RetentionSweep {
 		return this.server.backlog(topic);
 	}
 
-	async lost(
+	async recordLoss(
 		subscription: SubscriptionAddress,
 		resource: LostResource,
 	): Promise<void> {
