@@ -52,15 +52,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
 
-      - uses: oven-sh/setup-bun@v2.2.0
-        with:
-          bun-version: 1.4.4
-
-      - uses: actions/setup-node@v7.1.0
-        with:
-          node-version: 26.13.1
-
-      - run: bun install --frozen-lockfile
+      - uses: ./.github/actions/setup
       - run: bun run nx test @joaofnds/flume-redis --output-style=static
 
   redis-maxmemory:
@@ -77,15 +69,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
 
-      - uses: oven-sh/setup-bun@v2.2.0
-        with:
-          bun-version: 1.4.4
-
-      - uses: actions/setup-node@v7.1.0
-        with:
-          node-version: 26.13.1
-
-      - run: bun install --frozen-lockfile
+      - uses: ./.github/actions/setup
       - run: bun run nx test:maxmemory @joaofnds/flume-redis --output-style=static
 
   redis-node-size:
@@ -102,15 +86,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
 
-      - uses: oven-sh/setup-bun@v2.2.0
-        with:
-          bun-version: 1.4.4
-
-      - uses: actions/setup-node@v7.1.0
-        with:
-          node-version: 26.13.1
-
-      - run: bun install --frozen-lockfile
+      - uses: ./.github/actions/setup
       - run: bun run nx test:node-size @joaofnds/flume-redis --output-style=static
 
   redis-command-placement:
@@ -127,15 +103,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
 
-      - uses: oven-sh/setup-bun@v2.2.0
-        with:
-          bun-version: 1.4.4
-
-      - uses: actions/setup-node@v7.1.0
-        with:
-          node-version: 26.13.1
-
-      - run: bun install --frozen-lockfile
+      - uses: ./.github/actions/setup
       - run: bun run nx test:command-placement @joaofnds/flume-redis --output-style=static
 
   nats:
@@ -152,15 +120,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
 
-      - uses: oven-sh/setup-bun@v2.2.0
-        with:
-          bun-version: 1.4.4
-
-      - uses: actions/setup-node@v7.1.0
-        with:
-          node-version: 26.13.1
-
-      - run: bun install --frozen-lockfile
+      - uses: ./.github/actions/setup
       - run: bun run nx test @joaofnds/flume-nats --output-style=static
 
   build:
@@ -169,14 +129,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
 
-      - uses: oven-sh/setup-bun@v2.2.0
-        with:
-          bun-version: 1.4.4
-
-      - uses: actions/setup-node@v7.1.0
-        with:
-          node-version: 26.13.1
-      - run: bun install --frozen-lockfile
+      - uses: ./.github/actions/setup
       - run: bun run check
       - run: bun run build
       - run: bun run typecheck
@@ -203,15 +156,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
 
-      - uses: oven-sh/setup-bun@v2.2.0
-        with:
-          bun-version: 1.4.4
-
-      - uses: actions/setup-node@v7.1.0
-        with:
-          node-version: 26.13.1
-
-      - run: bun install --frozen-lockfile
+      - uses: ./.github/actions/setup
       - run: bun run nx "$TARGET" "@joaofnds/$PACKAGE" --output-style=static
         env:
           TARGET: ${{ matrix.target }}
@@ -238,13 +183,11 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - uses: oven-sh/setup-bun@v2.2.0
-        with:
-          bun-version: 1.4.4
+      - uses: ./.github/actions/setup
 
-      - uses: actions/setup-node@v7.1.0
+      - name: setup registry
+        uses: actions/setup-node@v7.1.0
         with:
-          node-version: 26.13.1
           registry-url: https://npm.pkg.github.com
           scope: "@joaofnds"
 
@@ -252,7 +195,6 @@ jobs:
         run: |
           git config --global user.name "${{ github.actor }}"
           git config --global user.email "${{ github.actor }}@users.noreply.github.com"
-      - run: bun install --frozen-lockfile
       - run: bun run version
       - run: bun run build
       - run: echo "FLUME_RELEASE_DIRECTORY=$(mktemp -d)" >> "$GITHUB_ENV"
