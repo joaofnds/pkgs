@@ -58,6 +58,7 @@ export class InstanceLifecycle {
 
 			refuseFailed([...windingDown, ...closing]);
 		} finally {
+			work.end();
 			timers.cancel();
 		}
 	}
@@ -90,6 +91,8 @@ export class InstanceLifecycle {
 			});
 		} catch (failure) {
 			if (work.stopped) throw failure;
+
+			work.end();
 
 			await throwAfterClosing(failure, broker, signal);
 		}

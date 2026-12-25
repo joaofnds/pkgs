@@ -1,12 +1,14 @@
 import { untilAborted } from "../mechanism/until-aborted";
 import { FlumeAlreadyStartedError } from "./flume-already-started-error";
 import { FlumeBusyError } from "./flume-busy-error";
+import { FlumeNotStartedError } from "./flume-not-started-error";
 import { FlumeStoppedError } from "./flume-stopped-error";
 import { DeadlineTimer } from "./reserved-deadline";
 
 export class InstanceWork {
 	private readonly stopping = new AbortController();
 	private started = false;
+	private ended = false;
 	private running?: Promise<void>;
 
 	get stopped(): boolean {
@@ -19,6 +21,16 @@ export class InstanceWork {
 		if (this.running) throw new FlumeBusyError();
 
 		this.stopping.signal.throwIfAborted();
+	}
+
+	requireServing(): void {
+		if (this.ended) throw new FlumeStoppedError();
+
+		if (!this.started) throw new FlumeNotStartedError();
+	}
+
+	end(): void {
+		this.ended = true;
 	}
 
 	start(work: () => Promise<void>): Promise<void> {

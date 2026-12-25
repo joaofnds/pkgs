@@ -78,6 +78,8 @@ describe(Flume, () => {
 				["holding a character above 0x7E", "order-é"],
 				["holding DEL", "order-\u007f"],
 			])("refuses an id %s before sending it", async (_, id) => {
+				await flume.start();
+
 				const emitted = flume.emit("orders", "one", { id });
 
 				expect(await rejectionOf(emitted)).toEqual(
@@ -489,6 +491,8 @@ describe(Flume, () => {
 			it.each(["*", ">", "orders:dead:billing", "Orders"])(
 				"refuses %s",
 				async (topic) => {
+					await flume.start();
+
 					const emitted = flume.emit(topic, "payload");
 
 					expect(await rejectionOf(emitted)).toEqual(

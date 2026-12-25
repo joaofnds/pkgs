@@ -1,4 +1,5 @@
 import {
+	Broker,
 	BrokerSetting,
 	DeliveryMode,
 	EventId,
@@ -111,7 +112,11 @@ export class BrokerResources {
 		const broker = await this.direct.broker();
 
 		await broker.topology.createTopic(this.names.topicDeclaration);
-		await broker.publish(
+		await this.publishThrough(broker, body);
+	}
+
+	publishThrough(broker: Broker, body: Uint8Array): Promise<void> {
+		return broker.publish(
 			this.names.topic,
 			body,
 			new EventId({ producer: NAMESPACE, value: this.server.random.id() }),

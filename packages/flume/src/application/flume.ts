@@ -181,6 +181,8 @@ export class Flume {
 		payload: unknown,
 		options?: PublishOptions,
 	): Promise<void> {
+		this.work.requireServing();
+
 		return this.dispatcher.dispatch(new Topic(topic), payload, options);
 	}
 
@@ -189,6 +191,8 @@ export class Flume {
 		payload: Bytes,
 		options?: PublishOptions,
 	): Promise<void> {
+		this.work.requireServing();
+
 		return this.dispatcher.dispatchEncoded(new Topic(topic), payload, options);
 	}
 
@@ -370,6 +374,8 @@ export class Flume {
 			bounded: AbortSignal,
 		) => Promise<T>,
 	): Promise<T> {
+		this.work.requireServing();
+
 		const { page, signal, deadlineMs } = parseParkedOptions(operation, options);
 		const address = new SubscriptionAddress({
 			topic: new Topic(target.topic),

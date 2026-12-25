@@ -1,4 +1,5 @@
 import {
+	Broker,
 	Clock,
 	CountBound,
 	DeliveredMessage,
@@ -106,6 +107,14 @@ export class ContractFixture {
 
 	collector<T>(): Collector<T> {
 		return new Collector<T>(this.wait);
+	}
+
+	unconnectedBroker(): Broker {
+		return this.direct.unconnected();
+	}
+
+	closedBroker(): Promise<Broker> {
+		return this.direct.closed();
 	}
 
 	async consume(

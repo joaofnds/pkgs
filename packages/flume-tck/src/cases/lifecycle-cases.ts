@@ -7,30 +7,32 @@ import { consumerLifetime } from "../setups/consumer-lifetime";
 import { declared } from "../setups/declared";
 
 export const lifecycleCases = {
-	"refuses an emit before start as disconnected": async (
+	"refuses a publish before it connects as disconnected": async (
 		fixture: ContractFixture,
 	) => {
-		const app = fixture.instance();
-		app.topic(fixture.topic);
+		await fixture.resources.createTopic();
+		const broker = fixture.unconnectedBroker();
 
 		assertClaim({
-			claim: "an emit before start is refused as disconnected",
-			actual: await outcomeOf(app.emit(fixture.topic, "before start")),
+			claim: "a publish before the broker connects is refused as disconnected",
+			actual: await outcomeOf(
+				fixture.resources.publishThrough(broker, new Uint8Array([1])),
+			),
 			expected: "PublishRefusedError: disconnected",
 		});
 	},
 
-	"refuses an emit after stop as disconnected": async (
+	"refuses a publish after it closes as disconnected": async (
 		fixture: ContractFixture,
 	) => {
-		const app = fixture.instance();
-		app.topic(fixture.topic);
-		await app.start();
-		await app.stop();
+		await fixture.resources.createTopic();
+		const broker = await fixture.closedBroker();
 
 		assertClaim({
-			claim: "an emit after stop is refused as disconnected",
-			actual: await outcomeOf(app.emit(fixture.topic, "after stop")),
+			claim: "a publish after the broker closes is refused as disconnected",
+			actual: await outcomeOf(
+				fixture.resources.publishThrough(broker, new Uint8Array([1])),
+			),
 			expected: "PublishRefusedError: disconnected",
 		});
 	},

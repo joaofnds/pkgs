@@ -113,8 +113,8 @@ so an event can be parked after fewer runs than its maximum.
 | `PublishUnknownError` | maybe | Retry with the same id, and expect a duplicate. |
 
 Each carries a `reason` and the `eventId`. Anything else `emit` throws is a mistake in the
-call, such as a name or an id that is not allowed or a payload that JSON cannot hold, and
-nothing was sent.
+call, such as a name or an id that is not allowed, a payload that JSON cannot hold, or an
+emit before `start()` or after `stop()`, and nothing was sent.
 
 ```ts
 import { isPublishFailure } from "@joaofnds/flume";

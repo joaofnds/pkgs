@@ -96,26 +96,28 @@ describe(Flume, () => {
 			["start", () => flume.start({ signal: "soon" })],
 			["declare", () => flume.declare({ signal: "soon" })],
 			["retire", () => flume.retire([], { signal: "soon" })],
-			[
-				"parked",
-				() =>
-					flume.parked(
-						{ topic: "orders", subscription: "charge" },
-						{ limit: 1, signal: "soon" },
-					),
-			],
-			[
-				"redrive",
-				() =>
-					flume.redrive(
-						{ topic: "orders", subscription: "charge" },
-						{ limit: 1, signal: "soon" },
-					),
-			],
 		])(
 			"refuses a %s signal that is no AbortSignal",
 			async (operation, call) => {
 				expect(await rejectionOf(call())).toEqual(
+					anError(InvalidFlumeConfigurationError, {
+						field: `${operation}.signal`,
+					}),
+				);
+			},
+		);
+
+		it.each(["parked", "redrive"])(
+			"refuses a %s signal that is no AbortSignal",
+			async (operation) => {
+				await flume.start();
+
+				const listing = flume[operation](
+					{ topic: "orders", subscription: "charge" },
+					{ limit: 1, signal: "soon" },
+				);
+
+				expect(await rejectionOf(listing)).toEqual(
 					anError(InvalidFlumeConfigurationError, {
 						field: `${operation}.signal`,
 					}),

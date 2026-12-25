@@ -21,11 +21,24 @@ export class DirectBrokers {
 		return Promise.all(Array.from({ length: count }, () => this.connected()));
 	}
 
+	unconnected(): Broker {
+		const { clock, random } = this.server;
+		return this.server.broker(createFlumeInstance({ clock, random }));
+	}
+
+	async closed(): Promise<Broker> {
+		const broker = await this.connected();
+
+		await this.ended(broker);
+
+		return broker;
+	}
+
 	async close(): Promise<PromiseSettledResult<unknown>[]> {
 		const connects = await Promise.allSettled(this.connects);
 		const closes = await Promise.allSettled(
 			connects.flatMap((connect) =>
-				connect.status === "fulfilled" ? [this.closed(connect.value)] : [],
+				connect.status === "fulfilled" ? [this.ended(connect.value)] : [],
 			),
 		);
 
@@ -41,8 +54,7 @@ export class DirectBrokers {
 	}
 
 	private async connect(): Promise<Broker> {
-		const { clock, random } = this.server;
-		const broker = this.server.broker(createFlumeInstance({ clock, random }));
+		const broker = this.unconnected();
 
 		await this.wait.within("a direct broker connects", (signal) =>
 			broker.connect(signal),
@@ -51,7 +63,7 @@ export class DirectBrokers {
 		return broker;
 	}
 
-	private closed(broker: Broker): Promise<void> {
+	private ended(broker: Broker): Promise<void> {
 		return this.wait.within("the direct broker closes", (signal) =>
 			broker.close(signal),
 		);
