@@ -7,7 +7,7 @@ import { PublishRefusedError } from "../ports/publish-refused-error";
 import { TopologyStore } from "../ports/topology-store";
 import { publishFailureOfRead } from "./publish-failure-of-read";
 
-const LENGTH_READ_PERIOD_MS = 1_000;
+export const LENGTH_READ_PERIOD_MS = 1_000;
 
 interface LengthRead {
 	readonly expiry: Deadline;

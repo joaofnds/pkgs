@@ -19,11 +19,13 @@ import { rejectionOf } from "../test-support/rejection-of";
 import { retireTopic } from "../test-support/retire-topic";
 import { rewrittenEntry } from "../test-support/rewritten-entry";
 import { topicAddress } from "../test-support/topic-address";
+import { utf8Bytes } from "../test-support/utf8-bytes";
 import { FakeBroker } from "../testing/fake-broker";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeServer } from "../testing/fake-server";
 import { RecordingHandler } from "../testing/recording-handler";
 import { DECLARATION_REREAD_PERIOD_MS } from "./declaration-reread-period";
+import { LENGTH_READ_PERIOD_MS } from "./topic-capacity";
 
 describe(Flume, () => {
 	let server: FakeServer;
@@ -68,6 +70,15 @@ describe(Flume, () => {
 			await flume.emit("orders", "one", { id });
 
 			expect(publishedEnvelope(broker).id.value).toBe(id);
+		});
+
+		it("publishes an already encoded payload under the caller's id", async () => {
+			flume.topic("orders");
+			await flume.start();
+
+			await flume.emitEncoded("orders", utf8Bytes('"one"'), { id: "order-42" });
+
+			expect(publishedEnvelope(broker).id.value).toBe("order-42");
 		});
 
 		describe("when the id is invalid", () => {
@@ -398,7 +409,7 @@ describe(Flume, () => {
 				owner.topic("orders", { retention: limited });
 				await owner.start();
 				await owner.emit("orders", "one");
-				clock.advance(1_000);
+				clock.advance(LENGTH_READ_PERIOD_MS);
 
 				const refusal = await rejectionOf(owner.emit("orders", "two"));
 
@@ -457,7 +468,7 @@ describe(Flume, () => {
 				});
 				await successor.declare({ recreate: [{ topic: "orders" }] });
 				await producer.emit("orders", "three");
-				clock.advance(1_000);
+				clock.advance(LENGTH_READ_PERIOD_MS);
 
 				const refusal = await rejectionOf(producer.emit("orders", "four"));
 
