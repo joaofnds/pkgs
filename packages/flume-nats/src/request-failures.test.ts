@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+import { TopologyLostError } from "@joaofnds/flume";
 import { JetStreamApiCodes, JetStreamApiError } from "@nats-io/jetstream";
 import {
 	PermissionViolationError,
@@ -41,6 +42,10 @@ describe(maybeNoResponders, () => {
 		{
 			failure: "a repeat that found none while an earlier copy was undecided",
 			cause: new PublishUndecidedError(asJetStreamOff(unanswered)),
+		},
+		{
+			failure: "a refusal that already names it as its cause",
+			cause: new TopologyLostError({ lost: ["messages"], cause: unanswered }),
 		},
 		{ failure: "an unrecognised error", cause: new Error("unexpected") },
 	])("gives none for $failure", ({ cause }) => {

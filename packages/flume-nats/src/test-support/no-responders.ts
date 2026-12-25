@@ -1,3 +1,4 @@
+import { jserrors } from "@nats-io/jetstream/internal";
 import { NoRespondersError, RequestError } from "@nats-io/transport-node";
 
 export function noResponders(subject: string): RequestError {
@@ -6,5 +7,7 @@ export function noResponders(subject: string): RequestError {
 }
 
 export function asJetStreamOff(cause: RequestError): Error {
-	return new Error("jetstream is not enabled", { cause });
+	return new jserrors.JetStreamNotEnabled("jetstream is not enabled", {
+		cause,
+	});
 }

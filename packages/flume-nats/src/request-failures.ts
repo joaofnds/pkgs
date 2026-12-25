@@ -1,4 +1,5 @@
 import { JetStreamApiCodes, JetStreamApiError } from "@nats-io/jetstream";
+import { jserrors } from "@nats-io/jetstream/internal";
 import {
 	PermissionViolationError,
 	RequestError,
@@ -94,9 +95,7 @@ export function wentUnanswered(cause: unknown): boolean {
 /** The driver reports every request no server answers as "jetstream is not enabled", and holds the request's own failure as the cause. */
 export function maybeNoResponders(cause: unknown): RequestError | undefined {
 	const failure =
-		cause instanceof Error && cause.cause instanceof RequestError
-			? cause.cause
-			: cause;
+		cause instanceof jserrors.JetStreamNotEnabled ? cause.cause : cause;
 	if (failure instanceof RequestError && failure.isNoResponders()) {
 		return failure;
 	}
