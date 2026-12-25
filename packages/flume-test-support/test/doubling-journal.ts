@@ -8,6 +8,9 @@ export class DoublingJournal implements EffectJournal {
 	}
 
 	records(key: string): readonly string[] {
-		return this.written.get(key) ?? [];
+		const records = this.written.get(key);
+		if (records === undefined) return [];
+
+		return records;
 	}
 }

@@ -6,7 +6,8 @@ export function countsOnlyDeliveriesItReceives(healthy: Broker): Broker {
 
 	return new TappedBroker(healthy, {
 		delivered: (_sub, msg) => {
-			const deliveryCount = (received.get(msg.id) ?? 0) + 1;
+			const earlier = received.get(msg.id);
+			const deliveryCount = earlier === undefined ? 1 : earlier + 1;
 
 			received.set(msg.id, deliveryCount);
 

@@ -11,8 +11,8 @@ export function withStreamCalls(
 ): JetStreamManager {
 	const streams = new Proxy(manager.streams, {
 		get(target, property) {
-			const value =
-				Reflect.get(calls, property) ?? Reflect.get(target, property, target);
+			const source = property in calls ? calls : target;
+			const value = Reflect.get(source, property);
 
 			return typeof value === "function" ? value.bind(target) : value;
 		},

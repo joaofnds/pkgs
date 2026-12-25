@@ -108,10 +108,13 @@ export class Reconciler {
 		}
 
 		for (const [subscription, plan] of subscriptions) {
-			tally.subscription(
-				subscription,
-				endedTopics.get(subscription.topic.name) ?? (await this.execute(plan)),
-			);
+			const endedTopic = endedTopics.get(subscription.topic.name);
+			if (endedTopic === undefined) {
+				const outcome = await this.execute(plan);
+				tally.subscription(subscription, outcome);
+			} else {
+				tally.subscription(subscription, endedTopic);
+			}
 		}
 
 		return tally.report();

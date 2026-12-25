@@ -50,11 +50,9 @@ export class CountsAnotherSweepsRemovals extends RetentionSweepDecorator {
 			if (gap.cause !== "never-delivered") continue;
 
 			const subscription = gap.subscription.key();
+			const recounted = this.recountedUnder(subscription);
 
-			this.recounted.set(
-				subscription,
-				(this.recounted.get(subscription) ?? 0) + gap.count,
-			);
+			this.recounted.set(subscription, recounted + gap.count);
 			sweep.counted(gap);
 		}
 	}
@@ -71,9 +69,16 @@ export class CountsAnotherSweepsRemovals extends RetentionSweepDecorator {
 					...totals.neverDelivered,
 					count:
 						totals.neverDelivered.count +
-						(this.recounted.get(subscription.key()) ?? 0),
+						this.recountedUnder(subscription.key()),
 				},
 			},
 		}));
+	}
+
+	private recountedUnder(subscription: string): number {
+		const recounted = this.recounted.get(subscription);
+		if (recounted === undefined) return 0;
+
+		return recounted;
 	}
 }

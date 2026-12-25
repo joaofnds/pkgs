@@ -29,6 +29,16 @@ export function parseMonitorLine(line: string): MonitorLine {
 	};
 }
 
+function connectionName(
+	names: ReadonlyMap<string, string>,
+	address: string,
+): string {
+	const name = names.get(address);
+	if (name === undefined) return "";
+
+	return name;
+}
+
 export async function monitoredLines(
 	inspector: ReturnType<typeof createClient>,
 	act: () => Promise<void>,
@@ -56,6 +66,6 @@ export async function monitored(
 
 	return lines.map((line) => {
 		const { atMs, address, args } = parseMonitorLine(line);
-		return { atMs, connection: names.get(address) ?? "", args };
+		return { atMs, connection: connectionName(names, address), args };
 	});
 }

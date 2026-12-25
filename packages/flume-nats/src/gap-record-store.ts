@@ -9,7 +9,7 @@ import {
 } from "@joaofnds/flume";
 import { StoredMsg } from "@nats-io/jetstream";
 import { GapRecord, gapRecordOf, Losses, lossRecordOf } from "./gap-record";
-import { NO_LOSSES, subscriptionGaps } from "./gap-totals";
+import { lossesOf, subscriptionGaps } from "./gap-totals";
 import { meetsAnotherWrite } from "./jetstream-answers";
 import { JetStreamSession } from "./jetstream-session";
 import { jittered } from "./jittered";
@@ -113,7 +113,7 @@ export class GapRecordStore {
 		const consumer = consumerName(subscription);
 		const stored = await this.maybeLatest(subject);
 		const record = stored === undefined ? {} : lossRecordOf(stored);
-		const next = lossesWith(record[consumer] ?? NO_LOSSES, resource);
+		const next = lossesWith(lossesOf(record, consumer), resource);
 
 		try {
 			await this.session().client.publish(

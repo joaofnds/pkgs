@@ -62,7 +62,10 @@ export class LossRecorder {
 	}
 
 	private pending(topic: Topic): readonly Loss[] {
-		return this.unrecorded.get(topic.name) ?? [];
+		const losses = this.unrecorded.get(topic.name);
+		if (losses === undefined) return [];
+
+		return losses;
 	}
 
 	private report({ subscription, resource }: Loss): void {

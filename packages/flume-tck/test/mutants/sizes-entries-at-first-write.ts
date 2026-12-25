@@ -35,7 +35,10 @@ export class SizesEntriesAtFirstWrite extends TopologyStoreDecorator {
 		address: TopologyEntryAddress,
 		{ current, next }: EntryReplacement,
 	): Promise<boolean> {
-		const slot = this.slots.get(entryKey(address)) ?? next.byteLength;
+		const slot = this.slots.get(entryKey(address));
+		if (slot === undefined) {
+			return this.inner.replaceEntry(address, { current, next });
+		}
 
 		return this.inner.replaceEntry(address, {
 			current,

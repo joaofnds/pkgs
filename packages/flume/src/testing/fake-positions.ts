@@ -87,7 +87,7 @@ export class FakePositions {
 		const key = subscription.key();
 		const position = this.positions.get(key);
 		if (position === undefined) {
-			this.redriven.set(key, [...(this.redriven.get(key) ?? []), entry]);
+			this.redriven.set(key, [...this.redrivenUnder(key), entry]);
 		} else {
 			position.group.offer(entry);
 		}
@@ -156,11 +156,18 @@ export class FakePositions {
 		subscription: SubscriptionAddress,
 	): readonly GroupEntry[] {
 		const key = subscription.key();
-		const waiting = this.redriven.get(key) ?? [];
+		const waiting = this.redrivenUnder(key);
 
 		this.redriven.delete(key);
 
 		return waiting;
+	}
+
+	private redrivenUnder(key: string): readonly GroupEntry[] {
+		const redriven = this.redriven.get(key);
+		if (redriven === undefined) return [];
+
+		return redriven;
 	}
 
 	private remove(key: string): void {

@@ -18,7 +18,10 @@ export class EventRegistry {
 	}
 
 	eventListeners(event: string) {
-		return this.#events.get(event) ?? [];
+		const listeners = this.#events.get(event);
+		if (listeners === undefined) return [];
+
+		return listeners;
 	}
 
 	listeners() {

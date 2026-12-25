@@ -36,8 +36,18 @@ export function positionSettings(
 	return POSITION_FIELDS.map((field) => ({
 		field: `${prefix}${field}`,
 		declared: declared[field],
-		actual: config[field] ?? UNSET,
+		actual: heldSetting(config, field),
 	}));
+}
+
+function heldSetting(
+	config: ConsumerConfig,
+	field: keyof PositionConfig,
+): string | number {
+	const setting = config[field];
+	if (setting === undefined) return UNSET;
+
+	return setting;
 }
 
 export function presentPosition(

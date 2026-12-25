@@ -50,6 +50,9 @@ export class ForgetsWhileOffline extends BrokerDecorator {
 	}
 
 	private consumersOf(topicKey: string): number {
-		return this.running.get(topicKey) ?? 0;
+		const running = this.running.get(topicKey);
+		if (running === undefined) return 0;
+
+		return running;
 	}
 }

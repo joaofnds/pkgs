@@ -38,7 +38,7 @@ export class FakeParkings {
 		this.admit(subscription);
 
 		const key = subscription.key();
-		const deliveries = this.deliveries.get(key) ?? new Set<string>();
+		const deliveries = this.deliveriesUnder(key);
 		if (deliveries.has(delivery)) return;
 
 		this.deliveries.set(key, deliveries.add(delivery));
@@ -140,7 +140,17 @@ export class FakeParkings {
 	}
 
 	private framesOf(subscription: SubscriptionIdentity): readonly ParkedFrame[] {
-		return this.parked.get(subscriptionKey(subscription)) ?? [];
+		const frames = this.parked.get(subscriptionKey(subscription));
+		if (frames === undefined) return [];
+
+		return frames;
+	}
+
+	private deliveriesUnder(key: string): Set<string> {
+		const deliveries = this.deliveries.get(key);
+		if (deliveries === undefined) return new Set();
+
+		return deliveries;
 	}
 }
 

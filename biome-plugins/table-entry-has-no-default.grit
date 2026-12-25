@@ -1,0 +1,8 @@
+language js
+
+or {
+	`$table[$key] ?? $default` where { $key <: not or { JsNumberLiteralExpression(), JsStringLiteralExpression() } },
+	`$entry ?? $default` where { $entry <: contains or { `$table.get($key)`, `$table?.get($key)` } }
+} as $lookup where {
+	register_diagnostic(span=$lookup, message="Read the entry into a constant and return early when it is undefined, since a default hides that the table lacks the key.")
+}

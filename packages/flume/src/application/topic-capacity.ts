@@ -8,7 +8,6 @@ import { TopologyStore } from "../ports/topology-store";
 import { publishFailureOfRead } from "./publish-failure-of-read";
 
 const LENGTH_READ_PERIOD_MS = 1_000;
-const UNLIMITED = Number.POSITIVE_INFINITY;
 
 interface LengthRead {
 	readonly expiry: Deadline;
@@ -39,7 +38,9 @@ export class TopicCapacity {
 	}
 
 	async admit(topic: Topic, eventId: EventId): Promise<void> {
-		const maxEntries = this.limits.get(topic.name) ?? UNLIMITED;
+		const maxEntries = this.limits.get(topic.name);
+		if (maxEntries === undefined) return;
+
 		const length = await this.readLength(topic, eventId);
 
 		if (length >= maxEntries) throw new PublishRefusedError("full", eventId);

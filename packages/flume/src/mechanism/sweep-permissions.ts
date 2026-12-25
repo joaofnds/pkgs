@@ -33,12 +33,14 @@ export class SweepPermissions {
 	}
 
 	private refusedOn(topic: Topic): RefusedSteps {
-		const known =
-			this.refused.get(topic.name) ?? new RefusedSteps(this.options.clock);
+		const known = this.refused.get(topic.name);
+		if (known !== undefined) return known;
 
-		this.refused.set(topic.name, known);
+		const refused = new RefusedSteps(this.options.clock);
 
-		return known;
+		this.refused.set(topic.name, refused);
+
+		return refused;
 	}
 }
 

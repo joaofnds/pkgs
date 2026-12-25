@@ -17,7 +17,7 @@ const NO_GAPS: Totals = {
 };
 const NOTHING_EXPIRED: ParkedExpiryTotals = { expired: 0, unknown: 0 };
 
-export const NO_LOSSES: Losses = { unknown: 0, parkedUnknown: 0 };
+const NO_LOSSES: Losses = { unknown: 0, parkedUnknown: 0 };
 
 export type TotalsByConsumer = Readonly<Record<string, Totals>>;
 export type ExpiriesByConsumer = Readonly<Record<string, ParkedExpiryTotals>>;
@@ -36,7 +36,7 @@ export function totalsWith(
 			continue;
 		}
 
-		const current = sum[consumer] ?? NO_GAPS;
+		const current = totalsOf(sum, consumer);
 
 		sum[consumer] = {
 			...current,
@@ -58,7 +58,7 @@ export function parkedWith(
 
 	for (const { subscription, count, bound } of expiries) {
 		const consumer = consumerName(subscription);
-		const current = sum[consumer] ?? NOTHING_EXPIRED;
+		const current = expiriesOf(sum, consumer);
 
 		sum[consumer] =
 			bound === "exact"
@@ -67,6 +67,23 @@ export function parkedWith(
 	}
 
 	return sum;
+}
+
+function totalsOf(totals: TotalsByConsumer, consumer: string): Totals {
+	const known = totals[consumer];
+	if (known === undefined) return NO_GAPS;
+
+	return known;
+}
+
+function expiriesOf(
+	expiries: ExpiriesByConsumer,
+	consumer: string,
+): ParkedExpiryTotals {
+	const known = expiries[consumer];
+	if (known === undefined) return NOTHING_EXPIRED;
+
+	return known;
 }
 
 export function unknownExpiries(
@@ -114,6 +131,13 @@ export function sweptGaps(
 	});
 }
 
+export function lossesOf(record: LossRecord, consumer: string): Losses {
+	const losses = record[consumer];
+	if (losses === undefined) return NO_LOSSES;
+
+	return losses;
+}
+
 export function subscriptionGaps(
 	topic: Topic,
 	{ totals, parked }: GapRecord,
@@ -125,13 +149,13 @@ export function subscriptionGaps(
 		const subscription = maybeSubscriptionOfConsumer(topic, consumer);
 		if (subscription === undefined) return [];
 
-		const lost = losses[consumer] ?? NO_LOSSES;
-		const expired = parked[consumer] ?? NOTHING_EXPIRED;
+		const lost = lossesOf(losses, consumer);
+		const expired = expiriesOf(parked, consumer);
 
 		return [
 			{
 				subscription,
-				totals: upperBounds(totals[consumer] ?? NO_GAPS, lost),
+				totals: upperBounds(totalsOf(totals, consumer), lost),
 				parked: {
 					...expired,
 					unknown: expired.unknown + lost.parkedUnknown,

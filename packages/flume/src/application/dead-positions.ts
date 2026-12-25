@@ -51,8 +51,9 @@ export class DeadPositions {
 			const position = { subscription, instanceId };
 			const key = keyOf(position);
 			const now = { atMs, connection, activity };
-			const seen = earlier?.get(key) ?? now;
-			const first = quietSince({ first: seen, now }) ? seen : now;
+			const seen = earlier?.get(key);
+			const first =
+				seen !== undefined && quietSince({ first: seen, now }) ? seen : now;
 
 			kept.set(key, first);
 

@@ -92,9 +92,9 @@ export class DeliveryLedger {
 				this.subscribe(flume, subscription, options),
 			emit: (emission, options = {}) => this.emit(flume, emission, options),
 			lossesReportedHere: (destination) =>
-				this.losses.get(
+				this.lossesOf(
 					destinationId({ ...destination, instanceId: flume.instanceId }),
-				) ?? 0,
+				),
 		};
 	}
 
@@ -135,7 +135,9 @@ export class DeliveryLedger {
 
 	counts(destination: LedgerDestination, key: string): LedgerCounts {
 		const watch = this.watches.get(destinationId(destination));
-		return watch?.counts(key) ?? NO_EVIDENCE;
+		if (watch === undefined) return NO_EVIDENCE;
+
+		return watch.counts(key);
 	}
 
 	async verifyNow(): Promise<void> {
@@ -309,7 +311,7 @@ export class DeliveryLedger {
 					instanceId,
 				});
 
-				this.losses.set(id, (this.losses.get(id) ?? 0) + 1);
+				this.losses.set(id, this.lossesOf(id) + 1);
 			},
 		});
 	}
@@ -398,6 +400,13 @@ export class DeliveryLedger {
 		return watch && emission && watch.owed(emission)
 			? { watch, emission }
 			: undefined;
+	}
+
+	private lossesOf(destination: string): number {
+		const losses = this.losses.get(destination);
+		if (losses === undefined) return 0;
+
+		return losses;
 	}
 
 	private missing(): ReadonlyMap<string, readonly string[]> {

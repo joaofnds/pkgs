@@ -195,8 +195,12 @@ class FailoverRun {
 		return this.ledger.duringFault(
 			{
 				losesUnconfirmed: true,
-				holdsSettled: (destination, key) =>
-					settled.get(destinationId(destination))?.has(key) ?? false,
+				holdsSettled: (destination, key) => {
+					const keys = settled.get(destinationId(destination));
+					if (keys === undefined) return false;
+
+					return keys.has(key);
+				},
 			},
 			() => this.failOverPastLease(receipt),
 		);

@@ -43,13 +43,18 @@ export class GoverningTerms implements ConsumerTerms {
 	}
 
 	govern({ terms, retentions }: RecordedSettings): void {
-		const { leaseMs } = this.terms;
+		const recordedTerms = terms.get(this.sub.key());
+		const recordedRetention = retentions.get(this.sub.topic.name);
+		const earlierLeaseMs = this.terms.leaseMs;
 
-		this.terms = terms.get(this.sub.key()) ?? this.terms;
-		this.policy = new RetryPolicy(this.terms);
-		this.retention = retentions.get(this.sub.topic.name) ?? this.retention;
+		if (recordedTerms !== undefined) {
+			this.terms = recordedTerms;
+			this.policy = new RetryPolicy(recordedTerms);
+		}
 
-		if (this.terms.leaseMs === leaseMs) return;
+		if (recordedRetention !== undefined) this.retention = recordedRetention;
+
+		if (this.terms.leaseMs === earlierLeaseMs) return;
 
 		for (const changed of this.leaseChanges) changed();
 	}

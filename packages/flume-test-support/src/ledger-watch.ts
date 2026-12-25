@@ -17,7 +17,10 @@ export class LedgerWatch {
 	}
 
 	counts(key: string): LedgerCounts {
-		return this.evidence.get(key)?.counts ?? NO_EVIDENCE;
+		const evidence = this.evidence.get(key);
+		if (evidence === undefined) return NO_EVIDENCE;
+
+		return evidence.counts;
 	}
 
 	evidenceOf(key: string): LedgerEvidence {
@@ -49,7 +52,11 @@ export class LedgerWatch {
 
 	private misses(emission: EmissionRecord): boolean {
 		const evidence = this.evidence.get(emission.key);
-		const problem = evidence?.problemWith(emission) ?? "none";
+		if (evidence === undefined) {
+			return emission.outcome === "pending" || emission.stored;
+		}
+
+		const problem = evidence.problemWith(emission);
 		if (problem !== "none") {
 			throw new LedgerEvidenceError({
 				destination: this.destination,
@@ -59,8 +66,7 @@ export class LedgerWatch {
 		}
 
 		return (
-			emission.outcome === "pending" ||
-			(emission.stored && !(evidence?.complete ?? false))
+			emission.outcome === "pending" || (emission.stored && !evidence.complete)
 		);
 	}
 }

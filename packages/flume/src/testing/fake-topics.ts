@@ -30,7 +30,7 @@ export class FakeTopics {
 	}
 
 	create(topic: Topic, retention: Retention): PresentTopic {
-		const settings = this.settings.get(topic.name) ?? [];
+		const settings = this.settingsOf(topic);
 
 		this.settings.set(topic.name, settings);
 		if (!this.retentions.has(topic.name)) {
@@ -70,8 +70,10 @@ export class FakeTopics {
 	}
 
 	isFull(topic: Topic, body: Bytes): boolean {
-		const { maxEntries = Infinity, maxBytes = Infinity } =
-			this.retentions.get(topic.name) ?? {};
+		const retention = this.retentions.get(topic.name);
+		if (retention === undefined) return false;
+
+		const { maxEntries = Infinity, maxBytes = Infinity } = retention;
 		const held = this.messages(topic);
 		const bytes = held.reduce((total, entry) => total + entry.body.length, 0);
 
@@ -82,7 +84,10 @@ export class FakeTopics {
 	}
 
 	messages(topic: Topic): readonly GroupEntry[] {
-		return this.held.get(topic.name) ?? [];
+		const held = this.held.get(topic.name);
+		if (held === undefined) return [];
+
+		return held;
 	}
 
 	keep(topic: Topic, entry: GroupEntry): void {
@@ -104,6 +109,13 @@ export class FakeTopics {
 
 	markStored(topic: Topic, eventId: EventId, expiresAtMs: number): void {
 		this.emitMarkers.set(emitKey(topic, eventId), expiresAtMs);
+	}
+
+	private settingsOf(topic: Topic): readonly BrokerSetting[] {
+		const settings = this.settings.get(topic.name);
+		if (settings === undefined) return [];
+
+		return settings;
 	}
 }
 

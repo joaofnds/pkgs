@@ -66,8 +66,8 @@ export abstract class TopologyEntry<S extends EntrySettings = EntrySettings> {
 			.filter((field) => recorded[field] !== own[field])
 			.map((field) => ({
 				field,
-				declared: own[field] ?? NO_LIMIT,
-				actual: recorded[field] ?? NO_LIMIT,
+				declared: settingOf(own, field),
+				actual: settingOf(recorded, field),
 			}));
 	}
 
@@ -93,6 +93,13 @@ export abstract class TopologyEntry<S extends EntrySettings = EntrySettings> {
 			laterFields: this.laterFields,
 		};
 	}
+}
+
+function settingOf(settings: EntrySettings, field: string): string | number {
+	const setting = settings[field];
+	if (setting === undefined) return NO_LIMIT;
+
+	return setting;
 }
 
 export function declaredProps<S extends EntrySettings>(declared: {

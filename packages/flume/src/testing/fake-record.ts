@@ -32,11 +32,12 @@ export class FakeRecord {
 		if (address.kind === "subscription") this.index(address.subscription);
 
 		const key = entryKey(address);
-		const stored = this.entries.get(key) ?? entry;
+		const stored = this.entries.get(key);
+		if (stored !== undefined) return stored;
 
-		this.entries.set(key, stored);
+		this.entries.set(key, entry);
 
-		return stored;
+		return entry;
 	}
 
 	replace(
@@ -63,16 +64,20 @@ export class FakeRecord {
 	}
 
 	index(subscription: SubscriptionAddress): void {
-		const index =
-			this.indexes.get(subscription.topic.name) ??
-			new Map<string, SubscriptionAddress>();
-
-		index.set(subscription.key(), subscription);
-		this.indexes.set(subscription.topic.name, index);
+		const topicKey = subscription.topic.name;
+		const index = this.indexes.get(topicKey);
+		if (index === undefined) {
+			this.indexes.set(topicKey, new Map([[subscription.key(), subscription]]));
+		} else {
+			index.set(subscription.key(), subscription);
+		}
 	}
 
 	indexed(topic: Topic): readonly SubscriptionAddress[] {
-		return Array.from(this.indexes.get(topic.name)?.values() ?? []);
+		const index = this.indexes.get(topic.name);
+		if (index === undefined) return [];
+
+		return Array.from(index.values());
 	}
 
 	topicEntry(topic: string): unknown {

@@ -20,7 +20,10 @@ export function tally(
 ): Record<string, number> {
 	const counts = { ...counted };
 
-	for (const outcome of outcomes) counts[outcome] = (counts[outcome] ?? 0) + 1;
+	for (const outcome of outcomes) {
+		const count = counts[outcome];
+		counts[outcome] = count === undefined ? 1 : count + 1;
+	}
 
 	return counts;
 }

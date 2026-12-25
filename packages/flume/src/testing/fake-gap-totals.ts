@@ -64,16 +64,17 @@ export class FakeGapTotals {
 	}
 
 	private current(subscription: SubscriptionAddress): SubscriptionGaps {
-		return (
-			this.totals.get(subscriptionKey(subscription)) ?? {
-				subscription: new SubscriptionAddress(subscription),
-				totals: {
-					neverDelivered: { count: 0, bound: "exact" },
-					removedWhilePending: { count: 0, bound: "exact" },
-					unknown: 0,
-				},
-				parked: { expired: 0, unknown: 0 },
-			}
-		);
+		const gaps = this.totals.get(subscriptionKey(subscription));
+		if (gaps !== undefined) return gaps;
+
+		return {
+			subscription: new SubscriptionAddress(subscription),
+			totals: {
+				neverDelivered: { count: 0, bound: "exact" },
+				removedWhilePending: { count: 0, bound: "exact" },
+				unknown: 0,
+			},
+			parked: { expired: 0, unknown: 0 },
+		};
 	}
 }

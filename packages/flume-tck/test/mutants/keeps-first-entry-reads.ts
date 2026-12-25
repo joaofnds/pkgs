@@ -7,7 +7,10 @@ export class KeepsFirstEntryReads extends TopologyStoreDecorator {
 
 	override readEntry(address: TopologyEntryAddress): Promise<StoredEntry> {
 		const key = entryKey(address);
-		const read = this.reads.get(key) ?? this.inner.readEntry(address);
+		const first = this.reads.get(key);
+		if (first !== undefined) return first;
+
+		const read = this.inner.readEntry(address);
 
 		this.reads.set(key, read);
 

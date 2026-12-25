@@ -14,6 +14,8 @@ import {
 	topicStreamName,
 } from "./nats-names";
 
+type ParkedBySubject = Readonly<Record<string, number>>;
+
 export async function topicBacklog(
 	manager: JetStreamManager,
 	topic: Topic,
@@ -29,13 +31,20 @@ export async function topicBacklog(
 				{
 					subscription,
 					lag: consumer.num_pending,
-					parked: parked[parkingSubject(subscription)] ?? 0,
+					parked: parkedUnder(parked, parkingSubject(subscription)),
 				},
 			];
 		}),
 	);
 
 	return backlogs.flat();
+}
+
+function parkedUnder(parked: ParkedBySubject, subject: string): number {
+	const count = parked[subject];
+	if (count === undefined) return 0;
+
+	return count;
 }
 
 function maybeCompetingConsumer(
@@ -53,7 +62,7 @@ function maybeCompetingConsumer(
 async function parkedBySubject(
 	manager: JetStreamManager,
 	topic: Topic,
-): Promise<Readonly<Record<string, number>>> {
+): Promise<ParkedBySubject> {
 	const parking = await maybeMissing(() =>
 		manager.streams.info(parkingStreamName(topic), {
 			subjects_filter: parkingSubjects(topic),

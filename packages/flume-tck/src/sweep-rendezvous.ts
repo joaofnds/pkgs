@@ -75,7 +75,7 @@ export class SweepRendezvous {
 	}
 
 	private end(round: number): void {
-		const ended = (this.ended.get(round) ?? 0) + 1;
+		const ended = this.endedIn(round) + 1;
 		if (ended < this.parties) {
 			this.ended.set(round, ended);
 			return;
@@ -83,5 +83,12 @@ export class SweepRendezvous {
 
 		this.ended.delete(round);
 		this.finished.add(round);
+	}
+
+	private endedIn(round: number): number {
+		const ended = this.ended.get(round);
+		if (ended === undefined) return 0;
+
+		return ended;
 	}
 }

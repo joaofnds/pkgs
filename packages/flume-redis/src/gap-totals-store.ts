@@ -112,12 +112,22 @@ function countsByGroup(
 		if (!isGapField(cause)) continue;
 
 		counts.set(group, {
-			...(counts.get(group) ?? NOTHING_LOST),
+			...countsOf(counts, group),
 			[cause]: Number(value),
 		});
 	}
 
 	return counts;
+}
+
+function countsOf(
+	counts: ReadonlyMap<string, GapCounts>,
+	group: string,
+): GapCounts {
+	const known = counts.get(group);
+	if (known === undefined) return NOTHING_LOST;
+
+	return known;
 }
 
 function isGapField(cause: string): cause is GapField {
