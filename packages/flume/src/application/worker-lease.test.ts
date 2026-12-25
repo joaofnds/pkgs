@@ -335,6 +335,29 @@ describe(Worker, () => {
 				}),
 			]);
 		});
+
+		it("reports what the handler threw as the cause of the exceeded deadline", async () => {
+			clock.advance(HANDLER_DEADLINE_MS);
+			held.fail(new Error("card service unavailable"));
+
+			await pending;
+
+			expect(probe.failedCalls[0].error).toMatchObject({
+				name: "DeadlineExceededError",
+				cause: { message: "card service unavailable" },
+			});
+		});
+
+		it("parks a permanent failure thrown after the deadline", async () => {
+			clock.advance(HANDLER_DEADLINE_MS);
+			held.fail(new PermanentFailure("account closed"));
+
+			await pending;
+
+			expect(probe.parkedCalls.map(({ cause }) => cause)).toEqual([
+				"permanent-failure",
+			]);
+		});
 	});
 
 	describe("when a handler rejects on its aborted signal", () => {
@@ -363,9 +386,9 @@ describe(Worker, () => {
 		it("reports the deadline as its failure", async () => {
 			await pending;
 
-			expect(probe.failedCalls.map((call) => call.error.name)).toEqual([
-				"DeadlineExceededError",
-			]);
+			expect(
+				probe.failedCalls.map(({ error }) => [error.name, error.cause]),
+			).toEqual([["DeadlineExceededError", undefined]]);
 		});
 	});
 });

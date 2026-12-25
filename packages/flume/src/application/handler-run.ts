@@ -24,10 +24,7 @@ export class HandlerRun {
 		const { sub, signal, cutoff } = delivery;
 
 		this.cancelDeadline = clock.after(sub.handlerDeadlineMs, () => {
-			this.exceeded = new DeadlineExceededError({
-				operation: "handler",
-				deadlineMs: sub.handlerDeadlineMs,
-			});
+			this.exceeded = this.deadlineExceeded();
 			this.abort(this.exceeded);
 		});
 
@@ -44,9 +41,23 @@ export class HandlerRun {
 
 		this.release();
 
-		if (ending.status === "cut" || this.exceeded === undefined) return ending;
+		if (ending.status === "cut" || ending.status === "permanent") return ending;
 
-		return { status: "failed", cause: this.exceeded };
+		if (this.exceeded === undefined) return ending;
+
+		if (ending.status === "returned" || ending.cause === this.exceeded) {
+			return { status: "failed", cause: this.exceeded };
+		}
+
+		return { status: "failed", cause: this.deadlineExceeded(ending.cause) };
+	}
+
+	private deadlineExceeded(cause?: unknown): DeadlineExceededError {
+		return new DeadlineExceededError({
+			operation: "handler",
+			deadlineMs: this.delivery.sub.handlerDeadlineMs,
+			cause,
+		});
 	}
 
 	private release(): void {

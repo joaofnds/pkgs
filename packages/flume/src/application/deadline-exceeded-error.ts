@@ -1,3 +1,5 @@
+import { CausedError } from "../ports/caused-error";
+
 export type DeadlineOperation =
 	| "start"
 	| "declare"
@@ -8,15 +10,19 @@ export type DeadlineOperation =
 	| "redrive"
 	| "loss-check";
 
-export class DeadlineExceededError extends Error {
+export class DeadlineExceededError extends CausedError {
 	readonly operation: DeadlineOperation;
 	readonly deadlineMs: number;
 
 	constructor(props: {
 		readonly operation: DeadlineOperation;
 		readonly deadlineMs: number;
+		readonly cause?: unknown;
 	}) {
-		super(`${props.operation} did not finish within ${props.deadlineMs} ms`);
+		super(
+			`${props.operation} did not finish within ${props.deadlineMs} ms`,
+			props.cause,
+		);
 		this.name = "DeadlineExceededError";
 		this.operation = props.operation;
 		this.deadlineMs = props.deadlineMs;
