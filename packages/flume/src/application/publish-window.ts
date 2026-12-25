@@ -24,8 +24,9 @@ export class PublishWindow {
 		eventId: EventId,
 		deadline: Deadline,
 	): Promise<PublishReservation> {
-		if (this.waiting.size === 0 && this.fits(bytes))
+		if (this.waiting.size === 0 && this.fits(bytes)) {
 			return Promise.resolve(this.charge(bytes));
+		}
 
 		return new Promise((resolve, reject) => {
 			const publish: WaitingPublish = {

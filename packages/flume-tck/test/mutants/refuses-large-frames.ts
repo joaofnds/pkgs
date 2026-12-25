@@ -18,8 +18,9 @@ export class RefusesLargeFrames extends BrokerDecorator {
 		body: Bytes,
 		eventId: EventId,
 	): Promise<void> {
-		if (body.byteLength > MAX_PAYLOAD_BYTES)
+		if (body.byteLength > MAX_PAYLOAD_BYTES) {
 			throw new PublishRejectedError("frame-too-large", eventId);
+		}
 
 		await this.inner.publish(topic, body, eventId);
 	}

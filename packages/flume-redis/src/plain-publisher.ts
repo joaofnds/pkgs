@@ -20,8 +20,9 @@ export class PlainPublisher implements Publisher {
 	) {}
 
 	async publish(topic: Topic, body: Bytes, eventId: EventId): Promise<void> {
-		if (!this.link.isOpen)
+		if (!this.link.isOpen) {
 			throw new PublishRefusedError("disconnected", eventId);
+		}
 
 		const id = await this.link.connection
 			.xAddNoMkStream(topicStreamKey(topic), "*", {

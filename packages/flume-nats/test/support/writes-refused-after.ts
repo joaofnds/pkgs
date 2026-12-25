@@ -7,13 +7,14 @@ export function writesRefusedAfter(
 	let writes = 0;
 	return new Proxy(client, {
 		get(target, property) {
-			if (property === "publish")
+			if (property === "publish") {
 				return (...args: Parameters<JetStreamClient["publish"]>) => {
 					writes += 1;
 					return writes <= allowed
 						? target.publish(...args)
 						: Promise.reject(failure);
 				};
+			}
 
 			const value = Reflect.get(target, property, target);
 

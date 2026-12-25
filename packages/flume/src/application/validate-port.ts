@@ -10,11 +10,12 @@ export function validatePort<Port>(
 	implementation: unknown,
 	{ name: port, members }: PortContract<Port>,
 ): void {
-	if (typeof implementation !== "object" || implementation === null)
+	if (typeof implementation !== "object" || implementation === null) {
 		throw new InvalidFlumeConfigurationError({
 			field,
 			requirement: `an object implementing ${port}`,
 		});
+	}
 
 	for (const member of Object.keys(members)) {
 		if (typeof Reflect.get(implementation, member) === "function") continue;

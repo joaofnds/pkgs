@@ -91,14 +91,16 @@ function neverDelivered(
 		notPending,
 	}: ChunkRemoval & { readonly notPending: number },
 ): GapCount {
-	if (lastDelivered.isBefore(first))
+	if (lastDelivered.isBefore(first)) {
 		return { count: notPending, bound: "exact" };
+	}
 
 	if (
 		!lastDelivered.isBefore(removedUntil) ||
 		!lastDelivered.next().isBefore(cutoff)
-	)
+	) {
 		return { count: 0, bound: "exact" };
+	}
 
 	return { count: notPending, bound: "atMost" };
 }

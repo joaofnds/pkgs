@@ -22,8 +22,11 @@ export class HeldBesideShortRuns {
 		this.running += 1;
 		this.most = Math.max(this.most, this.running);
 
-		if (payload === HELD) await this.released;
-		else await elapsed(SHORT_RUN_MS, this.clock);
+		if (payload === HELD) {
+			await this.released;
+		} else {
+			await elapsed(SHORT_RUN_MS, this.clock);
+		}
 
 		this.running -= 1;
 	};

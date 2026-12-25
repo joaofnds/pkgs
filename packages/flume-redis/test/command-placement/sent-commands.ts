@@ -52,8 +52,9 @@ export class SentCommands {
 		const handshaking =
 			HANDSHAKE_OPENERS.has(command) || endsHandshake(command, args);
 		const known = this.connections.get(address);
-		if (known !== undefined && (known.handshaking || !handshaking))
+		if (known !== undefined && (known.handshaking || !handshaking)) {
 			return known;
+		}
 
 		const connection: Connection = {
 			name: "",

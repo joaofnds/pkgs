@@ -32,8 +32,9 @@ export function settledIn(
 			const { stream, group } = groupOf(destination);
 			const groups = await client.xInfoGroups(stream);
 			const found = groups.find(({ name }) => String(name) === group);
-			if (found === undefined)
+			if (found === undefined) {
 				throw new Error(`the server holds no group ${group} on ${stream}`);
+			}
 
 			const delivered =
 				(await client.xRange(

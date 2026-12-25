@@ -29,8 +29,9 @@ export class Envelope {
 		readonly dispatchedAt: Date;
 		readonly payload: Uint8Array;
 	}) {
-		if (Number.isNaN(props.dispatchedAt.getTime()))
+		if (Number.isNaN(props.dispatchedAt.getTime())) {
 			throw new InvalidEnvelopeError("timestamp");
+		}
 
 		validateFrameSize(props.payload, MAX_PAYLOAD_BYTES);
 
@@ -70,8 +71,9 @@ export class Envelope {
 		const version = view.getUint8(0);
 		if (version !== VERSION) throw new UnsupportedEnvelopeVersionError(version);
 
-		if (bytes.byteLength < FIXED_HEADER_BYTES)
+		if (bytes.byteLength < FIXED_HEADER_BYTES) {
 			throw new InvalidEnvelopeError("header length");
+		}
 
 		const headerLength = view.getUint16(HEADER_LENGTH_OFFSET);
 		const time = view.getFloat64(TIMESTAMP_OFFSET);
@@ -81,14 +83,16 @@ export class Envelope {
 		const valueLength = view.getUint16(ID_LENGTH_OFFSET);
 		const producerEnd = FIXED_HEADER_BYTES + producerLength;
 		const identityEnd = producerEnd + valueLength;
-		if (identityEnd > headerLength)
+		if (identityEnd > headerLength) {
 			throw new InvalidEnvelopeError("identity length");
+		}
 
 		if (
 			headerLength + view.getUint16(PAYLOAD_LENGTH_OFFSET) !==
 			bytes.byteLength
-		)
+		) {
 			throw new InvalidEnvelopeError("payload length");
+		}
 
 		return new Envelope({
 			id: identity({

@@ -66,14 +66,15 @@ export class LossRecorder {
 	}
 
 	private report({ subscription, resource }: Loss): void {
-		if (resource === "parking")
+		if (resource === "parking") {
 			this.options.expired({ subscription, count: 1, bound: "unknown" });
-		else
+		} else {
 			this.options.counted({
 				subscription,
 				cause: "unknown",
 				count: 1,
 				bound: "unknown",
 			});
+		}
 	}
 }

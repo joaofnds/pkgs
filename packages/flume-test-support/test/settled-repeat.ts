@@ -46,8 +46,9 @@ export class SettledRepeat {
 	}
 
 	private settled(): Settled {
-		if (this.first === undefined)
+		if (this.first === undefined) {
 			throw new Error("no event was acknowledged to deliver again");
+		}
 
 		return this.first;
 	}

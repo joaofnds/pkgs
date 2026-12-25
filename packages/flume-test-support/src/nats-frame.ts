@@ -23,8 +23,9 @@ export function maybeNatsFrameAt(bytes: Buffer): NatsFrame | undefined {
 	const operationName = operation.toUpperCase();
 	const head = lineEnd + LINE_END.length;
 
-	if (!PAYLOAD_OPERATIONS.has(operationName))
+	if (!PAYLOAD_OPERATIONS.has(operationName)) {
 		return { length: head, operation: operationName, args };
+	}
 
 	const size = args.at(-1) ?? "";
 	if (!/^\d+$/.test(size)) throw new MalformedFrameError(line);

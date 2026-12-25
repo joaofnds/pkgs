@@ -14,7 +14,7 @@ export function targetAddress(
 	refuseUnsupportedOptions(unsupported, field);
 
 	const topic = new Topic(topicName);
-	if (subscription !== undefined)
+	if (subscription !== undefined) {
 		return {
 			kind: "subscription",
 			subscription: new SubscriptionAddress({
@@ -23,12 +23,14 @@ export function targetAddress(
 				name: subscription,
 			}),
 		};
+	}
 
-	if ("subscription" in target)
+	if ("subscription" in target) {
 		throw new InvalidFlumeConfigurationError({
 			field: `${field}.subscription`,
 			requirement: "a subscription's name, or left out to name the topic",
 		});
+	}
 
 	return { kind: "topic", topic };
 }

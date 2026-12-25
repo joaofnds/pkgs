@@ -22,9 +22,10 @@ export function parseStartOptions({
 }
 
 function requireDeclarationMode(mode: DeclarationMode): void {
-	if (mode !== "create" && mode !== "verify")
+	if (mode !== "create" && mode !== "verify") {
 		throw new InvalidFlumeConfigurationError({
 			field: "start.declare",
 			requirement: "create or verify",
 		});
+	}
 }

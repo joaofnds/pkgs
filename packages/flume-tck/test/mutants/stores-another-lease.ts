@@ -9,8 +9,9 @@ export class StoresAnotherLease extends TopologyStoreDecorator {
 		address: TopologyEntryAddress,
 		entryAt: EntryAt,
 	): Promise<Bytes> {
-		if (address.kind === "topic")
+		if (address.kind === "topic") {
 			return this.inner.createEntry(address, entryAt);
+		}
 
 		return this.inner.createEntry(address, (serverTimeMs) =>
 			changedRecordEntry(entryAt(serverTimeMs), {

@@ -49,8 +49,9 @@ export class DeclarationRules {
 			outcomes.set(topic.name, outcome);
 			tally.topic(topic, outcome);
 
-			if (outcome.kind === "declared")
+			if (outcome.kind === "declared") {
 				retentions.set(topic.name, outcome.retention);
+			}
 		}
 
 		for (const subscription of subscriptions) {

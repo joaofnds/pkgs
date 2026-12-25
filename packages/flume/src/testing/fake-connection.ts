@@ -89,16 +89,18 @@ export class FakeConnection {
 	async close(signal: AbortSignal): Promise<void> {
 		if (this.closeError !== undefined) throw this.closeError;
 
-		if (this.holdingCloses && this.isConnected)
+		if (this.holdingCloses && this.isConnected) {
 			this.closeInProgress = Promise.withResolvers<void>();
+		}
 
 		this.dial?.abort(new BrokerClosedError());
 		this.dial = undefined;
 		this.closed.abort(new BrokerClosedError());
 		this.isConnected = false;
 
-		if (this.closeInProgress)
+		if (this.closeInProgress) {
 			await this.closeAnswered(this.closeInProgress, signal);
+		}
 	}
 
 	requireReadable(): void {

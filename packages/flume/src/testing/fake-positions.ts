@@ -74,8 +74,9 @@ export class FakePositions {
 	}
 
 	delete(affected: (sub: Subscription) => boolean): void {
-		for (const [key, { group }] of this.positions)
+		for (const [key, { group }] of this.positions) {
 			if (affected(group.sub)) this.remove(key);
+		}
 	}
 
 	forgetRedriven(subscription: SubscriptionAddress): void {
@@ -85,9 +86,11 @@ export class FakePositions {
 	routeRedriven(subscription: SubscriptionAddress, entry: GroupEntry): void {
 		const key = subscription.key();
 		const position = this.positions.get(key);
-		if (position === undefined)
+		if (position === undefined) {
 			this.redriven.set(key, [...(this.redriven.get(key) ?? []), entry]);
-		else position.group.offer(entry);
+		} else {
+			position.group.offer(entry);
+		}
 	}
 
 	maybeGroupOf(address: PositionAddress): FakeGroup | undefined {
@@ -114,11 +117,12 @@ export class FakePositions {
 
 	pending(address: HolderAddress): number {
 		const position = this.positions.get(holderKey(address));
-		if (position === undefined)
+		if (position === undefined) {
 			throw new FakeBrokerMisuseError(
 				"unknown-position",
 				address.subscription.key(),
 			);
+		}
 
 		return position.group.pending;
 	}

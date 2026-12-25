@@ -38,8 +38,9 @@ export class DeclaredStreams {
 			const type = await this.control.type(key);
 			if (type === "none") throw cause;
 
-			if (type !== "stream")
+			if (type !== "stream") {
 				throw new UnexpectedRedisTypeError({ key, type, cause });
+			}
 		}
 	}
 

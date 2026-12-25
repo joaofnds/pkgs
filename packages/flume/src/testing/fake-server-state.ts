@@ -302,11 +302,12 @@ export class FakeServerState {
 		const position = this.positions.inspect({ subscription, instanceId });
 		const parkingLost = this.parkings.isLost(subscription);
 
-		if (position.kind === "absent")
+		if (position.kind === "absent") {
 			return {
 				kind: "absent",
 				lost: parkingLost ? ["messages", "parking"] : ["messages"],
 			};
+		}
 
 		if (parkingLost) return { kind: "absent", lost: ["parking"] };
 
@@ -331,8 +332,9 @@ export class FakeServerState {
 
 		if (this.positionCreateError !== undefined) throw this.positionCreateError;
 
-		if (!this.hasTopic(topic))
+		if (!this.hasTopic(topic)) {
 			throw new TopologyLostError({ lost: ["messages"] });
+		}
 
 		this.parkings.restore(subscription);
 
@@ -483,8 +485,9 @@ export class FakeServerState {
 	}
 
 	private acknowledged(topic: Topic, entry: GroupEntry): void {
-		if (entry.route !== "topic" || !this.topics.removesAcknowledged(topic))
+		if (entry.route !== "topic" || !this.topics.removesAcknowledged(topic)) {
 			return;
+		}
 
 		const owed = this.positions
 			.groupsOf(topic)

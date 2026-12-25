@@ -31,10 +31,12 @@ export class Retention {
 		refuseUnsupportedOptions(unsupported, "retention", InvalidDeclarationError);
 
 		this.maxAgeMs = validAge(maxAgeMs);
-		if (maxEntries !== undefined)
+		if (maxEntries !== undefined) {
 			this.maxEntries = validLimit("maxEntries", maxEntries);
-		if (maxBytes !== undefined)
+		}
+		if (maxBytes !== undefined) {
 			this.maxBytes = validLimit("maxBytes", maxBytes);
+		}
 	}
 
 	static untilAcknowledged(options: RetentionOptions): Retention {
@@ -53,11 +55,12 @@ export function isRetentionStrategy(
 }
 
 function validAge(maxAgeMs: number): number {
-	if (!isRetentionAge(maxAgeMs))
+	if (!isRetentionAge(maxAgeMs)) {
 		throw new InvalidDeclarationError({
 			field: "retention.maxAgeMs",
 			requirement: `an integer from ${MIN_RETENTION_AGE_MS} through ${MAX_RETENTION_AGE_MS} ms`,
 		});
+	}
 
 	return maxAgeMs;
 }
@@ -67,11 +70,12 @@ export function isRetentionAge(value: unknown): value is number {
 }
 
 function validLimit(limit: "maxEntries" | "maxBytes", value: number): number {
-	if (!isRetentionLimit(value))
+	if (!isRetentionLimit(value)) {
 		throw new InvalidDeclarationError({
 			field: `retention.${limit}`,
 			requirement: "an integer of at least 1",
 		});
+	}
 
 	return value;
 }

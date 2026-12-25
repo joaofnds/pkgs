@@ -55,10 +55,11 @@ const HANDLER_MS = 50;
 export async function faultUnderLoadScenario(
 	controls: FaultUnderLoadControls,
 ): Promise<FaultUnderLoadEvidence> {
-	if (controls.deliverWithinMs <= controls.leaseMs)
+	if (controls.deliverWithinMs <= controls.leaseMs) {
 		throw new RangeError(
 			"the delivery bound must exceed the lease, since a delivery in flight at the fault comes again only once its lease ends",
 		);
+	}
 
 	return new FaultUnderLoadRun(controls).result();
 }

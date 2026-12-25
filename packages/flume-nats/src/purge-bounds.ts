@@ -23,13 +23,14 @@ export async function purgeBounds(
 	info: StreamInfo | undefined,
 ): Promise<PurgeBounds> {
 	const parkings = await boundsOfParkings(manager, sweep);
-	if (info === undefined)
+	if (info === undefined) {
 		return {
 			first: FIRST_SEQUENCE,
 			purgeBelow: FIRST_SEQUENCE,
 			storedMessages: 0,
 			parkings,
 		};
+	}
 
 	const first = Math.max(FIRST_SEQUENCE, info.state.first_seq);
 	const below = await sequenceAt(manager, info, sweep.cutoffServerMs);
@@ -79,8 +80,9 @@ async function boundsOfParkings(
 			from: info.state.first_seq,
 		});
 
-		if (firstParked !== undefined && firstParked.seq < below)
+		if (firstParked !== undefined && firstParked.seq < below) {
 			bounds[consumerName(subscription)] = below;
+		}
 	}
 
 	return bounds;

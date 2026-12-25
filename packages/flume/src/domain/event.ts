@@ -20,11 +20,12 @@ export class Event<T = unknown> {
 	}) {
 		requireDeliveryCount(props.deliveryCount);
 
-		if (Number.isNaN(props.dispatchedAt.getTime()))
+		if (Number.isNaN(props.dispatchedAt.getTime())) {
 			throw new InvalidDeliveryError({
 				field: "dispatch date",
 				requirement: "a valid date",
 			});
+		}
 
 		this.topic = props.topic;
 		this.payload = props.payload;

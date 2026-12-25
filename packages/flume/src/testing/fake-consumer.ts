@@ -51,8 +51,11 @@ export class FakeConsumer implements PreparedConsumer {
 		const { sub, instanceId, server, connection } = this.options;
 		const group = server.maybeGroupOf({ subscription: sub, instanceId });
 
-		if (group) this.join(group);
-		else this.markLost(new TopologyLostError({ lost: ["messages"] }));
+		if (group) {
+			this.join(group);
+		} else {
+			this.markLost(new TopologyLostError({ lost: ["messages"] }));
+		}
 
 		this.lifetime.run();
 
@@ -97,8 +100,9 @@ export class FakeConsumer implements PreparedConsumer {
 	}
 
 	endIfLost(): void {
-		if (this.lifetime.state.status !== "running" || this.lost === undefined)
+		if (this.lifetime.state.status !== "running" || this.lost === undefined) {
 			return;
+		}
 
 		this.leaveGroup();
 		this.lifetime.fail("lost", this.lost);
@@ -137,8 +141,9 @@ export class FakeConsumer implements PreparedConsumer {
 		const { sub, server, instanceId, connection } = this.options;
 		if (sub.delivery !== DeliveryMode.Broadcast) return;
 
-		if (!connection.connected)
+		if (!connection.connected) {
 			throw new Error("the connection is down, so the position remains");
+		}
 
 		server.leavePosition({ subscription: sub, instanceId });
 	}

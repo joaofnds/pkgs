@@ -11,10 +11,12 @@ export function outBytesAcrossOutage(connection: NatsConnection): OutageBytes {
 
 	void (async () => {
 		for await (const status of connection.status()) {
-			if (status.type === "disconnect")
+			if (status.type === "disconnect") {
 				disconnected.resolve(connection.stats().outBytes);
-			if (status.type === "reconnect")
+			}
+			if (status.type === "reconnect") {
 				reconnected.resolve(connection.stats().outBytes);
+			}
 		}
 	})();
 

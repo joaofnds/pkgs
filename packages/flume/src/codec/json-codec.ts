@@ -24,8 +24,9 @@ export class JsonCodec implements Codec {
 	encodeInto(value: unknown, destination: Uint8Array): number {
 		const text = stringify(value);
 		const { read, written } = encoder.encodeInto(text, destination);
-		if (read < text.length)
+		if (read < text.length) {
 			throw new PayloadTooLargeError(destination.byteLength);
+		}
 
 		return written;
 	}

@@ -68,7 +68,10 @@ export class RedisDeduplicationPool<Link extends PooledLink> {
 
 	private give(link: Link): void {
 		const [next] = this.waiting;
-		if (next === undefined) this.idle.push(link);
-		else next(link);
+		if (next === undefined) {
+			this.idle.push(link);
+		} else {
+			next(link);
+		}
 	}
 }

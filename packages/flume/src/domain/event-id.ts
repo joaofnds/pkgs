@@ -31,7 +31,8 @@ export class EventId {
 			typeof value !== "string" ||
 			value.length > MAX_EVENT_ID_LENGTH ||
 			!PRINTABLE_ASCII.test(value)
-		)
+		) {
 			throw new InvalidEventIdError(value, MAX_EVENT_ID_LENGTH);
+		}
 	}
 }

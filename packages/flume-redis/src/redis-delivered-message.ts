@@ -67,8 +67,9 @@ export class RedisDeliveredMessage implements DeliveredMessage {
 	}): RedisDeliveredMessage {
 		const { fields, ...delivery } = entry;
 		const [name, envelope] = fields;
-		if (fields.length === 2 && name.equals(ENVELOPE_NAME))
+		if (fields.length === 2 && name.equals(ENVELOPE_NAME)) {
 			return new RedisDeliveredMessage({ ...delivery, body: envelope });
+		}
 
 		return new RedisDeliveredMessage({
 			...delivery,

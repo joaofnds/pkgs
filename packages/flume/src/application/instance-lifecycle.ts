@@ -81,8 +81,9 @@ export class InstanceLifecycle {
 
 			this.record(outcome);
 
-			if (outcome.ready.size > 0)
+			if (outcome.ready.size > 0) {
 				await untilAborted(serverClock.sample(), signal);
+			}
 
 			await this.consume(outcome, rules, {
 				cutoff: AbortSignal.any([signal, timers.cutoff]),

@@ -23,8 +23,9 @@ export function maybeAckSubject(subject: string): AckSubject | undefined {
 		_consumerSequence,
 		timestampNanos,
 	] = fields;
-	if (![deliveryCount, streamSequence, timestampNanos].every(isWholeNumber))
+	if (![deliveryCount, streamSequence, timestampNanos].every(isWholeNumber)) {
 		return undefined;
+	}
 
 	return {
 		stream,

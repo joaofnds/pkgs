@@ -10,11 +10,12 @@ export class EntryReadFailure {
 	) {}
 
 	covers(address: TopologyEntryAddress): boolean {
-		if (address.kind === "topic")
+		if (address.kind === "topic") {
 			return (
 				this.entry.subscription === undefined &&
 				address.topic.name === this.entry.topic
 			);
+		}
 
 		return (
 			address.subscription.topic.name === this.entry.topic &&

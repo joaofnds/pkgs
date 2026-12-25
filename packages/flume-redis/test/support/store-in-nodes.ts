@@ -25,8 +25,9 @@ export async function storeInNodes(
 	await using _ = await serverConfig(client, { ...nodeSize });
 	const adds = client.multi();
 
-	for (let ms = 1; ms <= count; ms += 1)
+	for (let ms = 1; ms <= count; ms += 1) {
 		adds.xAdd(stream, `${ms}-0`, { envelope: `${ms}` });
+	}
 
 	await adds.exec();
 }

@@ -6,10 +6,11 @@ export async function publishEach(
 	values: readonly string[],
 	body: (index: number) => Uint8Array = () => new Uint8Array([1]),
 ): Promise<void> {
-	for (const [index, value] of values.entries())
+	for (const [index, value] of values.entries()) {
 		await broker.publish(
 			topic,
 			body(index),
 			new EventId({ producer: "billing", value }),
 		);
+	}
 }

@@ -5,9 +5,10 @@ export function isDeliveryCount(count: number): boolean {
 }
 
 export function requireDeliveryCount(count: number): void {
-	if (!isDeliveryCount(count))
+	if (!isDeliveryCount(count)) {
 		throw new InvalidDeliveryError({
 			field: "count",
 			requirement: "a positive safe integer",
 		});
+	}
 }

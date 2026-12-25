@@ -21,10 +21,11 @@ export async function startServers(
 	random: Random,
 ): Promise<ReplicatedServers> {
 	const start = STARTS.get(name);
-	if (!start)
+	if (!start) {
 		throw new RangeError(
 			`name the servers to run on, ${[...STARTS.keys()].join(" or ")}`,
 		);
+	}
 
 	return start(random);
 }

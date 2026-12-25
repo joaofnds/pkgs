@@ -21,11 +21,13 @@ export function parseOptions(argv: readonly string[]): RunOptions {
 }
 
 function isolatedRun([, service, ...rest]: readonly string[]): RunOptions {
-	if (!isService(service))
+	if (!isService(service)) {
 		throw new Error("Expected an isolated Redis or NATS service");
+	}
 
-	if (rest[0] !== "--servers")
+	if (rest[0] !== "--servers") {
 		return { command: rest, isolated: { service, count: 1 } };
+	}
 
 	const [, count, ...command] = rest;
 
@@ -38,8 +40,9 @@ function isService(name: string | undefined): name is Service {
 
 function serverCount(text: string | undefined): number {
 	const count = Number(text);
-	if (!Number.isInteger(count) || count < 1)
+	if (!Number.isInteger(count) || count < 1) {
 		throw new Error("--servers expects how many servers to start");
+	}
 
 	return count;
 }

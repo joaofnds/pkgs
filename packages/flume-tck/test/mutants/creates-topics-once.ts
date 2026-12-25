@@ -12,8 +12,9 @@ export class CreatesTopicsOnce extends TopologyStoreDecorator {
 	override async createTopic(
 		declaration: TopicDeclaration,
 	): Promise<PresentTopic> {
-		if (this.created.has(declaration.topic.name))
+		if (this.created.has(declaration.topic.name)) {
 			return { kind: "present", settings: [] };
+		}
 
 		this.created.add(declaration.topic.name);
 

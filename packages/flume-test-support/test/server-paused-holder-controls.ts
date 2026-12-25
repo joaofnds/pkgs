@@ -32,8 +32,9 @@ export function serverPausedHolderControls(
 			return broker;
 		},
 		pause: async () => {
-			for (const message of paused.flatMap(({ deliveries }) => deliveries))
+			for (const message of paused.flatMap(({ deliveries }) => deliveries)) {
 				releases.push(message.holdExtensions());
+			}
 		},
 		resume: async () => {
 			for (const release of releases.splice(0)) release();

@@ -12,8 +12,9 @@ export function validateName(
 	value: unknown,
 	kind: NameKind,
 ): asserts value is string {
-	if (!isName(value, kind))
+	if (!isName(value, kind)) {
 		throw new InvalidNameError(kind, value, MAX_NAME_LENGTH[kind]);
+	}
 }
 
 export function isName(value: unknown, kind: NameKind): value is string {

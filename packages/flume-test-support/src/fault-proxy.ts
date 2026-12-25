@@ -60,8 +60,9 @@ export class FaultProxy implements Disposable {
 
 	get url(): string {
 		const address = this.server.address();
-		if (address === null || typeof address === "string")
+		if (address === null || typeof address === "string") {
 			throw new Error("fault proxy is not listening");
+		}
 
 		return `${this.upstream.scheme}//127.0.0.1:${address.port}`;
 	}
@@ -212,9 +213,13 @@ export class FaultProxy implements Disposable {
 	private accept(client: net.Socket): void {
 		outliveErrors(client);
 
-		if (this.arrival === "refuse") client.destroy();
-		else if (this.arrival === "hold") this.hold(client);
-		else this.forward(client);
+		if (this.arrival === "refuse") {
+			client.destroy();
+		} else if (this.arrival === "hold") {
+			this.hold(client);
+		} else {
+			this.forward(client);
+		}
 	}
 
 	private hold(client: net.Socket): void {
@@ -238,8 +243,11 @@ export class FaultProxy implements Disposable {
 	private dropOnClose(pair: ConnectionPair): void {
 		pair.client.on("close", () => {
 			this.pairs.delete(pair);
-			if (this.lingering) this.lingered.add(pair.upstream);
-			else pair.destroy();
+			if (this.lingering) {
+				this.lingered.add(pair.upstream);
+			} else {
+				pair.destroy();
+			}
 		});
 		pair.upstream.on("close", () => {
 			this.pairs.delete(pair);
@@ -260,16 +268,19 @@ export class FaultProxy implements Disposable {
 
 			const reply = filter?.reply(Buffer.from(chunk)) ?? chunk;
 
-			if (this.replyFault?.connection === pair)
+			if (this.replyFault?.connection === pair) {
 				this.replyFault.intercept(writeTo(pair.client, reply));
-			else this.send(reply, pair.client);
+			} else {
+				this.send(reply, pair.client);
+			}
 		});
 	}
 
 	private armOn(pair: ConnectionPair, chunk: Buffer): void {
 		const fault = this.replyFault;
-		if (fault && !fault.connection && fault.marker.completedBy(pair, chunk))
+		if (fault && !fault.connection && fault.marker.completedBy(pair, chunk)) {
 			fault.connection = pair;
+		}
 
 		if (this.stallTrigger?.marker.completedBy(pair, chunk)) {
 			this.stalled = true;
@@ -287,8 +298,11 @@ export class FaultProxy implements Disposable {
 
 		const write = writeTo(destination, chunk);
 
-		if (this.stalled) this.buffered.push(write);
-		else write();
+		if (this.stalled) {
+			this.buffered.push(write);
+		} else {
+			write();
+		}
 	}
 }
 
@@ -304,8 +318,9 @@ function outliveErrors(socket: net.Socket): void {
 
 function upstreamOf(upstreamUrl: string): Upstream {
 	const upstream = new URL(upstreamUrl);
-	if (upstream.port === "")
+	if (upstream.port === "") {
 		throw new Error(`fault proxy upstream has no port: ${upstreamUrl}`);
+	}
 
 	return {
 		scheme: upstream.protocol,

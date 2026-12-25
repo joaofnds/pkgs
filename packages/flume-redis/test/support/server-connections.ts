@@ -55,8 +55,9 @@ export class ServerConnections {
 		const reader = (await this.of(instance.id)).find(({ name }) =>
 			name.startsWith(`flume:${instance.id}:read:`),
 		);
-		if (reader === undefined)
+		if (reader === undefined) {
 			throw new Error(`${instance.id} has no reading connection`);
+		}
 
 		return reader.id;
 	}

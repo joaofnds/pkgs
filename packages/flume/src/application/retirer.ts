@@ -26,11 +26,13 @@ export class Retirer {
 	async retireTopic(topic: Topic, namespace: string): Promise<void> {
 		const target = { topic: topic.name };
 		const recorded = await this.record.maybeEntry(topicEntry(topic));
-		if (recorded !== undefined && recorded.owner !== namespace)
+		if (recorded !== undefined && recorded.owner !== namespace) {
 			throw new RetireRejectedError("not-owner", target);
+		}
 
-		if (await this.anySubscriptionActive(topic))
+		if (await this.anySubscriptionActive(topic)) {
 			throw new RetireRejectedError("active-subscriptions", target);
+		}
 
 		await this.retireEntry(topicEntry(topic), target);
 
@@ -54,8 +56,9 @@ export class Retirer {
 	): Promise<void> {
 		for (;;) {
 			const current = await this.record.maybeRecordedEntry(ref);
-			if (current === undefined)
+			if (current === undefined) {
 				throw new RetireRejectedError("not-declared", target);
+			}
 
 			const next = current.entry.retire();
 			if (await this.record.replace(ref, { current, next })) return;

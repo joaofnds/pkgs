@@ -13,8 +13,9 @@ export interface UnsupportedRedisServer {
 const NEEDED = `Redis or Valkey ${MINIMUM_RELEASE.major}.${MINIMUM_RELEASE.minor}`;
 
 function describe({ server, version, problem }: UnsupportedRedisServer) {
-	if (problem === "older")
+	if (problem === "older") {
 		return `${server} ${version} is older than the ${NEEDED} flume needs`;
+	}
 
 	const release =
 		version === undefined

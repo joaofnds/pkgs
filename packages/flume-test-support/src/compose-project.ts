@@ -30,8 +30,9 @@ export class ComposeProject implements AsyncDisposable {
 
 	async address(service: string, port: number): Promise<string> {
 		const address = await this.compose("port", service, String(port));
-		if (!LOOPBACK_PORT.test(address))
+		if (!LOOPBACK_PORT.test(address)) {
 			throw new Error(`${service} publishes no loopback port: ${address}`);
+		}
 
 		return address;
 	}
@@ -56,8 +57,9 @@ export class ComposeProject implements AsyncDisposable {
 			"{{.ExitCode}}",
 			service,
 		);
-		if (!/^\d+$/.test(code))
+		if (!/^\d+$/.test(code)) {
 			throw new Error(`${service} reports no exit code: ${code}`);
+		}
 
 		return Number(code);
 	}

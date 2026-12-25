@@ -57,8 +57,9 @@ export class RecordStream {
 		if (await this.write(address, entry, { over: 0 })) return entry;
 
 		const earlier = await this.read(address);
-		if (earlier.kind === "absent")
+		if (earlier.kind === "absent") {
 			throw new TopologyLostError({ lost: ["messages"] });
+		}
 
 		return earlier.bytes;
 	}
@@ -74,8 +75,9 @@ export class RecordStream {
 				subject: entrySubject(address),
 			}),
 		);
-		if (stored === undefined || Buffer.compare(stored.data, current) !== 0)
+		if (stored === undefined || Buffer.compare(stored.data, current) !== 0) {
 			return false;
+		}
 
 		return this.write(address, next, { over: stored.seq });
 	}

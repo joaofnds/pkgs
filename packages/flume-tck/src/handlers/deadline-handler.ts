@@ -18,10 +18,11 @@ export class DeadlineHandler implements EventHandler {
 		{ deliveryCount }: Event,
 		{ signal }: HandlerContext,
 	): Promise<void> {
-		if (deliveryCount === 1)
+		if (deliveryCount === 1) {
 			await new Promise((aborted) =>
 				signal.addEventListener("abort", aborted, { once: true }),
 			);
+		}
 
 		this.runs.add({
 			deliveryCount,

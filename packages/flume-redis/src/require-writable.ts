@@ -15,8 +15,9 @@ export async function requireWritable(
 	if (
 		replication.maybeField("role") === "slave" &&
 		replication.maybeField("slave_read_only") === "1"
-	)
+	) {
 		throw new ReadOnlyServerError();
+	}
 }
 
 export async function requireWritableWithin(

@@ -49,8 +49,9 @@ export class SubscriptionDeclarer {
 		topic: TopicSettings,
 	): Promise<PositionOutcome> {
 		const ref = subscriptionEntry(subscription);
-		if ((await this.record.maybeEntry(ref)) === undefined)
+		if ((await this.record.maybeEntry(ref)) === undefined) {
 			return this.first(subscription, topic);
+		}
 
 		const reactivated = await this.record.reactivate(ref, (declaredAt) =>
 			SubscriptionEntry.of(subscription, declaredAt),

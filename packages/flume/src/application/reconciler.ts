@@ -76,13 +76,15 @@ export class Reconciler {
 		const topics = new Map<TopicDeclaration, TopicPlan>();
 		const subscriptions = new Map<Subscription, SubscriptionPlan>();
 
-		for (const topic of declaration.topics)
+		for (const topic of declaration.topics) {
 			topics.set(topic, await this.plan(this.topicTarget(topic)));
+		}
 
 		for (const subscription of declaration.subscriptions) {
 			const plan = await this.plan(this.subscriptionTarget(subscription));
-			if (plan.step.kind === "create")
+			if (plan.step.kind === "create") {
 				await this.requireCreatable(subscription, declaration);
+			}
 
 			subscriptions.set(subscription, plan);
 		}
@@ -105,11 +107,12 @@ export class Reconciler {
 			tally.topic(topic, outcome);
 		}
 
-		for (const [subscription, plan] of subscriptions)
+		for (const [subscription, plan] of subscriptions) {
 			tally.subscription(
 				subscription,
 				endedTopics.get(subscription.topic.name) ?? (await this.execute(plan)),
 			);
+		}
 
 		return tally.report();
 	}
@@ -124,8 +127,9 @@ export class Reconciler {
 			reconciled: (recorded) => recorded.reconciledTo(declaration),
 			inspect: async () => {
 				const resource = await this.store.inspectTopic(declaration);
-				if (resource.kind === "absent")
+				if (resource.kind === "absent") {
 					return { kind: "absent", lost: ["messages"] };
+				}
 
 				return resource;
 			},
@@ -222,8 +226,9 @@ export class Reconciler {
 
 			await target.changeInPlace();
 
-			if (await this.record.replace(target.ref, step))
+			if (await this.record.replace(target.ref, step)) {
 				return { kind: "declared", drift: [] };
+			}
 
 			step = await this.nextStep(target);
 		}

@@ -23,8 +23,9 @@ export class StopFaults {
 	}
 
 	reportReadEnd(lifetime: ConsumerLifetime): void {
-		if (this.readEndRefusal !== undefined)
+		if (this.readEndRefusal !== undefined) {
 			lifetime.readFailed(this.readEndRefusal);
+		}
 	}
 
 	async answered(): Promise<void> {

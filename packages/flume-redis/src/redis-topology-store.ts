@@ -122,8 +122,9 @@ export class RedisTopologyStore implements TopologyStore {
 			try {
 				await this.createPositionAt(subscription, start);
 			} catch (cause) {
-				if (await this.streams.has(topicStreamKey(subscription.topic)))
+				if (await this.streams.has(topicStreamKey(subscription.topic))) {
 					throw cause;
+				}
 
 				throw new TopologyLostError({ lost: ["messages"], cause });
 			}
@@ -136,8 +137,9 @@ export class RedisTopologyStore implements TopologyStore {
 		return topologyWrite(this.control, async () => {
 			const stream = topicStreamKey(subscription.topic);
 
-			for (const group of await this.positionGroups(subscription))
+			for (const group of await this.positionGroups(subscription)) {
 				await destroyGroup(this.control, { stream, group });
+			}
 
 			await this.control.unlink([
 				parkingStreamKey(subscription),
@@ -201,12 +203,15 @@ export class RedisTopologyStore implements TopologyStore {
 		const stream = topicStreamKey(subscription.topic);
 		const { group } = positionOf(subscription, this.instanceId);
 
-		if (subscription.delivery === DeliveryMode.Broadcast)
+		if (subscription.delivery === DeliveryMode.Broadcast) {
 			return this.streams.createGroup({ stream, group }, "$");
+		}
 
-		if (start === "retained")
+		if (start === "retained") {
 			await this.streams.createRetainedGroup(subscription);
-		else await this.streams.createGroup({ stream, group }, "$");
+		} else {
+			await this.streams.createGroup({ stream, group }, "$");
+		}
 
 		const redrive = redriveStreamKey(subscription);
 

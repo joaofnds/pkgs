@@ -52,10 +52,11 @@ const SUBSCRIPTION = "receipt";
 export async function pausedHolderScenario(
 	controls: PausedHolderControls,
 ): Promise<PausedHolderEvidence> {
-	if (controls.settleWithinMs <= controls.leaseMs)
+	if (controls.settleWithinMs <= controls.leaseMs) {
 		throw new RangeError(
 			"the settle bound must exceed the lease, since the other instance takes the event only once the paused one's lease ends",
 		);
+	}
 
 	return new PausedHolderRun(controls).result();
 }

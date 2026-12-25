@@ -66,8 +66,9 @@ export function serverFailoverControls(
 		},
 		settledOnReplica: async () => [],
 		stallHolder: async () => {
-			for (const message of heldDeliveries())
+			for (const message of heldDeliveries()) {
 				releases.push(message.holdExtensions());
+			}
 		},
 		resumeHolder: async () => {
 			for (const release of releases.splice(0)) release();
@@ -75,8 +76,9 @@ export function serverFailoverControls(
 		failover: async () => {
 			failedOver = true;
 
-			for (const message of heldDeliveries())
+			for (const message of heldDeliveries()) {
 				message.failExtensionsWith(new SettlementUnconfirmedError());
+			}
 
 			for (const message of lost.splice(0)) void message.nack(handBackAfterMs);
 		},

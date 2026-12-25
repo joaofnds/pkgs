@@ -15,17 +15,19 @@ export function requireBoundedNodeSize(
 	const entries = settings["stream-node-max-entries"];
 	const bytes = settings["stream-node-max-bytes"];
 
-	if (!isWithin(entries, CHUNK_ENTRIES))
+	if (!isWithin(entries, CHUNK_ENTRIES)) {
 		throw new UnsupportedNodeSizeError({
 			setting: "stream-node-max-entries",
 			value: entries,
 		});
+	}
 
-	if (!isWithin(bytes, Number.MAX_SAFE_INTEGER))
+	if (!isWithin(bytes, Number.MAX_SAFE_INTEGER)) {
 		throw new UnsupportedNodeSizeError({
 			setting: "stream-node-max-bytes",
 			value: bytes,
 		});
+	}
 }
 
 function isWithin(value: string | undefined, max: number): boolean {

@@ -81,8 +81,9 @@ export class WorkerSubscription {
 	}
 
 	run(msg: DeliveredMessage, attempt: Attempt): Promise<void> {
-		if (this.sub.delivery === DeliveryMode.Broadcast)
+		if (this.sub.delivery === DeliveryMode.Broadcast) {
 			return this.copies.runUnlessRunning(msg, attempt);
+		}
 
 		return attempt(() => msg);
 	}

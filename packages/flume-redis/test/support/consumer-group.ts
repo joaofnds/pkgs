@@ -111,8 +111,9 @@ export class ConsumerGroup {
 	async lag(): Promise<number | "unknown"> {
 		const groups = await this.client.xInfoGroups(this.stream);
 		const group = groups.find(({ name }) => String(name) === this.name);
-		if (group === undefined)
+		if (group === undefined) {
 			throw new Error(`${this.stream} has no group ${this.name}`);
+		}
 
 		return group.lag ?? "unknown";
 	}

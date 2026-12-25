@@ -56,8 +56,9 @@ export class StreamPublisher {
 				{ clock, random, connection: state, signals },
 			);
 		} catch (cause) {
-			if (foundNoResponder(cause) && (await this.missing.has(stream)))
+			if (foundNoResponder(cause) && (await this.missing.has(stream))) {
 				throw lost(cause);
+			}
 
 			throw cause;
 		}

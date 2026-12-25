@@ -65,8 +65,9 @@ export class BillingInstances implements AsyncDisposable {
 	): Promise<void> {
 		const deploy = this.onTopic(topic);
 
-		for (const name of subscriptions)
+		for (const name of subscriptions) {
 			deploy.on({ topic, subscription: name }, new RecordingHandler());
+		}
 
 		await deploy.declare();
 	}

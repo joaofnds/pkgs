@@ -71,8 +71,9 @@ export class SettlementFaults {
 	}
 
 	async parkAcknowledged(signal: AbortSignal): Promise<void> {
-		if (this.parkAcknowledgementError !== undefined)
+		if (this.parkAcknowledgementError !== undefined) {
 			throw this.parkAcknowledgementError;
+		}
 
 		if (this.losesParkAcknowledgements) await unheardUntil(signal);
 	}

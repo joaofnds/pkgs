@@ -70,8 +70,9 @@ export class SweptTopics {
 		const group = this.server.groupOf(subscription);
 		const ids = await group.read(read);
 
-		if (acknowledged > 0)
+		if (acknowledged > 0) {
 			await group.acknowledge(...ids.slice(0, acknowledged));
+		}
 	}
 
 	async subscribeInstance(topic: Topic, instanceId: string): Promise<string> {

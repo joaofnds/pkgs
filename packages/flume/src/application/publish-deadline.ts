@@ -10,11 +10,12 @@ export function publishDeadline(
 ): number {
 	if (
 		!isIntegerWithin(inputMs, MIN_PUBLISH_DEADLINE_MS, MAX_PUBLISH_DEADLINE_MS)
-	)
+	) {
 		throw new InvalidFlumeConfigurationError({
 			field: "publishDeadlineMs",
 			requirement: `an integer from ${MIN_PUBLISH_DEADLINE_MS} through ${MAX_PUBLISH_DEADLINE_MS} ms`,
 		});
+	}
 
 	return inputMs;
 }

@@ -20,8 +20,9 @@ export async function listedConsumers(
 	for (;;) {
 		const last = listed.pop();
 		const { total, consumers } = await page(connection, stream, listed.length);
-		if (last !== undefined && consumers[0]?.name !== last.name)
+		if (last !== undefined && consumers[0]?.name !== last.name) {
 			throw new ConsumerListIncompleteError(stream, []);
+		}
 
 		listed.push(...consumers);
 
@@ -47,8 +48,9 @@ async function page(
 	const { total, consumers, missing, error } = reply.json<ConsumerPage>();
 	if (error) throw new JetStreamApiError(error);
 
-	if (missing && missing.length > 0)
+	if (missing && missing.length > 0) {
 		throw new ConsumerListIncompleteError(stream, missing);
+	}
 
 	return { total, consumers: consumers ?? [] };
 }

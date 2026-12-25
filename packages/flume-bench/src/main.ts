@@ -41,10 +41,11 @@ async function runOn(adapter: string, interrupted: AbortSignal): Promise<void> {
 function interruption(): AbortSignal {
 	const interrupted = new AbortController();
 
-	for (const signal of ["SIGINT", "SIGTERM"])
+	for (const signal of ["SIGINT", "SIGTERM"]) {
 		process.on(signal, () =>
 			interrupted.abort(new Error(`the run was ended by ${signal}`)),
 		);
+	}
 
 	return interrupted.signal;
 }

@@ -38,8 +38,9 @@ export class RedisMemoryGuard {
 
 	async start(signal: AbortSignal): Promise<void> {
 		const reading = readingOf(await this.read());
-		if (isEvicting(reading.policy))
+		if (isEvicting(reading.policy)) {
 			throw new UnsupportedEvictionPolicyError(reading.policy);
+		}
 
 		if (reading.maxBytes === "unbounded") this.probe.memoryUnbounded();
 
@@ -62,8 +63,9 @@ export class RedisMemoryGuard {
 	}
 
 	refuse(eventId: EventId): void {
-		if (this.admission !== "admitted")
+		if (this.admission !== "admitted") {
 			throw new PublishRefusedError(this.admission, eventId);
+		}
 	}
 
 	private settle(reading: MemoryReading): void {
@@ -109,8 +111,9 @@ function readingOf(info: string): MemoryReading {
 
 function byteCount(reply: InfoReply, field: string): number {
 	const value = reply.maybeField(field);
-	if (value === undefined || !/^\d+$/.test(value))
+	if (value === undefined || !/^\d+$/.test(value)) {
 		throw new UnreadableMemoryInfoError(field);
+	}
 
 	return Number(value);
 }
@@ -124,16 +127,18 @@ function maximumOf(reply: InfoReply): number | "unbounded" {
 
 function policyOf(reply: InfoReply): string {
 	const policy = reply.maybeField("maxmemory_policy");
-	if (policy === undefined || policy === "")
+	if (policy === undefined || policy === "") {
 		throw new UnreadableMemoryInfoError("maxmemory_policy");
+	}
 
 	return policy;
 }
 
 function loadingOf(reply: InfoReply): boolean {
 	const loading = reply.maybeField("loading");
-	if (loading !== "0" && loading !== "1")
+	if (loading !== "0" && loading !== "1") {
 		throw new UnreadableMemoryInfoError("loading");
+	}
 
 	return loading === "1";
 }
@@ -148,8 +153,9 @@ function admissionUnder(reading: MemoryReading): Admission {
 	if (
 		reading.maxBytes !== "unbounded" &&
 		reading.usedBytes >= reading.maxBytes * MEMORY_THRESHOLD
-	)
+	) {
 		return "memory";
+	}
 
 	return "admitted";
 }

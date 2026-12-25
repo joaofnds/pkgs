@@ -58,8 +58,9 @@ export class RecordedPurge {
 
 		const { record, writtenAtMs } = found.stored;
 		if (record.intent === undefined) {
-			if (finishedRecently(record.topicSweptAtMs ?? writtenAtMs, found.now))
+			if (finishedRecently(record.topicSweptAtMs ?? writtenAtMs, found.now)) {
 				return;
+			}
 
 			return this.purgeBelowCutoff(sweep, steps, found);
 		}
@@ -112,8 +113,9 @@ export class RecordedPurge {
 			const topicPurge = await steps.run(purgeOf(topicStreamName(topic)), () =>
 				purgeTopic(manager, topic, { ...bounds, purgeBelow }, signal),
 			);
-			if (topicPurge.status === "refused" || topicPurge.value === "stopped")
+			if (topicPurge.status === "refused" || topicPurge.value === "stopped") {
 				return "held";
+			}
 		}
 
 		const parkings = parkingsWithin({ recorded, allowed: bounds.parkings });
@@ -184,8 +186,9 @@ export class RecordedPurge {
 		steps: PermittedSteps,
 		parkings: ParkingBounds,
 	): Promise<ParkingPurge> {
-		if (Object.keys(parkings).length === 0)
+		if (Object.keys(parkings).length === 0) {
 			return { end: "finished", expiries: [] };
+		}
 
 		const purge = await steps.run(purgeOf(parkingStreamName(topic)), () =>
 			purgeParkings(this.session().manager, topic, parkings, signal),
@@ -208,7 +211,10 @@ export class RecordedPurge {
 			? bounds.parkings
 			: {};
 
-		if (info === undefined || !steps.permitted(purgeOf(topicStreamName(topic))))
+		if (
+			info === undefined ||
+			!steps.permitted(purgeOf(topicStreamName(topic)))
+		) {
 			return {
 				...bounds,
 				purgesTopic: false,
@@ -216,6 +222,7 @@ export class RecordedPurge {
 				counts: {},
 				parkings,
 			};
+		}
 
 		return {
 			...bounds,

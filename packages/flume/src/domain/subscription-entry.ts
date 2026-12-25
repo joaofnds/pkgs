@@ -49,11 +49,12 @@ export class SubscriptionEntry extends TopologyEntry<SubscriptionSettings> {
 
 	reconciledTo(subscription: Subscription): SubscriptionEntry {
 		const { delivery } = this.settings;
-		if (delivery !== subscription.delivery)
+		if (delivery !== subscription.delivery) {
 			throw new TopologyMismatchError({
 				field: "delivery",
 				requirement: `the recorded ${delivery}, since competing and broadcast positions are different broker resources`,
 			});
+		}
 
 		return new SubscriptionEntry({
 			...this.props(),
@@ -73,8 +74,9 @@ function decodeSettings({
 		isLeaseMs(leaseMs) &&
 		isMaxAttempts(maxAttempts) &&
 		isParkingAgeMs(parkingAgeMs)
-	)
+	) {
 		return { delivery, leaseMs, maxAttempts, parkingAgeMs };
+	}
 
 	throw new InvalidRecordEntryError("settings");
 }

@@ -15,7 +15,8 @@ export class EmitOutcomes {
 	}
 
 	async emitWhileLoading(client: RedisClient): Promise<void> {
-		while (/^loading:1\r?$/m.test(await client.info("persistence")))
+		while (/^loading:1\r?$/m.test(await client.info("persistence"))) {
 			await this.emit();
+		}
 	}
 }

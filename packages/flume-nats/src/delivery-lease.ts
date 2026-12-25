@@ -73,8 +73,9 @@ export class DeliveryLease implements Lease {
 	async handBack(send: () => Promise<void>): Promise<void> {
 		this.handedBack = true;
 
-		if (this.props.connection.reconnecting)
+		if (this.props.connection.reconnecting) {
 			throw new SettlementUnconfirmedError();
+		}
 
 		await send();
 	}

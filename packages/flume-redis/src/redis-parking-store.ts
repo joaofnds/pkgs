@@ -124,9 +124,11 @@ function choicesOf(
 
 	for (const entry of entries) {
 		const choice = rules.choose(entry);
-		if (choice.kind === "move")
+		if (choice.kind === "move") {
 			moves.push({ position: entry.position, envelope: choice.envelope });
-		else skipped.push(entry);
+		} else {
+			skipped.push(entry);
+		}
 	}
 
 	return { moves, skipped };
@@ -138,11 +140,12 @@ async function requireRedriveStream(
 	key: string,
 ): Promise<void> {
 	const type = await connection.type(key);
-	if (type !== "stream")
+	if (type !== "stream") {
 		throw new TopologyLostError({
 			lost: ["messages"],
 			cause: new UnexpectedRedisTypeError({ key, type }),
 		});
+	}
 }
 
 async function move(
@@ -153,8 +156,9 @@ async function move(
 	const redrive = redriveStreamKey(subscription);
 	const transaction = connection.multi();
 
-	for (const { envelope } of moves)
+	for (const { envelope } of moves) {
 		transaction.xAdd(redrive, "*", { [ENVELOPE_FIELD]: asBuffer(envelope) });
+	}
 
 	transaction.xDel(
 		parkingStreamKey(subscription),
@@ -191,8 +195,9 @@ async function readPage(
 }
 
 function requireListedPosition({ after }: ParkingPage): void {
-	if (after !== undefined && !StreamId.canParse(after))
+	if (after !== undefined && !StreamId.canParse(after)) {
 		throw new UnlistedPositionError(after);
+	}
 }
 
 function parkedEntry(
@@ -200,12 +205,13 @@ function parkedEntry(
 	fields: Record<string, unknown>,
 ): ParkedEntry {
 	const frame = fields[DEAD_LETTER_FIELD];
-	if (Object.keys(fields).length !== 1 || !(frame instanceof Buffer))
+	if (Object.keys(fields).length !== 1 || !(frame instanceof Buffer)) {
 		return {
 			kind: "unreadable",
 			position,
 			error: new InvalidDeadLetterError("fields"),
 		};
+	}
 
 	return { kind: "frame", position, frame };
 }

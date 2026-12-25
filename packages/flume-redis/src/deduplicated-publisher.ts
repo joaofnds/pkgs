@@ -72,8 +72,9 @@ export class DeduplicatedPublisher implements Publisher {
 				await confirmationOf(link.connection, this.confirm).confirmed(eventId);
 			})
 			.catch((cause: unknown) => {
-				if (cause instanceof DeduplicationWaitExceededError)
+				if (cause instanceof DeduplicationWaitExceededError) {
 					throw new PublishRefusedError("unavailable", eventId, cause);
+				}
 
 				throw cause;
 			});
@@ -111,23 +112,28 @@ async function storeOnce(
 		readStoredEntry(connection, emit.entry),
 		connection.get(emit.marker),
 	]);
-	if (stored.kind === "absent")
+	if (stored.kind === "absent") {
 		throw new PublishRejectedError("lost", emit.eventId);
+	}
 
 	const entry = TopicEntry.decode(stored.bytes);
-	if (entry.state === "retired")
+	if (entry.state === "retired") {
 		throw new PublishRejectedError("retired", emit.eventId);
+	}
 
-	if (streamType !== "stream")
+	if (streamType !== "stream") {
 		throw new PublishRejectedError("lost", emit.eventId);
+	}
 
-	if (marker === null)
+	if (marker === null) {
 		await appendWithMarker(
 			connection,
 			emit,
 			entry.settings.deduplicationWindowMs,
 		);
-	else await markAgainForConfirmation(connection, emit);
+	} else {
+		await markAgainForConfirmation(connection, emit);
+	}
 }
 
 async function markAgainForConfirmation(
@@ -164,8 +170,9 @@ async function appendWithMarker(
 }
 
 function rejectionOf(cause: unknown, eventId: EventId): unknown {
-	if (cause instanceof UnreadableRecordEntryError)
+	if (cause instanceof UnreadableRecordEntryError) {
 		return new PublishRejectedError(cause.reason, eventId, cause);
+	}
 
 	return publishFailureOf(cause, eventId);
 }

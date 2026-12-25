@@ -34,8 +34,9 @@ export async function repeatedWhileInProcess<T>(
 		try {
 			return await publish(deadline.remainingMs);
 		} catch (cause) {
-			if (!duplicateInProcess(cause))
+			if (!duplicateInProcess(cause)) {
 				throw repeats === 0 ? cause : new PublishUndecidedError(cause);
+			}
 
 			await pause(jittered(IN_PROCESS_RETRY_DELAY_MS, random), {
 				clock,
@@ -46,8 +47,9 @@ export async function repeatedWhileInProcess<T>(
 				deadline.remainingMs < SHORTEST_REQUEST_TIMEOUT_MS ||
 				!connection.connected ||
 				signals.some(({ aborted }) => aborted)
-			)
+			) {
 				throw new PublishUndecidedError(cause);
+			}
 		}
 	}
 }

@@ -59,8 +59,9 @@ export class InspectedServer {
 
 		for await (const batch of this.client.scanIterator({
 			MATCH: `flume:{${topic.name}}:*`,
-		}))
+		})) {
 			keys.push(...batch);
+		}
 
 		return keys.sort();
 	}

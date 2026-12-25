@@ -21,8 +21,9 @@ async function contentsOf(client: RedisClient, key: string): Promise<unknown> {
 
 	if (type === "set") return (await client.sMembers(key)).sort();
 
-	if (type === "stream")
+	if (type === "stream") {
 		return (await client.xInfoGroups(key)).map(({ name }) => name).sort();
+	}
 
 	return type;
 }

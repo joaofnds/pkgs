@@ -29,11 +29,12 @@ export class SteadyProducer {
 
 	async finish(): Promise<void> {
 		const failures = await this.stop();
-		if (failures.length > 0)
+		if (failures.length > 0) {
 			throw new AggregateError(
 				failures,
 				"emits failed for a reason other than the publish",
 			);
+		}
 	}
 
 	private async settle(): Promise<readonly unknown[]> {

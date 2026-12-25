@@ -20,11 +20,12 @@ export function positionOf(
 	sub: Subscription,
 	instanceId: string,
 ): RedisPosition {
-	if (sub.delivery === DeliveryMode.Broadcast)
+	if (sub.delivery === DeliveryMode.Broadcast) {
 		return {
 			group: instancePositionGroup({ subscription: sub, instanceId }),
 			consumer: instanceId,
 		};
+	}
 
 	return { group: groupName(sub), consumer: COMPETING_CONSUMER };
 }
@@ -41,8 +42,9 @@ export function maybeInstancePositionOfGroup(
 	group: string,
 ): InstancePosition | undefined {
 	const [namespace, name, marker, instanceId, ...rest] = group.split(":");
-	if (marker !== BROADCAST_MARKER || !isInstanceId(instanceId))
+	if (marker !== BROADCAST_MARKER || !isInstanceId(instanceId)) {
 		return undefined;
+	}
 
 	if (rest.length > 0) return undefined;
 

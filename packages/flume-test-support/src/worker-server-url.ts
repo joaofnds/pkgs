@@ -7,8 +7,9 @@ export function workerServerUrl(
 	const servers = env.WORKSPACE_TEST_BROKER_URLS?.split(" ") ?? [];
 	const worker = Number(env.BUN_TEST_WORKER_ID ?? 1);
 	const url = servers[worker - 1];
-	if (!url?.startsWith(`${scheme}://`))
+	if (!url?.startsWith(`${scheme}://`)) {
 		throw new MissingTestServerError({ scheme, worker });
+	}
 
 	return url;
 }

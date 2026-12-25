@@ -50,12 +50,13 @@ export class LedgerWatch {
 	private misses(emission: EmissionRecord): boolean {
 		const evidence = this.evidence.get(emission.key);
 		const problem = evidence?.problemWith(emission) ?? "none";
-		if (problem !== "none")
+		if (problem !== "none") {
 			throw new LedgerEvidenceError({
 				destination: this.destination,
 				key: emission.key,
 				problem,
 			});
+		}
 
 		return (
 			emission.outcome === "pending" ||

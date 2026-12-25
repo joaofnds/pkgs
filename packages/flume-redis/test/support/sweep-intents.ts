@@ -21,8 +21,9 @@ export class SweepIntents {
 		ageMs: number,
 		{ times = 1 }: { readonly times?: number } = {},
 	): Promise<void> {
-		for (let intent = 0; intent < times; intent += 1)
+		for (let intent = 0; intent < times; intent += 1) {
 			await this.writeAged(topic, ageMs, { trimmed: "topic" });
+		}
 	}
 
 	async writeParkingAgo(

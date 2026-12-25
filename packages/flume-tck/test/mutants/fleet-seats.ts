@@ -18,7 +18,10 @@ export class FleetSeats {
 
 	free(): void {
 		const next = this.waiting.shift();
-		if (next) next();
-		else this.taken -= 1;
+		if (next) {
+			next();
+		} else {
+			this.taken -= 1;
+		}
 	}
 }

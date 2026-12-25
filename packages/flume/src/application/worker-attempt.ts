@@ -66,8 +66,9 @@ export class WorkerAttempt {
 			return this.giveUpUnreadable(cause);
 		}
 
-		if (terms.retry.pastLimit(msg.deliveryCount))
+		if (terms.retry.pastLimit(msg.deliveryCount)) {
 			return this.ending.giveUp({ cause: "delivery-limit" });
+		}
 
 		return this.run(envelope, msg.deliveryCount);
 	}
@@ -77,8 +78,9 @@ export class WorkerAttempt {
 
 		switch (outcome.status) {
 			case "handled":
-				if (await this.settlement.acknowledge())
+				if (await this.settlement.acknowledge()) {
 					this.probe.handled(outcome.timing);
+				}
 
 				return;
 			case "undecodable":
@@ -103,8 +105,9 @@ export class WorkerAttempt {
 	): Promise<void> {
 		const { terms } = this.delivery;
 
-		if (terms.retry.exhaustedBy(attempt))
+		if (terms.retry.exhaustedBy(attempt)) {
 			return this.giveUp(cause, "handler", { cause: "exhausted" });
+		}
 
 		const delayMs = retryDelayMs({
 			deliveryCount: attempt,
@@ -117,11 +120,13 @@ export class WorkerAttempt {
 			leaseMs: terms.leaseMs,
 		});
 
-		if (expiresFirst)
+		if (expiresFirst) {
 			return this.giveUp(cause, "handler", { cause: "retention-deadline" });
+		}
 
-		if ((await this.ending.retry(cause, delayMs)) === "run-again")
+		if ((await this.ending.retry(cause, delayMs)) === "run-again") {
 			return this.run(envelope, attempt + 1);
+		}
 	}
 
 	private remainingMs(): number {

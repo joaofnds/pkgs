@@ -35,8 +35,9 @@ export class FakeConsumerList implements Pick<NatsConnection, "request"> {
 
 		this.offsets.push(offset);
 
-		for (const { before, change } of this.changes)
+		for (const { before, change } of this.changes) {
 			if (before === this.offsets.length) change(this.names);
+		}
 
 		const page = this.names.slice(offset, offset + this.pageSize);
 

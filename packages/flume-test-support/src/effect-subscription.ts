@@ -31,8 +31,9 @@ export function subscribeEffects({
 				await beforeEffect?.(key);
 				journal.commit(key);
 
-				for (const recordId of journal.records(key))
+				for (const recordId of journal.records(key)) {
 					ledger.observe({ destination, key, kind: "effect", recordId });
+				}
 			},
 		},
 	});

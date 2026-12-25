@@ -7,8 +7,9 @@ export type Library = (typeof libraries)[number];
 
 export function libraryOf(project: string): Library {
 	const library = libraries.find((name) => project === `@joaofnds/${name}`);
-	if (library === undefined)
+	if (library === undefined) {
 		throw new ReleaseRefusedError(`${project} is no flume library`);
+	}
 
 	return library;
 }

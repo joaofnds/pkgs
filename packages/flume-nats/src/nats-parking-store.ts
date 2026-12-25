@@ -128,8 +128,9 @@ function rangeOf({ after, limit }: ParkingPage): ParkedRange {
 
 function sequenceAfter(position: string): number {
 	const sequence = Number(position);
-	if (!SEQUENCE.test(position) || !Number.isSafeInteger(sequence + 1))
+	if (!SEQUENCE.test(position) || !Number.isSafeInteger(sequence + 1)) {
 		throw new UnlistedPositionError(position);
+	}
 
 	return sequence + 1;
 }

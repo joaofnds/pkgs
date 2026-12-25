@@ -38,8 +38,9 @@ export function destinationOn(
 		readonly instanceId: string;
 	},
 ): LedgerDestination {
-	if (delivery !== DeliveryMode.Broadcast)
+	if (delivery !== DeliveryMode.Broadcast) {
 		return { topic, namespace, subscription };
+	}
 
 	return { topic, namespace, subscription, instanceId };
 }

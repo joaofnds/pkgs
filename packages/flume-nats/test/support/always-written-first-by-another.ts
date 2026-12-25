@@ -6,11 +6,12 @@ export function alwaysWrittenFirstByAnother(
 ): JetStreamClient {
 	return new Proxy(client, {
 		get(target, property) {
-			if (property === "publish")
+			if (property === "publish") {
 				return async (...args: Parameters<JetStreamClient["publish"]>) => {
 					await target.publish(subject, JSON.stringify({}));
 					return target.publish(...args);
 				};
+			}
 
 			const value = Reflect.get(target, property, target);
 

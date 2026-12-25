@@ -12,8 +12,9 @@ export function admitParking({ topic, subscription }: RedrivenEntries): void {
 	active(topic, TopicEntry.decode);
 
 	const { settings } = active(subscription, SubscriptionEntry.decode);
-	if (settings.delivery === DeliveryMode.Broadcast)
+	if (settings.delivery === DeliveryMode.Broadcast) {
 		throw new ParkingRejectedError("broadcast");
+	}
 }
 
 function active<E extends TopologyEntry>(
@@ -35,8 +36,9 @@ function decoded<E extends TopologyEntry>(
 	try {
 		return decode(bytes);
 	} catch (cause) {
-		if (cause instanceof UnreadableRecordEntryError)
+		if (cause instanceof UnreadableRecordEntryError) {
 			throw new ParkingRejectedError(cause.reason, cause);
+		}
 
 		throw cause;
 	}

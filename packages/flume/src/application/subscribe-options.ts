@@ -46,11 +46,12 @@ export function parseSubscribeOptions({
 }
 
 function retryPolicy(retry: RetryOptions): RetryPolicy {
-	if (typeof retry !== "object" || retry === null)
+	if (typeof retry !== "object" || retry === null) {
 		throw new InvalidDeclarationError({
 			field: "subscription.retry",
 			requirement: "an object of retry options",
 		});
+	}
 
 	const { maxAttempts = DEFAULT_MAX_ATTEMPTS, ...unsupported } = retry;
 

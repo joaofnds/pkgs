@@ -133,10 +133,11 @@ export class FailoverServers implements AsyncDisposable {
 			await limitMemory(this.replica, replicaMaxmemory);
 
 			const held = await usedMemory(this.replica);
-			if (held < replicaMaxmemory * GUARD_THRESHOLD)
+			if (held < replicaMaxmemory * GUARD_THRESHOLD) {
 				throw new Error(
 					`the replica holds ${held} of a maxmemory of ${replicaMaxmemory}, below the guard's threshold`,
 				);
+			}
 
 			return replicaMaxmemory;
 		} finally {

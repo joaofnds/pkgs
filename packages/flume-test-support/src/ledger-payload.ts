@@ -18,8 +18,9 @@ export function parseLedgerPayload(payload: unknown): LedgerPayload {
 		typeof payload.ledgerKey === "string" &&
 		"ledgerTopic" in payload &&
 		typeof payload.ledgerTopic === "string"
-	)
+	) {
 		return { ledgerKey: payload.ledgerKey, ledgerTopic: payload.ledgerTopic };
+	}
 
 	throw new Error("the payload carries no ledger key and topic");
 }

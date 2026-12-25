@@ -71,11 +71,12 @@ export class Subscription {
 }
 
 function validDelivery(delivery: DeliveryMode): DeliveryMode {
-	if (!isDeliveryMode(delivery))
+	if (!isDeliveryMode(delivery)) {
 		throw new InvalidDeclarationError({
 			field: "subscription.delivery",
 			requirement: "competing or broadcast",
 		});
+	}
 
 	return delivery;
 }
@@ -84,27 +85,30 @@ function validStart(
 	from: SubscriptionStart,
 	delivery: DeliveryMode,
 ): SubscriptionStart {
-	if (!isSubscriptionStart(from))
+	if (!isSubscriptionStart(from)) {
 		throw new InvalidDeclarationError({
 			field: "subscription.from",
 			requirement: "new or retained",
 		});
+	}
 
-	if (from === "retained" && delivery === DeliveryMode.Broadcast)
+	if (from === "retained" && delivery === DeliveryMode.Broadcast) {
 		throw new InvalidDeclarationError({
 			field: "subscription.from",
 			requirement: "new on a broadcast subscription",
 		});
+	}
 
 	return from;
 }
 
 function validRetry(retry: RetryPolicy): RetryPolicy {
-	if (!(retry instanceof RetryPolicy))
+	if (!(retry instanceof RetryPolicy)) {
 		throw new InvalidDeclarationError({
 			field: "subscription.retry",
 			requirement: "a RetryPolicy",
 		});
+	}
 
 	return retry;
 }
@@ -114,31 +118,34 @@ function validHandler(handler: EventHandler): EventHandler {
 		typeof handler !== "object" ||
 		handler === null ||
 		typeof handler.handle !== "function"
-	)
+	) {
 		throw new InvalidDeclarationError({
 			field: "subscription.handler",
 			requirement: "an object with a handle method",
 		});
+	}
 
 	return handler;
 }
 
 function validSlots(slots: number): number {
-	if (!Number.isSafeInteger(slots) || slots < 1)
+	if (!Number.isSafeInteger(slots) || slots < 1) {
 		throw new InvalidDeclarationError({
 			field: "subscription.slots",
 			requirement: "an integer of at least 1",
 		});
+	}
 
 	return slots;
 }
 
 function validLease(leaseMs: number): number {
-	if (!isLeaseMs(leaseMs))
+	if (!isLeaseMs(leaseMs)) {
 		throw new InvalidDeclarationError({
 			field: "subscription.leaseMs",
 			requirement: `an integer from ${MIN_LEASE_MS} through ${MAX_LEASE_MS} ms`,
 		});
+	}
 
 	return leaseMs;
 }
@@ -154,21 +161,23 @@ function validHandlerDeadline(handlerDeadlineMs: number): number {
 			MIN_HANDLER_DEADLINE_MS,
 			MAX_HANDLER_DEADLINE_MS,
 		)
-	)
+	) {
 		throw new InvalidDeclarationError({
 			field: "subscription.handlerDeadlineMs",
 			requirement: `an integer from ${MIN_HANDLER_DEADLINE_MS} through ${MAX_HANDLER_DEADLINE_MS} ms`,
 		});
+	}
 
 	return handlerDeadlineMs;
 }
 
 function validParkingAge(parkingAgeMs: number): number {
-	if (!isParkingAgeMs(parkingAgeMs))
+	if (!isParkingAgeMs(parkingAgeMs)) {
 		throw new InvalidDeclarationError({
 			field: "subscription.parkingAgeMs",
 			requirement: `an integer from ${MIN_PARKING_AGE_MS} through ${MAX_PARKING_AGE_MS} ms`,
 		});
+	}
 
 	return parkingAgeMs;
 }

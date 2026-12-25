@@ -49,8 +49,11 @@ export class LossCheckedReader implements PreparedConsumer {
 	}
 
 	private ended(outcome: ConsumerOutcome): void {
-		if (isLoss(outcome)) void this.explain(outcome);
-		else this.owner.end(outcome);
+		if (isLoss(outcome)) {
+			void this.explain(outcome);
+		} else {
+			this.owner.end(outcome);
+		}
 	}
 
 	private async explain(loss: ConsumerOutcome): Promise<void> {

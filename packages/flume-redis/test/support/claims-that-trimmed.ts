@@ -9,8 +9,9 @@ export function claimsThatTrimmed(
 
 	for (const command of commands) {
 		const [name, target] = command.args;
-		if (name === "SET" && target === key)
+		if (name === "SET" && target === key) {
 			lastClaim.set(command.connection, command);
+		}
 		const trims =
 			name === "XTRIM" && target === stream && !command.args.includes("~");
 		const claim = lastClaim.get(command.connection);

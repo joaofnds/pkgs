@@ -46,11 +46,13 @@ export class DeclaredTopics {
 
 	async confirm(topic: Topic, eventId: EventId): Promise<void> {
 		const entry = await this.maybeEntry(topic, eventId);
-		if (entry === undefined)
+		if (entry === undefined) {
 			throw new PublishRejectedError("not-declared", eventId);
+		}
 
-		if (entry.state === "retired")
+		if (entry.state === "retired") {
 			throw new PublishRejectedError("retired", eventId);
+		}
 
 		this.govern(new Map([[topic.name, entry.settings]]));
 		this.add(topic);
@@ -97,8 +99,9 @@ export class DeclaredTopics {
 		try {
 			return TopicEntry.decode(stored.bytes);
 		} catch (cause) {
-			if (cause instanceof UnreadableRecordEntryError)
+			if (cause instanceof UnreadableRecordEntryError) {
 				throw new PublishRejectedError(cause.reason, eventId, cause);
+			}
 
 			throw cause;
 		}

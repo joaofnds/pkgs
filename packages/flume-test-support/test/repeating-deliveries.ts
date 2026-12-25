@@ -13,9 +13,11 @@ export function repeatingDeliveries(
 			delivered: (_sub, message) =>
 				altered(message, {
 					ack: async () => {
-						if (repeating() && message.deliveryCount < DELIVERIES)
+						if (repeating() && message.deliveryCount < DELIVERIES) {
 							await message.nack(0);
-						else await message.ack();
+						} else {
+							await message.ack();
+						}
 					},
 				}),
 		});

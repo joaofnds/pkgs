@@ -131,8 +131,9 @@ export class TopologyUpkeep {
 
 		if (address.kind === "topic") topics.forget(address.topic);
 
-		for (const subscription of registrations.subscriptionsAt(address))
+		for (const subscription of registrations.subscriptionsAt(address)) {
 			worker.end({ subscription, reason: "retired" });
+		}
 	}
 
 	private reportUnread({ address, source, cause }: UnreadEntry): void {
@@ -143,7 +144,8 @@ export class TopologyUpkeep {
 			return;
 		}
 
-		for (const subscription of registrations.subscriptionsAt(address))
+		for (const subscription of registrations.subscriptionsAt(address)) {
 			worker.refuse(subscription, cause);
+		}
 	}
 }

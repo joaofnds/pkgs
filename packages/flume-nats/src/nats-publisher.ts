@@ -36,8 +36,9 @@ export class NatsPublisher implements Publisher {
 	async publish(topic: Topic, body: Bytes, eventId: EventId): Promise<void> {
 		const { streams, deduplication } = this.options;
 		const session = this.options.maybeSession();
-		if (!session?.state.connected)
+		if (!session?.state.connected) {
 			throw new PublishRefusedError("disconnected", eventId);
+		}
 
 		try {
 			await streams.publish({
@@ -65,14 +66,17 @@ async function publishFailure(
 ): Promise<unknown> {
 	if (cause instanceof PublishRejectedError) return cause;
 
-	if (deniedPermission(cause))
+	if (deniedPermission(cause)) {
 		return new PublishRejectedError("permission", eventId, cause);
+	}
 
-	if (reachedStreamLimit(cause) || reachedServerLimit(cause))
+	if (reachedStreamLimit(cause) || reachedServerLimit(cause)) {
 		return new PublishRefusedError("full", eventId, cause);
+	}
 
-	if (foundNoResponder(cause))
+	if (foundNoResponder(cause)) {
 		return new PublishRefusedError("unavailable", eventId, cause);
+	}
 
 	await Promise.allSettled([flushed(connection)]);
 

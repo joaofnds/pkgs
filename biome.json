@@ -179,6 +179,7 @@
 		}
 	],
 	"plugins": [
+		"./biome-plugins/body-on-another-line-has-braces.grit",
 		{
 			"path": "./biome-plugins/ambient-time-and-randomness.grit",
 			"includes": [

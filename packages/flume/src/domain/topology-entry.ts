@@ -42,10 +42,11 @@ export abstract class TopologyEntry<S extends EntrySettings = EntrySettings> {
 	private readonly laterFields: TopologyEntryProps<S>["laterFields"];
 
 	protected constructor(props: TopologyEntryProps<S>) {
-		if (!isServerTime(props.declaredAt))
+		if (!isServerTime(props.declaredAt)) {
 			throw new RangeError(
 				`declaredAt must be a server time in whole milliseconds, got ${props.declaredAt}`,
 			);
+		}
 
 		this.owner = props.owner;
 		this.declaredAt = props.declaredAt;
@@ -114,19 +115,23 @@ export function decodedProps<S extends EntrySettings>(
 		typeof version !== "number" ||
 		!Number.isSafeInteger(version) ||
 		version < 1
-	)
+	) {
 		throw new InvalidRecordEntryError("version");
+	}
 
-	if (version !== TOPOLOGY_ENTRY_VERSION)
+	if (version !== TOPOLOGY_ENTRY_VERSION) {
 		throw new UnsupportedRecordVersionError(version);
+	}
 
 	if (!isName(owner, "namespace")) throw new InvalidRecordEntryError("owner");
 
-	if (!isServerTime(declaredAt))
+	if (!isServerTime(declaredAt)) {
 		throw new InvalidRecordEntryError("declaredAt");
+	}
 
-	if (state !== "active" && state !== "retired")
+	if (state !== "active" && state !== "retired") {
 		throw new InvalidRecordEntryError("state");
+	}
 
 	if (!isRecord(settings)) throw new InvalidRecordEntryError("settings");
 

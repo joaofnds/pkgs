@@ -38,8 +38,11 @@ export class RetentionSweeper {
 		for (const [name, retention] of retentions) {
 			const governed = this.turns.get(name);
 
-			if (governed === undefined) this.add(new Topic(name), retention);
-			else governed.govern(retention);
+			if (governed === undefined) {
+				this.add(new Topic(name), retention);
+			} else {
+				governed.govern(retention);
+			}
 		}
 	}
 

@@ -3,8 +3,9 @@ import { FailureObservation } from "./failure-observation";
 export function observeFailure(error: unknown): FailureObservation {
 	if (Error.isError(error)) return observeError(error);
 
-	if (typeof error === "object" && error !== null)
+	if (typeof error === "object" && error !== null) {
 		return thrownValue("Non-Error object thrown");
+	}
 
 	return thrownValue(String(error));
 }
@@ -23,8 +24,9 @@ function observeError(error: Error): FailureObservation {
 }
 
 function messageOf(error: Error): string {
-	if (error.message !== "" || !(error instanceof AggregateError))
+	if (error.message !== "" || !(error instanceof AggregateError)) {
 		return String(error.message);
+	}
 
 	return error.errors.map((cause) => observeFailure(cause).message).join(", ");
 }

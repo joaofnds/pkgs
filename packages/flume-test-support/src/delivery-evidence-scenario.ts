@@ -52,10 +52,11 @@ export async function deliveryEvidenceScenario(
 	if (
 		controls.interruptBeforeAck &&
 		controls.settleWithinMs <= controls.leaseMs
-	)
+	) {
 		throw new RangeError(
 			"the settle bound must exceed the lease, since the interrupted event comes again only once its lease ends",
 		);
+	}
 
 	return new DeliveryEvidenceRun(controls).result();
 }
@@ -162,8 +163,9 @@ class DeliveryEvidenceRun {
 		phase: DeliveryEvidencePhase,
 		key: string,
 	): Promise<void> {
-		if (key === PARKED)
+		if (key === PARKED) {
 			throw new PermanentFailure("the handler refuses this event");
+		}
 
 		if (key === INTERRUPTED && phase === "initial") {
 			this.interruptedRunning = true;
@@ -186,10 +188,11 @@ class DeliveryEvidenceRun {
 		destination,
 	}: OpenedInstance): Promise<void> {
 		for (const parked of await this.parked(app)) {
-			if (parked.kind !== "dead-letter")
+			if (parked.kind !== "dead-letter") {
 				throw new Error("the broker parked a record it could not read", {
 					cause: parked.error,
 				});
+			}
 
 			this.ledger.observe({
 				destination,

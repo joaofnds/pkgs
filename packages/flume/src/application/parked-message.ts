@@ -27,12 +27,13 @@ export interface UndecodableParkedRecord {
 export type ParkedMessage = ParkedDeadLetter | UndecodableParkedRecord;
 
 export function parkedMessage(entry: ParkedEntry): ParkedMessage {
-	if (entry.kind === "unreadable")
+	if (entry.kind === "unreadable") {
 		return {
 			kind: "undecodable",
 			position: entry.position,
 			error: entry.error,
 		};
+	}
 
 	let letter: DeadLetter;
 	try {
@@ -42,8 +43,9 @@ export function parkedMessage(entry: ParkedEntry): ParkedMessage {
 			error instanceof InvalidDeadLetterError ||
 			error instanceof TruncatedDeadLetterError ||
 			error instanceof FrameTooLargeError
-		)
+		) {
 			return { kind: "undecodable", position: entry.position, error };
+		}
 
 		throw error;
 	}

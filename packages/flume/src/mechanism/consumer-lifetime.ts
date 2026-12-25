@@ -42,8 +42,11 @@ export class ConsumerLifetime implements ConsumerObservation {
 	observeTerminal(listener: (outcome: ConsumerOutcome) => void): void {
 		const state = this.current;
 
-		if (hasEnded(state)) observeSafely(() => listener(state));
-		else this.listeners.add(listener);
+		if (hasEnded(state)) {
+			observeSafely(() => listener(state));
+		} else {
+			this.listeners.add(listener);
+		}
 	}
 
 	observeReadFailures(listener: (cause: unknown) => void): void {
@@ -51,8 +54,9 @@ export class ConsumerLifetime implements ConsumerObservation {
 	}
 
 	readFailed(cause: unknown): void {
-		for (const listener of this.readFailureListeners)
+		for (const listener of this.readFailureListeners) {
 			observeSafely(() => listener(cause));
+		}
 	}
 
 	observeSweepFailures(listener: (cause: unknown) => void): void {
@@ -60,18 +64,21 @@ export class ConsumerLifetime implements ConsumerObservation {
 	}
 
 	sweepFailed(cause: unknown): void {
-		for (const listener of this.sweepFailureListeners)
+		for (const listener of this.sweepFailureListeners) {
 			observeSafely(() => listener(cause));
+		}
 	}
 
 	run(): void {
-		if (this.current.status === "starting")
+		if (this.current.status === "starting") {
 			this.current = Object.freeze({ status: "running" });
+		}
 	}
 
 	drain(): void {
-		if (!hasEnded(this.current))
+		if (!hasEnded(this.current)) {
 			this.current = Object.freeze({ status: "stopping" });
+		}
 	}
 
 	stop(): void {

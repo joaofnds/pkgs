@@ -8,8 +8,9 @@ export class ReadsTombstonesAsAbsent extends TopologyStoreDecorator {
 	): Promise<StoredEntry> {
 		const stored = await this.inner.readEntry(address);
 		const entry = readRecordEntry(stored);
-		if (entry.kind === "present" && entry.state === "retired")
+		if (entry.kind === "present" && entry.state === "retired") {
 			return { kind: "absent" };
+		}
 
 		return stored;
 	}

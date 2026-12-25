@@ -24,11 +24,12 @@ export class TopicDeclarer {
 		);
 		if (recorded === undefined) return;
 
-		if (recorded.owner !== declaration.owner)
+		if (recorded.owner !== declaration.owner) {
 			throw new InvalidDeclarationError({
 				field: "recreate",
 				requirement: `topics this namespace owns, and ${declaration.topic.name} is owned by ${recorded.owner}`,
 			});
+		}
 
 		recorded.requireSameStrategy(declaration);
 	}

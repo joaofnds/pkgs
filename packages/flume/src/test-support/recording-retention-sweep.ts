@@ -107,8 +107,9 @@ export class RecordingRetentionSweep implements RetentionSweep {
 		if (
 			this.failingTopic === undefined ||
 			this.failingTopic.equals(sweep.topic)
-		)
+		) {
 			throw this.failure;
+		}
 	}
 
 	async gaps(topic: Topic): Promise<readonly SubscriptionGaps[]> {

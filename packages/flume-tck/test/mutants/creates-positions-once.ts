@@ -18,8 +18,9 @@ export class CreatesPositionsOnce extends TopologyStoreDecorator {
 		subscription: Subscription,
 		start: SubscriptionStart,
 	): Promise<PresentPosition> {
-		if (this.created.has(subscription.key()))
+		if (this.created.has(subscription.key())) {
 			return { kind: "present", settings: [] };
+		}
 
 		this.created.add(subscription.key());
 

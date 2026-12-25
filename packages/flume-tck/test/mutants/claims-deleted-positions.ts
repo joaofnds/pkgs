@@ -36,8 +36,9 @@ export class ClaimsDeletedPositions extends TopologyStoreDecorator {
 	override async inspectPosition(
 		subscription: Subscription,
 	): Promise<PositionResource> {
-		if (this.claimed.has(subscription.key()))
+		if (this.claimed.has(subscription.key())) {
 			return { kind: "absent", lost: ["messages", "parking"] };
+		}
 
 		return this.inner.inspectPosition(subscription);
 	}

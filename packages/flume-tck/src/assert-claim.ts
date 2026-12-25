@@ -6,6 +6,7 @@ export function assertClaim<T>(props: {
 	readonly actual: T;
 	readonly expected: NoInfer<T>;
 }): void {
-	if (!isDeepStrictEqual(props.actual, props.expected))
+	if (!isDeepStrictEqual(props.actual, props.expected)) {
 		throw new ContractViolationError(props);
+	}
 }

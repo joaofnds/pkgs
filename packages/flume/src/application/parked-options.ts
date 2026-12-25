@@ -38,9 +38,10 @@ export function parkingRefusal(
 }
 
 function requireParkedLimit(field: string, limit: number): void {
-	if (!isIntegerWithin(limit, 1, MAX_PARKED_LIMIT))
+	if (!isIntegerWithin(limit, 1, MAX_PARKED_LIMIT)) {
 		throw new InvalidFlumeConfigurationError({
 			field,
 			requirement: `an integer from 1 through ${MAX_PARKED_LIMIT}`,
 		});
+	}
 }

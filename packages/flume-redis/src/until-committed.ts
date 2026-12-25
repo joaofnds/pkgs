@@ -22,8 +22,9 @@ export async function untilCommitted<T>(
 		} catch (cause) {
 			if (!(cause instanceof WatchError)) throw cause;
 
-			if (aborted === MAX_ATTEMPTS)
+			if (aborted === MAX_ATTEMPTS) {
 				throw new TransactionContendedError(aborted, cause);
+			}
 		}
 
 		await pause(contentionDelayMs(random, aborted), { clock, signals });

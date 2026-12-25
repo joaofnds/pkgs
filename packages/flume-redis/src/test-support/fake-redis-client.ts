@@ -125,10 +125,11 @@ export class FakeRedisClient extends EventEmitter implements LinkedConnection {
 	private answered(): Promise<void> {
 		if (this.answer === "reply") return Promise.resolve();
 
-		if (this.answer === "refusal")
+		if (this.answer === "refusal") {
 			return Promise.reject(
 				new ErrorReply("BUSY Redis is busy running a script"),
 			);
+		}
 
 		return this.leftUnanswered();
 	}

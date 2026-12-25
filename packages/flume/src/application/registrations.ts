@@ -26,11 +26,12 @@ export class Registrations {
 
 	addTopic(declaration: TopicDeclaration): void {
 		const { topic } = declaration;
-		if (this.topics.has(topic.name))
+		if (this.topics.has(topic.name)) {
 			throw new InvalidDeclarationError({
 				field: "topic",
 				requirement: `declared once per instance, and ${topic.name} already is`,
 			});
+		}
 
 		this.topics.set(topic.name, declaration);
 	}
@@ -51,18 +52,22 @@ export class Registrations {
 		const subscriptions: Subscription[] = [];
 
 		for (const address of addresses) {
-			if (address.kind === "topic") topics.push(this.declared(address.topic));
-			else subscriptions.push(this.registered(address.subscription));
+			if (address.kind === "topic") {
+				topics.push(this.declared(address.topic));
+			} else {
+				subscriptions.push(this.registered(address.subscription));
+			}
 		}
 
 		return { topics, subscriptions };
 	}
 
 	subscriptionsAt(address: TopologyEntryAddress): readonly Subscription[] {
-		if (address.kind === "topic")
+		if (address.kind === "topic") {
 			return [...this.subscriptions.values()].filter(({ topic }) =>
 				topic.equals(address.topic),
 			);
+		}
 
 		const subscription = this.maybeSubscription(address.subscription);
 
@@ -71,22 +76,24 @@ export class Registrations {
 
 	private declared(topic: Topic): TopicDeclaration {
 		const declaration = this.topics.get(topic.name);
-		if (declaration === undefined)
+		if (declaration === undefined) {
 			throw new InvalidDeclarationError({
 				field: "recreate",
 				requirement: `topics this instance declared, and ${topic.name} is not one`,
 			});
+		}
 
 		return declaration;
 	}
 
 	private registered(address: SubscriptionAddress): Subscription {
 		const subscription = this.maybeSubscription(address);
-		if (subscription === undefined)
+		if (subscription === undefined) {
 			throw new InvalidDeclarationError({
 				field: "recreate",
 				requirement: `subscriptions this instance registered, and ${address.topic.name} ${address.name} is not one`,
 			});
+		}
 
 		return subscription;
 	}

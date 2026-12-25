@@ -65,8 +65,9 @@ export class StreamLeaders {
 		for (const { name } of await listedConsumers(
 			this.inspector.connection,
 			this.stream,
-		))
+		)) {
 			await this.moveConsumer(name, leader);
+		}
 
 		return leader;
 	}
@@ -123,8 +124,9 @@ export class StreamLeaders {
 				JSON.stringify({ placement: { preferred: server } }),
 			)
 		).json<StepDownReply>();
-		if (reply.success !== true)
+		if (reply.success !== true) {
 			throw new Error(`${api} was refused: ${reply.error?.description}`);
+		}
 
 		await pollUntil(
 			`${server} leads after ${api}`,
@@ -137,10 +139,11 @@ export class StreamLeaders {
 
 function clusterServer(leader: string | undefined): NatsClusterServer {
 	const server = NatsCluster.servers.find((name) => name === leader);
-	if (server === undefined)
+	if (server === undefined) {
 		throw new Error(
 			`the stream's leader is ${leader}, not one of ${NatsCluster.servers.join(", ")}`,
 		);
+	}
 
 	return server;
 }
@@ -155,8 +158,9 @@ async function maybeAnswered<T>(
 			error instanceof TimeoutError ||
 			error instanceof ConsumerListIncompleteError ||
 			isApiError(error, SYSTEM_TEMPORARILY_UNAVAILABLE)
-		)
+		) {
 			return undefined;
+		}
 
 		throw error;
 	}

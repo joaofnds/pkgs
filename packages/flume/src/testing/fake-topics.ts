@@ -33,8 +33,9 @@ export class FakeTopics {
 		const settings = this.settings.get(topic.name) ?? [];
 
 		this.settings.set(topic.name, settings);
-		if (!this.retentions.has(topic.name))
+		if (!this.retentions.has(topic.name)) {
 			this.retentions.set(topic.name, retention);
+		}
 
 		return { kind: "present", settings };
 	}

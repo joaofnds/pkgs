@@ -126,8 +126,9 @@ export class NatsBroker implements Broker {
 	}
 
 	async connect(signal: AbortSignal): Promise<void> {
-		if (this.connecting || this.session)
+		if (this.connecting || this.session) {
 			throw new NatsBrokerAlreadyConnectedError();
+		}
 
 		const controller = new AbortController();
 		const attempt = this.establish(

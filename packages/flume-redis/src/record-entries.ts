@@ -41,8 +41,9 @@ export class RecordEntries {
 		const key = entryKey(address);
 
 		return topologyWrite(this.control, async () => {
-			if (address.kind === "subscription")
+			if (address.kind === "subscription") {
 				await this.index(address.subscription);
+			}
 
 			const stored = await readStoredEntry(this.control, key);
 			if (stored.kind === "present") return stored.bytes;

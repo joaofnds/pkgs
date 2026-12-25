@@ -27,6 +27,7 @@ export async function requireBroadcastPositionKept(
 	if (
 		app.lossesReportedHere(destination) > 0 ||
 		!(await positions.has(position))
-	)
+	) {
 		throw new LostBroadcastPositionError(position);
+	}
 }

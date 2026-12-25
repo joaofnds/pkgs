@@ -66,22 +66,26 @@ function readable(source: ParkingSource): source is ReadableSource {
 }
 
 function validateDelivery({ deliveryCount, parkedAt }: ParkingDetails): void {
-	if (!isDeliveryCount(deliveryCount))
+	if (!isDeliveryCount(deliveryCount)) {
 		throw new InvalidDeadLetterError("delivery count");
+	}
 
-	if (Number.isNaN(parkedAt.getTime()))
+	if (Number.isNaN(parkedAt.getTime())) {
 		throw new InvalidDeadLetterError("parked at");
+	}
 }
 
 function validateUnreadable(
 	{ messageId, size }: UnreadableSource,
 	body: Uint8Array,
 ): void {
-	if (messageId === "" || !messageId.isWellFormed())
+	if (messageId === "" || !messageId.isWellFormed()) {
 		throw new InvalidDeadLetterError("message id");
+	}
 
-	if (!Number.isSafeInteger(size) || size < body.length)
+	if (!Number.isSafeInteger(size) || size < body.length) {
 		throw new InvalidDeadLetterError("size");
+	}
 }
 
 function envelopeIn(body: Uint8Array): Envelope {
@@ -114,17 +118,20 @@ function writeMetadata(details: ParkingDetails): Record<string, unknown> {
 function readSource(metadata: Record<string, unknown>): ParkingSource {
 	const { cause, messageId, size } = metadata;
 	if (isOneOf(READABLE_CAUSES, cause)) {
-		if (messageId !== undefined || size !== undefined)
+		if (messageId !== undefined || size !== undefined) {
 			throw new InvalidDeadLetterError("source");
+		}
 
 		return { cause };
 	}
 
-	if (!isOneOf(UNREADABLE_CAUSES, cause))
+	if (!isOneOf(UNREADABLE_CAUSES, cause)) {
 		throw new InvalidDeadLetterError("source");
+	}
 
-	if (typeof messageId !== "string")
+	if (typeof messageId !== "string") {
 		throw new InvalidDeadLetterError("message id");
+	}
 
 	if (typeof size !== "number") throw new InvalidDeadLetterError("size");
 
@@ -139,8 +146,9 @@ function readDestination(destination: unknown): SubscriptionAddress {
 		typeof topic !== "string" ||
 		typeof namespace !== "string" ||
 		typeof subscription !== "string"
-	)
+	) {
 		throw new InvalidDeadLetterError("destination");
+	}
 
 	try {
 		return new SubscriptionAddress({
@@ -169,8 +177,9 @@ function readMetadata(metadata: unknown): ParkingDetails {
 		typeof deliveryCount !== "number" ||
 		typeof parkedAt !== "number" ||
 		!Number.isInteger(parkedAt)
-	)
+	) {
 		throw new InvalidDeadLetterError("metadata");
+	}
 
 	return {
 		source: readSource(metadata),
@@ -194,8 +203,11 @@ export class DeadLetter {
 		const { source } = details;
 
 		validateDelivery(details);
-		if (readable(source)) this.eventId = envelopeIn(body).id;
-		else validateUnreadable(source, body);
+		if (readable(source)) {
+			this.eventId = envelopeIn(body).id;
+		} else {
+			validateUnreadable(source, body);
+		}
 
 		const metadata = encoder.encode(JSON.stringify(writeMetadata(details)));
 
@@ -232,17 +244,20 @@ export class DeadLetter {
 	static parse(bytes: Uint8Array): DeadLetter {
 		validateFrameSize(bytes, MAX_PARKING_FRAME_BYTES);
 
-		if (bytes.length < HEADER_BYTES)
+		if (bytes.length < HEADER_BYTES) {
 			throw new TruncatedDeadLetterError(bytes.length);
+		}
 
 		const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-		if (view.getUint8(0) !== VERSION)
+		if (view.getUint8(0) !== VERSION) {
 			throw new InvalidDeadLetterError("version");
+		}
 
 		const metadataLength = view.getUint16(METADATA_LENGTH_OFFSET);
 		const metadataEnd = HEADER_BYTES + metadataLength;
-		if (bytes.length < metadataEnd)
+		if (bytes.length < metadataEnd) {
 			throw new TruncatedDeadLetterError(bytes.length);
+		}
 
 		const metadata = decodeMetadata(bytes.subarray(HEADER_BYTES, metadataEnd));
 

@@ -88,10 +88,11 @@ const TOPIC_AGE_MS = 60_000;
 export async function failoverScenario(
 	controls: FailoverControls,
 ): Promise<FailoverEvidence> {
-	if (controls.settleWithinMs <= controls.leaseMs)
+	if (controls.settleWithinMs <= controls.leaseMs) {
 		throw new RangeError(
 			"the settle bound must exceed the lease, since the claimant takes the held event only once the holder's lease ends",
 		);
+	}
 
 	return new FailoverRun(controls).result();
 }
@@ -345,12 +346,13 @@ class FailoverRun {
 			destination: receipt,
 			messageId: held.id,
 		});
-		if (onReplica !== held.deliveryCount)
+		if (onReplica !== held.deliveryCount) {
 			throw new UnreplicatedDeliveryError({
 				messageId: held.id,
 				deliveryCount: held.deliveryCount,
 				onReplica,
 			});
+		}
 	}
 
 	private async requireConfirmedStored(keys: readonly string[]): Promise<void> {
@@ -360,15 +362,17 @@ class FailoverRun {
 
 		const lost: string[] = [];
 
-		for (const [key, event] of confirmed)
+		for (const [key, event] of confirmed) {
 			if (!(await this.controls.storedEvents.has(event))) lost.push(key);
+		}
 
 		if (lost.length > 0) throw new LostConfirmedEmitsError(lost);
 	}
 
 	private requireHeldMessage(): DeliveredMessage {
-		if (this.heldMessage === undefined)
+		if (this.heldMessage === undefined) {
 			throw new Error("the holder recorded no delivery of the held event");
+		}
 
 		return this.heldMessage;
 	}

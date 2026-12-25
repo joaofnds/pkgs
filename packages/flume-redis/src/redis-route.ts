@@ -47,7 +47,7 @@ export class RedisRoute {
 			route === "topic" ? topicStreamKey(sub.topic) : redriveStreamKey(sub);
 		this.group = position.group;
 		this.consumer = position.consumer;
-		if (route === "redrive" || terms.removesAcknowledged)
+		if (route === "redrive" || terms.removesAcknowledged) {
 			this.trim = new AcknowledgedTrim({
 				control,
 				topic: sub.topic,
@@ -55,6 +55,7 @@ export class RedisRoute {
 				instance,
 				failed: context.sweepFailed,
 			});
+		}
 		this.settlement = new RedisSettlement({
 			sub,
 			stream: this.stream,

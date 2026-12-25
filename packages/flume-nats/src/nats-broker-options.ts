@@ -50,32 +50,36 @@ export function validateNatsBrokerOptions(
 
 	refuseUnsupportedOptions(unsupported);
 
-	if (!isServerList(servers))
+	if (!isServerList(servers)) {
 		throw new InvalidFlumeConfigurationError({
 			field: "servers",
 			requirement:
 				"a non-empty list of URLs of one protocol, nats: or tls:, each naming a host and no credentials, which the authenticator option takes",
 		});
+	}
 
-	if (!isReplicaCount(replicas))
+	if (!isReplicaCount(replicas)) {
 		throw new InvalidFlumeConfigurationError({
 			field: "replicas",
 			requirement: `an integer from 1 through ${MAX_REPLICAS}`,
 		});
+	}
 
-	if (authenticator !== undefined && !isAuthenticator(authenticator))
+	if (authenticator !== undefined && !isAuthenticator(authenticator)) {
 		throw new InvalidFlumeConfigurationError({
 			field: "authenticator",
 			requirement: "a function or a non-empty list of functions",
 		});
+	}
 
 	validatePort("probe", probe, PROBE_PORT);
 
-	if (deduplication !== undefined && typeof deduplication !== "boolean")
+	if (deduplication !== undefined && typeof deduplication !== "boolean") {
 		throw new InvalidFlumeConfigurationError({
 			field: "deduplication",
 			requirement: "a boolean",
 		});
+	}
 }
 
 function isServerList(servers: unknown): boolean {
@@ -109,11 +113,12 @@ function isReplicaCount(replicas: unknown): boolean {
 }
 
 function isAuthenticator(authenticator: unknown): boolean {
-	if (Array.isArray(authenticator))
+	if (Array.isArray(authenticator)) {
 		return (
 			authenticator.length > 0 &&
 			authenticator.every((entry) => typeof entry === "function")
 		);
+	}
 
 	return typeof authenticator === "function";
 }

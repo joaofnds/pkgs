@@ -76,9 +76,11 @@ export class LoadFleet {
 	): Promise<void> {
 		this.workers = Array.from({ length: WORKERS }, () => this.instance());
 
-		for (const worker of this.workers)
-			for (const subscription of subscriptions)
+		for (const worker of this.workers) {
+			for (const subscription of subscriptions) {
 				this.subscribe(worker, subscription);
+			}
+		}
 
 		await Promise.all(this.workers.map(({ flume }) => flume.start()));
 	}
@@ -123,8 +125,9 @@ export class LoadFleet {
 		const { clock, drainWithinMs } = this.controls;
 		const deadline = new Deadline(clock, drainWithinMs);
 
-		while (this.handledCount < count && !deadline.passed)
+		while (this.handledCount < count && !deadline.passed) {
 			await elapsed(LOOK_AGAIN_AFTER_MS, clock);
+		}
 
 		await this.ledger.verifyNow();
 	}

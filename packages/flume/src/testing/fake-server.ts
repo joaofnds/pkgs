@@ -7,8 +7,9 @@ export class FakeServer extends FakeServerState {
 	private readonly brokers = new Map<string, FakeBroker>();
 
 	readonly connect = (instance: FlumeInstance): FakeBroker => {
-		if (this.brokers.has(instance.id))
+		if (this.brokers.has(instance.id)) {
 			throw new FakeBrokerMisuseError("instance-connected", instance.id);
+		}
 
 		const broker = new FakeBroker(instance, this);
 
@@ -24,8 +25,9 @@ export class FakeServer extends FakeServerState {
 
 	broker(instanceId: string): FakeBroker {
 		const broker = this.brokers.get(instanceId);
-		if (!broker)
+		if (!broker) {
 			throw new FakeBrokerMisuseError("instance-not-connected", instanceId);
+		}
 
 		return broker;
 	}

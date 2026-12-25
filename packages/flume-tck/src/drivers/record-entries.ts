@@ -118,12 +118,13 @@ export class RecordEntries {
 			current: stored,
 			next: rewritten(stored),
 		});
-		if (!replaced)
+		if (!replaced) {
 			throw new ContractViolationError({
 				claim: "an entry written over the entry just read replaces it",
 				actual: replaced,
 				expected: true,
 			});
+		}
 	}
 
 	private async entry(address: TopologyEntryAddress): Promise<RecordEntry> {
@@ -134,12 +135,13 @@ export class RecordEntries {
 	private async presentBytes(address: TopologyEntryAddress): Promise<Bytes> {
 		const broker = await this.direct.broker();
 		const stored = await broker.topology.readEntry(address);
-		if (stored.kind === "absent")
+		if (stored.kind === "absent") {
 			throw new ContractViolationError({
 				claim: "the declared resource has a record entry",
 				actual: stored,
 				expected: "a present entry",
 			});
+		}
 
 		return stored.bytes;
 	}

@@ -17,11 +17,12 @@ export function parseDeclareOptions({
 }: DeclareOptions) {
 	refuseUnsupportedOptions(unsupported, "declare");
 
-	if (reconcile && recreate.length > 0)
+	if (reconcile && recreate.length > 0) {
 		throw new InvalidDeclarationError({
 			field: "recreate",
 			requirement: "a declaration of its own, apart from a reconcile",
 		});
+	}
 
 	const bounds = parseCallBounds("declare", { signal, deadlineMs });
 

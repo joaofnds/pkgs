@@ -54,9 +54,10 @@ export class FakeParkingStore implements ParkingStore {
 		signal.throwIfAborted();
 		this.connection.requireReadable();
 
-		if (this.holding)
+		if (this.holding) {
 			await pendingUntil(
 				AbortSignal.any([this.connection.untilClosed, signal]),
 			);
+		}
 	}
 }

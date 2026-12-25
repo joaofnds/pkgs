@@ -8,7 +8,8 @@ export function ordersWith(
 ): (instance: Flume) => void {
 	return (instance) => {
 		instance.topic("orders");
-		for (const name of subscriptions)
+		for (const name of subscriptions) {
 			subscribeToOrders(instance, name, options);
+		}
 	};
 }

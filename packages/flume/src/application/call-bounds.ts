@@ -14,11 +14,12 @@ export function parseCallBounds(
 ) {
 	requireTimerDelay(`${operation}.deadlineMs`, deadlineMs);
 
-	if (signal !== undefined && !(signal instanceof AbortSignal))
+	if (signal !== undefined && !(signal instanceof AbortSignal)) {
 		throw new InvalidFlumeConfigurationError({
 			field: `${operation}.signal`,
 			requirement: "an AbortSignal",
 		});
+	}
 
 	return { signal, deadlineMs };
 }

@@ -21,8 +21,9 @@ export class ScriptedDials {
 	}
 
 	fails(...causes: readonly Error[]): void {
-		for (const cause of causes)
+		for (const cause of causes) {
 			this.answersLeft.push(() => Promise.reject(cause));
+		}
 	}
 
 	async dialsAfterEach({

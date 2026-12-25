@@ -61,8 +61,9 @@ export class SweepIntents {
 			const losses = await find(connection);
 			const transaction = connection.multi();
 
-			for (const { field, count } of losses.map(increment))
+			for (const { field, count } of losses.map(increment)) {
 				transaction.hIncrBy(gapsKey(topic), field, count);
+			}
 
 			transaction.xDel(intents, id);
 			await transaction.exec();
@@ -148,8 +149,9 @@ async function unknownGaps(
 
 	for (const { name } of groups) {
 		const subscription = maybeSubscriptionOfPosition(topic, String(name));
-		if (subscription !== undefined)
+		if (subscription !== undefined) {
 			subscriptions.set(subscription.key(), subscription);
+		}
 	}
 
 	return [...subscriptions.values()].map((subscription) => ({

@@ -26,8 +26,9 @@ export function storedEventsIn(read: JetStreamRead): StoredEvents {
 
 				for (let seq = state.first_seq; seq <= state.last_seq; seq++) {
 					const stored = await manager.streams.getMessage(stream, { seq });
-					if (stored && Envelope.parse(stored.data).id.value === eventId)
+					if (stored && Envelope.parse(stored.data).id.value === eventId) {
 						return true;
+					}
 				}
 
 				return false;
@@ -41,8 +42,9 @@ export function positionsIn(read: JetStreamRead): BroadcastPositions {
 			read(async (manager) => {
 				const stream = topicStreamName(position.subscription.topic);
 
-				for await (const { name } of manager.consumers.list(stream))
+				for await (const { name } of manager.consumers.list(stream)) {
 					if (name === instancePositionName(position)) return true;
+				}
 
 				return false;
 			}),

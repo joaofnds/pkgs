@@ -17,8 +17,9 @@ export class EchoServer {
 
 	get url(): string {
 		const address = this.server.address();
-		if (address === null || typeof address === "string")
+		if (address === null || typeof address === "string") {
 			throw new Error("echo server is not listening");
+		}
 
 		return `echo://127.0.0.1:${address.port}`;
 	}

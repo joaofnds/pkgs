@@ -65,16 +65,19 @@ const WAITING = keysForEverySlot("waiting");
 export async function longOutageScenario(
 	controls: LongOutageControls,
 ): Promise<LongOutageEvidence> {
-	if (controls.sampleEveryMs % SECOND_MS !== 0)
+	if (controls.sampleEveryMs % SECOND_MS !== 0) {
 		throw new RangeError("the sample period must be a whole number of seconds");
+	}
 
-	if (controls.outageMs % controls.sampleEveryMs !== 0)
+	if (controls.outageMs % controls.sampleEveryMs !== 0) {
 		throw new RangeError("the outage must be a whole number of sample periods");
+	}
 
-	if (controls.outageMs < 3 * controls.sampleEveryMs)
+	if (controls.outageMs < 3 * controls.sampleEveryMs) {
 		throw new RangeError(
 			"the outage must last three sample periods, so its second and last samples differ",
 		);
+	}
 
 	return new LongOutageRun(controls).result();
 }
@@ -154,8 +157,9 @@ class LongOutageRun {
 	}
 
 	private async emitEach(keys: readonly string[]): Promise<void> {
-		for (const key of keys)
+		for (const key of keys) {
 			await this.app.emit({ topic: this.controls.topic, key });
+		}
 	}
 
 	private async outage(): Promise<LongOutageEvidence> {
@@ -198,8 +202,9 @@ class LongOutageRun {
 			outageOutcomes = tally(await this.emitWindow(second), outageOutcomes);
 			await elapsed(Math.ceil(secondEnd.remainingMs), clock);
 
-			if ((second * SECOND_MS) % sampleEveryMs === 0)
+			if ((second * SECOND_MS) % sampleEveryMs === 0) {
 				heapSamples.push(this.controls.heapAfterCollection());
+			}
 		}
 
 		return {

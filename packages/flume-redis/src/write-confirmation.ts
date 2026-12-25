@@ -42,7 +42,7 @@ export function confirmationOf(
 ): Confirmation {
 	if (confirm === "primary") return PRIMARY_REPLY;
 
-	if (confirm === "disk")
+	if (confirm === "disk") {
 		return new WriteConfirmation(async () => {
 			const reply = await connection.sendCommand([
 				"WAITAOF",
@@ -55,6 +55,7 @@ export function confirmationOf(
 				Array.isArray(reply) && typeof reply[0] === "number" && reply[0] >= 1
 			);
 		});
+	}
 
 	return new WriteConfirmation(
 		async () =>

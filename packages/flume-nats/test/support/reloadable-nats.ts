@@ -168,9 +168,11 @@ async function undoStart(
 	directory: string,
 ): Promise<never> {
 	try {
-		if (container === undefined)
+		if (container === undefined) {
 			await rm(directory, { recursive: true, force: true });
-		else await remove({ container, directory });
+		} else {
+			await remove({ container, directory });
+		}
 	} catch (cleanupError) {
 		throw new AggregateError(
 			[error, cleanupError],

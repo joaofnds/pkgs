@@ -10,8 +10,9 @@ export async function runThenCleanUp<T>(
 		if (stepped.status === "rejected") failures.push(stepped.reason);
 	}
 
-	if (outcome.status === "fulfilled" && failures.length === 0)
+	if (outcome.status === "fulfilled" && failures.length === 0) {
 		return outcome.value;
+	}
 
 	throw failures.length === 1
 		? failures[0]

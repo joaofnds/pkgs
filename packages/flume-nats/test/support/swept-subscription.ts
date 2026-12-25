@@ -58,8 +58,9 @@ export class SweptSubscription {
 			expires: 2_000,
 		});
 
-		for await (const message of messages)
+		for await (const message of messages) {
 			if (acknowledged.includes(message.seq)) await message.ackAck();
+		}
 	}
 
 	async declare(): Promise<void> {
@@ -76,10 +77,11 @@ export class SweptSubscription {
 	}
 
 	async addInstances(...instanceIds: string[]): Promise<void> {
-		for (const instanceId of instanceIds)
+		for (const instanceId of instanceIds) {
 			await this.orders.addConsumer(
 				instancePositionName({ subscription: this.address, instanceId }),
 			);
+		}
 	}
 
 	async park(count = PARKED): Promise<number[]> {

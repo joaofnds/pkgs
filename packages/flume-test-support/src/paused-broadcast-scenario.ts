@@ -62,10 +62,11 @@ export const PAUSED_BROADCAST_TOPIC_AGE_MS = 60_000;
 export async function pausedBroadcastScenario(
 	controls: PausedBroadcastControls,
 ): Promise<PausedBroadcastEvidence> {
-	if (controls.removedWithinMs < broadcastThresholdMs(controls.leaseMs))
+	if (controls.removedWithinMs < broadcastThresholdMs(controls.leaseMs)) {
 		throw new RangeError(
 			"the removal bound must allow for the broadcast threshold, since a broker removes a position only once it shows no activity for that long",
 		);
+	}
 
 	return new PausedBroadcastRun(controls).result();
 }

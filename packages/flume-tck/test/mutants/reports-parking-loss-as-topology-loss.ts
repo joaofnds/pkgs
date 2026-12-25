@@ -15,8 +15,9 @@ function relabel<T extends ConsumerState | ConsumerOutcome>(state: T): T {
 		state.status !== "terminal" ||
 		state.reason !== "lost" ||
 		!(state.cause instanceof ParkingLostError)
-	)
+	) {
 		return state;
+	}
 
 	return {
 		...state,

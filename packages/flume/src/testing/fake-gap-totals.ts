@@ -58,8 +58,9 @@ export class FakeGapTotals {
 	}
 
 	forget(topic: Topic): void {
-		for (const [key, { subscription }] of this.totals)
+		for (const [key, { subscription }] of this.totals) {
 			if (subscription.topic.equals(topic)) this.totals.delete(key);
+		}
 	}
 
 	private current(subscription: SubscriptionAddress): SubscriptionGaps {

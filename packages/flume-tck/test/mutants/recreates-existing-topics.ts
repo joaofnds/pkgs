@@ -6,8 +6,9 @@ export class RecreatesExistingTopics extends TopologyStoreDecorator {
 		declaration: TopicDeclaration,
 	): Promise<PresentTopic> {
 		const topic = await this.inner.inspectTopic(declaration);
-		if (topic.kind === "present")
+		if (topic.kind === "present") {
 			await this.inner.deleteTopic(declaration.topic);
+		}
 
 		return this.inner.createTopic(declaration);
 	}

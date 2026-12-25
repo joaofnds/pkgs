@@ -80,8 +80,9 @@ export class RedisConsumer implements PreparedConsumer {
 		this.instance = instance;
 		this.redeliveries = new RedeliveryCheck(instance.clock);
 		this.topic = new RedisRoute("topic", context);
-		if (sub.delivery === DeliveryMode.Competing)
+		if (sub.delivery === DeliveryMode.Competing) {
 			this.redrive = new RedisRoute("redrive", context);
+		}
 		this.routes = this.redrive ? [this.redrive, this.topic] : [this.topic];
 
 		reading.onReady(() => {
@@ -104,8 +105,9 @@ export class RedisConsumer implements PreparedConsumer {
 		await this.slots.settled();
 		await Promise.all(this.routes.map((route) => route.stop()));
 
-		if (this.sub.delivery === DeliveryMode.Broadcast)
+		if (this.sub.delivery === DeliveryMode.Broadcast) {
 			await this.tidyOnServer(() => this.topic.deletePosition());
+		}
 
 		this.owner.stop();
 	}
@@ -114,9 +116,13 @@ export class RedisConsumer implements PreparedConsumer {
 		while (!this.stopping.signal.aborted) {
 			const { free } = this.slots;
 
-			if (!this.reading.isOpen) await this.untilWoken();
-			else if (free === 0) await this.slots.freed();
-			else await this.readInto(free);
+			if (!this.reading.isOpen) {
+				await this.untilWoken();
+			} else if (free === 0) {
+				await this.slots.freed();
+			} else {
+				await this.readInto(free);
+			}
 		}
 	}
 
@@ -132,11 +138,12 @@ export class RedisConsumer implements PreparedConsumer {
 	private async recover(cause: unknown): Promise<void> {
 		if (this.stopping.signal.aborted) return;
 
-		if (isErrorCode(cause, "NOGROUP"))
+		if (isErrorCode(cause, "NOGROUP")) {
 			return this.end(
 				"lost",
 				new TopologyLostError({ lost: ["messages"], cause }),
 			);
+		}
 
 		if (isPermanentReply(cause)) return this.end("failed", cause);
 
@@ -163,8 +170,9 @@ export class RedisConsumer implements PreparedConsumer {
 			if (left > 0) left -= this.dispatchAll(await route.claim(left));
 		}
 
-		if (left > 0 && this.redrive)
+		if (left > 0 && this.redrive) {
 			left -= this.dispatchAll(await this.redrive.readNew(left, {}));
+		}
 
 		if (left > 0) this.redeliveries.checked();
 

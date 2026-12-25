@@ -13,10 +13,11 @@ export function consumerStateOf(
 				topic === destination.topic &&
 				subscription === destination.subscription,
 		);
-	if (!found)
+	if (!found) {
 		throw new Error(
 			`no subscription ${destination.subscription} on ${destination.topic}`,
 		);
+	}
 
 	return found.state;
 }

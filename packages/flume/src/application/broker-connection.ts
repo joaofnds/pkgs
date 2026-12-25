@@ -26,8 +26,9 @@ export async function throwAfterClosing(
 	try {
 		await broker.close(signal);
 	} catch (rollback) {
-		if (!(rollback instanceof CloseIncompleteError))
+		if (!(rollback instanceof CloseIncompleteError)) {
 			throw new RollbackFailedError({ failure, rollback });
+		}
 	}
 
 	throw failure;

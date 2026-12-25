@@ -45,8 +45,9 @@ export class AcknowledgedTrim {
 	}
 
 	acknowledged(): void {
-		if (this.stopping.signal.aborted || this.cancelTrailing !== undefined)
+		if (this.stopping.signal.aborted || this.cancelTrailing !== undefined) {
 			return;
+		}
 
 		if (this.rest.passed) {
 			this.run();

@@ -1,0 +1,10 @@
+language js
+
+or {
+	JsIfStatement(consequent=$body), JsElseClause(alternate=$body), JsForStatement(body=$body), JsForOfStatement(body=$body),
+	JsForInStatement(body=$body), JsWhileStatement(body=$body)
+} as $statement where {
+	$body <: not or { JsBlockStatement(), JsIfStatement() },
+	$statement <: r"[\s\S]*\n[\s\S]*",
+	register_diagnostic(span=$body, message="Put braces on a body that is on another line, since a statement added below it looks conditional and always runs.")
+}

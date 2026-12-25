@@ -81,8 +81,9 @@ export function maybeSubscriptionOfGroup(
 	group: string,
 ): SubscriptionAddress | undefined {
 	const [namespace, name, ...rest] = group.split(":");
-	if (namespace === undefined || name === undefined || rest.length > 0)
+	if (namespace === undefined || name === undefined || rest.length > 0) {
 		return undefined;
+	}
 
 	try {
 		return new SubscriptionAddress({ topic, namespace, name });

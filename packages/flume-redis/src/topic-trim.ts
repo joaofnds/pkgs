@@ -143,7 +143,7 @@ async function trimChunk(
 		.xAdd(sweepIntentKey(topic), "*", { trimmed: "topic" })
 		.hSet(gapsKey(topic), COUNTED_DELETION, deleted);
 
-	for (const group of groups)
+	for (const group of groups) {
 		transaction.xPendingRange(
 			stream,
 			group,
@@ -151,6 +151,7 @@ async function trimChunk(
 			`(${cutoff}`,
 			PENDING_LISTED,
 		);
+	}
 
 	const [atTrim, removed, after, intent, , ...pendingReplies] =
 		await despiteDestroyedGroups(transaction.execTyped());
@@ -187,8 +188,9 @@ async function despiteDestroyedGroups<Replies>(
 		if (
 			!(cause instanceof MultiErrorReply) ||
 			![...cause.errors()].every((error) => isErrorCode(error, "NOGROUP"))
-		)
+		) {
 			throw cause;
+		}
 
 		// node-redis types a failed transaction's replies as errors alone,
 		// though every reply but those at its error indexes is the command's own.
@@ -207,8 +209,9 @@ function chunkCutoff(
 
 	for (const { lastDelivered } of positions) {
 		const bound = lastDelivered.next();
-		if (!lastDelivered.isBefore(first) && bound.isBefore(cutoff))
+		if (!lastDelivered.isBefore(first) && bound.isBefore(cutoff)) {
 			cutoff = bound;
+		}
 	}
 
 	return cutoff;

@@ -47,8 +47,9 @@ export class GapRecordStore {
 
 	async read(topic: Topic): Promise<StoredGapRecord> {
 		const stored = await this.maybeLatest(gapRecordSubject(topic));
-		if (stored === undefined)
+		if (stored === undefined) {
 			return { sequence: 0, record: NO_RECORD, writtenAtMs: 0 };
+		}
 
 		return {
 			sequence: stored.seq,
@@ -80,10 +81,11 @@ export class GapRecordStore {
 		for (let write = 1; ; write += 1) {
 			if (await this.addLoss(subscription, resource)) return;
 
-			if (write === LOSS_RECORD_WRITES)
+			if (write === LOSS_RECORD_WRITES) {
 				throw new LossRecordContendedError(
 					lossRecordSubject(subscription.topic),
 				);
+			}
 
 			await pause(jittered(LOSS_RETRY_DELAY_MS, random), {
 				clock,

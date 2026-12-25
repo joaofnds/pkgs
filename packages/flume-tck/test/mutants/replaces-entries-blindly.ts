@@ -12,8 +12,9 @@ export class ReplacesEntriesBlindly extends TopologyStoreDecorator {
 
 			if (
 				await this.inner.replaceEntry(address, { current: stored.bytes, next })
-			)
+			) {
 				return true;
+			}
 		}
 	}
 }

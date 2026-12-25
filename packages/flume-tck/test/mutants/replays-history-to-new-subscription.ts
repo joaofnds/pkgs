@@ -46,12 +46,13 @@ export class ReplaysHistoryToNewSubscription extends BrokerDecorator {
 
 				for (const earlier of this.history.filter((p) =>
 					p.topic.equals(sub.topic),
-				))
+				)) {
 					await this.inner.publish(
 						earlier.topic,
 						earlier.body,
 						earlier.eventId,
 					);
+				}
 			},
 			stop: () => prepared.stop(),
 		};

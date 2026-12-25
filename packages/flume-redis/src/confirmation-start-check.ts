@@ -17,8 +17,9 @@ export async function checkConfirmation(
 
 	if (confirm === "disk") {
 		const persistence = await control.info("persistence");
-		if (new InfoReply(persistence).maybeField("aof_enabled") !== "1")
+		if (new InfoReply(persistence).maybeField("aof_enabled") !== "1") {
 			throw new AppendOnlyFileRequiredError();
+		}
 
 		await requirePermitted(control, ["WAITAOF", "0", "0", "1"]);
 
@@ -29,8 +30,9 @@ export async function checkConfirmation(
 	const connected = replication
 		.split(/\r?\n/)
 		.filter((line) => /^slave\d+:.*\bstate=online\b/.test(line)).length;
-	if (connected < confirm.replicas)
+	if (connected < confirm.replicas) {
 		probe.confirmUnreachable({ replicas: confirm.replicas, connected });
+	}
 
 	await requirePermitted(control, ["WAIT", "0", "1"]);
 }

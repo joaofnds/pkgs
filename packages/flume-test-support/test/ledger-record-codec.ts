@@ -9,8 +9,9 @@ export function ledgerRecordCodec(): Codec {
 				value === null ||
 				typeof value !== "object" ||
 				!("ledgerKey" in value)
-			)
+			) {
 				throw new TypeError("Expected a ledger record");
+			}
 
 			return records.encodeInto(value, destination);
 		},

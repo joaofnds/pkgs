@@ -27,13 +27,14 @@ export function readPresentRecordEntry(bytes: Bytes): PresentRecordEntry {
 		typeof owner !== "string" ||
 		typeof declaredAt !== "number" ||
 		typeof state !== "string"
-	)
+	) {
 		throw new ContractViolationError({
 			claim:
 				"a stored record entry carries its owner, first-declared time and state",
 			actual: text,
 			expected: "a string owner, a number declaredAt and a string state",
 		});
+	}
 
 	return {
 		kind: "present",
@@ -65,8 +66,9 @@ export function changedRecordEntry(bytes: Bytes, change: EntryChange): Bytes {
 }
 
 function jsonObject(value: unknown, text: string): Record<string, unknown> {
-	if (typeof value === "object" && value !== null && !Array.isArray(value))
+	if (typeof value === "object" && value !== null && !Array.isArray(value)) {
 		return { ...value };
+	}
 
 	throw new ContractViolationError({
 		claim: "a stored record entry and its settings are JSON objects",

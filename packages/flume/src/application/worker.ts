@@ -77,8 +77,9 @@ export class Worker {
 	register(sub: Subscription): SubscriptionHealth {
 		this.requireUnused();
 
-		if (this.subscriptions.has(sub.key()))
+		if (this.subscriptions.has(sub.key())) {
 			throw new DuplicateSubscriptionError(subscriptionSource(sub));
+		}
 
 		const workerSub = new WorkerSubscription(sub, {
 			failed: (failure) => this.failed(workerSub, failure),
@@ -124,8 +125,9 @@ export class Worker {
 	}
 
 	govern(recorded: RecordedSettings): void {
-		for (const workerSub of this.subscriptions.values())
+		for (const workerSub of this.subscriptions.values()) {
 			workerSub.govern(recorded);
+		}
 	}
 
 	waits(sub: Subscription): boolean {
@@ -168,13 +170,17 @@ export class Worker {
 
 		this.completion.resolve(Object.freeze(outcome));
 
-		if (cleanupErrors.length > 0)
+		if (cleanupErrors.length > 0) {
 			throw new WorkerStopFailedError(cleanupErrors);
+		}
 	}
 
 	private abortShutdown(): void {
-		if (this.failure === undefined) this.shutdown.abort();
-		else this.shutdown.abort(new WorkerEndedError(this.failure));
+		if (this.failure === undefined) {
+			this.shutdown.abort();
+		} else {
+			this.shutdown.abort(new WorkerEndedError(this.failure));
+		}
 	}
 
 	private requireUnused(): void {
@@ -267,8 +273,9 @@ export class Worker {
 
 		this.probe.subscriptionEnded(sub, failure);
 
-		if (failure.reason === "lost")
+		if (failure.reason === "lost") {
 			for (const resource of resourcesLostBy(failure)) this.lost(sub, resource);
+		}
 
 		if (this.open) {
 			void Promise.allSettled([workerSub.close()]);
@@ -294,7 +301,10 @@ export class Worker {
 	private cutAt(cutoff: AbortSignal): void {
 		const cut = () => this.cut.abort(cutoff.reason);
 
-		if (cutoff.aborted) cut();
-		else cutoff.addEventListener("abort", cut);
+		if (cutoff.aborted) {
+			cut();
+		} else {
+			cutoff.addEventListener("abort", cut);
+		}
 	}
 }

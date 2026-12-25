@@ -10,8 +10,9 @@ export function holdRedisRepliesAfter(
 
 	return {
 		request(chunk) {
-			for (const { frame } of requests.read(chunk))
+			for (const { frame } of requests.read(chunk)) {
 				holding ||= matches(frame.args);
+			}
 			return chunk;
 		},
 		reply: (chunk) => (holding ? Buffer.alloc(0) : chunk),

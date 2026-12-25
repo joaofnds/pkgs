@@ -52,35 +52,39 @@ export function validateRedisBrokerOptions(
 
 	refuseUnsupportedOptions(unsupported);
 
-	if (!isRedisUrl(url))
+	if (!isRedisUrl(url)) {
 		throw new InvalidFlumeConfigurationError({
 			field: "url",
 			requirement: "a redis:, rediss: or unix: URL",
 		});
+	}
 
 	validatePort("probe", probe, PROBE_PORT);
 
-	if (deduplication !== undefined && typeof deduplication !== "boolean")
+	if (deduplication !== undefined && typeof deduplication !== "boolean") {
 		throw new InvalidFlumeConfigurationError({
 			field: "deduplication",
 			requirement: "a boolean",
 		});
+	}
 
 	if (
 		deduplicationConnections !== undefined &&
 		!(deduplication === true && isPositiveInteger(deduplicationConnections))
-	)
+	) {
 		throw new InvalidFlumeConfigurationError({
 			field: "deduplicationConnections",
 			requirement: "an integer of at least 1, set with deduplication: true",
 		});
+	}
 
-	if (confirm !== undefined && !isConfirmation(confirm))
+	if (confirm !== undefined && !isConfirmation(confirm)) {
 		throw new InvalidFlumeConfigurationError({
 			field: "confirm",
 			requirement:
 				'"primary", "disk" or { replicas: n } with n an integer of at least 1',
 		});
+	}
 }
 
 export function confirmationSetting(

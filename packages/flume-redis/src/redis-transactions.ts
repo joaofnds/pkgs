@@ -83,8 +83,9 @@ export class RedisTransactions<C extends WatchingConnection = RedisConnection> {
 			let start = this.maybeNextStart();
 			start !== undefined;
 			start = this.maybeNextStart()
-		)
+		) {
 			await start();
+		}
 
 		this.draining = false;
 	}

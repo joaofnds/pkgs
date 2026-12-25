@@ -52,8 +52,9 @@ export class TopologyFaults implements TopologyGuards {
 	async entryRead(address: TopologyEntryAddress): Promise<void> {
 		this.connection.requireReadable();
 
-		if (this.entryReadFailure?.covers(address))
+		if (this.entryReadFailure?.covers(address)) {
 			throw this.entryReadFailure.error;
+		}
 
 		await this.call();
 	}

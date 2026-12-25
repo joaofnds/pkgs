@@ -41,30 +41,36 @@ function readRefusalOf(
 	cause: unknown,
 	{ connected }: AskedConnection,
 ): unknown {
-	if (deniedPermission(cause))
+	if (deniedPermission(cause)) {
 		return new TopologyReadRefusedError("permission", cause);
+	}
 
-	if (clearsByItself(cause))
+	if (clearsByItself(cause)) {
 		return new TopologyReadRefusedError(
 			connected ? "unavailable" : "disconnected",
 			cause,
 		);
+	}
 
-	if (wasCutOff(cause))
+	if (wasCutOff(cause)) {
 		return new TopologyReadRefusedError("disconnected", cause);
+	}
 
 	return cause;
 }
 
 function writeRefusalOf(cause: unknown): unknown {
-	if (deniedPermission(cause))
+	if (deniedPermission(cause)) {
 		return new TopologyWriteRefusedError("permission", cause);
+	}
 
-	if (isApiError(cause, INSUFFICIENT_MEMORY))
+	if (isApiError(cause, INSUFFICIENT_MEMORY)) {
 		return new TopologyWriteRefusedError("memory", cause);
+	}
 
-	if (clearsByItself(cause) || wasCutOff(cause))
+	if (clearsByItself(cause) || wasCutOff(cause)) {
 		return new TopologyWriteRefusedError("unavailable", cause);
+	}
 
 	return cause;
 }

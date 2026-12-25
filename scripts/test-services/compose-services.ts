@@ -60,8 +60,9 @@ export class ComposeServices {
 			lookup.exited,
 		]);
 		const address = output.trim();
-		if (status !== 0 || !LOOPBACK_ADDRESS.test(address))
+		if (status !== 0 || !LOOPBACK_ADDRESS.test(address)) {
 			throw new Error("Each isolated server must publish one loopback port");
+		}
 
 		return `${service}://${address}`;
 	}

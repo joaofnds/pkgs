@@ -11,8 +11,12 @@ export const redriveRules: RedriveRules = {
 
 	choose(entry: ParkedEntry): RedriveChoice {
 		const message = parkedMessage(entry);
-		if (message.kind === "undecodable" || message.cause === "invalid-envelope")
+		if (
+			message.kind === "undecodable" ||
+			message.cause === "invalid-envelope"
+		) {
 			return { kind: "skip" };
+		}
 
 		return { kind: "move", envelope: message.body };
 	},

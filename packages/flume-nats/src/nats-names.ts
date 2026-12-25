@@ -77,8 +77,9 @@ export function consumerName(sub: SubscriptionAddress): string {
 }
 
 export function positionName(sub: Subscription, instanceId: string): string {
-	if (sub.delivery === DeliveryMode.Broadcast)
+	if (sub.delivery === DeliveryMode.Broadcast) {
 		return instancePositionName({ subscription: sub, instanceId });
+	}
 
 	return consumerName(sub);
 }
@@ -159,8 +160,9 @@ function maybeSubscriptionNamed(
 	tokens: readonly string[],
 ): SubscriptionAddress | undefined {
 	const [namespace, name, ...rest] = tokens.map(nameOf);
-	if (namespace === undefined || name === undefined || rest.length > 0)
+	if (namespace === undefined || name === undefined || rest.length > 0) {
 		return undefined;
+	}
 
 	try {
 		return new SubscriptionAddress({ topic, namespace, name });

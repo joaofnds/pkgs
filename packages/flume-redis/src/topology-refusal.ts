@@ -34,27 +34,33 @@ export async function topologyWrite<T>(
 function readRefusalOf(cause: unknown, connection: AskedConnection): unknown {
 	if (cause instanceof TopologyWriteRefusedError) return cause;
 
-	if (isErrorCode(cause, "NOPERM"))
+	if (isErrorCode(cause, "NOPERM")) {
 		return new TopologyReadRefusedError("permission", cause);
+	}
 
-	if (clearsByItself(cause))
+	if (clearsByItself(cause)) {
 		return new TopologyReadRefusedError("unavailable", cause);
+	}
 
-	if (leftUnanswered(cause, connection))
+	if (leftUnanswered(cause, connection)) {
 		return new TopologyReadRefusedError("disconnected", cause);
+	}
 
 	return cause;
 }
 
 function writeRefusalOf(cause: unknown, connection: AskedConnection): unknown {
-	if (isErrorCode(cause, "NOPERM"))
+	if (isErrorCode(cause, "NOPERM")) {
 		return new TopologyWriteRefusedError("permission", cause);
+	}
 
-	if (isErrorCode(cause, "OOM"))
+	if (isErrorCode(cause, "OOM")) {
 		return new TopologyWriteRefusedError("memory", cause);
+	}
 
-	if (clearsByItself(cause) || leftUnanswered(cause, connection))
+	if (clearsByItself(cause) || leftUnanswered(cause, connection)) {
 		return new TopologyWriteRefusedError("unavailable", cause);
+	}
 
 	return cause;
 }

@@ -24,8 +24,9 @@ function publicationIn(args: readonly string[]): Publication {
 			dryRun: { type: "string" },
 		},
 	}).values;
-	if (registry === undefined || tag === undefined)
+	if (registry === undefined || tag === undefined) {
 		throw new ReleaseRefusedError("publish needs a --registry and a --tag");
+	}
 
 	return { registry, tag, dryRun: dryRun === "true" };
 }

@@ -13,8 +13,9 @@ export function intercepting<T extends object>(
 			const original: Original = (...args) =>
 				Reflect.apply(value, object, args);
 
-			if (property === name)
+			if (property === name) {
 				return (...args: unknown[]) => around(original, ...args);
+			}
 
 			return value.bind(object);
 		},

@@ -26,7 +26,8 @@ export class HeldPublishes {
 	}
 
 	private wake(): void {
-		for (const waiter of this.waiters)
+		for (const waiter of this.waiters) {
 			if (this.all.length >= waiter.count) waiter.reached();
+		}
 	}
 }

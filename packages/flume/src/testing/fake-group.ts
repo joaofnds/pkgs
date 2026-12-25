@@ -98,8 +98,11 @@ export class FakeGroup {
 		for (const id of entryIds) {
 			if (!this.owed.has(id)) continue;
 
-			if (this.unread(id)) neverDelivered += 1;
-			else removedWhilePending += 1;
+			if (this.unread(id)) {
+				neverDelivered += 1;
+			} else {
+				removedWhilePending += 1;
+			}
 
 			this.owed.delete(id);
 		}
@@ -220,8 +223,9 @@ export class FakeGroup {
 	}
 
 	private withdraw(entry: GroupEntry): void {
-		for (const [msg, held] of this.held)
+		for (const [msg, held] of this.held) {
 			if (held.entry.id === entry.id) this.release(msg, held);
+		}
 
 		this.ready = this.ready.filter((ready) => ready.entry.id !== entry.id);
 	}

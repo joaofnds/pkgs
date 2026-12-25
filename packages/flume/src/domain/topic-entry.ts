@@ -53,11 +53,12 @@ export class TopicEntry extends TopologyEntry<TopicSettings> {
 
 	requireSameStrategy({ retention }: TopicDeclaration): void {
 		const { strategy } = this.settings;
-		if (strategy !== retention.strategy)
+		if (strategy !== retention.strategy) {
 			throw new TopologyMismatchError({
 				field: "strategy",
 				requirement: `the recorded ${strategy}, since a topic that needs another strategy is a new topic`,
 			});
+		}
 	}
 
 	reconciledTo(declaration: TopicDeclaration): TopicEntry {
@@ -83,11 +84,12 @@ function decodeSettings({
 		isDeduplicationWindow(deduplicationWindowMs, { maxAgeMs }) &&
 		isAbsentOrLimit(maxEntries) &&
 		isAbsentOrLimit(maxBytes)
-	)
+	) {
 		return withLimits(
 			{ strategy, maxAgeMs, deduplicationWindowMs },
 			{ maxEntries, maxBytes },
 		);
+	}
 
 	throw new InvalidRecordEntryError("settings");
 }

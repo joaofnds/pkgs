@@ -24,8 +24,9 @@ export class SizesEntriesAtFirstWrite extends TopologyStoreDecorator {
 	): Promise<Bytes> {
 		const stored = await this.inner.createEntry(address, entryAt);
 
-		if (!this.slots.has(entryKey(address)))
+		if (!this.slots.has(entryKey(address))) {
 			this.slots.set(entryKey(address), stored.byteLength);
+		}
 
 		return stored;
 	}

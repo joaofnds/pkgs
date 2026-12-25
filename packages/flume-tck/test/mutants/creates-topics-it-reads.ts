@@ -12,8 +12,9 @@ export class CreatesTopicsItReads extends TopologyStoreDecorator {
 		address: TopologyEntryAddress,
 	): Promise<StoredEntry> {
 		const stored = await this.inner.readEntry(address);
-		if (stored.kind === "present" || address.kind === "subscription")
+		if (stored.kind === "present" || address.kind === "subscription") {
 			return stored;
+		}
 
 		const declaration = new TopicDeclaration({
 			topic: address.topic,

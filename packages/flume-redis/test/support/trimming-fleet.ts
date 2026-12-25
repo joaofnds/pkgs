@@ -22,8 +22,8 @@ export class TrimmingFleet {
 	}
 
 	async acknowledgeAll(subscriptions: readonly Subscription[]): Promise<void> {
-		for (const broker of this.instances)
-			for (const subscription of subscriptions)
+		for (const broker of this.instances) {
+			for (const subscription of subscriptions) {
 				await this.brokers.consume(
 					broker,
 					subscription,
@@ -32,16 +32,19 @@ export class TrimmingFleet {
 					},
 					{ removesAcknowledged: true },
 				);
+			}
+		}
 	}
 
 	async publishRounds(rounds: number): Promise<void> {
 		for (let round = 1; round <= rounds; round += 1) {
-			for (const [index, broker] of this.instances.entries())
+			for (const [index, broker] of this.instances.entries()) {
 				await broker.publish(
 					this.topic,
 					new Uint8Array([index]),
 					new EventId({ producer: "billing", value: `${round}-${index}` }),
 				);
+			}
 
 			await this.server.streams.untilEmpty(topicStreamKey(this.topic));
 		}

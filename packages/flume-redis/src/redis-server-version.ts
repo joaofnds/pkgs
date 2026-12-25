@@ -11,19 +11,21 @@ export function requireSupportedServer(info: string): void {
 	const version = valkey ?? reply.maybeField("redis_version");
 
 	const [, major, minor] = RELEASE.exec(version ?? "") ?? [];
-	if (major === undefined || minor === undefined)
+	if (major === undefined || minor === undefined) {
 		throw new UnsupportedRedisServerError({
 			server,
 			version,
 			problem: "unreadable",
 		});
+	}
 
-	if (!isSupported({ major: Number(major), minor: Number(minor) }))
+	if (!isSupported({ major: Number(major), minor: Number(minor) })) {
 		throw new UnsupportedRedisServerError({
 			server,
 			version,
 			problem: "older",
 		});
+	}
 }
 
 function isSupported({ major, minor }: RedisRelease): boolean {

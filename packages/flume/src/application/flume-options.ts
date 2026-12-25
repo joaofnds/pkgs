@@ -91,11 +91,12 @@ export function parseFlumeOptions({
 }: FlumeOptions): Required<FlumeOptions> {
 	refuseUnsupportedOptions(unsupported);
 
-	if (typeof broker !== "function")
+	if (typeof broker !== "function") {
 		throw new InvalidFlumeConfigurationError({
 			field: "broker",
 			requirement: "a function that builds the broker for an instance",
 		});
+	}
 
 	validatePort("codec", codec, CODEC_PORT);
 	validatePort("clock", clock, CLOCK_PORT);

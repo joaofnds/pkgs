@@ -33,15 +33,17 @@ export class FakeConsumers {
 		affected: (sub: Subscription) => boolean,
 		cause: TopologyLostError,
 	): void {
-		for (const consumer of this.prepared)
+		for (const consumer of this.prepared) {
 			if (affected(consumer.sub)) consumer.markLost(cause);
+		}
 
 		if (this.connection.connected) this.endLost();
 	}
 
 	failReads(affected: (sub: Subscription) => boolean, cause: unknown): void {
-		for (const consumer of this.prepared)
+		for (const consumer of this.prepared) {
 			if (affected(consumer.sub)) consumer.readFailed(cause);
+		}
 	}
 
 	isReading(sub: Subscription): boolean {
@@ -49,17 +51,19 @@ export class FakeConsumers {
 	}
 
 	receiving(sub: Subscription): GroupMember {
-		if (!this.prepared.some((consumer) => consumer.sub.key() === sub.key()))
+		if (!this.prepared.some((consumer) => consumer.sub.key() === sub.key())) {
 			throw new FakeBrokerMisuseError("unregistered-consumer", sub.key());
+		}
 
 		const member = this.maybeLatest(sub);
 		if (!member) throw new FakeBrokerMisuseError("stopped-consumer", sub.key());
 
-		if (!member.connected)
+		if (!member.connected) {
 			throw new FakeBrokerMisuseError(
 				"delivered-while-disconnected",
 				sub.key(),
 			);
+		}
 
 		return member;
 	}

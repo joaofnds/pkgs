@@ -25,8 +25,9 @@ export function steadyLoad(
 
 		const emits: Promise<readonly unknown[]>[] = [];
 
-		for await (const dueAtMs of dueTimes(controls))
+		for await (const dueAtMs of dueTimes(controls)) {
 			emits.push(fleet.emit(dueAtMs));
+		}
 
 		await fleet.confirmed(emits);
 		await fleet.untilHandled(

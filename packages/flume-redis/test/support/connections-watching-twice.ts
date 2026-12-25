@@ -10,8 +10,9 @@ export function connectionsWatchingTwice(
 		const command = args[0]?.toUpperCase();
 		if (command === "WATCH" && watching.has(connection)) twice.add(connection);
 		if (command === "WATCH") watching.add(connection);
-		if (command === "EXEC" || command === "UNWATCH")
+		if (command === "EXEC" || command === "UNWATCH") {
 			watching.delete(connection);
+		}
 	}
 
 	return [...twice];

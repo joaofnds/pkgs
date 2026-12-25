@@ -42,10 +42,11 @@ export class TopicConsumers {
 		const { consumers } = this.session().manager;
 		const stream = topicStreamName(subscription.topic);
 
-		for (const consumer of await this.namesOf(subscription))
+		for (const consumer of await this.namesOf(subscription)) {
 			await this.requests.maybeMissing(() =>
 				consumers.delete(stream, consumer),
 			);
+		}
 	}
 
 	private async namesOf(

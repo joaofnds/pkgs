@@ -77,11 +77,12 @@ export class NatsConsumer implements PreparedConsumer {
 		this.deletePosition = options.deletePosition;
 		this.topic = new NatsRoute("topic", routes.topic, context);
 		this.topicBackoff = new PullBackoff(random, terms);
-		if (routes.redrive)
+		if (routes.redrive) {
 			this.redrive = {
 				route: new NatsRoute("redrive", routes.redrive, context),
 				looks: new RedriveLooks(clock, new PullBackoff(random, terms)),
 			};
+		}
 	}
 
 	async activate(): Promise<void> {
@@ -108,8 +109,9 @@ export class NatsConsumer implements PreparedConsumer {
 
 		await this.slots.settled();
 
-		if (this.sub.delivery === DeliveryMode.Broadcast)
+		if (this.sub.delivery === DeliveryMode.Broadcast) {
 			await this.leavePosition();
+		}
 
 		this.owner.stop();
 	}
@@ -148,12 +150,15 @@ export class NatsConsumer implements PreparedConsumer {
 				this.slots.free === 0 ||
 				this.stopping ||
 				this.connection.reconnecting
-			)
+			) {
 				continue;
+			}
 
-			if ((await this.pulled(this.topic)) === "failed")
+			if ((await this.pulled(this.topic)) === "failed") {
 				await this.pause(this.topicBackoff.failed());
-			else this.topicBackoff.succeeded();
+			} else {
+				this.topicBackoff.succeeded();
+			}
 		}
 	}
 
@@ -190,10 +195,13 @@ export class NatsConsumer implements PreparedConsumer {
 	private pullFailed(route: NatsRoute, cause: unknown): void {
 		const ending = classifyPullError(cause);
 
-		if (ending === "lost")
+		if (ending === "lost") {
 			this.end("lost", new TopologyLostError({ lost: ["messages"], cause }));
-		else if (ending === "failed") this.end("failed", cause);
-		else void this.explain(route, cause);
+		} else if (ending === "failed") {
+			this.end("failed", cause);
+		} else {
+			void this.explain(route, cause);
+		}
 	}
 
 	private async pause(delayMs: number): Promise<void> {
@@ -236,8 +244,11 @@ export class NatsConsumer implements PreparedConsumer {
 		const loss = await route.maybeLoss();
 		if (this.stopping) return;
 
-		if (loss === undefined) this.owner.readFailed(cause);
-		else this.end("lost", loss);
+		if (loss === undefined) {
+			this.owner.readFailed(cause);
+		} else {
+			this.end("lost", loss);
+		}
 	}
 
 	private async endIfGone(route: NatsRoute): Promise<void> {

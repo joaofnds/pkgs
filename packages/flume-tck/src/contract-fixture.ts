@@ -153,7 +153,8 @@ export class ContractFixture {
 		const closes = await this.direct.close();
 		const failures = rejections([...allows, ...stops, ...ends, ...closes]);
 
-		if (failures.length > 0)
+		if (failures.length > 0) {
 			throw new AggregateError(failures, "the contract fixture did not stop");
+		}
 	}
 }

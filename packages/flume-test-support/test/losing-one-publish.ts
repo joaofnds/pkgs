@@ -46,8 +46,9 @@ export class LosingOnePublish extends BrokerDecorator {
 		body: Bytes,
 		eventId: EventId,
 	): Promise<void> {
-		if (this.lost || !this.broadcast || !this.losing())
+		if (this.lost || !this.broadcast || !this.losing()) {
 			return this.inner.publish(topic, body, eventId);
+		}
 
 		this.lost = true;
 		await this.healthy.deliverFresh(this.broadcast, { id: "lost", body });

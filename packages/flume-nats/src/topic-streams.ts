@@ -120,13 +120,15 @@ export class TopicStreams {
 			topicStreamName(topic),
 			parkingStreamName(topic),
 			redriveStreamName(topic),
-		])
+		]) {
 			await this.requests.maybeMissing(() => streams.delete(stream));
+		}
 
-		for (const filter of [gapRecordSubject(topic), lossRecordSubject(topic)])
+		for (const filter of [gapRecordSubject(topic), lossRecordSubject(topic)]) {
 			await this.requests.maybeMissing(() =>
 				streams.purge(TOPOLOGY_STREAM, { filter }),
 			);
+		}
 	}
 
 	private async present(

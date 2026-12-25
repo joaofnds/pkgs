@@ -60,8 +60,9 @@ export async function purgeParkings(
 			seq,
 		});
 
-		if (purged > 0)
+		if (purged > 0) {
 			expiries.push({ subscription, count: purged, bound: "exact" });
+		}
 	}
 
 	return { end: "finished", expiries };

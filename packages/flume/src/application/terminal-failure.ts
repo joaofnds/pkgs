@@ -9,8 +9,9 @@ export function failedBy(cause: unknown): ConsumerFailure {
 }
 
 export function endedBy(ending: SubscriptionEnding): ConsumerFailure {
-	if (ending.reason !== "lost")
+	if (ending.reason !== "lost") {
 		return { status: "terminal", reason: ending.reason };
+	}
 
 	return {
 		status: "terminal",

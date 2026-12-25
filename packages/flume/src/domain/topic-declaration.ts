@@ -25,22 +25,24 @@ export class TopicDeclaration {
 
 		validateName(owner, "namespace");
 
-		if (!(retention instanceof Retention))
+		if (!(retention instanceof Retention)) {
 			throw new InvalidDeclarationError({
 				field: "retention",
 				requirement:
 					"a Retention built by Retention.untilAcknowledged or Retention.window",
 			});
+		}
 
 		const { maxAgeMs } = retention;
 		const { deduplicationWindowMs = defaultDeduplicationWindow(maxAgeMs) } =
 			props;
 
-		if (!isDeduplicationWindow(deduplicationWindowMs, { maxAgeMs }))
+		if (!isDeduplicationWindow(deduplicationWindowMs, { maxAgeMs })) {
 			throw new InvalidDeclarationError({
 				field: "deduplicationWindowMs",
 				requirement: `an integer from ${MIN_DEDUPLICATION_WINDOW_MS} through ${MAX_DEDUPLICATION_WINDOW_MS} ms and at most the topic's retention.maxAgeMs`,
 			});
+		}
 
 		this.topic = topic;
 		this.owner = owner;

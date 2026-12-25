@@ -8,14 +8,16 @@ export function writtenFirstByAnother(
 	let writes = 0;
 	return new Proxy(client, {
 		get(target, property) {
-			if (property === "publish")
+			if (property === "publish") {
 				return async (...args: Parameters<JetStreamClient["publish"]>) => {
 					writes += 1;
-					if (writes === 1)
+					if (writes === 1) {
 						await target.publish(subject, JSON.stringify(record));
+					}
 
 					return target.publish(...args);
 				};
+			}
 
 			const value = Reflect.get(target, property, target);
 

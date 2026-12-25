@@ -26,10 +26,11 @@ export class ReleaseArchives {
 		const archive = await archiveOf(library);
 		const checksums = await readFile(join(this.directory, CHECKSUMS), "utf8");
 		const checksum = await this.checksumOf(archive);
-		if (!checksums.split("\n").includes(checksum))
+		if (!checksums.split("\n").includes(checksum)) {
 			throw new ReleaseRefusedError(
 				`${archive} is not the archive that was packed`,
 			);
+		}
 
 		return join(this.directory, archive);
 	}

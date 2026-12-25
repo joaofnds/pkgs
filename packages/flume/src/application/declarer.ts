@@ -42,8 +42,9 @@ export class Declarer {
 			recreate: NOTHING_RECREATED,
 		},
 	): Promise<DeclarationOutcome> {
-		for (const topic of recreate.topics)
+		for (const topic of recreate.topics) {
 			await this.topics.requireRecreatable(topic);
+		}
 
 		return this.rulesCreatingWith(this.deploying, recreate).apply(declaration);
 	}
@@ -53,12 +54,13 @@ export class Declarer {
 	}
 
 	rulesToStart(mode: DeclarationMode): DeclarationRules {
-		if (mode === "verify")
+		if (mode === "verify") {
 			return new DeclarationRules(this.record, {
 				topic: (topic) => this.topics.verify(topic),
 				position: (subscription) => this.starting.verify(subscription),
 				undeclaredTopic: NOT_DECLARED,
 			});
+		}
 
 		return this.rulesCreatingWith(this.starting, NOTHING_RECREATED);
 	}

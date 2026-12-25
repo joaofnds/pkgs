@@ -101,8 +101,9 @@ export class NatsRoute {
 		try {
 			await this.source.lookup();
 		} catch (cause) {
-			if (classifyPullError(cause) === "lost")
+			if (classifyPullError(cause) === "lost") {
 				return new TopologyLostError({ lost: ["messages"], cause });
+			}
 		}
 
 		return undefined;

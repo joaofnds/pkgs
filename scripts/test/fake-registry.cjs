@@ -66,8 +66,11 @@ class FakeRegistry {
 
 		const version = this.#versions.get(name);
 
-		if (version === undefined) response.writeHead(404).end("{}");
-		else response.end(JSON.stringify(metadataOf(name, version)));
+		if (version === undefined) {
+			response.writeHead(404).end("{}");
+		} else {
+			response.end(JSON.stringify(metadataOf(name, version)));
+		}
 	}
 }
 

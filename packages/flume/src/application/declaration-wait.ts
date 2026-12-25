@@ -50,8 +50,9 @@ export class DeclarationWait {
 	constructor(private readonly options: DeclarationWaitOptions) {}
 
 	start(waiting: readonly Subscription[], rules: SubscriptionRules): void {
-		if (!this.stopped && waiting.length > 0)
+		if (!this.stopped && waiting.length > 0) {
 			this.schedule({ waiting, rules, rereads: 0 });
+		}
 	}
 
 	stop(): void {
@@ -82,16 +83,18 @@ export class DeclarationWait {
 
 			if (!this.options.waits(subscription)) continue;
 
-			if (await this.stillWaiting(subscription, rules))
+			if (await this.stillWaiting(subscription, rules)) {
 				remaining.push(subscription);
+			}
 		}
 
-		if (!this.stopped && remaining.length > 0)
+		if (!this.stopped && remaining.length > 0) {
 			this.schedule({
 				waiting: remaining,
 				rules,
 				rereads: rereads + 1,
 			});
+		}
 	}
 
 	private async stillWaiting(

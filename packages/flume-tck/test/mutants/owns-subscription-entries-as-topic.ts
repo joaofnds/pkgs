@@ -10,15 +10,17 @@ export class OwnsSubscriptionEntriesAsTopic extends TopologyStoreDecorator {
 		address: TopologyEntryAddress,
 		entryAt: EntryAt,
 	): Promise<Bytes> {
-		if (address.kind === "topic")
+		if (address.kind === "topic") {
 			return this.inner.createEntry(address, entryAt);
+		}
 
 		const topic = await this.inner.readEntry({
 			kind: "topic",
 			topic: address.subscription.topic,
 		});
-		if (topic.kind === "absent")
+		if (topic.kind === "absent") {
 			return this.inner.createEntry(address, entryAt);
+		}
 
 		const { owner } = readPresentRecordEntry(topic.bytes);
 

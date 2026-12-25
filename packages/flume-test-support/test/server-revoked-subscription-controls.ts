@@ -30,8 +30,9 @@ export function serverRevokedSubscriptionControls(
 			return broker;
 		},
 		revoke: async () => {
-			for (const broker of brokers)
+			for (const broker of brokers) {
 				broker.lose((sub) => sub.topic.name === REVOKED);
+			}
 		},
 	};
 }

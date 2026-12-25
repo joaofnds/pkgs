@@ -69,8 +69,9 @@ export class RecordStream {
 			if (
 				!(error instanceof JetStreamApiError) ||
 				error.code !== JetStreamApiCodes.StreamNotFound
-			)
+			) {
 				throw error;
+			}
 		});
 	}
 }

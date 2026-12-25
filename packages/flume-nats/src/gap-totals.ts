@@ -29,8 +29,12 @@ export function totalsWith(
 	const sum: Record<string, Totals> = { ...totals };
 
 	for (const [consumer, count] of Object.entries(counts)) {
-		if (count.neverDelivered + count.removedWhilePending + count.unknown === 0)
+		if (
+			count.neverDelivered + count.removedWhilePending + count.unknown ===
+			0
+		) {
 			continue;
+		}
 
 		const current = sum[consumer] ?? NO_GAPS;
 

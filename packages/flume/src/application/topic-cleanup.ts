@@ -71,18 +71,21 @@ export class TopicCleanup {
 	async clean(turn: SweepTurn): Promise<void> {
 		const { topic } = turn;
 		const recorded = await this.record.maybeEntry(topicEntry(topic));
-		if (recorded?.state === "retired")
+		if (recorded?.state === "retired") {
 			return this.whilePermitted({
 				topic,
 				step: `delete retired topic ${topic.name}`,
 				work: () => this.deleteRetired(topic),
 			});
+		}
 
 		const listed = await this.listed(topic);
 
-		for (const { subscription, entry } of listed)
-			if (entry.state === "retired")
+		for (const { subscription, entry } of listed) {
+			if (entry.state === "retired") {
 				await this.deleteRetiredPosition(subscription);
+			}
+		}
 
 		await this.removeDeadPositions(topic, listed);
 		await this.removeExpired(
@@ -94,8 +97,9 @@ export class TopicCleanup {
 	private async deleteRetired(topic: Topic): Promise<void> {
 		const { topology } = this.options;
 
-		for (const subscription of await topology.listSubscriptions(topic))
+		for (const subscription of await topology.listSubscriptions(topic)) {
 			await topology.deletePosition(subscription);
+		}
 
 		await topology.deleteTopic(topic);
 	}
@@ -164,8 +168,9 @@ export class TopicCleanup {
 				observe: () => store.observePositions(topic),
 			});
 
-			for (const position of dead)
+			for (const position of dead) {
 				await this.deleteDeadPosition(topic, position);
+			}
 		} catch (cause) {
 			failed(topic, cause);
 		}

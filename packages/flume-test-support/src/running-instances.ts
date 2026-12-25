@@ -21,7 +21,8 @@ export class RunningInstances {
 			stop.status === "rejected" ? [stop.reason] : [],
 		);
 
-		if (failures.length > 0)
+		if (failures.length > 0) {
 			throw new AggregateError(failures, "instances failed to stop");
+		}
 	}
 }

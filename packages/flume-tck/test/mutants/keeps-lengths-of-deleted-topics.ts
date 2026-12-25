@@ -13,8 +13,9 @@ export class KeepsLengthsOfDeletedTopics extends TopologyStoreDecorator {
 	}
 
 	override async topicLength(topic: Topic): Promise<number> {
-		if (this.healthy.server.inspectTopic(topic).kind === "absent")
+		if (this.healthy.server.inspectTopic(topic).kind === "absent") {
 			return this.lastLength;
+		}
 
 		this.lastLength = await this.inner.topicLength(topic);
 

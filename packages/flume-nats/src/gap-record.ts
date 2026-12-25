@@ -40,16 +40,18 @@ export function gapRecordOf(message: RecordMessage): GapRecord {
 		!recordOf(parked, isParked) ||
 		(intent !== undefined && !isIntent(intent)) ||
 		(topicSweptAtMs !== undefined && !isCount(topicSweptAtMs))
-	)
+	) {
 		throw new GapRecordInvalidError(message.subject);
+	}
 
 	return { ...value, totals, parked, intent, topicSweptAtMs };
 }
 
 export function lossRecordOf(message: RecordMessage): LossRecord {
 	const value = jsonOf(message);
-	if (!recordOf(value, isLosses))
+	if (!recordOf(value, isLosses)) {
 		throw new GapRecordInvalidError(message.subject);
+	}
 
 	return value;
 }

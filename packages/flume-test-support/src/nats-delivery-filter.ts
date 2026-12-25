@@ -8,8 +8,9 @@ const ARGS_WITH_REPLY: ReadonlyMap<string, number> = new Map([
 ]);
 
 function maybeReplySubject(frame: NatsFrame): string | undefined {
-	if (ARGS_WITH_REPLY.get(frame.operation) !== frame.args.length)
+	if (ARGS_WITH_REPLY.get(frame.operation) !== frame.args.length) {
 		return undefined;
+	}
 
 	return frame.args[2];
 }

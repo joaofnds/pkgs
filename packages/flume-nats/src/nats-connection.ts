@@ -52,8 +52,9 @@ function requiresTls(servers: readonly string[]): boolean {
 }
 
 export function requireMaxPayload(server: ServerInfo | undefined): void {
-	if (server !== undefined && server.max_payload < MIN_MAX_PAYLOAD_BYTES)
+	if (server !== undefined && server.max_payload < MIN_MAX_PAYLOAD_BYTES) {
 		throw new MaxPayloadTooSmallError(server.max_payload);
+	}
 }
 
 export function isPermanentDialError(cause: unknown): boolean {

@@ -55,8 +55,9 @@ export class FakeClock implements Clock {
 	}
 
 	advance(ms: number): void {
-		if (!Number.isFinite(ms) || ms < 0)
+		if (!Number.isFinite(ms) || ms < 0) {
 			throw new RangeError("elapsed time must be finite and nonnegative");
+		}
 
 		const until = this.monotonicMs + ms;
 
@@ -74,8 +75,9 @@ export class FakeClock implements Clock {
 
 	private maybeNextDue(until: number): FakeTimer | undefined {
 		let next: FakeTimer | undefined;
-		for (const timer of this.timers)
+		for (const timer of this.timers) {
 			if (timer.due <= until && (!next || timer.due < next.due)) next = timer;
+		}
 
 		return next;
 	}

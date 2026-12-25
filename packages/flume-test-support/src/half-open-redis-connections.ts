@@ -24,8 +24,9 @@ export class HalfOpenRedisConnections {
 						command?.toUpperCase() === "CLIENT" &&
 						subcommand?.toUpperCase() === "SETNAME" &&
 						name !== undefined
-					)
+					) {
 						this.named.set(name, connection);
+					}
 				}
 
 				return chunk;

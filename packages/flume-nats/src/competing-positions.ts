@@ -70,11 +70,12 @@ export class CompetingPositions {
 			position === undefined ||
 			redrive === undefined ||
 			redriveStream === undefined
-		)
+		) {
 			return {
 				kind: "absent",
 				lost: parking === undefined ? ["messages", "parking"] : ["messages"],
 			};
+		}
 
 		if (parking === undefined) return { kind: "absent", lost: ["parking"] };
 
@@ -111,7 +112,7 @@ export class CompetingPositions {
 		const { topic } = subscription;
 		const { consumers } = this.session().manager;
 
-		for (const stream of [topicStreamName(topic), redriveStreamName(topic)])
+		for (const stream of [topicStreamName(topic), redriveStreamName(topic)]) {
 			await this.requests.maybeMissing(() =>
 				consumers.update(
 					stream,
@@ -119,6 +120,7 @@ export class CompetingPositions {
 					positionConfig(subscription),
 				),
 			);
+		}
 
 		await this.shared.reconcile(parkingStreamName(topic));
 		await this.shared.reconcile(redriveStreamName(topic));

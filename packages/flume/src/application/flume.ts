@@ -200,11 +200,12 @@ export class Flume {
 		if (
 			declaration.retention.maxBytes !== undefined &&
 			!this.broker.topology.capsTopicBytes
-		)
+		) {
 			throw new InvalidDeclarationError({
 				field: "retention.maxBytes",
 				requirement: "unset on a broker that cannot cap a topic's bytes",
 			});
+		}
 
 		this.registrations.addTopic(declaration);
 		this.declaredTopics.add(topic);
@@ -401,9 +402,11 @@ export class Flume {
 		addresses: readonly TopologyEntryAddress[],
 	): Promise<void> {
 		for (const address of addresses) {
-			if (address.kind === "topic")
+			if (address.kind === "topic") {
 				await this.retirer.retireTopic(address.topic, this.namespace);
-			else await this.retirer.retire(address.subscription);
+			} else {
+				await this.retirer.retire(address.subscription);
+			}
 		}
 	}
 

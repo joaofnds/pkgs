@@ -124,8 +124,11 @@ export class DeliveryLedger {
 	observe({ destination, key, kind, recordId }: LedgerObservation): void {
 		const entitled = this.maybeEntitled(destination, key);
 
-		if (entitled) entitled.watch.evidenceOf(key).record({ kind, recordId });
-		else this.fail({ destination, key, problem: "no-entitlement" });
+		if (entitled) {
+			entitled.watch.evidenceOf(key).record({ kind, recordId });
+		} else {
+			this.fail({ destination, key, problem: "no-entitlement" });
+		}
 
 		this.changed();
 	}
@@ -147,10 +150,11 @@ export class DeliveryLedger {
 		const within = wholeTimerDelay(options.within);
 		const quietFor = wholeTimerDelay(options.quietFor ?? 0);
 
-		if (quietFor > 0 && quietFor >= within)
+		if (quietFor > 0 && quietFor >= within) {
 			throw new RangeError(
 				"a positive quiet window must fit inside the verification deadline",
 			);
+		}
 
 		this.settleUnknownAgain();
 
@@ -169,8 +173,9 @@ export class DeliveryLedger {
 	}
 
 	private interruptEveryUnsettled(fault: LedgerFault): void {
-		for (const watch of this.watches.values())
+		for (const watch of this.watches.values()) {
 			watch.interruptEveryUnsettled(fault);
+		}
 	}
 
 	private subscribe(
@@ -185,12 +190,14 @@ export class DeliveryLedger {
 		const id = destinationId(destination);
 		const watched = this.watches.has(id);
 
-		if (!watched && this.emissions.hasPendingOutcomeOn(topic))
+		if (!watched && this.emissions.hasPendingOutcomeOn(topic)) {
 			throw new UnresolvedEnrollmentError(destination);
+		}
 
 		flume.on({ topic, subscription: name }, handler, options);
-		if (!watched)
+		if (!watched) {
 			this.watches.set(id, new LedgerWatch(destination, this.emissions.size));
+		}
 
 		return Object.freeze(destination);
 	}
@@ -242,8 +249,11 @@ export class DeliveryLedger {
 	): Promise<void> {
 		try {
 			const outcome = classifyFailure(error);
-			if (outcome === "unknown") await emission.settleBy(this.storedEvents);
-			else emission.settleAs(outcome);
+			if (outcome === "unknown") {
+				await emission.settleBy(this.storedEvents);
+			} else {
+				emission.settleAs(outcome);
+			}
 		} catch (resolutionError) {
 			emission.settleAs("unknown");
 			throw new AggregateError(
@@ -272,10 +282,13 @@ export class DeliveryLedger {
 	}
 
 	private settleUnknownAgain(): void {
-		for (const watch of this.watches.values())
-			for (const emission of this.emissions.all)
-				if (emission.outcome === "unknown" && watch.owed(emission))
+		for (const watch of this.watches.values()) {
+			for (const emission of this.emissions.all) {
+				if (emission.outcome === "unknown" && watch.owed(emission)) {
 					void this.settleAgain(emission, watch.destination);
+				}
+			}
+		}
 	}
 
 	private observeBroker(
@@ -358,12 +371,14 @@ export class DeliveryLedger {
 		const { deliveries } = watch.evidenceOf(key);
 
 		if (this.fault) watch.interruptUnsettled(this.fault, key);
-		if (!deliveries.mayRepeat)
+		if (!deliveries.mayRepeat) {
 			this.fail({ destination, key, problem: "repeated-delivery" });
+		}
 
 		emission.deliver();
-		if (emission.outcome === "unknown")
+		if (emission.outcome === "unknown") {
 			void this.settleAgain(emission, destination);
+		}
 
 		return deliveries.add(message);
 	}
@@ -392,8 +407,9 @@ export class DeliveryLedger {
 
 		for (const watch of this.watches.values()) {
 			const keys = watch.missing(this.emissions.all);
-			if (keys.length > 0)
+			if (keys.length > 0) {
 				missing.set(destinationLabel(watch.destination), keys);
+			}
 		}
 
 		return missing;

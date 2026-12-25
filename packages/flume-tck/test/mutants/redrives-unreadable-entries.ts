@@ -15,8 +15,9 @@ export class RedrivesUnreadableEntries extends BrokerDecorator {
 						admit: (entries) => rules.admit(entries),
 						choose: (entry) => {
 							const choice = rules.choose(entry);
-							if (choice.kind === "move" || entry.kind === "unreadable")
+							if (choice.kind === "move" || entry.kind === "unreadable") {
 								return choice;
+							}
 
 							return { kind: "move", envelope: entry.frame };
 						},

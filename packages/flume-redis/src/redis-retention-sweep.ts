@@ -72,8 +72,9 @@ export class RedisRetentionSweep implements RetentionSweep {
 				this.sweepPermitted(steps, sweep),
 			);
 		} catch (cause) {
-			if (isErrorCode(cause, "OOM"))
+			if (isErrorCode(cause, "OOM")) {
 				throw new SweepRefusedError({ reason: "memory", cause });
+			}
 
 			throw cause;
 		}
@@ -134,8 +135,9 @@ export class RedisRetentionSweep implements RetentionSweep {
 			throw cause;
 		}
 
-		if (steps.lacksRights)
+		if (steps.lacksRights) {
 			await steps.run(`release ${lock}`, () => this.lock.release(topic));
+		}
 	}
 
 	private async runSteps(
@@ -145,10 +147,11 @@ export class RedisRetentionSweep implements RetentionSweep {
 		const { topic, strategy, parkings, signal } = sweep;
 		const stream = topicStreamKey(topic);
 
-		if (strategy === "untilAcknowledged")
+		if (strategy === "untilAcknowledged") {
 			await steps.run(removeAcknowledged(stream), () =>
 				this.trimPresent(stream, "everything", signal),
 			);
+		}
 
 		await steps.run(`list ${subscriptionIndexKey(topic)}`, () =>
 			this.trimRedriveStreams(steps, topic, signal),
@@ -158,10 +161,11 @@ export class RedisRetentionSweep implements RetentionSweep {
 		);
 		await steps.run(removeAged(stream), () => this.topicTrim.trim(sweep));
 
-		for (const parking of parkings)
+		for (const parking of parkings) {
 			await steps.run(removeAged(parkingStreamKey(parking.subscription)), () =>
 				this.parkingTrim.trim(parking, sweep),
 			);
+		}
 	}
 
 	private async trimRedriveStreams(

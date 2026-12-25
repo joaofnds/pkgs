@@ -21,10 +21,11 @@ export class ParkingInspector {
 		subscription: SubscriptionAddress,
 		...ids: string[]
 	): Promise<void> {
-		for (const id of ids)
+		for (const id of ids) {
 			await this.client.xAdd(parkingStreamKey(subscription), id, {
 				[DEAD_LETTER_FIELD]: `frame ${id}`,
 			});
+		}
 	}
 
 	async redrivable(...ids: string[]): Promise<SubscriptionAddress> {

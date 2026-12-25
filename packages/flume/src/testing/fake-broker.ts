@@ -164,11 +164,12 @@ export class FakeBroker implements Broker {
 	}
 
 	async close(signal: AbortSignal): Promise<void> {
-		if (this.consumers.running)
+		if (this.consumers.running) {
 			throw new FakeBrokerMisuseError(
 				"closed-with-running-consumers",
 				this.instance.id,
 			);
+		}
 
 		await this.connection.close(signal);
 	}
@@ -311,14 +312,17 @@ export class FakeBroker implements Broker {
 
 		if (this.publishFailure) throw this.publishFailure(eventId);
 
-		if (this.holdingPublishes)
+		if (this.holdingPublishes) {
 			await this.held.hold(new HeldPublish(topic, body));
+		}
 
-		if (!this.server.hasTopic(topic))
+		if (!this.server.hasTopic(topic)) {
 			throw new PublishRejectedError("lost", eventId);
+		}
 
-		if (this.server.isFull(topic, body))
+		if (this.server.isFull(topic, body)) {
 			throw new PublishRefusedError("full", eventId);
+		}
 
 		const nowMs = this.clock.now().getTime();
 
@@ -417,8 +421,9 @@ export class FakeBroker implements Broker {
 		sub: Subscription,
 		message: RepeatedMessage,
 	): Promise<FakeDeliveredMessage> {
-		if (message.count <= 1)
+		if (message.count <= 1) {
 			throw new FakeBrokerMisuseError("fresh-redelivery-count", sub.key());
+		}
 
 		const earlier = this.deliveries.findLast(({ id }) => id === message.id);
 

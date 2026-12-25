@@ -14,8 +14,9 @@ export function classifyPullError(cause: unknown): PullEnding {
 		cause instanceof PermissionViolationError ||
 		cause instanceof ClosedConnectionError ||
 		cause instanceof InvalidArgumentError
-	)
+	) {
 		return "failed";
+	}
 
 	return "transient";
 }

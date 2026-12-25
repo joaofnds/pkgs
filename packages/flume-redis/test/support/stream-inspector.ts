@@ -38,10 +38,11 @@ export class StreamInspector {
 	): Promise<string[]> {
 		const ids: string[] = [];
 
-		for (const ms of storedAtServerMs)
+		for (const ms of storedAtServerMs) {
 			ids.push(
 				await this.client.xAdd(stream, `${ms}-0`, { envelope: `${ms}` }),
 			);
+		}
 
 		return ids;
 	}
@@ -56,8 +57,9 @@ export class StreamInspector {
 	async append(stream: string, count: number): Promise<string[]> {
 		const ids: string[] = [];
 
-		for (let index = 0; index < count; index += 1)
+		for (let index = 0; index < count; index += 1) {
 			ids.push(await this.client.xAdd(stream, "*", { envelope: `${index}` }));
+		}
 
 		return ids;
 	}

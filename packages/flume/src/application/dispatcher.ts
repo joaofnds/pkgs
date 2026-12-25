@@ -71,8 +71,9 @@ export class Dispatcher {
 	): Promise<void> {
 		return this.publish(topic, options, () => {
 			const written = this.codec.encodeInto(payload, this.payloadBuffer);
-			if (!isIntegerWithin(written, 0, this.payloadBuffer.byteLength))
+			if (!isIntegerWithin(written, 0, this.payloadBuffer.byteLength)) {
 				throw new InvalidEnvelopeError("payload length");
+			}
 
 			return this.payloadBuffer.subarray(0, written);
 		});
@@ -103,11 +104,13 @@ export class Dispatcher {
 				throw new PublishRefusedError("record-unavailable", id);
 			};
 
-			if (!this.topics.declared(topic))
+			if (!this.topics.declared(topic)) {
 				await this.within(this.topics.confirm(topic, id), deadline, unread);
+			}
 
-			if (this.topics.caps(topic))
+			if (this.topics.caps(topic)) {
 				await this.within(this.topics.admit(topic, id), deadline, unread);
+			}
 
 			await this.send({ topic, id, frame, deadline });
 		} catch (cause) {
@@ -134,8 +137,9 @@ export class Dispatcher {
 			if (
 				cause instanceof PayloadTooLargeError ||
 				cause instanceof FrameTooLargeError
-			)
+			) {
 				throw new PublishRejectedError("frame-too-large", id, cause);
+			}
 
 			throw cause;
 		}
@@ -170,8 +174,12 @@ export class Dispatcher {
 		failure: PublishFailure,
 		deadline: Deadline,
 	): Promise<PublishFailure> {
-		if (!(failure instanceof PublishRejectedError) || failure.reason !== "lost")
+		if (
+			!(failure instanceof PublishRejectedError) ||
+			failure.reason !== "lost"
+		) {
 			return failure;
+		}
 
 		return this.within<PublishFailure>(
 			this.topics.explainLoss(topic, failure),

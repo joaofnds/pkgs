@@ -18,8 +18,9 @@ export class RefusesExistingPositions extends TopologyStoreDecorator {
 		subscription: Subscription,
 		start: SubscriptionStart,
 	): Promise<PresentPosition> {
-		if (this.created.has(subscription.key()))
+		if (this.created.has(subscription.key())) {
 			throw new Error("position exists");
+		}
 
 		this.created.add(subscription.key());
 

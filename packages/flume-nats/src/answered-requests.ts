@@ -76,8 +76,9 @@ export class AnsweredRequests {
 			if (
 				!isApiError(cause, STREAM_EXISTS_WITH_OTHER_SETTINGS) &&
 				!isApiError(cause, CONSUMER_EXISTS_WITH_OTHER_SETTINGS)
-			)
+			) {
 				throw cause;
+			}
 		}
 
 		return this.untilFound(() => this.send(read));
