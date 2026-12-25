@@ -162,7 +162,7 @@ describe(Worker, () => {
 				preparation.finish(lost);
 				await stop;
 
-				expect(probe.subscriptionEndings).toEqual([]);
+				expect(probe.subscriptionEndedCalls).toEqual([]);
 				expect(await run.ended).toEqual({
 					status: "stopped",
 					cleanupErrors: [],

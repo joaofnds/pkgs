@@ -44,7 +44,7 @@ export const topologyLossCases = {
 						subscription,
 						state: ending(state),
 					})),
-					reported: probe.subscriptionEndings.map(
+					reported: probe.subscriptionEndedCalls.map(
 						({ subscription, reason, cause }) => ({
 							subscription,
 							reason,

@@ -72,23 +72,23 @@ const timing = { handlerDurationMs: 1, endToEndLatencyMs: 2 };
 const records: Record<keyof Probe, Recording> = {
 	subscriptionWaiting: {
 		report: (probe) => probe.subscriptionWaiting(wait),
-		recorded: (probe) => probe.subscriptionWaits,
+		recorded: (probe) => probe.subscriptionWaitingCalls,
 		expected: wait,
 	},
 	subscriptionEnded: {
 		report: (probe) => probe.subscriptionEnded(end),
-		recorded: (probe) => probe.subscriptionEndings,
+		recorded: (probe) => probe.subscriptionEndedCalls,
 		expected: end,
 	},
 	topologyDrift: {
 		report: (probe) => probe.topologyDrift(drift),
-		recorded: (probe) => probe.topologyDrifts,
+		recorded: (probe) => probe.topologyDriftCalls,
 		expected: drift,
 	},
 	topologyRereadFailed: {
 		report: (probe) =>
 			probe.topologyRereadFailed({ topic: "orders", cause: error }),
-		recorded: (probe) => probe.topologyRereadFailures,
+		recorded: (probe) => probe.topologyRereadFailedCalls,
 		expected: { topic: "orders", cause: error },
 	},
 	readFailed: {
@@ -113,7 +113,7 @@ const records: Record<keyof Probe, Recording> = {
 	},
 	published: {
 		report: (probe) => probe.published({ name: "orders" }),
-		recorded: (probe) => probe.publishedTopics,
+		recorded: (probe) => probe.publishedCalls,
 		expected: { name: "orders" },
 	},
 	publishFailed: {

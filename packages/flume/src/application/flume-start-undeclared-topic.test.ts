@@ -68,7 +68,7 @@ describe(Flume, () => {
 
 				await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
 
-				expect(probe.subscriptionWaits).toEqual([
+				expect(probe.subscriptionWaitingCalls).toEqual([
 					{
 						topic: "orders",
 						namespace: "billing",
@@ -193,7 +193,7 @@ describe(Flume, () => {
 
 					await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
 
-					expect(probe.topologyRereadFailures).toEqual([
+					expect(probe.topologyRereadFailedCalls).toEqual([
 						{
 							topic: "orders",
 							namespace: "billing",
@@ -242,7 +242,7 @@ describe(Flume, () => {
 				});
 
 				it("reports the subscription and the broker's error", () => {
-					expect(probe.topologyRereadFailures).toEqual([
+					expect(probe.topologyRereadFailedCalls).toEqual([
 						{
 							topic: "orders",
 							namespace: "billing",
@@ -288,7 +288,7 @@ describe(Flume, () => {
 				});
 
 				it("reports no re-read failure for the refusal", () => {
-					expect(probe.topologyRereadFailures).toEqual([]);
+					expect(probe.topologyRereadFailedCalls).toEqual([]);
 				});
 			});
 		});

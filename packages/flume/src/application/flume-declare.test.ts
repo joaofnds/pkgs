@@ -133,7 +133,7 @@ describe(Flume, () => {
 
 				await flume.declare(options);
 
-				expect(probe.subscriptionWaits).toEqual([
+				expect(probe.subscriptionWaitingCalls).toEqual([
 					{
 						topic: "orders",
 						namespace: "billing",

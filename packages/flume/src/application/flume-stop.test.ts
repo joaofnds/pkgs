@@ -111,7 +111,7 @@ describe(Flume, () => {
 			await stopping;
 			await nextTurn();
 
-			expect(probe.topologyRereadFailures).toEqual([]);
+			expect(probe.topologyRereadFailedCalls).toEqual([]);
 		});
 
 		describe("when a settle of a waiting subscription is in flight", () => {

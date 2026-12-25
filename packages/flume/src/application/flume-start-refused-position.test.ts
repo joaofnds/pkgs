@@ -85,7 +85,7 @@ describe(Flume, () => {
 			it("reports that the subscription waits for its position, with the server's error", async () => {
 				await startOverMemory({ server, deployment, flume });
 
-				expect(probe.subscriptionWaits).toEqual([
+				expect(probe.subscriptionWaitingCalls).toEqual([
 					{
 						topic: "orders",
 						namespace: "billing",
@@ -199,10 +199,9 @@ describe(Flume, () => {
 
 				await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
 
-				expect(probe.subscriptionWaits.map(({ reason }) => reason)).toEqual([
-					"topic-not-declared",
-					"position-refused",
-				]);
+				expect(
+					probe.subscriptionWaitingCalls.map(({ reason }) => reason),
+				).toEqual(["topic-not-declared", "position-refused"]);
 			});
 
 			it("leaves no retry pending once stopped", async () => {

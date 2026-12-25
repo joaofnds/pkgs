@@ -312,7 +312,7 @@ export const retireCases = {
 				claim: "the raced subscription ends as lost and reports it",
 				actual: {
 					ending: ending(charge.state),
-					reported: probe.subscriptionEndings.map(
+					reported: probe.subscriptionEndedCalls.map(
 						({ subscription, reason }) => ({
 							subscription,
 							reason,

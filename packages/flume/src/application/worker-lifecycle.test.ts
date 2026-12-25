@@ -474,7 +474,7 @@ describe(Worker, () => {
 				activated.reject(new Error("pull unavailable"));
 				await nextTurn();
 
-				expect(probe.subscriptionEndings).toMatchObject([
+				expect(probe.subscriptionEndedCalls).toMatchObject([
 					{ subscription: "billing", reason: "refused" },
 				]);
 			});

@@ -64,7 +64,7 @@ export interface SweepFailedCall {
 }
 
 export class FakeProbe implements Probe {
-	readonly publishedTopics: TopicObservation[] = [];
+	readonly publishedCalls: TopicObservation[] = [];
 	readonly publishFailedCalls: PublishFailedCall[] = [];
 	readonly handledCalls: HandledCall[] = [];
 	readonly failedCalls: AttemptFailedCall[] = [];
@@ -74,10 +74,10 @@ export class FakeProbe implements Probe {
 	readonly parkedCalls: ParkedCall[] = [];
 	readonly droppedCalls: DroppedCall[] = [];
 	readonly parkFailedCalls: FailedCall[] = [];
-	readonly subscriptionWaits: SubscriptionWaitObservation[] = [];
-	readonly subscriptionEndings: SubscriptionEndObservation[] = [];
-	readonly topologyDrifts: TopologyDriftObservation[] = [];
-	readonly topologyRereadFailures: TopologyRereadFailureObservation[] = [];
+	readonly subscriptionWaitingCalls: SubscriptionWaitObservation[] = [];
+	readonly subscriptionEndedCalls: SubscriptionEndObservation[] = [];
+	readonly topologyDriftCalls: TopologyDriftObservation[] = [];
+	readonly topologyRereadFailedCalls: TopologyRereadFailureObservation[] = [];
 	readonly readFailedCalls: ReadFailedCall[] = [];
 	readonly sweepFailedCalls: SweepFailedCall[] = [];
 	readonly gapCalls: GapObservation[] = [];
@@ -85,7 +85,7 @@ export class FakeProbe implements Probe {
 
 	reset(): void {
 		const recorded: readonly unknown[][] = [
-			this.publishedTopics,
+			this.publishedCalls,
 			this.publishFailedCalls,
 			this.handledCalls,
 			this.failedCalls,
@@ -95,10 +95,10 @@ export class FakeProbe implements Probe {
 			this.parkedCalls,
 			this.droppedCalls,
 			this.parkFailedCalls,
-			this.subscriptionWaits,
-			this.subscriptionEndings,
-			this.topologyDrifts,
-			this.topologyRereadFailures,
+			this.subscriptionWaitingCalls,
+			this.subscriptionEndedCalls,
+			this.topologyDriftCalls,
+			this.topologyRereadFailedCalls,
 			this.readFailedCalls,
 			this.sweepFailedCalls,
 			this.gapCalls,
@@ -108,16 +108,16 @@ export class FakeProbe implements Probe {
 	}
 
 	subscriptionWaiting(event: SubscriptionWaitObservation): void {
-		this.subscriptionWaits.push(event);
+		this.subscriptionWaitingCalls.push(event);
 	}
 	subscriptionEnded(event: SubscriptionEndObservation): void {
-		this.subscriptionEndings.push(event);
+		this.subscriptionEndedCalls.push(event);
 	}
 	topologyDrift(drift: TopologyDriftObservation): void {
-		this.topologyDrifts.push(drift);
+		this.topologyDriftCalls.push(drift);
 	}
 	topologyRereadFailed(failure: TopologyRereadFailureObservation): void {
-		this.topologyRereadFailures.push(failure);
+		this.topologyRereadFailedCalls.push(failure);
 	}
 	readFailed(sub: SubscriptionObservation, error: FailureObservation): void {
 		this.readFailedCalls.push({ sub, error });
@@ -132,7 +132,7 @@ export class FakeProbe implements Probe {
 		this.parkedExpiredCalls.push(expiry);
 	}
 	published(topic: TopicObservation): void {
-		this.publishedTopics.push(topic);
+		this.publishedCalls.push(topic);
 	}
 
 	publishFailed(

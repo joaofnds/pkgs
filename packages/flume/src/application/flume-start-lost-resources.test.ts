@@ -83,7 +83,7 @@ describe(Flume, () => {
 
 				await flume.start();
 
-				expect(probe.subscriptionEndings).toEqual([
+				expect(probe.subscriptionEndedCalls).toEqual([
 					expect.objectContaining({
 						topic: "orders",
 						subscription: "charge",

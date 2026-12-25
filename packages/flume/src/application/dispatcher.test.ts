@@ -111,7 +111,7 @@ describe(Dispatcher, () => {
 	it("reports the publish to the probe", async () => {
 		await new Dispatcher(options).dispatch(topic, { userId: "123" });
 
-		expect(probe.publishedTopics).toEqual([{ name: "user.created" }]);
+		expect(probe.publishedCalls).toEqual([{ name: "user.created" }]);
 	});
 
 	it("publishes before reporting the publish to the probe", async () => {
@@ -321,7 +321,7 @@ describe(Dispatcher, () => {
 					failure: expect.objectContaining({ name: outcome.name, reason }),
 				},
 			]);
-			expect(probe.publishedTopics).toHaveLength(0);
+			expect(probe.publishedCalls).toHaveLength(0);
 		});
 	});
 

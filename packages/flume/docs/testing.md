@@ -51,6 +51,9 @@ assert.deepEqual(
 `FakeClock` moves only when a test calls `advance`, so a retry or a deadline is a call
 away.
 
+`FakeProbe` keeps what the library reports in one list for each method of `Probe`, named
+after it, such as `parkedCalls` for `parked`.
+
 `server.broker(testing.instanceId)` also makes the broker misbehave. Every method that
 makes calls fail or wait, such as `refusePublishes("full")`, `dropConnection()` or
 `holdTopologyCalls()`, returns the function that undoes it.

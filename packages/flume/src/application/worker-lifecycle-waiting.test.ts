@@ -66,7 +66,7 @@ describe(Worker, () => {
 			});
 
 			it("reports the subscription's end", () => {
-				expect(probe.subscriptionEndings).toMatchObject([
+				expect(probe.subscriptionEndedCalls).toMatchObject([
 					{ topic: "jobs", subscription: "waiting", reason: "failed" },
 				]);
 			});
@@ -106,7 +106,7 @@ describe(Worker, () => {
 			});
 
 			it("reports the subscription's end", () => {
-				expect(probe.subscriptionEndings).toMatchObject([
+				expect(probe.subscriptionEndedCalls).toMatchObject([
 					{ topic: "jobs", subscription: "waiting", reason: "lost" },
 				]);
 			});
@@ -128,7 +128,7 @@ describe(Worker, () => {
 				run.end({ subscription: waiting, reason: "lost", lost: ["messages"] });
 				await stopped;
 
-				expect([health.state, probe.subscriptionEndings]).toEqual([
+				expect([health.state, probe.subscriptionEndedCalls]).toEqual([
 					{ status: "stopped" },
 					[],
 				]);
@@ -170,7 +170,7 @@ describe(Worker, () => {
 				run.refuse(waiting, new TopologyReadRefusedError("permission"));
 				await stopped;
 
-				expect([health.state, probe.subscriptionEndings]).toEqual([
+				expect([health.state, probe.subscriptionEndedCalls]).toEqual([
 					{ status: "stopped" },
 					[],
 				]);
@@ -201,7 +201,7 @@ describe(Worker, () => {
 				preparing.reject(new Error("aborted"));
 				await Promise.all([admission, stopped]);
 
-				expect([health.state, probe.subscriptionEndings]).toEqual([
+				expect([health.state, probe.subscriptionEndedCalls]).toEqual([
 					{ status: "stopped" },
 					[],
 				]);

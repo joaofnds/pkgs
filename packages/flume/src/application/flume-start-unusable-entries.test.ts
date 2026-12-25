@@ -133,7 +133,7 @@ describe(Flume, () => {
 
 					await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
 
-					expect(probe.subscriptionEndings).toHaveLength(1);
+					expect(probe.subscriptionEndedCalls).toHaveLength(1);
 				});
 
 				it("adds no gap for the subscription it retires", async () => {

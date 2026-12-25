@@ -154,7 +154,7 @@ describe(NatsBroker, () => {
 
 			await service.emit(ORDERS.name, "order");
 
-			expect(probe.publishedTopics).toHaveLength(1);
+			expect(probe.publishedCalls).toHaveLength(1);
 		});
 
 		it("parks, redrives and handles with the permissions to handle", async () => {

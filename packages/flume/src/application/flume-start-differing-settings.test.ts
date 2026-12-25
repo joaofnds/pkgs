@@ -102,7 +102,7 @@ describe(Flume, () => {
 
 				await flume.start();
 
-				expect(probe.topologyDrifts).toEqual([
+				expect(probe.topologyDriftCalls).toEqual([
 					{
 						topic: "orders",
 						field: "owner",
@@ -142,7 +142,7 @@ describe(Flume, () => {
 
 				await flume.start();
 
-				expect(probe.topologyDrifts).toEqual([
+				expect(probe.topologyDriftCalls).toEqual([
 					{ topic: "orders", field: "max_msgs", declared: -1, actual: 1_000 },
 					{
 						topic: "orders",
@@ -177,7 +177,7 @@ describe(Flume, () => {
 
 				await flume.start();
 
-				expect(probe.topologyDrifts).toEqual([
+				expect(probe.topologyDriftCalls).toEqual([
 					{
 						topic: "orders",
 						field: "maxAgeMs",
@@ -218,7 +218,7 @@ describe(Flume, () => {
 
 				await flume.start();
 
-				expect(probe.topologyDrifts).toEqual([
+				expect(probe.topologyDriftCalls).toEqual([
 					{
 						topic: "orders",
 						namespace: "billing",
@@ -367,7 +367,7 @@ describe(Flume, () => {
 				await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
 				await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
 
-				expect(probe.topologyDrifts).toEqual([
+				expect(probe.topologyDriftCalls).toEqual([
 					chargeAttemptsDrift({ declared: 7, actual: 3 }),
 				]);
 			});
@@ -484,7 +484,7 @@ describe(Flume, () => {
 
 				await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
 
-				expect(probe.topologyRereadFailures).toEqual([
+				expect(probe.topologyRereadFailedCalls).toEqual([
 					{
 						topic: "orders",
 						namespace: "billing",
@@ -543,7 +543,7 @@ describe(Flume, () => {
 
 				await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
 
-				expect(probe.topologyRereadFailures).toEqual([
+				expect(probe.topologyRereadFailedCalls).toEqual([
 					{
 						topic: "orders",
 						cause: observedFailure({
@@ -626,14 +626,14 @@ describe(Flume, () => {
 			});
 
 			it("reports no re-read failure for the refusal", () => {
-				expect(probe.topologyRereadFailures).toEqual([]);
+				expect(probe.topologyRereadFailedCalls).toEqual([]);
 			});
 
 			it("reports the end once, however many re-reads are refused after it", async () => {
 				await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
 				await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
 
-				expect(probe.subscriptionEndings).toHaveLength(1);
+				expect(probe.subscriptionEndedCalls).toHaveLength(1);
 			});
 
 			it("stops the consumer of the subscription it ends", () => {

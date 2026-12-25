@@ -92,7 +92,7 @@ export const retryCases = {
 				actual: {
 					runs: handler.deliveryCounts,
 					parked: parksOf(probe),
-					drift: probe.topologyDrifts.map(({ field, declared, actual }) => [
+					drift: probe.topologyDriftCalls.map(({ field, declared, actual }) => [
 						field,
 						declared,
 						actual,

@@ -56,7 +56,7 @@ describe(GuardedProbe, () => {
 					sub,
 					positionRefused(new TopologyWriteRefusedError("memory")),
 				),
-			recorded: (delegate) => delegate.subscriptionWaits,
+			recorded: (delegate) => delegate.subscriptionWaitingCalls,
 			expected: {
 				...source,
 				reason: "position-refused",
@@ -65,7 +65,7 @@ describe(GuardedProbe, () => {
 		},
 		subscriptionEnded: {
 			call: (target) => target.subscriptionEnded(sub, failure),
-			recorded: (delegate) => delegate.subscriptionEndings,
+			recorded: (delegate) => delegate.subscriptionEndedCalls,
 			expected: { ...source, reason: "failed" },
 		},
 		topologyDrift: {
@@ -76,7 +76,7 @@ describe(GuardedProbe, () => {
 					declared: -1,
 					actual: 1_000,
 				}),
-			recorded: (delegate) => delegate.topologyDrifts,
+			recorded: (delegate) => delegate.topologyDriftCalls,
 			expected: {
 				topic: topic.name,
 				field: "max_msgs",
@@ -90,7 +90,7 @@ describe(GuardedProbe, () => {
 					{ topic: topic.name },
 					new Error("connection reset"),
 				),
-			recorded: (delegate) => delegate.topologyRereadFailures,
+			recorded: (delegate) => delegate.topologyRereadFailedCalls,
 			expected: {
 				topic: topic.name,
 				cause: observedFailure({ name: "Error", message: "connection reset" }),
@@ -140,7 +140,7 @@ describe(GuardedProbe, () => {
 		},
 		published: {
 			call: (target) => target.published(topic),
-			recorded: (delegate) => delegate.publishedTopics,
+			recorded: (delegate) => delegate.publishedCalls,
 			expected: { name: topic.name },
 		},
 		publishFailed: {
@@ -249,7 +249,7 @@ describe(GuardedProbe, () => {
 			"published",
 			() => {
 				probe.published(topic);
-				return delegate.publishedTopics[0];
+				return delegate.publishedCalls[0];
 			},
 		],
 		[
@@ -296,9 +296,9 @@ describe(GuardedProbe, () => {
 		probe.subscriptionEnded(sub, failure);
 		probe.subscriptionEnded(broadcast, failure);
 
-		expect(delegate.subscriptionEndings.map((event) => event.delivery)).toEqual(
-			[DeliveryMode.Competing, DeliveryMode.Broadcast],
-		);
+		expect(
+			delegate.subscriptionEndedCalls.map((event) => event.delivery),
+		).toEqual([DeliveryMode.Competing, DeliveryMode.Broadcast]);
 	});
 
 	it("reports an ended subscription's cause", () => {
@@ -308,7 +308,7 @@ describe(GuardedProbe, () => {
 			cause: new Error("reset"),
 		});
 
-		expect(delegate.subscriptionEndings[0].cause).toEqual(
+		expect(delegate.subscriptionEndedCalls[0].cause).toEqual(
 			observedFailure({ name: "Error", message: "reset" }),
 		);
 	});
@@ -316,7 +316,7 @@ describe(GuardedProbe, () => {
 	it("reports no cause for a subscription that ended without one", () => {
 		probe.subscriptionEnded(sub, { status: "terminal", reason: "retired" });
 
-		expect(delegate.subscriptionEndings[0]).not.toHaveProperty("cause");
+		expect(delegate.subscriptionEndedCalls[0]).not.toHaveProperty("cause");
 	});
 
 	it.each(Object.entries(members))(
