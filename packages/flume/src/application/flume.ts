@@ -237,7 +237,8 @@ export class Flume {
 
 	/**
 	 * Subscribes this service, before `start()`. Each event goes to one of its
-	 * instances, with the payload that the topic's `parse` returns.
+	 * instances, or to all of them on a broadcast subscription. Its payload is what
+	 * the topic's `parse` returns.
 	 */
 	on<T>(
 		target: SubscriptionTarget<TypedTopic<T>>,
@@ -246,7 +247,8 @@ export class Flume {
 	): SubscriptionHealth;
 	/**
 	 * Subscribes this service, before `start()`. Each event goes to one of its
-	 * instances, with a payload nothing has checked.
+	 * instances, or to all of them on a broadcast subscription. Its payload is
+	 * `unknown`, since a plain topic name checks nothing.
 	 */
 	on(
 		target: SubscriptionTarget,

@@ -127,10 +127,10 @@ type. When `parse` throws, the event is parked at once without a handler run, an
 redrive it after you deploy a `parse` that accepts it. A `parse` that returns a promise
 parks every event, so use `schema.parse` and not `schema.parseAsync`.
 
-`parse` gets what the codec read, so with JSON a `Date` arrives as a string. A schema that
-returns a `Date` has to accept that string, as `z.coerce.date()` does and `z.date()` does
-not. `emit` does not run `parse`, so code the compiler does not check can still send
-anything.
+`parse` gets what the codec read, so a schema has to accept its own result after JSON wrote
+and read it. A `Date` arrives as a string, which `z.iso.datetime().pipe(z.coerce.date())`
+accepts and `z.date()` refuses. `emit` does not run `parse`, so code the compiler does not
+check can still send anything.
 
 ## What you can rely on
 

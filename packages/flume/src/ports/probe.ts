@@ -115,8 +115,12 @@ export interface Probe {
 	topologyDrift(drift: TopologyDriftObservation): void;
 	/** Flume goes on with the settings it read last, and tries again. */
 	topologyRereadFailed(failure: TopologyRereadFailureObservation): void;
+	/** Flume tries again, until `subscriptionEnded` says that it gave up. */
 	readFailed(sub: SubscriptionObservation, error: FailureObservation): void;
-	/** No event is lost. The topic can grow until a later try succeeds. */
+	/**
+	 * Flume could not remove old events or refresh `gaps` and `backlog`. No event is
+	 * lost, and it tries again.
+	 */
 	sweepFailed(topic: TopicObservation, error: SweepFailureObservation): void;
 	/** Events left a topic before the subscription confirmed them. */
 	gap(gap: GapObservation): void;
@@ -165,7 +169,10 @@ export interface Probe {
 		msg: DeliveryObservation,
 		cause: DropCause,
 	): void;
-	/** The event stays on the server, and its next delivery tries again. */
+	/**
+	 * The event stays on the server, and its next delivery can run the handler
+	 * again.
+	 */
 	parkFailed(
 		sub: SubscriptionObservation,
 		msg: DeliveryObservation,
