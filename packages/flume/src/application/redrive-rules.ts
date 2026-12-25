@@ -1,3 +1,4 @@
+import { SubscriptionAddress } from "../domain/subscription-address";
 import {
 	ParkedEntry,
 	RedriveChoice,
@@ -6,18 +7,18 @@ import {
 import { parkedMessage } from "./parked-message";
 import { admitParking } from "./parking-admission";
 
-export const redriveRules: RedriveRules = {
-	admit: admitParking,
+export function redriveRulesFor(address: SubscriptionAddress): RedriveRules {
+	return {
+		admit: (entries) => admitParking(address, entries),
+		choose: redriveChoice,
+	};
+}
 
-	choose(entry: ParkedEntry): RedriveChoice {
-		const message = parkedMessage(entry);
-		if (
-			message.kind === "undecodable" ||
-			message.cause === "invalid-envelope"
-		) {
-			return { kind: "skip" };
-		}
+function redriveChoice(entry: ParkedEntry): RedriveChoice {
+	const message = parkedMessage(entry);
+	if (message.kind === "undecodable" || message.cause === "invalid-envelope") {
+		return { kind: "skip" };
+	}
 
-		return { kind: "move", envelope: message.body };
-	},
-};
+	return { kind: "move", envelope: message.body };
+}

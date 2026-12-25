@@ -13,6 +13,7 @@ import {
 	PermanentFailure,
 	RetryPolicy,
 	SubscriptionAddress,
+	TopologyTarget,
 	TruncatedDeadLetterError,
 } from "../index";
 import { anError } from "../test-support/an-error";
@@ -40,16 +41,19 @@ const PARKING_REFUSALS: [
 	string,
 	(server: FakeServer) => unknown,
 	ParkingRejectedReason,
+	TopologyTarget,
 ][] = [
 	[
 		"the subscription is retired",
 		(server) => retireSubscription(server, "charge"),
 		"retired",
+		{ topic: "orders", subscription: "charge" },
 	],
 	[
 		"the topic is retired",
 		(server) => retireTopic(server, "orders"),
 		"retired",
+		{ topic: "orders" },
 	],
 	[
 		"the subscription is broadcast",
@@ -58,12 +62,14 @@ const PARKING_REFUSALS: [
 				settings: { delivery: DeliveryMode.Broadcast },
 			}),
 		"broadcast",
+		{ topic: "orders", subscription: "charge" },
 	],
 	[
 		"the subscription's entry holds an unsupported version",
 		(server) =>
 			rewrittenEntry(server, subscriptionAddress("charge"), { version: 99 }),
 		"unsupported-record-version",
+		{ topic: "orders", subscription: "charge" },
 	],
 	[
 		"the topic's entry is invalid",
@@ -72,6 +78,7 @@ const PARKING_REFUSALS: [
 				settings: { maxAgeMs: -1 },
 			}),
 		"invalid-record",
+		{ topic: "orders" },
 	],
 ];
 
@@ -229,18 +236,28 @@ describe(Flume, () => {
 							{ limit: 100 },
 						),
 					),
-				).toEqual(anError(ParkingRejectedError, { reason: "not-declared" }));
+				).toEqual(
+					anError(ParkingRejectedError, {
+						reason: "not-declared",
+						target: { topic: "orders", subscription: "unknown" },
+					}),
+				);
 			});
 
-			describe.each(PARKING_REFUSALS)("when %s", (_, change, reason) => {
-				it("refuses", async () => {
-					change(server);
+			describe.each(PARKING_REFUSALS)(
+				"when %s",
+				(_, change, reason, atFault) => {
+					it("refuses", async () => {
+						change(server);
 
-					expect(
-						await rejectionOf(flume.parked(target, { limit: 100 })),
-					).toEqual(anError(ParkingRejectedError, { reason }));
-				});
-			});
+						expect(
+							await rejectionOf(flume.parked(target, { limit: 100 })),
+						).toEqual(
+							anError(ParkingRejectedError, { reason, target: atFault }),
+						);
+					});
+				},
+			);
 		});
 
 		describe("when the broker does not answer before its deadline", () => {
@@ -559,25 +576,34 @@ describe(Flume, () => {
 				);
 
 				expect(refusal).toEqual(
-					anError(ParkingRejectedError, { reason: "not-declared" }),
+					anError(ParkingRejectedError, {
+						reason: "not-declared",
+						target: { topic: "orders", subscription: "unknown" },
+					}),
 				);
 			});
 
-			describe.each(PARKING_REFUSALS)("when %s", (_, change, reason) => {
-				it("refuses, and moves nothing", async () => {
-					change(server);
+			describe.each(PARKING_REFUSALS)(
+				"when %s",
+				(_, change, reason, atFault) => {
+					it("refuses, and moves nothing", async () => {
+						change(server);
 
-					const refusal = await rejectionOf(
-						flume.redrive(target, { limit: 100 }),
-					);
+						const refusal = await rejectionOf(
+							flume.redrive(target, { limit: 100 }),
+						);
 
-					expect([
-						refusal,
-						server.parkedEntries(ordersSubscription("charge"), { limit: 100 })
-							.length,
-					]).toEqual([anError(ParkingRejectedError, { reason }), 3]);
-				});
-			});
+						expect([
+							refusal,
+							server.parkedEntries(ordersSubscription("charge"), { limit: 100 })
+								.length,
+						]).toEqual([
+							anError(ParkingRejectedError, { reason, target: atFault }),
+							3,
+						]);
+					});
+				},
+			);
 		});
 
 		describe("when the broker does not answer before its deadline", () => {

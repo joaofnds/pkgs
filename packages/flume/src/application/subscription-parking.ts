@@ -7,7 +7,7 @@ import {
 } from "../ports/parking-store";
 import { TopologyStore } from "../ports/topology-store";
 import { admitParking } from "./parking-admission";
-import { redriveRules } from "./redrive-rules";
+import { redriveRulesFor } from "./redrive-rules";
 
 export class SubscriptionParking {
 	constructor(
@@ -25,7 +25,7 @@ export class SubscriptionParking {
 			this.topology.readEntry({ kind: "subscription", subscription: address }),
 		]);
 
-		admitParking({ topic, subscription });
+		admitParking(address, { topic, subscription });
 
 		return this.parking.list(address, page, signal);
 	}
@@ -35,6 +35,11 @@ export class SubscriptionParking {
 		page: ParkingPage,
 		signal: AbortSignal,
 	): Promise<RedriveOutcome> {
-		return this.parking.redrive(address, page, redriveRules, signal);
+		return this.parking.redrive(
+			address,
+			page,
+			redriveRulesFor(address),
+			signal,
+		);
 	}
 }
