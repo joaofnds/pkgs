@@ -127,27 +127,6 @@ describe(Flume, () => {
 		describe.each([
 			["declares", {}],
 			["reconciles", { reconcile: true }],
-		])("when it %s a subscription whose topic nobody owns", (_, options) => {
-			it("reports that the subscription waits for its topic", async () => {
-				subscribeToOrders(flume, "charge");
-
-				await flume.declare(options);
-
-				expect(probe.subscriptionWaitingCalls).toEqual([
-					{
-						topic: "orders",
-						namespace: "billing",
-						subscription: "charge",
-						delivery: DeliveryMode.Competing,
-						reason: "topic-not-declared",
-					},
-				]);
-			});
-		});
-
-		describe.each([
-			["declares", {}],
-			["reconciles", { reconcile: true }],
 		])("when it %s a broadcast subscription", (_, options) => {
 			beforeEach(async () => {
 				registerCharge(flume, { delivery: DeliveryMode.Broadcast });
@@ -191,6 +170,18 @@ describe(Flume, () => {
 
 				it("leaves the topic's entry to its owner", () => {
 					expect(server.state.topicEntry("orders")).toBeUndefined();
+				});
+
+				it("reports that the subscription waits for its topic", () => {
+					expect(probe.subscriptionWaitingCalls).toEqual([
+						{
+							topic: "orders",
+							namespace: "billing",
+							subscription: "charge",
+							delivery: DeliveryMode.Competing,
+							reason: "topic-not-declared",
+						},
+					]);
 				});
 			},
 		);

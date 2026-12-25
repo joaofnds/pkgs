@@ -393,21 +393,21 @@ describe(Flume, () => {
 						anError(InvalidDeclarationError, { field: "subscription.from" }),
 					);
 				});
+			});
 
-				describe("when the owner declares the topic after the start", () => {
-					it("handles all the topic ever held", async () => {
-						const handler = new RecordingHandler();
-						flume.on({ topic: "audit", subscription: "archive" }, handler, {
-							from: "retained",
-						});
-						await flume.start();
-						await auditOwner(deployment, Retention.DEFAULT, ["one", "two"]);
-
-						await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
-						await broker.idle();
-
-						expect(handler.payloads).toEqual(["one", "two"]);
+			describe("when the owner declares the topic after the start", () => {
+				it("handles all the topic ever held", async () => {
+					const handler = new RecordingHandler();
+					flume.on({ topic: "audit", subscription: "archive" }, handler, {
+						from: "retained",
 					});
+					await flume.start();
+					await auditOwner(deployment, Retention.DEFAULT, ["one", "two"]);
+
+					await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
+					await broker.idle();
+
+					expect(handler.payloads).toEqual(["one", "two"]);
 				});
 			});
 
