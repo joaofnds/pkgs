@@ -37,10 +37,11 @@ await deploy.stop();
   brings back a subscription you retired, for example to roll a deploy back. Plain
   `declare()` refuses that one with a `DeclarationIncompleteError`.
 - `retire([target])` ends a subscription your code no longer registers and deletes its
-  position. Leave `subscription` out to retire a topic you own, once each of its
-  subscriptions is retired. A `subscription` that is undefined is refused, and so is a
-  name that was never declared. A `RetireRejectedError` says what to do first, such as
-  which subscriptions still use the topic. A subscription nobody retires holds events until
+  position. Leave `subscription` out to retire a topic you own, or one no service owns,
+  such as a misspelled name a subscription created. Each of its subscriptions has to be
+  retired first. A `subscription` that is undefined is refused, and so is a name that was
+  never declared. A `RetireRejectedError` says what to do first, such as which
+  subscriptions still use the topic. A subscription nobody retires holds events until
   their age.
 
 All of them run on an instance that has not started.

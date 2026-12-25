@@ -246,6 +246,18 @@ describe(Flume, () => {
 						anError(RetireRejectedError, { reason: "not-declared" }),
 					);
 				});
+
+				it("deletes the stream a subscription created ahead, once that one is retired", async () => {
+					await deployment.declared((instance) =>
+						subscribeToOrders(instance, "charge"),
+					);
+
+					await flume.retire([charge, orders]);
+
+					expect(server.state.inspectTopic(new Topic("orders")).kind).toBe(
+						"absent",
+					);
+				});
 			});
 
 			describe("when the stream delete fails after the tombstone", () => {

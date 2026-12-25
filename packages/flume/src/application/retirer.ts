@@ -1,11 +1,16 @@
 import { SubscriptionAddress } from "../domain/subscription-address";
 import { Topic } from "../domain/topic";
-import { TopologyEntry } from "../domain/topology-entry";
+import { TopologyEntry, TopologyEntryState } from "../domain/topology-entry";
 import { TopologyTarget } from "../domain/topology-target";
 import { TopologyStore } from "../ports/topology-store";
 import { EntryRef, subscriptionEntry, topicEntry } from "./entry-ref";
 import { RetireRejectedError } from "./retire-rejected-error";
 import { TopologyRecord } from "./topology-record";
+
+interface RecordedSubscription {
+	readonly address: SubscriptionAddress;
+	readonly state: TopologyEntryState;
+}
 
 export class Retirer {
 	private readonly record: TopologyRecord;
@@ -32,7 +37,10 @@ export class Retirer {
 			});
 		}
 
-		const activeSubscriptions = await this.activeSubscriptions(topic);
+		const subscriptions = await this.recordedSubscriptions(topic);
+		const activeSubscriptions = subscriptions
+			.filter(({ state }) => state === "active")
+			.map(({ address }) => address);
 		if (activeSubscriptions.length > 0) {
 			throw new RetireRejectedError(target, {
 				reason: "active-subscriptions",
@@ -40,23 +48,22 @@ export class Retirer {
 			});
 		}
 
-		await this.retireEntry(topicEntry(topic), target);
+		const createdAhead = recorded === undefined && subscriptions.length > 0;
+		if (!createdAhead) await this.retireEntry(topicEntry(topic), target);
 
 		await this.store.deleteTopic(topic);
 	}
 
-	private async activeSubscriptions(
+	private async recordedSubscriptions(
 		topic: Topic,
-	): Promise<readonly SubscriptionAddress[]> {
-		const active: SubscriptionAddress[] = [];
-		for (const subscription of await this.store.listSubscriptions(topic)) {
-			const recorded = await this.record.maybeEntry(
-				subscriptionEntry(subscription),
-			);
-			if (recorded?.state === "active") active.push(subscription);
+	): Promise<readonly RecordedSubscription[]> {
+		const recorded: RecordedSubscription[] = [];
+		for (const address of await this.store.listSubscriptions(topic)) {
+			const entry = await this.record.maybeEntry(subscriptionEntry(address));
+			if (entry !== undefined) recorded.push({ address, state: entry.state });
 		}
 
-		return active;
+		return recorded;
 	}
 
 	private async retireEntry(

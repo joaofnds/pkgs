@@ -119,7 +119,10 @@ export interface TopologyStore {
 	 * position that is missing, or whose stream is, counts as deleted.
 	 */
 	deletePosition(subscription: SubscriptionAddress): Promise<void>;
-	/** A subscription can be listed whose entry was never written. */
+	/**
+	 * Lists the topic's retired subscriptions too. A subscription can be listed
+	 * whose entry was never written.
+	 */
 	listSubscriptions(topic: Topic): Promise<readonly SubscriptionAddress[]>;
 	/**
 	 * Deletes the topic's stream, its gap totals and its sweep intents. A

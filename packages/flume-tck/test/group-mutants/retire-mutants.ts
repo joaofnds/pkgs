@@ -58,6 +58,12 @@ export const retireMutants: Record<keyof typeof retireCases, Mutant> = {
 		failsOn:
 			"the rerun deletes the stream the crashed retire left, and the entry stays a tombstone",
 	},
+	"deletes the stream a subscription created ahead of its topic's owner once the subscription is retired":
+		{
+			decorator: () =>
+				topologyMutant((store) => new ListsNoSubscriptions(store)),
+			failsOn: "the retire is accepted and the stream is gone",
+		},
 	"refuses to retire a topic with an active subscription, leaving the topic as it was":
 		{
 			decorator: () =>
