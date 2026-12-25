@@ -292,6 +292,20 @@ describe(Flume, () => {
 			});
 		});
 
+		describe("when its target has a field it does not know", () => {
+			it("refuses, naming the field", async () => {
+				const misspelled = { ...target, namespace: "billing" };
+
+				expect(
+					await rejectionOf(flume.parked(misspelled, { limit: 1 })),
+				).toEqual(
+					anError(InvalidFlumeConfigurationError, {
+						field: "parked.target.namespace",
+					}),
+				);
+			});
+		});
+
 		describe("when an option is not one it knows", () => {
 			it("refuses, naming the option", async () => {
 				const options = { limit: 1, before: "next" };
@@ -601,6 +615,20 @@ describe(Flume, () => {
 			it.each([0, 101, 1.5])("refuses %p", async (limit) => {
 				expect(await rejectionOf(flume.redrive(target, { limit }))).toEqual(
 					anError(InvalidFlumeConfigurationError, { field: "redrive.limit" }),
+				);
+			});
+		});
+
+		describe("when its target has a field it does not know", () => {
+			it("refuses, naming the field", async () => {
+				const misspelled = { ...target, namespace: "billing" };
+
+				expect(
+					await rejectionOf(flume.redrive(misspelled, { limit: 1 })),
+				).toEqual(
+					anError(InvalidFlumeConfigurationError, {
+						field: "redrive.target.namespace",
+					}),
 				);
 			});
 		});

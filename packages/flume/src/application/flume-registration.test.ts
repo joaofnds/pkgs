@@ -4,6 +4,7 @@ import {
 	DuplicateSubscriptionError,
 	Flume,
 	InvalidDeclarationError,
+	InvalidFlumeConfigurationError,
 	InvalidNameError,
 	Retention,
 } from "../index";
@@ -228,6 +229,22 @@ describe(Flume, () => {
 						topic: "user.created",
 						namespace: "billing",
 						subscription: "send-welcome",
+					}),
+				);
+			});
+		});
+
+		describe("when its target has a field it does not know", () => {
+			it("refuses it, naming the field", () => {
+				const target = {
+					topic: "user.created",
+					subscription: "send-welcome",
+					namespace: "mail",
+				};
+
+				expect(() => flume.on(target, new RecordingHandler())).toThrow(
+					anError(InvalidFlumeConfigurationError, {
+						field: "on.target.namespace",
 					}),
 				);
 			});

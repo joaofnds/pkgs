@@ -3,24 +3,28 @@ import { refuseUnsupportedOptions } from "../domain/refuse-unsupported-options";
 import { SubscriptionAddress } from "../domain/subscription-address";
 import { Topic } from "../domain/topic";
 import { TopologyEntryAddress } from "../ports/topology-store";
+import { SubscriptionTarget } from "./subscription-target";
 import { TopologyTarget } from "./topology-target";
+
+interface TargetScope {
+	readonly field: string;
+	readonly namespace: string;
+}
 
 export function targetAddress(
 	target: TopologyTarget,
-	{ field, namespace }: { readonly field: string; readonly namespace: string },
+	{ field, namespace }: TargetScope,
 ): TopologyEntryAddress {
-	const { topic: topicName, subscription, ...unsupported } = target;
+	requireTarget(target, field);
 
-	refuseUnsupportedOptions(unsupported, field);
-
-	const topic = new Topic(topicName);
-	if (subscription !== undefined) {
+	const topic = new Topic(target.topic);
+	if (target.subscription !== undefined) {
 		return {
 			kind: "subscription",
 			subscription: new SubscriptionAddress({
 				topic,
 				namespace,
-				name: subscription,
+				name: target.subscription,
 			}),
 		};
 	}
@@ -33,4 +37,31 @@ export function targetAddress(
 	}
 
 	return { kind: "topic", topic };
+}
+
+export function subscriptionAddress(
+	target: SubscriptionTarget,
+	{ field, namespace }: TargetScope,
+): SubscriptionAddress {
+	requireTarget(target, field);
+
+	return new SubscriptionAddress({
+		topic: new Topic(target.topic),
+		namespace,
+		name: target.subscription,
+	});
+}
+
+function requireTarget(target: TopologyTarget, field: string): void {
+	if (typeof target !== "object" || target === null) {
+		throw new InvalidFlumeConfigurationError({
+			field,
+			requirement:
+				'an object such as { topic: "orders", subscription: "charge" }',
+		});
+	}
+
+	const { topic, subscription, ...unsupported } = target;
+
+	refuseUnsupportedOptions(unsupported, field);
 }

@@ -161,6 +161,24 @@ describe(Flume, () => {
 			},
 		);
 
+		it("refuses a registration on a topic's bare name, showing what a target is", () => {
+			expect(() => flume.on("orders", new RecordingHandler())).toThrow(
+				anError(InvalidFlumeConfigurationError, {
+					message:
+						'on.target must be an object such as { topic: "orders", subscription: "charge" }',
+				}),
+			);
+		});
+
+		it("refuses to retire a topic's bare name, showing what a target is", async () => {
+			expect(await rejectionOf(flume.retire(["orders"]))).toEqual(
+				anError(InvalidFlumeConfigurationError, {
+					message:
+						'retire.targets must be an object such as { topic: "orders", subscription: "charge" }',
+				}),
+			);
+		});
+
 		it("starts after a start refused for its signal", async () => {
 			await rejectionOf(flume.start({ signal: "soon" }));
 

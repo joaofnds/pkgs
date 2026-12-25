@@ -17,6 +17,33 @@ describe(validateName, () => {
 	});
 
 	describe("when a name breaks the rule of its kind", () => {
+		it.each<[NameKind, unknown, string]>([
+			[
+				"topic",
+				"User.Created",
+				'"User.Created" is not a topic name: it must be 1 to 128 lowercase letters, digits and hyphens, in segments joined by single dots',
+			],
+			[
+				"subscription",
+				"a".repeat(65),
+				`"${"a".repeat(64)}…" (65 characters) is not a subscription name: it must be 1 to 64 lowercase letters, digits and hyphens, in segments joined by single dots`,
+			],
+			[
+				"namespace",
+				undefined,
+				"undefined is not a namespace name: it must be 1 to 64 lowercase letters, digits and hyphens, in segments joined by single dots",
+			],
+			[
+				"topic",
+				{ topic: "orders" },
+				"a value of type object is not a topic name: it must be 1 to 128 lowercase letters, digits and hyphens, in segments joined by single dots",
+			],
+		])("says which %s name it refuses for %p", (kind, name, message) => {
+			expect(() => validateName(name, kind)).toThrow(
+				anError(InvalidNameError, { message }),
+			);
+		});
+
 		it.each<[NameKind, unknown]>([
 			["topic", "Orders"],
 			["topic", "orders:created"],

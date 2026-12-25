@@ -10,6 +10,6 @@ export function refuseUnsupportedOptions(
 
 	throw new Refusal({
 		field: scope === undefined ? option : `${scope}.${option}`,
-		requirement: "a supported option",
+		requirement: "left out, since Flume has no such option",
 	});
 }

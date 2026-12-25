@@ -50,7 +50,7 @@ import { parseStartOptions, StartOptions } from "./start-options";
 import { parseSubscribeOptions, SubscribeOptions } from "./subscribe-options";
 import { SubscriptionParking } from "./subscription-parking";
 import { SubscriptionTarget } from "./subscription-target";
-import { targetAddress } from "./target-address";
+import { subscriptionAddress, targetAddress } from "./target-address";
 import { parseTopicOptions, TopicOptions } from "./topic-options";
 import { TopologyObserver } from "./topology-observer";
 import { TopologyRecord } from "./topology-record";
@@ -228,11 +228,15 @@ export class Flume {
 	): SubscriptionHealth {
 		this.registrations.requireOpen();
 
+		const { topic, namespace, name } = subscriptionAddress(target, {
+			field: "on.target",
+			namespace: this.namespace,
+		});
 		const subscription = new Subscription({
 			...parseSubscribeOptions(options),
-			topic: new Topic(target.topic),
-			namespace: this.namespace,
-			name: target.subscription,
+			topic,
+			namespace,
+			name,
 			handler,
 		});
 		const health = this.worker.register(subscription);
@@ -378,10 +382,9 @@ export class Flume {
 		this.work.requireServing();
 
 		const { page, signal, deadlineMs } = parseParkedOptions(operation, options);
-		const address = new SubscriptionAddress({
-			topic: new Topic(target.topic),
+		const address = subscriptionAddress(target, {
+			field: `${operation}.target`,
 			namespace: this.namespace,
-			name: target.subscription,
 		});
 
 		return this.work.within(

@@ -36,6 +36,17 @@ describe(EventId, () => {
 	});
 
 	describe("when its value breaks the event id rule", () => {
+		it("says which id it refuses", () => {
+			expect(
+				() => new EventId({ producer: "billing", value: "order 42" }),
+			).toThrow(
+				anError(InvalidEventIdError, {
+					message:
+						'"order 42" is not an event id: it must be 1 to 128 printable ASCII characters (0x21 to 0x7E)',
+				}),
+			);
+		});
+
 		it.each([
 			["an empty", ""],
 			["a space-bearing", "order 42"],
