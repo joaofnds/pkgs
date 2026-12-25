@@ -63,6 +63,7 @@ import { SubscriptionHealth } from "./worker-subscription";
 
 export interface RedriveResult {
 	readonly moved: number;
+	/** What Flume cannot read. It stays parked. */
 	readonly skipped: readonly ParkedMessage[];
 }
 
@@ -80,6 +81,7 @@ interface DeployStep {
 
 type WorkerServices = Omit<WorkerOptions, "consumer" | "lost">;
 
+/** One instance of a service. It runs once, so build another to start again. */
 export class Flume {
 	readonly namespace: string;
 	readonly instanceId: string;
@@ -175,6 +177,13 @@ export class Flume {
 		});
 	}
 
+	/**
+	 * Resolves with the event's id once the server stored the event. Rejects with
+	 * a `PublishRefusedError` when nothing was stored and you can emit again, a
+	 * `PublishRejectedError` when nothing was stored and the cause needs a fix,
+	 * and a `PublishUnknownError` when the event may be stored, so emit it again
+	 * with the same id.
+	 */
 	async emit<T>(
 		topic: string | TypedTopic<T>,
 		payload: NoInfer<T>,
@@ -185,6 +194,7 @@ export class Flume {
 		return this.dispatcher.dispatch(topicOf(topic), payload, options);
 	}
 
+	/** Emits a payload the codec wrote earlier, such as one kept in an outbox table. */
 	async emitEncoded(
 		topic: string | TypedTopic,
 		payload: Bytes,
@@ -195,6 +205,10 @@ export class Flume {
 		return this.dispatcher.dispatchEncoded(topicOf(topic), payload, options);
 	}
 
+	/**
+	 * Makes this service the topic's owner, which creates it. Call it before
+	 * `start()`. A service that uses a topic another one owns does not call it.
+	 */
 	topic(named: string | TypedTopic, options: TopicOptions = {}): void {
 		this.registrations.requireOpen();
 
@@ -219,6 +233,10 @@ export class Flume {
 		this.declaredTopics.add(topic);
 	}
 
+	/**
+	 * Subscribes this service, so each event goes to one of its instances. A
+	 * broadcast subscription gives it to all of them. Call it before `start()`.
+	 */
 	on<T>(
 		target: SubscriptionTarget<T>,
 		handler: EventHandler<NoInfer<T>>,
@@ -250,6 +268,10 @@ export class Flume {
 		return this.worker.register(subscription);
 	}
 
+	/**
+	 * Answers from memory. `gaps` and `backlog` are read from the server about once
+	 * a minute.
+	 */
 	status(): FlumeStatus {
 		const { connected, memory } = this.broker;
 		return {
@@ -262,6 +284,10 @@ export class Flume {
 		};
 	}
 
+	/**
+	 * Resolves once each subscription is running, waiting or ended, and `status()`
+	 * says which.
+	 */
 	async start(options: StartOptions = {}): Promise<void> {
 		this.work.requireIdle();
 
@@ -276,6 +302,10 @@ export class Flume {
 		});
 	}
 
+	/**
+	 * Creates what `topic()` and `on()` named, and starts nothing. Run it in a
+	 * deploy step, on an instance of its own.
+	 */
 	async declare(options: DeclareOptions = {}): Promise<void> {
 		this.work.requireIdle();
 
@@ -295,6 +325,11 @@ export class Flume {
 		);
 	}
 
+	/**
+	 * Ends a subscription this service no longer registers, or a topic it owns
+	 * whose subscriptions are all retired. Run it in a deploy step, on an instance
+	 * of its own.
+	 */
 	async retire(
 		targets: readonly (TopicTarget | SubscriptionTarget)[],
 		options: RetireOptions = {},
@@ -309,6 +344,7 @@ export class Flume {
 		);
 	}
 
+	/** Reads the events a subscription gave up on, and leaves them where they are. */
 	async parked(
 		target: SubscriptionTarget,
 		options: ParkedOptions,
@@ -320,6 +356,7 @@ export class Flume {
 		return entries.map((entry) => parkedMessage(entry, this.codec));
 	}
 
+	/** Hands parked events back to the subscription that gave up on them. */
 	async redrive(
 		target: SubscriptionTarget,
 		options: ParkedOptions,
@@ -334,6 +371,7 @@ export class Flume {
 		};
 	}
 
+	/** Takes no new events, and waits for the running handlers. */
 	async stop(): Promise<void> {
 		const timers = this.stopDeadline.start(this.clock);
 

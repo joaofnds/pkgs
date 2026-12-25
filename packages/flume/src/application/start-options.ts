@@ -4,6 +4,10 @@ import { CallBounds, parseCallBounds } from "./call-bounds";
 import { DeclarationMode } from "./declaration-mode";
 
 export interface StartOptions extends CallBounds {
+	/**
+	 * `"create"` by default. `"verify"` creates no topic and no shared
+	 * subscription, for a service whose deploy step runs `declare()`.
+	 */
 	readonly declare?: DeclarationMode;
 }
 

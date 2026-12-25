@@ -5,7 +5,12 @@ import { SubscriptionTarget } from "./subscription-target";
 import { TopicTarget } from "./topic-target";
 
 export interface DeclareOptions extends CallBounds {
+	/** Replaces the settings the server recorded with those in the code. */
 	readonly reconcile?: boolean;
+	/**
+	 * Creates again, empty, what something other than Flume deleted, or a
+	 * subscription you retired.
+	 */
 	readonly recreate?: readonly (TopicTarget | SubscriptionTarget)[];
 }
 

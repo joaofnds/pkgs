@@ -8,6 +8,7 @@ const MEANING: Readonly<Record<PublishUnknownReason, string>> = {
 	unclassified: "the publish failed without saying whether it was stored",
 };
 
+/** The event may be stored, so emit it again with the same id. */
 export class PublishUnknownError extends PublishError {
 	constructor(reason: "deadline", event: EmittedEvent);
 	constructor(reason: "unclassified", event: EmittedEvent, cause: unknown);

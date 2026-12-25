@@ -5,6 +5,7 @@ const DEFAULT_CALL_DEADLINE_MS = 30_000;
 
 export interface CallBounds {
 	readonly signal?: AbortSignal;
+	/** 30 seconds by default. */
 	readonly deadlineMs?: number;
 }
 

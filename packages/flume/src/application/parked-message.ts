@@ -28,6 +28,7 @@ export interface ParkedDeadLetter extends ParkedContent {
 	readonly parkedAt: Date;
 }
 
+/** Damaged, or written by another version of Flume. `redrive()` skips it. */
 export interface UndecodableParkedRecord {
 	readonly kind: "undecodable";
 	readonly position: string;

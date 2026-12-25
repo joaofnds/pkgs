@@ -1,5 +1,9 @@
 import { Random } from "../ports/random";
 
+/**
+ * Hands out the ids in order. Instances that share a server need to share one,
+ * or their ids repeat.
+ */
 export class FakeRandom implements Random {
 	private issued = 0;
 	private drawn = 0;

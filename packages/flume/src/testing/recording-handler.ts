@@ -14,6 +14,7 @@ export class RecordingHandler implements EventHandler {
 		return this.recorded.map((event) => event.payload);
 	}
 
+	/** Every run throws until the returned function is called. */
 	fail(error: unknown = new Error("intended test failure")): () => void {
 		return this.failures.inject(error);
 	}

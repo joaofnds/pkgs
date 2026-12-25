@@ -10,8 +10,11 @@ export const DEFAULT_RETENTION_AGE_MS = 7 * DAY_MS;
 export type RetentionStrategy = "untilAcknowledged" | "window";
 
 export interface RetentionOptions {
+	/** An event leaves at this age, even one that a subscription has not handled. */
 	readonly maxAgeMs: number;
+	/** A topic that holds this many refuses new events. */
 	readonly maxEntries?: number;
+	/** A topic that holds this many refuses new events. NATS only. */
 	readonly maxBytes?: number;
 }
 
@@ -39,10 +42,15 @@ export class Retention {
 		}
 	}
 
+	/** Removes an event once every subscription has handled it, or at `maxAgeMs`. */
 	static untilAcknowledged(options: RetentionOptions): Retention {
 		return new Retention("untilAcknowledged", options);
 	}
 
+	/**
+	 * Keeps every event until `maxAgeMs`, so a subscription added later can begin
+	 * with those still there.
+	 */
 	static window(options: RetentionOptions): Retention {
 		return new Retention("window", options);
 	}

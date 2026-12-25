@@ -3,6 +3,10 @@ import { refuseUnsupportedOptions } from "../domain/refuse-unsupported-options";
 import { Random } from "../ports/random";
 
 export interface PublishOptions {
+	/**
+	 * Pass your own when you may emit the same event again, so its handlers can
+	 * tell.
+	 */
 	readonly id?: string;
 }
 

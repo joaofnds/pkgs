@@ -21,6 +21,7 @@ const MEANING: Readonly<Record<PublishRejectedReason, string>> = {
 	"invalid-record": "the topic's record is damaged",
 };
 
+/** Nothing was stored, and the same emit fails until its cause is fixed. */
 export class PublishRejectedError extends PublishError {
 	constructor(
 		readonly reason: PublishRejectedReason,

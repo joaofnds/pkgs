@@ -66,6 +66,10 @@ interface PrepareFailure {
 	readonly cause: unknown;
 }
 
+/**
+ * What one instance sees of a `FakeServer`. A method that returns a function makes
+ * calls fail or wait until the test calls that function.
+ */
 export class FakeBroker implements Broker {
 	readonly topology: TopologyStore;
 	private readonly clock: Clock;
@@ -423,6 +427,7 @@ export class FakeBroker implements Broker {
 		this.outgoing.loseNext();
 	}
 
+	/** Resolves once nothing is left to deliver now. A retry waits for the clock. */
 	idle(): Promise<void> {
 		return this.outgoing.idle();
 	}

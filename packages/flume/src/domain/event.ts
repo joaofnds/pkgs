@@ -6,9 +6,13 @@ import { Topic } from "./topic";
 export class Event<T = unknown> {
 	readonly topic: Topic;
 	readonly payload: T;
+	/** Unique only together with `producer`, so use both as the idempotency key. */
 	readonly id: string;
+	/** The namespace of the service that emitted the event. */
 	readonly producer: string;
+	/** 1 on the first attempt. A delivery lost in a crash counts too. */
 	readonly deliveryCount: number;
+	/** By the clock of the service that emitted the event. */
 	readonly dispatchedAt: Date;
 
 	constructor(props: {

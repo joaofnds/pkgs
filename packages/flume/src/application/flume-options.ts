@@ -18,13 +18,22 @@ import { PortContract, validatePort } from "./validate-port";
 const DEFAULT_STOP_DEADLINE_MS = 30_000;
 
 export interface FlumeOptions {
+	/** The name of this service, the same in each of its instances. */
 	readonly namespace: string;
+	/** What an adapter makes, such as `redisBroker({ url })`. */
 	readonly broker: BrokerFactory;
+	/** JSON by default. */
 	readonly codec?: Codec;
 	readonly clock?: Clock;
 	readonly random?: Random;
+	/** Hears what Flume does. By default it logs what goes wrong to the console. */
 	readonly probe?: Probe;
+	/**
+	 * How long an emit waits to hear that its event is stored. 5 seconds by
+	 * default.
+	 */
 	readonly publishDeadlineMs?: number;
+	/** Covers the running handlers too. 30 seconds by default. */
 	readonly stopDeadlineMs?: number;
 }
 

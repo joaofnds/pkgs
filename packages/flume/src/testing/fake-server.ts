@@ -6,10 +6,12 @@ import { FakeBrokerMisuseError } from "./fake-broker-misuse-error";
 import { FakeServerOptions, FakeServerState } from "./fake-server-state";
 import { PublishedMessage } from "./published-message";
 
+/** Instances that connect to the same one share its topics. */
 export class FakeServer {
 	readonly state: FakeServerState;
 	private readonly brokers = new Map<string, FakeBroker>();
 
+	/** Pass it as the `broker` of an instance. */
 	readonly connect = (instance: FlumeInstance): FakeBroker => {
 		if (this.brokers.has(instance.id)) {
 			throw new FakeBrokerMisuseError("instance-connected", instance.id);
@@ -35,6 +37,7 @@ export class FakeServer {
 		this.brokers.clear();
 	}
 
+	/** The connection of one instance, where a test makes the server misbehave. */
 	broker(instanceId: string): FakeBroker {
 		const broker = this.brokers.get(instanceId);
 		if (!broker) {

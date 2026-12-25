@@ -36,7 +36,9 @@ export type DeliveryStage =
 
 export interface DeliveryObservation {
 	readonly topic: string;
+	/** Names the server's copy of the event, so one emitted twice has two. */
 	readonly messageId: string;
+	/** Absent, as is `producer`, when Flume could not read the message. */
 	readonly eventId?: string;
 	readonly producer?: string;
 	readonly deliveryCount: number;
@@ -108,10 +110,12 @@ export interface ParkedExpiryObservation {
 export interface Probe {
 	subscriptionWaiting(event: SubscriptionWaitObservation): void;
 	subscriptionEnded(event: SubscriptionEndObservation): void;
+	/** The server applies the setting it recorded, not the one in the code. */
 	topologyDrift(drift: TopologyDriftObservation): void;
 	topologyRereadFailed(failure: TopologyRereadFailureObservation): void;
 	readFailed(sub: SubscriptionObservation, error: FailureObservation): void;
 	sweepFailed(topic: TopicObservation, error: SweepFailureObservation): void;
+	/** Events left a topic before the subscription confirmed them. */
 	gap(gap: GapObservation): void;
 	parkedExpired(expiry: ParkedExpiryObservation): void;
 	published(topic: TopicObservation): void;
@@ -129,11 +133,13 @@ export interface Probe {
 		msg: DeliveryObservation,
 		error: AttemptFailureObservation,
 	): void;
+	/** The handler succeeded, and the event may run again. */
 	ackFailed(
 		sub: SubscriptionObservation,
 		msg: DeliveryObservation,
 		error: FailureObservation,
 	): void;
+	/** The event runs again once its lease ends, not after its usual wait. */
 	handBackFailed(
 		sub: SubscriptionObservation,
 		msg: DeliveryObservation,
@@ -149,6 +155,7 @@ export interface Probe {
 		msg: DeliveryObservation,
 		cause: ParkingCause,
 	): void;
+	/** A broadcast subscription gave up on the event, and nothing kept it. */
 	dropped(
 		sub: SubscriptionObservation,
 		msg: DeliveryObservation,

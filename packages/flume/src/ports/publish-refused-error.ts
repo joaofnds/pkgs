@@ -21,6 +21,7 @@ const MEANING: Readonly<Record<PublishRefusedReason, string>> = {
 	unavailable: "the server cannot store events right now",
 };
 
+/** Nothing was stored, and the same emit can succeed later. */
 export class PublishRefusedError extends PublishError {
 	constructor(
 		readonly reason: PublishRefusedReason,

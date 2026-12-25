@@ -8,9 +8,19 @@ import { RedisClient } from "redis";
 import { BrokerProbe } from "./broker-probe";
 
 export interface RedisBrokerOptions {
+	/** With the user and password in it, percent-encoded. */
 	readonly url: string;
 	readonly probe?: BrokerProbe;
+	/**
+	 * Stores an event emitted twice with the same id once, at the cost of an emit
+	 * that takes about three times as long. `true` uses 16 connections for it.
+	 */
 	readonly deduplication?: boolean | { readonly connections: number };
+	/**
+	 * What an emit waits for. `"primary"`, the default, waits for its reply alone.
+	 * `"disk"` waits until its append-only file is synced, and `replicas` until that
+	 * many have the event.
+	 */
 	readonly confirm?: RedisConfirmation;
 }
 

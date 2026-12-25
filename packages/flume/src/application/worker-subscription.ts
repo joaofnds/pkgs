@@ -26,6 +26,7 @@ type ObservedOutcome = ConsumerOutcome & SubscriptionObservation;
 export interface SubscriptionHealth {
 	readonly identity: SubscriptionObservation;
 	readonly state: SubscriptionState;
+	/** Resolves once the subscription stops or fails, and never rejects. */
 	readonly ended: Promise<ObservedOutcome>;
 }
 

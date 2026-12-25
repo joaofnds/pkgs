@@ -8,10 +8,17 @@ import { Authenticator } from "@nats-io/transport-node";
 import { BrokerProbe } from "./broker-probe";
 
 export interface NatsBrokerOptions {
+	/** All `nats:` or all `tls:`, without credentials. */
 	readonly servers: readonly string[];
+	/**
+	 * How many servers keep each event. Use 3 on a cluster and 1 on a single
+	 * server.
+	 */
 	readonly replicas: number;
+	/** Called for every connection, so it can return a new token each time. */
 	readonly authenticator?: Authenticator | readonly Authenticator[];
 	readonly probe?: BrokerProbe;
+	/** Stores an event emitted twice with the same id once. */
 	readonly deduplication?: boolean;
 }
 

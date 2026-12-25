@@ -33,6 +33,10 @@ passes in, gets back or can meet as an error, so its editor offers nothing else.
 release, since the adapters pin the core's exact version. Each has a `testing` entry
 beside it.
 
+What a service passes in or gets back carries a comment where its name and type leave
+something out, such as a default or what to do next, because the editor shows it where the
+code is written. A comment that only repeats the name is left out.
+
 ## A payload has a type only after a check ran
 
 Another service, or another version of this one, wrote the payload, so a type nobody

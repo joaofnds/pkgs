@@ -7,7 +7,9 @@ import { CallBounds, parseCallBounds } from "./call-bounds";
 export const MAX_PARKED_LIMIT = 100;
 
 export interface ParkedOptions extends CallBounds {
+	/** How many parked messages one call looks at, 100 at most. */
 	readonly limit: number;
+	/** The `position` of the last message you saw, to go on behind it. */
 	readonly after?: string;
 }
 
