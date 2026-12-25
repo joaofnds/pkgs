@@ -4,6 +4,7 @@ import {
 	NatsClusterServer,
 	pollUntil,
 } from "@joaofnds/flume-test-support";
+import { ApiError, JetStreamApiError } from "@nats-io/jetstream";
 import { TimeoutError } from "@nats-io/transport-node";
 import { ConsumerListIncompleteError } from "../../src/consumer-list-incomplete-error";
 import { isApiError } from "../../src/is-api-error";
@@ -15,8 +16,7 @@ const ELECTED_WITHIN_MS = 20_000;
 const SYSTEM_TEMPORARILY_UNAVAILABLE = 10008;
 
 interface StepDownReply {
-	readonly success?: boolean;
-	readonly error?: { readonly description: string };
+	readonly error?: ApiError;
 }
 
 export class StreamLeaders {
@@ -119,27 +119,34 @@ export class StreamLeaders {
 		readonly server: NatsClusterServer;
 		readonly maybeLeader: () => Promise<string | undefined>;
 	}): Promise<void> {
-		const leader = await maybeLeader();
-		if (leader === server) return;
+		await pollUntil(
+			`${server} leads after ${api}`,
+			async () => {
+				const leader = await maybeAnswered(maybeLeader);
+				if (leader === server) return true;
 
+				// Another server can win the election, and it keeps the lead unless asked again.
+				if (leader !== undefined) {
+					await maybeAnswered(() => this.handOver(api, server));
+				}
+
+				return false;
+			},
+			ELECTED_WITHIN_MS,
+			this.clock,
+		);
+	}
+
+	private async handOver(
+		api: string,
+		server: NatsClusterServer,
+	): Promise<void> {
 		const response = await this.inspector.connection.request(
 			`$JS.API.${api}`,
 			JSON.stringify({ placement: { preferred: server } }),
 		);
 		const reply = response.json<StepDownReply>();
-		if (reply.success !== true) {
-			throw new Error(`${api} was refused: ${reply.error?.description}`);
-		}
-
-		await pollUntil(
-			`${server} leads after ${api}`,
-			async () => {
-				const leader = await maybeAnswered(maybeLeader);
-				return leader === server;
-			},
-			ELECTED_WITHIN_MS,
-			this.clock,
-		);
+		if (reply.error) throw new JetStreamApiError(reply.error);
 	}
 }
 
