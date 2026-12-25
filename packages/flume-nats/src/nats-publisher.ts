@@ -7,7 +7,6 @@ import {
 	PublishRejectedError,
 	Topic,
 } from "@joaofnds/flume";
-import { flushed } from "./flushed";
 import { NatsSession } from "./jetstream-session";
 import { topicStreamName, topicSubject } from "./nats-names";
 import {
@@ -18,15 +17,13 @@ import {
 } from "./request-failures";
 import { StreamPublisher } from "./stream-publisher";
 
-type PublishingConnection = Pick<NatsSession["connection"], "flush" | "closed">;
+export interface PublishingSession {
+	readonly connection: Pick<NatsSession["connection"], "flush">;
+	readonly state: Pick<NatsSession["state"], "connected" | "onChange">;
+}
 
 export interface NatsPublisherOptions {
-	readonly maybeSession: () =>
-		| {
-				readonly connection: PublishingConnection;
-				readonly state: { readonly connected: boolean };
-		  }
-		| undefined;
+	readonly maybeSession: () => PublishingSession | undefined;
 	readonly streams: Pick<StreamPublisher, "publish">;
 	readonly deduplication: boolean;
 }
@@ -47,12 +44,17 @@ export class NatsPublisher implements Publisher {
 				stream: topicStreamName(topic),
 				subject: topicSubject(topic),
 				body,
-				...(deduplication && { messageId: messageIdOf(eventId) }),
+				messageId: deduplication ? messageIdOf(eventId) : undefined,
 				signals: [],
 				lost: (cause) => new PublishRejectedError("lost", event, cause),
 			});
 		} catch (cause) {
-			throw await publishFailure(session.connection, event, cause);
+			const answer = maybeAnswer(event, cause);
+			if (answer !== undefined) throw answer;
+
+			await untilBytesLeave(session);
+
+			throw cause;
 		}
 	}
 }
@@ -61,11 +63,10 @@ function messageIdOf({ producer, value }: EventId): string {
 	return `${producer}:${value}`;
 }
 
-async function publishFailure(
-	connection: PublishingConnection,
+function maybeAnswer(
 	event: EmittedEvent,
 	cause: unknown,
-): Promise<unknown> {
+): PublishRefusedError | PublishRejectedError | undefined {
 	if (cause instanceof PublishRejectedError) return cause;
 
 	if (deniedPermission(cause)) {
@@ -80,7 +81,19 @@ async function publishFailure(
 		return new PublishRefusedError("unavailable", event, cause);
 	}
 
-	await Promise.allSettled([flushed(connection)]);
+	return undefined;
+}
 
-	return cause;
+/** An unanswered publish may still sit in the driver's buffer, and its emit counts against the publish window until it leaves. */
+async function untilBytesLeave({
+	connection,
+	state,
+}: PublishingSession): Promise<void> {
+	const changed = Promise.withResolvers<void>();
+	const stopWatching = state.onChange(changed.resolve);
+
+	await Promise.allSettled([
+		Promise.race([connection.flush(), changed.promise]),
+	]);
+	stopWatching();
 }
