@@ -107,7 +107,8 @@ export interface TopologyStore {
 	 * puts the new position at the oldest message the topic holds, and a `new`
 	 * start at the messages published after it. A broadcast subscription gets
 	 * this instance's own position, at the messages published after it
-	 * whatever the start.
+	 * whatever the start. The start decides even where `subscription.from`
+	 * differs, as when a lost position is created again.
 	 */
 	createPosition(
 		subscription: Subscription,

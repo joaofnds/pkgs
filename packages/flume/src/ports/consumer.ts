@@ -17,11 +17,13 @@ export type Hold = "held" | "fenced";
 export type DeliveryRoute = "topic" | "redrive";
 
 export interface DeliveredMessage {
+	/** Set when the stored message does not have the shape the adapter writes. `body` then holds its bytes as they were stored, and flume parks them. */
 	readonly invalidFrame?: {
 		readonly cause: Error;
 	};
 	readonly topic: Topic;
 	readonly route: DeliveryRoute;
+	/** Together with `storedAtServerMs`, names the stored message and stays the same on each redelivery, so flume can tell one whose handler still runs. */
 	readonly id: string;
 	readonly body: Bytes;
 	readonly deliveryCount: number;
@@ -44,6 +46,11 @@ export interface DeliveredMessage {
 	 * deliveries that wait for it stay bounded.
 	 */
 	ack(): Promise<void>;
+	/**
+	 * Hands the delivery back unsettled, so the broker delivers it again with a
+	 * higher count once `delayMs` has passed. A rejection leaves the delivery
+	 * pending, and the broker delivers it again once its lease ends.
+	 */
 	nack(delayMs: number): Promise<Hold>;
 	/**
 	 * Keeps the delivery held for another lease. Rejects when the broker did
