@@ -68,6 +68,8 @@ export class NatsConnectionState {
 			this.returned();
 		} else if (status.type === "error") {
 			this.answered(status.error);
+		} else if (status.type === "ping" && this.connected) {
+			this.refusal = undefined;
 		}
 	}
 

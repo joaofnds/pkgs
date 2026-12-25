@@ -3,6 +3,7 @@ import { observedFailure } from "@joaofnds/flume-test-support";
 import {
 	AuthorizationError,
 	PermissionViolationError,
+	ProtocolError,
 	Status,
 	UserAuthenticationExpiredError,
 } from "@nats-io/transport-node";
@@ -115,6 +116,20 @@ describe(NatsConnectionState, () => {
 		]);
 	});
 
+	it("gives no later outage an error the connection outlived by a ping", async () => {
+		await feed.push({
+			type: "error",
+			error: new ProtocolError("maximum subscriptions exceeded"),
+		});
+		await feed.push({ type: "ping", pendingPings: 1 });
+
+		await feed.push(disconnect);
+
+		expect(probe.disconnections.map(({ name }) => name)).toEqual([
+			"ConnectionError",
+		]);
+	});
+
 	it("reports each new reason a server refuses a redial once in an outage", async () => {
 		await feed.push(disconnect);
 		await feed.push(refusal);
@@ -145,6 +160,15 @@ describe(NatsConnectionState, () => {
 		readings.push(state.dialFailure);
 
 		expect(readings).toEqual([undefined, refusedLogin, undefined]);
+	});
+
+	it("still reads why the last redial was refused after the driver pings while it is down", async () => {
+		await feed.push(disconnect);
+		await feed.push(refusal);
+
+		await feed.push({ type: "ping", pendingPings: 1 });
+
+		expect(state.dialFailure).toBe(refusedLogin);
 	});
 
 	it("tells each change listener of a drop, a reconnect and the close, once each reads", async () => {
