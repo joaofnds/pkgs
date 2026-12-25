@@ -9,11 +9,11 @@ import { positionRefused } from "./subscription-wait";
 export class InstancePositionSource implements PositionSource {
 	constructor(private readonly store: TopologyStore) {}
 
-	recorded(subscription: Subscription): Promise<PositionReading> {
-		return this.unrecorded(subscription);
+	provideForRecorded(subscription: Subscription): Promise<PositionReading> {
+		return this.provideForNew(subscription);
 	}
 
-	async unrecorded(subscription: Subscription): Promise<PositionReading> {
+	async provideForNew(subscription: Subscription): Promise<PositionReading> {
 		try {
 			return await foundOrCreated(this.store, subscription, "new");
 		} catch (cause) {

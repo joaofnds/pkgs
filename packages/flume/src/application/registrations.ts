@@ -60,9 +60,9 @@ export class Registrations {
 
 		for (const address of addresses) {
 			if (address.kind === "topic") {
-				topics.push(this.declared(address.topic));
+				topics.push(this.declarationOf(address.topic));
 			} else {
-				subscriptions.push(this.registered(address.subscription));
+				subscriptions.push(this.subscriptionAt(address.subscription));
 			}
 		}
 
@@ -81,7 +81,7 @@ export class Registrations {
 		return subscription === undefined ? [] : [subscription];
 	}
 
-	private declared(topic: Topic): TopicDeclaration {
+	private declarationOf(topic: Topic): TopicDeclaration {
 		const declaration = this.topics.get(topic.name);
 		if (declaration === undefined) {
 			throw new InvalidDeclarationError({
@@ -93,7 +93,7 @@ export class Registrations {
 		return declaration;
 	}
 
-	private registered(address: SubscriptionAddress): Subscription {
+	private subscriptionAt(address: SubscriptionAddress): Subscription {
 		const subscription = this.maybeSubscription(address);
 		if (subscription === undefined) {
 			throw new InvalidDeclarationError({

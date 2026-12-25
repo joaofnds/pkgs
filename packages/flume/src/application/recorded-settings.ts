@@ -7,10 +7,10 @@ export interface SubscriptionTerms {
 
 export interface GoverningSettings {
 	readonly terms: SubscriptionTerms;
-	readonly retention: TopicSettings;
+	readonly topic: TopicSettings;
 }
 
 export interface RecordedSettings {
 	readonly terms: ReadonlyMap<string, SubscriptionTerms>;
-	readonly retentions: ReadonlyMap<string, TopicSettings>;
+	readonly topics: ReadonlyMap<string, TopicSettings>;
 }

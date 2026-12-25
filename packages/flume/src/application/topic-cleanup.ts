@@ -33,7 +33,7 @@ export interface TopicCleanupOptions extends DeadPositionsOptions {
 
 export interface SweepTurn {
 	readonly topic: Topic;
-	readonly retention: TopicSettings;
+	readonly settings: TopicSettings;
 	readonly periodMs: number;
 	readonly signal: AbortSignal;
 }
@@ -88,7 +88,7 @@ export class TopicCleanup {
 
 		await this.removeDeadPositions(turn.topic, listed);
 		await this.removeExpired(
-			{ ...turn, retention: recorded?.settings ?? turn.retention },
+			{ ...turn, settings: recorded?.settings ?? turn.settings },
 			listed,
 		);
 	}
@@ -188,7 +188,7 @@ export class TopicCleanup {
 	}
 
 	private async removeExpired(
-		{ topic, retention: { strategy, maxAgeMs }, periodMs, signal }: SweepTurn,
+		{ topic, settings: { strategy, maxAgeMs }, periodMs, signal }: SweepTurn,
 		listed: readonly ListedSubscription[],
 	): Promise<void> {
 		const { store, serverClock, counted, expired } = this.options;

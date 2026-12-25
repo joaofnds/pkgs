@@ -8,7 +8,9 @@ import { PositionReading, PositionSource } from "./position-source";
 export class SharedPositionSource implements PositionSource {
 	constructor(private readonly store: TopologyStore) {}
 
-	async recorded(subscription: Subscription): Promise<PositionReading> {
+	async provideForRecorded(
+		subscription: Subscription,
+	): Promise<PositionReading> {
 		const position = await this.store.inspectPosition(subscription);
 		if (position.kind === "absent") {
 			return ended({ reason: "lost", lost: position.lost });
@@ -17,7 +19,7 @@ export class SharedPositionSource implements PositionSource {
 		return position;
 	}
 
-	unrecorded(
+	provideForNew(
 		subscription: Subscription,
 		start: SubscriptionStart,
 	): Promise<PositionReading> {

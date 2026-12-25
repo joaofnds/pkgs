@@ -111,10 +111,10 @@ export class TopologyUpkeep {
 
 	private apply(observation: TopologyObservation): void {
 		const { worker, topics } = this.options;
-		const { drift, unread, retired, retentions } = observation;
+		const { drift, unread, retired } = observation;
 
 		worker.govern(observation);
-		topics.govern(retentions);
+		topics.govern(observation.topics);
 
 		this.options.drift.replace(
 			drift,

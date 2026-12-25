@@ -41,7 +41,7 @@ export class DeclarationRules {
 		const tally = new DeclarationTally();
 		const outcomes = new Map<string, TopicOutcome>();
 		const ready = new Map<string, GoverningSettings>();
-		const retentions = new Map<string, TopicSettings>();
+		const topicSettings = new Map<string, TopicSettings>();
 
 		for (const declaration of topics) {
 			const outcome = await this.applyToTopic(declaration);
@@ -50,7 +50,7 @@ export class DeclarationRules {
 			tally.topic(declaration.topic, outcome);
 
 			if (outcome.kind === "declared") {
-				retentions.set(declaration.topic.name, outcome.retention);
+				topicSettings.set(declaration.topic.name, outcome.settings);
 			}
 		}
 
@@ -65,11 +65,11 @@ export class DeclarationRules {
 
 			if (outcome.kind === "declared") {
 				ready.set(subscription.key(), outcome.settings);
-				retentions.set(topicKey, outcome.settings.retention);
+				topicSettings.set(topicKey, outcome.settings.topic);
 			}
 		}
 
-		return { ...tally.report(), ready, retentions };
+		return { ...tally.report(), ready, topicSettings };
 	}
 
 	applyToTopic(declaration: TopicDeclaration): Promise<TopicOutcome> {
@@ -95,7 +95,7 @@ export class DeclarationRules {
 		if (recorded.state === "retired") return RETIRED;
 
 		return this.onTopic(
-			{ kind: "declared", drift: [], retention: recorded.settings },
+			{ kind: "declared", drift: [], settings: recorded.settings },
 			subscription,
 		);
 	}
@@ -107,7 +107,7 @@ export class DeclarationRules {
 		if (topic.kind !== "declared") return topic;
 
 		const position = await endedIfUnreadable(() =>
-			this.entries.position(subscription, topic.retention),
+			this.entries.position(subscription, topic.settings),
 		);
 		if (position.kind !== "declared") return position;
 
@@ -116,7 +116,7 @@ export class DeclarationRules {
 		return {
 			kind: "declared",
 			drift,
-			settings: { terms, retention: topic.retention },
+			settings: { terms, topic: topic.settings },
 		};
 	}
 }

@@ -9,7 +9,7 @@ import { SweepTurn } from "./topic-cleanup";
 
 export interface SweepTurnsOptions {
 	readonly topic: Topic;
-	readonly retention: TopicSettings;
+	readonly settings: TopicSettings;
 	readonly clock: Clock;
 	readonly random: Random;
 	readonly stopping: AbortSignal;
@@ -17,18 +17,18 @@ export interface SweepTurnsOptions {
 }
 
 export class SweepTurns {
-	private retention: TopicSettings;
+	private settings: TopicSettings;
 
 	constructor(private readonly options: SweepTurnsOptions) {
-		this.retention = options.retention;
+		this.settings = options.settings;
 	}
 
 	get topic(): Topic {
 		return this.options.topic;
 	}
 
-	govern(retention: TopicSettings): void {
-		this.retention = retention;
+	govern(settings: TopicSettings): void {
+		this.settings = settings;
 	}
 
 	async run(): Promise<void> {
@@ -43,11 +43,11 @@ export class SweepTurns {
 	}
 
 	private get periodMs(): number {
-		return sweepPeriodMs(this.retention.maxAgeMs);
+		return sweepPeriodMs(this.settings.maxAgeMs);
 	}
 
 	private async turn(): Promise<void> {
-		const { retention, periodMs } = this;
+		const { settings, periodMs } = this;
 		const { topic, clock, stopping, sweep } = this.options;
 		const period = new AbortController();
 		const cancelPeriod = clock.after(periodMs, () => period.abort());
@@ -55,7 +55,7 @@ export class SweepTurns {
 		try {
 			await sweep({
 				topic,
-				retention,
+				settings,
 				periodMs,
 				signal: AbortSignal.any([period.signal, stopping]),
 			});

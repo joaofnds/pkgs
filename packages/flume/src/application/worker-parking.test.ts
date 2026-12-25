@@ -384,7 +384,7 @@ describe(Worker, () => {
 
 			w.govern({
 				terms: new Map(),
-				retentions: new Map([[sub.topic.name, agedSettings(60_000)]]),
+				topics: new Map([[sub.topic.name, agedSettings(60_000)]]),
 			});
 		});
 

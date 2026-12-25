@@ -23,8 +23,8 @@ export class TopicCapacity {
 		private readonly clock: Clock,
 	) {}
 
-	govern(retentions: ReadonlyMap<string, TopicSettings>): void {
-		for (const [topicKey, settings] of retentions) {
+	govern(topicSettings: ReadonlyMap<string, TopicSettings>): void {
+		for (const [topicKey, settings] of topicSettings) {
 			if (settings.maxEntries === undefined) {
 				this.limits.delete(topicKey);
 			} else {

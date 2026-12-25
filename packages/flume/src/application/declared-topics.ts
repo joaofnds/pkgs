@@ -31,7 +31,7 @@ export class DeclaredTopics {
 		this.known.delete(topic.name);
 	}
 
-	declared(topic: Topic): boolean {
+	has(topic: Topic): boolean {
 		return this.known.has(topic.name);
 	}
 
@@ -39,9 +39,9 @@ export class DeclaredTopics {
 		return Array.from(this.known.values());
 	}
 
-	govern(retentions: ReadonlyMap<string, TopicSettings>): void {
-		this.capacity.govern(retentions);
-		this.sweeper.govern(retentions);
+	govern(topicSettings: ReadonlyMap<string, TopicSettings>): void {
+		this.capacity.govern(topicSettings);
+		this.sweeper.govern(topicSettings);
 	}
 
 	async confirm(event: EmittedEvent): Promise<void> {
@@ -70,7 +70,7 @@ export class DeclaredTopics {
 		event: EmittedEvent,
 		loss: PublishRejectedError,
 	): Promise<PublishRejectedError> {
-		const recorded = await this.recorded(event);
+		const recorded = await this.recordedState(event);
 		if (recorded === "active" || recorded === "unknown") return loss;
 
 		this.forget(event.topic);
@@ -78,7 +78,7 @@ export class DeclaredTopics {
 		return new PublishRejectedError(recorded, event);
 	}
 
-	private async recorded(
+	private async recordedState(
 		event: EmittedEvent,
 	): Promise<"active" | "retired" | "not-declared" | "unknown"> {
 		try {

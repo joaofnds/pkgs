@@ -34,13 +34,13 @@ export class RetentionSweeper {
 		});
 	}
 
-	govern(retentions: ReadonlyMap<string, TopicSettings>): void {
-		for (const [name, retention] of retentions) {
+	govern(topicSettings: ReadonlyMap<string, TopicSettings>): void {
+		for (const [name, settings] of topicSettings) {
 			const governed = this.turns.get(name);
 			if (governed === undefined) {
-				this.add(new Topic(name), retention);
+				this.add(new Topic(name), settings);
 			} else {
-				governed.govern(retention);
+				governed.govern(settings);
 			}
 		}
 	}
@@ -74,11 +74,11 @@ export class RetentionSweeper {
 		return this.inFlight.track(this.recordLoss({ subscription, resource }));
 	}
 
-	private add(topic: Topic, retention: TopicSettings): void {
+	private add(topic: Topic, settings: TopicSettings): void {
 		const { clock, random } = this.options;
 		const turns = new SweepTurns({
 			topic,
-			retention,
+			settings,
 			clock,
 			random,
 			stopping: this.stopping.signal,

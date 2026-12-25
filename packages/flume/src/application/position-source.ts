@@ -6,8 +6,8 @@ import { EndedEntry, WaitingEntry } from "./entry-outcome";
 export type PositionReading = PresentPosition | EndedEntry | WaitingEntry;
 
 export interface PositionSource {
-	recorded(subscription: Subscription): Promise<PositionReading>;
-	unrecorded(
+	provideForRecorded(subscription: Subscription): Promise<PositionReading>;
+	provideForNew(
 		subscription: Subscription,
 		start: SubscriptionStart,
 	): Promise<PositionReading>;

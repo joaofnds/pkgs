@@ -122,7 +122,7 @@ export class InstanceLifecycle {
 
 		for (const ended of outcome.endedTopics) topics.forget(ended.topic);
 
-		topics.govern(outcome.retentions);
+		topics.govern(outcome.topicSettings);
 	}
 
 	private async consume(

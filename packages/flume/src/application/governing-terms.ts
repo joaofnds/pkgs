@@ -14,16 +14,16 @@ export class GoverningTerms implements ConsumerTerms {
 	private readonly leaseChanges = new Set<() => void>();
 	private terms: SubscriptionTerms;
 	private policy: RetryPolicy;
-	private retention: TopicSettings;
+	private topic: TopicSettings;
 
 	constructor(
 		private readonly sub: Subscription,
-		{ terms, retention }: GoverningSettings,
+		{ terms, topic }: GoverningSettings,
 	) {
 		this.slots = new CountedSlots(sub.slots);
 		this.terms = terms;
 		this.policy = new RetryPolicy(terms);
-		this.retention = retention;
+		this.topic = topic;
 	}
 
 	get leaseMs(): number {
@@ -35,16 +35,16 @@ export class GoverningTerms implements ConsumerTerms {
 	}
 
 	get maxAgeMs(): number {
-		return this.retention.maxAgeMs;
+		return this.topic.maxAgeMs;
 	}
 
 	get removesAcknowledged(): boolean {
-		return this.retention.strategy === "untilAcknowledged";
+		return this.topic.strategy === "untilAcknowledged";
 	}
 
-	govern({ terms, retentions }: RecordedSettings): void {
+	govern({ terms, topics }: RecordedSettings): void {
 		const recordedTerms = terms.get(this.sub.key());
-		const recordedRetention = retentions.get(this.sub.topic.name);
+		const recordedTopic = topics.get(this.sub.topic.name);
 		const earlierLeaseMs = this.terms.leaseMs;
 
 		if (recordedTerms !== undefined) {
@@ -52,7 +52,7 @@ export class GoverningTerms implements ConsumerTerms {
 			this.policy = new RetryPolicy(recordedTerms);
 		}
 
-		if (recordedRetention !== undefined) this.retention = recordedRetention;
+		if (recordedTopic !== undefined) this.topic = recordedTopic;
 
 		if (this.terms.leaseMs === earlierLeaseMs) return;
 

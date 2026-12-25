@@ -69,7 +69,7 @@ describe(Worker, () => {
 		const w = await workers.running(sub);
 		w.govern({
 			terms: new Map([[sub.key(), { leaseMs: 5_000, maxAttempts: 10 }]]),
-			retentions: new Map(),
+			topics: new Map(),
 		});
 
 		const msg = await broker.redeliver(sub, {

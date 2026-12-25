@@ -62,7 +62,7 @@ describe(Declarer, () => {
 				subscriptions: [],
 			});
 
-			expect(declared.retentions).toEqual(
+			expect(declared.topicSettings).toEqual(
 				new Map([[topic.name, agedSettings(RECORDED_AGE_MS)]]),
 			);
 		});
@@ -78,7 +78,7 @@ describe(Declarer, () => {
 				subscriptions: [charge],
 			});
 
-			expect(declared.retentions).toEqual(
+			expect(declared.topicSettings).toEqual(
 				new Map([[topic.name, agedSettings(RECORDED_AGE_MS)]]),
 			);
 		});
@@ -96,7 +96,7 @@ describe(Declarer, () => {
 					subscriptions: [charge],
 				});
 
-			expect(declared.retentions).toEqual(
+			expect(declared.topicSettings).toEqual(
 				new Map([[topic.name, agedSettings(RECORDED_AGE_MS)]]),
 			);
 		});

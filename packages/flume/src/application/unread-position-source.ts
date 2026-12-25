@@ -7,11 +7,11 @@ const UNREAD_POSITION: PresentPosition = Object.freeze({
 });
 
 export class UnreadPositionSource implements PositionSource {
-	async recorded(): Promise<PresentPosition> {
+	async provideForRecorded(): Promise<PresentPosition> {
 		return UNREAD_POSITION;
 	}
 
-	async unrecorded(): Promise<PresentPosition> {
+	async provideForNew(): Promise<PresentPosition> {
 		return UNREAD_POSITION;
 	}
 }

@@ -100,7 +100,7 @@ export class TopicDeclarer {
 		const resource = await this.store.inspectTopic(declaration);
 		if (resource.kind === "absent") return LOST;
 
-		return declared(declaration, resource, recorded);
+		return declaredTopic(declaration, resource, recorded);
 	}
 
 	private async foundOrCreated(
@@ -121,7 +121,7 @@ export class TopicDeclarer {
 			(declaredAt) => TopicEntry.of(declaration, declaredAt),
 		);
 
-		return declared(declaration, resource, recorded);
+		return declaredTopic(declaration, resource, recorded);
 	}
 
 	private async created(
@@ -137,7 +137,7 @@ export class TopicDeclarer {
 	}
 }
 
-function declared(
+function declaredTopic(
 	declaration: TopicDeclaration,
 	resource: PresentTopic,
 	recorded: TopicEntry,
@@ -149,6 +149,6 @@ function declared(
 			recorded,
 			declared: TopicEntry.declaredBy(declaration),
 		}),
-		retention: recorded.settings,
+		settings: recorded.settings,
 	};
 }

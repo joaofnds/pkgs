@@ -13,5 +13,5 @@ export interface DeclarationReport {
 
 export interface DeclarationOutcome extends DeclarationReport {
 	readonly ready: ReadonlyMap<string, GoverningSettings>;
-	readonly retentions: ReadonlyMap<string, TopicSettings>;
+	readonly topicSettings: ReadonlyMap<string, TopicSettings>;
 }

@@ -17,7 +17,7 @@ import { TopologyRecord } from "./topology-record";
 interface EntryReading {
 	readonly drift: readonly TopologyDriftObservation[];
 	readonly retired: boolean;
-	readonly retention?: TopicSettings;
+	readonly topic?: TopicSettings;
 	readonly terms?: SubscriptionTerms;
 }
 
@@ -51,7 +51,7 @@ export class TopologyObserver {
 		const unread: UnreadEntry[] = [];
 		const retired: TopologyEntryAddress[] = [];
 		const terms = new Map<string, SubscriptionTerms>();
-		const retentions = new Map<string, TopicSettings>();
+		const topics = new Map<string, TopicSettings>();
 
 		for (const { address, key, read } of entries) {
 			try {
@@ -60,13 +60,13 @@ export class TopologyObserver {
 				drift.push(...reading.drift);
 				if (reading.retired) retired.push(address);
 				if (reading.terms) terms.set(key, reading.terms);
-				if (reading.retention) retentions.set(key, reading.retention);
+				if (reading.topic) topics.set(key, reading.topic);
 			} catch (cause) {
 				unread.push({ address, source: sourceOf(address), cause });
 			}
 		}
 
-		return { drift, unread, retired, terms, retentions };
+		return { drift, unread, retired, terms, topics };
 	}
 
 	private topic(declaration: TopicDeclaration): ObservedEntry {
@@ -86,7 +86,7 @@ export class TopologyObserver {
 						declared,
 					}),
 					retired: recorded?.state === "retired",
-					retention: recorded?.settings,
+					topic: recorded?.settings,
 				};
 			},
 		};
@@ -125,7 +125,7 @@ export class TopologyObserver {
 				return {
 					drift: [],
 					retired: recorded?.state === "retired",
-					retention: recorded?.settings,
+					topic: recorded?.settings,
 				};
 			},
 		};

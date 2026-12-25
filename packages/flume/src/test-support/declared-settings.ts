@@ -10,6 +10,6 @@ export function declaredSettings({
 }: Subscription): GoverningSettings {
 	return {
 		terms: { leaseMs, maxAttempts: retry.maxAttempts },
-		retention: agedSettings(DAY_MS),
+		topic: agedSettings(DAY_MS),
 	};
 }

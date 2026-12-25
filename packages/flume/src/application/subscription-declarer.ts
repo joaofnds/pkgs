@@ -81,10 +81,12 @@ export class SubscriptionDeclarer {
 		if (recorded.state === "retired") return RETIRED;
 
 		const position =
-			await this.positions[subscription.delivery].recorded(subscription);
+			await this.positions[subscription.delivery].provideForRecorded(
+				subscription,
+			);
 		if (position.kind !== "present") return position;
 
-		return declared(subscription, position, recorded);
+		return declaredPosition(subscription, position, recorded);
 	}
 
 	private async first(
@@ -102,7 +104,7 @@ export class SubscriptionDeclarer {
 		subscription: Subscription,
 		start: SubscriptionStart,
 	): Promise<PositionOutcome> {
-		const position = await this.positions[subscription.delivery].unrecorded(
+		const position = await this.positions[subscription.delivery].provideForNew(
 			subscription,
 			start,
 		);
@@ -113,11 +115,11 @@ export class SubscriptionDeclarer {
 			(declaredAt) => SubscriptionEntry.of(subscription, declaredAt),
 		);
 
-		return declared(subscription, position, recorded);
+		return declaredPosition(subscription, position, recorded);
 	}
 }
 
-function declared(
+function declaredPosition(
 	subscription: Subscription,
 	position: PresentPosition,
 	recorded: SubscriptionEntry,

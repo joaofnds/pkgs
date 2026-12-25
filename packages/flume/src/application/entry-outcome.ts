@@ -11,7 +11,7 @@ export interface DeclaredEntry {
 }
 
 export interface DeclaredTopic extends DeclaredEntry {
-	readonly retention: TopicSettings;
+	readonly settings: TopicSettings;
 }
 
 export interface DeclaredPosition extends DeclaredEntry {

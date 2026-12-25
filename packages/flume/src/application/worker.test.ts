@@ -172,7 +172,7 @@ describe(Worker, () => {
 								sub.key(),
 								{
 									terms: { leaseMs: sub.leaseMs, maxAttempts: 3 },
-									retention: {
+									topic: {
 										strategy,
 										maxAgeMs: 60_000,
 										deduplicationWindowMs: 60_000,

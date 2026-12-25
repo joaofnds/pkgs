@@ -104,7 +104,7 @@ export class Dispatcher {
 				throw new PublishRefusedError("record-unavailable", event);
 			};
 
-			if (!this.topics.declared(topic)) {
+			if (!this.topics.has(topic)) {
 				await this.within(this.topics.confirm(event), deadline, unread);
 			}
 
