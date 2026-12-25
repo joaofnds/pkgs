@@ -144,7 +144,8 @@ can outpace the server. A payload type is never checked, so validate it in the h
 its deadline, 30 seconds unless `deadlineMs` says otherwise. A subscription waits when its
 topic has no owner yet, or when the server is out of memory for a broadcast position. It
 ends alone when what the server holds for it was retired, deleted or cannot be read. After
-any other failure `start()` rejects and undoes what it began. Read
+any other failure `start()` rejects and undoes what it began. When one subscription
+caused it, the error is a `SubscriptionEndedError` that names it. Read
 [`status()`](docs/operating.md#what-to-watch) to see which are running.
 
 `stop()` takes no new events and waits for the running handlers. One second before its

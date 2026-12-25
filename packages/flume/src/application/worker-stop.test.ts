@@ -4,10 +4,9 @@ import { PermanentFailure } from "../domain/permanent-failure";
 import { DEFAULT_LEASE_MS } from "../domain/subscription";
 import {
 	DeliveryMode,
+	StopFailedError,
 	SubscriptionEndedError,
 	TopologyReadRefusedError,
-	WorkerAlreadyStartedError,
-	WorkerStopFailedError,
 } from "../index";
 import { anError } from "../test-support/an-error";
 import { CallbackConsumer } from "../test-support/callback-consumer";
@@ -331,13 +330,13 @@ describe(Worker, () => {
 			{
 				ending: "refused",
 				end: (w: DeclaredWorker, sub: Subscription) => w.refuse(sub, refusal),
-				says: { reason: "refused", cause: refusal },
+				says: { subscription: "send-email", reason: "refused", cause: refusal },
 			},
 			{
 				ending: "retired",
 				end: (w: DeclaredWorker, sub: Subscription) =>
 					w.end({ subscription: sub, reason: "retired" }),
-				says: { reason: "retired" },
+				says: { subscription: "send-email", reason: "retired" },
 			},
 		])(
 			"aborts the handler's signal with an error that says it was $ending",
@@ -504,91 +503,10 @@ describe(Worker, () => {
 				await rejectionOf(w.startDeclared());
 			});
 
-			it("rejects a retry", async () => {
-				const retry = w.startDeclared();
-
-				expect(await rejectionOf(retry)).toEqual(
-					anError(WorkerAlreadyStartedError),
-				);
-			});
-
 			it("stops the sibling's prepared consumer", () => {
 				expect(consumer.prepared).toMatchObject([
 					{ lifetime: { state: { status: "stopped" } } },
 				]);
-			});
-
-			it("ends terminal with the consumer failure", async () => {
-				expect(await w.ended).toMatchObject({
-					status: "terminal",
-					reason: "failed",
-				});
-			});
-		});
-
-		describe("when it has started", () => {
-			it("rejects a second start", async () => {
-				const w = await workers.running(sendEmail({ handler }));
-
-				const again = w.startDeclared();
-
-				expect(await rejectionOf(again)).toEqual(
-					anError(WorkerAlreadyStartedError),
-				);
-			});
-
-			it("rejects a registration", async () => {
-				const w = await workers.running(sendEmail({ handler, name: "one" }));
-
-				expect(() => w.register(sendEmail({ handler, name: "two" }))).toThrow(
-					anError(WorkerAlreadyStartedError),
-				);
-			});
-		});
-
-		describe("when it has stopped", () => {
-			it("rejects a restart", async () => {
-				const w = await workers.running(sendEmail({ handler }));
-				await w.stop(AbortSignal.abort());
-
-				const restart = w.startDeclared();
-
-				expect(await rejectionOf(restart)).toEqual(
-					anError(WorkerAlreadyStartedError),
-				);
-			});
-
-			it("leaves no consumer reading after a refused restart", async () => {
-				const sub = sendEmail({ handler });
-				const w = await workers.running(sub);
-				await w.stop(AbortSignal.abort());
-
-				await rejectionOf(w.startDeclared());
-
-				expect(broker.isConsuming(sub)).toBe(false);
-			});
-
-			it("rejects a registration", async () => {
-				const w = workers.create();
-				await w.stop(AbortSignal.abort());
-
-				expect(() => w.register(sendEmail({ handler }))).toThrow(
-					anError(WorkerAlreadyStartedError),
-				);
-			});
-		});
-
-		describe("when it stopped before any start", () => {
-			it("rejects a start", async () => {
-				const w = workers.create();
-				w.register(sendEmail({ handler }));
-				await w.stop(AbortSignal.abort());
-
-				const start = w.startDeclared();
-
-				expect(await rejectionOf(start)).toEqual(
-					anError(WorkerAlreadyStartedError),
-				);
 			});
 		});
 	});
@@ -643,7 +561,7 @@ describe(Worker, () => {
 				const stopping = w.stop(AbortSignal.abort());
 
 				expect(await rejectionOf(stopping)).toEqual(
-					anError(WorkerStopFailedError, {
+					anError(StopFailedError, {
 						errors: [
 							consumerStopFailure("first", first),
 							consumerStopFailure("third", third),

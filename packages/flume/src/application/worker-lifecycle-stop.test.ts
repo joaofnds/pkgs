@@ -1,9 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import {
+	StopFailedError,
 	type SubscriptionHealth,
 	TopologyLostError,
-	WorkerAlreadyStartedError,
-	WorkerStopFailedError,
 } from "../index";
 import { anError } from "../test-support/an-error";
 import { connectedBroker } from "../test-support/connected-broker";
@@ -99,16 +98,6 @@ describe(Worker, () => {
 				expect(await late.closing.promise).toBeUndefined();
 			});
 
-			it("refuses a start while stopping", async () => {
-				void run.stop(AbortSignal.abort());
-
-				const restart = run.startDeclared();
-
-				expect(await rejectionOf(restart)).toEqual(
-					anError(WorkerAlreadyStartedError),
-				);
-			});
-
 			it("aborts the pending start", async () => {
 				const stop = run.stop(AbortSignal.abort());
 
@@ -139,18 +128,6 @@ describe(Worker, () => {
 				expect(second.state.status).toBe("stopped");
 			});
 
-			it("ends stopped", async () => {
-				const stop = run.stop(AbortSignal.abort());
-
-				preparation.finish(preparedHandle());
-				await stop;
-
-				expect(await run.ended).toEqual({
-					status: "stopped",
-					cleanupErrors: [],
-				});
-			});
-
 			it("reports no end of a subscription whose late consumer was already lost", async () => {
 				const stop = run.stop(AbortSignal.abort());
 				const lost = preparedHandle();
@@ -163,10 +140,6 @@ describe(Worker, () => {
 				await stop;
 
 				expect(probe.subscriptionEndedCalls).toEqual([]);
-				expect(await run.ended).toEqual({
-					status: "stopped",
-					cleanupErrors: [],
-				});
 			});
 		});
 
@@ -209,7 +182,7 @@ describe(Worker, () => {
 				held.finish();
 
 				expect(await rejectionOf(stop)).toEqual(
-					anError(WorkerStopFailedError, {
+					anError(StopFailedError, {
 						errors: [
 							anError(ConsumerStopFailedError, {
 								subscription: "first",
@@ -228,23 +201,6 @@ describe(Worker, () => {
 				await rejectionOf(stop);
 
 				expect(other).toBe(stop);
-			});
-
-			it("ends stopped, naming the stop failure among its cleanup errors", async () => {
-				const stop = run.stop(AbortSignal.abort());
-
-				held.finish();
-				await rejectionOf(stop);
-
-				expect(await run.ended).toEqual({
-					status: "stopped",
-					cleanupErrors: [
-						anError(ConsumerStopFailedError, {
-							subscription: "first",
-							cause: thrown,
-						}),
-					],
-				});
 			});
 		});
 

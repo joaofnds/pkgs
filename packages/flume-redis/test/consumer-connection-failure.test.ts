@@ -90,10 +90,9 @@ describe(RedisBroker, () => {
 
 			await flume.stop();
 
-			expect(await flume.ended).toEqual({
-				status: "stopped",
-				cleanupErrors: [],
-			});
+			expect(flume.status().subscriptions).toMatchObject([
+				{ state: { status: "stopped" } },
+			]);
 		});
 
 		it("reports no failed read when it stops a broadcast subscription while the server is unreachable", async () => {

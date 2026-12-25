@@ -147,15 +147,15 @@ describe(Flume, () => {
 				expect(broker.connected).toBe(false);
 			});
 
-			it("ends the instance and its subscriptions as stopped", async () => {
+			it("ends its subscriptions as stopped", async () => {
 				const charge = subscribeToOrders(flume, "charge");
 
 				await rejectionOf(flume.start());
 
-				expect([await flume.ended, await charge.terminal]).toEqual([
-					{ status: "stopped", cleanupErrors: [] },
-					{ ...charge.identity, status: "stopped" },
-				]);
+				expect(await charge.terminal).toEqual({
+					...charge.identity,
+					status: "stopped",
+				});
 			});
 
 			it("refuses a later start", async () => {

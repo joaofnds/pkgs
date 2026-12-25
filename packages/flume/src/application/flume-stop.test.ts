@@ -7,7 +7,6 @@ import {
 	Retention,
 	StopFailedError,
 	TopologyWriteRefusedError,
-	WorkerStopFailedError,
 } from "../index";
 import { anError } from "../test-support/an-error";
 import { chargingAndRefunding } from "../test-support/charging-and-refunding";
@@ -27,6 +26,7 @@ import { FakeClock } from "../testing/fake-clock";
 import { FakeProbe } from "../testing/fake-probe";
 import { FakeServer } from "../testing/fake-server";
 import { RecordingHandler } from "../testing/recording-handler";
+import { ConsumerStopFailedError } from "./consumer-stop-failed-error";
 import { DECLARATION_REREAD_PERIOD_MS } from "./declaration-reread-period";
 
 describe(Flume, () => {
@@ -410,7 +410,9 @@ describe(Flume, () => {
 
 				const rejection = await rejectionOf(failing.stop());
 
-				expect(rejection).toEqual(anError(WorkerStopFailedError));
+				expect(rejection).toEqual(
+					anError(ConsumerStopFailedError, { subscription: "charge" }),
+				);
 			});
 
 			it("still closes the broker", async () => {
@@ -441,7 +443,7 @@ describe(Flume, () => {
 
 					expect(rejection).toEqual(
 						anError(StopFailedError, {
-							errors: [anError(WorkerStopFailedError), closing],
+							errors: [anError(ConsumerStopFailedError), closing],
 						}),
 					);
 				});
@@ -469,7 +471,7 @@ describe(Flume, () => {
 					expect(await stopping).toEqual(
 						anError(StopFailedError, {
 							errors: [
-								anError(WorkerStopFailedError),
+								anError(ConsumerStopFailedError),
 								anError(DeadlineExceededError, {
 									operation: "stop",
 									deadlineMs: 30_000,

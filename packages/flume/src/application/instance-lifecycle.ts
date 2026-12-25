@@ -159,8 +159,12 @@ export class InstanceLifecycle {
 }
 
 function refuseFailed(results: readonly PromiseSettledResult<void>[]): void {
-	const failures = Array.from(new Set(rejections(results)));
+	const failures = Array.from(new Set(rejections(results).flatMap(eachOf)));
 	if (failures.length > 1) throw new StopFailedError(failures);
 
 	if (failures.length === 1) throw failures[0];
+}
+
+function eachOf(failure: unknown): readonly unknown[] {
+	return failure instanceof StopFailedError ? failure.errors : [failure];
 }

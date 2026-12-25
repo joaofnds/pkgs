@@ -4,12 +4,11 @@ import { Envelope } from "../domain/envelope";
 import {
 	EventId,
 	RollbackFailedError,
+	StopFailedError,
+	SubscriptionEndedError,
 	type SubscriptionHealth,
 	Topic,
 	TopologyWriteRefusedError,
-	WorkerAlreadyStartedError,
-	WorkerEndedError,
-	WorkerStopFailedError,
 } from "../index";
 import { anError } from "../test-support/an-error";
 import { connectedBroker } from "../test-support/connected-broker";
@@ -172,12 +171,19 @@ describe(Worker, () => {
 				expect(pulled.calls).toEqual(["stop"]);
 			});
 
-			it("fails the startup with the refusal", async () => {
+			it("fails the startup naming the refused subscription", async () => {
 				second.reject(refusal);
 
 				const failure = await started;
 
-				expect(failure).toBe(refusal);
+				expect(failure).toEqual(
+					anError(SubscriptionEndedError, {
+						topic: "jobs",
+						subscription: "second",
+						reason: "failed",
+						cause: refusal,
+					}),
+				);
 			});
 
 			it("ends the refused subscription with the refusal", async () => {
@@ -187,18 +193,6 @@ describe(Worker, () => {
 
 				expect(refused.state).toMatchObject({
 					status: "terminal",
-					cause: refusal,
-				});
-			});
-
-			it("ends the worker naming the refused subscription", async () => {
-				second.reject(refusal);
-
-				await started;
-
-				expect(await run.ended).toMatchObject({
-					status: "terminal",
-					subscription: "second",
 					cause: refusal,
 				});
 			});
@@ -242,26 +236,12 @@ describe(Worker, () => {
 				const failure = await started;
 
 				expect(failure).toEqual(
-					anError(WorkerEndedError, {
-						outcome: expect.objectContaining({
-							reason: "refused",
-							subscription: "first",
-						}),
+					anError(SubscriptionEndedError, {
+						topic: "jobs",
+						subscription: "first",
+						reason: "refused",
 					}),
 				);
-			});
-
-			it("ends the worker naming its subscription", async () => {
-				early.lifetime.fail("refused");
-				later.resolve(preparedHandle());
-
-				await started;
-
-				expect(await run.ended).toMatchObject({
-					status: "terminal",
-					reason: "refused",
-					subscription: "first",
-				});
 			});
 
 			it("never pulls from any consumer", async () => {
@@ -345,8 +325,11 @@ describe(Worker, () => {
 			it("fails the startup naming the consumer failure and the cleanup failure apart", async () => {
 				expect(await start).toEqual(
 					anError(RollbackFailedError, {
-						failure: denied,
-						rollback: anError(WorkerStopFailedError, {
+						failure: anError(SubscriptionEndedError, {
+							subscription: "second",
+							cause: denied,
+						}),
+						rollback: anError(StopFailedError, {
 							errors: [
 								anError(ConsumerStopFailedError, {
 									subscription: "first",
@@ -363,13 +346,6 @@ describe(Worker, () => {
 					subscription: "second",
 					reason: "failed",
 					cause: denied,
-				});
-			});
-
-			it("ends the worker with the consumer failure and the cleanup failure", async () => {
-				expect(await run.ended).toMatchObject({
-					reason: "failed",
-					cleanupErrors: [{ subscription: "first", cause: cleanup }],
 				});
 			});
 		});
@@ -409,14 +385,6 @@ describe(Worker, () => {
 
 			it("asks for no native read", () => {
 				expect(reader.calls).toEqual([]);
-			});
-
-			it("refuses a second start", async () => {
-				const restart = run.startDeclared();
-
-				expect(await rejectionOf(restart)).toEqual(
-					anError(WorkerAlreadyStartedError),
-				);
 			});
 
 			it("pulls from the committed consumer once every consumer is prepared", async () => {

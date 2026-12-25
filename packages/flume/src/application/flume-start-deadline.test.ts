@@ -5,6 +5,7 @@ import {
 	Flume,
 	FlumeStoppedError,
 	RollbackFailedError,
+	SubscriptionEndedError,
 	type SubscriptionHealth,
 	Topic,
 } from "../index";
@@ -335,7 +336,10 @@ describe(Flume, () => {
 
 				expect(await starting).toEqual(
 					anError(RollbackFailedError, {
-						failure: permissionRefused,
+						failure: anError(SubscriptionEndedError, {
+							subscription: "refund",
+							cause: permissionRefused,
+						}),
 						rollback: anError(DeadlineExceededError, {
 							operation: "start",
 							deadlineMs: 5_000,

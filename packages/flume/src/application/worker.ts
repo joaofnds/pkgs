@@ -18,14 +18,12 @@ import { GuardedProbe } from "./guarded-probe";
 import { GoverningSettings, RecordedSettings } from "./recorded-settings";
 import { ServerClock } from "./server-clock";
 import { StartPlan, StartSignals } from "./start-plan";
+import { StopFailedError } from "./stop-failed-error";
+import { SubscriptionEndedError } from "./subscription-ended-error";
 import { SubscriptionWait } from "./subscription-wait";
 import { endedBy, failedBy, resourcesLostBy } from "./terminal-failure";
 import { TopologyEnd } from "./topology-end";
-import { WorkerAlreadyStartedError } from "./worker-already-started-error";
 import { WorkerAttempt } from "./worker-attempt";
-import { WorkerEndedError } from "./worker-ended-error";
-import { WorkerFailure, WorkerOutcome } from "./worker-outcome";
-import { WorkerStopFailedError } from "./worker-stop-failed-error";
 import {
 	StartPulling,
 	SubscriptionHealth,
@@ -50,12 +48,8 @@ export class Worker {
 	private readonly subscriptions = new Map<string, WorkerSubscription>();
 	private readonly shutdown = new AbortController();
 	private readonly cut = new AbortController();
-	private readonly completion = Promise.withResolvers<WorkerOutcome>();
-	readonly ended = this.completion.promise;
-	private started = false;
 	private stopping?: Promise<void>;
 	private open = false;
-	private failure?: WorkerFailure;
 
 	constructor({ consumer, lost, ...services }: WorkerOptions) {
 		this.consumer = consumer;
@@ -75,8 +69,6 @@ export class Worker {
 	}
 
 	register(sub: Subscription): SubscriptionHealth {
-		this.requireUnused();
-
 		if (this.subscriptions.has(sub.key())) {
 			throw new DuplicateSubscriptionError(subscriptionSource(sub));
 		}
@@ -96,10 +88,6 @@ export class Worker {
 		plan: StartPlan,
 		{ cutoff, deadline }: StartSignals,
 	): Promise<void> {
-		this.requireUnused();
-
-		this.started = true;
-
 		try {
 			await this.install(plan, cutoff);
 		} catch (failure) {
@@ -161,34 +149,14 @@ export class Worker {
 
 	private async shutDown(cutoff: AbortSignal): Promise<void> {
 		this.cutAt(cutoff);
-		this.abortShutdown();
+		this.shutdown.abort();
 
 		const closed = await Promise.allSettled(
 			Array.from(this.subscriptions.values(), (workerSub) => workerSub.close()),
 		);
 
-		const cleanupErrors = Object.freeze(rejections(closed));
-		const outcome: WorkerOutcome = this.failure
-			? { ...this.failure, cleanupErrors }
-			: { status: "stopped", cleanupErrors };
-
-		this.completion.resolve(Object.freeze(outcome));
-
-		if (cleanupErrors.length > 0) {
-			throw new WorkerStopFailedError(cleanupErrors);
-		}
-	}
-
-	private abortShutdown(): void {
-		if (this.failure === undefined) {
-			this.shutdown.abort();
-		} else {
-			this.shutdown.abort(new WorkerEndedError(this.failure));
-		}
-	}
-
-	private requireUnused(): void {
-		if (this.started || this.stopping) throw new WorkerAlreadyStartedError();
+		const failures = rejections(closed);
+		if (failures.length > 0) throw new StopFailedError(failures);
 	}
 
 	private async install(plan: StartPlan, cutoff: AbortSignal): Promise<void> {
@@ -203,7 +171,7 @@ export class Worker {
 				starts.push(await this.prepare(workerSub, settings, signal));
 			} catch (cause) {
 				if (!signal.aborted) workerSub.reportFailure(failedBy(cause));
-				throw cause;
+				throw signal.reason;
 			}
 		}
 
@@ -284,8 +252,9 @@ export class Worker {
 			return;
 		}
 
-		this.failure = Object.freeze({ ...failure, ...observation.identity });
-
+		this.shutdown.abort(
+			new SubscriptionEndedError({ ...observation.identity, ...failure }),
+		);
 		void Promise.allSettled([this.stop(AbortSignal.abort())]);
 	}
 

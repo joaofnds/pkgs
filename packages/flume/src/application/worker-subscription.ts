@@ -143,7 +143,9 @@ export class WorkerSubscription {
 		if (this.closing) return;
 
 		this.reports.failed(failure);
-		this.shutdown.abort(new SubscriptionEndedError(failure));
+		this.shutdown.abort(
+			new SubscriptionEndedError({ ...this.observation.identity, ...failure }),
+		);
 		this.lifetime.end(failure);
 	}
 

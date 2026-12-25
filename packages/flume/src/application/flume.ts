@@ -58,7 +58,6 @@ import { TopologyRecord } from "./topology-record";
 import { TopologyUpkeep } from "./topology-upkeep";
 import { undeclaredTargets } from "./undeclared-targets";
 import { Worker, WorkerOptions } from "./worker";
-import { WorkerOutcome } from "./worker-outcome";
 import { SubscriptionHealth } from "./worker-subscription";
 
 export interface RedriveResult {
@@ -258,10 +257,6 @@ export class Flume {
 			backlog: this.sweeper.backlog().map(backlogStatus),
 			...this.worker.status(),
 		};
-	}
-
-	get ended(): Promise<WorkerOutcome> {
-		return this.worker.ended;
 	}
 
 	async start(options: StartOptions = {}): Promise<void> {

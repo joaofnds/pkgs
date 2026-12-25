@@ -52,13 +52,6 @@ export type {
 } from "./application/subscription-wait";
 export type { TopicOptions } from "./application/topic-options";
 export type { TopologyEndReason } from "./application/topology-end";
-export { WorkerAlreadyStartedError } from "./application/worker-already-started-error";
-export { WorkerEndedError } from "./application/worker-ended-error";
-export type {
-	WorkerFailure,
-	WorkerOutcome,
-} from "./application/worker-outcome";
-export { WorkerStopFailedError } from "./application/worker-stop-failed-error";
 export type { SubscriptionHealth } from "./application/worker-subscription";
 export { SystemClock } from "./clock/system-clock";
 export { JsonCodec } from "./codec/json-codec";
