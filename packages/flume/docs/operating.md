@@ -39,8 +39,9 @@ await deploy.stop();
 - `retire([target])` ends a subscription your code no longer registers and deletes its
   position. Leave `subscription` out to retire a topic you own, once each of its
   subscriptions is retired. A `subscription` that is undefined is refused, and so is a
-  name that was never declared. A subscription nobody retires holds events until their
-  age.
+  name that was never declared. A `RetireRejectedError` says what to do first, such as
+  which subscriptions still use the topic. A subscription nobody retires holds events until
+  their age.
 
 All of them run on an instance that has not started.
 
@@ -114,20 +115,24 @@ error of each failed attempt is in the `flume.failed` log lines with the same `e
 original ids. One call looks at up to `limit` messages, 100 at most, and leaves parked any
 it cannot read. To move the ones behind those, pass the last skipped `position` as
 `after`. `parked` takes the last `position` you saw as `after` to read the next page. Both
-need a started instance.
+need a started instance, and reject with a `ParkingRejectedError` when the subscription has
+nothing to list, such as one that is `retired`, `not-declared` or `broadcast`.
 
 ## What to watch
 
-`flume.status()` answers from memory with `connected`, the state and drop count of each
-subscription, its unread and parked counts, its gaps, and any drift. `on()` returns the
-health of one subscription, whose `ended` promise resolves once it ends. The `status` it
-resolves with is `stopped` after a stop you asked for, and `terminal`, with the `reason`,
-after any other end.
+`flume.status()` answers from memory with `connected`, any `drift`, and the `state` and
+`dropped` count of each of this instance's `subscriptions`. `on()` returns the health of one
+subscription, whose `ended` promise resolves once it ends. The `status` it resolves with is
+`stopped` after a stop you asked for, and `terminal`, with the `reason`, after any other
+end.
 
-A broadcast subscription has no unread or parked count. Events that a redrive moved and
-that still wait for a handler are in neither count. The counts and gaps are read from the
-server once a minute, or ten times within the age of a topic that keeps events for less than
-ten minutes, so they can be that far behind.
+Its `backlog` and `gaps` cover every service's subscriptions on the topics this instance
+declares or subscribes to, since any one of them can fill a topic. In `backlog`, `lag`
+counts the events a subscription was never sent and `parked` the ones it parked. `lag` is
+missing while the server cannot count it, and a broadcast subscription has no entry. Events
+that a redrive moved and that still wait for a handler are in neither count. Both lists are
+read from the server once a minute, or ten times within the age of a topic that keeps events
+for less than ten minutes, so they can be that far behind.
 
 The default probe writes a JSON line to the console when something goes wrong, and nothing
 for an event that was published or handled. Each adapter adds the lines its own guide

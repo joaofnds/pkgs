@@ -72,9 +72,9 @@ At 90% of `maxmemory` every `emit` is refused with reason `memory`, and handlers
 running. Flume reads the memory once a second, so the last 10% must hold a second of
 your peak traffic. Do not share the server with a cache that keeps it full.
 
-`flume.status()` shows the memory in use and the unread count of each subscription that is
-not broadcast, which names the one that fell behind. To free memory, let it catch up or
-retire it, or lower the topic's age with `declare({ reconcile: true })`. Once memory
+`flume.status()` shows the `memory` in use, and in `backlog` the `lag` of each subscription
+that is not broadcast, which names the one that fell behind. To free memory, let it catch up
+or retire it, or lower the topic's age with `declare({ reconcile: true })`. Once memory
 reaches `maxmemory` itself, Redis refuses those too, so raise it first.
 
 A topic with `maxEntries` cannot fill the server alone. Its length is read once a

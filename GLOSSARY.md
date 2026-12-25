@@ -64,6 +64,10 @@ choice.
 - **subscription name** identifies the handler within its service namespace and
   topic. The delivery mode and any broadcast instance identify the durable
   broker position.
+- **position** is how far a subscription has got through its topic. The broker keeps
+  it, as a consumer group on Redis and a durable consumer on JetStream, so a
+  subscription goes on from there after a restart. Competing instances share one, and
+  each broadcast instance has its own.
 - **logical event ID** is the producer namespace and the ID assigned to the
   event. A new broker position can deliver the same logical event after a retry or a
   redrive.
@@ -73,6 +77,10 @@ choice.
   deduplication on, which is off by default. The topic's owner declares it, from 1 second to 1 day and
   at most the topic's age. It defaults to 2 minutes, or to the age when that is
   shorter.
+- **topology** is every topic and subscription that services have declared on a server.
+- **record entry** is what the server holds about one topic or subscription: its
+  settings, a topic's owner, and whether it is active or retired. Where it differs from
+  the settings in code, the entry decides and the difference is reported as drift.
 - **retire** ends a topic or subscription for good. A subscription is retired
   from its namespace once no deploy registers it, and a topic only by its owner
   once each of its subscriptions is retired. The broker resources are deleted
@@ -104,6 +112,8 @@ choice.
   while its reads fail or its connection is down. It is stopping while a stop request ends
   it, stopped once that has ended it, and terminal, with its cause, once it has ended
   on its own.
+- **lag** is how many events of a topic the broker has not yet sent to a subscription.
+  An event that was sent and is not settled yet is no part of it.
 - **delivery gap** means events that left a topic before a subscription confirmed
   them. Its cause says whether they were never delivered or were removed while pending,
   or is `unknown` when something outside flume removed them or a removal was
