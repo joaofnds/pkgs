@@ -13,7 +13,11 @@ function stringify(value: unknown): string {
 		throw new JsonEncodingError(cause);
 	}
 
-	if (text === undefined) throw new JsonEncodingError();
+	if (text === undefined) {
+		throw new JsonEncodingError(
+			new TypeError("JSON has no form for undefined, a function or a symbol"),
+		);
+	}
 
 	return text;
 }

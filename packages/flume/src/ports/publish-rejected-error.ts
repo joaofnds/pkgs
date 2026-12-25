@@ -12,7 +12,7 @@ export type PublishRejectedReason =
 
 const MEANING: Readonly<Record<PublishRejectedReason, string>> = {
 	"frame-too-large": "it is larger than an event can be",
-	"not-declared": "declare the topic before you emit to it",
+	"not-declared": "no service has declared that topic yet, so check its name",
 	lost: "the topic was declared, and the server no longer has it",
 	retired: "the topic was retired",
 	permission: "the credentials do not allow it",

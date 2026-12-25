@@ -22,7 +22,7 @@ describe(isPublishFailure, () => {
 		{
 			failure: new PublishRejectedError("not-declared", event),
 			message:
-				'event "order-42" for topic "orders" was rejected (not-declared): declare the topic before you emit to it',
+				'event "order-42" for topic "orders" was rejected (not-declared): no service has declared that topic yet, so check its name',
 		},
 		{
 			failure: new PublishRejectedError("permission", event, denied),

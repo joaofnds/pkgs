@@ -95,7 +95,7 @@ export function parseFlumeOptions({
 	if (typeof broker !== "function") {
 		throw new InvalidFlumeConfigurationError({
 			field: "broker",
-			requirement: "a function that builds the broker for an instance",
+			requirement: "what an adapter makes, such as redisBroker({ url })",
 		});
 	}
 

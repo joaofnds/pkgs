@@ -104,21 +104,16 @@ describe(JsonCodec, () => {
 	});
 
 	describe("when the value has no JSON form", () => {
-		it.each([
-			["undefined", undefined],
-			["a function", () => 1],
-			["a symbol", Symbol("event")],
-		])("rejects %s", (_, value) => {
-			expect(() => encodedBy(codec, value)).toThrow(anError(JsonEncodingError));
-		});
-
 		const cycle: unknown[] = [];
 		cycle.push(cycle);
 
 		it.each([
+			["undefined", undefined],
+			["a function", () => 1],
+			["a symbol", Symbol("event")],
 			["a cycle", cycle],
 			["a bigint", 1n],
-		])("rejects %s with the error JSON.stringify threw", (_, value) => {
+		])("rejects %s with the reason as its cause", (_, value) => {
 			expect(() => encodedBy(codec, value)).toThrow(
 				anError(JsonEncodingError, { cause: expect.any(TypeError) }),
 			);
