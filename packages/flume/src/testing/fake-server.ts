@@ -1,6 +1,4 @@
-import { SubscriptionAddress } from "../domain/subscription-address";
 import { Topic } from "../domain/topic";
-import { Bytes } from "../ports/codec";
 import { FlumeInstance } from "../ports/flume-instance";
 import { FakeBroker } from "./fake-broker";
 import { FakeBrokerMisuseError } from "./fake-broker-misuse-error";
@@ -47,9 +45,5 @@ export class FakeServer {
 
 	publishedTo(topic: Topic | string): readonly PublishedMessage[] {
 		return this.state.publishedTo(topic);
-	}
-
-	parkedBy(subscription: SubscriptionAddress): readonly Bytes[] {
-		return this.state.parkedBy(subscription);
 	}
 }

@@ -101,7 +101,7 @@ describe(FakeServer, () => {
 		it("forgets every dead letter", () => {
 			server.reset();
 
-			expect(server.parkedBy(charge)).toEqual([]);
+			expect(server.state.parkedBy(charge)).toEqual([]);
 		});
 
 		it("forgets what was declared", () => {
@@ -164,7 +164,7 @@ describe(FakeServer, () => {
 			server.reset();
 			server.state.park(charge, frame, { delivery: "topic:2", parkedAtMs: 0 });
 
-			expect(server.parkedBy(charge)).toEqual([frame]);
+			expect(server.state.parkedBy(charge)).toEqual([frame]);
 		});
 
 		it("parks into a parking a test deleted", () => {
@@ -173,7 +173,7 @@ describe(FakeServer, () => {
 			server.reset();
 			server.state.park(charge, frame, { delivery: "topic:2", parkedAtMs: 0 });
 
-			expect(server.parkedBy(charge)).toEqual([frame]);
+			expect(server.state.parkedBy(charge)).toEqual([frame]);
 		});
 
 		it("parks a delivery again it parked before", () => {
@@ -182,7 +182,7 @@ describe(FakeServer, () => {
 			server.reset();
 			server.state.park(charge, frame, { delivery: "topic:2", parkedAtMs: 0 });
 
-			expect(server.parkedBy(charge)).toEqual([frame]);
+			expect(server.state.parkedBy(charge)).toEqual([frame]);
 		});
 
 		it("ends no consumer of an instance connected before", async () => {

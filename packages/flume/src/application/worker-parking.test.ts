@@ -321,7 +321,7 @@ describe(Worker, () => {
 
 			expect({
 				settlement: settlementOf(delivery),
-				frameBytes: broker.parkedBy(sub)[0].byteLength,
+				frameBytes: broker.server.parkedBy(sub)[0].byteLength,
 				source: record.details.source,
 				body: record.body,
 			}).toEqual({
@@ -503,7 +503,7 @@ describe(Worker, () => {
 		});
 
 		it("stores no dead letter", () => {
-			expect(broker.parkedBy(sub)).toHaveLength(0);
+			expect(broker.server.parkedBy(sub)).toHaveLength(0);
 		});
 
 		it("reports parkFailed with the park's error", () => {

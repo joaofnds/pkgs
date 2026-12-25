@@ -102,7 +102,7 @@ describe(FakeBroker, () => {
 			write();
 
 			expect(await parking).toEqual(anError(SettlementUnconfirmedError));
-			expect(broker.parkedBy(charge)).toEqual([]);
+			expect(broker.server.parkedBy(charge)).toEqual([]);
 		});
 
 		it("parks a delivery in its subscription's parking", async () => {
@@ -115,7 +115,7 @@ describe(FakeBroker, () => {
 			await publishOrders(broker, 1);
 			await broker.idle();
 
-			expect(broker.parkedBy(charge)).toEqual([Uint8Array.of(1)]);
+			expect(broker.server.parkedBy(charge)).toEqual([Uint8Array.of(1)]);
 		});
 
 		it("keeps in a sweep a dead letter parked at the cutoff", () => {
@@ -163,7 +163,10 @@ describe(FakeBroker, () => {
 			});
 
 			it("rejects the park with the refusal and stores no dead letter", () => {
-				expect([parks, broker.parkedBy(charge)]).toEqual([[refused], []]);
+				expect([parks, broker.server.parkedBy(charge)]).toEqual([
+					[refused],
+					[],
+				]);
 			});
 
 			it("redelivers the delivery once its lease ends", async () => {
@@ -211,7 +214,7 @@ describe(FakeBroker, () => {
 				clock.advance(DEFAULT_LEASE_MS);
 				await broker.idle();
 
-				expect(broker.parkedBy(charge)).toHaveLength(1);
+				expect(broker.server.parkedBy(charge)).toHaveLength(1);
 			});
 		});
 
@@ -250,7 +253,7 @@ describe(FakeBroker, () => {
 				await park;
 
 				expect([
-					broker.parkedBy(charge).length,
+					broker.server.parkedBy(charge).length,
 					broker.server.pendingDeliveries(charge),
 				]).toEqual([1, 1]);
 			});
@@ -280,7 +283,7 @@ describe(FakeBroker, () => {
 
 					expect({
 						position: server.state.inspectPosition(charge).kind,
-						parked: server.parkedBy(charge),
+						parked: server.state.parkedBy(charge),
 					}).toEqual({ position: "present", parked: [] });
 				});
 
@@ -295,7 +298,7 @@ describe(FakeBroker, () => {
 
 					server.state.park(charge, frame, park);
 
-					expect(server.parkedBy(charge)).toEqual([frame]);
+					expect(server.state.parkedBy(charge)).toEqual([frame]);
 				});
 			});
 

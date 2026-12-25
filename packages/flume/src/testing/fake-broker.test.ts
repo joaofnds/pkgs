@@ -156,7 +156,7 @@ describe(FakeBroker, () => {
 
 		it("parks nothing for the stopped member, which finds the delivery fenced", async () => {
 			expect(await old.park(old.body, unbounded)).toBe("fenced");
-			expect(broker.parkedBy(sub)).toHaveLength(0);
+			expect(broker.server.parkedBy(sub)).toHaveLength(0);
 		});
 
 		it("accepts an acknowledgement from the stopped member", async () => {
@@ -168,7 +168,7 @@ describe(FakeBroker, () => {
 		it("parks the current delivery", async () => {
 			await fresh.park(Uint8Array.of(7), unbounded);
 
-			expect(broker.parkedBy(sub)).toEqual([Uint8Array.of(7)]);
+			expect(broker.server.parkedBy(sub)).toEqual([Uint8Array.of(7)]);
 		});
 	});
 
@@ -204,7 +204,7 @@ describe(FakeBroker, () => {
 			});
 
 			expect(await rejectionOf(msg.park(msg.body, unbounded))).toBe(seeded);
-			expect(broker.parkedBy(sub)).toHaveLength(0);
+			expect(broker.server.parkedBy(sub)).toHaveLength(0);
 		});
 	});
 

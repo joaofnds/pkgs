@@ -180,7 +180,7 @@ describe(Worker, () => {
 			});
 
 			it("parks the event", () => {
-				expect(broker.parkedBy(sub)).toHaveLength(1);
+				expect(broker.server.parkedBy(sub)).toHaveLength(1);
 				expect(parkedRecord(broker, sub)).toEqual(
 					expect.objectContaining({
 						envelope: expect.objectContaining({ id: JSON_EVENT_ID }),
@@ -218,7 +218,7 @@ describe(Worker, () => {
 			});
 
 			it("parks the second failure", () => {
-				expect(broker.parkedBy(sub)).toHaveLength(1);
+				expect(broker.server.parkedBy(sub)).toHaveLength(1);
 			});
 
 			it("settles the delivery through the park alone", () => {
@@ -248,7 +248,7 @@ describe(Worker, () => {
 
 			it("acks the redelivery without parking it", () => {
 				expect(second.acked).toBe(true);
-				expect(broker.parkedBy(sub)).toHaveLength(0);
+				expect(broker.server.parkedBy(sub)).toHaveLength(0);
 			});
 		});
 
@@ -275,7 +275,7 @@ describe(Worker, () => {
 				});
 
 				expect(msg.acked).toBe(true);
-				expect(broker.parkedBy(sub)).toHaveLength(0);
+				expect(broker.server.parkedBy(sub)).toHaveLength(0);
 			});
 		});
 	});

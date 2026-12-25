@@ -40,7 +40,7 @@ export class AgedOrders {
 	}
 
 	parkedCauses(): unknown[] {
-		return this.broker
+		return this.broker.server
 			.parkedBy(ordersSubscription("charge"))
 			.map((frame) => DeadLetter.parse(frame).details.source);
 	}

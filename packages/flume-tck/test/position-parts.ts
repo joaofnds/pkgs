@@ -10,6 +10,6 @@ export function positionParts(
 
 	return [
 		...(gone ? [] : ["position"]),
-		...(server.parkedBy(subscription).length > 0 ? ["parking"] : []),
+		...(server.state.parkedBy(subscription).length > 0 ? ["parking"] : []),
 	];
 }
