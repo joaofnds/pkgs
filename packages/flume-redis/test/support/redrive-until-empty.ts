@@ -1,17 +1,17 @@
-import { Broker, SubscriptionAddress } from "@joaofnds/flume";
+import { Broker, RedriveOutcome, SubscriptionAddress } from "@joaofnds/flume";
 import { frameMover } from "@joaofnds/flume-test-support";
 
 export async function redriveUntilEmpty(
 	broker: Broker,
 	subscription: SubscriptionAddress,
 ): Promise<void> {
-	let moved: number;
+	let outcome: RedriveOutcome;
 	do {
-		({ moved } = await broker.parking.redrive(
+		outcome = await broker.parking.redrive(
 			subscription,
 			{ limit: 2 },
 			frameMover,
 			new AbortController().signal,
-		));
-	} while (moved > 0);
+		);
+	} while (outcome.moved > 0);
 }

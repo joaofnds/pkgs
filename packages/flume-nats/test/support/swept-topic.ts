@@ -6,7 +6,7 @@ import { topicStreamName, topicSubject } from "../../src/nats-names";
 import { JetStreamInspector } from "./jetstream-inspector";
 import { RecordStream } from "./record-stream";
 import { storedAtServerMs } from "./stored-at-server-ms";
-import { uniqueTestTopic } from "./unique-test-topic";
+import { uniqueTopic } from "./unique-topic";
 
 export const AGED_OUT_AFTER_MS = 1_000;
 export const STORED = 5;
@@ -21,7 +21,7 @@ export class SweptTopic {
 
 	constructor(
 		private readonly inspector: JetStreamInspector,
-		readonly topic: Topic = uniqueTestTopic().topic,
+		readonly topic: Topic = uniqueTopic(),
 	) {
 		this.stream = topicStreamName(topic);
 		this.subject = topicSubject(topic);

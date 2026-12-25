@@ -3,7 +3,7 @@ import { createFlumeInstance, Declarer } from "@joaofnds/flume/testing";
 import { JetStreamSession } from "../../src/jetstream-session";
 import { NatsTopologyStore } from "../../src/nats-topology-store";
 import { declaration } from "./declaration";
-import { uniqueTestTopic } from "./unique-test-topic";
+import { uniqueTopic } from "./unique-topic";
 
 export async function createRecordStream(
 	session: JetStreamSession,
@@ -17,7 +17,7 @@ export async function createRecordStream(
 		}),
 	});
 	await new Declarer(topology).declare({
-		topics: declaration(uniqueTestTopic().topic).topics,
+		topics: declaration(uniqueTopic()).topics,
 		subscriptions: [],
 	});
 }

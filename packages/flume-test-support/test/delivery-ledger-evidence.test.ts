@@ -26,7 +26,7 @@ describe(DeliveryLedger, () => {
 
 	beforeEach(() => {
 		harness = new LedgerHarness();
-		({ ledger } = harness);
+		ledger = harness.ledger;
 	});
 
 	afterEach(() => harness.stop());

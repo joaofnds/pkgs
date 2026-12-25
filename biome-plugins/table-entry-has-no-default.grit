@@ -1,8 +1,13 @@
 language js
 
+pattern keyed_entry() {
+	or { `$table[$key]`, `$table?.[$key]`, `$table.get($key)`, `$table?.get($key)` } where { $key <: not r"[\"'0-9][\s\S]*" }
+}
+
 or {
-	`$table[$key] ?? $default` where { $key <: not or { JsNumberLiteralExpression(), JsStringLiteralExpression() } },
-	`$entry ?? $default` where { $entry <: contains or { `$table.get($key)`, `$table?.get($key)` } }
+	`$entry ?? $default` where { $entry <: contains keyed_entry(), $entry <: not JsCallExpression(arguments=contains keyed_entry()) },
+	`$entry ?? $default` where { $entry <: keyed_entry() },
+	`$entry || $default` where { $entry <: keyed_entry() }
 } as $lookup where {
 	register_diagnostic(span=$lookup, message="Read the entry into a constant and return early when it is undefined, since a default hides that the table lacks the key.")
 }

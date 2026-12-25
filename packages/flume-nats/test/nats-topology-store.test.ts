@@ -22,7 +22,7 @@ import { deniedByServer } from "./support/denied-by-server";
 import { JetStreamInspector } from "./support/jetstream-inspector";
 import { labelPrintOf } from "./support/label-print-of";
 import { OpenedBrokers } from "./support/opened-brokers";
-import { uniqueTestTopic } from "./support/unique-test-topic";
+import { uniqueTopic } from "./support/unique-topic";
 import { untilWaitingPast } from "./support/until-waiting-past";
 
 const systemClock = new SystemClock();
@@ -35,7 +35,7 @@ describe(NatsTopologyStore, () => {
 	let declared: TopicDeclaration;
 
 	beforeEach(() => {
-		({ topic } = uniqueTestTopic());
+		topic = uniqueTopic();
 		[declared] = declaration(topic).topics;
 	});
 

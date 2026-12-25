@@ -309,9 +309,7 @@ describe(NatsBroker, () => {
 			async (_, subjectOf) => {
 				const { topic, token } = uniqueTestTopic();
 				const broker = await brokers.connect({ clock: new FakeClock() });
-				await new Declarer(broker.topology).declare(
-					declaration(uniqueTestTopic().topic),
-				);
+				await new Declarer(broker.topology).declare(declaration(uniqueTopic()));
 				const before = await record.serverTimeMs();
 
 				await new Declarer(broker.topology).declare(declaration(topic));

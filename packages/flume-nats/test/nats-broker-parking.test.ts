@@ -106,7 +106,7 @@ describe(NatsBroker, () => {
 			const broker = await brokers.connect();
 
 			const page = await broker.parking.list(
-				labelPrintOf(uniqueTestTopic().topic),
+				labelPrintOf(uniqueTopic()),
 				{ limit: 10 },
 				unbounded,
 			);
@@ -196,7 +196,7 @@ describe(NatsBroker, () => {
 
 				const refusal = await rejectionOf(
 					broker.parking.list(
-						labelPrintOf(uniqueTestTopic().topic),
+						labelPrintOf(uniqueTopic()),
 						{ limit: 10, after },
 						unbounded,
 					),
@@ -214,7 +214,7 @@ describe(NatsBroker, () => {
 
 				const refusal = await rejectionOf(
 					broker.parking.list(
-						labelPrintOf(uniqueTestTopic().topic),
+						labelPrintOf(uniqueTopic()),
 						{ limit: 10 },
 						unbounded,
 					),
@@ -723,7 +723,7 @@ describe(NatsBroker, () => {
 
 				const refusal = await rejectionOf(
 					broker.parking.redrive(
-						labelPrintOf(uniqueTestTopic().topic),
+						labelPrintOf(uniqueTopic()),
 						{ limit: 10 },
 						frameMover,
 						unbounded,

@@ -10,7 +10,7 @@ import { undecided } from "../src/test-support/undecided";
 import { declaration } from "./support/declaration";
 import { inProcessAnswers } from "./support/in-process-answers";
 import { JetStreamInspector } from "./support/jetstream-inspector";
-import { uniqueTestTopic } from "./support/unique-test-topic";
+import { uniqueTopic } from "./support/unique-topic";
 import { untilWaitingPast } from "./support/until-waiting-past";
 
 const FRAME = new Uint8Array([7]);
@@ -29,7 +29,7 @@ describe(NatsParkingPublisher, () => {
 
 	it("parks again an event whose first copy the server is still storing", async () => {
 		const clock = new FakeClock();
-		const [subscription] = declaration(uniqueTestTopic().topic).subscriptions;
+		const [subscription] = declaration(uniqueTopic()).subscriptions;
 		await using server = await inProcessAnswers(parkingSubject(subscription));
 		const publisher = new NatsParkingPublisher(
 			new StreamPublisher(() => session, {
@@ -50,7 +50,7 @@ describe(NatsParkingPublisher, () => {
 	it("gives up an event the server is still storing once its park is abandoned", async () => {
 		const clock = new FakeClock();
 		const abandoned = new AbortController();
-		const [subscription] = declaration(uniqueTestTopic().topic).subscriptions;
+		const [subscription] = declaration(uniqueTopic()).subscriptions;
 		await using server = await inProcessAnswers(parkingSubject(subscription));
 		const publisher = new NatsParkingPublisher(
 			new StreamPublisher(() => session, {

@@ -99,7 +99,9 @@ export class RedisLink<Connection extends LinkedConnection = LinkedConnection> {
 	async close(): Promise<void> {
 		if (this.isOpen) {
 			this.releaseOnceAnswered();
-		} else if (!this.closing.signal.aborted) this.halt(new BrokerClosedError());
+		} else if (!this.closing.signal.aborted) {
+			this.halt(new BrokerClosedError());
+		}
 
 		await this.settling;
 	}

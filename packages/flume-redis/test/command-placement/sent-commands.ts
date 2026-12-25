@@ -134,7 +134,9 @@ function maybeModeOf(
 function maybeEntryIdOf(args: readonly string[]): string | undefined {
 	let at = 2;
 	if (args[at]?.toUpperCase() === "NOMKSTREAM") at += 1;
-	if (["MAXLEN", "MINID"].includes(args[at]?.toUpperCase() ?? "")) {
+
+	const trimming = args[at]?.toUpperCase();
+	if (trimming === "MAXLEN" || trimming === "MINID") {
 		at += 1;
 		if (args[at] === "=" || args[at] === "~") at += 1;
 		at += 1;

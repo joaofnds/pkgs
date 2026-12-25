@@ -177,7 +177,7 @@ describe(NatsBroker, () => {
 				const refusal = await rejectionOf(
 					broker.topology.readEntry({
 						kind: "topic",
-						topic: uniqueTestTopic().topic,
+						topic: uniqueTopic(),
 					}),
 				);
 
@@ -199,7 +199,7 @@ describe(NatsBroker, () => {
 				const refusal = await rejectionOf(
 					broker.topology.readEntry({
 						kind: "topic",
-						topic: uniqueTestTopic().topic,
+						topic: uniqueTopic(),
 					}),
 				);
 
