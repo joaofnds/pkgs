@@ -91,10 +91,12 @@ new ones, which keeps the problem in front of the service that causes it.
 where a week of traffic would not fit. Its age bounds what an abandoned subscription can
 hold.
 
-## An outage fills no memory
+## An emit waits no longer than its deadline
 
-While the connection is down an emit refuses at once. While it is up, at most 1,024 emits
-or 2 MiB wait for the server. An emit whose outcome nobody knows gets an error of its own,
+While the connection is down an emit refuses at once, so an outage fills no memory. While
+it is up, at most 1,024 emits or 2 MiB are on their way, and later ones wait for room
+until their deadline. Their number has no limit of its own, because one would refuse
+events that still had time to go out. An emit whose outcome nobody knows gets an error of its own,
 since a retry may then store the event twice.
 
 Dropping repeated ids is off by default, since on Redis it makes every emit take about
