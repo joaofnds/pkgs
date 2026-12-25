@@ -100,7 +100,7 @@ restart the service.
 | `retired` | A deploy step retired it or its topic. | Remove the `on()` call, or bring it back with `recreate`. |
 | `not-declared` | The service started with `declare: "verify"`, and nothing had declared it. | Run `declare()` in a deploy step. |
 | `unsupported-record-version` | A newer Flume wrote its record or its topic's. | Upgrade this service. |
-| `invalid-record` | Flume cannot read its record or its topic's. | Find what else wrote to Flume's keys. |
+| `invalid-record` | Flume cannot read its record or its topic's. | Something else wrote to Flume's keys. The `cause` names the damaged part. |
 | `failed` | Any other failure that trying again cannot fix. | Look at the `cause`. |
 
 ## Parked events wait for you

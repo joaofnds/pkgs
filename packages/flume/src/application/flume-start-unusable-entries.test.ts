@@ -1,5 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { Flume, Topic } from "../index";
+import {
+	Flume,
+	InvalidRecordEntryError,
+	Topic,
+	UnsupportedRecordVersionError,
+} from "../index";
+import { anError } from "../test-support/an-error";
 import { Deployment } from "../test-support/deployment";
 import { elapse } from "../test-support/elapse";
 import { ordersSubscription } from "../test-support/orders-subscription";
@@ -174,10 +180,10 @@ describe(Flume, () => {
 		});
 
 		describe("when an entry an earlier instance declared cannot be acted on", () => {
-			const invalid = { status: "terminal", reason: "invalid-record" } as const;
 			const unsupported = {
 				status: "terminal",
 				reason: "unsupported-record-version",
+				cause: new UnsupportedRecordVersionError(2),
 			} as const;
 
 			it("ends a subscription whose entry holds a value outside its bounds as an invalid record", async () => {
@@ -189,7 +195,11 @@ describe(Flume, () => {
 
 				await flume.start();
 
-				expect(charge.state).toEqual(invalid);
+				expect(charge.state).toEqual({
+					status: "terminal",
+					reason: "invalid-record",
+					cause: anError(InvalidRecordEntryError, { field: "settings" }),
+				});
 			});
 
 			it("ends a subscription whose entry is of a version it does not support as unsupported", async () => {
@@ -209,6 +219,11 @@ describe(Flume, () => {
 				});
 				const charge = registerCharge(flume);
 				const audit = subscribeToOrders(flume, "audit");
+				const invalid = {
+					status: "terminal",
+					reason: "invalid-record",
+					cause: anError(InvalidRecordEntryError, { field: "settings" }),
+				} as const;
 
 				await flume.start();
 

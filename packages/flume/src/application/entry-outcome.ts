@@ -61,7 +61,7 @@ export async function endedIfUnreadable<T>(
 		return await work();
 	} catch (cause) {
 		if (cause instanceof UnreadableRecordEntryError) {
-			return ended({ reason: cause.reason });
+			return ended({ reason: cause.reason, cause });
 		}
 
 		throw cause;

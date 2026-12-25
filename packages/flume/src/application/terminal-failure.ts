@@ -12,15 +12,9 @@ export function failureCausedBy(cause: unknown): ConsumerFailure {
 }
 
 export function failureOfEnding(ending: EntryEnding): ConsumerFailure {
-	if (ending.reason !== "lost") {
-		return { status: "terminal", reason: ending.reason };
-	}
+	if (ending.reason !== "lost") return { status: "terminal", ...ending };
 
-	return {
-		status: "terminal",
-		reason: ending.reason,
-		cause: lossOf(ending.lost),
-	};
+	return { status: "terminal", reason: "lost", cause: lossOf(ending.lost) };
 }
 
 export function isLoss(state: ConsumerState): boolean {

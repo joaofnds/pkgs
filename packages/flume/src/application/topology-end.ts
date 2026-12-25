@@ -1,5 +1,6 @@
 import { Subscription } from "../domain/subscription";
 import { Topic } from "../domain/topic";
+import { UnreadableRecordEntryError } from "../domain/unreadable-record-entry-error";
 import { ConsumerFailureReason } from "../ports/consumer-observation";
 import { LostResources } from "../ports/retention-sweep";
 
@@ -24,7 +25,11 @@ export interface TopicEnd {
 
 export type EntryEnding =
 	| { readonly reason: "lost"; readonly lost: LostResources }
-	| { readonly reason: Exclude<TopologyEndReason, "lost"> };
+	| { readonly reason: "retired" | "not-declared" }
+	| {
+			readonly reason: UnreadableRecordEntryError["reason"];
+			readonly cause: UnreadableRecordEntryError;
+	  };
 
 export interface SubscriptionEnd {
 	readonly subscription: Subscription;
