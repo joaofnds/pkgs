@@ -87,7 +87,7 @@ name has at most 128 characters, a namespace or a subscription name at most 64.
 ## Give a payload a type
 
 A handler on a plain topic name gets a payload of type `unknown`. Wherever a call takes a
-topic's name, it also takes an object with that `name` and a `parse` function.
+topic's name, it also takes a typed topic, an object with that `name` and a `parse` function.
 
 ```ts
 import type { TypedTopic } from "@joaofnds/flume";

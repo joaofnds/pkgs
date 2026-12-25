@@ -25,6 +25,11 @@ choice.
   a broker loses in a crash or a failover, and the broadcast events a crashed instance
   had not finished. Removing events from a stream by hand is outside the guarantee, and
   only part of it shows as a gap.
+- **typed topic** is a topic a service names together with the check for its payload, its
+  `parse`. An emit has to fit the type that check returns, and a handler gets the payload
+  only once the check accepts it. A topic named by its string alone has no check, so
+  nothing is known about its payload. The check is in each service's code and never on the
+  server.
 - **fresh delivery** is a first read (`XREADGROUP >`). Its `deliveryCount` is 1 by
   definition, with no broker round-trip.
 - **redelivery / reclaim** is a delivery returning to a reader once it has been
