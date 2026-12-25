@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
 import { SystemClock, SystemRandom } from "@joaofnds/flume";
+import { FakeProbe } from "@joaofnds/flume/testing";
 import {
 	FaultProxy,
 	HeldHandler,
@@ -13,7 +14,6 @@ import { answeredPings } from "../support/answered-pings";
 import { asUser } from "../support/as-user";
 import { CacheGroups } from "../support/cache-groups";
 import { dropRedialRepliesAfter } from "../support/drop-redial-replies";
-import { errorReply } from "../support/error-reply";
 import { InspectedServer } from "../support/inspected-server";
 import { isRead } from "../support/is-read";
 import { OpenedBrokers } from "../support/opened-brokers";
@@ -145,7 +145,7 @@ describe(RedisBroker, () => {
 				).toHaveLength(BROKER_CONNECTIONS);
 			});
 
-			it("reports the server's refusal to end the waiting read", async () => {
+			it("reports no failed read when the server refuses to end it, since it ends by itself", async () => {
 				await using user = await server.userWithout("client|unblock");
 				const waiting = await waitingRead(server, brokers, user.url);
 				const failures: unknown[] = [];
@@ -155,7 +155,7 @@ describe(RedisBroker, () => {
 
 				await waiting.consumer.stop();
 
-				expect(failures).toEqual([errorReply("NOPERM")]);
+				expect(failures).toEqual([]);
 			});
 
 			it("asks the server to end no read once its reading connection is lost", async () => {
@@ -279,6 +279,37 @@ describe(RedisBroker, () => {
 					[groups.nameOf(flume.instanceId)],
 					[],
 				]);
+			});
+		});
+
+		describe("when the server refuses a stopping broadcast subscription the deletion of its position", () => {
+			it("reports it as a failed sweep, since the sweeps delete what it left", async () => {
+				await using user = await server.userWithout("xgroup|destroy");
+				await using running = new AsyncDisposableStack();
+				const topic = uniqueTopic();
+				const probe = new FakeProbe();
+				const flume = running.adopt(
+					refreshingCache({ topic, url: user.url, probe }),
+					(instance) => instance.stop(),
+				);
+				await flume.start();
+
+				await flume.stop();
+
+				expect({
+					failedSweeps: probe.sweepFailedCalls,
+					failedReads: probe.readFailedCalls,
+				}).toEqual({
+					failedSweeps: [
+						{
+							topic: { name: topic.name },
+							error: expect.objectContaining({
+								message: expect.stringContaining("NOPERM"),
+							}),
+						},
+					],
+					failedReads: [],
+				});
 			});
 		});
 	});

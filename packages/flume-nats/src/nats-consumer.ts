@@ -128,7 +128,7 @@ export class NatsConsumer implements PreparedConsumer {
 		try {
 			await this.deletePosition();
 		} catch (cause) {
-			this.owner.readFailed(cause);
+			this.owner.sweepFailed(cause);
 		}
 	}
 

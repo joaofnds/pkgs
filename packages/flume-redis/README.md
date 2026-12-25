@@ -105,7 +105,7 @@ first, as Flume needs, has not been checked, so ask before you rely on one.
   cache does not, since it always runs in cluster mode.
 - **Memorystore for Valkey** fits with cluster mode disabled. It refuses
   `CLIENT UNBLOCK`, so a subscription with nothing to read can take a second longer to
-  stop, and logs `flume.read_failed` as it does.
+  stop.
 - **Azure Managed Redis** fits with the non-clustered policy only, which Azure offers up
   to 25 GB.
 

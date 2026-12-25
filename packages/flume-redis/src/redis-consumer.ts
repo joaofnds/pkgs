@@ -106,7 +106,7 @@ export class RedisConsumer implements PreparedConsumer {
 		await Promise.all(this.routes.map((route) => route.stop()));
 
 		if (this.sub.delivery === DeliveryMode.Broadcast) {
-			await this.tidyOnServer(() => this.topic.deletePosition());
+			await this.leavePosition();
 		}
 
 		this.owner.stop();
@@ -180,17 +180,19 @@ export class RedisConsumer implements PreparedConsumer {
 	private async unblockReader(): Promise<void> {
 		const readerId = this.readerId;
 		if (readerId === undefined || !this.reading.isOpen) return;
+		if (!this.control.isReady) return;
 
-		await this.tidyOnServer(() => this.control.clientUnblock(readerId));
+		// A read ends by itself within a second, so a refusal only delays the stop.
+		await Promise.allSettled([this.control.clientUnblock(readerId)]);
 	}
 
-	private async tidyOnServer(step: () => Promise<unknown>): Promise<void> {
+	private async leavePosition(): Promise<void> {
 		if (!this.control.isReady) return;
 
 		try {
-			await step();
+			await this.topic.deletePosition();
 		} catch (cause) {
-			this.owner.readFailed(cause);
+			this.owner.sweepFailed(cause);
 		}
 	}
 

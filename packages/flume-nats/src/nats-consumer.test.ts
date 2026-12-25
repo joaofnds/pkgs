@@ -552,7 +552,8 @@ describe(NatsConsumer, () => {
 		describe("when the server refuses to delete its position", () => {
 			const refusal = new RequestError("connection disconnected");
 			let subject: NatsConsumer;
-			let failures: ReadFailures;
+			let failedReads: ReadFailures;
+			let failedSweeps: unknown[];
 
 			beforeEach(async () => {
 				subject = consumers.open({
@@ -561,7 +562,11 @@ describe(NatsConsumer, () => {
 						throw refusal;
 					},
 				});
-				failures = new ReadFailures(subject);
+				failedReads = new ReadFailures(subject);
+				failedSweeps = [];
+				subject.lifetime.observeSweepFailures((cause) =>
+					failedSweeps.push(cause),
+				);
 				await subject.activate();
 			});
 
@@ -571,10 +576,10 @@ describe(NatsConsumer, () => {
 				expect(subject.lifetime.state.status).toBe("stopped");
 			});
 
-			it("reports the refusal as a failed read", async () => {
+			it("reports the refusal as a failed sweep, not a failed read", async () => {
 				await subject.stop();
 
-				expect(failures.causes).toEqual([refusal]);
+				expect([failedSweeps, failedReads.causes]).toEqual([[refusal], []]);
 			});
 		});
 	});
