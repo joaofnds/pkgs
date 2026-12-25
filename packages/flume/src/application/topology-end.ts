@@ -9,6 +9,15 @@ export type TopologyEndReason =
 	| "invalid-record"
 	| "unsupported-record-version";
 
+export const END_MEANING: Readonly<Record<TopologyEndReason, string>> = {
+	lost: "is gone from the server",
+	retired: "was retired",
+	"not-declared": "was never declared",
+	"invalid-record": "has a damaged record entry",
+	"unsupported-record-version":
+		"has a record entry that a newer version of flume wrote",
+};
+
 export interface TopicEnd {
 	readonly topic: Topic;
 	readonly reason: TopologyEndReason;

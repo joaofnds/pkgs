@@ -1,20 +1,13 @@
 import { describeTarget, TopologyTarget } from "../domain/topology-target";
 import { CausedError } from "../ports/caused-error";
+import { END_MEANING, TopologyEndReason } from "./topology-end";
 
 export type ParkingRejectedReason =
-	| "not-declared"
-	| "retired"
-	| "broadcast"
-	| "unsupported-record-version"
-	| "invalid-record";
+	Exclude<TopologyEndReason, "lost"> | "broadcast";
 
 const MEANING: Readonly<Record<ParkingRejectedReason, string>> = {
-	"not-declared": "was never declared",
-	retired: "was retired",
+	...END_MEANING,
 	broadcast: "is broadcast, which parks no events",
-	"unsupported-record-version":
-		"has a record entry that a newer version of flume wrote",
-	"invalid-record": "has a damaged record entry",
 };
 
 export class ParkingRejectedError extends CausedError {
