@@ -32,6 +32,12 @@ describe(redisBroker, () => {
 				"deduplication",
 			],
 			[
+				"deduplication with a setting it does not read",
+				{ url, deduplication: { connections: 1, windowMs: 1 } },
+				"deduplication",
+			],
+			["a null deduplication", { url, deduplication: null }, "deduplication"],
+			[
 				"a confirmation of another name",
 				{ url, confirm: "replicas" },
 				"confirm",

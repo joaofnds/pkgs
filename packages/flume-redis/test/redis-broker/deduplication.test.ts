@@ -64,12 +64,10 @@ describe(RedisBroker, () => {
 			const topic = uniqueTopic();
 			const racers = [
 				await brokers.connect({
-					deduplication: true,
-					deduplicationConnections: 8,
+					deduplication: { connections: 8 },
 				}),
 				await brokers.connect({
-					deduplication: true,
-					deduplicationConnections: 8,
+					deduplication: { connections: 8 },
 				}),
 			];
 			await new Declarer(racers[0].topology).declare(declaration(topic));
@@ -102,8 +100,7 @@ describe(RedisBroker, () => {
 			const instance = createFlumeInstance({ clock: systemClock, random });
 			await brokers.connect({
 				instance,
-				deduplication: true,
-				deduplicationConnections: 3,
+				deduplication: { connections: 3 },
 			});
 
 			expect(await server.connections.namesOf(instance.id)).toEqual([
@@ -432,8 +429,7 @@ describe(RedisBroker, () => {
 				const broker = await brokers.connect({
 					instance: createFlumeInstance({ clock, random }),
 					url: proxy.url,
-					deduplication: true,
-					deduplicationConnections: 1,
+					deduplication: { connections: 1 },
 				});
 				await new Declarer(broker.topology).declare(declaration(topic));
 				const held = proxy.stallOn("EXEC");
@@ -480,8 +476,7 @@ describe(RedisBroker, () => {
 				const { topic, broker } = await brokers.declare({
 					instance,
 					url: proxy.url,
-					deduplication: true,
-					deduplicationConnections: 1,
+					deduplication: { connections: 1 },
 				});
 				const publishing = await server.connections.idNamed(
 					deduplicationConnectionName(instance, 1),

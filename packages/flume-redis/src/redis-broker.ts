@@ -273,13 +273,12 @@ export class RedisBroker implements Broker {
 			};
 		}
 
-		const links = Array.from(
-			{
-				length:
-					options.deduplicationConnections ?? DEFAULT_DEDUPLICATION_CONNECTIONS,
-			},
-			(_, index) =>
-				this.linkNamed(deduplicationConnectionName(instance, index + 1)),
+		const length =
+			options.deduplication === true
+				? DEFAULT_DEDUPLICATION_CONNECTIONS
+				: options.deduplication.connections;
+		const links = Array.from({ length }, (_, index) =>
+			this.linkNamed(deduplicationConnectionName(instance, index + 1)),
 		);
 
 		return {

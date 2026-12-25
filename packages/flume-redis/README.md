@@ -26,8 +26,7 @@ errors. This one covers what is different about Redis.
 | --- | --- | --- |
 | `url` | required | a `redis:`, `rediss:` or `unix:` URL, with the user and password in it, percent-encoded |
 | `confirm` | `"primary"` | what `emit` waits for, see [Durability](#durability) |
-| `deduplication` | `false` | stores an event emitted twice with one id only once, within the topic's window |
-| `deduplicationConnections` | 16 | how many deduplicated emits run at once |
+| `deduplication` | `false` | stores an event emitted twice with one id only once, within the topic's window. `true` runs up to 16 deduplicated emits at once, and `{ connections: n }` up to `n` |
 | `probe` | logs to the console | hears connection and server events |
 
 Deduplication costs every emit, repeated or not. A deduplicated emit takes about three
@@ -90,7 +89,7 @@ Leave `stream-node-max-entries` between 1 and 10,000 and `stream-node-max-bytes`
 `start()` refuses other values, since one trim could then hold up the whole server.
 
 Each instance opens three connections and one more for every subscription. With
-deduplication, `deduplicationConnections` replaces one of the three.
+deduplication, 16 connections, or the number you set, replace one of the three.
 
 The server's clock decides ages and leases. A jump forward makes running events look
 abandoned, so they run twice.

@@ -31,8 +31,7 @@ describe(redisBroker, () => {
 			"publish deduplication over its own number of connections",
 			{
 				url: "redis://127.0.0.1:6379",
-				deduplication: true,
-				deduplicationConnections: 1,
+				deduplication: { connections: 1 },
 			},
 		],
 		[
@@ -65,24 +64,17 @@ describe(redisBroker, () => {
 				"no deduplication connection",
 				{
 					url: "redis://cache:6379",
-					deduplication: true,
-					deduplicationConnections: 0,
+					deduplication: { connections: 0 },
 				},
-				"deduplicationConnections",
+				"deduplication",
 			],
 			[
 				"a fractional number of deduplication connections",
 				{
 					url: "redis://cache:6379",
-					deduplication: true,
-					deduplicationConnections: 1.5,
+					deduplication: { connections: 1.5 },
 				},
-				"deduplicationConnections",
-			],
-			[
-				"deduplication connections without deduplication",
-				{ url: "redis://cache:6379", deduplicationConnections: 4 },
-				"deduplicationConnections",
+				"deduplication",
 			],
 			[
 				"confirmation by no replica",

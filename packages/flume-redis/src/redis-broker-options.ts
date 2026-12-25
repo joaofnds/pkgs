@@ -10,8 +10,7 @@ import { BrokerProbe } from "./broker-probe";
 export interface RedisBrokerOptions {
 	readonly url: string;
 	readonly probe?: BrokerProbe;
-	readonly deduplication?: boolean;
-	readonly deduplicationConnections?: number;
+	readonly deduplication?: boolean | { readonly connections: number };
 	readonly confirm?: RedisConfirmation;
 }
 
@@ -41,14 +40,7 @@ const PROBE_PORT: PortContract<BrokerProbe> = {
 export function validateRedisBrokerOptions(
 	options: ObservedRedisBrokerOptions,
 ): void {
-	const {
-		url,
-		probe,
-		deduplication,
-		deduplicationConnections,
-		confirm,
-		...unsupported
-	} = options;
+	const { url, probe, deduplication, confirm, ...unsupported } = options;
 
 	refuseUnsupportedOptions(unsupported);
 
@@ -62,20 +54,11 @@ export function validateRedisBrokerOptions(
 
 	validatePort("probe", probe, PROBE_PORT);
 
-	if (deduplication !== undefined && typeof deduplication !== "boolean") {
+	if (deduplication !== undefined && !isDeduplication(deduplication)) {
 		throw new InvalidFlumeConfigurationError({
 			field: "deduplication",
-			requirement: "a boolean",
-		});
-	}
-
-	if (
-		deduplicationConnections !== undefined &&
-		!(deduplication === true && isPositiveInteger(deduplicationConnections))
-	) {
-		throw new InvalidFlumeConfigurationError({
-			field: "deduplicationConnections",
-			requirement: "an integer of at least 1, set with deduplication: true",
+			requirement:
+				"true, false or { connections: n } with n an integer of at least 1",
 		});
 	}
 
@@ -98,16 +81,27 @@ export function confirmationSetting(
 	return { replicas: confirm.replicas };
 }
 
-function isConfirmation(confirm: unknown): boolean {
-	if (confirm === "primary" || confirm === "disk") return true;
-
+function isDeduplication(deduplication: unknown): boolean {
 	return (
-		typeof confirm === "object" &&
-		confirm !== null &&
-		Object.keys(confirm).length === 1 &&
-		"replicas" in confirm &&
-		isPositiveInteger(confirm.replicas)
+		typeof deduplication === "boolean" ||
+		holdsOnlyCount(deduplication, "connections")
 	);
+}
+
+function isConfirmation(confirm: unknown): boolean {
+	return (
+		confirm === "primary" ||
+		confirm === "disk" ||
+		holdsOnlyCount(confirm, "replicas")
+	);
+}
+
+function holdsOnlyCount(value: unknown, name: string): boolean {
+	if (typeof value !== "object" || value === null) return false;
+
+	const settings = new Map<string, unknown>(Object.entries(value));
+
+	return settings.size === 1 && isPositiveInteger(settings.get(name));
 }
 
 function isPositiveInteger(count: unknown): boolean {
