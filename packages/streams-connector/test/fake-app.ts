@@ -12,6 +12,8 @@ export class FakeApp {
 	private readonly READ_RETRY_DELAY_MS = 1000;
 	private readonly HANDLER_TIMEOUT_MS = 5000;
 	private readonly CLOSE_TIMEOUT_MS = 1000;
+	private readonly PING_INTERVAL_MS = 5000;
+	private readonly COMMAND_TIMEOUT_MS = 5000;
 	private disconnectedCount = 0;
 	private app?: TestingModule;
 	private outcome = () => Promise.resolve();
@@ -165,6 +167,31 @@ export class FakeApp {
 		await this.untilReclaimed();
 	}
 
+	/** Lets the next ping of each connection fall due. */
+	async startPings() {
+		await this.timers.elapse(this.PING_INTERVAL_MS, this.CLIENT_COUNT);
+	}
+
+	/** Ends every wait for the answer to a ping. */
+	endPingWaits() {
+		this.timers.advance(this.commandTimeout + this.options.stream.readTimeout);
+	}
+
+	/** Waits until as many connections wait for their next ping. */
+	async untilPingsEnd(connections = this.CLIENT_COUNT) {
+		await this.timers.untilPaused(this.PING_INTERVAL_MS, connections);
+	}
+
+	/** Lets a ping on each connection go unanswered. */
+	async missPings() {
+		await this.startPings();
+		await this.timers.elapse(this.commandTimeout, this.CLIENT_COUNT - 1);
+		await this.timers.elapse(
+			this.commandTimeout + this.options.stream.readTimeout,
+		);
+		await this.untilPingsEnd();
+	}
+
 	async untilReadFails() {
 		await this.timers.untilPausedBeforeRetry(this.READ_RETRY_DELAY_MS);
 	}
@@ -175,6 +202,12 @@ export class FakeApp {
 
 	async untilDisconnected() {
 		await this.eventEmitter.waitFor("disconnected");
+	}
+
+	private get commandTimeout() {
+		return (
+			this.options.redis.commandOptions?.timeout ?? this.COMMAND_TIMEOUT_MS
+		);
 	}
 
 	private get drainTimeout() {

@@ -1,4 +1,5 @@
 import { EventEmitter, once } from "node:events";
+import { setImmediate } from "node:timers/promises";
 import { Timers } from "../src/timers";
 import { FakeTicker } from "./fake-ticker";
 
@@ -25,6 +26,10 @@ export class FakeTimers implements Timers {
 
 	async pauseBeforeRetry(ms: number, signal: AbortSignal) {
 		await this.pause(ms * this.RETRY_JITTER, signal);
+	}
+
+	async pauseForIO() {
+		await setImmediate();
 	}
 
 	ticker() {
@@ -68,7 +73,14 @@ export class FakeTimers implements Timers {
 		for (const [end] of this.pausesOf(ms)) end();
 	}
 
+	/** Ends the pauses that last up to `ms`. */
+	advance(ms: number) {
+		for (const [end, length] of this.pauses) {
+			if (length <= ms) end();
+		}
+	}
+
 	private pausesOf(ms: number) {
-		return [...this.pauses].filter(([, length]) => length === ms);
+		return Array.from(this.pauses).filter(([, length]) => length === ms);
 	}
 }

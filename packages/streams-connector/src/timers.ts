@@ -7,6 +7,9 @@ export interface Timers {
 	/** Pauses for `ms` to twice `ms`, so callers that failed together retry apart. */
 	pauseBeforeRetry(ms: number, signal: AbortSignal): Promise<void>;
 
+	/** Settles once the I/O that was due is done, such as reading what has arrived. */
+	pauseForIO(): Promise<void>;
+
 	ticker(): Ticker;
 
 	now(): number;

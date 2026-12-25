@@ -23,14 +23,4 @@ export class FakeLogger implements LoggerService {
 	async untilError() {
 		await once(this.events, "error-logged");
 	}
-
-	async untilPingsFailed(times: number) {
-		while (this.failedPings.length < times) await this.untilError();
-	}
-
-	private get failedPings() {
-		return this.errors.filter(
-			(error) => error === "the connection to Redis failed",
-		);
-	}
 }

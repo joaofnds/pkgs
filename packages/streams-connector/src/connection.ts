@@ -5,7 +5,7 @@ import {
 	OnApplicationBootstrap,
 	OnApplicationShutdown,
 } from "@nestjs/common";
-import { createClient, TimeoutError, TimeoutReadError } from "redis";
+import { createClient, ErrorReply } from "redis";
 import { NodeTimers } from "./node-timers";
 import { StreamsConnectorOptions } from "./options";
 import type { Timers } from "./timers";
@@ -20,18 +20,15 @@ export class RedisConnection
 	readonly readClient: ReturnType<typeof createClient>;
 	readonly writeClient: ReturnType<typeof createClient>;
 	readonly reclaimClient: ReturnType<typeof createClient>;
-	private readonly suspects = new Set<ReturnType<typeof createClient>>();
+	private readonly stopping = new AbortController();
 
 	constructor(
 		private readonly options: StreamsConnectorOptions,
 		@Inject(NodeTimers) private readonly timers: Timers,
 	) {
-		this.writeClient = this.boundedClient(options.commandTimeout);
-		this.reclaimClient = this.boundedClient(options.commandTimeout);
-		// without readTimeout, a ping that waits behind the blocking read fails
-		this.readClient = this.boundedClient(
-			options.commandTimeout + options.stream.readTimeout,
-		);
+		this.readClient = this.boundedClient();
+		this.writeClient = this.boundedClient();
+		this.reclaimClient = this.boundedClient();
 	}
 
 	async onApplicationBootstrap() {
@@ -40,9 +37,13 @@ export class RedisConnection
 			this.connect(this.writeClient),
 			this.connect(this.reclaimClient),
 		]);
+
+		if (this.options.pingInterval > 0) this.watchConnections();
 	}
 
 	async onApplicationShutdown() {
+		this.stopping.abort();
+
 		await Promise.allSettled([
 			this.disconnect(this.readClient),
 			this.disconnect(this.writeClient),
@@ -50,35 +51,71 @@ export class RedisConnection
 		]);
 	}
 
-	private boundedClient(timeout: number) {
+	private boundedClient() {
 		return createClient({
 			...this.options.redis,
-			pingInterval: this.options.pingInterval,
-			commandOptions: { rejectInFlight: true, timeout },
+			pingInterval: 0,
+			commandOptions: {
+				rejectInFlight: true,
+				timeout: this.options.commandTimeout,
+			},
 		});
 	}
 
 	private async connect(client: ReturnType<typeof createClient>) {
 		await client.connect();
 
-		client.on("ping-interval", () => this.suspects.delete(client));
-		client.on("error", (error) => {
-			this.logger.error("the connection to Redis failed", error);
-
-			const isTimeout =
-				error instanceof TimeoutError || error instanceof TimeoutReadError;
-			if (isTimeout && client.isReady) this.suspect(client);
-		});
+		client.on("error", (error) =>
+			this.logger.error("the connection to Redis failed", error),
+		);
 		client.on("terminated", (cause) => this.endProcess(cause));
 	}
 
-	private suspect(client: ReturnType<typeof createClient>) {
-		// replaced at the first timeout, a healthy connection is lost when the process pauses
-		if (this.suspects.delete(client)) this.reconnect(client);
-		else this.suspects.add(client);
+	private watchConnections() {
+		const pingTimeout = this.options.commandTimeout;
+
+		this.watch(this.writeClient, pingTimeout);
+		this.watch(this.reclaimClient, pingTimeout);
+		// without readTimeout, a ping that waits behind the blocking read fails
+		this.watch(this.readClient, pingTimeout + this.options.stream.readTimeout);
+	}
+
+	private async watch(
+		client: ReturnType<typeof createClient>,
+		pingTimeout: number,
+	) {
+		while (true) {
+			await this.timers.pause(this.options.pingInterval, this.stopping.signal);
+			if (this.stopping.signal.aborted) return;
+			if (!client.isReady) continue;
+
+			const isAnswered = await this.ping(client, pingTimeout);
+			if (!isAnswered && client.isReady) this.reconnect(client);
+		}
+	}
+
+	private async ping(client: ReturnType<typeof createClient>, timeout: number) {
+		let isAnswered = false;
+		const answer = client.sendCommand(["PING"], { rejectInFlight: false }).then(
+			() => {
+				isAnswered = true;
+			},
+			(error) => {
+				isAnswered = error instanceof ErrorReply;
+			},
+		);
+
+		// without a pause for I/O on each side, a blocked process blames Redis for its own silence
+		await this.timers.pauseForIO();
+		await waitAtMost(timeout, answer, this.timers);
+		await this.timers.pauseForIO();
+
+		return isAnswered;
 	}
 
 	private reconnect(client: ReturnType<typeof createClient>) {
+		this.logger.error("Redis did not answer a ping in time");
+
 		client.destroy();
 		// without the catch, a stop that cuts the connect short crashes the process
 		client.connect().catch(() => {});

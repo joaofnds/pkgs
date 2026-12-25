@@ -93,6 +93,17 @@ export class StreamDriver {
 		});
 	}
 
+	/** Waits until no connection of the app called `name` waits for an event. */
+	async untilReadEnds(name: string) {
+		await until(async () => {
+			const clients = await this.client.clientList();
+
+			return clients.every(
+				(client) => client.name !== name || !client.flags.includes("b"),
+			);
+		});
+	}
+
 	private async untilDelivered(id: string) {
 		await until(() => this.isPending(id));
 	}

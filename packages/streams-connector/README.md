@@ -85,11 +85,11 @@ The connector takes nothing but the `timeout` from `redis.commandOptions`. The a
 start with a `typeMapping` there, because the connector reads the replies of Redis itself and
 always gives `deserialize` text.
 
-The Redis user needs `PING`. On the streams the app receives it needs `XGROUP CREATE`,
-`XREADGROUP`, `XACK`, `XPENDING` and `XCLAIM`, on the ones it sends `XADD`, and on the
-`dead:` streams `XADD`, `XRANGE` and `XINFO STREAM`. Extend a narrower user before you
-upgrade, because versions up to 0.6.13 sent no `PING` and used `XAUTOCLAIM` instead of
-`XCLAIM`, and versions up to 0.6.12 needed only `XADD` on the `dead:` streams.
+On the streams the app receives, the Redis user needs `XGROUP CREATE`, `XREADGROUP`, `XACK`,
+`XPENDING` and `XCLAIM`, on the ones it sends `XADD`, and on the `dead:` streams `XADD`,
+`XRANGE` and `XINFO STREAM`. Extend a narrower user before you upgrade, because versions up
+to 0.6.13 used `XAUTOCLAIM` instead of `XCLAIM`, and versions up to 0.6.12 needed only
+`XADD` on the `dead:` streams.
 
 ## Handling events
 
@@ -136,12 +136,15 @@ an event Redis did not confirm is only logged.
 An app does not start while Redis is away, and its process ends when your
 `reconnectStrategy` gives up, so let a supervisor restart it.
 
-The connector pings Redis every five seconds and replaces a connection when two pings in a
-row get no answer within `timeout`. A single one proves nothing, since a process that was
-paused can miss the answer on a healthy connection. The connector notices a Redis host that
-vanished without closing its connections within about 20 seconds, and within twice
-`readTimeout` more on the connection that receives events. Set `pingInterval` in `redis` to
-change how often it asks, or to 0 to turn that off.
+The connector pings Redis every five seconds and replaces a connection that gives no answer
+within `timeout`. It notices a Redis host that vanished without closing its connections
+within about ten seconds, and within `readTimeout` more on the connection that receives
+events. A process that was paused keeps its connections, because the connector first reads
+the answers that arrived meanwhile. Set `pingInterval` in `redis` to change how often it
+asks, or to 0 to turn that off.
+
+Remove the `socketTimeout` that this section advised up to version 0.6.13. It closes healthy
+connections after a pause, and the default `reconnectStrategy` then ends the process.
 
 A Redis that is frozen still accepts connections. The connector goes on as soon as Redis
 answers, and an app that starts meanwhile waits for that. Over TLS that start fails after
