@@ -112,8 +112,11 @@ describe(JsonCodec, () => {
 			expect(() => encodedBy(codec, value)).toThrow(anError(JsonEncodingError));
 		});
 
+		const cycle: unknown[] = [];
+		cycle.push(cycle);
+
 		it.each([
-			["a cycle", ((cycle: unknown[]) => cycle.push(cycle) && cycle)([])],
+			["a cycle", cycle],
 			["a bigint", 1n],
 		])("rejects %s with the error JSON.stringify threw", (_, value) => {
 			expect(() => encodedBy(codec, value)).toThrow(

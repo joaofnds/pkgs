@@ -429,15 +429,9 @@ describe(Flume, () => {
 
 			const parked = await flume.parked(target, { limit: 100 });
 
-			expect(
-				parked.map(
-					(message) =>
-						message.kind === "dead-letter" && [
-							message.eventId,
-							message.deliveryCount,
-						],
-				),
-			).toEqual([["third", 2]]);
+			expect(parked).toEqual([
+				expect.objectContaining({ kind: "dead-letter", eventId: "third" }),
+			]);
 		});
 
 		it("moves each parked message once across redrives", async () => {

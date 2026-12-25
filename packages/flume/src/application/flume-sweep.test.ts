@@ -10,6 +10,7 @@ import { anError } from "../test-support/an-error";
 import { advanceInSteps } from "../test-support/clock-steps";
 import { Deployment } from "../test-support/deployment";
 import { elapse } from "../test-support/elapse";
+import { gapTotals } from "../test-support/gap-totals";
 import { nextTurn } from "../test-support/next-turn";
 import { RejectingHandler } from "../test-support/rejecting-handler";
 import { rejectionOf } from "../test-support/rejection-of";
@@ -64,16 +65,10 @@ describe(Flume, () => {
 			});
 
 			expect(flume.status().gaps).toEqual([
-				{
-					topic: "orders",
-					namespace: "audit",
-					subscription: "record",
-					neverDelivered: { count: 1, bound: "exact" },
-					removedWhilePending: { count: 0, bound: "exact" },
-					unknown: { count: 0, bound: "unknown" },
-					parkedExpired: { count: 0, bound: "exact" },
-					parkedUnknown: { count: 0, bound: "unknown" },
-				},
+				gapTotals(
+					{ topic: "orders", namespace: "audit", subscription: "record" },
+					{ neverDelivered: { count: 1, bound: "exact" } },
+				),
 			]);
 		});
 
@@ -222,16 +217,10 @@ describe(Flume, () => {
 					expired: probe.parkedExpiredCalls,
 				}).toEqual({
 					gaps: [
-						{
-							topic: "orders",
-							namespace: "billing",
-							subscription: "charge",
-							neverDelivered: { count: 0, bound: "exact" },
-							removedWhilePending: { count: 0, bound: "exact" },
-							unknown: { count: 0, bound: "unknown" },
-							parkedExpired: { count: 1, bound: "exact" },
-							parkedUnknown: { count: 0, bound: "unknown" },
-						},
+						gapTotals(
+							{ topic: "orders", namespace: "billing", subscription: "charge" },
+							{ parkedExpired: { count: 1, bound: "exact" } },
+						),
 					],
 					expired: [
 						{

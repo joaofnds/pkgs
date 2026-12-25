@@ -187,8 +187,9 @@ describe(Flume, () => {
 
 					const failure = await rejectionOf(flume.declare({ reconcile: true }));
 
-					expect(failure).toBeInstanceOf(TopologyMismatchError);
-					expect(failure).toMatchObject({ field: "topic.retention" });
+					expect(failure).toEqual(
+						anError(TopologyMismatchError, { field: "topic.retention" }),
+					);
 				});
 
 				it("writes no entry of the declaration", async () => {
@@ -309,8 +310,9 @@ describe(Flume, () => {
 
 					const failure = await rejectionOf(flume.declare({ reconcile: true }));
 
-					expect(failure).toBeInstanceOf(TopologyMismatchError);
-					expect(failure).toMatchObject({ field: "subscription.delivery" });
+					expect(failure).toEqual(
+						anError(TopologyMismatchError, { field: "subscription.delivery" }),
+					);
 				});
 
 				it("writes no entry of the declaration", async () => {

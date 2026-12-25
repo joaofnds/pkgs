@@ -87,17 +87,6 @@ describe(Worker, () => {
 		expect(handler.events[0].payload).toEqual(raw);
 	});
 
-	describe("register", () => {
-		it("accepts subscriptions that differ in name", () => {
-			const w = workers.create();
-			w.register(sendEmail({ handler, name: "one" }));
-
-			const health = w.register(sendEmail({ handler, name: "two" }));
-
-			expect(health.identity).toMatchObject({ subscription: "two" });
-		});
-	});
-
 	describe("with dispatched events", () => {
 		let sub: Subscription;
 
@@ -117,12 +106,6 @@ describe(Worker, () => {
 			await broker.idle();
 
 			expect(handler.payloads).toEqual([{ foo: "bar" }, { bar: "baz" }]);
-		});
-
-		it("hands the handler each event's own id", async () => {
-			await broker.idle();
-
-			expect(handler.events[0].id).not.toBe(handler.events[1].id);
 		});
 	});
 

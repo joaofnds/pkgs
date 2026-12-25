@@ -11,6 +11,7 @@ import {
 import { ParkingLostError } from "../ports/parking-lost-error";
 import { anError } from "../test-support/an-error";
 import { Deployment } from "../test-support/deployment";
+import { gapTotals } from "../test-support/gap-totals";
 import { nextTurn } from "../test-support/next-turn";
 import { ordersSubscription } from "../test-support/orders-subscription";
 import { ordersWith } from "../test-support/orders-with";
@@ -101,16 +102,10 @@ describe(Flume, () => {
 				await nextTurn();
 
 				expect(flume.status().gaps).toEqual([
-					{
-						topic: "orders",
-						namespace: "billing",
-						subscription: "charge",
-						neverDelivered: { count: 0, bound: "exact" },
-						removedWhilePending: { count: 0, bound: "exact" },
-						unknown: { count: 1, bound: "unknown" },
-						parkedExpired: { count: 0, bound: "exact" },
-						parkedUnknown: { count: 0, bound: "unknown" },
-					},
+					gapTotals(
+						{ topic: "orders", namespace: "billing", subscription: "charge" },
+						{ unknown: { count: 1, bound: "unknown" } },
+					),
 				]);
 			});
 

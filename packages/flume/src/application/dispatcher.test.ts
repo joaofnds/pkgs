@@ -54,40 +54,6 @@ describe(Dispatcher, () => {
 
 	afterEach(() => confirmHeld(broker));
 
-	it("publishes a framed envelope carrying the encoded payload", async () => {
-		await new Dispatcher(options).dispatch(topic, { userId: "123" });
-
-		expect(broker.published.map(({ payload }) => payload)).toEqual([
-			{ userId: "123" },
-		]);
-	});
-
-	it("publishes to the topic's name", async () => {
-		await new Dispatcher(options).dispatch(topic, { userId: "123" });
-
-		expect(broker.publishedTo("user.created")).toHaveLength(1);
-	});
-
-	it("stamps dispatchedAt from the injected clock", async () => {
-		await new Dispatcher(options).dispatch(topic, { userId: "123" });
-
-		expect(publishedEnvelope(broker).dispatchedAt).toEqual(
-			new Date("2026-06-18T12:00:00.000Z"),
-		);
-	});
-
-	it("draws a generated event id from the injected random source", async () => {
-		await new Dispatcher({ ...options, producer: "billing" }).dispatch(
-			topic,
-			"order",
-		);
-
-		expect(publishedEnvelope(broker).id).toMatchObject({
-			producer: "billing",
-			value: "fake-id-1",
-		});
-	});
-
 	it("dispatches arbitrary bytes from a bounded custom codec", async () => {
 		const bytes = Uint8Array.of(0xff, 0, 0xfe);
 

@@ -300,9 +300,7 @@ describe(Flume, () => {
 
 				expect(starting).toEqual(anError(FlumeStoppedError));
 			});
-		});
 
-		describe("when it has stopped without a start", () => {
 			it.each([
 				["topic", (flume: Flume) => flume.topic("order.shipped")],
 				[

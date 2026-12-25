@@ -6,6 +6,7 @@ import { advanceInSteps } from "../test-support/clock-steps";
 import { connectedBroker } from "../test-support/connected-broker";
 import { DeliveringOnActivation } from "../test-support/delivering-on-activation";
 import { elapse } from "../test-support/elapse";
+import { failingBroadcast } from "../test-support/failing-broadcast";
 import { HeldHandler } from "../test-support/held-handler";
 import { heldOrdersDelivery } from "../test-support/held-orders-delivery";
 import { jsonEnvelope } from "../test-support/json-envelope";
@@ -121,18 +122,11 @@ describe(Worker, () => {
 		const FIRST_DELAY_MS = 750;
 
 		it("runs it again in place after the retry delay and acknowledges it", async () => {
-			const sub = sendEmail({
+			const { delivering, succeed } = await failingBroadcast({
+				broker,
+				workers,
 				handler,
-				maxAttempts: 3,
-				delivery: DeliveryMode.Broadcast,
 			});
-			await workers.running(sub);
-			const succeed = handler.fail();
-			const delivering = broker.deliverFresh(sub, {
-				id: "1",
-				body: jsonEnvelope({}),
-			});
-			await nextTurn();
 			succeed();
 
 			await elapse(clock, FIRST_DELAY_MS);
@@ -148,18 +142,11 @@ describe(Worker, () => {
 		});
 
 		it("reports each attempt with its own count", async () => {
-			const sub = sendEmail({
+			const { delivering, succeed } = await failingBroadcast({
+				broker,
+				workers,
 				handler,
-				maxAttempts: 3,
-				delivery: DeliveryMode.Broadcast,
 			});
-			await workers.running(sub);
-			const succeed = handler.fail();
-			const delivering = broker.deliverFresh(sub, {
-				id: "1",
-				body: jsonEnvelope({}),
-			});
-			await nextTurn();
 			succeed();
 
 			await elapse(clock, FIRST_DELAY_MS);
@@ -172,15 +159,7 @@ describe(Worker, () => {
 		});
 
 		it("waits the whole retry delay before running it again", async () => {
-			const sub = sendEmail({
-				handler,
-				maxAttempts: 3,
-				delivery: DeliveryMode.Broadcast,
-			});
-			await workers.running(sub);
-			handler.fail();
-			void broker.deliverFresh(sub, { id: "1", body: jsonEnvelope({}) });
-			await nextTurn();
+			await failingBroadcast({ broker, workers, handler });
 
 			await elapse(clock, FIRST_DELAY_MS - 1);
 
@@ -208,16 +187,7 @@ describe(Worker, () => {
 		});
 
 		it("extends its lease every third of it across short runs and retry delays", async () => {
-			const sub = sendEmail({
-				handler,
-				maxAttempts: 5,
-				delivery: DeliveryMode.Broadcast,
-				leaseMs: 6_000,
-			});
-			await workers.running(sub);
-			handler.fail();
-			void broker.deliverFresh(sub, { id: "1", body: jsonEnvelope({}) });
-			await nextTurn();
+			await failingBroadcast({ broker, workers, handler }, { leaseMs: 6_000 });
 
 			await advanceInSteps(clock, { steps: 9, stepMs: 250 });
 
@@ -228,20 +198,13 @@ describe(Worker, () => {
 		});
 
 		it("runs it no more once the worker stops during the retry delay", async () => {
-			const sub = sendEmail({
+			const { delivering, worker } = await failingBroadcast({
+				broker,
+				workers,
 				handler,
-				maxAttempts: 3,
-				delivery: DeliveryMode.Broadcast,
 			});
-			const w = await workers.running(sub);
-			handler.fail();
-			const delivering = broker.deliverFresh(sub, {
-				id: "1",
-				body: jsonEnvelope({}),
-			});
-			await nextTurn();
 
-			await w.stop(AbortSignal.abort());
+			await worker.stop(AbortSignal.abort());
 			await delivering;
 			await elapse(clock, FIRST_DELAY_MS);
 
@@ -249,27 +212,20 @@ describe(Worker, () => {
 		});
 
 		it("drops it as stopped once the cutoff passes during the retry delay", async () => {
-			const sub = sendEmail({
+			const { delivering, worker } = await failingBroadcast({
+				broker,
+				workers,
 				handler,
-				maxAttempts: 3,
-				delivery: DeliveryMode.Broadcast,
 			});
-			const w = await workers.running(sub);
-			handler.fail();
-			const delivering = broker.deliverFresh(sub, {
-				id: "1",
-				body: jsonEnvelope({}),
-			});
-			await nextTurn();
 
-			await w.stop(AbortSignal.abort());
+			await worker.stop(AbortSignal.abort());
 			const delivery = await delivering;
 
 			expect({
 				attempts: handler.events.length,
 				settlement: settlementOf(delivery),
 				dropped: probe.droppedCalls.map((call) => call.cause),
-				counted: w.status().subscriptions.map((s) => s.dropped),
+				counted: worker.status().subscriptions.map((s) => s.dropped),
 			}).toEqual({
 				attempts: 1,
 				settlement: { acked: false, nacked: false, parked: false },
@@ -279,18 +235,10 @@ describe(Worker, () => {
 		});
 
 		it("drops it as exhausted once its last attempt in place fails", async () => {
-			const sub = sendEmail({
-				handler,
-				maxAttempts: 2,
-				delivery: DeliveryMode.Broadcast,
-			});
-			const w = await workers.running(sub);
-			handler.fail();
-			const delivering = broker.deliverFresh(sub, {
-				id: "1",
-				body: jsonEnvelope({}),
-			});
-			await nextTurn();
+			const { delivering, worker } = await failingBroadcast(
+				{ broker, workers, handler },
+				{ maxAttempts: 2 },
+			);
 
 			await elapse(clock, FIRST_DELAY_MS);
 			const delivery = await delivering;
@@ -299,7 +247,7 @@ describe(Worker, () => {
 				attempts: handler.events.length,
 				settlement: settlementOf(delivery),
 				dropped: probe.droppedCalls.map((call) => call.cause),
-				counted: w.status().subscriptions.map((s) => s.dropped),
+				counted: worker.status().subscriptions.map((s) => s.dropped),
 			}).toEqual({
 				attempts: 2,
 				settlement: { acked: true, nacked: false, parked: false },
@@ -351,20 +299,13 @@ describe(Worker, () => {
 
 		describe("when its subscription ends during the retry delay", () => {
 			it("lets go of it at once and reports it dropped", async () => {
-				const sub = sendEmail({
+				const { sub, delivering, worker } = await failingBroadcast({
+					broker,
+					workers,
 					handler,
-					maxAttempts: 3,
-					delivery: DeliveryMode.Broadcast,
 				});
-				const w = await workers.running(sub);
-				handler.fail();
-				const delivering = broker.deliverFresh(sub, {
-					id: "1",
-					body: jsonEnvelope({}),
-				});
-				await nextTurn();
 
-				w.refuse(sub, new TopologyReadRefusedError("permission"));
+				worker.refuse(sub, new TopologyReadRefusedError("permission"));
 
 				expect({
 					released: await settlesWithinATurn(delivering),

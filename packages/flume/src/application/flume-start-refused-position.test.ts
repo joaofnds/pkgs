@@ -19,8 +19,6 @@ import { FakeProbe } from "../testing/fake-probe";
 import { FakeServer } from "../testing/fake-server";
 import { DECLARATION_REREAD_PERIOD_MS } from "./declaration-reread-period";
 
-const MIDDLE_JITTER = 0.5;
-
 describe(Flume, () => {
 	const memory = new TopologyWriteRefusedError("memory");
 	const waitingForPosition: SubscriptionState = {
@@ -121,25 +119,34 @@ describe(Flume, () => {
 				expect(refresh.state).toEqual({ status: "running" });
 			});
 
-			it("retries at the first reconnect delay, 125 ms at a mid-range draw", async () => {
-				server = new FakeServer();
-				deployment = new Deployment(server, clock, MIDDLE_JITTER);
-				flume = deployment.instance();
-				const { refresh, memoryFalls } = await startOverMemory({
-					server,
-					deployment,
-					flume,
+			describe("when chance draws the middle of the delay", () => {
+				let full: FakeServer;
+				let jittered: Deployment;
+
+				beforeEach(() => {
+					full = new FakeServer();
+					jittered = new Deployment(full, clock, 0.5);
 				});
-				memoryFalls();
 
-				await elapse(clock, 124);
-				const early = refresh.state;
-				await elapse(clock, 1);
+				afterEach(() => jittered.stop());
 
-				expect([early, refresh.state]).toEqual([
-					waitingForPosition,
-					{ status: "running" },
-				]);
+				it("retries at half the first reconnect delay", async () => {
+					const { refresh, memoryFalls } = await startOverMemory({
+						server: full,
+						deployment: jittered,
+						flume: jittered.instance(),
+					});
+					memoryFalls();
+
+					await elapse(clock, 124);
+					const early = refresh.state;
+					await elapse(clock, 1);
+
+					expect([early, refresh.state]).toEqual([
+						waitingForPosition,
+						{ status: "running" },
+					]);
+				});
 			});
 
 			it("waits for the topic again when the server loses its data, and runs once the topic is declared", async () => {
