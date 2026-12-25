@@ -102,7 +102,7 @@ describe(RedisBroker, () => {
 			const probe = new RecordingBrokerProbe();
 			const broker = brokers.build({ url: proxy.url, probe });
 			const starting = new AbortController();
-			const lastAnswerHeld = proxy.stallOn("persistence");
+			const lastAnswerHeld = proxy.stallOn("memory");
 			const connected = rejectionOf(broker.connect(starting.signal));
 			await lastAnswerHeld;
 			starting.abort(new Error("start deadline"));

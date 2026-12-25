@@ -5,6 +5,8 @@ import { LinkedConnection } from "../redis-link";
 const PRIMARY = "# Replication\r\nrole:master\r\n";
 const REPLICA = "# Replication\r\nrole:slave\r\nslave_read_only:1\r\n";
 const WRITABLE_REPLICA = "# Replication\r\nrole:slave\r\nslave_read_only:0\r\n";
+const LOADED = "# Persistence\r\nloading:0\r\n";
+const LOADING = "# Persistence\r\nloading:1\r\n";
 
 export class FakeRedisClient extends EventEmitter implements LinkedConnection {
 	isReady = false;
@@ -19,6 +21,7 @@ export class FakeRedisClient extends EventEmitter implements LinkedConnection {
 	private answerOnceOpen: "reply" | "silence" = "reply";
 	private handshake: "reply" | "silence" = "reply";
 	private replication = PRIMARY;
+	private persistence = LOADED;
 	private readonly unanswered: PromiseWithResolvers<void>[] = [];
 
 	reset(): void {
@@ -35,6 +38,7 @@ export class FakeRedisClient extends EventEmitter implements LinkedConnection {
 		this.answerOnceOpen = "reply";
 		this.handshake = "reply";
 		this.replication = PRIMARY;
+		this.persistence = LOADED;
 		this.unanswered.length = 0;
 	}
 
@@ -106,6 +110,14 @@ export class FakeRedisClient extends EventEmitter implements LinkedConnection {
 		this.replication = PRIMARY;
 	}
 
+	startLoading(): void {
+		this.persistence = LOADING;
+	}
+
+	finishLoading(): void {
+		this.persistence = LOADED;
+	}
+
 	async ping(): Promise<string> {
 		this.pings += 1;
 		await this.answered();
@@ -114,10 +126,13 @@ export class FakeRedisClient extends EventEmitter implements LinkedConnection {
 	}
 
 	async info(section: string): Promise<string> {
+		await this.answered();
+
+		if (section === "persistence") return this.persistence;
+
 		if (section !== "replication") throw new Error(`no ${section} section`);
 
 		this.checks += 1;
-		await this.answered();
 
 		return this.replication;
 	}

@@ -7,7 +7,8 @@ import {
 } from "@joaofnds/flume";
 import { RedialDelay } from "./redial-delay";
 import { RedisLiveness } from "./redis-liveness";
-import { CheckedConnection, requireWritableWithin } from "./require-writable";
+import { requireServingWithin } from "./require-serving";
+import { CheckedConnection } from "./require-writable";
 
 export interface LinkedConnection extends CheckedConnection {
 	readonly isReady: boolean;
@@ -205,7 +206,7 @@ export class RedisLink<Connection extends LinkedConnection = LinkedConnection> {
 
 		try {
 			await this.connection.connect();
-			await requireWritableWithin(this.answerWithinMs, {
+			await requireServingWithin(this.answerWithinMs, {
 				connection: this.connection,
 				clock: this.clock,
 			});

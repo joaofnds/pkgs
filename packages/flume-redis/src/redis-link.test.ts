@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from "bun:test";
 import { BrokerClosedError } from "@joaofnds/flume";
 import { FakeClock, FakeRandom } from "@joaofnds/flume/testing";
 import { nextTurn, rejectionOf } from "@joaofnds/flume-test-support";
+import { LoadingServerError } from "./loading-server-error";
 import { ReadOnlyServerError } from "./read-only-server-error";
 import { LASTING_MS } from "./redial-delay";
 import { RedisLink } from "./redis-link";
@@ -296,6 +297,38 @@ describe(RedisLink, () => {
 				2,
 				[["dialFailed", new ServerUnresponsiveError(ANSWER_WITHIN_MS)]],
 			]);
+		});
+	});
+
+	describe("when the server is loading its dataset", () => {
+		it("dials again until it has loaded, and is open only then", async () => {
+			client.startLoading();
+			const connected = link.connect(unaborted);
+			await nextTurn();
+			const openWhileLoading = link.isOpen;
+			client.finishLoading();
+
+			await passOn(clock, FIRST_DELAY_MS);
+			await connected;
+
+			expect({
+				openWhileLoading,
+				isOpen: link.isOpen,
+				events: observer.events,
+			}).toEqual({
+				openWhileLoading: false,
+				isOpen: true,
+				events: [["dialFailed", new LoadingServerError()], ["ready"]],
+			});
+		});
+
+		it("keeps a connection it opened before", async () => {
+			await link.connect(unaborted);
+			client.startLoading();
+
+			await passOn(clock, CHECK_INTERVAL_MS);
+
+			expect(link.isOpen).toBe(true);
 		});
 	});
 

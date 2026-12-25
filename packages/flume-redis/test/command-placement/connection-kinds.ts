@@ -19,12 +19,13 @@ export interface MisplacedCommand {
 
 /** Without the watched forms, a check or a close that lands between a section's `WATCH` and its end would fail the run. */
 const UPKEEP: CommandKinds = {
-	"the driver's handshake, the checks that the server answers and takes writes, and the ping of a close":
+	"the driver's handshake, the checks that the server answers and takes writes, the check of each dial that it has loaded its dataset, and the ping of a close":
 		[
 			"AUTH",
 			"HELLO",
 			"CLIENT SETNAME",
 			"CLIENT SETINFO",
+			"INFO PERSISTENCE",
 			"INFO REPLICATION",
 			"watched INFO REPLICATION",
 			"PING",

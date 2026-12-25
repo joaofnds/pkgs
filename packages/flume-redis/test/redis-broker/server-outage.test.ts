@@ -30,6 +30,7 @@ import {
 	rejectionOf,
 	tally,
 } from "@joaofnds/flume-test-support";
+import { LoadingServerError } from "../../src/loading-server-error";
 import { RedisBroker } from "../../src/redis-broker";
 import { topicStreamKey } from "../../src/redis-keys";
 import { RecordingBrokerProbe } from "../../src/test-support/recording-broker-probe";
@@ -210,6 +211,27 @@ describe(RedisBroker, () => {
 				});
 			},
 		);
+
+		it("connects once the server it dials has loaded its dataset", async () => {
+			await using fault = await server.faults.slowReload();
+			const broker = brokers.build();
+			const connecting = broker.connect(new AbortController().signal);
+			await pollUntil(
+				"a dial fails",
+				() => broker.dialFailure !== undefined,
+				5_000,
+				systemClock,
+			);
+			const whileLoading = broker.dialFailure;
+
+			await fault.end();
+			await connecting;
+
+			expect([whileLoading, broker.connected]).toEqual([
+				expect.any(LoadingServerError),
+				true,
+			]);
+		});
 
 		describe("when its connections drop and reconnect into it", () => {
 			it.each([
