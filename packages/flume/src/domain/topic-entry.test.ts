@@ -77,7 +77,7 @@ describe(TopicEntry, () => {
 				}),
 				DECLARED_AT,
 			);
-			const declared = TopicEntry.settingsOf(
+			const declared = TopicEntry.declaredBy(
 				ordersCreatedDeclaration({
 					maxAgeMs: 3_600_000,
 					deduplicationWindowMs: 300_000,
@@ -120,7 +120,7 @@ describe(TopicEntry, () => {
 					limitedTopic(recordedLimits),
 					DECLARED_AT,
 				);
-				const own = TopicEntry.settingsOf(limitedTopic(declaredLimits));
+				const own = TopicEntry.declaredBy(limitedTopic(declaredLimits));
 
 				const differences = recorded.differencesFrom(own);
 

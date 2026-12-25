@@ -9,6 +9,7 @@ import {
 } from "@joaofnds/flume/testing";
 import { assertClaim } from "../assert-claim";
 import { ContractFixture } from "../contract-fixture";
+import { NAMESPACE } from "../drivers/case-names";
 import { HOUR_MS } from "../hour";
 import { outcomeOf } from "../readings/outcome-of";
 import { settingsOf } from "../readings/settings-of";
@@ -96,9 +97,15 @@ export const reconcileCases = {
 
 			assertClaim({
 				claim:
-					"the reconcile reports each setting the owner's entry holds differently as drift",
+					"the reconcile reports the owner, and each setting its entry holds differently, as drift",
 				actual: other.status().drift,
 				expected: [
+					{
+						topic: fixture.topic,
+						field: "owner",
+						declared: NAMESPACE,
+						actual: "owner",
+					},
 					{
 						topic: fixture.topic,
 						field: "maxAgeMs",

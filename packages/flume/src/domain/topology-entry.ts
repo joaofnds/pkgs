@@ -19,11 +19,16 @@ export type EntrySettings = Readonly<
 
 export type EntryFields = Readonly<Record<string, unknown>>;
 
-export interface TopologyEntryProps<S extends EntrySettings> {
+export interface OwnedSettings<S extends EntrySettings> {
 	readonly owner: string;
+	readonly settings: S;
+}
+
+export interface TopologyEntryProps<
+	S extends EntrySettings,
+> extends OwnedSettings<S> {
 	readonly declaredAt: number;
 	readonly state: TopologyEntryState;
-	readonly settings: S;
 	readonly laterFields: {
 		readonly entry: EntryFields;
 		readonly settings: EntryFields;
@@ -57,9 +62,12 @@ export abstract class TopologyEntry<S extends EntrySettings = EntrySettings> {
 
 	abstract retire(): TopologyEntry<S>;
 
-	differencesFrom(declared: S): readonly SettingDifference[] {
-		const recorded: EntrySettings = this.settings;
-		const own: EntrySettings = declared;
+	differencesFrom({
+		owner,
+		settings,
+	}: OwnedSettings<S>): readonly SettingDifference[] {
+		const recorded: EntrySettings = { owner: this.owner, ...this.settings };
+		const own: EntrySettings = { owner, ...settings };
 		const fields = new Set([...Object.keys(own), ...Object.keys(recorded)]);
 
 		return Array.from(fields)

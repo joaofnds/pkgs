@@ -133,7 +133,7 @@ Flume could not read has only a `messageId`.
 | `error` | `flume.publish_failed`, `flume.parked`, `flume.dropped`, `flume.park_failed`, `flume.gap`, `flume.parked_expired`, `flume.subscription_ended`, `flume.topology_reread_failed`, `flume.read_failed`, `flume.sweep_failed` | Act now. |
 | `warn` | `flume.failed`, `flume.ack_failed`, `flume.hand_back_failed`, `flume.lease_extension_failed` | Flume is handling it. An `error` follows if it cannot. |
 | `warn` | `flume.subscription_waiting` | The subscription runs by itself once a service owns its topic, or once the server has memory for its position. Check the topic's name if no owner is about to start. |
-| `warn` | `flume.topology_drift` | Your code and the server's record differ, and the record is in force. This is expected on the old instances while a deploy that changes settings rolls out. If it stays, run `declare({ reconcile: true })` to apply your code, or put the recorded value back in the code. |
+| `warn` | `flume.topology_drift` | Your code and the server's record differ, and the record is in force. This is expected on the old instances while a deploy that changes settings rolls out. If it stays, run `declare({ reconcile: true })` to apply your code, or put the recorded value back in the code. A drift whose `field` is `owner` means another service owns the topic. Take the `topic()` call out of this one. |
 
 A worker whose only job is handling events should report itself unready while
 `connected` is false. A web service should not.

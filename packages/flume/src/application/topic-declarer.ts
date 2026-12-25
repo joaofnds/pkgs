@@ -147,7 +147,7 @@ function declared(
 		drift: driftFrom(resource, {
 			address: topicEntry(declaration.topic).address,
 			recorded,
-			own: TopicEntry.settingsOf(declaration),
+			declared: TopicEntry.declaredBy(declaration),
 		}),
 		retention: recorded.settings,
 	};

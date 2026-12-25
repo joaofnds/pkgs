@@ -352,7 +352,7 @@ describe(Flume, () => {
 					expect(server.isFull(orders, new Uint8Array([2]))).toBe(true);
 				});
 
-				it("reports each setting its entry holds differently as drift", async () => {
+				it("reports its owner, and each setting its entry holds differently, as drift", async () => {
 					await deployment.started(
 						(earlier) => earlier.topic("orders", { retention: hourly }),
 						{ clock, namespace: "shipping" },
@@ -362,6 +362,12 @@ describe(Flume, () => {
 					await flume.declare({ reconcile: true });
 
 					expect(flume.status().drift).toEqual([
+						{
+							topic: "orders",
+							field: "owner",
+							declared: "billing",
+							actual: "shipping",
+						},
 						{
 							topic: "orders",
 							field: "maxAgeMs",

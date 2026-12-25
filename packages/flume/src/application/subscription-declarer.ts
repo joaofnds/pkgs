@@ -127,7 +127,7 @@ function declared(
 		drift: driftFrom(position, {
 			address: subscriptionEntry(subscription).address,
 			recorded,
-			own: SubscriptionEntry.settingsOf(subscription),
+			declared: SubscriptionEntry.declaredBy(subscription),
 		}),
 		terms: recordedTerms(position, recorded),
 	};

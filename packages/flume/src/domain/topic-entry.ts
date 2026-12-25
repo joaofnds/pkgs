@@ -11,6 +11,7 @@ import {
 	declaredProps,
 	decodedProps,
 	EntryFields,
+	OwnedSettings,
 	TopologyEntry,
 } from "./topology-entry";
 import { TopologyMismatchError } from "./topology-mismatch-error";
@@ -27,12 +28,17 @@ export type TopicSettings = {
 export class TopicEntry extends TopologyEntry<TopicSettings> {
 	static of(declaration: TopicDeclaration, declaredAt: number): TopicEntry {
 		return new TopicEntry(
-			declaredProps({
-				owner: declaration.owner,
-				declaredAt,
-				settings: TopicEntry.settingsOf(declaration),
-			}),
+			declaredProps({ ...TopicEntry.declaredBy(declaration), declaredAt }),
 		);
+	}
+
+	static declaredBy(
+		declaration: TopicDeclaration,
+	): OwnedSettings<TopicSettings> {
+		return {
+			owner: declaration.owner,
+			settings: TopicEntry.settingsOf(declaration),
+		};
 	}
 
 	static settingsOf({

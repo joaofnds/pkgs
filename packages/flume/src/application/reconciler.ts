@@ -3,7 +3,7 @@ import { Subscription } from "../domain/subscription";
 import { SubscriptionEntry } from "../domain/subscription-entry";
 import { TopicDeclaration } from "../domain/topic-declaration";
 import { TopicEntry } from "../domain/topic-entry";
-import { TopologyEntry } from "../domain/topology-entry";
+import { OwnedSettings, TopologyEntry } from "../domain/topology-entry";
 import { Declaration } from "../ports/declaration";
 import { PositionResource, TopologyStore } from "../ports/topology-store";
 import { DeclarationReport } from "./declaration-outcome";
@@ -37,8 +37,7 @@ type ReconcileStep =
 
 interface ReconcileTarget<E extends TopologyEntry, Created> {
 	readonly ref: EntryRef<E>;
-	readonly owner: string;
-	readonly own: E["settings"];
+	readonly declared: OwnedSettings<E["settings"]>;
 	readonly reconciled: (recorded: E) => E;
 	readonly inspect: () => Promise<PositionResource>;
 	readonly create: () => Promise<Created>;
@@ -127,8 +126,7 @@ export class Reconciler {
 	): ReconcileTarget<TopicEntry, TopicOutcome> {
 		return {
 			ref: topicEntry(declaration.topic),
-			owner: declaration.owner,
-			own: TopicEntry.settingsOf(declaration),
+			declared: TopicEntry.declaredBy(declaration),
 			reconciled: (recorded) => recorded.reconciledTo(declaration),
 			inspect: async () => {
 				const resource = await this.store.inspectTopic(declaration);
@@ -148,8 +146,7 @@ export class Reconciler {
 	): ReconcileTarget<SubscriptionEntry, SubscriptionOutcome> {
 		return {
 			ref: subscriptionEntry(subscription),
-			owner: subscription.namespace,
-			own: SubscriptionEntry.settingsOf(subscription),
+			declared: SubscriptionEntry.declaredBy(subscription),
 			reconciled: (recorded) => recorded.reconciledTo(subscription),
 			inspect: async () =>
 				subscription.delivery === DeliveryMode.Competing
@@ -193,8 +190,7 @@ export class Reconciler {
 
 	private async nextStep<E extends TopologyEntry, Created>({
 		ref,
-		owner,
-		own,
+		declared,
 		reconciled,
 		inspect,
 	}: ReconcileTarget<E, Created>): Promise<ReconcileStep> {
@@ -204,7 +200,8 @@ export class Reconciler {
 		const recorded = current.entry;
 		if (recorded.state === "retired") return RETIRED;
 
-		const next = recorded.owner === owner ? reconciled(recorded) : undefined;
+		const next =
+			recorded.owner === declared.owner ? reconciled(recorded) : undefined;
 		const resource = await inspect();
 		if (resource.kind === "absent") return endedWithout(resource.lost);
 
@@ -212,7 +209,7 @@ export class Reconciler {
 
 		return {
 			kind: "declared",
-			drift: driftFrom(resource, { address: ref.address, recorded, own }),
+			drift: driftFrom(resource, { address: ref.address, recorded, declared }),
 		};
 	}
 

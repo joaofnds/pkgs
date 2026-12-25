@@ -28,7 +28,7 @@ export const reconcileMutants: Record<keyof typeof reconcileCases, Mutant> = {
 		{
 			decorator: () => topologyMutant((store) => new OwnsEveryEntry(store)),
 			failsOn:
-				"the reconcile reports each setting the owner's entry holds differently as drift",
+				"the reconcile reports the owner, and each setting its entry holds differently, as drift",
 		},
 	"writes a subscription's reconciled maximum attempts to its entry, keeping its first declaration time":
 		{

@@ -77,10 +77,14 @@ export class TopologyObserver {
 			read: async () => {
 				const resource = await this.store.inspectTopic(declaration);
 				const recorded = await this.record.maybeEntry(ref);
-				const own = TopicEntry.settingsOf(declaration);
+				const declared = TopicEntry.declaredBy(declaration);
 
 				return {
-					drift: driftFrom(resource, { address: ref.address, recorded, own }),
+					drift: driftFrom(resource, {
+						address: ref.address,
+						recorded,
+						declared,
+					}),
 					retired: recorded?.state === "retired",
 					retention: recorded?.settings,
 				};
@@ -96,10 +100,14 @@ export class TopologyObserver {
 			read: async () => {
 				const position = await this.store.inspectPosition(subscription);
 				const recorded = await this.record.maybeEntry(ref);
-				const own = SubscriptionEntry.settingsOf(subscription);
+				const declared = SubscriptionEntry.declaredBy(subscription);
 
 				return {
-					drift: driftFrom(position, { address: ref.address, recorded, own }),
+					drift: driftFrom(position, {
+						address: ref.address,
+						recorded,
+						declared,
+					}),
 					retired: recorded?.state === "retired",
 					terms: recorded && recordedTerms(position, recorded),
 				};

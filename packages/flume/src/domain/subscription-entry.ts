@@ -6,6 +6,7 @@ import {
 	declaredProps,
 	decodedProps,
 	EntryFields,
+	OwnedSettings,
 	TopologyEntry,
 } from "./topology-entry";
 import { TopologyMismatchError } from "./topology-mismatch-error";
@@ -22,11 +23,19 @@ export class SubscriptionEntry extends TopologyEntry<SubscriptionSettings> {
 	static of(subscription: Subscription, declaredAt: number): SubscriptionEntry {
 		return new SubscriptionEntry(
 			declaredProps({
-				owner: subscription.namespace,
+				...SubscriptionEntry.declaredBy(subscription),
 				declaredAt,
-				settings: SubscriptionEntry.settingsOf(subscription),
 			}),
 		);
+	}
+
+	static declaredBy(
+		subscription: Subscription,
+	): OwnedSettings<SubscriptionSettings> {
+		return {
+			owner: subscription.namespace,
+			settings: SubscriptionEntry.settingsOf(subscription),
+		};
 	}
 
 	static settingsOf({

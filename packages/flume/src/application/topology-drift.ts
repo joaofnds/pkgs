@@ -1,5 +1,6 @@
 import {
 	EntrySettings,
+	OwnedSettings,
 	SettingDifference,
 	TopologyEntry,
 } from "../domain/topology-entry";
@@ -10,15 +11,15 @@ import { sourceOf } from "./entry-source";
 interface ComparedEntry<S extends EntrySettings> {
 	readonly address: TopologyEntryAddress;
 	readonly recorded?: TopologyEntry<S>;
-	readonly own: S;
+	readonly declared: OwnedSettings<S>;
 }
 
 export function driftFrom<S extends EntrySettings>(
 	resource: BrokerResource,
-	{ address, recorded, own }: ComparedEntry<S>,
+	{ address, recorded, declared }: ComparedEntry<S>,
 ): readonly TopologyDriftObservation[] {
 	const source = sourceOf(address);
-	const recordDrift = recorded?.differencesFrom(own) ?? [];
+	const recordDrift = recorded?.differencesFrom(declared) ?? [];
 
 	return [...resourceDrift(resource), ...recordDrift].map((difference) =>
 		Object.freeze({ ...source, ...difference }),

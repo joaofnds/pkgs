@@ -92,6 +92,36 @@ describe(Flume, () => {
 			});
 		});
 
+		describe("when another namespace owns the topic", () => {
+			it("reports its owner as drift", async () => {
+				await deployment.startedOwnerOf("orders");
+				flume.topic("orders");
+
+				await flume.start();
+
+				expect(probe.topologyDrifts).toEqual([
+					{
+						topic: "orders",
+						field: "owner",
+						declared: "billing",
+						actual: "orders",
+					},
+				]);
+			});
+
+			it("keeps the owner in its status through a reread", async () => {
+				await deployment.startedOwnerOf("orders");
+				flume.topic("orders");
+				await flume.start();
+
+				await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
+
+				expect(flume.status().drift).toEqual([
+					expect.objectContaining({ field: "owner", actual: "orders" }),
+				]);
+			});
+		});
+
 		describe("when the broker holds a declared topic and position under other settings", () => {
 			beforeEach(async () => {
 				await deployment.declared(ordersWith(["charge"]));
