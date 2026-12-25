@@ -142,7 +142,7 @@ describe(failoverScenario, () => {
 
 			const failure = await drill.failureOf({
 				...keepingHolderDeliveries(drill.controls, delivered),
-				settledOnReplica: async () => [...delivered],
+				settledOnReplica: async () => Array.from(delivered),
 			});
 
 			expect(failure).toEqual(
@@ -161,7 +161,7 @@ describe(failoverScenario, () => {
 
 			const failure = await prompt.failureOf({
 				...keepingHolderDeliveries(prompt.controls, delivered),
-				settledOnReplica: async () => [...delivered],
+				settledOnReplica: async () => Array.from(delivered),
 				failover: async () => {
 					await prompt.controls.failover();
 					await elapsed(1, clock);

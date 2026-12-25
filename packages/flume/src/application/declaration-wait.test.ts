@@ -70,7 +70,7 @@ describe(DeclarationWait, () => {
 		await owner.declare(ordersDeclaration);
 
 		await elapse(clock, 4_999);
-		const early = [...recorded.admitted];
+		const early = Array.from(recorded.admitted);
 		await elapse(clock, 1);
 
 		expect({ early, admitted: recorded.admitted }).toEqual({
@@ -372,7 +372,7 @@ describe(DeclarationWait, () => {
 
 			wait.stop();
 			const drained = wait.drained(new AbortController().signal);
-			const admittedAtStop = [...recorded.admitted];
+			const admittedAtStop = Array.from(recorded.admitted);
 			store.release();
 			await drained;
 

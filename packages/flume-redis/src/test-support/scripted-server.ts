@@ -3,7 +3,7 @@ export class ScriptedServer {
 	private readonly replies: PromiseWithResolvers<void>[] = [];
 
 	readonly send = (ids: readonly string[]): Promise<void> => {
-		this.sent.push([...ids]);
+		this.sent.push(Array.from(ids));
 
 		const reply = Promise.withResolvers<void>();
 

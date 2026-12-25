@@ -9,7 +9,7 @@ export class LedgerEmissions {
 	constructor(private readonly random: Random) {}
 
 	get all(): readonly EmissionRecord[] {
-		return [...this.records.values()];
+		return Array.from(this.records.values());
 	}
 
 	get size(): number {

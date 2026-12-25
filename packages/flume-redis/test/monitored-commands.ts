@@ -25,7 +25,7 @@ export function parseMonitorLine(line: string): MonitorLine {
 	return {
 		atMs: Number(seconds) * 1000 + Number(micros) / 1000,
 		address,
-		args: [...rest.matchAll(MONITOR_ARG)].map(([, arg = ""]) => arg),
+		args: Array.from(rest.matchAll(MONITOR_ARG)).map(([, arg = ""]) => arg),
 	};
 }
 

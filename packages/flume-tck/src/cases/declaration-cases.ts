@@ -85,7 +85,7 @@ export const declarationCases = {
 			actual: created.settings.filter(
 				(setting) => setting.declared !== setting.actual,
 			),
-			expected: [...differing],
+			expected: Array.from(differing),
 		});
 	},
 

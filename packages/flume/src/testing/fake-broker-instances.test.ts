@@ -268,7 +268,7 @@ describe(FakeBroker, () => {
 				});
 				await publishOrders(second, 1);
 				await broker.idle();
-				const whileDropped = [...delivered];
+				const whileDropped = Array.from(delivered);
 
 				broker.restoreConnection();
 				await broker.idle();

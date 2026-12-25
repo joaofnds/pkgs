@@ -100,8 +100,8 @@ export const deliveryCases = {
 
 		assertClaim({
 			claim: "the body arrives byte for byte",
-			actual: received.items.map((msg) => [...msg.body]),
-			expected: [[...body]],
+			actual: received.items.map((msg) => Array.from(msg.body)),
+			expected: [Array.from(body)],
 		});
 	},
 
@@ -121,7 +121,7 @@ export const deliveryCases = {
 
 		assertClaim({
 			claim: "the stopped consumer receives nothing",
-			actual: stopped.received.items.map((msg) => [...msg.body]),
+			actual: stopped.received.items.map((msg) => Array.from(msg.body)),
 			expected: [],
 		});
 	},
@@ -139,7 +139,7 @@ export const deliveryCases = {
 
 		assertClaim({
 			claim: "the subscription receives only the later message",
-			actual: received.items.map((msg) => [...msg.body]),
+			actual: received.items.map((msg) => Array.from(msg.body)),
 			expected: [[2]],
 		});
 	},

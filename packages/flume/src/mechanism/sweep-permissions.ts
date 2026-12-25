@@ -21,7 +21,7 @@ export class SweepPermissions {
 		const known = this.refusedOn(topic);
 		const steps = new PermittedSteps(known, this.options.deniedPermission);
 		const result = await work(steps);
-		const unreported = [...steps.refusals].filter(
+		const unreported = Array.from(steps.refusals).filter(
 			([step]) => !known.includes(step),
 		);
 

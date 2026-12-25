@@ -90,7 +90,7 @@ export class NatsBroker implements Broker {
 		this.dialler = new NatsDialler(
 			dialServer,
 			{
-				servers: [...servers],
+				servers: Array.from(servers),
 				authenticators: [authenticator]
 					.flat()
 					.map((each) => withLastCredentials(each, this.probe)),

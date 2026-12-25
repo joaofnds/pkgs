@@ -121,7 +121,7 @@ export function subscriptionGaps(
 ): readonly SubscriptionGaps[] {
 	const consumers = new Set([totals, parked, losses].flatMap(Object.keys));
 
-	return [...consumers].flatMap((consumer) => {
+	return Array.from(consumers).flatMap((consumer) => {
 		const subscription = maybeSubscriptionOfConsumer(topic, consumer);
 		if (subscription === undefined) return [];
 

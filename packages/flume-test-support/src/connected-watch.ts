@@ -15,7 +15,7 @@ export class ConnectedWatch {
 
 	stop(): readonly boolean[] {
 		this.cancel();
-		return [...this.states];
+		return Array.from(this.states);
 	}
 
 	private sample(): void {

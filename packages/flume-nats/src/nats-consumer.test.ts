@@ -378,7 +378,7 @@ describe(NatsConsumer, () => {
 
 			await subject.activate();
 			await nextTurn();
-			const pulled = [...log];
+			const pulled = Array.from(log);
 			handling.resolve();
 
 			expect(pulled).toEqual(["redrive 4", "topic 3"]);
@@ -398,7 +398,7 @@ describe(NatsConsumer, () => {
 
 			await subject.activate();
 			await nextTurn();
-			const whileFull = [...log];
+			const whileFull = Array.from(log);
 			handling.resolve();
 
 			expect(whileFull).toEqual(["redrive 4"]);

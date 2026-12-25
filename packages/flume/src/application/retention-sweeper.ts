@@ -62,11 +62,11 @@ export class RetentionSweeper {
 	}
 
 	gaps(): readonly SubscriptionGaps[] {
-		return [...this.totals.values()].flat();
+		return Array.from(this.totals.values()).flat();
 	}
 
 	backlog(): readonly SubscriptionBacklog[] {
-		return [...this.backlogs.values()].flat();
+		return Array.from(this.backlogs.values()).flat();
 	}
 
 	lost(

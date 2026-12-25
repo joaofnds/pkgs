@@ -10,6 +10,6 @@ export class CloseIncompleteError extends Error {
 			{ cause: props.cause },
 		);
 		this.name = "CloseIncompleteError";
-		this.outstanding = Object.freeze([...props.outstanding]);
+		this.outstanding = Object.freeze(Array.from(props.outstanding));
 	}
 }

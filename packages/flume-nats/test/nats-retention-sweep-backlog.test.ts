@@ -68,7 +68,7 @@ describe(NatsRetentionSweep, () => {
 			const backlog = await retention.backlog(topic);
 
 			expect(
-				[...backlog].sort((a, b) =>
+				Array.from(backlog).sort((a, b) =>
 					a.subscription.name.localeCompare(b.subscription.name),
 				),
 			).toEqual([

@@ -75,6 +75,6 @@ export class DeclaredStreams {
 function onlyBusyGroup(error: unknown): boolean {
 	return (
 		error instanceof MultiErrorReply &&
-		[...error.errors()].every((reply) => isErrorCode(reply, "BUSYGROUP"))
+		Array.from(error.errors()).every((reply) => isErrorCode(reply, "BUSYGROUP"))
 	);
 }

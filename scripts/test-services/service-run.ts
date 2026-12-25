@@ -59,7 +59,7 @@ export class ServiceRun {
 		if (this.interruption) return started;
 
 		return this.finished(
-			Bun.spawn([...this.options.command], {
+			Bun.spawn(Array.from(this.options.command), {
 				env,
 				stdin: "inherit",
 				stdout: "inherit",

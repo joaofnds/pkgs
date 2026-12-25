@@ -149,7 +149,7 @@ export class InstanceLifecycle {
 }
 
 function refuseFailed(results: readonly PromiseSettledResult<void>[]): void {
-	const failures = [...new Set(rejections(results))];
+	const failures = Array.from(new Set(rejections(results)));
 	if (failures.length > 1) throw new StopFailedError(failures);
 
 	if (failures.length === 1) throw failures[0];

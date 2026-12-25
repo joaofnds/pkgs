@@ -19,7 +19,7 @@ describe(AcknowledgementBatch, () => {
 		void batch.acknowledge("1-0");
 		await nextTurn();
 		void batch.acknowledge("2-0");
-		const beforeItsEnd = [...server.sent];
+		const beforeItsEnd = Array.from(server.sent);
 
 		turns.end();
 		await nextTurn();
@@ -34,7 +34,7 @@ describe(AcknowledgementBatch, () => {
 		const later = [batch.acknowledge("2-0"), batch.acknowledge("3-0")];
 		turns.end();
 		await nextTurn();
-		const whileInFlight = [...server.sent];
+		const whileInFlight = Array.from(server.sent);
 
 		server.answer();
 		await first;
@@ -71,7 +71,7 @@ describe(AcknowledgementBatch, () => {
 		await first;
 		void batch.acknowledge("2-0");
 		await nextTurn();
-		const beforeItsEnd = [...server.sent];
+		const beforeItsEnd = Array.from(server.sent);
 
 		turns.end();
 		await nextTurn();

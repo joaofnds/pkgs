@@ -154,7 +154,7 @@ async function unknownGaps(
 		}
 	}
 
-	return [...subscriptions.values()].map((subscription) => ({
+	return Array.from(subscriptions.values()).map((subscription) => ({
 		subscription,
 		cause: "unknown",
 		count: 1,

@@ -160,7 +160,7 @@ export class RedisBroker implements Broker {
 	private async requireBoundedNodeSize(): Promise<void> {
 		try {
 			requireBoundedNodeSize(
-				await this.control.configGet([...NODE_SIZE_SETTINGS]),
+				await this.control.configGet(Array.from(NODE_SIZE_SETTINGS)),
 			);
 		} catch (cause) {
 			if (!(cause instanceof ErrorReply)) throw cause;

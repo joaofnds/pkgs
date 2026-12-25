@@ -42,7 +42,7 @@ describe("core layering", () => {
 	it("holds no folder without a rule", () => {
 		const folders = new Set(coreSources().map((file) => file.layer));
 
-		expect([...folders].sort()).toEqual(
+		expect(Array.from(folders).sort()).toEqual(
 			[
 				...OUTSIDE_THE_LAYERS,
 				...IMPORTS_BY_LAYER.map((row) => row.layer),
@@ -58,7 +58,9 @@ describe("core layering", () => {
 		const classes = coreSources()
 			.filter((file) => file.layer === "ports")
 			.flatMap((file) =>
-				[...file.text.matchAll(CLASS)].map(([declaration]) => declaration),
+				Array.from(file.text.matchAll(CLASS)).map(
+					([declaration]) => declaration,
+				),
 			);
 
 		expect(

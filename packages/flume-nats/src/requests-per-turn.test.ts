@@ -31,7 +31,7 @@ describe(RequestsPerTurn, () => {
 		await first;
 		const second = requests.request("second", "+ACK", { timeout: 1_000 });
 		await nextTurn();
-		const beforeItsEnd = [...writer.writes];
+		const beforeItsEnd = Array.from(writer.writes);
 
 		turns.end();
 		await second;

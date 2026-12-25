@@ -20,7 +20,7 @@ export class RedisDeduplicationPool<Link extends PooledLink> {
 	private readonly waitLimitMs: number;
 
 	constructor(options: RedisDeduplicationPoolOptions<Link>) {
-		this.idle = [...options.links];
+		this.idle = Array.from(options.links);
 		this.clock = options.clock;
 		this.waitLimitMs = options.waitLimitMs;
 	}

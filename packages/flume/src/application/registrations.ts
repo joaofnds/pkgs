@@ -42,8 +42,8 @@ export class Registrations {
 
 	declaration(): Declaration {
 		return {
-			topics: [...this.topics.values()],
-			subscriptions: [...this.subscriptions.values()],
+			topics: Array.from(this.topics.values()),
+			subscriptions: Array.from(this.subscriptions.values()),
 		};
 	}
 
@@ -64,7 +64,7 @@ export class Registrations {
 
 	subscriptionsAt(address: TopologyEntryAddress): readonly Subscription[] {
 		if (address.kind === "topic") {
-			return [...this.subscriptions.values()].filter(({ topic }) =>
+			return Array.from(this.subscriptions.values()).filter(({ topic }) =>
 				topic.equals(address.topic),
 			);
 		}

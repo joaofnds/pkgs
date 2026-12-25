@@ -9,12 +9,12 @@ export async function documentedPermissions(): Promise<PermissionsByUser> {
 	const readme = await readFile(README, "utf8");
 	const [, section] = readme.split("\n## Permissions\n");
 	const [permissions] = section.split("\n## ");
-	const lists = [...permissions.matchAll(/```\n([^`]+)```/g)].map(([, list]) =>
-		quotedSubjects(list),
+	const lists = Array.from(permissions.matchAll(/```\n([^`]+)```/g)).map(
+		([, list]) => quotedSubjects(list),
 	);
-	const subscribe = [...permissions.matchAll(/subscribe\s+to `([^`]+)`/g)].map(
-		([, subject]) => subject,
-	);
+	const subscribe = Array.from(
+		permissions.matchAll(/subscribe\s+to `([^`]+)`/g),
+	).map(([, subject]) => subject);
 	const [deployer, reads, emitter, handler, broadcaster, sweeper] = lists;
 
 	return {

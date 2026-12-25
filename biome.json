@@ -180,6 +180,7 @@
 	],
 	"plugins": [
 		"./biome-plugins/body-on-another-line-has-braces.grit",
+		"./biome-plugins/copy-with-array-from.grit",
 		{
 			"path": "./biome-plugins/ambient-time-and-randomness.grit",
 			"includes": [

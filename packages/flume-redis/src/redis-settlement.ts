@@ -82,7 +82,7 @@ export class RedisSettlement implements Settlement {
 		const { control, stream, position, failed, acknowledged } = this.options;
 
 		try {
-			await control.xAck(stream, position.group, [...ids]);
+			await control.xAck(stream, position.group, Array.from(ids));
 		} catch (cause) {
 			if (isPermanentReply(cause)) failed(cause);
 

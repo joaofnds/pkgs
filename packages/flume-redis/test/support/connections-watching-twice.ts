@@ -15,5 +15,5 @@ export function connectionsWatchingTwice(
 		}
 	}
 
-	return [...twice];
+	return Array.from(twice);
 }

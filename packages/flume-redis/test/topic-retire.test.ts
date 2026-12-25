@@ -47,7 +47,7 @@ describe(RedisBroker, () => {
 					.filter((key) => !orders.recordKeys.includes(key))
 					.filter((key) => !/:(emit|acktrim):/.test(key)),
 			}).toEqual({
-				record: [...orders.recordKeys],
+				record: Array.from(orders.recordKeys),
 				states: ["retired", "retired", "retired"],
 				others: [],
 			});
@@ -56,7 +56,7 @@ describe(RedisBroker, () => {
 		it("keeps only its entries and the list of its subscriptions once the publish markers and acknowledged trim throttles expire", async () => {
 			await orders.untilOnlyRecordLeft();
 
-			expect(await orders.keys()).toEqual([...orders.recordKeys]);
+			expect(await orders.keys()).toEqual(Array.from(orders.recordKeys));
 		});
 
 		it("ends each subscription of an instance of the previous version as retired", async () => {
@@ -83,7 +83,7 @@ describe(RedisBroker, () => {
 			);
 			await orders.untilOnlyRecordLeft();
 
-			expect(await orders.keys()).toEqual([...orders.recordKeys]);
+			expect(await orders.keys()).toEqual(Array.from(orders.recordKeys));
 		});
 	});
 });

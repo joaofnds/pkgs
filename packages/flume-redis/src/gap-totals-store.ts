@@ -56,7 +56,7 @@ export class GapTotalsStore {
 	async read(topic: Topic): Promise<readonly SubscriptionGaps[]> {
 		const fields = await this.control.hGetAll(gapsKey(topic));
 
-		return [...countsByGroup(fields)].flatMap(([group, counts]) => {
+		return Array.from(countsByGroup(fields)).flatMap(([group, counts]) => {
 			const subscription = maybeSubscriptionOfGroup(topic, group);
 			if (subscription === undefined) return [];
 

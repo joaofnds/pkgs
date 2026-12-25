@@ -30,7 +30,7 @@ describe(FakeRandom, () => {
 
 			random.reset();
 
-			expect([...random.bytes(2)]).toEqual([0, 1]);
+			expect(Array.from(random.bytes(2))).toEqual([0, 1]);
 		});
 	});
 

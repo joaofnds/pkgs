@@ -27,9 +27,9 @@ export function connectionOptions(
 	random: Random,
 ): NodeConnectionOptions {
 	return {
-		servers: [...servers],
+		servers: Array.from(servers),
 		tls: requiresTls(servers) ? {} : undefined,
-		authenticator: [...authenticators],
+		authenticator: Array.from(authenticators),
 		timeout: DIAL_TIMEOUT_MS,
 		maxReconnectAttempts: -1,
 		ignoreAuthErrorAbort: true,

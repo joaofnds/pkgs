@@ -154,7 +154,7 @@ describe(NatsBroker, () => {
 					5_000,
 					systemClock,
 				);
-				const receivedBeforeStop = [...received];
+				const receivedBeforeStop = Array.from(received);
 
 				const stopping = consumer.stop();
 				proxy.resume();

@@ -10,7 +10,7 @@ export class ConditionWait {
 	) {}
 
 	changed(): void {
-		for (const recheck of [...this.rechecks]) recheck();
+		for (const recheck of Array.from(this.rechecks)) recheck();
 	}
 
 	until(

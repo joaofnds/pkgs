@@ -224,7 +224,7 @@ export class DeliveryLedger {
 	}
 
 	private recorded({ topic, key }: LedgerEmission): EmissionRecord {
-		const watched = [...this.watches.values()].some(
+		const watched = Array.from(this.watches.values()).some(
 			({ destination }) => destination.topic === topic,
 		);
 		if (!watched) throw new UnwatchedTopicError(topic);

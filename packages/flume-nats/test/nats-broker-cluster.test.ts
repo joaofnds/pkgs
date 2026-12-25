@@ -90,7 +90,7 @@ describe(NatsBroker, () => {
 					...Object.keys(JSON.parse(body)),
 				]);
 
-			expect([...new Set(reads.map((read) => read.join(" ")))]).toEqual([
+			expect(Array.from(new Set(reads.map((read) => read.join(" "))))).toEqual([
 				`$JS.API.STREAM.MSG.GET.${TOPOLOGY_STREAM} last_by_subj`,
 			]);
 		});

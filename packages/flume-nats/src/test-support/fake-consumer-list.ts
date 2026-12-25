@@ -24,7 +24,7 @@ export class FakeConsumerList implements Pick<NatsConnection, "request"> {
 		readonly unanswered?: readonly string[];
 		readonly changes?: readonly ListingChange[];
 	}) {
-		this.names = [...options.names];
+		this.names = Array.from(options.names);
 		this.pageSize = options.pageSize;
 		this.unanswered = new Set(options.unanswered);
 		this.changes = options.changes ?? [];

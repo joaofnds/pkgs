@@ -1,0 +1,5 @@
+language js
+
+JsArrayExpression(elements=[JsSpread()]) as $copy where {
+	register_diagnostic(span=$copy, message="Copy or convert with Array.from, since a reader has to work out what a lone spread is for.")
+}

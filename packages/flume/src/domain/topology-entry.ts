@@ -62,7 +62,7 @@ export abstract class TopologyEntry<S extends EntrySettings = EntrySettings> {
 		const own: EntrySettings = declared;
 		const fields = new Set([...Object.keys(own), ...Object.keys(recorded)]);
 
-		return [...fields]
+		return Array.from(fields)
 			.filter((field) => recorded[field] !== own[field])
 			.map((field) => ({
 				field,

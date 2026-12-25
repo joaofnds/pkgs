@@ -98,7 +98,7 @@ export class FakePositions {
 	}
 
 	groupsOf(topic: Topic): readonly FakeGroup[] {
-		return [...this.positions.values()]
+		return Array.from(this.positions.values())
 			.map(({ group }) => group)
 			.filter(({ sub }) => sub.topic.equals(topic));
 	}

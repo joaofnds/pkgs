@@ -50,7 +50,7 @@ describe(RedisConnectionState, () => {
 		control.drop(reset);
 		publish.drop(reset);
 		await nextTurn();
-		const whileOneIsDown = [...probe.connectionEvents];
+		const whileOneIsDown = Array.from(probe.connectionEvents);
 
 		dial.resolve();
 		await nextTurn();
@@ -94,7 +94,7 @@ describe(RedisConnectionState, () => {
 			const dial = control.holdDial();
 			control.drop(reset);
 			state.follow();
-			const whileDown = [...probe.connectionEvents];
+			const whileDown = Array.from(probe.connectionEvents);
 
 			dial.resolve();
 			await nextTurn();

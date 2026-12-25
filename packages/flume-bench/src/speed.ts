@@ -75,7 +75,7 @@ function handledPerSecond(controls: SpeedControls): Promise<number> {
 		);
 
 		const tookMs = clock.monotonicNow() - startedAtMs;
-		if (repeated.size > 0) throw new RepeatedEventsError([...repeated]);
+		if (repeated.size > 0) throw new RepeatedEventsError(Array.from(repeated));
 
 		return perSecond(events, tookMs);
 	}, [() => flume.stop()]);

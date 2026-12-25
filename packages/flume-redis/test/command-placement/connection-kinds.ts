@@ -258,7 +258,7 @@ export function misplacedCommands(
 		misplaced.set(`${kind} ${signature}`, { kind, signature });
 	}
 
-	return [...misplaced.values()];
+	return Array.from(misplaced.values());
 }
 
 export function connectionKindsSeen(

@@ -187,7 +187,9 @@ async function despiteDestroyedGroups<Replies>(
 	} catch (cause) {
 		if (
 			!(cause instanceof MultiErrorReply) ||
-			![...cause.errors()].every((error) => isErrorCode(error, "NOGROUP"))
+			!Array.from(cause.errors()).every((error) =>
+				isErrorCode(error, "NOGROUP"),
+			)
 		) {
 			throw cause;
 		}

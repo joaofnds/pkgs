@@ -15,7 +15,7 @@ export class RunningInstances {
 
 	async stopAll(): Promise<void> {
 		const stops = await Promise.allSettled(
-			[...this.running].map((app) => this.stop(app)),
+			Array.from(this.running).map((app) => this.stop(app)),
 		);
 		const failures = stops.flatMap((stop) =>
 			stop.status === "rejected" ? [stop.reason] : [],

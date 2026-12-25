@@ -141,5 +141,5 @@ function undeclaredTopics(
 		),
 	);
 
-	return [...used.values()].filter((topic) => !declared.has(topic.name));
+	return Array.from(used.values()).filter((topic) => !declared.has(topic.name));
 }

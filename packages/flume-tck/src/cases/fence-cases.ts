@@ -29,7 +29,7 @@ export const fenceCases = {
 				claim:
 					"every extension the paused holder makes once it resumes, and its hand-back, finds the delivery fenced",
 				actual: {
-					extensions: [...new Set(delivery.pause.extensions.items)],
+					extensions: Array.from(new Set(delivery.pause.extensions.items)),
 					handBacks: delivery.pause.handBacks.items,
 				},
 				expected: { extensions: ["fenced"], handBacks: ["fenced"] },

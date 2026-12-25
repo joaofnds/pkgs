@@ -178,7 +178,7 @@ describe(RetentionSweeper, () => {
 			});
 
 			await advanceInSteps(clock, { steps: 6, stepMs: PERIOD_MS });
-			const beforeTheThreshold = [...store.deletedPositions];
+			const beforeTheThreshold = Array.from(store.deletedPositions);
 			await advanceInSteps(clock, { steps: 1, stepMs: PERIOD_MS });
 
 			expect([beforeTheThreshold, store.deletedPositions]).toEqual([

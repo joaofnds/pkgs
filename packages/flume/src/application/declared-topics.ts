@@ -36,7 +36,7 @@ export class DeclaredTopics {
 	}
 
 	topics(): readonly Topic[] {
-		return [...this.known.values()];
+		return Array.from(this.known.values());
 	}
 
 	govern(retentions: ReadonlyMap<string, TopicSettings>): void {

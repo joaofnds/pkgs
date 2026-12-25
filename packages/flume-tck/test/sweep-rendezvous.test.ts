@@ -36,7 +36,7 @@ describe(SweepRendezvous, () => {
 	it("holds a sweep until every instance reaches one, then runs them together", async () => {
 		const firstSweep = first.retention.sweep(windowSweep(orders));
 		await nextTurn();
-		const alone = [...started];
+		const alone = Array.from(started);
 
 		await Promise.all([
 			firstSweep,
@@ -62,7 +62,7 @@ describe(SweepRendezvous, () => {
 		await leaving;
 		const secondSweep = second.retention.sweep(windowSweep(orders));
 		await nextTurn();
-		const waiting = [...started];
+		const waiting = Array.from(started);
 		await Promise.all([
 			secondSweep,
 			first.retention.sweep(windowSweep(orders)),

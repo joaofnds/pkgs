@@ -17,7 +17,7 @@ async function publish(
 
 function publicationIn(args: readonly string[]): Publication {
 	const { registry, tag, dryRun } = parseArgs({
-		args: [...args],
+		args: Array.from(args),
 		options: {
 			registry: { type: "string" },
 			tag: { type: "string" },

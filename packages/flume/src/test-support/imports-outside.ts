@@ -4,7 +4,7 @@ import { coreSources, SourceFile } from "./core-sources";
 const IMPORT = /(?:from |import |import\()"(\.[^"]+)"/g;
 
 function importedLayers(file: SourceFile): string[] {
-	return [...file.text.matchAll(IMPORT)].map(([, specifier = ""]) => {
+	return Array.from(file.text.matchAll(IMPORT)).map(([, specifier = ""]) => {
 		const target = normalize(join(dirname(file.path), specifier));
 		const path = relative(".", target);
 

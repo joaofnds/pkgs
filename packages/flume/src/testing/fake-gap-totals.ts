@@ -10,7 +10,7 @@ export class FakeGapTotals {
 	private readonly totals = new Map<string, SubscriptionGaps>();
 
 	of(topic: Topic): readonly SubscriptionGaps[] {
-		return [...this.totals.values()].filter(({ subscription }) =>
+		return Array.from(this.totals.values()).filter(({ subscription }) =>
 			subscription.topic.equals(topic),
 		);
 	}

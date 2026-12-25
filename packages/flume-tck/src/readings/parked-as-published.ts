@@ -10,6 +10,6 @@ export function parkedAsPublished(
 	return [
 		message.cause,
 		message.deliveryCount,
-		isDeepStrictEqual([...message.body], [...published]),
+		isDeepStrictEqual(Array.from(message.body), Array.from(published)),
 	];
 }

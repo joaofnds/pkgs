@@ -7,5 +7,7 @@ export function connectionsRunning(
 	const running = commands.filter(({ args }) =>
 		prefix.every((word, i) => args[i] === word),
 	);
-	return [...new Set(running.map(({ connection }) => connection))].sort();
+	return Array.from(
+		new Set(running.map(({ connection }) => connection)),
+	).sort();
 }

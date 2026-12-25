@@ -72,7 +72,7 @@ export class FakeRecord {
 	}
 
 	indexed(topic: Topic): readonly SubscriptionAddress[] {
-		return [...(this.indexes.get(topic.name)?.values() ?? [])];
+		return Array.from(this.indexes.get(topic.name)?.values() ?? []);
 	}
 
 	topicEntry(topic: string): unknown {

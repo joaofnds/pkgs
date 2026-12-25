@@ -211,7 +211,7 @@ describe(FaultProxy, () => {
 				.then((reply) => replies.push(reply));
 			await held;
 			await other.echo("ping");
-			const whileHeld = [...replies];
+			const whileHeld = Array.from(replies);
 			proxy.resume();
 			await answered;
 

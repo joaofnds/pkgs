@@ -23,7 +23,7 @@ export async function startServers(
 	const start = STARTS.get(name);
 	if (!start) {
 		throw new RangeError(
-			`name the servers to run on, ${[...STARTS.keys()].join(" or ")}`,
+			`name the servers to run on, ${Array.from(STARTS.keys()).join(" or ")}`,
 		);
 	}
 

@@ -9,7 +9,7 @@ export class RefusedSteps {
 	constructor(private readonly clock: Clock) {}
 
 	get resting(): boolean {
-		return [...this.restEnds.values()].some((end) => !end.passed);
+		return Array.from(this.restEnds.values()).some((end) => !end.passed);
 	}
 
 	rests(step: string): boolean {
