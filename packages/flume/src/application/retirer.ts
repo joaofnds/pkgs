@@ -26,11 +26,18 @@ export class Retirer {
 		const target = { topic: topic.name };
 		const recorded = await this.record.maybeEntry(topicEntry(topic));
 		if (recorded !== undefined && recorded.owner !== namespace) {
-			throw new RetireRejectedError("not-owner", target);
+			throw new RetireRejectedError(target, {
+				reason: "not-owner",
+				owner: recorded.owner,
+			});
 		}
 
-		if (await this.anySubscriptionActive(topic)) {
-			throw new RetireRejectedError("active-subscriptions", target);
+		const activeSubscriptions = await this.activeSubscriptions(topic);
+		if (activeSubscriptions.length > 0) {
+			throw new RetireRejectedError(target, {
+				reason: "active-subscriptions",
+				activeSubscriptions,
+			});
 		}
 
 		await this.retireEntry(topicEntry(topic), target);
@@ -38,15 +45,18 @@ export class Retirer {
 		await this.store.deleteTopic(topic);
 	}
 
-	private async anySubscriptionActive(topic: Topic): Promise<boolean> {
+	private async activeSubscriptions(
+		topic: Topic,
+	): Promise<readonly SubscriptionAddress[]> {
+		const active: SubscriptionAddress[] = [];
 		for (const subscription of await this.store.listSubscriptions(topic)) {
 			const recorded = await this.record.maybeEntry(
 				subscriptionEntry(subscription),
 			);
-			if (recorded?.state === "active") return true;
+			if (recorded?.state === "active") active.push(subscription);
 		}
 
-		return false;
+		return active;
 	}
 
 	private async retireEntry(
@@ -56,7 +66,7 @@ export class Retirer {
 		for (;;) {
 			const current = await this.record.maybeRecordedEntry(ref);
 			if (current === undefined) {
-				throw new RetireRejectedError("not-declared", target);
+				throw new RetireRejectedError(target, { reason: "not-declared" });
 			}
 
 			const next = current.entry.retire();

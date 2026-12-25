@@ -33,7 +33,10 @@ export { MAX_PUBLISH_DEADLINE_MS } from "./application/publish-deadline";
 export type { PublishOptions } from "./application/publish-options";
 export { RegistrationClosedError } from "./application/registration-closed-error";
 export type { RetireOptions } from "./application/retire-options";
-export type { RetireRejectedReason } from "./application/retire-rejected-error";
+export type {
+	RetireRejectedReason,
+	RetireRejection,
+} from "./application/retire-rejected-error";
 export { RetireRejectedError } from "./application/retire-rejected-error";
 export type { StartOptions } from "./application/start-options";
 export { StopFailedError } from "./application/stop-failed-error";

@@ -19,6 +19,7 @@ import { ordersSubscription } from "../test-support/orders-subscription";
 import { ordersWith } from "../test-support/orders-with";
 import { registerCharge } from "../test-support/register-charge";
 import { rejectionOf } from "../test-support/rejection-of";
+import { subscribeToOrders } from "../test-support/subscribe-to-orders";
 import { FakeBroker } from "../testing/fake-broker";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeServer } from "../testing/fake-server";
@@ -184,6 +185,35 @@ describe(Flume, () => {
 						stream: "present",
 					});
 				});
+
+				it("names every active subscription, those of other namespaces included", async () => {
+					await deployment.declared(ordersWith(["charge", "refund"]));
+					await deployment.declared(
+						(instance) => subscribeToOrders(instance, "report"),
+						{ namespace: "analytics" },
+					);
+					await flume.retire([{ topic: "orders", subscription: "refund" }]);
+
+					const rejection = await rejectionOf(flume.retire([orders]));
+
+					expect(rejection).toEqual(
+						anError(RetireRejectedError, {
+							rejection: {
+								reason: "active-subscriptions",
+								activeSubscriptions: [
+									expect.objectContaining({
+										namespace: "billing",
+										name: "charge",
+									}),
+									expect.objectContaining({
+										namespace: "analytics",
+										name: "report",
+									}),
+								],
+							},
+						}),
+					);
+				});
 			});
 
 			describe("from a namespace that does not own it", () => {
@@ -197,7 +227,9 @@ describe(Flume, () => {
 						state: entryState(server.topicEntry("orders")),
 						stream: server.inspectTopic(new Topic("orders")).kind,
 					}).toEqual({
-						rejection: anError(RetireRejectedError, { reason: "not-owner" }),
+						rejection: anError(RetireRejectedError, {
+							rejection: { reason: "not-owner", owner: "orders" },
+						}),
 						state: "active",
 						stream: "present",
 					});
