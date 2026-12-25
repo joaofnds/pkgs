@@ -17,11 +17,8 @@ import { Publisher } from "../ports/publisher";
 import { Random } from "../ports/random";
 import { DeclaredTopics } from "./declared-topics";
 import { GuardedProbe } from "./guarded-probe";
+import { PublishOptions, publishId } from "./publish-options";
 import { PublishWindow } from "./publish-window";
-
-export interface PublishOptions {
-	readonly id?: string;
-}
 
 export interface DispatcherOptions {
 	readonly publisher: Publisher;
@@ -95,7 +92,7 @@ export class Dispatcher {
 		const deadline = new Deadline(this.clock, this.publishDeadlineMs);
 		const id = new EventId({
 			producer: this.producer,
-			value: options.id ?? this.random.id(),
+			value: publishId(options, this.random),
 		});
 
 		try {

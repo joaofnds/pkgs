@@ -17,7 +17,7 @@ import { DeclarationReport } from "./declaration-outcome";
 import { DeclareOptions, parseDeclareOptions } from "./declare-options";
 import { DeclaredTopics } from "./declared-topics";
 import { Declarer } from "./declarer";
-import { Dispatcher, PublishOptions } from "./dispatcher";
+import { Dispatcher } from "./dispatcher";
 import { DriftRecord } from "./drift-record";
 import { FlumeOptions, parseFlumeOptions } from "./flume-options";
 import {
@@ -38,6 +38,7 @@ import {
 	parseParkedOptions,
 } from "./parked-options";
 import { PositionRecreatingConsumer } from "./position-recreating-consumer";
+import { PublishOptions } from "./publish-options";
 import { Reconciler } from "./reconciler";
 import { Registrations } from "./registrations";
 import { ReservedDeadline, startDeadline } from "./reserved-deadline";

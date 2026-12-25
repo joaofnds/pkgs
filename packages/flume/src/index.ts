@@ -5,7 +5,6 @@ export type { UndeclaredTarget } from "./application/declaration-incomplete-erro
 export { DeclarationIncompleteError } from "./application/declaration-incomplete-error";
 export type { DeclarationMode } from "./application/declaration-mode";
 export type { DeclareOptions } from "./application/declare-options";
-export type { PublishOptions } from "./application/dispatcher";
 export { DuplicateSubscriptionError } from "./application/duplicate-subscription-error";
 export type { RedriveResult } from "./application/flume";
 export { Flume } from "./application/flume";
@@ -31,6 +30,7 @@ export { MAX_PARKED_LIMIT } from "./application/parked-options";
 export type { ParkingRejectedReason } from "./application/parking-rejected-error";
 export { ParkingRejectedError } from "./application/parking-rejected-error";
 export { MAX_PUBLISH_DEADLINE_MS } from "./application/publish-deadline";
+export type { PublishOptions } from "./application/publish-options";
 export { RegistrationClosedError } from "./application/registration-closed-error";
 export type { RetireOptions } from "./application/retire-options";
 export type { RetireRejectedReason } from "./application/retire-rejected-error";

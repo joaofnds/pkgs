@@ -125,6 +125,42 @@ describe(Flume, () => {
 			},
 		);
 
+		it.each([
+			[
+				"an option it does not support",
+				{ eventId: "order-42" },
+				"emit.eventId",
+			],
+			["an id it holds no value for", { id: undefined }, "emit.id"],
+		])("refuses an emit with %s, naming it", async (_, options, field) => {
+			flume.topic("orders");
+			await flume.start();
+
+			const emitted = flume.emit("orders", "one", options);
+
+			expect(await rejectionOf(emitted)).toEqual(
+				anError(InvalidFlumeConfigurationError, { field }),
+			);
+		});
+
+		it.each(["parked", "redrive"])(
+			"refuses a %s call without options, naming the limit",
+			async (operation) => {
+				await flume.start();
+
+				const listing = flume[operation]({
+					topic: "orders",
+					subscription: "charge",
+				});
+
+				expect(await rejectionOf(listing)).toEqual(
+					anError(InvalidFlumeConfigurationError, {
+						field: `${operation}.limit`,
+					}),
+				);
+			},
+		);
+
 		it("starts after a start refused for its signal", async () => {
 			await rejectionOf(flume.start({ signal: "soon" }));
 

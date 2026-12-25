@@ -15,10 +15,18 @@ export type ParkingOperation = "parked" | "redrive";
 
 export function parseParkedOptions(
 	operation: ParkingOperation,
-	{ limit, after, signal, deadlineMs, ...unsupported }: ParkedOptions,
+	options: Partial<ParkedOptions> = {},
 ) {
+	const { limit, after, signal, deadlineMs, ...unsupported } = options;
+
 	refuseUnsupportedOptions(unsupported, operation);
-	requireParkedLimit(`${operation}.limit`, limit);
+
+	if (!isIntegerWithin(limit, 1, MAX_PARKED_LIMIT)) {
+		throw new InvalidFlumeConfigurationError({
+			field: `${operation}.limit`,
+			requirement: `an integer from 1 through ${MAX_PARKED_LIMIT}`,
+		});
+	}
 
 	const bounds = parseCallBounds(operation, { signal, deadlineMs });
 
@@ -35,13 +43,4 @@ export function parkingRefusal(
 		field: `${operation}.after`,
 		requirement: "a position a listing returned",
 	});
-}
-
-function requireParkedLimit(field: string, limit: number): void {
-	if (!isIntegerWithin(limit, 1, MAX_PARKED_LIMIT)) {
-		throw new InvalidFlumeConfigurationError({
-			field,
-			requirement: `an integer from 1 through ${MAX_PARKED_LIMIT}`,
-		});
-	}
 }
