@@ -163,7 +163,6 @@ export class StreamsService
 
 	private async *idleEvents(stream: string) {
 		let start = "-";
-
 		while (!this.stopping.signal.aborted) {
 			const [event] = await this.connection.reclaimClient.xPendingRange(
 				stream,
@@ -189,7 +188,6 @@ export class StreamsService
 			this.options.reclaim.minIdleTime,
 			messageID,
 		);
-
 		return entry;
 	}
 
@@ -213,7 +211,6 @@ export class StreamsService
 
 	private async announceDeadLetter(stream: string, entry: Message) {
 		const event = this.deadLetters.streamFor(stream);
-
 		try {
 			await this.options.eventEmitter.emitAsync(event, {
 				stream,
@@ -254,7 +251,6 @@ export class StreamsService
 
 	private async process(stream: string, entry: Message) {
 		const { messageID, message } = this.parseMessage(entry);
-
 		try {
 			const event = this.options.deserialize(stream, message);
 			await this.options.eventEmitter.emitAsync(stream, event);

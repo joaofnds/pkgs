@@ -24,7 +24,6 @@ export class RecordingHandler implements EventHandler {
 
 	async handle(event: Event): Promise<void> {
 		this.recorded.push(event);
-
 		if (this.failing) throw new Error("intended test failure");
 	}
 

@@ -116,7 +116,6 @@ describe(NatsBroker, () => {
 					"the consumer of the gone instance is deleted",
 					async () => {
 						const names = await consumers.names();
-
 						return !names.includes(gone);
 					},
 					REMOVED_WITHIN_MS,

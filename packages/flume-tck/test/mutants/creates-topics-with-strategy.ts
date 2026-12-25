@@ -23,7 +23,6 @@ export class CreatesTopicsWithStrategy extends TopologyStoreDecorator {
 				: Retention.untilAcknowledged({
 						maxAgeMs: declaration.retention.maxAgeMs,
 					});
-
 		return this.inner.createTopic(
 			new TopicDeclaration({ ...declaration, retention }),
 		);

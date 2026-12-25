@@ -18,7 +18,6 @@ export class LosingOnStop implements Consumer {
 		signal: AbortSignal,
 	): Promise<PreparedConsumer> {
 		const prepared = await this.broker.prepare(sub, terms, deliver, signal);
-
 		return {
 			lifetime: prepared.lifetime,
 			activate: () => prepared.activate(),

@@ -67,13 +67,11 @@ export class FakeRetentionSweep implements RetentionSweep {
 
 	async gaps(topic: Topic): Promise<readonly SubscriptionGaps[]> {
 		this.connection.requireReadable();
-
 		return this.server.gaps(topic);
 	}
 
 	async backlog(topic: Topic): Promise<readonly SubscriptionBacklog[]> {
 		this.connection.requireReadable();
-
 		return this.server.backlog(topic);
 	}
 
@@ -82,13 +80,11 @@ export class FakeRetentionSweep implements RetentionSweep {
 		resource: LostResource,
 	): Promise<void> {
 		this.connection.requireReadable();
-
 		this.server.lost(subscription, resource);
 	}
 
 	async observePositions(topic: Topic): Promise<PositionObservation> {
 		this.connection.requireReadable();
-
 		return {
 			connection: this.connection.name,
 			positions: this.server.instancePositions(
@@ -100,7 +96,6 @@ export class FakeRetentionSweep implements RetentionSweep {
 
 	async deleteInstancePosition(position: InstancePosition): Promise<void> {
 		this.connection.requireReadable();
-
 		this.server.deleteInstancePosition(position);
 	}
 }

@@ -42,7 +42,6 @@ export class RecordStream {
 
 	async read(address: TopologyEntryAddress): Promise<StoredEntry> {
 		const session = this.session();
-
 		return this.requests.send(() =>
 			readStoredEntry(session.manager, entrySubject(address)),
 		);
@@ -86,7 +85,6 @@ export class RecordStream {
 
 	private createStream(): Promise<StreamInfo> {
 		const session = this.session();
-
 		return this.requests.ensureExists({
 			create: () =>
 				session.manager.streams.add({

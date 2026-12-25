@@ -3,7 +3,6 @@ import { validateName } from "./name";
 export class Topic {
 	constructor(readonly name: string) {
 		validateName(name, "topic");
-
 		Object.freeze(this);
 	}
 

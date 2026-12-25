@@ -17,6 +17,5 @@ export async function runCommand(
 		...options,
 		encoding: "utf8",
 	});
-
 	return ran.stdout;
 }

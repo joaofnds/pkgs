@@ -93,7 +93,6 @@ export class NatsRoute {
 		this.lookingUp ??= this.maybeLossFound().finally(() => {
 			this.lookingUp = undefined;
 		});
-
 		return this.lookingUp;
 	}
 
@@ -105,7 +104,6 @@ export class NatsRoute {
 				return new TopologyLostError({ lost: ["messages"], cause });
 			}
 		}
-
 		return undefined;
 	}
 }

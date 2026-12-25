@@ -51,19 +51,16 @@ export class BrokerResources {
 
 	async createTopic(): Promise<PresentTopic> {
 		const broker = await this.direct.broker();
-
 		return broker.topology.createTopic(this.names.topicDeclaration);
 	}
 
 	async createPosition(name: string): Promise<PresentPosition> {
 		const broker = await this.direct.broker();
-
 		return broker.topology.createPosition(this.names.subscription(name), "new");
 	}
 
 	async inspectPosition(name: string): Promise<PositionResource> {
 		const broker = await this.direct.broker();
-
 		return broker.topology.inspectPosition(this.names.subscription(name));
 	}
 
@@ -85,7 +82,6 @@ export class BrokerResources {
 
 	async reportedTopicLength(): Promise<number> {
 		const broker = await this.direct.broker();
-
 		return broker.topology.topicLength(this.names.topic);
 	}
 
@@ -105,7 +101,6 @@ export class BrokerResources {
 				: `the topic ${topic} holds ${length} messages`,
 			async () => {
 				const stored = await this.topicLength(topic);
-
 				return stored === length;
 			},
 			options,
@@ -157,7 +152,6 @@ export class BrokerResources {
 				const pending = await this.server.pendingDeliveries(
 					this.names.subscription(name),
 				);
-
 				return pending === 0;
 			},
 		);

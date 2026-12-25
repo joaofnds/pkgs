@@ -24,7 +24,6 @@ async function release(args, env = {}) {
 
 async function released(args, env) {
 	const { status, stdout, stderr } = await release(args, env);
-
 	assert.equal(status, 0, `the script failed: ${stdout}${stderr}`);
 }
 

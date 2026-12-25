@@ -226,7 +226,6 @@ export class Reconciler {
 		target: ReconcileTarget<E, Created>,
 	): Promise<Created | DeclaredEntry | EndedEntry> {
 		let step = first;
-
 		for (;;) {
 			if (step.kind === "create") return target.create();
 

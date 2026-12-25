@@ -70,7 +70,6 @@ export class FakeApp {
 
 	static withOwnStreams() {
 		const name = randomUUID();
-
 		return new FakeApp({ name, send: `${name}-sent`, receive: name });
 	}
 

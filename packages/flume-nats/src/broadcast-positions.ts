@@ -40,7 +40,6 @@ export class BroadcastPositions {
 			deliver_policy: DeliverPolicy.New,
 			inactive_threshold: nanos(broadcastThresholdMs(subscription.leaseMs)),
 		});
-
 		return present(subscription, position);
 	}
 

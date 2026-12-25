@@ -103,7 +103,6 @@ export class FakeTopics {
 
 	storedWithinWindow(topic: Topic, eventId: EventId, nowMs: number): boolean {
 		const expiresAt = this.emitMarkers.get(emitKey(topic, eventId));
-
 		return expiresAt !== undefined && nowMs < expiresAt;
 	}
 

@@ -19,7 +19,6 @@ export class ListsOnlyDeadLetters extends BrokerDecorator {
 		return {
 			list: async (subscription, page, signal) => {
 				const listed = await inner.list(subscription, page, signal);
-
 				return listed.filter(decodes);
 			},
 			redrive: (subscription, page, rules, signal) =>

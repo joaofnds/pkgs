@@ -17,7 +17,6 @@ export const fenceMutants: Record<keyof typeof fenceCases, Mutant> = {
 		{
 			decorator: () => {
 				const newest = new Map<string, DeliveredMessage>();
-
 				return (healthy) => handsBackWhenFenced(healthy, newest);
 			},
 			failsOn:

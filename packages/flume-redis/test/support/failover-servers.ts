@@ -118,7 +118,6 @@ export class FailoverServers implements AsyncDisposable {
 				"the replica holds the filler",
 				async () => {
 					const copiedBytes = await this.replica.strLen(FILLER_KEY);
-
 					return copiedBytes > FILLER_BYTES;
 				},
 				10_000,

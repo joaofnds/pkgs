@@ -71,7 +71,6 @@ export class TopologyObserver {
 
 	private topic(declaration: TopicDeclaration): ObservedEntry {
 		const ref = topicEntry(declaration.topic);
-
 		return {
 			address: ref.address,
 			key: declaration.topic.name,
@@ -91,7 +90,6 @@ export class TopologyObserver {
 
 	private subscription(subscription: Subscription): ObservedEntry {
 		const ref = subscriptionEntry(subscription);
-
 		return {
 			address: ref.address,
 			key: subscription.key(),
@@ -111,13 +109,11 @@ export class TopologyObserver {
 
 	private undeclaredTopic(topic: Topic): ObservedEntry {
 		const ref = topicEntry(topic);
-
 		return {
 			address: ref.address,
 			key: topic.name,
 			read: async () => {
 				const recorded = await this.record.maybeEntry(ref);
-
 				return {
 					drift: [],
 					retired: recorded?.state === "retired",

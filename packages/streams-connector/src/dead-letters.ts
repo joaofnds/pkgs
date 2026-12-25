@@ -18,11 +18,11 @@ export class DeadLetters {
 
 	async store(stream: string, entry: Message) {
 		const deadStream = this.streamFor(stream);
-
 		try {
 			await this.add(deadStream, entry.id, entry);
 		} catch (error) {
 			if (!this.isIdTaken(error)) throw error;
+
 			if (await this.isKept(deadStream, entry.id)) return;
 
 			const nextId = await this.nextId(deadStream);
@@ -51,7 +51,6 @@ export class DeadLetters {
 
 	private async isKept(deadStream: string, messageID: string) {
 		let start = messageID;
-
 		while (true) {
 			const page = await this.connection.reclaimClient.xRange(
 				deadStream,

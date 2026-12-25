@@ -18,7 +18,6 @@ export class NackReachesSibling extends BrokerDecorator {
 		signal: AbortSignal,
 	): Promise<PreparedConsumer> {
 		this.consumers.push({ sub, deliver });
-
 		return this.inner.prepare(
 			sub,
 			terms,

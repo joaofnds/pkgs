@@ -75,7 +75,6 @@ export class WorkerAttempt {
 
 	private async run(envelope: Envelope, attempt: number): Promise<void> {
 		const outcome = await this.call.run(envelope, attempt);
-
 		switch (outcome.status) {
 			case "handled":
 				if (await this.settlement.acknowledge()) {
@@ -144,13 +143,11 @@ export class WorkerAttempt {
 		source: ParkingSource,
 	): Promise<void> {
 		this.probe.failed(cause, stage);
-
 		return this.ending.giveUp(source);
 	}
 
 	private giveUpUnreadable(cause: unknown): Promise<void> {
 		const unsupported = cause instanceof UnsupportedEnvelopeVersionError;
-
 		return this.giveUp(cause, "envelope", {
 			cause: unsupported ? "unsupported-envelope-version" : "invalid-envelope",
 			messageId: this.delivery.msg.id,

@@ -99,7 +99,6 @@ export class FakeDeliveries {
 		return {
 			isCurrent: () => {
 				this.options.connection.requireConfirming();
-
 				return session.isCurrent();
 			},
 			settle: () => {
@@ -118,7 +117,6 @@ export class FakeDeliveries {
 		frame: Bytes,
 	): void {
 		const { server, instance, lost } = this.options;
-
 		try {
 			server.park(sub, frame, {
 				delivery: `${route}:${id}`,

@@ -30,7 +30,6 @@ export class JetStreamInspector implements JetStreamSession, AsyncDisposable {
 		options: ConnectionOptions = {},
 	): Promise<JetStreamInspector> {
 		const connection = await connect({ servers: brokerUrl(), ...options });
-
 		return new JetStreamInspector(
 			connection,
 			await jetstreamManager(connection),

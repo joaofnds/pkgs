@@ -63,6 +63,7 @@ export const publishDeduplicationCases = {
 				async () => {
 					await producer.emit(fixture.topic, 1, { id: EVENT_ID });
 					const length = await fixture.resources.topicLength();
+
 					return length === 2;
 				},
 				{ afterMs: SHORT_WINDOW_MS },
@@ -83,6 +84,7 @@ export const publishDeduplicationCases = {
 				async () => {
 					await producer.emit(shorter, 1, { id: EVENT_ID });
 					const length = await fixture.resources.topicLength(shorter);
+
 					return length === 2;
 				},
 				{ afterMs: SHORT_WINDOW_MS },

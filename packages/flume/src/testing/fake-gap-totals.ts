@@ -17,7 +17,6 @@ export class FakeGapTotals {
 
 	removed(subscription: SubscriptionAddress, count: RemovedCount): void {
 		const { totals, parked } = this.current(subscription);
-
 		this.totals.set(subscriptionKey(subscription), {
 			subscription: new SubscriptionAddress(subscription),
 			parked,
@@ -37,7 +36,6 @@ export class FakeGapTotals {
 
 	expired(subscription: SubscriptionAddress, count: number): void {
 		const current = this.current(subscription);
-
 		this.totals.set(subscriptionKey(subscription), {
 			...current,
 			parked: { ...current.parked, expired: current.parked.expired + count },

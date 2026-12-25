@@ -16,7 +16,6 @@ export function retryStarts(
 ): RetryStart[] {
 	return runs.slice(1).map((run, index) => {
 		const failed = runs[index];
-
 		return {
 			failedAttempt: failed.deliveryCount,
 			afterMs: run.startedAtMs - failed.startedAtMs,

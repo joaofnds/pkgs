@@ -32,7 +32,6 @@ export class LossCheckingConsumer implements Consumer {
 			deliver,
 			signal,
 		);
-
 		return new LossCheckedReader(prepared, { ...this.options, sub });
 	}
 }

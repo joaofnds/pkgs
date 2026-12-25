@@ -10,7 +10,6 @@ export class DecliningUntilFixed implements EventHandler {
 
 	async handle(event: Event): Promise<void> {
 		this.runs.push([event.id, event.deliveryCount]);
-
 		if (!this.fixed) throw new Error("the card is declined");
 	}
 }

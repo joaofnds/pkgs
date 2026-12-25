@@ -53,7 +53,6 @@ export class NatsDialler {
 		const connection = await this.dialServer(
 			connectionOptions(this.settings, this.instance.random),
 		);
-
 		try {
 			requireMaxPayload(connection.info);
 
@@ -83,7 +82,6 @@ export class NatsDialler {
 				(cause) => this.probe.dialFailed(cause),
 			)
 			.finally(() => this.abandoned.delete(closing));
-
 		this.abandoned.add(closing);
 	}
 }

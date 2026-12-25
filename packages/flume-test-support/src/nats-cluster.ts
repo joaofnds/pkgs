@@ -36,14 +36,12 @@ export class NatsCluster implements AsyncDisposable {
 		const addresses = await Promise.all(
 			NatsCluster.servers.map((server) => this.project.address(server, 8222)),
 		);
-
 		await pollUntil(
 			"every server of the cluster is healthy",
 			async () => {
 				const answers = await Promise.all(
 					addresses.map((address) => fetch(`http://${address}/healthz`)),
 				);
-
 				return answers.every(({ ok }) => ok);
 			},
 			withinMs,

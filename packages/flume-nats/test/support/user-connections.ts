@@ -47,7 +47,6 @@ export class UserConnections {
 			`the one connection of ${this.user} closes`,
 			async () => {
 				const counts = await this.counts();
-
 				return counts.closed === 1 && counts.open === 0;
 			},
 			5_000,
@@ -82,7 +81,6 @@ export class UserConnections {
 			servers: brokerUrl(),
 			authenticator: asUser("sys"),
 		});
-
 		try {
 			return await query(system);
 		} finally {

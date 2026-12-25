@@ -27,13 +27,11 @@ export class TappedRetention extends RetentionSweepDecorator {
 		resource: LostResource,
 	): Promise<void> {
 		this.taps.lost?.(subscription, resource);
-
 		return super.lost(subscription, resource);
 	}
 
 	override observePositions(topic: Topic): Promise<PositionObservation> {
 		const read = () => super.observePositions(topic);
-
 		return this.taps.observe?.(read) ?? read();
 	}
 }

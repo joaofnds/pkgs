@@ -13,7 +13,6 @@ export class RecordedChecks {
 
 	readonly met = (): boolean | Promise<boolean> => {
 		this.checkedAfterMs.push(this.clock.monotonicNow() - this.madeAtMs);
-
 		return this.answer();
 	};
 }

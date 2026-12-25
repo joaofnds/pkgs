@@ -8,7 +8,6 @@ export function untilTwoSweepsEnd(
 	turns: SweepTurns,
 ): Promise<void> {
 	const ended = turns.of(fixture.topic);
-
 	return fixture.until(
 		"two more sweeps of the topic end",
 		() => turns.of(fixture.topic) >= ended + 2,

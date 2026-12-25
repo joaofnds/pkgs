@@ -33,7 +33,6 @@ export function parseSubscribeOptions({
 		"subscription",
 		InvalidDeclarationError,
 	);
-
 	return {
 		retry: retryPolicy(retry),
 		delivery,

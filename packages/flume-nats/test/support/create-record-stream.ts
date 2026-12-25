@@ -16,7 +16,6 @@ export async function createRecordStream(
 			random: new SystemRandom(),
 		}),
 	});
-
 	await new Declarer(topology).declare({
 		topics: declaration(uniqueTestTopic().topic).topics,
 		subscriptions: [],

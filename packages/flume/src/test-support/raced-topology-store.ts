@@ -31,7 +31,6 @@ export class RacedTopologyStore extends FakeTopologyStore {
 
 	override createTopic(declaration: TopicDeclaration): Promise<PresentTopic> {
 		this.fakeServer.seedTopic(declaration.topic, this.topicSettings);
-
 		return super.createTopic(declaration);
 	}
 
@@ -44,7 +43,6 @@ export class RacedTopologyStore extends FakeTopologyStore {
 			this.positionSettings,
 			this.racer.id,
 		);
-
 		return super.createPosition(subscription, start);
 	}
 }

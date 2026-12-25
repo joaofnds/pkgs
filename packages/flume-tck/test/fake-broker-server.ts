@@ -36,7 +36,6 @@ export function fakeBrokerServer({
 
 		return decorate(healthy);
 	};
-
 	return {
 		clock,
 		random: new FakeRandom(),

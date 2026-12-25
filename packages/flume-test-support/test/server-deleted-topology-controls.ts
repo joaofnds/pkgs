@@ -7,7 +7,6 @@ export function serverDeletedTopologyControls(
 	clock: FakeClock,
 ): DeletedTopologyControls {
 	const topic = "orders";
-
 	return {
 		clock,
 		random: new FakeRandom(),

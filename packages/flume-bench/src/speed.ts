@@ -23,7 +23,6 @@ export interface SpeedReport {
 /** Emits as fast as one instance can, then handles what waited with handlers that return at once. */
 export async function speed(controls: SpeedControls): Promise<SpeedReport> {
 	await handling(controls, () => {}).declare();
-
 	return {
 		emitsPerSecond: await emitsPerSecond(controls),
 		handledPerSecond: await handledPerSecond(controls),

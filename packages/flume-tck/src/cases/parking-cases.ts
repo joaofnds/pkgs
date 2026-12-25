@@ -162,7 +162,6 @@ export const parkingCases = {
 	"ends a subscription as lost when its park finds the parking deleted outside flume":
 		async (fixture: ContractFixture) => {
 			const parking = await parkedIntoDeletedParking(fixture, "order-1");
-
 			assertClaim({
 				claim:
 					"the park that found the parking deleted ends the subscription as lost",

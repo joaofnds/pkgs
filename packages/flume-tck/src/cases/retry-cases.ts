@@ -234,7 +234,6 @@ export const retryCases = {
 	"parks a delivery lost in transit on its last attempt as delivery-limit, without running it":
 		async (fixture: ContractFixture) => {
 			const outcome = await parkedAfterALostDelivery(fixture, 1);
-
 			assertClaim({
 				claim:
 					"the lost attempt counts, so the delivery read again past its only attempt parks as delivery-limit with its count and never runs",
@@ -246,7 +245,6 @@ export const retryCases = {
 	"parks a delivery lost in transit as exhausted when its handler fails at its last count, after fewer runs than its maximum attempts":
 		async (fixture: ContractFixture) => {
 			const outcome = await parkedAfterALostDelivery(fixture, 2);
-
 			assertClaim({
 				claim:
 					"the lost attempt counts, so the handler runs only at the last count and the delivery parks as exhausted with that count",

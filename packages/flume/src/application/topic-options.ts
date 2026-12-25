@@ -13,6 +13,5 @@ export function parseTopicOptions({
 	...unsupported
 }: TopicOptions) {
 	refuseUnsupportedOptions(unsupported, "topic", InvalidDeclarationError);
-
 	return { retention, deduplicationWindowMs };
 }

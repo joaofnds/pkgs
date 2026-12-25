@@ -53,7 +53,6 @@ export class StreamDriver {
 
 	async payloads() {
 		const entries = await this.client.xRange(this.stream, "-", "+");
-
 		return entries?.map(({ message }) => message.payload);
 	}
 
@@ -63,13 +62,11 @@ export class StreamDriver {
 
 	async deliveries(id: string) {
 		const [entry] = await this.pending(id);
-
 		return entry.deliveriesCounter;
 	}
 
 	async isPending(id: string) {
 		const pending = await this.pending(id);
-
 		return pending.length > 0;
 	}
 
@@ -88,7 +85,6 @@ export class StreamDriver {
 	async untilDisconnected(name: string) {
 		await until(async () => {
 			const clients = await this.client.clientList();
-
 			return clients.every((client) => client.name !== name);
 		});
 	}
@@ -102,14 +98,12 @@ export class StreamDriver {
 	async untilReadEnds(name: string) {
 		await until(async () => {
 			const isReading = await this.isReading(name);
-
 			return !isReading;
 		});
 	}
 
 	private async isReading(name: string) {
 		const clients = await this.client.clientList();
-
 		return clients.some(
 			(client) => client.name === name && client.flags.includes("b"),
 		);
@@ -175,13 +169,11 @@ export class StreamDriver {
 
 	async deadPayloads() {
 		const letters = await this.deadLetters();
-
 		return letters?.map(({ fields }) => fields.payload);
 	}
 
 	async deadLetters() {
 		const entries = await this.client.xRange(this.deadStream, "-", "+");
-
 		return entries?.map(({ id, message }) => ({ id, fields: { ...message } }));
 	}
 

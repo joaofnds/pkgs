@@ -33,6 +33,5 @@ export async function untilCommitted<T>(
 
 function contentionDelayMs(random: Random, aborted: number): number {
 	const ceiling = Math.min(MAX_DELAY_MS, INITIAL_DELAY_MS * 2 ** (aborted - 1));
-
 	return Math.floor(random.fraction() * ceiling);
 }

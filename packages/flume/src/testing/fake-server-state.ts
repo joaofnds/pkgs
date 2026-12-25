@@ -96,7 +96,6 @@ export class FakeServerState {
 
 	adoptClock(instanceClock: Clock): Clock {
 		this.clock ??= instanceClock;
-
 		return this.clock;
 	}
 
@@ -214,7 +213,6 @@ export class FakeServerState {
 
 	failTopicDeletesWith(error: unknown): () => void {
 		this.topicDeleteError = error;
-
 		return () => {
 			this.topicDeleteError = undefined;
 		};
@@ -316,7 +314,6 @@ export class FakeServerState {
 
 	failPositionCreatesWith(error: unknown): () => void {
 		this.positionCreateError = error;
-
 		return () => {
 			this.positionCreateError = undefined;
 		};
@@ -368,7 +365,6 @@ export class FakeServerState {
 
 	failPositionDeletesWith(error: unknown): () => void {
 		this.positionDeleteError = error;
-
 		return () => {
 			this.positionDeleteError = undefined;
 		};
@@ -459,7 +455,6 @@ export class FakeServerState {
 
 	publishedTo(topic: Topic | string): readonly PublishedMessage[] {
 		const stored = typeof topic === "string" ? new Topic(topic) : topic;
-
 		return this.publishes.filter((message) => message.topic.equals(stored));
 	}
 
@@ -480,7 +475,6 @@ export class FakeServerState {
 
 	private entry(entry: Omit<GroupEntry, "id">): GroupEntry {
 		this.sequence += 1;
-
 		return { id: `${this.sequence}`, ...entry };
 	}
 
@@ -523,6 +517,5 @@ function sweptGaps(
 			bound: "exact",
 		},
 	];
-
 	return counts.filter(({ count }) => count > 0);
 }

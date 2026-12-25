@@ -197,7 +197,6 @@ export class Dispatcher {
 			const cancelTimer = deadline.onExpiry(() =>
 				resolve(Promise.try(expired)),
 			);
-
 			operation.then(
 				(value) => {
 					cancelTimer();

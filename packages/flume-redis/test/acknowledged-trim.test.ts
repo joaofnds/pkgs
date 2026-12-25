@@ -123,7 +123,6 @@ describe(AcknowledgedTrim, () => {
 				"the first run empties the stream",
 				async () => {
 					const ids = await server.streams.ids(stream);
-
 					return ids.length === 0;
 				},
 				5_000,
@@ -161,7 +160,6 @@ describe(AcknowledgedTrim, () => {
 					"the first run empties the stream",
 					async () => {
 						const ids = await server.streams.ids(stream);
-
 						return ids.length === 0;
 					},
 					5_000,
@@ -206,7 +204,6 @@ describe(AcknowledgedTrim, () => {
 				"the second run takes the key",
 				async () => {
 					const existing = await control.exists(key);
-
 					return existing === 1;
 				},
 				5_000,

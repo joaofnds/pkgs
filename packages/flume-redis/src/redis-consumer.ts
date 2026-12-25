@@ -159,7 +159,6 @@ export class RedisConsumer implements PreparedConsumer {
 	private async readOnce(free: number): Promise<void> {
 		const left =
 			this.redeliveries.dueInMs > 0 ? free : await this.takeRedeliveries(free);
-
 		if (left > 0) await this.readTopic(left);
 	}
 
@@ -236,7 +235,6 @@ export class RedisConsumer implements PreparedConsumer {
 
 	private dispatchAll(batch: readonly RedisDeliveredMessage[]): number {
 		for (const msg of batch) this.slots.run(msg, this.deliver);
-
 		return batch.length;
 	}
 }

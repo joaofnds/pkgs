@@ -23,7 +23,6 @@ export class SpyMemoryInfo {
 
 	readonly read = (): Promise<string> => {
 		this.reads += 1;
-
 		return this.reply();
 	};
 }

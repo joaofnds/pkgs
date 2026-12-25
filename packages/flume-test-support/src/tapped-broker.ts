@@ -38,7 +38,6 @@ export class TappedBroker extends BrokerDecorator {
 
 	override publish(topic: Topic, body: Bytes, eventId: EventId): Promise<void> {
 		const send = () => super.publish(topic, body, eventId);
-
 		return this.taps.publish?.(send) ?? send();
 	}
 

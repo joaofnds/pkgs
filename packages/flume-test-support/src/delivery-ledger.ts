@@ -85,7 +85,6 @@ export class DeliveryLedger {
 			random: this.random,
 			probe: new SilentProbe(),
 		});
-
 		return {
 			flume,
 			subscribe: (subscription, options = {}) =>
@@ -213,7 +212,6 @@ export class DeliveryLedger {
 		}: LedgerEmitOptions,
 	): Promise<void> {
 		const emission = this.recorded({ topic, key });
-
 		try {
 			await flume.emit(topic, payload, { id: emission.eventId });
 			emission.settleAs("confirmed");
@@ -330,7 +328,6 @@ export class DeliveryLedger {
 			},
 			{ delivery: sub.delivery, instanceId },
 		);
-
 		try {
 			const { ledgerKey: key, ledgerTopic } = readLedgerPayload(
 				message.body,

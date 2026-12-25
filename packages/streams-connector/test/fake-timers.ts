@@ -73,7 +73,6 @@ export class FakeTimers implements Timers {
 	/** Ends the pauses of `ms`, once there are `times` of them. */
 	async elapse(ms: number, times = 1) {
 		await this.untilPaused(ms, times);
-
 		for (const pause of this.pausesOf(ms)) pause.end();
 	}
 
@@ -96,7 +95,6 @@ export class FakeTimers implements Timers {
 	/** Lets `ms` pass at once, as it does for a process that is blocked. */
 	block(ms: number) {
 		this.time += ms;
-
 		for (const pause of this.pauses) {
 			if (pause.endsAt <= this.time) pause.end();
 		}

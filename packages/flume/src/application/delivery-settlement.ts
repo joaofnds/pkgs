@@ -60,7 +60,6 @@ export class DeliverySettlement {
 
 	async park(source: ParkingSource): Promise<void> {
 		const { sub, msg, signal, cutoff } = this.delivery;
-
 		try {
 			const frame = new DeadLetter({
 				body: msg.body,

@@ -98,7 +98,6 @@ function envelopeIn(body: Uint8Array): Envelope {
 
 function writeMetadata(details: ParkingDetails): Record<string, unknown> {
 	const { source, destination, deliveryCount, parkedAt } = details;
-
 	return {
 		cause: source.cause,
 		...(!readable(source) && {

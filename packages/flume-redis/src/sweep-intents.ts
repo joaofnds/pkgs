@@ -51,7 +51,6 @@ export class SweepIntents {
 		{ find, increment }: IntentLosses<Loss>,
 	): Promise<readonly Loss[]> {
 		const intents = sweepIntentKey(topic);
-
 		return this.transactions.runSweepWork(async (connection) => {
 			await connection.watch(intents);
 
@@ -101,7 +100,6 @@ export class SweepIntents {
 		sweep: TopicSweep,
 	): Promise<void> {
 		const intent = { topic: sweep.topic, id };
-
 		return park === undefined
 			? this.settleTopicTrim(intent, sweep)
 			: this.settleParkingTrim(intent, { group: park, sweep });
@@ -115,7 +113,6 @@ export class SweepIntents {
 			find: (connection) => unknownGaps(connection, topic),
 			increment: gapIncrement,
 		});
-
 		for (const gap of gaps) counted(gap);
 	}
 
@@ -127,14 +124,12 @@ export class SweepIntents {
 			find: async () => unknownExpiries(sweep.topic, group),
 			increment: expiryIncrement,
 		});
-
 		for (const expiry of expiries) sweep.expired(expiry);
 	}
 }
 
 function unknownExpiries(topic: Topic, group: string): readonly ParkedExpiry[] {
 	const subscription = maybeSubscriptionOfGroup(topic, group);
-
 	return subscription === undefined
 		? []
 		: [{ subscription, count: 1, bound: "unknown" }];

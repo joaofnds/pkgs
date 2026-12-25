@@ -36,7 +36,6 @@ export class FakeConsumers {
 		for (const consumer of this.prepared) {
 			if (affected(consumer.sub)) consumer.markLost(cause);
 		}
-
 		if (this.connection.connected) this.endLost();
 	}
 

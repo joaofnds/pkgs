@@ -14,7 +14,6 @@ export function refreshingOnOneSlot(
 	handler: EventHandler,
 ): SubscriptionHealth {
 	app.topic(fixture.topic, { retention: SHORTEST_WINDOW });
-
 	return app.on(fixture.subscription("refresh-cache"), handler, {
 		delivery: DeliveryMode.Broadcast,
 		leaseMs: MIN_LEASE_MS,

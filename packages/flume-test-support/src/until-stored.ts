@@ -11,7 +11,6 @@ export function untilStored(
 		"an emit is stored",
 		async () => {
 			const outcome = await outcomeOf(emit());
-
 			return outcome === "stored";
 		},
 		withinMs,

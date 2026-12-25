@@ -70,7 +70,6 @@ export class ServiceRun {
 
 	private async finished(child: Bun.Subprocess): Promise<number> {
 		this.child = child;
-
 		try {
 			return await child.exited;
 		} finally {

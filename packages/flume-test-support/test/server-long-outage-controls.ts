@@ -9,7 +9,6 @@ export function serverLongOutageControls(
 	clock: FakeClock,
 ): LongOutageControls {
 	const connections = new ServerConnections(server);
-
 	return {
 		clock,
 		random: new FakeRandom(),

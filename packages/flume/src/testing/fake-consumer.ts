@@ -43,7 +43,6 @@ export class FakeConsumer implements PreparedConsumer {
 
 	maybeReading(): GroupMember | undefined {
 		const member = this.membership?.member;
-
 		return member?.stopping ? undefined : member;
 	}
 

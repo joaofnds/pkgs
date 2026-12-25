@@ -23,6 +23,5 @@ export async function parkingCalls(
 
 export function refusedAs(reason: ParkingRejectedReason): ParkingCalls {
 	const refusal = `ParkingRejectedError: ${reason}`;
-
 	return { listed: refusal, redriven: refusal };
 }

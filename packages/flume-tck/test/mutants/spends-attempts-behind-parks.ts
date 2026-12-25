@@ -3,7 +3,6 @@ import { altered, TappedBroker } from "@joaofnds/flume-test-support";
 
 export function spendsAttemptsBehindParks(healthy: Broker): Broker {
 	let parkedSinceLastDelivery = false;
-
 	return new TappedBroker(healthy, {
 		delivered: (sub, msg) => {
 			const spent = parkedSinceLastDelivery ? sub.retry.maxAttempts : 0;

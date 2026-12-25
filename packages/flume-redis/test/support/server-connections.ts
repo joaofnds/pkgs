@@ -29,13 +29,11 @@ export class ServerConnections {
 			`${count} connections are open`,
 			async () => {
 				const connections = await this.of(instanceId);
-
 				return connections.length === count;
 			},
 			5_000,
 			this.clock,
 		);
-
 		return this.of(instanceId);
 	}
 
@@ -94,7 +92,6 @@ export class ServerConnections {
 			"a read waits on the server",
 			async () => {
 				const readers = await this.waitingReaderIdsOf(instance.id);
-
 				return readers.some((id) => !apartFrom.includes(id));
 			},
 			15_000,
@@ -107,7 +104,6 @@ export class ServerConnections {
 			"no read waits on the server",
 			async () => {
 				const readers = await this.waitingReaderIdsOf(instanceId);
-
 				return readers.length === 0;
 			},
 			5_000,
@@ -120,7 +116,6 @@ export class ServerConnections {
 			"an emit waits for its replicas",
 			async () => {
 				const clients = await this.client.clientList();
-
 				return clients.some(
 					({ name, flags, cmd }) =>
 						/^flume:.*:publish(:\d+)?$/.test(name) &&

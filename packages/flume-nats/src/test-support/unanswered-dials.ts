@@ -5,7 +5,6 @@ export class UnansweredDials {
 
 	readonly dial = (options?: ConnectionOptions): Promise<NatsConnection> => {
 		this.servers.push(options?.servers);
-
 		return new Promise(() => {});
 	};
 }

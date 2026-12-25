@@ -14,7 +14,6 @@ export class DirectBrokers {
 
 	broker(): Promise<Broker> {
 		this.shared ??= this.connected();
-
 		return this.shared;
 	}
 

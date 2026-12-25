@@ -102,7 +102,6 @@ class DeletedTopologyRun {
 
 	private subscribe(app: LedgerInstance): LedgerDestination {
 		app.flume.topic(this.controls.topic);
-
 		return subscribeEffects({
 			ledger: this.ledger,
 			app,

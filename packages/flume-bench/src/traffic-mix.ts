@@ -27,6 +27,5 @@ export function handlerMsOf(index: number): number {
 
 function shareOf(shares: readonly Share[], index: number): number {
 	const place = (index * STRIDE) % 100;
-
 	return shares.find(({ upTo }) => place < upTo)?.value ?? 0;
 }

@@ -8,7 +8,6 @@ export function handsBackWhenFenced(
 	return new TappedBroker(healthy, {
 		delivered: (_sub, msg) => {
 			newest.set(msg.id, msg);
-
 			return altered(msg, {
 				nack: async (delayMs) => {
 					const hold = await msg.nack(delayMs);

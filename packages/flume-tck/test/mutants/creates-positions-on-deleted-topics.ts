@@ -14,7 +14,6 @@ export class CreatesPositionsOnDeletedTopics extends TopologyStoreDecorator {
 		subscription: Subscription,
 	): Promise<PresentPosition> {
 		this.server.seedPosition(subscription, []);
-
 		return { kind: "present", settings: [] };
 	}
 }

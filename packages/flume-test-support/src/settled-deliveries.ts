@@ -21,7 +21,6 @@ export function nothingPending(
 			const counts = await Promise.all(
 				destinations.map((destination) => pending.count(destination)),
 			);
-
 			return counts.every((count) => count === 0);
 		},
 		settleWithinMs,

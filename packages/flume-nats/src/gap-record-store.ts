@@ -68,7 +68,6 @@ export class GapRecordStore {
 			JSON.stringify({ ...record, ...written }),
 			{ expect: { lastSubjectSequence: sequence } },
 		);
-
 		return published.seq;
 	}
 
@@ -77,7 +76,6 @@ export class GapRecordStore {
 		resource: LostResource,
 	): Promise<void> {
 		const { clock, random } = this.instance;
-
 		for (let write = 1; ; write += 1) {
 			if (await this.addLoss(subscription, resource)) return;
 

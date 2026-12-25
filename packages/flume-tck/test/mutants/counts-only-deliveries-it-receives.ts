@@ -3,7 +3,6 @@ import { altered, TappedBroker } from "@joaofnds/flume-test-support";
 
 export function countsOnlyDeliveriesItReceives(healthy: Broker): Broker {
 	const received = new Map<string, number>();
-
 	return new TappedBroker(healthy, {
 		delivered: (_sub, msg) => {
 			const earlier = received.get(msg.id);

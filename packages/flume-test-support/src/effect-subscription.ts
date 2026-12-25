@@ -42,6 +42,5 @@ export function subscribeEffects({
 			},
 		},
 	});
-
 	return destination;
 }

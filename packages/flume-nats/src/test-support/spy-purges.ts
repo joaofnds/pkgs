@@ -7,7 +7,6 @@ export class SpyPurges implements PurgingManager {
 	readonly streams = {
 		purge: async (_stream: string, options?: PurgeOpts) => {
 			this.requested.push(options);
-
 			return { success: true, purged: 0 };
 		},
 	};

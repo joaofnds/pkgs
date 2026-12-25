@@ -115,14 +115,13 @@ export class SweptSubscription {
 
 	async pastLastParked(): Promise<number> {
 		const info = await this.inspector.manager.streams.info(this.parkingStream);
-
 		const parkedAtMs = await this.parkedAt(info.state.last_seq);
+
 		return parkedAtMs + 1;
 	}
 
 	async stillParked(): Promise<number[]> {
 		const sequences: number[] = [];
-
 		for (let from = 1; ; from = (sequences.at(-1) ?? 0) + 1) {
 			const message = await this.inspector.manager.streams.getMessage(
 				this.parkingStream,

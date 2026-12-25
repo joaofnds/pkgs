@@ -110,7 +110,6 @@ export class RetiredOrders {
 			"the publish markers and acknowledged trim throttles expire",
 			async () => {
 				const keys = await this.keys();
-
 				return keys.length === this.recordKeys.length;
 			},
 		);

@@ -14,7 +14,6 @@ export async function refusedWithin(
 		`an emit refuses with reason ${reason}`,
 		async () => {
 			const outcome = await outcomeOf(flume.emit(topic, 1));
-
 			return outcome === reason;
 		},
 		5_000,

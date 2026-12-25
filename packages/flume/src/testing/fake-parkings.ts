@@ -86,7 +86,6 @@ export class FakeParkings {
 		{ after, limit }: ParkingPage,
 	): readonly ParkedEntry[] {
 		const last = after === undefined ? -1 : listedPosition(after);
-
 		return this.framesOf(subscription)
 			.filter(({ position }) => position > last)
 			.slice(0, limit)

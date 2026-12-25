@@ -111,7 +111,6 @@ class PausedBroadcastRun {
 			"the paused instance's position is removed",
 			async () => {
 				const kept = await positions.has(position);
-
 				return !kept;
 			},
 			removedWithinMs,

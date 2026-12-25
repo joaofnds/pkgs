@@ -124,7 +124,6 @@ describe(Flume, () => {
 		])("when it %s a broadcast subscription", (_, options) => {
 			beforeEach(async () => {
 				registerCharge(flume, { delivery: DeliveryMode.Broadcast });
-
 				await flume.declare(options);
 			});
 

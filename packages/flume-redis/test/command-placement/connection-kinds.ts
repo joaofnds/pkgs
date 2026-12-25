@@ -267,6 +267,5 @@ export function connectionKindsSeen(
 	const seen = new Set(
 		sent.map(({ connection }) => connectionKindOf(connection)),
 	);
-
 	return CONNECTION_KINDS.filter((kind) => seen.has(kind));
 }

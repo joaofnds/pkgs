@@ -30,7 +30,6 @@ export class FakeParkingStore implements ParkingStore {
 		signal: AbortSignal,
 	): Promise<readonly ParkedEntry[]> {
 		await this.answered(signal);
-
 		return this.server.parkedEntries(subscription, page);
 	}
 
@@ -41,7 +40,6 @@ export class FakeParkingStore implements ParkingStore {
 		signal: AbortSignal,
 	): Promise<RedriveOutcome> {
 		await this.answered(signal);
-
 		return this.server.redrive(
 			subscription,
 			page,

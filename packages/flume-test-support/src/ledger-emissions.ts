@@ -43,7 +43,6 @@ export class LedgerEmissions {
 			.map((emission) => this.maybeEmission(emission))
 			.filter((recorded) => recorded !== undefined)
 			.filter(({ outcome }) => outcome === "confirmed");
-
 		return new Map(
 			confirmed.map(({ key, topic, eventId }) => [key, { topic, eventId }]),
 		);

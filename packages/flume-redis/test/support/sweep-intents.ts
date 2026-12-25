@@ -43,7 +43,6 @@ export class SweepIntents {
 			"every intent is older than twice the period",
 			async () => {
 				const nowMs = await this.server.timeMs();
-
 				return nowMs - 2 * periodMs > lastAtMs;
 			},
 			5_000,

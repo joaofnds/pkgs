@@ -48,7 +48,6 @@ export class InstancePositions {
 
 	async delete(position: InstancePosition): Promise<void> {
 		const stream = topicStreamKey(position.subscription.topic);
-
 		await this.permissions.attempt(position.subscription.topic, (steps) =>
 			steps.run(`delete broadcast positions of ${stream}`, () =>
 				destroyGroup(this.control, {
@@ -105,7 +104,6 @@ function activityOf(
 	instanceId: string,
 ): PositionActivity {
 	const reader = consumers.find(({ name }) => name === instanceId);
-
 	return reader === undefined
 		? { kind: "marked", mark: NO_READER }
 		: { kind: "idle", idleMs: reader.idle };

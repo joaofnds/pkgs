@@ -39,7 +39,6 @@ export class RecordStream {
 			`server time passes ${ms}`,
 			async () => {
 				const nowMs = await this.serverTimeMs();
-
 				return nowMs > ms;
 			},
 			SERVER_CLOCK_WAIT_MS,

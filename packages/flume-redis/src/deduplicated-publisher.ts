@@ -65,7 +65,6 @@ export class DeduplicatedPublisher implements Publisher {
 			fields: { [ENVELOPE_FIELD]: asBuffer(body) },
 			eventId,
 		};
-
 		return this.pool
 			.run(async (link) => {
 				await this.store(link, emit);
@@ -85,7 +84,6 @@ export class DeduplicatedPublisher implements Publisher {
 		emit: Emit,
 	): Promise<void> {
 		const { clock, random } = this.instance;
-
 		try {
 			await untilCommitted(() => storeOnce(link, emit), {
 				clock,

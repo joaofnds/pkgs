@@ -39,7 +39,6 @@ export class RecordEntries {
 		entryAt: EntryAt,
 	): Promise<Bytes> {
 		const key = entryKey(address);
-
 		return topologyWrite(this.control, async () => {
 			if (address.kind === "subscription") {
 				await this.index(address.subscription);
@@ -57,7 +56,6 @@ export class RecordEntries {
 		{ current, next }: EntryReplacement,
 	): Promise<boolean> {
 		const key = entryKey(address);
-
 		return topologyWrite(this.transactions, () =>
 			this.transactions.run(async (connection) => {
 				await connection.watch(key);
@@ -76,7 +74,6 @@ export class RecordEntries {
 		const groups = await topologyRead(this.control, () =>
 			this.control.sMembers(subscriptionIndexKey(topic)),
 		);
-
 		return groups.flatMap(
 			(group) => maybeSubscriptionOfGroup(topic, group) ?? [],
 		);
@@ -95,7 +92,6 @@ export class RecordEntries {
 		const earlier = await this.control
 			.withTypeMapping(BINARY_REPLIES)
 			.set(key, asBuffer(entry), { condition: "NX", GET: true });
-
 		return Buffer.isBuffer(earlier) ? earlier : entry;
 	}
 }

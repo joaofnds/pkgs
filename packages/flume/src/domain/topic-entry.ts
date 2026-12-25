@@ -39,7 +39,6 @@ export class TopicEntry extends TopologyEntry<TopicSettings> {
 		deduplicationWindowMs,
 	}: TopicDeclaration): TopicSettings {
 		const { strategy, maxAgeMs } = retention;
-
 		return withLimits({ strategy, maxAgeMs, deduplicationWindowMs }, retention);
 	}
 
@@ -62,7 +61,6 @@ export class TopicEntry extends TopologyEntry<TopicSettings> {
 
 	reconciledTo(declaration: TopicDeclaration): TopicEntry {
 		this.requireSameStrategy(declaration);
-
 		return new TopicEntry({
 			...this.props(),
 			settings: TopicEntry.settingsOf(declaration),

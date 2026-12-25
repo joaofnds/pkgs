@@ -74,6 +74,5 @@ export function casesFor({
 		"byte limit refusal": refusals,
 		...shared
 	} = contractCases;
-
 	return { ...shared, "byte limit": capsTopicBytes ? limits : refusals };
 }

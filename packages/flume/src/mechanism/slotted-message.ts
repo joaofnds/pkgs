@@ -28,7 +28,6 @@ export class SlottedMessage implements DeliveredMessage {
 
 	ack(): Promise<void> {
 		this.acknowledging();
-
 		return this.message.ack();
 	}
 

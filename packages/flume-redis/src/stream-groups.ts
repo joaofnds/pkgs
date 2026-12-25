@@ -25,7 +25,6 @@ export async function requireDeleted(
 	const deleted = await streamDeleted(connection, stream).catch(() => {
 		throw cause;
 	});
-
 	if (!deleted) throw cause;
 }
 

@@ -6,7 +6,6 @@ export async function whileDown<T>(
 	act: () => Promise<T>,
 ): Promise<T> {
 	await fault.takeDown();
-
 	try {
 		return await act();
 	} finally {

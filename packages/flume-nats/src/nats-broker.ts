@@ -232,7 +232,6 @@ export class NatsBroker implements Broker {
 			random: this.instance.random,
 			signal,
 		});
-
 		this.probe.connected();
 	}
 

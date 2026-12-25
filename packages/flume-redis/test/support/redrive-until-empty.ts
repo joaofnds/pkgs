@@ -6,7 +6,6 @@ export async function redriveUntilEmpty(
 	subscription: SubscriptionAddress,
 ): Promise<void> {
 	let moved: number;
-
 	do {
 		({ moved } = await broker.parking.redrive(
 			subscription,

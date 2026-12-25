@@ -99,7 +99,6 @@ async function trimChunk(
 		})
 		.set(unparkMarkKey(subscription), "", { PX: MARK_TTL_MS })
 		.execTyped();
-
 	return { removed: Number(removed), intent: String(intent) };
 }
 

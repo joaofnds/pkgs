@@ -26,7 +26,6 @@ export async function inProcessAnswers(
 	connection.subscribe(subject, {
 		callback: (_, request) => {
 			requests++;
-
 			if (answer !== undefined) request.respond(answer);
 		},
 	});

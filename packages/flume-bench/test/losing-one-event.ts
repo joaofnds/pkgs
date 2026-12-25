@@ -3,7 +3,6 @@ import { TappedBroker } from "@joaofnds/flume-test-support";
 
 export function losingOneEvent(factory: BrokerFactory): BrokerFactory {
 	let lost = false;
-
 	return (instance) =>
 		new TappedBroker(factory(instance), {
 			publish: async (send) => {

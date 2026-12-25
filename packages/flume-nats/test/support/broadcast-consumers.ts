@@ -44,7 +44,6 @@ export class BroadcastConsumers {
 				random: new SystemRandom(),
 			},
 		}).createPosition(this.subscription, "new");
-
 		return instancePositionName({
 			subscription: this.subscription,
 			instanceId,
@@ -58,6 +57,7 @@ export class BroadcastConsumers {
 		);
 
 		const message = await gone.next({ expires: 5_000 });
+
 		return message !== null;
 	}
 

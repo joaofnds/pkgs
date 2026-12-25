@@ -45,7 +45,6 @@ export class Declarer {
 		for (const topic of recreate.topics) {
 			await this.topics.requireRecreatable(topic);
 		}
-
 		return this.rulesCreatingWith(this.deploying, recreate).apply(declaration);
 	}
 

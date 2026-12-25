@@ -17,7 +17,6 @@ export function withStreamCalls(
 			return typeof value === "function" ? value.bind(target) : value;
 		},
 	});
-
 	return new Proxy(manager, {
 		get(target, property) {
 			if (property === "streams") return streams;

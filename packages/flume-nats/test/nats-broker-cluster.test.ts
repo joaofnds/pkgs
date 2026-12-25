@@ -118,7 +118,6 @@ describe(NatsBroker, () => {
 			const stores = await Promise.all(
 				urls.map(async (url) => {
 					const inspector = opened.use(await clusterInspector([url]));
-
 					return new NatsTopologyStore({
 						session: () => inspector,
 						replicas: 3,

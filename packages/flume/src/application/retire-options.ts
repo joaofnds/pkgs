@@ -9,6 +9,5 @@ export function parseRetireOptions({
 	...unsupported
 }: RetireOptions) {
 	refuseUnsupportedOptions(unsupported, "retire");
-
 	return parseCallBounds("retire", { signal, deadlineMs });
 }

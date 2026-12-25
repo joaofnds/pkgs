@@ -31,6 +31,5 @@ export async function failsUnderItsMutant(
 			contractCase,
 		),
 	);
-
 	expect(failedOn(failure)).toBe(mutant.failsOn);
 }

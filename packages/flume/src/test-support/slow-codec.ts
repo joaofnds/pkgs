@@ -11,7 +11,6 @@ export class SlowCodec extends JsonCodec {
 
 	override encodeInto(value: unknown, destination: Bytes): number {
 		this.clock.advance(this.encodeMs);
-
 		return super.encodeInto(value, destination);
 	}
 }

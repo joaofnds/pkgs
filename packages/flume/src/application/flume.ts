@@ -237,7 +237,6 @@ export class Flume {
 
 	status(): FlumeStatus {
 		const { connected, memory } = this.broker;
-
 		return {
 			connected,
 			memory: memory && memoryStatus(memory),
@@ -308,7 +307,6 @@ export class Flume {
 			{ operation: "parked", target, options },
 			(address, page, bounded) => this.parking.list(address, page, bounded),
 		);
-
 		return entries.map(parkedMessage);
 	}
 
@@ -320,7 +318,6 @@ export class Flume {
 			{ operation: "redrive", target, options },
 			(address, page, bounded) => this.parking.redrive(address, page, bounded),
 		);
-
 		return { moved, skipped: skipped.map(parkedMessage) };
 	}
 

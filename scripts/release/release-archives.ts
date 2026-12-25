@@ -15,7 +15,6 @@ export class ReleaseArchives {
 		const checksums = await Promise.all(
 			libraries.map((library) => this.packOne(library)),
 		);
-
 		await writeFile(
 			join(this.directory, CHECKSUMS),
 			checksums.map((checksum) => `${checksum}\n`).join(""),
@@ -41,13 +40,11 @@ export class ReleaseArchives {
 			["pm", "pack", "--ignore-scripts", "--destination", this.directory],
 			{ cwd: folderOf(library), timeout: PACK_TIMEOUT_MS },
 		);
-
 		return this.checksumOf(await archiveOf(library));
 	}
 
 	private async checksumOf(archive: string): Promise<string> {
 		const bytes = await readFile(join(this.directory, archive));
-
 		return `${createHash("sha256").update(bytes).digest("hex")}  ${archive}`;
 	}
 }
@@ -57,6 +54,5 @@ async function archiveOf(library: Library): Promise<string> {
 		join(folderOf(library), "package.json"),
 		"utf8",
 	);
-
 	return `joaofnds-${library}-${JSON.parse(manifest).version}.tgz`;
 }

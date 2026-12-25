@@ -44,7 +44,6 @@ export class PromptReader {
 			"a control topic removes the event its only subscription acknowledged",
 			async () => {
 				const stored = await this.fixture.resources.topicLength(this.control);
-
 				return stored === 0;
 			},
 		);

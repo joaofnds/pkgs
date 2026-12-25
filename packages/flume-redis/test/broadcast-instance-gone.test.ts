@@ -145,7 +145,6 @@ describe(RedisBroker, () => {
 					"the group of the gone instance is destroyed",
 					async () => {
 						const names = await groups.names(topic);
-
 						return !names.includes(gone);
 					},
 					REMOVED_WITHIN_MS,

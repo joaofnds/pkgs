@@ -55,7 +55,6 @@ export class RecreatedPositions {
 		sub: Subscription,
 	): Promise<RunningConsumer> {
 		await this.topology.createPosition(sub, "new");
-
 		return consume(
 			new PositionRecreatingConsumer({
 				consumer,

@@ -9,7 +9,6 @@ export function dropsAcknowledgementOnceFenced(healthy: Broker): Broker {
 
 function droppingItsAckOnceFenced(msg: DeliveredMessage): DeliveredMessage {
 	let fenced = false;
-
 	return altered(msg, {
 		extend: async () => {
 			const hold = await msg.extend();

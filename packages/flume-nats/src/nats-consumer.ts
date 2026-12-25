@@ -195,7 +195,6 @@ export class NatsConsumer implements PreparedConsumer {
 
 	private pullFailed(route: NatsRoute, cause: unknown): void {
 		const ending = classifyPullError(cause);
-
 		if (ending === "lost") {
 			this.end("lost", new TopologyLostError({ lost: ["messages"], cause }));
 		} else if (ending === "failed") {

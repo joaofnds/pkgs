@@ -15,7 +15,6 @@ export class PositionInspector {
 
 	info(): Promise<ConsumerInfo> {
 		const { stream, consumer } = this.position;
-
 		return this.manager.consumers.info(stream, consumer);
 	}
 
@@ -29,7 +28,6 @@ export class PositionInspector {
 			"a pull waits on the server",
 			async () => {
 				const info = await this.info();
-
 				return info.num_waiting === 1;
 			},
 			5_000,

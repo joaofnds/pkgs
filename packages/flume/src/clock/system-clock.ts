@@ -12,7 +12,6 @@ export class SystemClock implements Clock {
 
 	after(delayMs: number, wake: () => void): CancelTimer {
 		const timer = setTimeout(wake, wholeTimerDelay(delayMs));
-
 		return () => clearTimeout(timer);
 	}
 

@@ -88,7 +88,6 @@ describe(RedisBroker, () => {
 					"the mark of its park expires",
 					async () => {
 						const keys = await server.keysOf(topic);
-
 						return keys.length === held.length;
 					},
 					5_000,

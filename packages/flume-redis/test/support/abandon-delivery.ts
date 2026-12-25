@@ -8,6 +8,5 @@ export async function abandonDelivery(
 	group: ConsumerGroup,
 ): Promise<string> {
 	await publishEach(broker, topic, ["abandoned"]);
-
 	return group.readAndLeaveIdle();
 }

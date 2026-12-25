@@ -16,6 +16,7 @@ export function withLastCredentials(
 		if (last === undefined) throw cause;
 
 		probe.authenticatorFailed(cause);
+
 		return last;
 	}
 

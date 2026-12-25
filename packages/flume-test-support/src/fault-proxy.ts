@@ -212,7 +212,6 @@ export class FaultProxy implements Disposable {
 
 	private accept(client: net.Socket): void {
 		outliveErrors(client);
-
 		if (this.arrival === "refuse") {
 			client.destroy();
 		} else if (this.arrival === "hold") {

@@ -6,7 +6,6 @@ export class SwapsLagAndParked extends RetentionSweepDecorator {
 		topic: Topic,
 	): Promise<readonly SubscriptionBacklog[]> {
 		const backlog = await this.inner.backlog(topic);
-
 		return backlog.map(({ subscription, lag, parked }) => ({
 			subscription,
 			lag: parked,

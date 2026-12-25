@@ -48,7 +48,6 @@ export class RetentionSweeper {
 
 	start(): void {
 		this.running = true;
-
 		for (const turns of this.turns.values()) this.run(turns);
 	}
 
@@ -99,7 +98,6 @@ export class RetentionSweeper {
 
 	private async recordLoss(loss: Loss): Promise<void> {
 		const landed = await this.losses.record(loss);
-
 		if (landed) await this.refreshCounts(loss.subscription.topic);
 	}
 
@@ -107,7 +105,6 @@ export class RetentionSweeper {
 		await this.reporting(topic, async () => {
 			this.totals.set(topic.name, await this.options.store.gaps(topic));
 		});
-
 		await this.reporting(topic, async () => {
 			this.backlogs.set(topic.name, await this.options.store.backlog(topic));
 		});

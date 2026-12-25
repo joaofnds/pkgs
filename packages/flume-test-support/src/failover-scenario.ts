@@ -191,7 +191,6 @@ class FailoverRun {
 			[destinationId(receipt), await this.keysSettledOnReplica(receipt)],
 			[destinationId(cache), await this.keysSettledOnReplica(cache)],
 		]);
-
 		return this.ledger.duringFault(
 			{
 				losesUnconfirmed: true,
@@ -305,7 +304,6 @@ class FailoverRun {
 		destination: LedgerDestination,
 	): Promise<ReadonlySet<string>> {
 		const ids = await this.controls.settledOnReplica(destination);
-
 		return new Set(ids.map((id) => this.requireKey(id)));
 	}
 

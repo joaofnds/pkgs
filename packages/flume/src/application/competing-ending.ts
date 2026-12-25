@@ -13,7 +13,6 @@ export class CompetingEnding implements DeliveryEnding {
 
 	async retry(cause: unknown, delayMs: number): Promise<RetryOutcome> {
 		await this.settlement.handBack(cause, delayMs);
-
 		return "ended";
 	}
 
@@ -23,7 +22,6 @@ export class CompetingEnding implements DeliveryEnding {
 
 	release(cut: HandlerCut): Promise<void> {
 		void this.reportLateSuccess(cut);
-
 		return this.settlement.handBack(cut.cause, 0);
 	}
 

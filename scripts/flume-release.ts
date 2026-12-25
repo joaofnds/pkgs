@@ -33,7 +33,6 @@ function publicationIn(args: readonly string[]): Publication {
 
 async function main([operation, ...args]: readonly string[]): Promise<void> {
 	const archives = new ReleaseArchives(requiredEnv("FLUME_RELEASE_DIRECTORY"));
-
 	switch (operation) {
 		case "pack":
 			return archives.pack();

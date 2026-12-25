@@ -233,7 +233,6 @@ function maybeFirstEntry(info: {
 	readonly "first-entry"?: { readonly id: unknown } | null;
 }): StreamId | undefined {
 	const id = info["first-entry"]?.id;
-
 	return id === undefined ? undefined : StreamId.parse(String(id));
 }
 

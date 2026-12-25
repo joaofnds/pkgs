@@ -226,7 +226,6 @@ export class FakeGroup {
 		for (const [msg, held] of this.held) {
 			if (held.entry.id === entry.id) this.release(msg, held);
 		}
-
 		this.ready = this.ready.filter((ready) => ready.entry.id !== entry.id);
 	}
 

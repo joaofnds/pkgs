@@ -94,7 +94,6 @@ export class ReloadableNats implements AsyncDisposable {
 				"the reloadable NATS server is ready",
 				async () => {
 					const log = await server.log();
-
 					return log.includes(READY);
 				},
 				READY_WITHIN_MS,
@@ -128,7 +127,6 @@ export class ReloadableNats implements AsyncDisposable {
 			"the NATS server reloads its configuration",
 			async () => {
 				const reloads = await this.reloads();
-
 				return reloads > before;
 			},
 			RELOADED_WITHIN_MS,
@@ -152,7 +150,6 @@ export class ReloadableNats implements AsyncDisposable {
 
 	private async log(): Promise<string> {
 		const logs = await docker("logs", this.container);
-
 		return logs.stderr;
 	}
 }
@@ -209,6 +206,5 @@ async function configure(
 			],
 		},
 	};
-
 	await writeFile(join(directory, "nats.json"), JSON.stringify(config));
 }

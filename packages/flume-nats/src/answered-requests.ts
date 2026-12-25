@@ -29,7 +29,6 @@ export class AnsweredRequests {
 
 	send<T>(request: () => Promise<T>): Promise<T> {
 		const { clock, random } = this.instance;
-
 		return untilAnswered(request, { clock, random, signal: this.unaborted });
 	}
 
@@ -80,7 +79,6 @@ export class AnsweredRequests {
 				throw cause;
 			}
 		}
-
 		return this.untilFound(() => this.send(read));
 	}
 }

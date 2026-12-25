@@ -133,7 +133,6 @@ export class TopicCleanup {
 		subscription: SubscriptionAddress,
 	): Promise<void> {
 		const { topic, namespace, name } = subscription;
-
 		try {
 			await this.whilePermitted({
 				topic,
@@ -158,7 +157,6 @@ export class TopicCleanup {
 		listed: readonly ListedSubscription[],
 	): Promise<void> {
 		const { store, failed } = this.options;
-
 		try {
 			const dead = await this.deadPositions.find({
 				topic,

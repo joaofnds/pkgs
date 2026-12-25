@@ -54,7 +54,6 @@ async function askedAgain<T>(
 	{ after, forMs }: Repeats,
 ): Promise<T> {
 	const deadline = new Deadline(clock, forMs);
-
 	for (let resends = 0; ; resends += 1) {
 		signal.throwIfAborted();
 

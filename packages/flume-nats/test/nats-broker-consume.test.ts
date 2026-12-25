@@ -155,7 +155,6 @@ describe(NatsBroker, () => {
 					"the server has sent the delivery",
 					async () => {
 						const pending = await streams.topicPosition.ackPending();
-
 						return pending === 1;
 					},
 					5_000,

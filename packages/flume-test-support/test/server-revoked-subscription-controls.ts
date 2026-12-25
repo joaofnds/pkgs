@@ -14,7 +14,6 @@ export function serverRevokedSubscriptionControls(
 	clock: FakeClock,
 ): RevokedSubscriptionControls {
 	const brokers: FakeBroker[] = [];
-
 	return {
 		clock,
 		random: new FakeRandom(),

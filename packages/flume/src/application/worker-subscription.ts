@@ -90,7 +90,6 @@ export class WorkerSubscription {
 
 	get acceptsDelivery(): boolean {
 		const status = this.state.status;
-
 		return status === "starting" || status === "running";
 	}
 
@@ -107,7 +106,6 @@ export class WorkerSubscription {
 		this.terms = terms;
 		this.preparing = Promise.try(() => {
 			signal.throwIfAborted();
-
 			return consumer.prepare(
 				this.sub,
 				terms,
@@ -139,7 +137,6 @@ export class WorkerSubscription {
 
 	close(): Promise<void> {
 		this.closing ??= this.dispose();
-
 		return this.closing;
 	}
 
@@ -180,7 +177,6 @@ export class WorkerSubscription {
 
 	private async stopConsumer(): Promise<void> {
 		const [preparation] = await Promise.allSettled([this.preparing]);
-
 		if (preparation.status === "fulfilled") await preparation.value?.stop();
 	}
 }

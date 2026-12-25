@@ -50,7 +50,6 @@ export class InstanceLifecycle {
 
 	async stop(timers: ReservedTimers): Promise<void> {
 		const { broker, work } = this.options;
-
 		try {
 			await work.stop(timers.deadline);
 

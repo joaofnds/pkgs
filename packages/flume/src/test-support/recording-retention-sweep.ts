@@ -125,7 +125,6 @@ export class RecordingRetentionSweep implements RetentionSweep {
 
 	async backlog(topic: Topic): Promise<readonly SubscriptionBacklog[]> {
 		await this.holds.get("backlog");
-
 		return this.held.filter(({ subscription }) =>
 			subscription.topic.equals(topic),
 		);

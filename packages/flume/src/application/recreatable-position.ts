@@ -41,13 +41,11 @@ export class RecreatablePosition implements PreparedConsumer {
 		private readonly recreation: PositionRecreation,
 	) {
 		this.current = first;
-
 		this.follow(first);
 	}
 
 	async activate(): Promise<void> {
 		await this.first.activate();
-
 		this.owner.run();
 	}
 
@@ -109,7 +107,6 @@ export class RecreatablePosition implements PreparedConsumer {
 
 	private async activated(): Promise<RunningConsumer> {
 		const { consumer, sub, terms, deliver } = this.recreation;
-
 		return activateConsumer(
 			await consumer.prepare(sub, terms, deliver, this.stopping.signal),
 		);
@@ -117,7 +114,6 @@ export class RecreatablePosition implements PreparedConsumer {
 
 	private retrying<T>(attempt: () => Promise<T>): Promise<T> {
 		const { clock, random } = this.recreation;
-
 		return retryUntilAborted({
 			attempt,
 			isPermanent: (cause) =>

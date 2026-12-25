@@ -107,7 +107,6 @@ export class TopicInUse {
 			"the sweep records the messages the MaxAge removed as a gap",
 			async () => {
 				const subjects = await record.subjectsOf(this.token);
-
 				return subjects.includes(gapRecordSubject(this.topic));
 			},
 			SETTLES_WITHIN_MS,

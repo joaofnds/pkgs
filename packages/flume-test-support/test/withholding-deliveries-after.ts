@@ -6,7 +6,6 @@ export function withholdingDeliveriesAfter(
 	limit: { readonly subscription: string; readonly deliveries: number },
 ): BrokerFactory {
 	let attempted = 0;
-
 	return withholdingDeliveries(factory, ({ name }) => {
 		if (name !== limit.subscription) return false;
 

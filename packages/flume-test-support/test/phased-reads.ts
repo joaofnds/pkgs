@@ -10,7 +10,6 @@ export class PhasedReads implements StoredEvents {
 
 	async has(event: StoredEvent): Promise<boolean> {
 		this.phases.add(this.over() ? "after it" : "before it is over");
-
 		return this.inner.has(event);
 	}
 }

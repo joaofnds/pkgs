@@ -41,7 +41,6 @@ export class RedisTransactions<C extends WatchingConnection = RedisConnection> {
 		signals: readonly AbortSignal[],
 	): Promise<T> {
 		const { clock, random } = this.instance;
-
 		return untilCommitted(attempt, { clock, random, signals });
 	}
 
@@ -59,7 +58,6 @@ export class RedisTransactions<C extends WatchingConnection = RedisConnection> {
 		};
 		const start = async () => {
 			waitLimit?.removeEventListener("abort", abandon);
-
 			try {
 				outcome.resolve(await this.isolated(section));
 			} catch (cause) {
@@ -100,7 +98,6 @@ export class RedisTransactions<C extends WatchingConnection = RedisConnection> {
 		// A watch left by an earlier section, or kept by the driver over a lost
 		// connection, would abort this one.
 		await this.connection.unwatch();
-
 		return section(this.connection);
 	}
 }

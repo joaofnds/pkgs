@@ -8,7 +8,6 @@ export async function movedUntilEmpty(
 	subscription: SubscriptionAddress,
 ): Promise<number> {
 	let total = 0;
-
 	while (true) {
 		const outcome = await broker.parking.redrive(
 			subscription,

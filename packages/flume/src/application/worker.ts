@@ -153,7 +153,6 @@ export class Worker {
 
 	stop(cutoff: AbortSignal): Promise<void> {
 		this.stopping ??= this.shutDown(cutoff);
-
 		return this.stopping;
 	}
 
@@ -221,7 +220,6 @@ export class Worker {
 		signal: AbortSignal,
 	): Promise<StartPulling> {
 		const terms = new GoverningTerms(workerSub.sub, settings);
-
 		return workerSub.prepare(
 			this.consumer,
 			terms,
@@ -302,7 +300,6 @@ export class Worker {
 
 	private cutAt(cutoff: AbortSignal): void {
 		const cut = () => this.cut.abort(cutoff.reason);
-
 		if (cutoff.aborted) {
 			cut();
 		} else {

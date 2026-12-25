@@ -92,6 +92,7 @@ export class ProxiedSubscription implements AsyncDisposable {
 		);
 
 		const message = await this.delivery.message;
+
 		return message.body;
 	}
 

@@ -101,7 +101,6 @@ function signatureOf(
 	args: readonly string[],
 ): string {
 	const keyKind = args.flatMap((arg) => KEY_KIND.exec(arg)?.[1] ?? [])[0];
-
 	return [
 		phase === "plain" ? undefined : phase,
 		command,

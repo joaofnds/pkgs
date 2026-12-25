@@ -33,7 +33,6 @@ export class BroadcastCopies {
 
 	async deliverSecondCopy(): Promise<void> {
 		const [published] = this.first.broker.publishedTo(ORDERS);
-
 		await this.second.broker.deliverFresh(
 			route({
 				topic: ORDERS,

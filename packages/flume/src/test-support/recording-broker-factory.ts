@@ -8,7 +8,6 @@ export class RecordingBrokerFactory {
 
 	readonly connect = (instance: FlumeInstance): FakeBroker => {
 		this.built.push(instance);
-
 		return this.server.connect(instance);
 	};
 }

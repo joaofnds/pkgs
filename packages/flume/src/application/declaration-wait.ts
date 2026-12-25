@@ -57,7 +57,6 @@ export class DeclarationWait {
 
 	stop(): void {
 		this.stopped = true;
-
 		for (const cancel of this.timers) cancel();
 	}
 
@@ -124,7 +123,6 @@ export class DeclarationWait {
 		rules: SubscriptionRules,
 	): Promise<boolean> {
 		const outcome = await rules.applyToSubscription(subscription);
-
 		switch (outcome.kind) {
 			case "declared":
 				this.options.drifted(outcome.drift);

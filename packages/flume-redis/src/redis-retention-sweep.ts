@@ -95,14 +95,12 @@ export class RedisRetentionSweep implements RetentionSweep {
 		const groups = await groupsOf(this.control, topicStreamKey(topic));
 		const subscriptions = groups.flatMap(({ name, lag }) => {
 			const subscription = maybeSubscriptionOfGroup(topic, String(name));
-
 			return subscription === undefined ? [] : [{ subscription, lag }];
 		});
 
 		return Promise.all(
 			subscriptions.map(async ({ subscription, lag }) => {
 				const parked = await this.control.xLen(parkingStreamKey(subscription));
-
 				return typeof lag === "number"
 					? { subscription, lag, parked }
 					: { subscription, parked };
@@ -174,7 +172,6 @@ export class RedisRetentionSweep implements RetentionSweep {
 		signal: AbortSignal,
 	): Promise<void> {
 		const groups = await this.control.sMembers(subscriptionIndexKey(topic));
-
 		for (const group of groups) {
 			const subscription = maybeSubscriptionOfGroup(topic, group);
 			if (subscription === undefined) continue;

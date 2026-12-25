@@ -98,7 +98,6 @@ export class RedisTopologyStore implements TopologyStore {
 		await topologyWrite(this.control, () =>
 			this.streams.create(topicStreamKey(topic)),
 		);
-
 		return PRESENT;
 	}
 
@@ -129,7 +128,6 @@ export class RedisTopologyStore implements TopologyStore {
 				throw new TopologyLostError({ lost: ["messages"], cause });
 			}
 		});
-
 		return PRESENT;
 	}
 

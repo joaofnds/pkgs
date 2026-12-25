@@ -40,13 +40,11 @@ export class LossCheckedReader implements PreparedConsumer {
 
 	async activate(): Promise<void> {
 		await this.prepared.activate();
-
 		this.owner.run();
 	}
 
 	stop(): Promise<void> {
 		this.stopping.abort();
-
 		return this.prepared.stop();
 	}
 
@@ -60,7 +58,6 @@ export class LossCheckedReader implements PreparedConsumer {
 
 	private async explain(loss: ConsumerOutcome): Promise<void> {
 		const reason = await this.recordedEnding();
-
 		this.owner.end(reason === "retired" ? endedBy({ reason }) : loss);
 	}
 

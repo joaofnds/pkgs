@@ -124,7 +124,6 @@ export class FakeConnection {
 		signal: AbortSignal,
 	): Promise<void> {
 		this.closeHeld.resolve();
-
 		try {
 			await untilAborted(closing.promise, signal);
 		} catch (cause) {

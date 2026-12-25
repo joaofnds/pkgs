@@ -7,6 +7,5 @@ export function registerCharge(
 	options: SubscribeOptions = {},
 ): SubscriptionHealth {
 	instance.topic("orders");
-
 	return subscribeToOrders(instance, "charge", options);
 }

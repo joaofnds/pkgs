@@ -10,6 +10,5 @@ export async function reconnected(
 	clock: Clock,
 ): Promise<void> {
 	proxy.acceptNew();
-
 	await pollUntil("the connection is back", connected, BACK_WITHIN_MS, clock);
 }

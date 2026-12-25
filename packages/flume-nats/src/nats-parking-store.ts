@@ -46,7 +46,6 @@ export class NatsParkingStore implements ParkingStore {
 		const messages = await topologyRead(this.session().state, () =>
 			this.parked.read(subscription, rangeOf(page), signal),
 		);
-
 		return messages.map(parkedEntry);
 	}
 

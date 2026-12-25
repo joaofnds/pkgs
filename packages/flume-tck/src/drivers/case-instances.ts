@@ -65,7 +65,6 @@ export class CaseInstances {
 		const lost = await this.server.losingADelivery(
 			this.names.subscription(name),
 		);
-
 		return {
 			app: this.through(lost.broker, options),
 			readAgainWithinMs: lost.readAgainWithinMs,

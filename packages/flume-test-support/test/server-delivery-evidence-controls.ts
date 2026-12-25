@@ -14,7 +14,6 @@ export function serverDeliveryEvidenceControls(
 	clock: FakeClock,
 ): Omit<DeliveryEvidenceControls, "interruptBeforeAck"> {
 	const initial: FakeBroker[] = [];
-
 	return {
 		clock,
 		random: new FakeRandom(),

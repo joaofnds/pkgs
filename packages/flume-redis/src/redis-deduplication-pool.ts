@@ -27,7 +27,6 @@ export class RedisDeduplicationPool<Link extends PooledLink> {
 
 	async run<T>(section: (link: Link) => Promise<T>): Promise<T> {
 		const link = await this.take();
-
 		try {
 			return await section(link);
 		} catch (cause) {

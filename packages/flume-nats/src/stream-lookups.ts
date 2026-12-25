@@ -49,6 +49,5 @@ async function maybeFromLeader(
 		stream,
 		query as unknown as MsgRequest,
 	);
-
 	return message ?? undefined;
 }

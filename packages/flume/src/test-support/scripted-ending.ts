@@ -6,7 +6,6 @@ export class ScriptedEnding {
 
 	readonly read = (): Promise<TopologyEndReason> => {
 		this.reads += 1;
-
 		return this.answer.promise;
 	};
 

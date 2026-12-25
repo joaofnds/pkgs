@@ -94,7 +94,6 @@ export class FakeProbe implements Probe {
 			this.gapCalls,
 			this.parkedExpiredCalls,
 		];
-
 		for (const calls of recorded) calls.length = 0;
 	}
 

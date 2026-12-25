@@ -229,7 +229,6 @@ describe(GuardedProbe, () => {
 			"published",
 			() => {
 				probe.published(topic);
-
 				return delegate.publishedTopics[0];
 			},
 		],
@@ -240,7 +239,6 @@ describe(GuardedProbe, () => {
 					topic,
 					new PublishRefusedError("disconnected", eventId),
 				);
-
 				return delegate.publishFailedCalls[0].topic;
 			},
 		],

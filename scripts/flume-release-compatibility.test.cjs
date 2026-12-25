@@ -22,7 +22,6 @@ describe("flume-release", () => {
 			const archives = libraries.map(archiveOf);
 			const checksums = archives.map((archive) => {
 				const digest = createHash("sha256").update(directory.read(archive));
-
 				return `${digest.digest("hex")}  ${archive}\n`;
 			});
 

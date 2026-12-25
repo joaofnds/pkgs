@@ -44,7 +44,6 @@ async function consumerOn(
 	const info = await maybeMissing(() =>
 		manager.consumers.info(stream, consumer),
 	);
-
 	return info === undefined ? [] : [`${stream} ${consumer}`];
 }
 
@@ -55,6 +54,5 @@ async function storedOn(
 	const info = await maybeMissing(() =>
 		manager.streams.info(stream, { subjects_filter: subject }),
 	);
-
 	return Object.keys(info?.state.subjects ?? {});
 }

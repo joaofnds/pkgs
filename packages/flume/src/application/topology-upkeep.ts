@@ -92,7 +92,6 @@ export class TopologyUpkeep {
 		cadence: Pick<DeclarationWaitOptions, "keeps" | "handOff" | "delayMs">,
 	): DeclarationWait {
 		const { clock, serverClock, worker, probe, drift } = this.options;
-
 		return new DeclarationWait({
 			...cadence,
 			clock,

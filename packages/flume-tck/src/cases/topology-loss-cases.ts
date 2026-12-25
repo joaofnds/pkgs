@@ -270,7 +270,6 @@ export const topologyLossCases = {
 	"recreates a topic whose stream was deleted and a subscription beside it":
 		async (fixture: ContractFixture) => {
 			const outcome = await recreatedTopic(fixture);
-
 			assertClaim({
 				claim: "the recreate resolves, and the topic and the position exist",
 				actual: {

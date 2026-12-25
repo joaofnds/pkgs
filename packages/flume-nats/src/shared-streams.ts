@@ -37,7 +37,6 @@ export class SharedStreams {
 		{ config }: StreamInfo,
 	): readonly BrokerSetting[] {
 		const wanted = this.wanted(config);
-
 		return this.fieldsToChange(config).map((field) => ({
 			field: `${stream}.${field}`,
 			declared: wanted[field],
@@ -49,7 +48,6 @@ export class SharedStreams {
 		config: StreamConfig,
 	): readonly (typeof SHARED_FIELDS)[number][] {
 		const wanted = this.wanted(config);
-
 		return SHARED_FIELDS.filter((field) => wanted[field] !== config[field]);
 	}
 

@@ -57,7 +57,6 @@ export class RedisContractServer implements BrokerServer {
 		const refused = this.opened.use(
 			await serverUser(this.inspector, [...EVERYTHING, "-xack"]),
 		);
-
 		return redisBroker({ url: refused.url });
 	}
 
@@ -85,7 +84,6 @@ export class RedisContractServer implements BrokerServer {
 		await this.inspector.xAdd(topicStreamKey(topic), "*", {
 			created: "elsewhere",
 		});
-
 		return [];
 	}
 
@@ -146,7 +144,6 @@ export class RedisContractServer implements BrokerServer {
 			topicStreamKey(subscription.topic),
 			groupName(subscription),
 		);
-
 		return summary.pending;
 	}
 
@@ -156,7 +153,6 @@ export class RedisContractServer implements BrokerServer {
 
 	async refuseParkingWrites({ topic }: Subscription) {
 		await this.user.grant(writesToAllButParkings(topic));
-
 		return () => this.user.grant(EVERYTHING);
 	}
 

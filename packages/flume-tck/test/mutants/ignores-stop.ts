@@ -9,7 +9,6 @@ export class IgnoresStop extends BrokerDecorator {
 		signal: AbortSignal,
 	): Promise<PreparedConsumer> {
 		const prepared = await this.inner.prepare(sub, terms, deliver, signal);
-
 		return {
 			lifetime: prepared.lifetime,
 			activate: () => prepared.activate(),

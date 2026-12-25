@@ -82,7 +82,6 @@ export const retentionStrategyCases = {
 			}),
 			count: EMITTED,
 		});
-
 		await fixture.resources.topicLengthReaching(0, {
 			afterMs: SHORTEST_WINDOW_SWEEP_PERIOD_MS,
 		});

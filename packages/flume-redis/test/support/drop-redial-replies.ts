@@ -8,11 +8,9 @@ export function dropRedialRepliesAfter(
 
 	proxy.filterConnections(() => {
 		let sent = false;
-
 		return {
 			request: (chunk) => {
 				sent ||= chunk.includes(command);
-
 				return chunk;
 			},
 			reply: (chunk) => {

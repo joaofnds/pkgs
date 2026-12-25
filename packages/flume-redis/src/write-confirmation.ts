@@ -51,7 +51,6 @@ export function confirmationOf(
 				"0",
 				String(CONFIRMATION_TIMEOUT_MS),
 			]);
-
 			return (
 				Array.isArray(reply) && typeof reply[0] === "number" && reply[0] >= 1
 			);
@@ -63,7 +62,6 @@ export function confirmationOf(
 			confirm.replicas,
 			CONFIRMATION_TIMEOUT_MS,
 		);
-
 		return replicas >= confirm.replicas;
 	});
 }

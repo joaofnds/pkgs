@@ -15,7 +15,6 @@ export function serverPausedBroadcastControls(
 	clock: FakeClock,
 ): PausedBroadcastControls {
 	const paused: FakeBroker[] = [];
-
 	return {
 		clock,
 		random: new FakeRandom(),

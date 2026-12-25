@@ -10,11 +10,9 @@ function publishRoutes() {
 	const publishable = Object.entries(workspaceGraph().nodes).filter(
 		([, { data }]) => PUBLISH in data.targets,
 	);
-
 	return Object.fromEntries(
 		publishable.map(([name, { data }]) => {
 			const { executor, options } = data.targets[PUBLISH];
-
 			return [name, { executor, command: options.command }];
 		}),
 	);
@@ -22,7 +20,6 @@ function publishRoutes() {
 
 function workspaceGraph() {
 	const directory = mkdtempSync(join(tmpdir(), "flume-release-test-"));
-
 	try {
 		const file = join(directory, "graph.json");
 

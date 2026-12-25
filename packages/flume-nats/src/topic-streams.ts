@@ -63,7 +63,6 @@ export class TopicStreams {
 		const info = await this.requests.maybeMissing(() =>
 			this.session().manager.streams.info(topicStreamName(topic)),
 		);
-
 		return info?.state.messages ?? 0;
 	}
 
@@ -109,7 +108,6 @@ export class TopicStreams {
 
 	subscriptions(topic: Topic): Promise<readonly SubscriptionAddress[]> {
 		const session = this.session();
-
 		return this.requests.send(() =>
 			declaredSubscriptions(session.manager, topic),
 		);
@@ -154,7 +152,6 @@ export class TopicStreams {
 		actual: StreamConfig,
 	): readonly BrokerSetting[] {
 		const declared = this.config(declaration);
-
 		return TOPIC_STREAM_FIELDS.map((field) => ({
 			field,
 			declared: declared[field],

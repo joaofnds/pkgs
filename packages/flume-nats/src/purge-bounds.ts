@@ -98,6 +98,5 @@ async function sequenceAt(
 		info.config.name,
 		cutoffServerMs,
 	);
-
 	return stored?.seq ?? info.state.last_seq + 1;
 }

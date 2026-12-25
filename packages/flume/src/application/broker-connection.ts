@@ -14,7 +14,6 @@ export async function whileConnected(
 	} catch (failure) {
 		await throwAfterClosing(failure, broker, signal);
 	}
-
 	await broker.close(signal);
 }
 
@@ -30,6 +29,5 @@ export async function throwAfterClosing(
 			throw new RollbackFailedError({ failure, rollback });
 		}
 	}
-
 	throw failure;
 }

@@ -48,7 +48,6 @@ function refusalOf(
 	refusals: readonly (readonly [step: string, cause: unknown])[],
 ): SweepRefusedError {
 	const causes = refusals.map(([, cause]) => cause);
-
 	return new SweepRefusedError({
 		reason: "permission",
 		steps: refusals.map(([step]) => step),

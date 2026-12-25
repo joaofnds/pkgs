@@ -34,7 +34,6 @@ export class ConsumerPull implements Pull {
 
 	async *[Symbol.asyncIterator](): AsyncIterator<JetStreamDelivery> {
 		let delivered = 0;
-
 		try {
 			for await (const reply of this.replies) {
 				this.cancelSilenceLimit();
@@ -70,7 +69,6 @@ export class ConsumerPull implements Pull {
 
 	private limitSilence(): CancelTimer {
 		const { clock, allowedSilenceMs } = this.props;
-
 		return clock.after(this.expiry.remainingMs + allowedSilenceMs, () => {
 			this.unanswered = new TimeoutError();
 			this.stop();

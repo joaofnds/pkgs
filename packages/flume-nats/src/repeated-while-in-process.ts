@@ -29,7 +29,6 @@ export async function repeatedWhileInProcess<T>(
 	},
 ): Promise<T> {
 	const deadline = new Deadline(clock, PUBLISH_REQUEST_TIMEOUT_MS);
-
 	for (let repeats = 0; ; repeats += 1) {
 		try {
 			return await publish(deadline.remainingMs);

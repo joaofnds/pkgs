@@ -76,7 +76,6 @@ export class NatsRetentionSweep implements RetentionSweep {
 
 	backlog(topic: Topic): Promise<readonly SubscriptionBacklog[]> {
 		const { manager, state } = this.session();
-
 		return topologyRead(state, () => topicBacklog(manager, topic));
 	}
 

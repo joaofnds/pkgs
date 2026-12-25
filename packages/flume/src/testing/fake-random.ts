@@ -21,7 +21,6 @@ export class FakeRandom implements Random {
 
 	id(): string {
 		this.issued += 1;
-
 		return `fake-id-${this.issued}`;
 	}
 

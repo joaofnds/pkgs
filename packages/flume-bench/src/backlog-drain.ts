@@ -18,7 +18,6 @@ export function backlogDrain(
 	controls: BacklogDrainControls,
 ): Promise<BacklogDrainReport> {
 	const { clock, events } = controls;
-
 	return LoadFleet.run(controls, async (fleet) => {
 		await fleet.startWorkers(SHARED_SUBSCRIPTIONS);
 		await fleet.stopWorkers();

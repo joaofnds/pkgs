@@ -38,13 +38,11 @@ export class RedisConnection
 			this.connect(this.writeClient),
 			this.connect(this.reclaimClient),
 		]);
-
 		if (this.options.pingInterval > 0) this.watchConnections();
 	}
 
 	async onApplicationShutdown() {
 		this.stopping.abort();
-
 		await Promise.allSettled([
 			this.disconnect(this.readClient),
 			this.disconnect(this.writeClient),
@@ -89,6 +87,7 @@ export class RedisConnection
 		while (true) {
 			await this.timers.pause(this.options.pingInterval, this.stopping.signal);
 			if (this.stopping.signal.aborted) return;
+
 			if (!client.isReady) continue;
 
 			const isSettled = await this.ping(client, pingTimeout);

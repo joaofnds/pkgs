@@ -16,7 +16,6 @@ export class CallbackConsumer implements Consumer {
 		deliver: (msg: DeliveredMessage) => Promise<void>,
 	): Promise<PreparedConsumer> {
 		this.deliver = deliver;
-
 		return {
 			lifetime: new ConsumerLifetime("running"),
 			async activate() {},

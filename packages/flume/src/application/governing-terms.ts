@@ -61,7 +61,6 @@ export class GoverningTerms implements ConsumerTerms {
 
 	onLeaseChange(changed: () => void): () => void {
 		this.leaseChanges.add(changed);
-
 		return () => this.leaseChanges.delete(changed);
 	}
 }

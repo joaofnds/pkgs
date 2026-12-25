@@ -39,7 +39,6 @@ export class ReplyDelivery implements JetStreamDelivery {
 			delayMs > 0
 				? `-NAK ${JSON.stringify({ delay: nanos(delayMs) })}`
 				: "-NAK";
-
 		return this.confirmed(payload);
 	}
 
@@ -65,6 +64,5 @@ export function settlesDeliveryOf(
 	subject: string,
 ): boolean {
 	const ack = maybeAckSubject(subject);
-
 	return ack?.stream === stream && ack.consumer === consumer;
 }

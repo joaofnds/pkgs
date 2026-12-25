@@ -82,6 +82,7 @@ export class TopologyRecord {
 		await this.replace(ref, { current, next });
 
 		const retired = await this.isRetired(ref);
+
 		return !retired;
 	}
 
@@ -93,7 +94,6 @@ export class TopologyRecord {
 
 			return LOST;
 		});
-
 		return ending.reason;
 	}
 

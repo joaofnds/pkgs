@@ -199,7 +199,6 @@ export class RedisBroker implements Broker {
 
 	async publish(topic: Topic, body: Bytes, eventId: EventId): Promise<void> {
 		this.memoryGuard.refuse(eventId);
-
 		await this.publisher.publish(topic, body, eventId);
 	}
 

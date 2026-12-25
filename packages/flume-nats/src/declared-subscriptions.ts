@@ -13,7 +13,6 @@ export async function declaredSubscriptions(
 	const info = await manager.streams.info(TOPOLOGY_STREAM, {
 		subjects_filter: subscriptionEntriesFilter(topic),
 	});
-
 	return Object.keys(info.state.subjects ?? {}).flatMap(
 		(subject) => maybeSubscriptionOfEntrySubject(topic, subject) ?? [],
 	);

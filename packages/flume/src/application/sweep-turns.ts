@@ -33,7 +33,6 @@ export class SweepTurns {
 
 	async run(): Promise<void> {
 		const { clock, random, stopping } = this.options;
-
 		while (!stopping.aborted) {
 			await pause(jitteredPeriodMs(random, this.periodMs), {
 				clock,

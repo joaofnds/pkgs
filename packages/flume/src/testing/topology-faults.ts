@@ -75,13 +75,11 @@ export class TopologyFaults implements TopologyGuards {
 
 	async read(): Promise<void> {
 		this.connection.requireReadable();
-
 		await this.call();
 	}
 
 	async write(): Promise<void> {
 		this.connection.requireWritable();
-
 		await this.call();
 	}
 

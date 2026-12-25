@@ -23,7 +23,6 @@ export class InstanceWork {
 
 	start(work: () => Promise<void>): Promise<void> {
 		this.started = true;
-
 		return this.occupy(work);
 	}
 
@@ -55,7 +54,6 @@ export class InstanceWork {
 
 	async stop(deadline: AbortSignal): Promise<void> {
 		this.stopping.abort(new FlumeStoppedError());
-
 		await Promise.allSettled([
 			untilAborted(this.running ?? Promise.resolve(), deadline),
 		]);

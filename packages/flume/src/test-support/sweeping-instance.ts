@@ -50,7 +50,6 @@ export class SweepingInstance {
 
 	sweeper(fraction = 0.5): RetentionSweeper {
 		const { clock, store, server } = this.props;
-
 		return new RetentionSweeper({
 			instanceId: SweepingInstance.ID,
 			store,

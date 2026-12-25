@@ -11,7 +11,6 @@ export class ReportsCreatedPositionsAsDeclared extends TopologyStoreDecorator {
 		start: SubscriptionStart,
 	): Promise<PresentPosition> {
 		const created = await this.inner.createPosition(subscription, start);
-
 		return { ...created, leaseMs: subscription.leaseMs };
 	}
 }

@@ -47,7 +47,6 @@ export class LeaseExtender {
 
 	private nextDue(): Deadline {
 		const { clock, lease } = this.props;
-
 		return new Deadline(clock, extensionIntervalMs(lease.leaseMs));
 	}
 

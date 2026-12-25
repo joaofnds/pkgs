@@ -36,7 +36,6 @@ export class ClaimedDelivery {
 
 	async first(): Promise<DeliveredMessage> {
 		await this.deliveries.untilCount(1);
-
 		return this.deliveries.messages[0];
 	}
 

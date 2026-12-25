@@ -37,7 +37,6 @@ describe(RedisBroker, () => {
 				"an emit refuses with reason memory",
 				async () => {
 					const outcome = await outcomeOf(flume.emit(topic, 1));
-
 					return outcome === "memory";
 				},
 				5_000,

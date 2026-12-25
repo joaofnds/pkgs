@@ -41,7 +41,6 @@ describe(RedisBroker, () => {
 				states: await Promise.all(
 					orders.entryKeys.map(async (key) => {
 						const entry = await server.entries.at(key);
-
 						return entry.state;
 					}),
 				),

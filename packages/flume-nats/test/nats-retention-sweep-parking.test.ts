@@ -223,7 +223,6 @@ describe(NatsRetentionSweep, () => {
 					manager: withStreamCalls(inspector.manager, {
 						info: (stream, options) => {
 							period.abort();
-
 							return inspector.manager.streams.info(stream, options);
 						},
 					}),

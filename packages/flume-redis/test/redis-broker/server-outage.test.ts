@@ -420,7 +420,6 @@ describe(RedisBroker, () => {
 				"the waiting read is unblocked",
 				async () => {
 					const unblocked = await server.client.clientUnblock(reader, "ERROR");
-
 					return unblocked === 1;
 				},
 				5_000,

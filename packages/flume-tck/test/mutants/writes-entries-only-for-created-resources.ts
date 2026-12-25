@@ -17,7 +17,6 @@ export class WritesEntriesOnlyForCreatedResources extends TopologyStoreDecorator
 		declaration: TopicDeclaration,
 	): Promise<PresentTopic> {
 		this.created.add(declaration.topic.name);
-
 		return this.inner.createTopic(declaration);
 	}
 
@@ -26,7 +25,6 @@ export class WritesEntriesOnlyForCreatedResources extends TopologyStoreDecorator
 		start: SubscriptionStart,
 	): Promise<PresentPosition> {
 		this.created.add(subscription.key());
-
 		return this.inner.createPosition(subscription, start);
 	}
 

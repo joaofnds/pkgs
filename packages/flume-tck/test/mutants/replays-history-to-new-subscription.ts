@@ -34,7 +34,6 @@ export class ReplaysHistoryToNewSubscription extends BrokerDecorator {
 		signal: AbortSignal,
 	): Promise<PreparedConsumer> {
 		const prepared = await this.inner.prepare(sub, terms, deliver, signal);
-
 		return {
 			lifetime: prepared.lifetime,
 			activate: async () => {

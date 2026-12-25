@@ -86,7 +86,6 @@ export class StreamLeaders {
 			"the stream and its consumers elect new leaders",
 			async () => {
 				const leaders = await this.maybeLeaders();
-
 				return leaders.every(
 					(server) => server !== undefined && eligible(server),
 				);
@@ -136,7 +135,6 @@ export class StreamLeaders {
 			`${server} leads after ${api}`,
 			async () => {
 				const leader = await maybeAnswered(maybeLeader);
-
 				return leader === server;
 			},
 			ELECTED_WITHIN_MS,

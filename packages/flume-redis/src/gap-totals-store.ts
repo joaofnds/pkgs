@@ -55,7 +55,6 @@ export class GapTotalsStore {
 
 	async read(topic: Topic): Promise<readonly SubscriptionGaps[]> {
 		const fields = await this.control.hGetAll(gapsKey(topic));
-
 		return Array.from(countsByGroup(fields)).flatMap(([group, counts]) => {
 			const subscription = maybeSubscriptionOfGroup(topic, group);
 			if (subscription === undefined) return [];
@@ -84,7 +83,6 @@ export function expiryIncrement({
 	bound,
 }: ParkedExpiry): GapIncrement {
 	const cause = bound === "exact" ? "parkedExpired" : "parkedUnknown";
-
 	return { field: fieldOf(subscription, cause), count };
 }
 

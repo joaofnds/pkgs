@@ -58,6 +58,7 @@ export class SweptTopic {
 		}
 
 		const storedAtMs = await this.storedAt(count);
+
 		return storedAtMs + 1;
 	}
 
@@ -112,7 +113,6 @@ export class SweptTopic {
 			"the MaxAge removes every stored message",
 			async () => {
 				const remaining = await this.remaining();
-
 				return remaining.length === 0;
 			},
 			10 * AGED_OUT_AFTER_MS,
@@ -126,7 +126,6 @@ export class SweptTopic {
 
 	async storeNext(): Promise<number> {
 		await this.publish(STORED + 1);
-
 		return this.storedAt(STORED + 1);
 	}
 }

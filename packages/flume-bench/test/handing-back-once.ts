@@ -3,7 +3,6 @@ import { altered, TappedBroker } from "@joaofnds/flume-test-support";
 
 export function handingBackOnce(factory: BrokerFactory): BrokerFactory {
 	let handedBack = false;
-
 	return (instance) =>
 		new TappedBroker(factory(instance), {
 			delivered: (_sub, message) =>

@@ -99,7 +99,6 @@ export class NatsContractServer implements BrokerServer {
 			retention: RetentionPolicy.Limits,
 			max_msgs: 10,
 		});
-
 		return [
 			{ field: "retention", declared: "interest", actual: "limits" },
 			{ field: "discard", declared: "new", actual: "old" },
@@ -140,7 +139,6 @@ export class NatsContractServer implements BrokerServer {
 				positionName(subscription, instanceId),
 			),
 		);
-
 		return position === undefined;
 	}
 
@@ -151,7 +149,6 @@ export class NatsContractServer implements BrokerServer {
 
 	async topicLength(topic: Topic): Promise<number> {
 		const stream = await this.maybeStream(topic);
-
 		return stream?.state.messages ?? 0;
 	}
 
@@ -164,7 +161,6 @@ export class NatsContractServer implements BrokerServer {
 			topicStreamName(subscription.topic),
 			consumerName(subscription),
 		);
-
 		return info.num_ack_pending;
 	}
 

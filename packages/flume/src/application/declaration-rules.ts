@@ -81,7 +81,6 @@ export class DeclarationRules {
 		const topic = await endingUnreadable(() =>
 			this.recordedTopic(subscription.topic),
 		);
-
 		return this.onTopic(topic, subscription);
 	}
 

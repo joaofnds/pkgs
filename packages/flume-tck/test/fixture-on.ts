@@ -10,7 +10,6 @@ export function fixtureOn(
 	...setUps: SetUp[]
 ): ContractFixture {
 	let connected = 0;
-
 	return new ContractFixture({
 		server: fakeBrokerServer({
 			clock,

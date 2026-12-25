@@ -13,7 +13,6 @@ export class ServerClock {
 
 	async sample(): Promise<void> {
 		const serverMs = await this.store.serverTime();
-
 		this.aheadMs = serverMs - this.clock.monotonicNow();
 	}
 

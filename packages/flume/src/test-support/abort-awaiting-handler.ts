@@ -19,7 +19,6 @@ export class AbortAwaitingHandler implements EventHandler {
 
 	private run(index: number): PromiseWithResolvers<AbortSignal> {
 		this.runs[index] ??= Promise.withResolvers<AbortSignal>();
-
 		return this.runs[index];
 	}
 }

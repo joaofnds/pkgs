@@ -174,7 +174,6 @@ describe(RedisBroker, () => {
 					"the pending list empties",
 					async () => {
 						const pending = await group.pendingCount();
-
 						return pending === 0;
 					},
 					10_000,

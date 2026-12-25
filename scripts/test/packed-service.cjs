@@ -87,7 +87,6 @@ function drivers() {
 	const adapters = ["flume-redis", "flume-nats"].map((library) =>
 		require(join(folderOf(library), "package.json")),
 	);
-
 	return Object.fromEntries(
 		adapters.flatMap(({ peerDependencies, devDependencies }) =>
 			Object.keys(peerDependencies)

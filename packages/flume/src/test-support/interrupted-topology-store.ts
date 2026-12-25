@@ -10,7 +10,6 @@ export class InterruptedTopologyStore extends FakeTopologyStore {
 
 	override async reconcileTopic(declaration: TopicDeclaration): Promise<void> {
 		this.interruption();
-
 		await super.reconcileTopic(declaration);
 	}
 }

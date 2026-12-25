@@ -28,7 +28,6 @@ export class StreamInspector {
 			`${stream} is empty`,
 			async () => {
 				const length = await this.client.xLen(stream);
-
 				return length === 0;
 			},
 			5_000,

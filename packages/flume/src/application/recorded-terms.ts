@@ -7,6 +7,5 @@ export function recordedTerms(
 	{ settings: { leaseMs, maxAttempts } }: SubscriptionEntry,
 ): SubscriptionTerms {
 	const enforcedMs = position.kind === "present" ? position.leaseMs : undefined;
-
 	return { leaseMs: enforcedMs ?? leaseMs, maxAttempts };
 }

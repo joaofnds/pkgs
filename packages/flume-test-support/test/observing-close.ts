@@ -18,7 +18,6 @@ class CloseObserved extends BrokerDecorator {
 
 	override close(signal: AbortSignal): Promise<void> {
 		this.closing();
-
 		return super.close(signal);
 	}
 }

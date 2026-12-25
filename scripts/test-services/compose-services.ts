@@ -16,7 +16,6 @@ export class ComposeServices {
 		const scale = this.isolated
 			? [`--scale=${this.isolated.service}=${this.isolated.count}`]
 			: [];
-
 		return this.compose(
 			["up", "-d", "--wait", "--wait-timeout", "60", ...scale],
 			UP_TIMEOUT_MS,

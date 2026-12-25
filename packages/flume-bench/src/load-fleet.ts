@@ -59,10 +59,8 @@ export class LoadFleet {
 		load: (fleet: LoadFleet) => Promise<T>,
 	): Promise<T> {
 		const fleet = new LoadFleet(controls);
-
 		return runThenCleanUp(async () => {
 			await fleet.producer.flume.start();
-
 			return load(fleet);
 		}, [() => fleet.stopWorkers(), () => fleet.producer.flume.stop()]);
 	}
@@ -106,7 +104,6 @@ export class LoadFleet {
 		return this.producer.emit({ topic, key }, { payload }).then(
 			() => {
 				this.emitMs.push(clock.monotonicNow() - dueAtMs);
-
 				return [];
 			},
 			(error: unknown) => [error],
@@ -136,7 +133,6 @@ export class LoadFleet {
 	/** A delivery whose acknowledgement was lost comes again once its lease ends. */
 	async untilNothingRepeats(): Promise<void> {
 		const quietFor = this.controls.leaseMs + QUIET_PAST_LEASE_MS;
-
 		await this.ledger.verify({ within: 2 * quietFor, quietFor });
 	}
 

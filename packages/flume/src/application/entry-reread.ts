@@ -33,7 +33,6 @@ export class EntryReread {
 
 	private schedule(): void {
 		const { clock, random } = this.options;
-
 		this.cancel = clock.after(
 			jitteredPeriodMs(random, DECLARATION_REREAD_PERIOD_MS),
 			() => void this.reread(),

@@ -41,7 +41,6 @@ export class ReplacesUnreadableEntries extends TopologyStoreDecorator {
 function readable(bytes: Bytes, address: TopologyEntryAddress): boolean {
 	const decode =
 		address.kind === "topic" ? TopicEntry.decode : SubscriptionEntry.decode;
-
 	try {
 		decode(bytes);
 

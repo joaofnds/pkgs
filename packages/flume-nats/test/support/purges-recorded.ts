@@ -8,7 +8,6 @@ export function purgesRecorded(
 	return withStreamCalls(manager, {
 		purge: (stream, options) => {
 			purges.push(options);
-
 			return manager.streams.purge(stream, options);
 		},
 	});

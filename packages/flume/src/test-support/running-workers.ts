@@ -63,7 +63,6 @@ export class RunningWorkers {
 		options: Partial<ObservedWorkerOptions> = {},
 	): Promise<void> {
 		const worker = await this.running(sub, options);
-
 		void worker.stop(new AbortController().signal);
 	}
 

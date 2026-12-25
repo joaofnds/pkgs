@@ -5,6 +5,5 @@ const codec = new JsonCodec();
 
 export function parkedPayload(server: FakeServer, sub: Subscription) {
 	const [frame] = server.parkedBy(sub);
-
 	return codec.decode(Envelope.parse(DeadLetter.parse(frame).body).payload);
 }

@@ -244,7 +244,6 @@ class FaultUnderLoadRun {
 		producer: SteadyProducer,
 	): Promise<void> {
 		const from = producer.keys.length;
-
 		return pollUntil(
 			condition,
 			() => this.confirmed(producer.keys.slice(from)) > 0,

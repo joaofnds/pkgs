@@ -21,7 +21,6 @@ export class SweepLock {
 
 	async release(topic: Topic): Promise<void> {
 		const lock = sweepLockKey(topic);
-
 		await this.transactions.runSweepWork(async (connection) => {
 			await connection.watch(lock);
 

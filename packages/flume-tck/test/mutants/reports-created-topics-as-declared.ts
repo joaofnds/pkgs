@@ -6,7 +6,6 @@ export class ReportsCreatedTopicsAsDeclared extends TopologyStoreDecorator {
 		declaration: TopicDeclaration,
 	): Promise<PresentTopic> {
 		await this.inner.createTopic(declaration);
-
 		return { kind: "present", settings: [] };
 	}
 }

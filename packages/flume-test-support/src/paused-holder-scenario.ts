@@ -155,7 +155,6 @@ class PausedHolderRun {
 
 	private extensionsOnceFenced(): readonly Hold[] {
 		const fenced = this.settlements.extensions.indexOf("fenced");
-
 		return fenced === -1 ? [] : this.settlements.extensions.slice(fenced);
 	}
 

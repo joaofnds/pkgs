@@ -68,6 +68,5 @@ async function parkedBySubject(
 			subjects_filter: parkingSubjects(topic),
 		}),
 	);
-
 	return parking?.state.subjects ?? {};
 }

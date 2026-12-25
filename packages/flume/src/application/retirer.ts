@@ -19,7 +19,6 @@ export class Retirer {
 			topic: subscription.topic.name,
 			subscription: subscription.name,
 		});
-
 		await this.store.deletePosition(subscription);
 	}
 
@@ -46,7 +45,6 @@ export class Retirer {
 			);
 			if (recorded?.state === "active") return true;
 		}
-
 		return false;
 	}
 

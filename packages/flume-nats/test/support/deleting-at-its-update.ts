@@ -10,12 +10,10 @@ export function deletingAtItsUpdate(
 		manager: withStreamCalls(inspector.manager, {
 			update: async (stream, config) => {
 				await inspector.manager.streams.delete(stream);
-
 				return inspector.manager.streams.update(stream, config);
 			},
 		}),
 	});
-
 	return new NatsTopologyStore({
 		session: () => session,
 		replicas: 1,

@@ -53,7 +53,6 @@ export class RedisParkingStore implements ParkingStore {
 		signal: AbortSignal,
 	): Promise<readonly ParkedEntry[]> {
 		requireListedPosition(page);
-
 		return untilAborted(
 			topologyRead(this.control, () =>
 				readPage(this.control, subscription, page),
@@ -69,7 +68,6 @@ export class RedisParkingStore implements ParkingStore {
 		signal: AbortSignal,
 	): Promise<RedriveOutcome> {
 		requireListedPosition(page);
-
 		return untilAborted(
 			topologyRead(this.transactions, () =>
 				this.transactions.run(

@@ -9,7 +9,6 @@ export function reportedDeliveryGaps(
 	const gaps = probes
 		.flatMap((probe) => probe.gapCalls)
 		.filter((gap) => gap.subscription === subscription);
-
 	return {
 		neverDelivered: summed(
 			gaps.filter(({ cause }) => cause === "never-delivered"),

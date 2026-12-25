@@ -6,7 +6,6 @@ export function publishingAfterFailover(
 	publish: (stored: () => Promise<void>, eventId: EventId) => Promise<void>,
 ): FailoverControls {
 	let failedOver = false;
-
 	return {
 		...controls,
 		broker: (role) => (instance) => {

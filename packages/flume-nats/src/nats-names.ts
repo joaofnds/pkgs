@@ -120,7 +120,6 @@ export function maybeSubscriptionOfEntrySubject(
 	subject: string,
 ): SubscriptionAddress | undefined {
 	const prefix = subscriptionEntriesPrefix(topic);
-
 	return maybeSubscriptionNamed(topic, subject.slice(prefix.length).split("."));
 }
 

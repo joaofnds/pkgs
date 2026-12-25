@@ -58,7 +58,6 @@ export class Deployment {
 
 	async startedAndStopped(register: Registration): Promise<void> {
 		const instance = await this.started(register);
-
 		await instance.stop();
 	}
 

@@ -88,7 +88,6 @@ export class RedisMemoryGuard {
 		} catch (cause) {
 			if (this.running === running) this.reportUnknown(cause);
 		}
-
 		if (this.running === running) this.schedule(running);
 	}
 
@@ -100,7 +99,6 @@ export class RedisMemoryGuard {
 
 function readingOf(info: string): MemoryReading {
 	const reply = new InfoReply(info);
-
 	return {
 		usedBytes: byteCount(reply, "used_memory"),
 		maxBytes: maximumOf(reply),

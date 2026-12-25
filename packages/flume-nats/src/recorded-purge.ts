@@ -270,7 +270,6 @@ export class RecordedPurge {
 		stored: StoredGapRecord,
 	): Promise<void> {
 		const { totals, parked } = stored.record;
-
 		await this.records.write(topic, stored, {
 			totals,
 			parked,

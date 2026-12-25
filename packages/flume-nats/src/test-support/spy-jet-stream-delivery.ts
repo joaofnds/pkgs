@@ -16,19 +16,16 @@ export class SpyJetStreamDelivery implements JetStreamDelivery {
 
 	extend(): Promise<void> {
 		this.extensions += 1;
-
 		return this.answer();
 	}
 
 	handBack(delayMs: number): Promise<void> {
 		this.handBacks.push(delayMs);
-
 		return this.answer();
 	}
 
 	acknowledge(): Promise<void> {
 		this.acknowledgements += 1;
-
 		return this.answer();
 	}
 }

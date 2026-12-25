@@ -19,7 +19,6 @@ export class HeldPositionStore extends FakeTopologyStore {
 		start: SubscriptionStart,
 	): Promise<PresentPosition> {
 		await this.held;
-
 		return super.createPosition(subscription, start);
 	}
 }

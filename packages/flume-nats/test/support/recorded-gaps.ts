@@ -23,7 +23,6 @@ export class RecordedGaps {
 
 	async untilOlderThan(ms: number): Promise<void> {
 		const written = await this.last();
-
 		await this.record.serverPast(written.time.getTime() + ms);
 	}
 
