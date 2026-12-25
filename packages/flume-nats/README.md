@@ -1,6 +1,6 @@
 # @joaofnds/flume-nats
 
-The NATS JetStream adapter for [Flume](../flume/README.md). It works on NATS 2.11 and
+The NATS JetStream adapter for [Flume](../flume/README.md). It works on NATS 2.12.3 and
 later, on one server or a cluster, with JetStream on.
 
 ```sh

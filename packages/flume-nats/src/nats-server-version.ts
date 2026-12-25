@@ -1,22 +1,24 @@
 import {
-	REQUIRED_RELEASE,
+	REQUIRED_VERSION,
 	UnsupportedNatsServerError,
 } from "./unsupported-nats-server-error";
 
-const RELEASE = /^(\d+)\.(\d+)\./;
+const RELEASE = /^(\d+)\.(\d+)\.(\d+)/;
+
+const REQUIRED = REQUIRED_VERSION.split(".").map(Number);
 
 export function requireSupportedVersion(version: string): void {
 	const release = RELEASE.exec(version);
-	if (
-		release === null ||
-		!isSupported({ major: Number(release[1]), minor: Number(release[2]) })
-	) {
+	if (release === null || !isSupported(release.slice(1).map(Number))) {
 		throw new UnsupportedNatsServerError(version);
 	}
 }
 
-function isSupported({ major, minor }: typeof REQUIRED_RELEASE): boolean {
-	if (major !== REQUIRED_RELEASE.major) return major > REQUIRED_RELEASE.major;
+function isSupported(release: readonly number[]): boolean {
+	const differing = REQUIRED.findIndex(
+		(part, index) => part !== release[index],
+	);
+	if (differing === -1) return true;
 
-	return minor >= REQUIRED_RELEASE.minor;
+	return release[differing] > REQUIRED[differing];
 }

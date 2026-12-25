@@ -396,7 +396,7 @@ describe(NatsBroker, () => {
 						authenticator: asUser("billing"),
 						probe: new RecordingBrokerProbe(),
 					},
-					dialToVersion("2.10.29"),
+					dialToVersion("2.12.2"),
 				);
 				const billing = await UserConnections.watch("billing");
 
@@ -406,7 +406,7 @@ describe(NatsBroker, () => {
 				expect(failure).toEqual(
 					expect.objectContaining({
 						constructor: UnsupportedNatsServerError,
-						version: "2.10.29",
+						version: "2.12.2",
 					}),
 				);
 			});
