@@ -11,10 +11,11 @@ export class CountedSlots implements DeliverySlots {
 	constructor(private readonly slots: number) {}
 
 	get free(): number {
-		return Math.min(
+		const free = Math.min(
 			this.slots - this.held.size,
 			this.slots * UNSETTLED_PER_SLOT - this.unsettled.size,
 		);
+		return Math.max(free, 0);
 	}
 
 	freed(): Promise<void> {

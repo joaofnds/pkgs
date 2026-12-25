@@ -49,6 +49,15 @@ describe(CountedSlots, () => {
 		expect(slots.free).toBe(0);
 	});
 
+	it("has no slot free while more deliveries run than it has slots", () => {
+		const slots = new CountedSlots(1);
+
+		slots.run(heldOrdersDelivery(), neverReturns);
+		slots.run(heldOrdersDelivery(), neverReturns);
+
+		expect(slots.free).toBe(0);
+	});
+
 	it("frees a slot once the broker confirms one of twice its slots", async () => {
 		const slots = new CountedSlots(1);
 		const confirmed = heldOrdersDelivery();
