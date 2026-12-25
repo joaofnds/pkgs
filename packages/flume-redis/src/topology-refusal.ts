@@ -1,4 +1,5 @@
 import {
+	SweepRefusedError,
 	TopologyReadRefusedError,
 	TopologyWriteRefusedError,
 } from "@joaofnds/flume";
@@ -31,6 +32,17 @@ export async function topologyWrite<T>(
 	}
 }
 
+export async function topicSweep<T>(
+	connections: readonly AskedConnection[],
+	sweep: () => Promise<T>,
+): Promise<T> {
+	try {
+		return await sweep();
+	} catch (cause) {
+		throw sweepRefusalOf(cause, connections);
+	}
+}
+
 function readRefusalOf(cause: unknown, connection: AskedConnection): unknown {
 	if (cause instanceof TopologyWriteRefusedError) return cause;
 
@@ -60,6 +72,26 @@ function writeRefusalOf(cause: unknown, connection: AskedConnection): unknown {
 
 	if (clearsByItself(cause) || leftUnanswered(cause, connection)) {
 		return new TopologyWriteRefusedError("unavailable", cause);
+	}
+
+	return cause;
+}
+
+function sweepRefusalOf(
+	cause: unknown,
+	connections: readonly AskedConnection[],
+): unknown {
+	if (cause instanceof SweepRefusedError) return cause;
+
+	if (isErrorCode(cause, "OOM")) {
+		return new SweepRefusedError({ reason: "memory", cause });
+	}
+
+	if (
+		clearsByItself(cause) ||
+		connections.some((connection) => leftUnanswered(cause, connection))
+	) {
+		return new SweepRefusedError({ reason: "unavailable", cause });
 	}
 
 	return cause;

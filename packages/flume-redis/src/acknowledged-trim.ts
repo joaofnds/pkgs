@@ -9,6 +9,7 @@ import { claimKey } from "./key-claim";
 import { RedisConnection } from "./redis-connection";
 import { acknowledgedTrimKey } from "./redis-keys";
 import { sweepPermissions } from "./sweep-permissions";
+import { topicSweep } from "./topology-refusal";
 import { trimAcknowledged } from "./trim-acknowledged";
 
 const ACKNOWLEDGED_TRIM_PERIOD_MS = 1_000;
@@ -72,7 +73,7 @@ export class AcknowledgedTrim {
 	private run(): void {
 		this.rest = new Deadline(this.instance.clock, ACKNOWLEDGED_TRIM_PERIOD_MS);
 		this.runs = this.runs
-			.then(() => this.trimPermitted())
+			.then(() => topicSweep([this.control], () => this.trimPermitted()))
 			.catch((cause) => this.failed(cause));
 	}
 

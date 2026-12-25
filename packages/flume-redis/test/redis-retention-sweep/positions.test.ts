@@ -7,6 +7,7 @@ import {
 	expect,
 	it,
 } from "bun:test";
+import { SweepRefusedError } from "@joaofnds/flume";
 import { rejectionOf } from "@joaofnds/flume-test-support";
 import { ClientClosedError } from "redis";
 import { topicStreamKey } from "../../src/redis-keys";
@@ -140,7 +141,13 @@ describe(RedisRetentionSweep, () => {
 
 			const refusal = await rejectionOf(observing.observePositions(topic));
 
-			expect(refusal).toBeInstanceOf(ClientClosedError);
+			expect(refusal).toEqual(
+				expect.objectContaining({
+					constructor: SweepRefusedError,
+					reason: "unavailable",
+					cause: expect.any(ClientClosedError),
+				}),
+			);
 		});
 	});
 });

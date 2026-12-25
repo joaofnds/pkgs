@@ -372,6 +372,27 @@ describe(AcknowledgedTrim, () => {
 		});
 	});
 
+	describe("when its connection is down", () => {
+		it("reports that the server is unavailable", async () => {
+			const topic = uniqueTopic();
+			await using denied = await connectionWithout(server, "xtrim");
+			denied.connection.destroy();
+
+			const trimmed = await trims.run({
+				control: denied.connection,
+				topic,
+				stream: topicStreamKey(topic),
+			});
+
+			expect(trimmed.failures).toEqual([
+				expect.objectContaining({
+					constructor: SweepRefusedError,
+					reason: "unavailable",
+				}),
+			]);
+		});
+	});
+
 	describe("when a group is destroyed while it reads", () => {
 		it("trims to the groups that remain", async () => {
 			const topic = uniqueTopic();

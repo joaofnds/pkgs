@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+import { SweepRefusedError } from "@joaofnds/flume";
 import { atMost } from "@joaofnds/flume-test-support";
 import { MultiErrorReply } from "redis";
 import { retainedStartsKey, topicStreamKey } from "../../src/redis-keys";
@@ -195,7 +196,11 @@ describe(RedisRetentionSweep, () => {
 			expect({ outcome, attempts }).toEqual({
 				outcome: {
 					status: "rejected",
-					reason: expect.any(TransactionContendedError),
+					reason: expect.objectContaining({
+						constructor: SweepRefusedError,
+						reason: "unavailable",
+						cause: expect.any(TransactionContendedError),
+					}),
 				},
 				attempts: 11,
 			});

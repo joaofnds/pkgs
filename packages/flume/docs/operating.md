@@ -72,7 +72,7 @@ A `PublishRejectedError` stored nothing, and the same emit fails until you fix t
 | `retired` | A deploy step retired the topic. | Stop emitting to it. |
 | `lost` | The topic was declared, and something other than Flume deleted it. | Run `declare({ recreate: [{ topic }] })`. |
 | `frame-too-large` | The payload is over 60 KiB. | Store it elsewhere and emit a reference. |
-| `permission` | The server denied the credentials. | Grant the rights your adapter's guide lists. |
+| `permission` | The credentials do not allow it. | Grant the rights your adapter's guide lists. |
 | `unsupported-record-version` | A newer Flume wrote the topic's record. | Upgrade this service. |
 | `invalid-record` | Flume cannot read the topic's record. | Something else wrote to Flume's keys. Look at the `cause`. |
 

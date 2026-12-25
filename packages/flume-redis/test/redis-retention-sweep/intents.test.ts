@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import { ParkedExpiry } from "@joaofnds/flume";
+import { ParkedExpiry, SweepRefusedError } from "@joaofnds/flume";
 import { rejectionOf } from "@joaofnds/flume-test-support";
 import { sweepIntentKey, topicStreamKey } from "../../src/redis-keys";
 import { RedisRetentionSweep } from "../../src/redis-retention-sweep";
@@ -365,7 +365,11 @@ describe(RedisRetentionSweep, () => {
 			);
 
 			expect({ failure, attempts }).toEqual({
-				failure: expect.any(TransactionContendedError),
+				failure: expect.objectContaining({
+					constructor: SweepRefusedError,
+					reason: "unavailable",
+					cause: expect.any(TransactionContendedError),
+				}),
 				attempts: 11,
 			});
 		});

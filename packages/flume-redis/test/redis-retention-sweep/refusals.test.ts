@@ -1,5 +1,10 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import { SweepRefusedError, SystemClock } from "@joaofnds/flume";
+import {
+	SweepRefusedError,
+	SystemClock,
+	TopologyReadRefusedError,
+	TopologyWriteRefusedError,
+} from "@joaofnds/flume";
 import { FakeClock } from "@joaofnds/flume/testing";
 import { rejectionOf } from "@joaofnds/flume-test-support";
 import {
@@ -31,6 +36,64 @@ describe(RedisRetentionSweep, () => {
 	});
 
 	afterAll(() => harness.teardown());
+
+	describe("when its connection is down", () => {
+		const topic = uniqueTopic();
+		const subscription = chargeOf(topic);
+		const position = { subscription, instanceId: ANOTHER_INSTANCE_ID };
+		let cutOff: RedisRetentionSweep;
+
+		beforeAll(async () => {
+			cutOff = harness.sweepOver({
+				control: harness.proxied,
+				transaction: harness.proxied,
+			});
+			await harness.dropProxied();
+		});
+
+		afterAll(() => harness.restoreProxied());
+
+		it.each([
+			{
+				call: "a sweep",
+				run: () => harness.sweeps.run(topic, { by: cutOff }),
+				refusal: { constructor: SweepRefusedError, reason: "unavailable" },
+			},
+			{
+				call: "the removal of a dead broadcast position",
+				run: () => cutOff.deleteInstancePosition(position),
+				refusal: { constructor: SweepRefusedError, reason: "unavailable" },
+			},
+			{
+				call: "a read of the gaps",
+				run: () => cutOff.gaps(topic),
+				refusal: {
+					constructor: TopologyReadRefusedError,
+					reason: "disconnected",
+				},
+			},
+			{
+				call: "a read of the backlog",
+				run: () => cutOff.backlog(topic),
+				refusal: {
+					constructor: TopologyReadRefusedError,
+					reason: "disconnected",
+				},
+			},
+			{
+				call: "the record of a loss",
+				run: () => cutOff.lost(subscription, "messages"),
+				refusal: {
+					constructor: TopologyWriteRefusedError,
+					reason: "unavailable",
+				},
+			},
+		])("refuses $call as $refusal.reason", async ({ run, refusal }) => {
+			expect(await rejectionOf(run())).toEqual(
+				expect.objectContaining(refusal),
+			);
+		});
+	});
 
 	describe("when its user may not trim the topic", () => {
 		it("refuses the sweep for permission, keeping the server's error, and removes and counts nothing", async () => {

@@ -1,11 +1,12 @@
 import { describe, expect, it } from "bun:test";
 import {
+	SweepRefusedError,
 	TopologyReadRefusedError,
 	TopologyWriteRefusedError,
 } from "@joaofnds/flume";
 import { rejectionOf } from "@joaofnds/flume-test-support";
 import { ErrorReply, SocketClosedUnexpectedlyError } from "redis";
-import { topologyRead, topologyWrite } from "./topology-refusal";
+import { topicSweep, topologyRead, topologyWrite } from "./topology-refusal";
 
 const READY = { isReady: true };
 const DOWN = { isReady: false };
@@ -147,6 +148,81 @@ describe(topologyWrite, () => {
 
 			const failure = await rejectionOf(
 				topologyWrite(DOWN, () => Promise.reject(reply)),
+			);
+
+			expect(failure).toBe(reply);
+		});
+	});
+});
+
+describe(topicSweep, () => {
+	it("resolves with what the sweep gives", async () => {
+		expect(await topicSweep([READY, READY], async () => "swept")).toBe("swept");
+	});
+
+	describe("when one of its connections breaks before the reply", () => {
+		it("refuses the sweep as unavailable", async () => {
+			const broke = new SocketClosedUnexpectedlyError();
+
+			const refusal = await rejectionOf(
+				topicSweep([READY, DOWN], () => Promise.reject(broke)),
+			);
+
+			expect(refusal).toEqual(
+				expect.objectContaining({
+					constructor: SweepRefusedError,
+					reason: "unavailable",
+					cause: broke,
+				}),
+			);
+		});
+	});
+
+	describe("when the server refuses the sweep", () => {
+		it.each([
+			...CLEARS_BY_ITSELF.map((message) => ({
+				message,
+				reason: "unavailable",
+			})),
+			{ message: OOM, reason: "memory" },
+		])("refuses it as $reason for $message", async ({ message, reason }) => {
+			const reply = new ErrorReply(message);
+
+			const refusal = await rejectionOf(
+				topicSweep([READY, READY], () => Promise.reject(reply)),
+			);
+
+			expect(refusal).toEqual(
+				expect.objectContaining({
+					constructor: SweepRefusedError,
+					reason,
+					cause: reply,
+				}),
+			);
+		});
+	});
+
+	describe("when it already names the steps the server refused", () => {
+		it("passes on that refusal, though a connection is down", async () => {
+			const refused = new SweepRefusedError({
+				reason: "permission",
+				steps: ["remove aged messages from orders"],
+			});
+
+			const failure = await rejectionOf(
+				topicSweep([READY, DOWN], () => Promise.reject(refused)),
+			);
+
+			expect(failure).toBe(refused);
+		});
+	});
+
+	describe("when no code it knows names the reply", () => {
+		it("passes it on, though the connection is down", async () => {
+			const reply = new ErrorReply("ERR an error no code names");
+
+			const failure = await rejectionOf(
+				topicSweep([READY, DOWN], () => Promise.reject(reply)),
 			);
 
 			expect(failure).toBe(reply);

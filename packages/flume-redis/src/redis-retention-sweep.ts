@@ -9,7 +9,6 @@ import {
 	SubscriptionBacklog,
 	SubscriptionGaps,
 	SweepPermissions,
-	SweepRefusedError,
 	Topic,
 	TopicSweep,
 } from "@joaofnds/flume";
@@ -26,13 +25,13 @@ import {
 	sweepLockKey,
 	topicStreamKey,
 } from "./redis-keys";
-import { isErrorCode } from "./reply-codes";
 import { groupsOf, streamDeleted } from "./stream-groups";
 import { SweepIntents } from "./sweep-intents";
 import { SweepLock } from "./sweep-lock";
 import { sweepPermissions } from "./sweep-permissions";
 import { SweepTransactions } from "./sweep-transactions";
 import { TopicTrim } from "./topic-trim";
+import { topicSweep, topologyRead, topologyWrite } from "./topology-refusal";
 import { RemovedWithoutGroups, trimAcknowledged } from "./trim-acknowledged";
 
 export class RedisRetentionSweep implements RetentionSweep {
@@ -46,7 +45,7 @@ export class RedisRetentionSweep implements RetentionSweep {
 
 	constructor(
 		private readonly control: RedisConnection,
-		transactions: SweepTransactions,
+		private readonly transactions: SweepTransactions,
 		instance: Pick<FlumeInstance, "id" | "clock">,
 	) {
 		this.permissions = sweepPermissions(instance.clock);
@@ -59,39 +58,45 @@ export class RedisRetentionSweep implements RetentionSweep {
 	}
 
 	observePositions(topic: Topic): Promise<PositionObservation> {
-		return this.positions.observe(topic);
+		return this.sweeping(() => this.positions.observe(topic));
 	}
 
 	deleteInstancePosition(position: InstancePosition): Promise<void> {
-		return this.positions.delete(position);
+		return this.sweeping(() => this.positions.delete(position));
 	}
 
-	async sweep(sweep: TopicSweep): Promise<void> {
-		try {
-			await this.permissions.attempt(sweep.topic, (steps) =>
+	sweep(sweep: TopicSweep): Promise<void> {
+		return this.sweeping(() =>
+			this.permissions.attempt(sweep.topic, (steps) =>
 				this.sweepPermitted(steps, sweep),
-			);
-		} catch (cause) {
-			if (isErrorCode(cause, "OOM")) {
-				throw new SweepRefusedError({ reason: "memory", cause });
-			}
-
-			throw cause;
-		}
+			),
+		);
 	}
 
 	lost(
 		subscription: SubscriptionAddress,
 		resource: LostResource,
 	): Promise<void> {
-		return this.totals.lost(subscription, resource);
+		return topologyWrite(this.control, () =>
+			this.totals.lost(subscription, resource),
+		);
 	}
 
 	gaps(topic: Topic): Promise<readonly SubscriptionGaps[]> {
-		return this.totals.read(topic);
+		return topologyRead(this.control, () => this.totals.read(topic));
 	}
 
-	async backlog(topic: Topic): Promise<readonly SubscriptionBacklog[]> {
+	backlog(topic: Topic): Promise<readonly SubscriptionBacklog[]> {
+		return topologyRead(this.control, () => this.readBacklog(topic));
+	}
+
+	private sweeping<T>(sweep: () => Promise<T>): Promise<T> {
+		return topicSweep([this.control, this.transactions], sweep);
+	}
+
+	private async readBacklog(
+		topic: Topic,
+	): Promise<readonly SubscriptionBacklog[]> {
 		const groups = await groupsOf(this.control, topicStreamKey(topic));
 		const subscriptions = groups.flatMap(({ name, lag }) => {
 			const subscription = maybeSubscriptionOfGroup(topic, String(name));
