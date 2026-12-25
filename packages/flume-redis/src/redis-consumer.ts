@@ -69,7 +69,7 @@ export class RedisConsumer implements PreparedConsumer {
 			instance,
 			stopping: this.stopping.signal,
 			lost: (cause: TopologyLostError) => this.end("lost", cause),
-			failed: (cause: unknown) => this.end("failed", cause),
+			failed: (cause: unknown) => this.fail(cause),
 			sweepFailed: (cause: unknown) => this.owner.sweepFailed(cause),
 		};
 
@@ -148,7 +148,7 @@ export class RedisConsumer implements PreparedConsumer {
 			);
 		}
 
-		if (isPermanentReply(cause)) return this.end("failed", cause);
+		if (isPermanentReply(cause)) return this.fail(cause);
 
 		this.owner.readFailed(cause);
 
@@ -216,6 +216,10 @@ export class RedisConsumer implements PreparedConsumer {
 		this.wake = woken.resolve;
 
 		await woken.promise;
+	}
+
+	private fail(cause: unknown): void {
+		this.end(isErrorCode(cause, "NOPERM") ? "permission" : "failed", cause);
 	}
 
 	private end(reason: ConsumerFailureReason, cause: unknown): void {

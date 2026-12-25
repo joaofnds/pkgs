@@ -170,7 +170,7 @@ describe(NatsBroker, () => {
 				settle: (msg: DeliveredMessage): Promise<unknown> => msg.nack(0),
 			},
 		])(
-			"ends the subscription as failed, with the denial, once the server denies $action",
+			"ends the subscription for want of a permission, with the denial, once the server denies $action",
 			async ({ settle }) => {
 				const broker = await brokers.connect({
 					authenticator: asUser("noack"),
@@ -185,7 +185,7 @@ describe(NatsBroker, () => {
 					failure: expect.any(RequestError),
 					ending: {
 						status: "terminal",
-						reason: "failed",
+						reason: "permission",
 						cause: expect.any(PermissionViolationError),
 					},
 				});

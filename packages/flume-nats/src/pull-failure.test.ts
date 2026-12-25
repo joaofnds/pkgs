@@ -17,7 +17,7 @@ describe(classifyPullError, () => {
 				"subscription",
 				"_INBOX.x",
 			),
-			kind: "permanent",
+			kind: "permission",
 		},
 		{
 			failure: "a closed connection",

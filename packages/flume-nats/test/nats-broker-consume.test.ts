@@ -533,10 +533,11 @@ describe(NatsBroker, () => {
 					refused: outcome,
 					healthy: await subscriptions.healthyReceives(),
 				}).toEqual({
-					refused: expect.objectContaining({
+					refused: {
 						status: "terminal",
+						reason: "permission",
 						cause: expect.any(PermissionViolationError),
-					}),
+					},
 					healthy: { body: new Uint8Array([2]), status: "running" },
 				});
 			});

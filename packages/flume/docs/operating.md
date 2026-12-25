@@ -87,6 +87,22 @@ A `PublishUnknownError` may have stored the event. Emit it again with the same `
 | `deadline` | Nothing confirmed the event within `publishDeadlineMs`. |
 | `unclassified` | The publish failed in a way that does not say. The `cause` holds the error. |
 
+## Why a subscription ended
+
+A subscription that ends stays ended in that instance, and the others go on. Its events
+stay on the server until their age, unless the server lost them. Fix the cause, then
+restart the service.
+
+| `reason` | Meaning | Response |
+| --- | --- | --- |
+| `permission` | The credentials lack a right it needs. | Grant the rights your adapter's guide lists. |
+| `lost` | Something other than Flume deleted the topic, or what the server kept for the subscription. | Run `declare({ recreate: [target] })` from this service. When the topic is gone too, the service that owns it recreates it first. |
+| `retired` | A deploy step retired it or its topic. | Remove the `on()` call, or bring it back with `recreate`. |
+| `not-declared` | The service started with `declare: "verify"`, and nothing had declared it. | Run `declare()` in a deploy step. |
+| `unsupported-record-version` | A newer Flume wrote its record or its topic's. | Upgrade this service. |
+| `invalid-record` | Flume cannot read its record or its topic's. | Find what else wrote to Flume's keys. |
+| `failed` | Any other failure that trying again cannot fix. | Look at the `cause`. |
+
 ## Parked events wait for you
 
 ```ts
@@ -124,16 +140,16 @@ nothing to list, such as one that is `retired`, `not-declared` or `broadcast`.
 `flume.status()` answers from memory with `connected`, any `drift`, and the `state` and
 `dropped` count of each of this instance's `subscriptions`. `on()` returns the health of one
 subscription, whose `ended` promise resolves once it ends. The `status` it resolves with is
-`stopped` after a stop you asked for, and `terminal`, with the `reason`, after any other
-end.
+`stopped` after a stop you asked for, and `terminal`, with the
+[`reason`](#why-a-subscription-ended), after any other end.
 
 Its `backlog` and `gaps` cover every service's subscriptions on the topics this instance
-declares, subscribes to or has emitted to, since any one of them can fill a topic. In `backlog`, `lag`
-counts the events a subscription was never sent and `parked` the ones it parked. `lag` is
-missing while the server cannot count it, and a broadcast subscription has no entry. Events
-that a redrive moved and that still wait for a handler are in neither count. Both lists are
-read from the server once a minute, or ten times within the age of a topic that keeps events
-for less than ten minutes, so they can be that far behind.
+declares, subscribes to or has emitted to, since any one of them can fill a topic. In
+`backlog`, `lag` counts the events a subscription was never sent and `parked` the ones it
+parked. `lag` is missing while the server cannot count it, and a broadcast subscription has
+no entry. Events that a redrive moved and that still wait for a handler are in neither
+count. Both lists are read from the server once a minute, or ten times within the age of a
+topic that keeps events for less than ten minutes, so they can be that far behind.
 
 The default probe writes a JSON line to the console when something goes wrong, and nothing
 for an event that was published or handled. Each adapter adds the lines its own guide

@@ -90,7 +90,7 @@ export class NatsConsumer implements PreparedConsumer {
 	async activate(): Promise<void> {
 		this.watches = [
 			this.connection.onPublishDenied((denial) => {
-				if (this.needs(denial.subject)) this.end("failed", denial);
+				if (this.needs(denial.subject)) this.end("permission", denial);
 			}),
 			this.connection.onChange(() => {
 				if (!this.connection.connected) this.pull?.stop();
@@ -195,13 +195,19 @@ export class NatsConsumer implements PreparedConsumer {
 	}
 
 	private pullFailed(route: NatsRoute, cause: unknown): void {
-		const failure = classifyPullError(cause);
-		if (failure === "lost") {
-			this.end("lost", new TopologyLostError({ lost: ["messages"], cause }));
-		} else if (failure === "permanent") {
-			this.end("failed", cause);
-		} else {
-			void this.explain(route, cause);
+		switch (classifyPullError(cause)) {
+			case "lost":
+				this.end("lost", new TopologyLostError({ lost: ["messages"], cause }));
+				return;
+			case "permission":
+				this.end("permission", cause);
+				return;
+			case "permanent":
+				this.end("failed", cause);
+				return;
+			case "transient":
+				void this.explain(route, cause);
+				return;
 		}
 	}
 

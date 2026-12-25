@@ -310,7 +310,7 @@ describe(NatsBroker, () => {
 				revoked: {
 					state: {
 						status: "terminal",
-						reason: "failed",
+						reason: "permission",
 						cause: expect.any(PermissionViolationError),
 					},
 					before: { deliveries: 1, effects: 1, parking: 0 },

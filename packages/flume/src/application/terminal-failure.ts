@@ -1,11 +1,14 @@
 import { ConsumerFailure, ConsumerState } from "../ports/consumer-observation";
 import { ParkingLostError } from "../ports/parking-lost-error";
+import { refusedPermission } from "../ports/refused-permission";
 import { LostResources } from "../ports/retention-sweep";
 import { TopologyLostError } from "../ports/topology-lost-error";
 import { EntryEnding } from "./topology-end";
 
 export function failureCausedBy(cause: unknown): ConsumerFailure {
-	return { status: "terminal", reason: "failed", cause };
+	const reason = refusedPermission(cause) ? "permission" : "failed";
+
+	return { status: "terminal", reason, cause };
 }
 
 export function failureOfEnding(ending: EntryEnding): ConsumerFailure {

@@ -1,5 +1,5 @@
 export type ConsumerFailureReason =
-	| "refused"
+	| "permission"
 	| "lost"
 	| "retired"
 	| "not-declared"

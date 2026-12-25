@@ -622,10 +622,10 @@ describe(Flume, () => {
 				await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
 			});
 
-			it("ends that subscription with reason refused and the refusal", () => {
+			it("ends that subscription with reason permission and the refusal", () => {
 				expect(charge.state).toEqual({
 					status: "terminal",
-					reason: "refused",
+					reason: "permission",
 					cause: refusal,
 				});
 			});
@@ -694,8 +694,8 @@ describe(Flume, () => {
 
 			it("ends every subscription on that topic", () => {
 				expect([charge.state, refund.state]).toEqual([
-					{ status: "terminal", reason: "refused", cause: refusal },
-					{ status: "terminal", reason: "refused", cause: refusal },
+					{ status: "terminal", reason: "permission", cause: refusal },
+					{ status: "terminal", reason: "permission", cause: refusal },
 				]);
 			});
 

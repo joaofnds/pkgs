@@ -16,8 +16,8 @@ import { redriveStreamKey, topicStreamKey } from "../../src/redis-keys";
 import { BillingInstances } from "../support/billing-instances";
 import { chargeOf } from "../support/charge-of";
 import { denialsLogged } from "../support/denials-logged";
+import { endedByReply } from "../support/ended-by-reply";
 import { errorReply } from "../support/error-reply";
-import { failedWithReply } from "../support/failed-with-reply";
 import { InspectedServer } from "../support/inspected-server";
 import { OpenedBrokers } from "../support/opened-brokers";
 import { SubscriptionPair } from "../support/subscription-pair";
@@ -83,7 +83,7 @@ describe(RedisBroker, () => {
 						.del(pair.troubledKey)
 						.set(pair.troubledKey, "not a stream")
 						.exec(),
-				end: failedWithReply("WRONGTYPE"),
+				end: endedByReply("failed", "WRONGTYPE"),
 			},
 		])("ends only the subscription $refused", async ({ refuse, end }) => {
 			const pair = await SubscriptionPair.start(brokers);
@@ -105,7 +105,7 @@ describe(RedisBroker, () => {
 			]);
 
 			expect(await pair.ends()).toEqual({
-				troubled: failedWithReply("NOPERM"),
+				troubled: endedByReply("permission", "NOPERM"),
 				healthy,
 			});
 		});
@@ -123,7 +123,7 @@ describe(RedisBroker, () => {
 			await pair.publishToTroubled();
 
 			expect(await pair.ends()).toEqual({
-				troubled: failedWithReply("NOPERM"),
+				troubled: endedByReply("permission", "NOPERM"),
 				healthy,
 			});
 		});

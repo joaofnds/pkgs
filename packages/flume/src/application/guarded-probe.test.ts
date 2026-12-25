@@ -290,7 +290,7 @@ describe(GuardedProbe, () => {
 		});
 		const failure: ConsumerFailure = {
 			status: "terminal",
-			reason: "refused",
+			reason: "permission",
 		};
 
 		probe.subscriptionEnded(sub, failure);

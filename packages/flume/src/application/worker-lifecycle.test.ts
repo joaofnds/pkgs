@@ -69,7 +69,7 @@ describe(Worker, () => {
 			const refused = run.register(jobsSubscription("refused"));
 			await run.startDeclared();
 
-			refusedReader.lifetime.fail("refused", refusal);
+			refusedReader.lifetime.fail("permission", refusal);
 			await refused.ended;
 
 			expect(run.status()).toMatchObject({
@@ -79,7 +79,7 @@ describe(Worker, () => {
 						subscription: "refused",
 						state: {
 							status: "terminal",
-							reason: "refused",
+							reason: "permission",
 							cause: refusal,
 						},
 					},
@@ -249,7 +249,7 @@ describe(Worker, () => {
 			});
 
 			it("fails the startup naming its subscription", async () => {
-				early.lifetime.fail("refused");
+				early.lifetime.fail("permission");
 				later.resolve(preparedHandle());
 
 				const failure = await started;
@@ -258,14 +258,14 @@ describe(Worker, () => {
 					anError(SubscriptionEndedError, {
 						topic: "jobs",
 						subscription: "first",
-						reason: "refused",
+						reason: "permission",
 					}),
 				);
 			});
 
 			it("never pulls from any consumer", async () => {
 				const second = new FakeReader();
-				early.lifetime.fail("refused");
+				early.lifetime.fail("permission");
 				later.resolve(second);
 
 				await started;
@@ -296,16 +296,16 @@ describe(Worker, () => {
 			});
 
 			it("ends a refused subscription terminal", async () => {
-				a.lifetime.fail("refused");
+				a.lifetime.fail("permission");
 
 				expect(await first.ended).toMatchObject({
 					status: "terminal",
-					reason: "refused",
+					reason: "permission",
 				});
 			});
 
 			it("keeps a refused subscription's sibling running", async () => {
-				a.lifetime.fail("refused");
+				a.lifetime.fail("permission");
 
 				await first.ended;
 
@@ -460,12 +460,12 @@ describe(Worker, () => {
 				run.register(jobsSubscription("billing"));
 				await run.startDeclared();
 
-				billing.lifetime.fail("refused");
+				billing.lifetime.fail("permission");
 				activated.reject(new Error("pull unavailable"));
 				await nextTurn();
 
 				expect(probe.subscriptionEndedCalls).toMatchObject([
-					{ subscription: "billing", reason: "refused" },
+					{ subscription: "billing", reason: "permission" },
 				]);
 			});
 		});
@@ -477,7 +477,7 @@ describe(Worker, () => {
 					consumer: consumerBySubscription({
 						first: () =>
 							preparedHandle({
-								activate: async () => second.lifetime.fail("refused"),
+								activate: async () => second.lifetime.fail("permission"),
 							}),
 						second: () => second,
 					}),

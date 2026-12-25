@@ -135,11 +135,7 @@ export class Worker {
 	}
 
 	refuse(sub: Subscription, cause: PermissionRefusal): void {
-		this.subscriptions.get(sub.key())?.reportFailure({
-			status: "terminal",
-			reason: "refused",
-			cause,
-		});
+		this.subscriptions.get(sub.key())?.reportFailure(failureCausedBy(cause));
 	}
 
 	stop(cutoff: AbortSignal): Promise<void> {

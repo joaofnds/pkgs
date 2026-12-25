@@ -372,9 +372,13 @@ describe(Worker, () => {
 
 		it.each([
 			{
-				ending: "refused",
+				ending: "refused a permission",
 				end: (w: DeclaredWorker, sub: Subscription) => w.refuse(sub, refusal),
-				says: { subscription: "send-email", reason: "refused", cause: refusal },
+				says: {
+					subscription: "send-email",
+					reason: "permission",
+					cause: refusal,
+				},
 			},
 			{
 				ending: "retired",

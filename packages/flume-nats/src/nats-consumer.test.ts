@@ -185,7 +185,7 @@ describe(NatsConsumer, () => {
 		"$JS.ACK.flume__orders.shipping__label_print.1.7.1.1700000000000000000.0",
 		"$JS.ACK.flume__orders__redrive.shipping__label_print.1.7.1.1700000000000000000.0",
 	])(
-		"ends the subscription as failed once the server denies a publish to %s",
+		"ends the subscription for want of a permission once the server denies a publish to %s",
 		async (denied) => {
 			const statuses = new FakeStatusFeed();
 			const subject = consumers.open({ statuses });
@@ -196,7 +196,7 @@ describe(NatsConsumer, () => {
 
 			expect(await subject.lifetime.ended).toEqual({
 				status: "terminal",
-				reason: "failed",
+				reason: "permission",
 				cause: denial,
 			});
 		},
@@ -446,7 +446,7 @@ describe(NatsConsumer, () => {
 			leaseMs: 6_000,
 		});
 
-		it("ends as failed once the server denies a pull of the instance's own position", async () => {
+		it("ends for want of a permission once the server denies a pull of the instance's own position", async () => {
 			const statuses = new FakeStatusFeed();
 			const subject = consumers.open({ sub: broadcast, statuses });
 			await subject.activate();
@@ -460,7 +460,7 @@ describe(NatsConsumer, () => {
 
 			expect(await subject.lifetime.ended).toEqual({
 				status: "terminal",
-				reason: "failed",
+				reason: "permission",
 				cause: denial,
 			});
 		});
@@ -920,6 +920,27 @@ describe(NatsConsumer, () => {
 				status: "terminal",
 				reason: "failed",
 				cause: expect.any(ClosedConnectionError),
+			});
+		});
+	});
+
+	describe("when the server denies the subscription its replies", () => {
+		it("ends the subscription for want of a permission", async () => {
+			const denial = new PermissionViolationError(
+				"Permissions Violation for Subscription",
+				"subscription",
+				"_INBOX.x",
+			);
+			const subject = consumers.open({
+				topic: new SpyPulls([new StubEndedPull(denial)]),
+			});
+
+			await subject.activate();
+
+			expect(await subject.lifetime.ended).toEqual({
+				status: "terminal",
+				reason: "permission",
+				cause: denial,
 			});
 		});
 	});

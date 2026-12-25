@@ -296,10 +296,10 @@ describe(Flume, () => {
 					await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
 				});
 
-				it("ends the subscription with reason refused and the refusal", () => {
+				it("ends the subscription with reason permission and the refusal", () => {
 					expect(health.state).toEqual({
 						status: "terminal",
-						reason: "refused",
+						reason: "permission",
 						cause: refusal,
 					});
 				});

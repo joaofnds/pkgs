@@ -4,6 +4,7 @@ import {
 	type SubscriptionHealth,
 	TopologyLostError,
 	TopologyReadRefusedError,
+	TopologyWriteRefusedError,
 } from "../index";
 import { connectedBroker } from "../test-support/connected-broker";
 import { consumerBySubscription } from "../test-support/consumer-by-subscription";
@@ -73,6 +74,28 @@ describe(Worker, () => {
 
 			it("keeps its sibling running", () => {
 				expect(sibling.state).toEqual({ status: "running" });
+			});
+		});
+
+		it("ends an admitted subscription with reason permission when the server denies its prepare", async () => {
+			const denial = new TopologyWriteRefusedError("permission");
+			const waiting = jobsSubscription("waiting");
+			const run = workers.create({
+				consumer: consumerBySubscription({
+					waiting: () => {
+						throw denial;
+					},
+				}),
+			});
+			const health = run.register(waiting);
+			await run.startDeclared(waiting);
+
+			await run.admit(waiting, declaredSettings(waiting));
+
+			expect(health.state).toEqual({
+				status: "terminal",
+				reason: "permission",
+				cause: denial,
 			});
 		});
 

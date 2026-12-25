@@ -354,7 +354,7 @@ describe(RedisBroker, () => {
 				revoked: {
 					state: {
 						status: "terminal",
-						reason: "failed",
+						reason: "permission",
 						cause: errorReply("NOPERM"),
 					},
 					before: { deliveries: 1, effects: 1, parking: 0 },

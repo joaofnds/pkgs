@@ -5,7 +5,7 @@ import { LostResources } from "../ports/retention-sweep";
 
 export type TopologyEndReason = Exclude<
 	ConsumerFailureReason,
-	"refused" | "failed"
+	"permission" | "failed"
 >;
 
 export const END_MEANING: Readonly<Record<TopologyEndReason, string>> = {

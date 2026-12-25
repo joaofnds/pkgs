@@ -9,7 +9,7 @@ import { END_MEANING } from "./topology-end";
 
 const MEANING: Readonly<Record<ConsumerFailureReason, string>> = {
 	...END_MEANING,
-	refused: "lacks a permission it needs",
+	permission: "lacks a permission it needs",
 	failed: "could not read its events",
 };
 

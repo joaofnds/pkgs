@@ -3,7 +3,7 @@ import { ConsumerLifetime } from "./consumer-lifetime";
 
 describe(ConsumerLifetime, () => {
 	const cause = new Error("delivery refused");
-	const refused = { status: "terminal", reason: "refused", cause } as const;
+	const refused = { status: "terminal", reason: "permission", cause } as const;
 	let lifetime: ConsumerLifetime;
 
 	beforeEach(() => {
@@ -17,14 +17,14 @@ describe(ConsumerLifetime, () => {
 	});
 
 	it("resolves its terminal outcome once it fails", async () => {
-		lifetime.fail("refused", cause);
+		lifetime.fail("permission", cause);
 
 		expect(await lifetime.ended).toEqual(refused);
 	});
 
 	it("tells an observer that comes after the end how it ended", () => {
 		const observed: unknown[] = [];
-		lifetime.fail("refused", cause);
+		lifetime.fail("permission", cause);
 
 		lifetime.observeEnd((outcome) => observed.push(outcome));
 
@@ -43,7 +43,7 @@ describe(ConsumerLifetime, () => {
 
 	describe("when it has ended", () => {
 		beforeEach(() => {
-			lifetime.fail("refused", cause);
+			lifetime.fail("permission", cause);
 		});
 
 		it.each([
@@ -66,7 +66,7 @@ describe(ConsumerLifetime, () => {
 			});
 			lifetime.observeEnd((outcome) => observed.push(outcome));
 
-			lifetime.fail("refused", cause);
+			lifetime.fail("permission", cause);
 
 			expect(observed).toEqual([refused]);
 		});

@@ -6,7 +6,7 @@ import {
 } from "../index";
 
 const MESSAGES: readonly [ConsumerFailureReason, string][] = [
-	["refused", "lacks a permission it needs"],
+	["permission", "lacks a permission it needs"],
 	["lost", "is gone from the server"],
 	["retired", "was retired"],
 	["not-declared", "was never declared"],
