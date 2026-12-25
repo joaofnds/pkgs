@@ -18,4 +18,10 @@ export class InfoReply {
 	maybeField(name: string): string | undefined {
 		return this.fields.get(name);
 	}
+
+	valuesNamed(pattern: RegExp): string[] {
+		return Array.from(this.fields)
+			.filter(([name]) => pattern.test(name))
+			.map(([, value]) => value);
+	}
 }

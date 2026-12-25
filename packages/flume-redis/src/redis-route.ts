@@ -123,7 +123,6 @@ export class RedisRoute {
 		);
 	}
 
-	/** In a transaction the driver would decode the body as text and corrupt it. */
 	private async claimEntry(id: string): Promise<RedisDeliveredMessage[]> {
 		const { reader, terms } = this.context;
 		const [[claimed], [pending]] = await Promise.all([

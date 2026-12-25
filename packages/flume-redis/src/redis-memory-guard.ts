@@ -27,7 +27,7 @@ export class RedisMemoryGuard {
 	private admission: Admission = "admitted";
 	private use?: MemoryUse;
 	private unknown = false;
-	private running?: object;
+	private running = new AbortController();
 	private cancelRead?: CancelTimer;
 
 	constructor(
@@ -47,14 +47,12 @@ export class RedisMemoryGuard {
 		this.settle(reading);
 		if (signal.aborted) return;
 
-		const running = {};
-
-		this.running = running;
-		this.schedule(running);
+		this.running = new AbortController();
+		this.schedule(this.running.signal);
 	}
 
 	stop(): void {
-		this.running = undefined;
+		this.running.abort();
 		this.cancelRead?.();
 	}
 
@@ -62,7 +60,7 @@ export class RedisMemoryGuard {
 		return this.use;
 	}
 
-	refuse(event: EmittedEvent): void {
+	requireAdmission(event: EmittedEvent): void {
 		if (this.admission !== "admitted") {
 			throw new PublishRefusedError(this.admission, event);
 		}
@@ -73,22 +71,23 @@ export class RedisMemoryGuard {
 		this.use = { usedBytes: reading.usedBytes, maxBytes: reading.maxBytes };
 	}
 
-	private schedule(running: object): void {
+	private schedule(stopped: AbortSignal): void {
 		this.cancelRead = this.clock.after(MEMORY_READ_INTERVAL_MS, () => {
-			void this.observe(running);
+			void this.observe(stopped);
 		});
 	}
 
-	private async observe(running: object): Promise<void> {
+	private async observe(stopped: AbortSignal): Promise<void> {
 		try {
 			const reading = readingOf(await this.read());
 
 			this.unknown = false;
 			if (!reading.loading) this.settle(reading);
 		} catch (cause) {
-			if (this.running === running) this.reportUnknown(cause);
+			if (!stopped.aborted) this.reportUnknown(cause);
 		}
-		if (this.running === running) this.schedule(running);
+
+		if (!stopped.aborted) this.schedule(stopped);
 	}
 
 	private reportUnknown(cause: unknown): void {

@@ -28,6 +28,7 @@ export function parkingStreamKey(sub: SubscriptionAddress): string {
 	return topicKey(sub.topic, `park:${groupName(sub)}`);
 }
 
+/** Writing a mark aborts each transaction that watches it. Nothing reads one, so it may expire at once. */
 export const MARK_TTL_MS = 1;
 
 export function parkMarkKey(

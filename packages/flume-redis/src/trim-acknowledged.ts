@@ -17,19 +17,20 @@ export async function trimAcknowledged(
 
 	const id = bound.toString();
 
+	let removed: number;
+
 	do {
-		const removed = await control.xTrim(
+		removed = await control.xTrim(
 			stream,
 			"MINID",
 			id,
 			TRIM_OPTIONS.approximately,
 		);
-		if (removed > 0) continue;
+	} while (removed > 0 && !signal.aborted);
 
-		await control.xTrim(stream, "MINID", id, TRIM_OPTIONS.exactly);
+	if (removed > 0) return;
 
-		return;
-	} while (!signal.aborted);
+	await control.xTrim(stream, "MINID", id, TRIM_OPTIONS.exactly);
 }
 
 async function maybeAcknowledgedBound(

@@ -27,9 +27,9 @@ export async function checkConfirmation(
 	}
 
 	const replication = await control.info("replication");
-	const connected = replication
-		.split(/\r?\n/)
-		.filter((line) => /^slave\d+:.*\bstate=online\b/.test(line)).length;
+	const connected = new InfoReply(replication)
+		.valuesNamed(/^slave\d+$/)
+		.filter((replica) => /\bstate=online\b/.test(replica)).length;
 	if (connected < confirm.replicas) {
 		probe.confirmUnreachable({ replicas: confirm.replicas, connected });
 	}

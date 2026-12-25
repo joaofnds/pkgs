@@ -87,6 +87,7 @@ export class RedisBroker implements Broker {
 	constructor(
 		readonly instance: FlumeInstance,
 		options: ObservedRedisBrokerOptions,
+		/** Never the instance's clock. One advance of a fake clock fires a ping and the limit on its answer together, which ends a healthy connection. */
 		private readonly connectionClock: Clock,
 	) {
 		validateRedisBrokerOptions(options);
@@ -155,7 +156,7 @@ export class RedisBroker implements Broker {
 		requireSupportedServer(await this.control.info("server"));
 
 		await this.requireTransactions();
-		await this.requireBoundedNodeSize();
+		await this.checkNodeSize();
 		await checkConfirmation(this.control, this.confirm, this.probe);
 		await this.memoryGuard.start(signal);
 	}
@@ -165,7 +166,7 @@ export class RedisBroker implements Broker {
 		await this.control.multi().exec();
 	}
 
-	private async requireBoundedNodeSize(): Promise<void> {
+	private async checkNodeSize(): Promise<void> {
 		try {
 			requireBoundedNodeSize(
 				await this.control.configGet(Array.from(NODE_SIZE_SETTINGS)),
@@ -206,7 +207,7 @@ export class RedisBroker implements Broker {
 	}
 
 	async publish(topic: Topic, body: Bytes, eventId: EventId): Promise<void> {
-		this.memoryGuard.refuse({ topic, eventId });
+		this.memoryGuard.requireAdmission({ topic, eventId });
 		await this.publisher.publish(topic, body, eventId);
 	}
 

@@ -6,7 +6,7 @@ export function refusalOf(
 	event: EmittedEvent,
 ): unknown {
 	try {
-		guard.refuse(event);
+		guard.requireAdmission(event);
 		return "admitted";
 	} catch (refusal) {
 		return refusal;

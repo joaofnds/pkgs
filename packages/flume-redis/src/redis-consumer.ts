@@ -35,8 +35,8 @@ export interface RedisConsumerOptions {
 export class RedisConsumer implements PreparedConsumer {
 	private readonly owner = new ConsumerLifetime("starting");
 	readonly lifetime = this.owner.observation;
-	private readonly topic: RedisRoute;
-	private readonly redrive?: RedisRoute;
+	private readonly topicRoute: RedisRoute;
+	private readonly redriveRoute?: RedisRoute;
 	private readonly routes: readonly RedisRoute[];
 	private readonly slots: DeliverySlots;
 	private wake = () => {};
@@ -79,11 +79,13 @@ export class RedisConsumer implements PreparedConsumer {
 		this.control = control;
 		this.instance = instance;
 		this.redeliveries = new RedeliveryCheck(instance.clock);
-		this.topic = new RedisRoute("topic", context);
+		this.topicRoute = new RedisRoute("topic", context);
 		if (sub.delivery === DeliveryMode.Competing) {
-			this.redrive = new RedisRoute("redrive", context);
+			this.redriveRoute = new RedisRoute("redrive", context);
 		}
-		this.routes = this.redrive ? [this.redrive, this.topic] : [this.topic];
+		this.routes = this.redriveRoute
+			? [this.redriveRoute, this.topicRoute]
+			: [this.topicRoute];
 
 		reading.onReady(() => {
 			this.readerId = undefined;
@@ -168,8 +170,8 @@ export class RedisConsumer implements PreparedConsumer {
 			if (left > 0) left -= this.dispatchAll(await route.claim(left));
 		}
 
-		if (left > 0 && this.redrive) {
-			left -= this.dispatchAll(await this.redrive.readNew(left, {}));
+		if (left > 0 && this.redriveRoute) {
+			left -= this.dispatchAll(await this.redriveRoute.readNew(left, {}));
 		}
 
 		if (left > 0) this.redeliveries.checked();
@@ -190,7 +192,7 @@ export class RedisConsumer implements PreparedConsumer {
 		if (!this.control.isReady) return;
 
 		try {
-			await this.topic.deletePosition();
+			await this.topicRoute.deletePosition();
 		} catch (cause) {
 			this.owner.sweepFailed(cause);
 		}
@@ -231,7 +233,7 @@ export class RedisConsumer implements PreparedConsumer {
 		// BLOCK 0 waits without an end.
 		const blockMs = Math.max(SHORTEST_BLOCK_MS, this.redeliveries.dueInMs);
 
-		this.dispatchAll(await this.topic.readNew(free, { BLOCK: blockMs }));
+		this.dispatchAll(await this.topicRoute.readNew(free, { BLOCK: blockMs }));
 	}
 
 	private dispatchAll(batch: readonly RedisDeliveredMessage[]): number {
