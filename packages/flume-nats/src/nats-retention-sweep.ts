@@ -15,11 +15,7 @@ import {
 import { GapRecordStore } from "./gap-record-store";
 import { maybeMissing } from "./jetstream-answers";
 import { JetStreamSession } from "./jetstream-session";
-import {
-	gapRecordSubject,
-	instancePositionName,
-	topicStreamName,
-} from "./nats-names";
+import { instancePositionName, topicStreamName } from "./nats-names";
 import { RecordedPurge } from "./recorded-purge";
 import { deniedPermission, meetsAnotherWrite } from "./request-failures";
 import { topicBacklog } from "./topic-backlog";
@@ -89,7 +85,7 @@ export class NatsRetentionSweep implements RetentionSweep {
 		sweep: TopicSweep,
 	): Promise<void> {
 		try {
-			await steps.run(`record gaps in ${gapRecordSubject(sweep.topic)}`, () =>
+			await steps.run(`sweep ${topicStreamName(sweep.topic)}`, () =>
 				this.purge.run(sweep, steps),
 			);
 		} catch (cause) {

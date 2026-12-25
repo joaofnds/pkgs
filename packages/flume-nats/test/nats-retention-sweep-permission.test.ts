@@ -18,6 +18,7 @@ import {
 	PermissionViolationError,
 	RequestError,
 } from "@nats-io/transport-node";
+import { topicStreamName } from "../src/nats-names";
 import { NatsRetentionSweep } from "../src/nats-retention-sweep";
 import { asUser } from "./support/as-user";
 import { createRecordStream } from "./support/create-record-stream";
@@ -108,6 +109,26 @@ describe(NatsRetentionSweep, () => {
 				remaining: [4, 5],
 				totals: { ...NOTHING, neverDelivered: atMost(3) },
 			});
+		});
+	});
+
+	describe("when its user may not read the topic", () => {
+		it("names the sweep of the topic as what the credentials do not allow", async () => {
+			await orders.store();
+			await using unpermitted = await JetStreamInspector.connect({
+				authenticator: asUser("noinfo"),
+			});
+			const refused = retentionSweepOver(unpermitted, systemClock);
+
+			const refusal = await rejectionOf(refused.sweep(topicSweep(topic, 0)));
+
+			expect(refusal).toEqual(
+				expect.objectContaining({
+					constructor: SweepRefusedError,
+					reason: "permission",
+					steps: [`sweep ${topicStreamName(topic)}`],
+				}),
+			);
 		});
 	});
 
