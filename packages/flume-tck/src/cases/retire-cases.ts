@@ -214,23 +214,6 @@ export const retireCases = {
 			});
 		},
 
-	"deletes the stream a subscription created ahead of its topic's owner once the subscription is retired":
-		async (fixture: ContractFixture) => {
-			const app = fixture.instance();
-			app.on(fixture.subscription("charge"), fixture.handler());
-			await app.declare();
-
-			const outcome = await outcomeOf(
-				app.retire([fixture.subscription("charge"), { topic: fixture.topic }]),
-			);
-
-			assertClaim({
-				claim: "the retire is accepted and the stream is gone",
-				actual: { outcome, stream: await fixture.resources.topicPresent() },
-				expected: { outcome: "resolved", stream: false },
-			});
-		},
-
 	"refuses to retire a topic with an active subscription, leaving the topic as it was":
 		async (fixture: ContractFixture) => {
 			await declared(fixture, { subscriptions: ["charge"] });

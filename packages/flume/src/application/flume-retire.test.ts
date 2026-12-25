@@ -249,15 +249,15 @@ describe(Flume, () => {
 					);
 				});
 
-				it("deletes the stream a subscription created ahead, once that one is retired", async () => {
+				it("leaves the stream a subscription created ahead of the owner", async () => {
 					await deployment.declared((instance) =>
 						subscribeToOrders(instance, "charge"),
 					);
 
-					await flume.retire([charge, orders]);
+					await rejectionOf(flume.retire([charge, orders]));
 
 					expect(server.state.inspectTopic(new Topic("orders")).kind).toBe(
-						"absent",
+						"present",
 					);
 				});
 			});

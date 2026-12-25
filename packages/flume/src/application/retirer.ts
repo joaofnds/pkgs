@@ -1,17 +1,12 @@
 import { SubscriptionAddress } from "../domain/subscription-address";
 import { Topic } from "../domain/topic";
-import { TopologyEntry, TopologyEntryState } from "../domain/topology-entry";
+import { TopologyEntry } from "../domain/topology-entry";
 import { TopologyTarget } from "../domain/topology-target";
 import { TopologyStore } from "../ports/topology-store";
 import { EntryRef, subscriptionEntry, topicEntry } from "./entry-ref";
-import { subscriptionSource } from "./entry-source";
+import { SubscriptionSource, subscriptionSource } from "./entry-source";
 import { RetireRejectedError } from "./retire-rejected-error";
 import { TopologyRecord } from "./topology-record";
-
-interface RecordedSubscription {
-	readonly address: SubscriptionAddress;
-	readonly state: TopologyEntryState;
-}
 
 export class Retirer {
 	private readonly record: TopologyRecord;
@@ -38,10 +33,7 @@ export class Retirer {
 			});
 		}
 
-		const subscriptions = await this.recordedSubscriptions(topic);
-		const activeSubscriptions = subscriptions
-			.filter(({ state }) => state === "active")
-			.map(({ address }) => subscriptionSource(address));
+		const activeSubscriptions = await this.activeSubscriptions(topic);
 		if (activeSubscriptions.length > 0) {
 			throw new RetireRejectedError(target, {
 				reason: "active-subscriptions",
@@ -49,22 +41,20 @@ export class Retirer {
 			});
 		}
 
-		const createdAhead = recorded === undefined && subscriptions.length > 0;
-		if (!createdAhead) await this.retireEntry(topicEntry(topic), target);
-
+		await this.retireEntry(topicEntry(topic), target);
 		await this.store.deleteTopic(topic);
 	}
 
-	private async recordedSubscriptions(
+	private async activeSubscriptions(
 		topic: Topic,
-	): Promise<readonly RecordedSubscription[]> {
-		const recorded: RecordedSubscription[] = [];
+	): Promise<readonly SubscriptionSource[]> {
+		const active: SubscriptionSource[] = [];
 		for (const address of await this.store.listSubscriptions(topic)) {
 			const entry = await this.record.maybeEntry(subscriptionEntry(address));
-			if (entry !== undefined) recorded.push({ address, state: entry.state });
+			if (entry?.state === "active") active.push(subscriptionSource(address));
 		}
 
-		return recorded;
+		return active;
 	}
 
 	private async retireEntry(
