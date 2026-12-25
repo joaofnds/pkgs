@@ -32,6 +32,24 @@
   },
   "nx": {
     "targets": {
+      "test": {
+        "inputs": [
+          "default",
+          "^default",
+          {
+            "env": "FLUME_NATS_IMAGE"
+          }
+        ]
+      },
+      "test:long-outage": {
+        "inputs": [
+          "default",
+          "^default",
+          {
+            "env": "FLUME_NATS_IMAGE"
+          }
+        ]
+      },
       "nx-release-publish": {
         "executor": "nx:run-commands",
         "dependsOn": [

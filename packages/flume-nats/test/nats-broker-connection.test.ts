@@ -35,12 +35,14 @@ import { NatsBrokerAlreadyConnectedError } from "../src/nats-broker-already-conn
 import { FakeSecret } from "../src/test-support/fake-secret";
 import { RecordingBrokerProbe } from "../src/test-support/recording-broker-probe";
 import { ThrowingBrokerProbe } from "../src/test-support/throwing-broker-probe";
+import { UnsupportedNatsServerError } from "../src/unsupported-nats-server-error";
 import { brokerUrl } from "./broker-url";
 import { asUser } from "./support/as-user";
 import { declaration } from "./support/declaration";
 import { deniedByServer } from "./support/denied-by-server";
 import { dialFailingToClose } from "./support/dial-failing-to-close";
 import { dialHeldWhileClosing } from "./support/dial-held-while-closing";
+import { dialToVersion } from "./support/dial-to-version";
 import { dropFirstLogin } from "./support/drop-first-login";
 import { JetStreamInspector } from "./support/jetstream-inspector";
 import { OpenedBrokers } from "./support/opened-brokers";
@@ -380,6 +382,32 @@ describe(NatsBroker, () => {
 
 				expect(failure).toEqual(
 					expect.objectContaining({ constructor: AuthorizationError }),
+				);
+			});
+		});
+
+		describe("when the server is older than flume needs", () => {
+			it("rejects at once and closes its connection", async () => {
+				const broker = new NatsBroker(
+					createFlumeInstance({ clock: systemClock, random }),
+					{
+						servers: [brokerUrl()],
+						replicas: 1,
+						authenticator: asUser("billing"),
+						probe: new RecordingBrokerProbe(),
+					},
+					dialToVersion("2.10.29"),
+				);
+				const billing = await UserConnections.watch("billing");
+
+				const failure = await rejectionOf(broker.connect(unbounded));
+				await billing.untilOneClosed();
+
+				expect(failure).toEqual(
+					expect.objectContaining({
+						constructor: UnsupportedNatsServerError,
+						version: "2.10.29",
+					}),
 				);
 			});
 		});

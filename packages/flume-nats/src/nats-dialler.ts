@@ -12,7 +12,7 @@ import {
 	ConnectionSettings,
 	connectionOptions,
 	isPermanentDialError,
-	requireMaxPayload,
+	requireSupportedServer,
 } from "./nats-connection";
 import { NatsConnectionState } from "./nats-connection-state";
 import { RequestsPerTurn } from "./requests-per-turn";
@@ -71,7 +71,7 @@ export class NatsDialler {
 			connectionOptions(this.settings, this.instance),
 		);
 		try {
-			requireMaxPayload(connection.info);
+			requireSupportedServer(connection.info);
 
 			const manager = await jetstreamManager(connection);
 

@@ -12,6 +12,8 @@ import {
 	MIN_MAX_PAYLOAD_BYTES,
 } from "./max-payload-too-small-error";
 import { TLS_PROTOCOL } from "./nats-broker-options";
+import { requireSupportedVersion } from "./nats-server-version";
+import { UnsupportedNatsServerError } from "./unsupported-nats-server-error";
 
 export interface ConnectionSettings {
 	readonly servers: readonly string[];
@@ -53,8 +55,12 @@ function requiresTls(servers: readonly string[]): boolean {
 	return servers.every((server) => new URL(server).protocol === TLS_PROTOCOL);
 }
 
-export function requireMaxPayload(server: ServerInfo | undefined): void {
-	if (server !== undefined && server.max_payload < MIN_MAX_PAYLOAD_BYTES) {
+export function requireSupportedServer(server: ServerInfo | undefined): void {
+	if (server === undefined) return;
+
+	requireSupportedVersion(server.version);
+
+	if (server.max_payload < MIN_MAX_PAYLOAD_BYTES) {
 		throw new MaxPayloadTooSmallError(server.max_payload);
 	}
 }
@@ -66,6 +72,7 @@ export function isPermanentDialError(cause: unknown): boolean {
 			: cause;
 	return (
 		failure instanceof MaxPayloadTooSmallError ||
+		failure instanceof UnsupportedNatsServerError ||
 		isRefusedLogin(failure) ||
 		failure instanceof UserAuthenticationExpiredError ||
 		failure instanceof PermissionViolationError
