@@ -95,11 +95,11 @@ describe(RetentionSweeper, () => {
 		expect(store.sweeps.map(({ parkings }) => parkings)).toEqual([
 			[
 				{
-					subscription: new SubscriptionAddress(charged),
+					subscription: charged.address,
 					cutoffServerMs: serverNowMs - HOUR_MS,
 				},
 				{
-					subscription: new SubscriptionAddress(refunded),
+					subscription: refunded.address,
 					cutoffServerMs: serverNowMs - 2 * HOUR_MS,
 				},
 			],

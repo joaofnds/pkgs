@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 import { DeliveryMode } from "../domain/delivery-mode";
-import { SubscriptionAddress } from "../domain/subscription-address";
 import { Topic } from "../domain/topic";
 import { advanceInSteps } from "../test-support/clock-steps";
 import { drainsWhileHeld } from "../test-support/drains-while-held";
@@ -106,7 +105,7 @@ describe(RetentionSweeper, () => {
 					{ ...broadcast.gone, instanceId: "00000000000000cc" },
 					{
 						...broadcast.gone,
-						subscription: new SubscriptionAddress(clearCache),
+						subscription: clearCache.address,
 					},
 				],
 			});

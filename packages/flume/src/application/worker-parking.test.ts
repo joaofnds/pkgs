@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { SettlementUnconfirmedError, Subscription } from "../adapter";
 import { MAX_PARKING_FRAME_BYTES } from "../domain/frame-limits";
 import { PermanentFailure } from "../domain/permanent-failure";
-import { SubscriptionAddress } from "../domain/subscription-address";
 import {
 	type Bytes,
 	type EventHandler,
@@ -92,7 +91,7 @@ describe(Worker, () => {
 					body,
 					details: {
 						source: { cause: "permanent-failure" },
-						destination: new SubscriptionAddress(sub),
+						destination: sub.address,
 						deliveryCount: 1,
 						parkedAt: clock.now(),
 					},
@@ -120,7 +119,7 @@ describe(Worker, () => {
 					body,
 					details: {
 						source: { cause: "invalid-envelope", messageId: "7", size: 1 },
-						destination: new SubscriptionAddress(sub),
+						destination: sub.address,
 						deliveryCount: 2,
 						parkedAt: clock.now(),
 					},
@@ -168,7 +167,7 @@ describe(Worker, () => {
 							messageId: "619",
 							size: body.byteLength,
 						},
-						destination: new SubscriptionAddress(sub),
+						destination: sub.address,
 						deliveryCount: 1,
 						parkedAt: clock.now(),
 					},
@@ -245,7 +244,7 @@ describe(Worker, () => {
 					body,
 					details: {
 						source: { cause: "codec-failure" },
-						destination: new SubscriptionAddress(sub),
+						destination: sub.address,
 						deliveryCount: 1,
 						parkedAt: clock.now(),
 					},
@@ -301,7 +300,7 @@ describe(Worker, () => {
 					body,
 					details: {
 						source: { cause, messageId: "1", size: body.byteLength },
-						destination: new SubscriptionAddress(sub),
+						destination: sub.address,
 						deliveryCount: 1,
 						parkedAt: clock.now(),
 					},

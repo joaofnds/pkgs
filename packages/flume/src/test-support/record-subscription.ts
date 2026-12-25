@@ -1,8 +1,4 @@
-import {
-	Subscription,
-	SubscriptionAddress,
-	SubscriptionEntry,
-} from "../adapter";
+import { Subscription, SubscriptionEntry } from "../adapter";
 import { FakeServer } from "../testing/fake-server";
 
 export function recordSubscription(
@@ -13,7 +9,7 @@ export function recordSubscription(
 	server.state.createEntry(
 		{
 			kind: "subscription",
-			subscription: new SubscriptionAddress(subscription),
+			subscription: subscription.address,
 		},
 		entry.encode(),
 	);

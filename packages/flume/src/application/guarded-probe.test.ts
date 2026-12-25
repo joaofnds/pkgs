@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 import { runInNewContext } from "node:vm";
-import { SubscriptionAddress, SweepRefusedError } from "../adapter";
+import { SweepRefusedError } from "../adapter";
 import {
 	type ConsumerFailure,
 	DeliveryMode,
@@ -115,7 +115,7 @@ describe(GuardedProbe, () => {
 		gap: {
 			call: (target) =>
 				target.gap({
-					subscription: new SubscriptionAddress(sub),
+					subscription: sub.address,
 					cause: "removed-while-pending",
 					count: 2,
 					bound: "exact",
@@ -131,7 +131,7 @@ describe(GuardedProbe, () => {
 		parkedExpired: {
 			call: (target) =>
 				target.parkedExpired({
-					subscription: new SubscriptionAddress(sub),
+					subscription: sub.address,
 					count: 2,
 					bound: "exact",
 				}),

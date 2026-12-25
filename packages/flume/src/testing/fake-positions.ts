@@ -108,7 +108,7 @@ export class FakePositions {
 			group.instanceId === undefined
 				? []
 				: {
-						subscription: group.sub,
+						subscription: group.sub.address,
 						instanceId: group.instanceId,
 						activity: { kind: "idle", idleMs: group.idleMs(nowMs) },
 					},

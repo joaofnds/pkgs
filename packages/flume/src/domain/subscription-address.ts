@@ -22,14 +22,6 @@ export class SubscriptionAddress {
 	}
 
 	key(): string {
-		return subscriptionKey(this);
+		return JSON.stringify([this.topic.name, this.namespace, this.name]);
 	}
-}
-
-export function subscriptionKey(address: {
-	readonly topic: Topic;
-	readonly namespace: string;
-	readonly name: string;
-}): string {
-	return JSON.stringify([address.topic.name, address.namespace, address.name]);
 }

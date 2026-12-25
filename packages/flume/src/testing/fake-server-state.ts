@@ -135,7 +135,7 @@ export class FakeServerState {
 	}
 
 	refuseParkingWith(
-		subscription: Pick<SubscriptionAddress, "topic" | "namespace" | "name">,
+		subscription: SubscriptionAddress,
 		error: unknown,
 	): () => void {
 		return this.parkings.refuseWith(subscription, error);
@@ -258,8 +258,8 @@ export class FakeServerState {
 		for (const group of this.positions.groupsOf(topic)) {
 			const count = group.remove(removed);
 
-			this.gapTotals.removed(group.sub, count);
-			swept.push(...sweptGaps(new SubscriptionAddress(group.sub), count));
+			this.gapTotals.removed(group.sub.address, count);
+			swept.push(...sweptGaps(group.sub.address, count));
 		}
 
 		return swept;
@@ -289,7 +289,7 @@ export class FakeServerState {
 			.groupsOf(topic)
 			.filter(({ sub }) => sub.delivery === DeliveryMode.Competing)
 			.map((group) => ({
-				subscription: new SubscriptionAddress(group.sub),
+				subscription: group.sub.address,
 				lag: group.undelivered,
 				parked: this.parkings.frames(group.sub).length,
 			}));

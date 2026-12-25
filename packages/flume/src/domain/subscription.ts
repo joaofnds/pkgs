@@ -2,9 +2,8 @@ import { DeliveryMode, isDeliveryMode } from "./delivery-mode";
 import { EventHandler } from "./event-handler";
 import { InvalidDeclarationError } from "./invalid-declaration-error";
 import { isIntegerWithin } from "./is-integer-within";
-import { validateName } from "./name";
 import { RetryPolicy } from "./retry-policy";
-import { subscriptionKey } from "./subscription-address";
+import { SubscriptionAddress } from "./subscription-address";
 import { isSubscriptionStart, SubscriptionStart } from "./subscription-start";
 import { Topic } from "./topic";
 
@@ -20,6 +19,7 @@ const MAX_PARKING_AGE_MS = 365 * 24 * 3_600_000;
 export const DEFAULT_PARKING_AGE_MS = 14 * 24 * 3_600_000;
 
 export class Subscription {
+	readonly address: SubscriptionAddress;
 	readonly topic: Topic;
 	readonly namespace: string;
 	readonly name: string;
@@ -45,15 +45,13 @@ export class Subscription {
 		readonly handlerDeadlineMs?: number;
 		readonly parkingAgeMs?: number;
 	}) {
-		validateName(props.name, "subscription");
-		validateName(props.namespace, "namespace");
-
-		this.topic = props.topic;
-		this.namespace = props.namespace;
-		this.name = props.name;
+		this.address = new SubscriptionAddress(props);
+		this.topic = this.address.topic;
+		this.namespace = this.address.namespace;
+		this.name = this.address.name;
 		this.delivery = validDelivery(props.delivery);
 		this.from = validStart(props.from ?? "new", this.delivery);
-		this.retry = validRetry(props.retry);
+		this.retry = props.retry;
 		this.handler = validHandler(props.handler);
 		this.slots = validSlots(props.slots ?? DEFAULT_SLOTS);
 		this.leaseMs = validLease(props.leaseMs ?? DEFAULT_LEASE_MS);
@@ -66,7 +64,7 @@ export class Subscription {
 	}
 
 	key(): string {
-		return subscriptionKey(this);
+		return this.address.key();
 	}
 }
 
@@ -100,17 +98,6 @@ function validStart(
 	}
 
 	return from;
-}
-
-function validRetry(retry: RetryPolicy): RetryPolicy {
-	if (!(retry instanceof RetryPolicy)) {
-		throw new InvalidDeclarationError({
-			field: "subscription.retry",
-			requirement: "a RetryPolicy",
-		});
-	}
-
-	return retry;
 }
 
 function validHandler(handler: EventHandler): EventHandler {

@@ -1,16 +1,8 @@
-import {
-	SubscriptionAddress,
-	subscriptionKey,
-} from "../domain/subscription-address";
+import { SubscriptionAddress } from "../domain/subscription-address";
 import { Bytes } from "../ports/codec";
 import { ParkingLostError } from "../ports/parking-lost-error";
 import { ParkedEntry, ParkingPage } from "../ports/parking-store";
 import { UnlistedPositionError } from "../ports/unlisted-position-error";
-
-type SubscriptionIdentity = Pick<
-	SubscriptionAddress,
-	"topic" | "namespace" | "name"
->;
 
 export interface Park {
 	readonly delivery: string;
@@ -49,40 +41,40 @@ export class FakeParkings {
 		this.append(subscription, frame, Infinity);
 	}
 
-	refuseWith(subscription: SubscriptionIdentity, error: unknown): () => void {
-		const key = subscriptionKey(subscription);
+	refuseWith(subscription: SubscriptionAddress, error: unknown): () => void {
+		const key = subscription.key();
 
 		this.refusals.set(key, { error });
 
 		return () => this.refusals.delete(key);
 	}
 
-	lose(subscription: SubscriptionIdentity): void {
-		this.lost.add(subscriptionKey(subscription));
+	lose(subscription: SubscriptionAddress): void {
+		this.lost.add(subscription.key());
 		this.empty(subscription);
 	}
 
-	restore(subscription: SubscriptionIdentity): void {
-		this.lost.delete(subscriptionKey(subscription));
+	restore(subscription: SubscriptionAddress): void {
+		this.lost.delete(subscription.key());
 	}
 
-	isLost(subscription: SubscriptionIdentity): boolean {
-		return this.lost.has(subscriptionKey(subscription));
+	isLost(subscription: SubscriptionAddress): boolean {
+		return this.lost.has(subscription.key());
 	}
 
-	empty(subscription: SubscriptionIdentity): void {
-		const key = subscriptionKey(subscription);
+	empty(subscription: SubscriptionAddress): void {
+		const key = subscription.key();
 
 		this.deliveries.delete(key);
 		this.parked.delete(key);
 	}
 
-	frames(subscription: SubscriptionIdentity): readonly Bytes[] {
+	frames(subscription: SubscriptionAddress): readonly Bytes[] {
 		return this.framesOf(subscription).map(({ frame }) => frame);
 	}
 
 	entries(
-		subscription: SubscriptionIdentity,
+		subscription: SubscriptionAddress,
 		{ after, limit }: ParkingPage,
 	): readonly ParkedEntry[] {
 		const last = after === undefined ? -1 : listedPosition(after);
@@ -96,11 +88,11 @@ export class FakeParkings {
 			}));
 	}
 
-	remove(subscription: SubscriptionIdentity, { position }: ParkedEntry): void {
+	remove(subscription: SubscriptionAddress, { position }: ParkedEntry): void {
 		this.keep(subscription, (parked) => String(parked.position) !== position);
 	}
 
-	expire(subscription: SubscriptionIdentity, cutoffServerMs: number): number {
+	expire(subscription: SubscriptionAddress, cutoffServerMs: number): number {
 		const before = this.framesOf(subscription).length;
 
 		this.keep(subscription, ({ parkedAtMs }) => parkedAtMs >= cutoffServerMs);
@@ -117,11 +109,11 @@ export class FakeParkings {
 	}
 
 	private append(
-		subscription: SubscriptionIdentity,
+		subscription: SubscriptionAddress,
 		frame: Bytes,
 		parkedAtMs: number,
 	): void {
-		this.parked.set(subscriptionKey(subscription), [
+		this.parked.set(subscription.key(), [
 			...this.framesOf(subscription),
 			{ position: this.nextPosition, frame, parkedAtMs },
 		]);
@@ -129,17 +121,17 @@ export class FakeParkings {
 	}
 
 	private keep(
-		subscription: SubscriptionIdentity,
+		subscription: SubscriptionAddress,
 		kept: (parked: ParkedFrame) => boolean,
 	): void {
 		this.parked.set(
-			subscriptionKey(subscription),
+			subscription.key(),
 			this.framesOf(subscription).filter(kept),
 		);
 	}
 
-	private framesOf(subscription: SubscriptionIdentity): readonly ParkedFrame[] {
-		const frames = this.parked.get(subscriptionKey(subscription));
+	private framesOf(subscription: SubscriptionAddress): readonly ParkedFrame[] {
+		const frames = this.parked.get(subscription.key());
 		if (frames === undefined) return [];
 
 		return frames;

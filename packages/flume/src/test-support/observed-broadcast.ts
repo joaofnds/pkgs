@@ -1,4 +1,4 @@
-import { Subscription, SubscriptionAddress } from "../adapter";
+import { Subscription } from "../adapter";
 import { RetentionSweeper } from "../application/retention-sweeper";
 import { Topic } from "../index";
 import { InstancePosition, PositionActivity } from "../ports/retention-sweep";
@@ -23,7 +23,7 @@ export class ObservedBroadcast {
 
 	constructor(private readonly props: ObservedBroadcastProps) {
 		this.gone = {
-			subscription: new SubscriptionAddress(props.subscription),
+			subscription: props.subscription.address,
 			instanceId: "00000000000000bb",
 		};
 	}

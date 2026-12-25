@@ -1,9 +1,6 @@
 import { InvalidDeclarationError } from "../domain/invalid-declaration-error";
 import { Subscription } from "../domain/subscription";
-import {
-	SubscriptionAddress,
-	subscriptionKey,
-} from "../domain/subscription-address";
+import { SubscriptionAddress } from "../domain/subscription-address";
 import { Topic } from "../domain/topic";
 import { TopicDeclaration } from "../domain/topic-declaration";
 import { describeSubscription } from "../domain/topology-target";
@@ -108,6 +105,6 @@ export class Registrations {
 	private maybeSubscription(
 		address: SubscriptionAddress,
 	): Subscription | undefined {
-		return this.subscriptions.get(subscriptionKey(address));
+		return this.subscriptions.get(address.key());
 	}
 }

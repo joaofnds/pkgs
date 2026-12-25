@@ -1,7 +1,4 @@
-import {
-	SubscriptionAddress,
-	subscriptionKey,
-} from "../domain/subscription-address";
+import { SubscriptionAddress } from "../domain/subscription-address";
 import { Topic } from "../domain/topic";
 import { LostResource, SubscriptionGaps } from "../ports/retention-sweep";
 import { RemovedCount } from "./fake-group";
@@ -17,8 +14,8 @@ export class FakeGapTotals {
 
 	removed(subscription: SubscriptionAddress, count: RemovedCount): void {
 		const { totals, parked } = this.current(subscription);
-		this.totals.set(subscriptionKey(subscription), {
-			subscription: new SubscriptionAddress(subscription),
+		this.totals.set(subscription.key(), {
+			subscription,
 			parked,
 			totals: {
 				neverDelivered: {
@@ -36,7 +33,7 @@ export class FakeGapTotals {
 
 	expired(subscription: SubscriptionAddress, count: number): void {
 		const current = this.current(subscription);
-		this.totals.set(subscriptionKey(subscription), {
+		this.totals.set(subscription.key(), {
 			...current,
 			parked: { ...current.parked, expired: current.parked.expired + count },
 		});
@@ -47,7 +44,7 @@ export class FakeGapTotals {
 		const { totals, parked } = current;
 
 		this.totals.set(
-			subscriptionKey(subscription),
+			subscription.key(),
 			resource === "parking"
 				? { ...current, parked: { ...parked, unknown: parked.unknown + 1 } }
 				: { ...current, totals: { ...totals, unknown: totals.unknown + 1 } },
@@ -61,11 +58,11 @@ export class FakeGapTotals {
 	}
 
 	private current(subscription: SubscriptionAddress): SubscriptionGaps {
-		const gaps = this.totals.get(subscriptionKey(subscription));
+		const gaps = this.totals.get(subscription.key());
 		if (gaps !== undefined) return gaps;
 
 		return {
-			subscription: new SubscriptionAddress(subscription),
+			subscription,
 			totals: {
 				neverDelivered: { count: 0, bound: "exact" },
 				removedWhilePending: { count: 0, bound: "exact" },
