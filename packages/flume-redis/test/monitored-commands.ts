@@ -41,7 +41,7 @@ function connectionName(
 
 export async function monitoredLines(
 	inspector: ReturnType<typeof createClient>,
-	act: () => Promise<void>,
+	act: () => Promise<unknown>,
 ): Promise<string[]> {
 	const recording = new MonitorRecording(inspector);
 
@@ -57,7 +57,7 @@ export async function monitoredLines(
 
 export async function monitored(
 	inspector: ReturnType<typeof createClient>,
-	act: () => Promise<void>,
+	act: () => Promise<unknown>,
 ): Promise<MonitoredCommand[]> {
 	const lines = await monitoredLines(inspector, act);
 	const clients = await inspector.clientList();

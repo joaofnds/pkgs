@@ -81,6 +81,20 @@ describe(Flume, () => {
 			expect(publishedEnvelope(broker).id.value).toBe("order-42");
 		});
 
+		it.each([
+			["an emit", () => flume.emit("orders", "one", { id: "order-42" })],
+			[
+				"an emit of an encoded payload",
+				() =>
+					flume.emitEncoded("orders", utf8Bytes('"one"'), { id: "order-42" }),
+			],
+		])("comes back from %s", async (_, emit) => {
+			flume.topic("orders");
+			await flume.start();
+
+			expect(await emit()).toBe("order-42");
+		});
+
 		describe("when the id is invalid", () => {
 			it.each([
 				["that is empty", ""],
@@ -111,6 +125,13 @@ describe(Flume, () => {
 				await broker.idle();
 
 				expect(handler.events).toMatchObject([{ id: "fake-id-1" }]);
+			});
+
+			it("hands the assigned id back", async () => {
+				flume.topic("orders");
+				await flume.start();
+
+				expect(await flume.emit("orders", "one")).toBe("fake-id-1");
 			});
 		});
 	});
@@ -445,9 +466,9 @@ describe(Flume, () => {
 				await reconciler.declare({ reconcile: true });
 				await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
 
-				const emitted = owner.emit("orders", "two");
+				const emitted = owner.emit("orders", "two", { id: "order-2" });
 
-				expect(await emitted).toBeUndefined();
+				expect(await emitted).toBe("order-2");
 			});
 
 			it("governs a topic declared again after its retire by the new maxEntries", async () => {
@@ -492,9 +513,9 @@ describe(Flume, () => {
 				await reconciler.declare({ reconcile: true });
 				await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
 
-				const emitted = producer.emit("orders", "three");
+				const emitted = producer.emit("orders", "three", { id: "order-3" });
 
-				expect(await emitted).toBeUndefined();
+				expect(await emitted).toBe("order-3");
 			});
 		});
 

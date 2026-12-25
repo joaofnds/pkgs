@@ -27,14 +27,14 @@ export class WindowedEmits {
 	}: {
 		readonly index: number;
 		readonly frameBytes: number;
-	}): Promise<void> {
+	}): Promise<string> {
 		return this.emit(
 			`e-${String(index).padStart(4, "0")}`,
 			frameBytes - FRAME_OVERHEAD_BYTES,
 		);
 	}
 
-	evenFramesLeavingOne(): Promise<void>[] {
+	evenFramesLeavingOne(): Promise<string>[] {
 		return Array.from({ length: PUBLISH_WINDOW_MAX_COUNT - 1 }, (_, index) =>
 			this.frame({ index, frameBytes: WindowedEmits.EVEN_FRAME_BYTES }),
 		);
@@ -46,13 +46,13 @@ export class WindowedEmits {
 	}: {
 		readonly count: number;
 		readonly payloadBytes: number;
-	}): Promise<void>[] {
+	}): Promise<string>[] {
 		return Array.from({ length: count }, (_, index) =>
 			this.emit(`e-${index}`, payloadBytes),
 		);
 	}
 
-	private emit(id: string, payloadBytes: number): Promise<void> {
+	private emit(id: string, payloadBytes: number): Promise<string> {
 		return this.dispatcher.dispatchEncoded(
 			this.topic,
 			new Uint8Array(payloadBytes),

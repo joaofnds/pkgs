@@ -3,7 +3,7 @@ import { outcomeOf } from "./emit-outcomes";
 import { pollUntil } from "./poll-until";
 
 export function untilStored(
-	emit: () => Promise<void>,
+	emit: () => Promise<unknown>,
 	withinMs: number,
 	clock: Clock,
 ): Promise<void> {

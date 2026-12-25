@@ -481,9 +481,9 @@ describe(Dispatcher, () => {
 			const dispatched = new Dispatcher({
 				...options,
 				probe: new GuardedProbe(new ThrowingProbe()),
-			}).dispatch(topic, { userId: "123" });
+			}).dispatch(topic, { userId: "123" }, { id: "user-123" });
 
-			expect(await dispatched).toBeUndefined();
+			expect(await dispatched).toBe("user-123");
 			expect(broker.published).toHaveLength(1);
 		});
 	});

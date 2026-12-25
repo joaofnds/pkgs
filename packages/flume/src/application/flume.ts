@@ -178,7 +178,7 @@ export class Flume {
 		topic: string,
 		payload: unknown,
 		options?: PublishOptions,
-	): Promise<void> {
+	): Promise<string> {
 		this.work.requireServing();
 
 		return this.dispatcher.dispatch(new Topic(topic), payload, options);
@@ -188,7 +188,7 @@ export class Flume {
 		topic: string,
 		payload: Bytes,
 		options?: PublishOptions,
-	): Promise<void> {
+	): Promise<string> {
 		this.work.requireServing();
 
 		return this.dispatcher.dispatchEncoded(new Topic(topic), payload, options);

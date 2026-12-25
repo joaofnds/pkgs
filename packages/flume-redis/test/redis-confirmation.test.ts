@@ -52,14 +52,14 @@ describe(RedisBroker, () => {
 			});
 			await replicated.pauseReplica();
 
-			const emit = flume.emit(topic, { order: 1 });
+			const emit = flume.emit(topic, { order: 1 }, { id: "order-1" });
 			const isSettled = settlementOf(emit);
 			await replicated.primary.connections.untilEmitWaitsForReplicas();
 			const settledWhilePaused = isSettled();
 			await replicated.resumeReplica();
 
 			expect(settledWhilePaused).toBe(false);
-			expect(await emit).toBeUndefined();
+			expect(await emit).toBe("order-1");
 		});
 
 		it("confirms by the number of replicas it started with after the caller changes its options", async () => {
@@ -73,7 +73,9 @@ describe(RedisBroker, () => {
 
 			confirm.replicas = 2;
 
-			expect(await flume.emit(topic, { order: 1 })).toBeUndefined();
+			const emit = flume.emit(topic, { order: 1 }, { id: "order-1" });
+
+			expect(await emit).toBe("order-1");
 		});
 
 		it("holds a deduplicated retry from another instance under confirmation by one replica until the paused replica resumes", async () => {
@@ -110,7 +112,7 @@ describe(RedisBroker, () => {
 					reason: "deadline",
 				}),
 				settledWhilePaused: false,
-				retried: undefined,
+				retried: "order-1",
 				stored: 1,
 			});
 		});

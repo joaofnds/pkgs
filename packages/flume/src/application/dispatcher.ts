@@ -65,7 +65,7 @@ export class Dispatcher {
 		topic: Topic,
 		payload: unknown,
 		options: PublishOptions = {},
-	): Promise<void> {
+	): Promise<string> {
 		return this.publish(topic, options, () => {
 			const written = this.codec.encodeInto(payload, this.payloadBuffer);
 			if (!isIntegerWithin(written, 0, this.payloadBuffer.byteLength)) {
@@ -80,7 +80,7 @@ export class Dispatcher {
 		topic: Topic,
 		payload: Bytes,
 		options: PublishOptions = {},
-	): Promise<void> {
+	): Promise<string> {
 		return this.publish(topic, options, () => payload);
 	}
 
@@ -88,7 +88,7 @@ export class Dispatcher {
 		topic: Topic,
 		options: PublishOptions,
 		encodePayload: () => Bytes,
-	): Promise<void> {
+	): Promise<string> {
 		const deadline = new Deadline(this.clock, this.publishDeadlineMs);
 		const event: EmittedEvent = {
 			topic,
@@ -124,6 +124,8 @@ export class Dispatcher {
 		}
 
 		this.probe.published(topic);
+
+		return event.eventId.value;
 	}
 
 	private frame(event: EmittedEvent, encodePayload: () => Bytes): Bytes {

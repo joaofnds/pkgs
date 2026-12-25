@@ -1,6 +1,6 @@
 import { PublishRefusedError, PublishUnknownError } from "@joaofnds/flume";
 
-export async function outcomeOf(emit: Promise<void>): Promise<string> {
+export async function outcomeOf(emit: Promise<unknown>): Promise<string> {
 	try {
 		await emit;
 		return "stored";
