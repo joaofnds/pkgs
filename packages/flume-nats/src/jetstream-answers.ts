@@ -1,9 +1,6 @@
 import { Clock, Deadline, pause, Random, untilAborted } from "@joaofnds/flume";
-import { JetStreamApiCodes } from "@nats-io/jetstream";
-import { RequestError, TimeoutError } from "@nats-io/transport-node";
-import { isApiError } from "./is-api-error";
 import { jittered } from "./jittered";
-import { foundNoResponder } from "./publish-failure";
+import { isMissing, wentUnanswered } from "./request-failures";
 
 export const UNANSWERED_FOR_MS = 30_000;
 
@@ -12,8 +9,6 @@ const DENIED_FOR_MS = 5_000;
 export const FIRST_RESEND_DELAY_MS = 10;
 
 const LONGEST_RESEND_DELAY_MS = 250;
-
-const SYSTEM_TEMPORARILY_UNAVAILABLE = 10008;
 
 interface Asking {
 	readonly clock: Clock;
@@ -87,39 +82,4 @@ export async function maybeMissing<T>(
 
 		throw cause;
 	}
-}
-
-export function isMissing(cause: unknown): boolean {
-	return (
-		isApiError(cause, JetStreamApiCodes.StreamNotFound) ||
-		isApiError(cause, JetStreamApiCodes.ConsumerNotFound)
-	);
-}
-
-export function isLostWrite(cause: unknown): boolean {
-	return isApiError(cause, JetStreamApiCodes.StreamWrongLastSequence);
-}
-
-export function meetsAnotherWrite(cause: unknown): boolean {
-	return isLostWrite(cause) || foundUndecidedWrite(cause);
-}
-
-export function wentUnanswered(cause: unknown): boolean {
-	return (
-		cause instanceof TimeoutError ||
-		foundNoLeader(cause) ||
-		foundUndecidedWrite(cause)
-	);
-}
-
-function foundUndecidedWrite(cause: unknown): boolean {
-	return isApiError(cause, JetStreamApiCodes.StreamWrongLastSequenceUnknown);
-}
-
-function foundNoLeader(cause: unknown): boolean {
-	return (
-		isApiError(cause, SYSTEM_TEMPORARILY_UNAVAILABLE) ||
-		foundNoResponder(cause) ||
-		(cause instanceof RequestError && cause.isNoResponders())
-	);
 }

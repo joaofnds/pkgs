@@ -6,8 +6,8 @@ import {
 	Random,
 } from "@joaofnds/flume";
 import { jittered } from "./jittered";
-import { duplicateInProcess } from "./publish-failure";
 import { PublishUndecidedError } from "./publish-undecided-error";
+import { duplicateInProcess } from "./request-failures";
 
 const SHORTEST_REQUEST_TIMEOUT_MS = 1;
 

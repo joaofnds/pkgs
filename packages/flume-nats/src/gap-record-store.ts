@@ -10,7 +10,6 @@ import {
 import { StoredMsg } from "@nats-io/jetstream";
 import { GapRecord, gapRecordOf, Losses, lossRecordOf } from "./gap-record";
 import { lossesOf, subscriptionGaps } from "./gap-totals";
-import { meetsAnotherWrite } from "./jetstream-answers";
 import { JetStreamSession } from "./jetstream-session";
 import { jittered } from "./jittered";
 import { LossRecordContendedError } from "./loss-record-contended-error";
@@ -20,6 +19,7 @@ import {
 	lossRecordSubject,
 	TOPOLOGY_STREAM,
 } from "./nats-names";
+import { meetsAnotherWrite } from "./request-failures";
 import { maybeLastOnSubject } from "./stream-lookups";
 
 const LOSS_RECORD_WRITES = 10;

@@ -9,9 +9,7 @@ import {
 } from "@nats-io/transport-node";
 import {
 	FIRST_RESEND_DELAY_MS,
-	isLostWrite,
 	maybeMissing,
-	meetsAnotherWrite,
 	untilAnswered,
 } from "./jetstream-answers";
 import { apiError } from "./test-support/api-error";
@@ -213,25 +211,5 @@ describe(maybeMissing, () => {
 				await rejectionOf(maybeMissing(() => Promise.reject(refusal))),
 			).toBe(refusal);
 		});
-	});
-});
-
-describe(isLostWrite, () => {
-	it.each([
-		{ answer: "for a sequence another write took", code: 10071, lost: true },
-		{ answer: "while another write is undecided", code: 10164, lost: false },
-		{ answer: "for a full stream", code: 10077, lost: false },
-	])("is $lost for error $code, $answer", ({ code, lost }) => {
-		expect(isLostWrite(apiError(code))).toBe(lost);
-	});
-});
-
-describe(meetsAnotherWrite, () => {
-	it.each([
-		{ answer: "for a sequence another write took", code: 10071, meets: true },
-		{ answer: "while another write is undecided", code: 10164, meets: true },
-		{ answer: "for a full stream", code: 10077, meets: false },
-	])("is $meets for error $code, $answer", ({ code, meets }) => {
-		expect(meetsAnotherWrite(apiError(code))).toBe(meets);
 	});
 });

@@ -3,7 +3,7 @@ import {
 	InvalidArgumentError,
 	PermissionViolationError,
 } from "@nats-io/transport-node";
-import { isMissing } from "./jetstream-answers";
+import { isMissing } from "./request-failures";
 
 export type PullEnding = "lost" | "failed" | "transient";
 

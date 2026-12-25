@@ -15,7 +15,7 @@ import {
 	foundNoResponder,
 	reachedServerLimit,
 	reachedStreamLimit,
-} from "./publish-failure";
+} from "./request-failures";
 import { StreamPublisher } from "./stream-publisher";
 
 type PublishingConnection = Pick<NatsSession["connection"], "flush" | "closed">;

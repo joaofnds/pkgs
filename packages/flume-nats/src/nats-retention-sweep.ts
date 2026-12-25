@@ -13,15 +13,15 @@ import {
 	TopicSweep,
 } from "@joaofnds/flume";
 import { GapRecordStore } from "./gap-record-store";
-import { maybeMissing, meetsAnotherWrite } from "./jetstream-answers";
+import { maybeMissing } from "./jetstream-answers";
 import { JetStreamSession } from "./jetstream-session";
 import {
 	gapRecordSubject,
 	instancePositionName,
 	topicStreamName,
 } from "./nats-names";
-import { deniedPermission } from "./publish-failure";
 import { RecordedPurge } from "./recorded-purge";
+import { deniedPermission, meetsAnotherWrite } from "./request-failures";
 import { topicBacklog } from "./topic-backlog";
 import { topologyRead } from "./topology-refusal";
 

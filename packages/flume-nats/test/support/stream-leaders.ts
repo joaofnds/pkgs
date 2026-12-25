@@ -5,15 +5,12 @@ import {
 	pollUntil,
 } from "@joaofnds/flume-test-support";
 import { ApiError, JetStreamApiError } from "@nats-io/jetstream";
-import { TimeoutError } from "@nats-io/transport-node";
 import { ConsumerListIncompleteError } from "../../src/consumer-list-incomplete-error";
-import { isApiError } from "../../src/is-api-error";
 import { listedConsumers } from "../../src/listed-consumers";
+import { wentUnanswered } from "../../src/request-failures";
 import { JetStreamInspector } from "./jetstream-inspector";
 
 const ELECTED_WITHIN_MS = 20_000;
-
-const SYSTEM_TEMPORARILY_UNAVAILABLE = 10008;
 
 interface StepDownReply {
 	readonly error?: ApiError;
@@ -167,11 +164,7 @@ async function maybeAnswered<T>(
 	try {
 		return await read();
 	} catch (error) {
-		if (
-			error instanceof TimeoutError ||
-			error instanceof ConsumerListIncompleteError ||
-			isApiError(error, SYSTEM_TEMPORARILY_UNAVAILABLE)
-		) {
+		if (error instanceof ConsumerListIncompleteError || wentUnanswered(error)) {
 			return undefined;
 		}
 

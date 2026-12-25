@@ -1,8 +1,8 @@
 import { Bytes, FlumeInstance } from "@joaofnds/flume";
 import { JetStreamClient, PubAck } from "@nats-io/jetstream";
 import { MissingStreams } from "./missing-streams";
-import { foundNoResponder } from "./publish-failure";
 import { repeatedWhileInProcess } from "./repeated-while-in-process";
+import { foundNoResponder } from "./request-failures";
 
 export interface StreamMessage {
 	readonly stream: string;

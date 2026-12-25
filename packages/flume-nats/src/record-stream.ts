@@ -8,7 +8,6 @@ import {
 } from "@joaofnds/flume";
 import { DiscardPolicy, StreamInfo } from "@nats-io/jetstream";
 import { AnsweredRequests } from "./answered-requests";
-import { isLostWrite } from "./jetstream-answers";
 import { JetStreamSession } from "./jetstream-session";
 import {
 	subscriptionEntrySubject,
@@ -16,6 +15,7 @@ import {
 	topicEntrySubject,
 } from "./nats-names";
 import { readStoredEntry } from "./read-stored-entry";
+import { isLostWrite } from "./request-failures";
 import { serverTimeMs } from "./server-time";
 import { SharedStreams } from "./shared-streams";
 import { maybeLastOnSubject } from "./stream-lookups";

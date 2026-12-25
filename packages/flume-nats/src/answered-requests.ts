@@ -4,16 +4,8 @@ import {
 	TopologyLostError,
 } from "@joaofnds/flume";
 import { ServerInfo } from "@nats-io/transport-node";
-import { isApiError } from "./is-api-error";
-import {
-	isMissing,
-	maybeMissing,
-	untilAnswered,
-	untilFound,
-} from "./jetstream-answers";
-
-const STREAM_EXISTS_WITH_OTHER_SETTINGS = 10058;
-const CONSUMER_EXISTS_WITH_OTHER_SETTINGS = 10148;
+import { maybeMissing, untilAnswered, untilFound } from "./jetstream-answers";
+import { existsWithOtherSettings, isMissing } from "./request-failures";
 
 interface AskedServer {
 	readonly info?: Pick<ServerInfo, "cluster">;
@@ -72,12 +64,7 @@ export class AnsweredRequests {
 		try {
 			return await this.untilFound(() => this.send(create));
 		} catch (cause) {
-			if (
-				!isApiError(cause, STREAM_EXISTS_WITH_OTHER_SETTINGS) &&
-				!isApiError(cause, CONSUMER_EXISTS_WITH_OTHER_SETTINGS)
-			) {
-				throw cause;
-			}
+			if (!existsWithOtherSettings(cause)) throw cause;
 		}
 
 		return this.untilFound(() => this.send(read));

@@ -4,13 +4,14 @@ import {
 } from "@joaofnds/flume";
 import { ClosedConnectionError, RequestError } from "@nats-io/transport-node";
 import { ConsumerListIncompleteError } from "./consumer-list-incomplete-error";
-import { isApiError } from "./is-api-error";
-import { wentUnanswered } from "./jetstream-answers";
-import { deniedPermission, reachedServerLimit } from "./publish-failure";
 import { PublishUndecidedError } from "./publish-undecided-error";
-
-const CONSUMER_LIMIT_REACHED = 10026;
-const INSUFFICIENT_MEMORY = 10028;
+import {
+	deniedPermission,
+	lacksMemory,
+	reachedConsumerLimit,
+	reachedServerLimit,
+	wentUnanswered,
+} from "./request-failures";
 
 interface AskedConnection {
 	readonly connected: boolean;
@@ -64,7 +65,7 @@ function writeRefusalOf(cause: unknown): unknown {
 		return new TopologyWriteRefusedError("permission", cause);
 	}
 
-	if (isApiError(cause, INSUFFICIENT_MEMORY)) {
+	if (lacksMemory(cause)) {
 		return new TopologyWriteRefusedError("memory", cause);
 	}
 
@@ -87,6 +88,6 @@ function clearsByItself(cause: unknown): boolean {
 		cause instanceof PublishUndecidedError ||
 		cause instanceof ConsumerListIncompleteError ||
 		reachedServerLimit(cause) ||
-		isApiError(cause, CONSUMER_LIMIT_REACHED)
+		reachedConsumerLimit(cause)
 	);
 }

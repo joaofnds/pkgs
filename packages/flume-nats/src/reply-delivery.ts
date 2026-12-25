@@ -1,9 +1,9 @@
 import { SettlementUnconfirmedError } from "@joaofnds/flume";
 import { Msg, NatsConnection, nanos } from "@nats-io/transport-node";
 import { maybeAckSubject } from "./ack-subject";
-import { wentUnanswered } from "./jetstream-answers";
 import { JetStreamDelivery } from "./nats-delivered-message";
 import { NotAJetStreamDeliveryError } from "./not-a-jetstream-delivery-error";
+import { wentUnanswered } from "./request-failures";
 
 /** Any longer, and a settlement lost with its connection may not be sent again before the lease ends. */
 const CONFIRMATION_TIMEOUT_MS = 1_000;

@@ -1,6 +1,5 @@
 import { Clock, untilAborted } from "@joaofnds/flume";
-import { JetStreamApiCodes } from "@nats-io/jetstream";
-import { isApiError } from "./is-api-error";
+import { isMissingStream } from "./request-failures";
 
 const LOOKUP_LIMIT_MS = 1_000;
 
@@ -33,7 +32,7 @@ export class MissingStreams {
 			await untilAborted(this.info(stream), limit.signal);
 			return false;
 		} catch (cause) {
-			return isApiError(cause, JetStreamApiCodes.StreamNotFound);
+			return isMissingStream(cause);
 		} finally {
 			cancelLimit();
 		}
