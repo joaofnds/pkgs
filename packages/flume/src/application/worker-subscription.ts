@@ -142,11 +142,11 @@ export class WorkerSubscription {
 	reportFailure(failure: ConsumerFailure): void {
 		if (this.closing) return;
 
-		this.reports.failed(failure);
+		this.lifetime.end(failure);
 		this.shutdown.abort(
 			new SubscriptionEndedError({ ...this.observation.identity, ...failure }),
 		);
-		this.lifetime.end(failure);
+		this.reports.failed(failure);
 	}
 
 	close(): Promise<void> {

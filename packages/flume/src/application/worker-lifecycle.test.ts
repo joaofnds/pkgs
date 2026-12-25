@@ -15,6 +15,7 @@ import { connectedBroker } from "../test-support/connected-broker";
 import { consumerBySubscription } from "../test-support/consumer-by-subscription";
 import { DeclaredWorker } from "../test-support/declared-worker";
 import { DeliveringOnActivation } from "../test-support/delivering-on-activation";
+import { EndWatchingProbe } from "../test-support/end-watching-probe";
 import { jobsSubscription } from "../test-support/jobs-subscription";
 import { jsonBytes } from "../test-support/json-bytes";
 import { nextTurn } from "../test-support/next-turn";
@@ -84,6 +85,21 @@ describe(Worker, () => {
 					},
 				],
 			});
+		});
+
+		it("shows a subscription as ended by the time its end is reported", async () => {
+			const reader = preparedHandle();
+			const states: string[] = [];
+			const run = workers.create({
+				consumer: { prepare: async () => reader },
+				probe: new EndWatchingProbe(() => states.push(health.state.status)),
+			});
+			const health = run.register(jobsSubscription("notify"));
+			await run.startDeclared();
+
+			reader.lifetime.fail("retired");
+
+			expect(states).toEqual(["terminal"]);
 		});
 
 		it("counts the messages of a subscription as lost when the refusal to recreate its position ends it", async () => {
