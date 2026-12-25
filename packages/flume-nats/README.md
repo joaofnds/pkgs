@@ -31,7 +31,7 @@ errors. This one covers what is different about NATS.
 | --- | --- | --- |
 | `servers` | required | the cluster's URLs, all `nats:` or all `tls:`, without credentials |
 | `replicas` | required | how many servers keep each event, 1 to 5 |
-| `authenticator` | none | the credentials, from one of the authenticators of `@nats-io/transport-node` or a function of your own. One that throws or rejects while reconnecting is reported, and the last credentials it gave are tried again. A promise must settle within the server's `auth_timeout`, or that attempt is lost |
+| `authenticator` | none | the credentials, see [Credentials](#credentials) |
 | `deduplication` | `false` | stores an event emitted twice with one id only once, within the topic's window |
 | `probe` | logs to the console | hears connection events |
 
@@ -39,6 +39,36 @@ errors. This one covers what is different about NATS.
 that runs `declare({ reconcile: true })`. That raises and lowers the topic's own stream.
 The streams that hold parked and redriven events serve every service on the topic, so
 their replicas only go up.
+
+### Credentials
+
+`authenticator` takes one of the authenticators of `@nats-io/transport-node`, a function
+of your own, or a list of either. Flume calls it again for every connection, so it can
+return a new token each time. A promise must settle within the server's `auth_timeout`,
+or that attempt is lost. When it throws or rejects while Flume reconnects,
+`authenticator_failed` is logged and the last credentials it gave are tried again.
+
+With `tls:` servers whose certificate comes from a private authority, start the process
+with `NODE_EXTRA_CA_CERTS` set to that authority's file. There is no option for a client
+certificate.
+
+## Server
+
+`start()` rejects at once with one of these when a server cannot carry Flume, and keeps
+trying to connect after any other failure.
+
+| Error | What to change |
+| --- | --- |
+| `UnsupportedNatsServerError` | The server is older than 2.12.3, or runs 2.12.14 or 2.14.4 in a cluster, where those releases can lose a topic. Upgrade every server. |
+| `MaxPayloadTooSmallError` | Raise the server's `max_payload` to the `required` bytes it names. |
+| `DialFailedError` | The server refused the credentials, or their user may not use JetStream. Its `cause` is the server's answer. |
+
+Flume checks the version and `max_payload` at `start()` only, and only on the server it
+reached. Keep every server of a cluster on the same release and settings.
+
+A server that returns to its cluster can deny for about a second what was created while
+it was away. An instance that starts through it in that second can report such a topic as
+lost, and starts normally when you restart it.
 
 ## Durability
 
@@ -155,10 +185,11 @@ A gap counts events that left a topic before a subscription confirmed them.
 | --- | --- |
 | `never-delivered` | they reached their age unread |
 | `removed-while-pending` | they reached their age while being handled or retried |
-| `unknown` | something else removed them, or a removal was interrupted, so the number is not known |
+| `unknown` | something else removed them, such as a purge by hand, so the number is not known |
 
 NATS tells how many events were removed but not which of them had been confirmed, so a
-count here is `atMost`.
+count here is `atMost`. A removal that was interrupted is finished by a later one and
+counted the same way. Only the count of parked events it removed is then `unknown`.
 
 ## Connection events
 
@@ -166,11 +197,14 @@ The default probe logs these to the console, each name after `flume.broker.`, as
 `flume.broker.disconnected`. To use your own logger, pass
 `new LoggingBrokerProbe(logger)`.
 
-| Level | Events |
-| --- | --- |
-| `error` | `disconnected`, `status_watch_failed` |
-| `warn` | `dial_failed`, `authenticator_failed`, `abandoned_connection_failed` |
-| `info` | `connected`, `reconnected` |
+| Level | Event | Meaning | Response |
+| --- | --- | --- | --- |
+| `error` | `disconnected` | The connection to the server was lost. | Flume reconnects by itself. Look at the servers if no `reconnected` follows. |
+| `error` | `status_watch_failed` | Flume can no longer tell whether it is connected, so it refuses every emit. | Restart the instance. |
+| `warn` | `dial_failed` | An attempt to connect failed. While reconnecting, only a server's refusal is logged, once for each new `error`. | Flume keeps trying. Read the `error`, since a wrong address or a changed password never clears by itself. |
+| `warn` | `authenticator_failed` | The `authenticator` threw or rejected, so Flume tried the last credentials it gave. | Read the `error`, and fix the place the credentials come from. |
+| `warn` | `abandoned_connection_failed` | A connection that opened after `start()` had given up could not be closed. | None. The server closes it when the process ends. |
+| `info` | `connected`, `reconnected` | The connection is open. | None. |
 
 ## License
 
