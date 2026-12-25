@@ -20,14 +20,20 @@ export class SweepPermissions {
 	): Promise<T> {
 		const known = this.refusedOn(topic);
 		const steps = new PermittedSteps(known, this.options.deniedPermission);
-		const result = await work(steps);
-		const unreported = Array.from(steps.refusals).filter(
-			([step]) => !known.includes(step),
-		);
 
-		for (const step of steps.refusals.keys()) known.add(step);
+		let result: T;
 
-		if (unreported.length > 0) throw refusalOf(unreported);
+		try {
+			result = await work(steps);
+		} catch (cause) {
+			const unreported = restRefused(steps, known);
+			if (unreported.length === 0) throw cause;
+
+			throw refusalOf(unreported, [cause]);
+		}
+
+		const unreported = restRefused(steps, known);
+		if (unreported.length > 0) throw refusalOf(unreported, []);
 
 		return result;
 	}
@@ -44,16 +50,31 @@ export class SweepPermissions {
 	}
 }
 
+type StepRefusal = readonly [step: string, cause: unknown];
+
+function restRefused(
+	steps: PermittedSteps,
+	known: RefusedSteps,
+): readonly StepRefusal[] {
+	const refusals = Array.from(steps.refusals);
+	const unreported = refusals.filter(([step]) => !known.includes(step));
+
+	for (const [step] of refusals) known.add(step);
+
+	return unreported;
+}
+
 function refusalOf(
-	refusals: readonly (readonly [step: string, cause: unknown])[],
+	refusals: readonly StepRefusal[],
+	failures: readonly unknown[],
 ): SweepRefusedError {
-	const causes = refusals.map(([, cause]) => cause);
+	const causes = refusals.map(([, cause]) => cause).concat(failures);
 	return new SweepRefusedError({
 		reason: "permission",
 		steps: refusals.map(([step]) => step),
 		cause:
 			causes.length === 1
 				? causes[0]
-				: new AggregateError(causes, "the broker refused several steps"),
+				: new AggregateError(causes, "several steps of the sweep failed"),
 	});
 }

@@ -224,21 +224,49 @@ describe(SweepPermissions, () => {
 			expect(outcome).toBe(failure);
 		});
 
-		it("lets the next sweep run and report the steps refused before it", async () => {
-			await rejectionOf(
-				permissions.attempt(orders, async (steps) => {
-					await steps.run("topic", deniedStep);
-					await steps.run("parking", () =>
-						Promise.reject(new Error("unreachable")),
-					);
-				}),
-			);
+		describe("after a step refused for permission", () => {
+			const failure = new Error("unreachable");
+			let refusal: unknown;
 
-			const refusal = await rejectionOf(
-				permissions.attempt(orders, (steps) => steps.run("topic", deniedStep)),
-			);
+			beforeEach(async () => {
+				refusal = await rejectionOf(
+					permissions.attempt(orders, async (steps) => {
+						await steps.run("topic", deniedStep);
+						await steps.run("parking", () => Promise.reject(failure));
+					}),
+				);
+			});
 
-			expect(refusal).toBeInstanceOf(SweepRefusedError);
+			it("rejects with the refused step and both errors", () => {
+				expect(refusal).toEqual(
+					expect.objectContaining({
+						constructor: SweepRefusedError,
+						steps: ["topic"],
+						cause: expect.objectContaining({
+							errors: [expect.any(DeniedError), failure],
+						}),
+					}),
+				);
+			});
+
+			it("rests the refused step", async () => {
+				const permitted = await permissions.attempt(orders, async (steps) =>
+					steps.permitted("topic"),
+				);
+
+				expect(permitted).toBe(false);
+			});
+
+			it("rejects the next sweep with the failure alone", async () => {
+				const outcome = await rejectionOf(
+					permissions.attempt(orders, async (steps) => {
+						await steps.run("topic", deniedStep);
+						await steps.run("parking", () => Promise.reject(failure));
+					}),
+				);
+
+				expect(outcome).toBe(failure);
+			});
 		});
 	});
 });
