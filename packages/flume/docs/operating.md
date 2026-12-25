@@ -42,7 +42,8 @@ await deploy.stop();
   name that was never declared. A `RetireRejectedError` says what to do first, such as
   which subscriptions still use the topic. A subscription nobody retires holds events until
   their age. A subscription to a misspelled topic leaves an empty topic that no service
-  owns. To remove it, name it with `topic()`, run `declare()`, then retire both.
+  owns. To remove it, name it with `topic()`, run `declare()`, then retire both. Do so
+  only for a name no other service will use, since this service goes on owning it.
 
 All of them run on an instance that has not started.
 
@@ -91,8 +92,9 @@ A `PublishUnknownError` may have stored the event. Emit it again with the same `
 
 A subscription that ends stays ended in that instance, and the others go on. Fix the cause,
 then restart the service. A competing subscription goes on where it was, since its events
-stay on the server until their age. One that was retired or lost starts empty instead. A
-broadcast subscription starts at new events, so it misses what was sent while it was down.
+stay on the server until their age. One you bring back with `recreate` may miss what it
+had not handled. A broadcast subscription starts at new events, so it misses what was sent
+while it was down.
 
 | `reason` | Meaning | Response |
 | --- | --- | --- |

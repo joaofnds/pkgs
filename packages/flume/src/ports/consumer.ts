@@ -102,10 +102,12 @@ export interface ConsumerTerms {
 export interface Consumer {
 	/**
 	 * Rejects with the signal's reason once it aborts, and with
-	 * TopologyReadRefusedError with reason permission when the broker denies
-	 * these credentials what the consumer needs, with nothing left open either
-	 * way. A delivery whose `deliver` rejects stays unsettled, so the broker
-	 * delivers it again once its lease ends, and the consumer keeps reading.
+	 * TopologyReadRefusedError with reason permission when it learns that the
+	 * broker denies these credentials what the consumer needs, with nothing
+	 * left open either way. A consumer that learns it only once it reads ends
+	 * with reason permission instead. A delivery whose `deliver` rejects stays
+	 * unsettled, so the broker delivers it again once its lease ends, and the
+	 * consumer keeps reading.
 	 */
 	prepare(
 		sub: Subscription,
