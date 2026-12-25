@@ -1,6 +1,6 @@
-import { ConsumerState, TopologyLostError } from "@joaofnds/flume";
+import { SubscriptionState, TopologyLostError } from "@joaofnds/flume";
 
-export function ending(state: ConsumerState): unknown {
+export function ending(state: SubscriptionState): unknown {
 	if (state.status !== "terminal") return state.status;
 
 	if (state.reason !== "lost") return { reason: state.reason };

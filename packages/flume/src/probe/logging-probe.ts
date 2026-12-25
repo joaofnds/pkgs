@@ -9,6 +9,7 @@ import {
 	PublishFailureObservation,
 	SubscriptionEndObservation,
 	SubscriptionObservation,
+	SubscriptionWaitObservation,
 	SweepFailureObservation,
 	TopicObservation,
 	TopologyDriftObservation,
@@ -19,6 +20,16 @@ import { ProbeLogger } from "./probe-logger";
 
 export class LoggingProbe implements Probe {
 	constructor(private readonly logger: ProbeLogger) {}
+
+	subscriptionWaiting(
+		event: SubscriptionWaitObservation,
+	): void | PromiseLike<void> {
+		const { cause, ...waiting } = event;
+		return this.logger.warn("flume.subscription_waiting", {
+			...waiting,
+			...(cause === undefined ? {} : { cause: cause.message }),
+		});
+	}
 
 	subscriptionEnded(
 		event: SubscriptionEndObservation,

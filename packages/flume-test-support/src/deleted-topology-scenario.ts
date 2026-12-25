@@ -1,11 +1,10 @@
 import {
 	BrokerFactory,
 	Clock,
-	ConsumerState,
 	JsonCodec,
 	Random,
+	SubscriptionState,
 } from "@joaofnds/flume";
-import { consumerStateOf } from "./consumer-state-of";
 import { DeliveryLedger } from "./delivery-ledger";
 import { MemoryEffectJournal } from "./effect-journal";
 import { subscribeEffects } from "./effect-subscription";
@@ -16,6 +15,7 @@ import { pollUntil } from "./poll-until";
 import { QUIET_MS } from "./quiet-window";
 import { runThenCleanUp } from "./run-then-clean-up";
 import { StoredEvents } from "./stored-events";
+import { subscriptionStateOf } from "./subscription-state-of";
 import { unknownGapsOf } from "./unknown-gaps";
 
 export interface DeletedTopologyControls {
@@ -29,7 +29,7 @@ export interface DeletedTopologyControls {
 }
 
 export interface DeletedTopologyEvidence {
-	readonly state: ConsumerState;
+	readonly state: SubscriptionState;
 	readonly unknownGaps: number;
 	readonly before: LedgerCounts;
 }
@@ -81,7 +81,7 @@ class DeletedTopologyRun {
 		await this.controls.deleteTopology();
 		await pollUntil(
 			"the subscription ends",
-			() => consumerStateOf(app, destination).status === "terminal",
+			() => subscriptionStateOf(app, destination).status === "terminal",
 			settleWithinMs,
 			this.controls.clock,
 		);
@@ -94,7 +94,7 @@ class DeletedTopologyRun {
 		await this.ledger.verify({ within: settleWithinMs, quietFor: QUIET_MS });
 
 		return {
-			state: consumerStateOf(app, destination),
+			state: subscriptionStateOf(app, destination),
 			unknownGaps: unknownGapsOf(app, destination),
 			before: this.ledger.counts(destination, BEFORE),
 		};

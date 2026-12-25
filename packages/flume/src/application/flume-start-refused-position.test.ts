@@ -1,14 +1,21 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { DeliveryMode, Flume, TopologyWriteRefusedError } from "../index";
+import {
+	DeliveryMode,
+	Flume,
+	type SubscriptionState,
+	TopologyWriteRefusedError,
+} from "../index";
 import { MAX_RECONNECT_DELAY_MS } from "../mechanism/reconnect-delay";
 import { advanceInSteps } from "../test-support/clock-steps";
 import { Deployment } from "../test-support/deployment";
 import { elapse } from "../test-support/elapse";
+import { observedFailure } from "../test-support/observed-failure";
 import { rejectionOf } from "../test-support/rejection-of";
 import { startOverMemory } from "../test-support/start-over-memory";
 import { subscribeToOrders } from "../test-support/subscribe-to-orders";
 import { FakeBroker } from "../testing/fake-broker";
 import { FakeClock } from "../testing/fake-clock";
+import { FakeProbe } from "../testing/fake-probe";
 import { FakeServer } from "../testing/fake-server";
 import { DECLARATION_REREAD_PERIOD_MS } from "./declaration-reread-period";
 
@@ -16,9 +23,15 @@ const MIDDLE_JITTER = 0.5;
 
 describe(Flume, () => {
 	const memory = new TopologyWriteRefusedError("memory");
+	const waitingForPosition: SubscriptionState = {
+		status: "waiting",
+		reason: "position-refused",
+		cause: memory,
+	};
 	let server: FakeServer;
 	let clock: FakeClock;
 	let broker: FakeBroker;
+	let probe: FakeProbe;
 	let flume: Flume;
 	let deployment: Deployment;
 
@@ -26,7 +39,8 @@ describe(Flume, () => {
 		server = new FakeServer();
 		clock = new FakeClock();
 		deployment = new Deployment(server, clock);
-		flume = deployment.instance();
+		probe = new FakeProbe();
+		flume = deployment.instance({ probe });
 		broker = server.broker(flume.instanceId);
 	});
 
@@ -58,14 +72,29 @@ describe(Flume, () => {
 		});
 
 		describe("when the server refuses a broadcast position for memory", () => {
-			it("resolves with the broadcast subscription waiting in starting", async () => {
+			it("resolves with the broadcast subscription waiting for its position", async () => {
 				const started = await startOverMemory({
 					server,
 					deployment,
 					flume,
 				});
 
-				expect(started.refresh.state).toEqual({ status: "starting" });
+				expect(started.refresh.state).toEqual(waitingForPosition);
+			});
+
+			it("reports that the subscription waits for its position, with the server's error", async () => {
+				await startOverMemory({ server, deployment, flume });
+
+				expect(probe.subscriptionWaits).toEqual([
+					{
+						topic: "orders",
+						namespace: "billing",
+						subscription: "refresh-cache",
+						delivery: DeliveryMode.Broadcast,
+						reason: "position-refused",
+						cause: observedFailure(memory),
+					},
+				]);
 			});
 
 			it("runs the other subscriptions", async () => {
@@ -108,7 +137,7 @@ describe(Flume, () => {
 				await elapse(clock, 1);
 
 				expect([early, refresh.state]).toEqual([
-					{ status: "starting" },
+					waitingForPosition,
 					{ status: "running" },
 				]);
 			});
@@ -128,12 +157,12 @@ describe(Flume, () => {
 				await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
 
 				expect({ withoutTopic, declared: refresh.state }).toEqual({
-					withoutTopic: { status: "starting" },
+					withoutTopic: { status: "waiting", reason: "topic-not-declared" },
 					declared: { status: "running" },
 				});
 			});
 
-			it("keeps the subscription starting while the server refuses", async () => {
+			it("keeps the subscription waiting while the server refuses", async () => {
 				const started = await startOverMemory({
 					server,
 					deployment,
@@ -142,7 +171,7 @@ describe(Flume, () => {
 
 				await advanceInSteps(clock, { steps: 3, stepMs: 10_000 });
 
-				expect(started.refresh.state).toEqual({ status: "starting" });
+				expect(started.refresh.state).toEqual(waitingForPosition);
 			});
 
 			it("retries at the reconnect delay a position refused once its waiting topic is declared", async () => {
@@ -158,6 +187,22 @@ describe(Flume, () => {
 				await elapse(clock, MAX_RECONNECT_DELAY_MS);
 
 				expect(refresh.state).toEqual({ status: "running" });
+			});
+
+			it("reports each reason in turn when a subscription waits for its topic and then its position", async () => {
+				server.failPositionCreatesWith(memory);
+				subscribeToOrders(flume, "refresh-cache", {
+					delivery: DeliveryMode.Broadcast,
+				});
+				await flume.start();
+				await deployment.startedOwnerOf("orders");
+
+				await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
+
+				expect(probe.subscriptionWaits.map(({ reason }) => reason)).toEqual([
+					"topic-not-declared",
+					"position-refused",
+				]);
 			});
 
 			it("leaves no retry pending once stopped", async () => {

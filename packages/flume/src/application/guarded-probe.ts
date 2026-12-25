@@ -15,6 +15,7 @@ import { SweepRefusedError } from "../ports/sweep-refused-error";
 import { DeliveryProbe, ObservedDelivery } from "./delivery-probe";
 import { subscriptionSource } from "./entry-source";
 import { observeSubscription } from "./observe-subscription";
+import { SubscriptionWaiting } from "./subscription-wait";
 
 export class GuardedProbe {
 	constructor(private readonly delegate: Probe) {}
@@ -40,6 +41,21 @@ export class GuardedProbe {
 					...(failure.cause === undefined
 						? {}
 						: { cause: observeFailure(failure.cause) }),
+				}),
+			),
+		);
+	}
+
+	subscriptionWaiting(
+		sub: Subscription,
+		{ reason, cause }: Omit<SubscriptionWaiting, "status">,
+	): void {
+		observeSafely(() =>
+			this.delegate.subscriptionWaiting(
+				Object.freeze({
+					...observeSubscription(sub),
+					reason,
+					...(cause === undefined ? {} : { cause: observeFailure(cause) }),
 				}),
 			),
 		);

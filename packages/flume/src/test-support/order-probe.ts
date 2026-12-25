@@ -15,6 +15,8 @@ export class OrderProbe implements Probe {
 
 	publishFailed(): void {}
 
+	subscriptionWaiting(): void {}
+
 	subscriptionEnded(): void {}
 
 	topologyDrift(): void {}

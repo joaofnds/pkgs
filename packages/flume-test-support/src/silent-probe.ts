@@ -11,6 +11,7 @@ export class SilentProbe implements Probe {
 	parked(): void {}
 	parkFailed(): void {}
 	dropped(): void {}
+	subscriptionWaiting(): void {}
 	subscriptionEnded(): void {}
 	topologyDrift(): void {}
 	topologyRereadFailed(): void {}

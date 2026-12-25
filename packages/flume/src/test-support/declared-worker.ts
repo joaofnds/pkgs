@@ -4,6 +4,7 @@ import { Retention, Subscription, TopicDeclaration } from "../index";
 import { TopologyStore } from "../ports/topology-store";
 import { declaredSettings } from "./declared-settings";
 import { unboundedStart } from "./unbounded-start";
+import { waitingForTopic } from "./waiting-for-topic";
 
 export class DeclaredWorker extends Worker {
 	private readonly registered: Subscription[] = [];
@@ -37,6 +38,8 @@ export class DeclaredWorker extends Worker {
 			},
 			unboundedStart(),
 		);
+
+		for (const sub of waiting) this.wait(waitingForTopic(sub));
 	}
 
 	private async declare(sub: Subscription): Promise<void> {

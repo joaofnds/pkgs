@@ -10,7 +10,6 @@ import {
 import {
 	ConsumerFailure,
 	ConsumerOutcome,
-	ConsumerState,
 } from "../ports/consumer-observation";
 import { SubscriptionObservation } from "../ports/probe";
 import { ConsumerStopFailedError } from "./consumer-stop-failed-error";
@@ -19,13 +18,14 @@ import { Attempt, LastCopies } from "./last-copies";
 import { observeSubscription } from "./observe-subscription";
 import { RecordedSettings } from "./recorded-settings";
 import { SubscriptionEndedError } from "./subscription-ended-error";
+import { SubscriptionState, SubscriptionWaiting } from "./subscription-wait";
 import { failedBy } from "./terminal-failure";
 
 type TerminalOutcome = ConsumerOutcome & SubscriptionObservation;
 
 export interface SubscriptionHealth {
 	readonly identity: SubscriptionObservation;
-	readonly state: ConsumerState;
+	readonly state: SubscriptionState;
 	readonly terminal: Promise<TerminalOutcome>;
 }
 
@@ -46,6 +46,7 @@ export class WorkerSubscription {
 	private closing?: Promise<void>;
 	private droppedCount = 0;
 	private terms?: GoverningTerms;
+	private waiting?: SubscriptionWaiting;
 	private readonly copies = new LastCopies();
 	private readonly deliveries = new InFlightWork();
 	readonly observation: SubscriptionHealth;
@@ -68,8 +69,18 @@ export class WorkerSubscription {
 		});
 	}
 
-	get state(): ConsumerState {
+	get state(): SubscriptionState {
+		if (this.waiting !== undefined && this.notStarted) return this.waiting;
+
 		return this.lifetime.state;
+	}
+
+	get notStarted(): boolean {
+		return this.lifetime.state.status === "starting";
+	}
+
+	wait(waiting: SubscriptionWaiting): void {
+		this.waiting = waiting;
 	}
 
 	get dropped(): number {
@@ -104,6 +115,7 @@ export class WorkerSubscription {
 		signal: AbortSignal,
 	): Promise<StartPulling> {
 		this.terms = terms;
+		this.waiting = undefined;
 		this.preparing = Promise.try(() => {
 			signal.throwIfAborted();
 			return consumer.prepare(

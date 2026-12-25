@@ -18,6 +18,7 @@ import { GuardedProbe } from "./guarded-probe";
 import { GoverningSettings, RecordedSettings } from "./recorded-settings";
 import { ServerClock } from "./server-clock";
 import { StartPlan, StartSignals } from "./start-plan";
+import { SubscriptionWait } from "./subscription-wait";
 import { endedBy, failedBy, resourcesLostBy } from "./terminal-failure";
 import { TopologyEnd } from "./topology-end";
 import { WorkerAlreadyStartedError } from "./worker-already-started-error";
@@ -107,9 +108,17 @@ export class Worker {
 		}
 	}
 
+	wait({ subscription, state }: SubscriptionWait): void {
+		const workerSub = this.subscriptions.get(subscription.key());
+		if (!workerSub?.notStarted) return;
+
+		workerSub.wait(state);
+		this.probe.subscriptionWaiting(subscription, state);
+	}
+
 	async admit(sub: Subscription, settings: GoverningSettings): Promise<void> {
 		const workerSub = this.subscriptions.get(sub.key());
-		if (workerSub?.state.status !== "starting") return;
+		if (workerSub?.state.status !== "waiting") return;
 
 		try {
 			const startPulling = await this.prepare(
@@ -130,7 +139,7 @@ export class Worker {
 	}
 
 	waits(sub: Subscription): boolean {
-		return this.subscriptions.get(sub.key())?.state.status === "starting";
+		return this.subscriptions.get(sub.key())?.state.status === "waiting";
 	}
 
 	end(end: TopologyEnd): void {

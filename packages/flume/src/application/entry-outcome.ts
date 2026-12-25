@@ -2,8 +2,8 @@ import { TopicSettings } from "../domain/topic-entry";
 import { UnreadableRecordEntryError } from "../domain/unreadable-record-entry-error";
 import { TopologyDriftObservation } from "../ports/probe";
 import { LostResources } from "../ports/retention-sweep";
-import { TopologyWriteRefusedError } from "../ports/topology-write-refused-error";
 import { GoverningSettings, SubscriptionTerms } from "./recorded-settings";
+import { SubscriptionWaiting } from "./subscription-wait";
 import { SubscriptionEnding } from "./topology-end";
 
 export interface DeclaredEntry {
@@ -25,23 +25,16 @@ export interface ReadySubscription extends DeclaredEntry {
 
 export type EndedEntry = { readonly kind: "ended" } & SubscriptionEnding;
 
-export interface PositionRefused {
-	readonly kind: "position-refused";
-	readonly cause: TopologyWriteRefusedError;
-}
-
-export interface Waiting {
+export interface WaitingEntry {
 	readonly kind: "waiting";
+	readonly state: SubscriptionWaiting;
 }
 
 export type TopicOutcome = DeclaredTopic | EndedEntry;
 
-export type PositionOutcome = DeclaredPosition | EndedEntry | PositionRefused;
+export type PositionOutcome = DeclaredPosition | EndedEntry | WaitingEntry;
 
-export type SubscriptionOutcome =
-	ReadySubscription | EndedEntry | PositionRefused | Waiting;
-
-export const WAITING: Waiting = Object.freeze({ kind: "waiting" });
+export type SubscriptionOutcome = ReadySubscription | EndedEntry | WaitingEntry;
 
 export const RETIRED: EndedEntry = Object.freeze({
 	kind: "ended",
@@ -57,6 +50,10 @@ export const LOST: EndedEntry = Object.freeze(endedWithout(["messages"]));
 
 export function endedWithout(lost: LostResources): EndedEntry {
 	return { kind: "ended", reason: "lost", lost };
+}
+
+export function waiting(state: SubscriptionWaiting): WaitingEntry {
+	return { kind: "waiting", state };
 }
 
 export async function endingUnreadable<T>(

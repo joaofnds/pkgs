@@ -63,8 +63,8 @@ the same topic with its own namespace, and it gets its own copy of every event.
 
 A service that only publishes registers no handler and still calls `start()`. It can
 emit to a topic another service owns without declaring it. Services can start in any
-order. A subscription whose topic nobody owns yet waits, runs within a minute of the
-owner's first start, and gets every event sent in between.
+order. A subscription whose topic nobody owns yet logs that it waits, runs within a minute
+of the owner's first start, and gets every event sent in between.
 
 Names are lowercase letters, digits and hyphens, in segments joined by dots. A topic
 name has at most 128 characters, a namespace or a subscription name at most 64.

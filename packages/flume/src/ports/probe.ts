@@ -56,6 +56,13 @@ export interface SubscriptionEndObservation extends SubscriptionObservation {
 	readonly cause?: FailureObservation;
 }
 
+export type WaitReason = "topic-not-declared" | "position-refused";
+
+export interface SubscriptionWaitObservation extends SubscriptionObservation {
+	readonly reason: WaitReason;
+	readonly cause?: FailureObservation;
+}
+
 export interface TopologyDriftObservation {
 	readonly topic: string;
 	readonly namespace?: string;
@@ -90,6 +97,7 @@ export interface ParkedExpiryObservation {
 }
 
 export interface Probe {
+	subscriptionWaiting(event: SubscriptionWaitObservation): void;
 	subscriptionEnded(event: SubscriptionEndObservation): void;
 	topologyDrift(drift: TopologyDriftObservation): void;
 	topologyRereadFailed(failure: TopologyRereadFailureObservation): void;

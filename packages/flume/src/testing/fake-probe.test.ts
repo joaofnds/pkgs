@@ -8,6 +8,7 @@ import {
 	type Probe,
 	type SubscriptionEndObservation,
 	type SubscriptionObservation,
+	type SubscriptionWaitObservation,
 	type TopologyDriftObservation,
 } from "../index";
 import { FakeProbe } from "./fake-probe";
@@ -62,9 +63,18 @@ const expiry: ParkedExpiryObservation = {
 	count: 2,
 	bound: "exact",
 };
+const wait: SubscriptionWaitObservation = {
+	...sub,
+	reason: "topic-not-declared",
+};
 const timing = { handlerDurationMs: 1, endToEndLatencyMs: 2 };
 
 const records: Record<keyof Probe, Recording> = {
+	subscriptionWaiting: {
+		report: (probe) => probe.subscriptionWaiting(wait),
+		recorded: (probe) => probe.subscriptionWaits,
+		expected: wait,
+	},
 	subscriptionEnded: {
 		report: (probe) => probe.subscriptionEnded(end),
 		recorded: (probe) => probe.subscriptionEndings,

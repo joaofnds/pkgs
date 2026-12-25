@@ -5,6 +5,7 @@ import {
 	InvalidDeclarationError,
 	Retention,
 	type SubscriptionHealth,
+	type SubscriptionState,
 	TopologyReadRefusedError,
 } from "../index";
 import { anError } from "../test-support/an-error";
@@ -27,6 +28,10 @@ import { DECLARATION_REREAD_PERIOD_MS } from "./declaration-reread-period";
 
 describe(Flume, () => {
 	const SHORTEST_REREAD_MS = 48_000;
+	const waitingForTopic: SubscriptionState = {
+		status: "waiting",
+		reason: "topic-not-declared",
+	};
 	let server: FakeServer;
 	let clock: FakeClock;
 	let broker: FakeBroker;
@@ -49,12 +54,29 @@ describe(Flume, () => {
 
 	describe("start", () => {
 		describe("when no namespace has declared a subscription's topic", () => {
-			it("resolves with the subscription waiting in starting", async () => {
+			it("resolves with the subscription waiting for its topic", async () => {
 				const health = subscribeToOrders(flume, "charge");
 
 				await flume.start();
 
-				expect(health.state).toEqual({ status: "starting" });
+				expect(health.state).toEqual(waitingForTopic);
+			});
+
+			it("reports once that the subscription waits for its topic", async () => {
+				subscribeToOrders(flume, "charge");
+				await flume.start();
+
+				await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
+
+				expect(probe.subscriptionWaits).toEqual([
+					{
+						topic: "orders",
+						namespace: "billing",
+						subscription: "charge",
+						delivery: DeliveryMode.Competing,
+						reason: "topic-not-declared",
+					},
+				]);
 			});
 
 			it("creates the subscription's position and its entry", async () => {
@@ -137,7 +159,7 @@ describe(Flume, () => {
 
 				await elapse(clock, SHORTEST_REREAD_MS - 1);
 
-				expect(health.state).toEqual({ status: "starting" });
+				expect(health.state).toEqual(waitingForTopic);
 			});
 
 			it("re-reads the topic's entry every period until the owner declares it", async () => {
@@ -199,7 +221,7 @@ describe(Flume, () => {
 
 					await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
 
-					expect(health.state).toEqual({ status: "starting" });
+					expect(health.state).toEqual(waitingForTopic);
 				});
 			});
 

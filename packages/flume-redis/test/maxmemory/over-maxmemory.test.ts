@@ -124,7 +124,10 @@ describe(RedisBroker, () => {
 				systemClock,
 			);
 
-			expect(refresh.state).toEqual({ status: "starting" });
+			expect(refresh.state).toMatchObject({
+				status: "waiting",
+				reason: "position-refused",
+			});
 		});
 
 		it("runs the broadcast subscription whose position the server refused once memory falls", async () => {

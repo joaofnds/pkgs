@@ -84,6 +84,7 @@ export class Flume {
 	readonly instanceId: string;
 	private readonly broker: Broker;
 	private readonly clock: Clock;
+	private readonly probe: GuardedProbe;
 	private readonly stopDeadline: ReservedDeadline;
 	private readonly drift: DriftRecord;
 	private readonly sweeper: RetentionSweeper;
@@ -124,6 +125,7 @@ export class Flume {
 		this.instanceId = instance.id;
 		this.broker = broker;
 		this.clock = clock;
+		this.probe = guarded;
 		this.stopDeadline = new ReservedDeadline("stop", stopDeadlineMs);
 		this.drift = new DriftRecord((drift) => guarded.topologyDrift(drift));
 		this.sweeper = new RetentionSweeper({
@@ -426,6 +428,10 @@ export class Flume {
 
 	private requireDeclared(report: DeclarationReport): void {
 		this.drift.add(report.drift);
+
+		for (const { subscription, state } of report.waiting) {
+			this.probe.subscriptionWaiting(subscription, state);
+		}
 
 		const undeclared = undeclaredTargets(report);
 		if (undeclared.length > 0) throw new DeclarationIncompleteError(undeclared);

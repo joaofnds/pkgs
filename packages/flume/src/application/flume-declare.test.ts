@@ -28,6 +28,7 @@ import { subscribeToOrders } from "../test-support/subscribe-to-orders";
 import { topicAddress } from "../test-support/topic-address";
 import { FakeBroker } from "../testing/fake-broker";
 import { FakeClock } from "../testing/fake-clock";
+import { FakeProbe } from "../testing/fake-probe";
 import { FakeServer } from "../testing/fake-server";
 
 describe(Flume, () => {
@@ -35,6 +36,7 @@ describe(Flume, () => {
 	let server: FakeServer;
 	let clock: FakeClock;
 	let broker: FakeBroker;
+	let probe: FakeProbe;
 	let flume: Flume;
 	let deployment: Deployment;
 
@@ -42,7 +44,8 @@ describe(Flume, () => {
 		server = new FakeServer();
 		clock = new FakeClock(startedAt);
 		deployment = new Deployment(server, clock);
-		flume = deployment.instance();
+		probe = new FakeProbe();
+		flume = deployment.instance({ probe });
 		broker = server.broker(flume.instanceId);
 	});
 
@@ -115,6 +118,27 @@ describe(Flume, () => {
 			expect(await rejectionOf(flume.declare())).toBeInstanceOf(
 				FlumeAlreadyStartedError,
 			);
+		});
+
+		describe.each([
+			["declares", {}],
+			["reconciles", { reconcile: true }],
+		])("when it %s a subscription whose topic nobody owns", (_, options) => {
+			it("reports that the subscription waits for its topic", async () => {
+				subscribeToOrders(flume, "charge");
+
+				await flume.declare(options);
+
+				expect(probe.subscriptionWaits).toEqual([
+					{
+						topic: "orders",
+						namespace: "billing",
+						subscription: "charge",
+						delivery: DeliveryMode.Competing,
+						reason: "topic-not-declared",
+					},
+				]);
+			});
 		});
 
 		describe.each([

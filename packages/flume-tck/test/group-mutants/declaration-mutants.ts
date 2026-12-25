@@ -64,7 +64,7 @@ export const declarationMutants: Record<keyof typeof declarationCases, Mutant> =
 				decorator: () =>
 					topologyMutant((store) => new CreatesTopicsItReads(store)),
 				failsOn:
-					"the start resolves with the subscription waiting in starting, and once admitted it handles the owner's event",
+					"the start resolves with the subscription waiting, and once admitted it handles the owner's event",
 			},
 		"keeps every event sent before a waiting subscription notices its topic's owner":
 			{

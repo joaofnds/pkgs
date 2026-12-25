@@ -11,7 +11,7 @@ import {
 	RETIRED,
 	SubscriptionOutcome,
 	TopicOutcome,
-	Waiting,
+	WaitingEntry,
 } from "./entry-outcome";
 import { topicEntry } from "./entry-ref";
 import { GoverningSettings } from "./recorded-settings";
@@ -25,7 +25,7 @@ export interface EntryRules {
 	) => Promise<PositionOutcome>;
 	readonly undeclaredTopic: (
 		subscription: Subscription,
-	) => Promise<EndedEntry | Waiting>;
+	) => Promise<EndedEntry | WaitingEntry>;
 }
 
 export class DeclarationRules {

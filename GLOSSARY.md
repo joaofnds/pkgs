@@ -99,8 +99,9 @@ choice.
 ## Observability
 
 - **subscription state** is what `status()` shows for a subscription. It is starting
-  from its registration until it reads, and running while it reads, including while
-  its reads fail or its connection is down. It is stopping while a stop request ends
+  from its registration until it reads, or waiting, with its reason, while its topic has
+  no owner or the server refuses its position. It is running while it reads, including
+  while its reads fail or its connection is down. It is stopping while a stop request ends
   it, stopped once that has ended it, and terminal, with its cause, once it has ended
   on its own.
 - **delivery gap** means events that left a topic before a subscription confirmed

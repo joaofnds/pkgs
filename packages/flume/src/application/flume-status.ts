@@ -1,5 +1,4 @@
 import { MemoryUse } from "../ports/consumer";
-import { ConsumerState } from "../ports/consumer-observation";
 import {
 	SubscriptionObservation,
 	TopologyDriftObservation,
@@ -10,6 +9,7 @@ import {
 	SubscriptionGaps,
 } from "../ports/retention-sweep";
 import { SubscriptionSource, subscriptionSource } from "./entry-source";
+import { SubscriptionState } from "./subscription-wait";
 
 export interface UnknownCount {
 	readonly count: number;
@@ -30,7 +30,7 @@ export interface SubscriptionBacklogStatus extends SubscriptionSource {
 }
 
 export interface SubscriptionStatus extends SubscriptionObservation {
-	readonly state: ConsumerState;
+	readonly state: SubscriptionState;
 	readonly dropped: number;
 }
 

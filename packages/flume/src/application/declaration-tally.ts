@@ -1,19 +1,14 @@
 import { Subscription } from "../domain/subscription";
 import { Topic } from "../domain/topic";
 import { TopologyDriftObservation } from "../ports/probe";
-import { DeclarationReport, PositionRefusal } from "./declaration-outcome";
-import {
-	DeclaredEntry,
-	EndedEntry,
-	PositionRefused,
-	Waiting,
-} from "./entry-outcome";
+import { DeclarationReport } from "./declaration-outcome";
+import { DeclaredEntry, EndedEntry, WaitingEntry } from "./entry-outcome";
+import { SubscriptionWait } from "./subscription-wait";
 import { endOf, TopicEnd, TopologyEnd } from "./topology-end";
 
 export class DeclarationTally {
 	private readonly drift: TopologyDriftObservation[] = [];
-	private readonly waiting: Subscription[] = [];
-	private readonly refusedPositions: PositionRefusal[] = [];
+	private readonly waiting: SubscriptionWait[] = [];
 	private readonly ended: TopologyEnd[] = [];
 	private readonly endedTopics: TopicEnd[] = [];
 
@@ -30,7 +25,7 @@ export class DeclarationTally {
 
 	subscription(
 		subscription: Subscription,
-		outcome: DeclaredEntry | EndedEntry | PositionRefused | Waiting,
+		outcome: DeclaredEntry | EndedEntry | WaitingEntry,
 	): void {
 		switch (outcome.kind) {
 			case "declared":
@@ -39,11 +34,8 @@ export class DeclarationTally {
 			case "ended":
 				this.ended.push(endOf(subscription, outcome));
 				return;
-			case "position-refused":
-				this.refusedPositions.push({ subscription, cause: outcome.cause });
-				return;
 			case "waiting":
-				this.waiting.push(subscription);
+				this.waiting.push({ subscription, state: outcome.state });
 				return;
 		}
 	}
@@ -52,7 +44,6 @@ export class DeclarationTally {
 		return {
 			drift: this.drift,
 			waiting: this.waiting,
-			refusedPositions: this.refusedPositions,
 			ended: this.ended,
 			endedTopics: this.endedTopics,
 		};

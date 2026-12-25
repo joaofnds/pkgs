@@ -1,4 +1,3 @@
-import { Subscription } from "../domain/subscription";
 import { jitteredPeriodMs } from "../mechanism/jittered-period";
 import { reconnectDelayMs } from "../mechanism/reconnect-delay";
 import { Clock } from "../ports/clock";
@@ -18,6 +17,7 @@ import { subscriptionSource } from "./entry-source";
 import { GuardedProbe } from "./guarded-probe";
 import { Registrations } from "./registrations";
 import { ServerClock } from "./server-clock";
+import { SubscriptionWait } from "./subscription-wait";
 import { TopologyObservation, UnreadEntry } from "./topology-observation";
 import { TopologyObserver } from "./topology-observer";
 import { Worker } from "./worker";
@@ -34,11 +34,6 @@ export interface TopologyUpkeepOptions {
 	readonly drift: DriftRecord;
 }
 
-interface WaitingSubscriptions {
-	readonly undeclaredTopic: readonly Subscription[];
-	readonly refusedPosition: readonly Subscription[];
-}
-
 export class TopologyUpkeep {
 	private readonly topicWait: DeclarationWait;
 	private readonly positionWait: DeclarationWait;
@@ -48,15 +43,11 @@ export class TopologyUpkeep {
 		const { clock, random, observer } = options;
 
 		this.topicWait = this.wait({
-			keeps: "waiting",
-			handOff: (subscription, rules) =>
-				this.positionWait.start([subscription], rules),
+			keeps: "topic-not-declared",
 			delayMs: () => jitteredPeriodMs(random, DECLARATION_REREAD_PERIOD_MS),
 		});
 		this.positionWait = this.wait({
 			keeps: "position-refused",
-			handOff: (subscription, rules) =>
-				this.topicWait.start([subscription], rules),
 			delayMs: (rereads) => reconnectDelayMs(random, rereads),
 		});
 		this.entryReread = new EntryReread({
@@ -69,9 +60,8 @@ export class TopologyUpkeep {
 		});
 	}
 
-	start(waiting: WaitingSubscriptions, rules: SubscriptionRules): void {
-		this.topicWait.start(waiting.undeclaredTopic, rules);
-		this.positionWait.start(waiting.refusedPosition, rules);
+	start(waits: readonly SubscriptionWait[], rules: SubscriptionRules): void {
+		this.begin(waits, rules);
 		this.entryReread.start();
 	}
 
@@ -88,13 +78,24 @@ export class TopologyUpkeep {
 		]);
 	}
 
+	private begin(
+		waits: readonly SubscriptionWait[],
+		rules: SubscriptionRules,
+	): void {
+		for (const wait of waits) this.options.worker.wait(wait);
+
+		this.topicWait.start(waits, rules);
+		this.positionWait.start(waits, rules);
+	}
+
 	private wait(
-		cadence: Pick<DeclarationWaitOptions, "keeps" | "handOff" | "delayMs">,
+		cadence: Pick<DeclarationWaitOptions, "keeps" | "delayMs">,
 	): DeclarationWait {
 		const { clock, serverClock, worker, probe, drift } = this.options;
 		return new DeclarationWait({
 			...cadence,
 			clock,
+			handOff: (wait, rules) => this.begin([wait], rules),
 			waits: (subscription) => worker.waits(subscription),
 			admit: async (subscription, settings) => {
 				await serverClock.sample();

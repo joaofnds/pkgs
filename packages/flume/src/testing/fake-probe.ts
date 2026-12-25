@@ -9,6 +9,7 @@ import {
 	PublishFailureObservation,
 	SubscriptionEndObservation,
 	SubscriptionObservation,
+	SubscriptionWaitObservation,
 	SweepFailureObservation,
 	TopicObservation,
 	TopologyDriftObservation,
@@ -66,6 +67,7 @@ export class FakeProbe implements Probe {
 	readonly parkedCalls: ParkedCall[] = [];
 	readonly droppedCalls: DroppedCall[] = [];
 	readonly parkFailedCalls: FailedCall[] = [];
+	readonly subscriptionWaits: SubscriptionWaitObservation[] = [];
 	readonly subscriptionEndings: SubscriptionEndObservation[] = [];
 	readonly topologyDrifts: TopologyDriftObservation[] = [];
 	readonly topologyRereadFailures: TopologyRereadFailureObservation[] = [];
@@ -86,6 +88,7 @@ export class FakeProbe implements Probe {
 			this.parkedCalls,
 			this.droppedCalls,
 			this.parkFailedCalls,
+			this.subscriptionWaits,
 			this.subscriptionEndings,
 			this.topologyDrifts,
 			this.topologyRereadFailures,
@@ -97,6 +100,9 @@ export class FakeProbe implements Probe {
 		for (const calls of recorded) calls.length = 0;
 	}
 
+	subscriptionWaiting(event: SubscriptionWaitObservation): void {
+		this.subscriptionWaits.push(event);
+	}
 	subscriptionEnded(event: SubscriptionEndObservation): void {
 		this.subscriptionEndings.push(event);
 	}

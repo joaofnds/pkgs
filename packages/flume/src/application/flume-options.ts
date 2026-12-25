@@ -67,6 +67,7 @@ const PROBE_PORT: PortContract<Probe> = {
 		leaseExtensionFailed: "function",
 		parked: "function",
 		parkFailed: "function",
+		subscriptionWaiting: "function",
 		subscriptionEnded: "function",
 		topologyDrift: "function",
 		topologyRereadFailed: "function",

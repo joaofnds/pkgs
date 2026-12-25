@@ -1,11 +1,11 @@
-import { ConsumerState } from "@joaofnds/flume";
+import { SubscriptionState } from "@joaofnds/flume";
 import { LedgerDestination } from "./ledger-destination";
 import { LedgerInstance } from "./ledger-instance";
 
-export function consumerStateOf(
+export function subscriptionStateOf(
 	app: LedgerInstance,
 	destination: LedgerDestination,
-): ConsumerState {
+): SubscriptionState {
 	const found = app.flume
 		.status()
 		.subscriptions.find(

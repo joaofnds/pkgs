@@ -1,25 +1,22 @@
 import { Subscription } from "../domain/subscription";
 import { InFlightWork } from "../mechanism/in-flight-work";
 import { CancelTimer, Clock } from "../ports/clock";
-import { TopologyDriftObservation } from "../ports/probe";
+import { TopologyDriftObservation, WaitReason } from "../ports/probe";
 import {
 	PermissionRefusal,
 	refusedPermission,
 } from "../ports/refused-permission";
 import { DeclarationRules } from "./declaration-rules";
-import { PositionRefused, Waiting } from "./entry-outcome";
 import { GoverningSettings } from "./recorded-settings";
+import { SubscriptionWait } from "./subscription-wait";
 import { endOf, TopologyEnd } from "./topology-end";
 
 export type SubscriptionRules = Pick<DeclarationRules, "applyToSubscription">;
 
 export interface DeclarationWaitOptions {
 	readonly clock: Clock;
-	readonly keeps: (Waiting | PositionRefused)["kind"];
-	readonly handOff: (
-		subscription: Subscription,
-		rules: SubscriptionRules,
-	) => void;
+	readonly keeps: WaitReason;
+	readonly handOff: (wait: SubscriptionWait, rules: SubscriptionRules) => void;
 	readonly delayMs: (rereads: number) => number;
 	readonly waits: (subscription: Subscription) => boolean;
 	readonly admit: (
@@ -48,7 +45,11 @@ export class DeclarationWait {
 
 	constructor(private readonly options: DeclarationWaitOptions) {}
 
-	start(waiting: readonly Subscription[], rules: SubscriptionRules): void {
+	start(waits: readonly SubscriptionWait[], rules: SubscriptionRules): void {
+		const waiting = waits
+			.filter(({ state }) => state.reason === this.options.keeps)
+			.map(({ subscription }) => subscription);
+
 		if (!this.stopped && waiting.length > 0) {
 			this.schedule({ waiting, rules, rereads: 0 });
 		}
@@ -130,10 +131,9 @@ export class DeclarationWait {
 
 				return false;
 			case "waiting":
-			case "position-refused":
-				if (outcome.kind === this.options.keeps) return true;
+				if (outcome.state.reason === this.options.keeps) return true;
 
-				this.options.handOff(subscription, rules);
+				this.options.handOff({ subscription, state: outcome.state }, rules);
 
 				return false;
 		}

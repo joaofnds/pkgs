@@ -1,6 +1,7 @@
 import { Probe } from "../ports/probe";
 
 export class ThrowingProbe implements Probe {
+	readonly subscriptionWaiting = fail;
 	readonly subscriptionEnded = fail;
 	readonly topologyDrift = fail;
 	readonly topologyRereadFailed = fail;

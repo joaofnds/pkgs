@@ -190,6 +190,34 @@ describe(LoggingProbe, () => {
 		]);
 	});
 
+	it("logs a waiting subscription at warn with the reason", () => {
+		probe.subscriptionWaiting({ ...sub, reason: "topic-not-declared" });
+
+		expect(logger.lines).toEqual([
+			{
+				level: "warn",
+				event: "flume.subscription_waiting",
+				fields: { ...sub, reason: "topic-not-declared" },
+			},
+		]);
+	});
+
+	it("logs why the server refused the position a subscription waits for", () => {
+		probe.subscriptionWaiting({
+			...sub,
+			reason: "position-refused",
+			cause: { name: "TopologyWriteRefusedError", message: "out of memory" },
+		});
+
+		expect(logger.lines).toEqual([
+			{
+				level: "warn",
+				event: "flume.subscription_waiting",
+				fields: { ...sub, reason: "position-refused", cause: "out of memory" },
+			},
+		]);
+	});
+
 	it("logs a failed topology re-read at error with the entry and the cause's message", () => {
 		probe.topologyRereadFailed({
 			topic: "orders",

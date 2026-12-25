@@ -42,6 +42,10 @@ export type {
 } from "./application/subscribe-options";
 export { SubscriptionEndedError } from "./application/subscription-ended-error";
 export type { SubscriptionTarget } from "./application/subscription-target";
+export type {
+	SubscriptionState,
+	SubscriptionWaiting,
+} from "./application/subscription-wait";
 export type { TopicOptions } from "./application/topic-options";
 export type { TopologyEndReason } from "./application/topology-end";
 export type { TopologyTarget } from "./application/topology-target";
@@ -174,10 +178,12 @@ export type {
 	PublishFailureObservation,
 	SubscriptionEndObservation,
 	SubscriptionObservation,
+	SubscriptionWaitObservation,
 	SweepFailureObservation,
 	TopicObservation,
 	TopologyDriftObservation,
 	TopologyRereadFailureObservation,
+	WaitReason,
 } from "./ports/probe";
 export type { ProcessingTiming } from "./ports/processing-timing";
 export type { PublishFailure } from "./ports/publish-failure";

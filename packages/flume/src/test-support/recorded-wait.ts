@@ -2,6 +2,7 @@ import {
 	DeclarationWaitOptions,
 	SubscriptionRules,
 } from "../application/declaration-wait";
+import { SubscriptionWait } from "../application/subscription-wait";
 import { TopologyEnd } from "../application/topology-end";
 import { Subscription } from "../index";
 import { TopologyDriftObservation } from "../ports/probe";
@@ -18,7 +19,7 @@ export class RecordedWait {
 	readonly failed: FailedReread[] = [];
 	readonly drift: TopologyDriftObservation[] = [];
 	readonly handedOff: {
-		readonly subscription: Subscription;
+		readonly wait: SubscriptionWait;
 		readonly rules: SubscriptionRules;
 	}[] = [];
 	readonly endedElsewhere = new Set<Subscription>();
@@ -27,8 +28,8 @@ export class RecordedWait {
 		"waits" | "handOff" | "admit" | "end" | "refuse" | "failed" | "drifted"
 	> = {
 		waits: (subscription) => !this.endedElsewhere.has(subscription),
-		handOff: (subscription, rules) => {
-			this.handedOff.push({ subscription, rules });
+		handOff: (wait, rules) => {
+			this.handedOff.push({ wait, rules });
 		},
 		admit: async (subscription) => {
 			this.admitted.push(subscription);

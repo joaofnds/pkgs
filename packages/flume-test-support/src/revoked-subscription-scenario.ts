@@ -1,11 +1,10 @@
 import {
 	BrokerFactory,
 	Clock,
-	ConsumerState,
 	JsonCodec,
 	Random,
+	SubscriptionState,
 } from "@joaofnds/flume";
-import { consumerStateOf } from "./consumer-state-of";
 import { DeliveryLedger } from "./delivery-ledger";
 import { MemoryEffectJournal } from "./effect-journal";
 import { subscribeEffects } from "./effect-subscription";
@@ -17,6 +16,7 @@ import { pollUntil } from "./poll-until";
 import { runThenCleanUp } from "./run-then-clean-up";
 import { everythingSettled } from "./settled-deliveries";
 import { StoredEvents } from "./stored-events";
+import { subscriptionStateOf } from "./subscription-state-of";
 
 export interface RevokedSubscriptionControls {
 	readonly clock: Clock;
@@ -31,11 +31,11 @@ export interface RevokedSubscriptionControls {
 
 export interface RevokedSubscriptionEvidence {
 	readonly revoked: {
-		readonly state: ConsumerState;
+		readonly state: SubscriptionState;
 		readonly before: LedgerCounts;
 	};
 	readonly kept: {
-		readonly state: ConsumerState;
+		readonly state: SubscriptionState;
 		readonly before: LedgerCounts;
 		readonly after: LedgerCounts;
 	};
@@ -90,7 +90,7 @@ class RevokedSubscriptionRun {
 		await this.controls.revoke();
 		await pollUntil(
 			"the revoked subscription ends",
-			() => consumerStateOf(app, revoked.destination).status === "terminal",
+			() => subscriptionStateOf(app, revoked.destination).status === "terminal",
 			settleWithinMs,
 			this.controls.clock,
 		);
@@ -99,11 +99,11 @@ class RevokedSubscriptionRun {
 
 		return {
 			revoked: {
-				state: consumerStateOf(app, revoked.destination),
+				state: subscriptionStateOf(app, revoked.destination),
 				before: this.ledger.counts(revoked.destination, BEFORE),
 			},
 			kept: {
-				state: consumerStateOf(app, kept.destination),
+				state: subscriptionStateOf(app, kept.destination),
 				before: this.ledger.counts(kept.destination, BEFORE),
 				after: this.ledger.counts(kept.destination, AFTER),
 			},

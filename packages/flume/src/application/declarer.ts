@@ -5,11 +5,17 @@ import { TopologyStore } from "../ports/topology-store";
 import { DeclarationMode } from "./declaration-mode";
 import { DeclarationOutcome } from "./declaration-outcome";
 import { DeclarationRules } from "./declaration-rules";
-import { EndedEntry, NOT_DECLARED, WAITING, Waiting } from "./entry-outcome";
+import {
+	EndedEntry,
+	NOT_DECLARED,
+	WaitingEntry,
+	waiting,
+} from "./entry-outcome";
 import { InstancePositionSource } from "./instance-position-source";
 import { Recreation } from "./recreation";
 import { SharedPositionSource } from "./shared-position-source";
 import { SubscriptionDeclarer } from "./subscription-declarer";
+import { TOPIC_NOT_DECLARED } from "./subscription-wait";
 import { TopicDeclarer } from "./topic-declarer";
 import { TopologyRecord } from "./topology-record";
 import { UnreadPositionSource } from "./unread-position-source";
@@ -84,7 +90,7 @@ export class Declarer {
 
 	private async declareAhead(
 		subscription: Subscription,
-	): Promise<EndedEntry | Waiting> {
+	): Promise<EndedEntry | WaitingEntry> {
 		if (subscription.delivery === DeliveryMode.Competing) {
 			await this.topics.createAhead(subscription);
 		}
@@ -92,6 +98,6 @@ export class Declarer {
 		const position = await this.deploying.declareAhead(subscription);
 		if (position.kind === "ended") return position;
 
-		return WAITING;
+		return waiting(TOPIC_NOT_DECLARED);
 	}
 }

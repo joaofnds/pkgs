@@ -206,9 +206,9 @@ export const declarationCases = {
 
 			assertClaim({
 				claim:
-					"the start resolves with the subscription waiting in starting, and once admitted it handles the owner's event",
+					"the start resolves with the subscription waiting, and once admitted it handles the owner's event",
 				actual: [waiting, handler.ids],
-				expected: ["starting", ["declared-1"]],
+				expected: ["waiting", ["declared-1"]],
 			});
 		},
 

@@ -114,16 +114,7 @@ export class InstanceLifecycle {
 
 		await worker.start(outcome, signals);
 
-		upkeep.start(
-			{
-				undeclaredTopic: outcome.waiting,
-				refusedPosition: outcome.refusedPositions.map(
-					({ subscription }) => subscription,
-				),
-			},
-			rules,
-		);
-
+		upkeep.start(outcome.waiting, rules);
 		sweeper.start();
 	}
 

@@ -9,6 +9,7 @@ import {
 	SubscriptionAddress,
 	SweepRefusedError,
 	Topic,
+	TopologyWriteRefusedError,
 } from "../index";
 import { AnsweringProbe } from "../test-support/answering-probe";
 import { billingSubscription } from "../test-support/billing-subscription";
@@ -18,6 +19,7 @@ import { FakeProbe } from "../testing/fake-probe";
 import { ThrowingProbe } from "../testing/throwing-probe";
 import { ObservedDelivery } from "./delivery-probe";
 import { GuardedProbe } from "./guarded-probe";
+import { positionRefused } from "./subscription-wait";
 
 interface Member {
 	call(target: GuardedProbe, delivered: ObservedDelivery): void;
@@ -48,6 +50,19 @@ describe(GuardedProbe, () => {
 	};
 	const boom = observedFailure({ name: "Error", message: "boom" });
 	const members: Record<keyof Probe, Member> = {
+		subscriptionWaiting: {
+			call: (target) =>
+				target.subscriptionWaiting(
+					sub,
+					positionRefused(new TopologyWriteRefusedError("memory")),
+				),
+			recorded: (delegate) => delegate.subscriptionWaits,
+			expected: {
+				...source,
+				reason: "position-refused",
+				cause: observedFailure(new TopologyWriteRefusedError("memory")),
+			},
+		},
 		subscriptionEnded: {
 			call: (target) => target.subscriptionEnded(sub, failure),
 			recorded: (delegate) => delegate.subscriptionEndings,

@@ -88,6 +88,7 @@ lists.
 | --- | --- | --- |
 | `error` | `flume.publish_failed`, `flume.parked`, `flume.dropped`, `flume.park_failed`, `flume.gap`, `flume.parked_expired`, `flume.subscription_ended`, `flume.topology_drift`, `flume.topology_reread_failed`, `flume.read_failed`, `flume.sweep_failed` | Act now. |
 | `warn` | `flume.failed`, `flume.ack_failed`, `flume.hand_back_failed`, `flume.lease_extension_failed` | Flume is handling it. An `error` follows if it cannot. |
+| `warn` | `flume.subscription_waiting` | The subscription runs by itself once a service owns its topic, or once the server has memory for its position. Check the topic's name if no owner is about to start. |
 
 A worker whose only job is handling events should report itself unready while
 `connected` is false. A web service should not.
