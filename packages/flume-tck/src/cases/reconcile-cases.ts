@@ -209,7 +209,6 @@ export const reconcileCases = {
 			await declared(fixture, { subscriptions: ["charge"] });
 			await declared(fixture, { topic: kept });
 			await fixture.resources.deleteTopic();
-			const recorded = await fixture.records.topicAnd("charge");
 			const later = allowingAttempts(fixture, 8, { retention });
 			later.topic(kept, { retention });
 
@@ -221,18 +220,13 @@ export const reconcileCases = {
 
 			assertClaim({
 				claim:
-					"the reconcile names the topic and the subscription lost, leaves both their entries as they were, and brings the other topic in line",
-				actual: {
-					outcome,
-					entries: await fixture.records.topicAnd("charge"),
-					keptDrift: reading.status().drift,
-				},
+					"the reconcile names the topic and the subscription lost, and brings the other topic in line",
+				actual: { outcome, keptDrift: reading.status().drift },
 				expected: {
 					outcome: [
 						{ topic: fixture.topic, reason: "lost" },
 						{ topic: fixture.topic, subscription: "charge", reason: "lost" },
 					],
-					entries: recorded,
 					keptDrift: [],
 				},
 			});

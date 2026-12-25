@@ -56,7 +56,7 @@ export const reconcileMutants: Record<keyof typeof reconcileCases, Mutant> = {
 			decorator: () =>
 				topologyMutant((store) => new ReportsRecordedTopicsAsPresent(store)),
 			failsOn:
-				"the reconcile names the topic and the subscription lost, leaves both their entries as they were, and brings the other topic in line",
+				"the reconcile names the topic and the subscription lost, and brings the other topic in line",
 		},
 	"refuses a reconciled delivery change with a topology mismatch, leaving the entry as it was":
 		{
