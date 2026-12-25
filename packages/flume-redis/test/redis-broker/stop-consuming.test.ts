@@ -304,6 +304,7 @@ describe(RedisBroker, () => {
 						{
 							topic: { name: topic.name },
 							error: expect.objectContaining({
+								reason: "permission",
 								message: expect.stringContaining("NOPERM"),
 							}),
 						},

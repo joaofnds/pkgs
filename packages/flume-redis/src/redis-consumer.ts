@@ -21,6 +21,7 @@ import { positionOf } from "./redis-position";
 import { RedisRoute } from "./redis-route";
 import { RedisTransactions } from "./redis-transactions";
 import { isErrorCode, isPermanentReply } from "./reply-codes";
+import { topologyWrite } from "./topology-refusal";
 
 const SHORTEST_BLOCK_MS = 1;
 
@@ -194,7 +195,7 @@ export class RedisConsumer implements PreparedConsumer {
 		if (!this.control.isReady) return;
 
 		try {
-			await this.topicRoute.deletePosition();
+			await topologyWrite(this.control, () => this.topicRoute.deletePosition());
 		} catch (cause) {
 			this.owner.sweepFailed(cause);
 		}
