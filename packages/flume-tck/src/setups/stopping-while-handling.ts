@@ -4,7 +4,7 @@ import { CollectingHandler } from "../collecting-handler";
 import { ContractFixture } from "../contract-fixture";
 import { Gate } from "../gate";
 
-export const STOP_DEADLINE_MS = 2_000;
+const STOP_DEADLINE_MS = 2_000;
 
 export interface Stopping {
 	readonly stopped: Flume;
