@@ -97,8 +97,9 @@ Each part is an interface you can implement and pass to `new Flume()`.
   `new LoggingProbe(logger)` with a `ProbeLogger`.
 - `Clock` and `Random` give time, timers, jitter and ids.
 
-Extend `LoggingProbe` to keep its lines and add metrics. An error thrown by a probe never
-reaches your events.
+Extend `LoggingProbe` to keep its lines and add metrics. A probe method can be `async`.
+Flume does not wait for it, and an error it throws or rejects with never reaches your
+events.
 
 ```ts
 import {
