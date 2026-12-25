@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
 import { SystemClock, SystemRandom } from "@joaofnds/flume";
+import { consumerTerms } from "@joaofnds/flume/adapter/testing";
 import {
 	cutOff,
 	FaultProxy,
@@ -81,6 +82,34 @@ describe(RedisBroker, () => {
 				expect.any(Error),
 				undefined,
 			]);
+		});
+	});
+
+	describe("when the server refuses every dial of a reading connection", () => {
+		it("still reads why the last one failed once the preparation is given up", async () => {
+			using proxy = await FaultProxy.start(brokerUrl());
+			const { broker, sub } = await brokers.declare({ url: proxy.url });
+			const givingUp = new AbortController();
+			proxy.refuseNew();
+			const preparing = rejectionOf(
+				broker.prepare(
+					sub,
+					consumerTerms(sub),
+					async () => {},
+					givingUp.signal,
+				),
+			);
+			await pollUntil(
+				"a dial fails",
+				() => broker.dialFailure !== undefined,
+				5_000,
+				systemClock,
+			);
+
+			givingUp.abort(new Error("the start timed out"));
+			await preparing;
+
+			expect(broker.dialFailure).toEqual(expect.any(Error));
 		});
 	});
 

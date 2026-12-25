@@ -229,12 +229,7 @@ export class RedisBroker implements Broker {
 		this.readings.add(reading);
 		this.state.reportDials(reading);
 
-		try {
-			await reading.connect(signal);
-		} catch (cause) {
-			this.readings.delete(reading);
-			throw cause;
-		}
+		await reading.connect(signal);
 
 		const consumer = new RedisConsumer({
 			sub,
