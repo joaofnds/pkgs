@@ -4,7 +4,7 @@ import { RetireRejectedError, type RetireRejection } from "../index";
 const REJECTIONS: readonly [RetireRejection, string][] = [
 	[
 		{ reason: "not-declared" },
-		'retire of topic "orders" rejected (not-declared): nothing was declared under that name',
+		'retire of topic "orders" rejected (not-declared): no service has declared it, so check the name',
 	],
 	[
 		{ reason: "not-owner", owner: "shipping" },

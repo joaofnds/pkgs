@@ -29,7 +29,7 @@ export class RetireRejectedError extends Error {
 function meaningOf(rejection: RetireRejection): string {
 	switch (rejection.reason) {
 		case "not-declared":
-			return "nothing was declared under that name";
+			return "no service has declared it, so check the name";
 		case "not-owner":
 			return `namespace "${rejection.owner}" owns it, so retire it from there`;
 		case "active-subscriptions":
