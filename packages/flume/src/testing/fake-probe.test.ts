@@ -21,7 +21,7 @@ const sub: SubscriptionObservation = {
 };
 const msg: DeliveryObservation = {
 	topic: "orders",
-	id: "1",
+	messageId: "1",
 	deliveryCount: 1,
 	stage: "handler",
 	handlerInvoked: true,

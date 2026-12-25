@@ -33,11 +33,12 @@ describe(LoggingProbe, () => {
 		expect(logger.lines).toEqual([]);
 	});
 
-	it("logs a publish failure at error with the topic, the error's message and the reason", () => {
+	it("logs a publish failure at error with the topic, the event, the error's message and the reason", () => {
 		probe.publishFailed(topic, {
 			name: "PublishRefusedError",
 			reason: "disconnected",
 			message: "publish refused: disconnected",
+			eventId: "order-42",
 		});
 
 		expect(logger.lines).toEqual([
@@ -46,6 +47,7 @@ describe(LoggingProbe, () => {
 				event: "flume.publish_failed",
 				fields: {
 					topic: "user.created",
+					eventId: "order-42",
 					error: "publish refused: disconnected",
 					reason: "disconnected",
 				},
@@ -77,7 +79,7 @@ describe(LoggingProbe, () => {
 					subscription: "send-email",
 					namespace: "svc",
 					topic: "user.created",
-					id: "1718-0",
+					messageId: "1718-0",
 					deliveryCount: 1,
 					stage: "handler",
 					handlerInvoked: true,
@@ -86,6 +88,14 @@ describe(LoggingProbe, () => {
 				},
 			},
 		]);
+	});
+
+	it("logs the event of a delivery whose envelope was read", () => {
+		const event = { eventId: "order-42", producer: "sales" };
+
+		probe.parked(sub, { ...deliveryObservation(), ...event }, "exhausted");
+
+		expect(logger.lines[0].fields).toMatchObject(event);
 	});
 
 	it("logs the stage of a failure the handler never reached", () => {
@@ -103,7 +113,7 @@ describe(LoggingProbe, () => {
 					subscription: "send-email",
 					namespace: "svc",
 					topic: "user.created",
-					id: "1718-0",
+					messageId: "1718-0",
 					deliveryCount: 1,
 					stage: "envelope",
 					handlerInvoked: false,
@@ -132,7 +142,7 @@ describe(LoggingProbe, () => {
 					subscription: "send-email",
 					namespace: "svc",
 					topic: "user.created",
-					id: "1718-0",
+					messageId: "1718-0",
 					deliveryCount: 2,
 					stage: "handler",
 					handlerInvoked: true,
@@ -347,7 +357,7 @@ describe(LoggingProbe, () => {
 					subscription: "send-email",
 					namespace: "svc",
 					topic: "user.created",
-					id: "1718-0",
+					messageId: "1718-0",
 					deliveryCount: 4,
 					stage: "handler",
 					handlerInvoked: true,
@@ -372,7 +382,7 @@ describe(LoggingProbe, () => {
 					subscription: "send-email",
 					namespace: "svc",
 					topic: "user.created",
-					id: "1718-0",
+					messageId: "1718-0",
 					deliveryCount: 4,
 					stage: "handler",
 					handlerInvoked: true,
@@ -397,7 +407,7 @@ describe(LoggingProbe, () => {
 					subscription: "send-email",
 					namespace: "svc",
 					topic: "user.created",
-					id: "1718-0",
+					messageId: "1718-0",
 					deliveryCount: 4,
 					stage: "handler",
 					handlerInvoked: true,

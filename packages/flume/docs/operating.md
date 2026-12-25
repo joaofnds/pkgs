@@ -84,6 +84,10 @@ The default probe writes a JSON line to the console when something goes wrong, a
 for an event that was published or handled. Each adapter adds the lines its own guide
 lists.
 
+A line about a delivery names the event by the `eventId` and `producer` it was emitted with,
+and the server's copy of it by `messageId`. An event emitted twice has two copies. A message
+Flume could not read has only a `messageId`.
+
 | Level | `event` | Response |
 | --- | --- | --- |
 | `error` | `flume.publish_failed`, `flume.parked`, `flume.dropped`, `flume.park_failed`, `flume.gap`, `flume.parked_expired`, `flume.subscription_ended`, `flume.topology_drift`, `flume.topology_reread_failed`, `flume.read_failed`, `flume.sweep_failed` | Act now. |

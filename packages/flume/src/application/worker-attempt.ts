@@ -66,6 +66,8 @@ export class WorkerAttempt {
 			return this.giveUpUnreadable(cause);
 		}
 
+		this.probe.eventRead(envelope.id);
+
 		if (terms.retry.pastLimit(msg.deliveryCount)) {
 			return this.ending.giveUp({ cause: "delivery-limit" });
 		}

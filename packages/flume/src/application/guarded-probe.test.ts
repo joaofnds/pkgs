@@ -44,7 +44,7 @@ describe(GuardedProbe, () => {
 	const source = { ...address, delivery: DeliveryMode.Competing };
 	const observedDelivery = {
 		topic: topic.name,
-		id: "1",
+		messageId: "1",
 		deliveryCount: 1,
 		handlerInvoked: false,
 	};
@@ -156,6 +156,7 @@ describe(GuardedProbe, () => {
 					name: "PublishRefusedError",
 					reason: "disconnected",
 					message: expect.any(String),
+					eventId: eventId.value,
 				},
 			},
 		},
@@ -332,7 +333,13 @@ describe(GuardedProbe, () => {
 		expect(delegate.handledCalls).toStrictEqual([
 			{
 				sub: source,
-				msg: { ...observedDelivery, instanceId: undefined, stage: "ack" },
+				msg: {
+					...observedDelivery,
+					eventId: undefined,
+					producer: undefined,
+					instanceId: undefined,
+					stage: "ack",
+				},
 				timing,
 			},
 		]);
@@ -416,7 +423,7 @@ describe(GuardedProbe, () => {
 		);
 	});
 
-	it("observes a publish failure as its class, cause and message", () => {
+	it("observes a publish failure as its class, reason, message and event", () => {
 		const refusal = new PublishRefusedError("disconnected", eventId);
 
 		probe.publishFailed(topic, refusal);
@@ -425,6 +432,7 @@ describe(GuardedProbe, () => {
 			name: "PublishRefusedError",
 			reason: "disconnected",
 			message: refusal.message,
+			eventId: eventId.value,
 		});
 	});
 

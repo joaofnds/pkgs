@@ -34,7 +34,9 @@ export type DeliveryStage =
 
 export interface DeliveryObservation {
 	readonly topic: string;
-	readonly id: string;
+	readonly messageId: string;
+	readonly eventId?: string;
+	readonly producer?: string;
 	readonly deliveryCount: number;
 	readonly stage: DeliveryStage;
 	readonly handlerInvoked: boolean;
@@ -44,6 +46,7 @@ export interface DeliveryObservation {
 export interface PublishFailureObservation extends FailureObservation {
 	readonly reason:
 		PublishRefusedReason | PublishRejectedReason | PublishUnknownReason;
+	readonly eventId: string;
 	readonly cause?: FailureObservation;
 }
 

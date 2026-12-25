@@ -38,6 +38,7 @@ export class GuardedProbe {
 					name: failure.name,
 					message: failure.message,
 					reason: failure.reason,
+					eventId: failure.eventId.value,
 					...(failure.cause === undefined
 						? {}
 						: { cause: observeFailure(failure.cause) }),

@@ -218,6 +218,20 @@ describe(Worker, () => {
 			expect(handler.events).toHaveLength(0);
 		});
 
+		it("names the event in each report, beside the message that carried it", async () => {
+			await broker.deliverFresh(sub, { id: "1", body });
+
+			const event = {
+				messageId: "1",
+				eventId: JSON_EVENT_ID.value,
+				producer: JSON_EVENT_ID.producer,
+			};
+			expect({
+				failed: probe.failedCalls,
+				parked: probe.parkedCalls,
+			}).toMatchObject({ failed: [{ msg: event }], parked: [{ msg: event }] });
+		});
+
 		it("parks a fresh delivery at once as a codec failure, under its event id", async () => {
 			const delivery = await broker.deliverFresh(sub, {
 				id: "1",
@@ -262,6 +276,16 @@ describe(Worker, () => {
 
 			expect(probe.failedCalls).toMatchObject([
 				{ msg: { stage: "envelope", handlerInvoked: false } },
+			]);
+		});
+
+		it("names the message alone, since no event can be read from it", async () => {
+			await broker.deliverFresh(sub, { id: "1", body });
+
+			expect(probe.parkedCalls).toMatchObject([
+				{
+					msg: { messageId: "1", eventId: undefined, producer: undefined },
+				},
 			]);
 		});
 

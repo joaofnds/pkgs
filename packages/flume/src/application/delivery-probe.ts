@@ -1,5 +1,6 @@
 import { ParkingCause } from "../domain/dead-letter";
 import { DropCause } from "../domain/drop-cause";
+import { EventId } from "../domain/event-id";
 import { observeSafely } from "../mechanism/observe-safely";
 import { DeliveredMessage } from "../ports/consumer";
 import { observeFailure } from "../ports/observe-failure";
@@ -19,6 +20,7 @@ export interface ObservedDelivery {
 export class DeliveryProbe {
 	private readonly identity: SubscriptionObservation;
 	private readonly msg: DeliveredMessage;
+	private event?: EventId;
 	private attempt: number;
 	private invoked = false;
 
@@ -29,6 +31,10 @@ export class DeliveryProbe {
 		this.identity = identity;
 		this.msg = msg;
 		this.attempt = msg.deliveryCount;
+	}
+
+	eventRead(event: EventId): void {
+		this.event = event;
 	}
 
 	handlerInvoked(attempt: number): void {
@@ -114,7 +120,9 @@ export class DeliveryProbe {
 	private observed(stage: DeliveryStage): DeliveryObservation {
 		return Object.freeze({
 			topic: this.msg.topic.name,
-			id: this.msg.id,
+			messageId: this.msg.id,
+			eventId: this.event?.value,
+			producer: this.event?.producer,
 			deliveryCount: this.attempt,
 			stage,
 			handlerInvoked: this.invoked,

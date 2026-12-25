@@ -352,7 +352,7 @@ describe(Dispatcher, () => {
 				new Dispatcher({
 					...options,
 					publisher: new FailingPublisher(boom),
-				}).dispatch(topic, "order"),
+				}).dispatch(topic, "order", { id: "order-42" }),
 			);
 
 			expect(probe.publishFailedCalls).toEqual([
@@ -362,6 +362,7 @@ describe(Dispatcher, () => {
 						name: "PublishUnknownError",
 						reason: "unclassified",
 						message: expect.any(String),
+						eventId: "order-42",
 						cause: observedFailure({
 							name: "TypeError",
 							message: "socket closed",

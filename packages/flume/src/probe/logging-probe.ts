@@ -93,6 +93,7 @@ export class LoggingProbe implements Probe {
 	): void | PromiseLike<void> {
 		return this.logger.error("flume.publish_failed", {
 			topic: topic.name,
+			eventId: failure.eventId,
 			error: failure.message,
 			reason: failure.reason,
 		});
@@ -190,8 +191,10 @@ export class LoggingProbe implements Probe {
 			subscription: sub.subscription,
 			namespace: sub.namespace,
 			topic: msg.topic,
-			id: msg.id,
-			...(msg.instanceId === undefined ? {} : { instanceId: msg.instanceId }),
+			messageId: msg.messageId,
+			eventId: msg.eventId,
+			producer: msg.producer,
+			instanceId: msg.instanceId,
 			deliveryCount: msg.deliveryCount,
 			stage: msg.stage,
 			handlerInvoked: msg.handlerInvoked,
