@@ -4,7 +4,7 @@ import { PullBackoff } from "./pull-backoff";
 
 const REST_AFTER_EMPTY_MS = 1_000;
 
-export type PullEnd = "delivered" | "empty" | "failed";
+export type PullOutcome = "delivered" | "empty" | "failed";
 
 export class RedriveLooks {
 	private rest: Deadline;
@@ -20,15 +20,15 @@ export class RedriveLooks {
 		return this.rest.passed;
 	}
 
-	ended(end: PullEnd): void {
-		this.rest = new Deadline(this.clock, this.restMsAfter(end));
+	ended(outcome: PullOutcome): void {
+		this.rest = new Deadline(this.clock, this.restMsAfter(outcome));
 	}
 
-	private restMsAfter(end: PullEnd): number {
-		if (end === "failed") return this.backoff.failed();
+	private restMsAfter(outcome: PullOutcome): number {
+		if (outcome === "failed") return this.backoff.failed();
 
 		this.backoff.succeeded();
 
-		return end === "empty" ? REST_AFTER_EMPTY_MS : 0;
+		return outcome === "empty" ? REST_AFTER_EMPTY_MS : 0;
 	}
 }

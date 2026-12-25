@@ -46,7 +46,7 @@ import { NatsParkingStore } from "./nats-parking-store";
 import { NatsPublisher } from "./nats-publisher";
 import { NatsRetentionSweep } from "./nats-retention-sweep";
 import { NatsTopologyStore } from "./nats-topology-store";
-import { Route, Routes } from "./pull-source";
+import { PulledStream, PulledStreams } from "./pull-source";
 import { StreamPublisher } from "./stream-publisher";
 import { withLastCredentials } from "./with-last-credentials";
 
@@ -196,7 +196,7 @@ export class NatsBroker implements Broker {
 			sub,
 			terms,
 			deliver,
-			routes: this.routes(session, sub),
+			streams: this.pulledStreams(session, sub),
 			connection: session.state,
 			instance: this.instance,
 			parking: new NatsParkingPublisher(this.streams),
@@ -204,8 +204,11 @@ export class NatsBroker implements Broker {
 		});
 	}
 
-	private routes(session: NatsSession, sub: Subscription): Routes {
-		const topic = this.route(session, sub, {
+	private pulledStreams(
+		session: NatsSession,
+		sub: Subscription,
+	): PulledStreams {
+		const topic = this.pulledStream(session, sub, {
 			stream: topicStreamName(sub.topic),
 			kind: "waiting",
 		});
@@ -214,18 +217,18 @@ export class NatsBroker implements Broker {
 
 		return {
 			topic,
-			redrive: this.route(session, sub, {
+			redrive: this.pulledStream(session, sub, {
 				stream: redriveStreamName(sub.topic),
 				kind: "ready",
 			}),
 		};
 	}
 
-	private route(
+	private pulledStream(
 		{ connection, manager, settlements }: NatsSession,
 		sub: Subscription,
 		{ stream, kind }: { readonly stream: string; readonly kind: PullKind },
-	): Route {
+	): PulledStream {
 		const { clock, id } = this.instance;
 		const consumer = positionName(sub, id);
 

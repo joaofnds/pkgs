@@ -19,8 +19,8 @@ import { ParkingPublisher } from "./nats-delivered-message";
 import { NatsRoute, RouteContext } from "./nats-route";
 import { PullBackoff } from "./pull-backoff";
 import { classifyPullError } from "./pull-failure";
-import { Pull, Routes } from "./pull-source";
-import { PullEnd, RedriveLooks } from "./redrive-looks";
+import { Pull, PulledStreams } from "./pull-source";
+import { PullOutcome, RedriveLooks } from "./redrive-looks";
 
 interface RedriveRoute {
 	readonly route: NatsRoute;
@@ -31,7 +31,7 @@ export interface NatsConsumerOptions {
 	readonly sub: Subscription;
 	readonly terms: ConsumerTerms;
 	readonly deliver: (msg: DeliveredMessage) => Promise<void>;
-	readonly routes: Routes;
+	readonly streams: PulledStreams;
 	readonly connection: NatsConnectionState;
 	readonly instance: FlumeInstance;
 	readonly parking: ParkingPublisher;
@@ -58,7 +58,7 @@ export class NatsConsumer implements PreparedConsumer {
 	private readonly deletePosition: () => Promise<void>;
 
 	constructor(options: NatsConsumerOptions) {
-		const { sub, terms, routes, connection, instance } = options;
+		const { sub, terms, streams, connection, instance } = options;
 		const { clock, random } = instance;
 		const context: RouteContext = {
 			sub,
@@ -77,11 +77,11 @@ export class NatsConsumer implements PreparedConsumer {
 		this.connection = connection;
 		this.clock = clock;
 		this.deletePosition = options.deletePosition;
-		this.topic = new NatsRoute("topic", routes.topic, context);
+		this.topic = new NatsRoute("topic", streams.topic, context);
 		this.topicBackoff = new PullBackoff(random, terms);
-		if (routes.redrive) {
+		if (streams.redrive) {
 			this.redrive = {
-				route: new NatsRoute("redrive", routes.redrive, context),
+				route: new NatsRoute("redrive", streams.redrive, context),
 				looks: new RedriveLooks(clock, new PullBackoff(random, terms)),
 			};
 		}
@@ -173,32 +173,32 @@ export class NatsConsumer implements PreparedConsumer {
 		looks.ended(await this.pulled(route));
 	}
 
-	private async pulled(route: NatsRoute): Promise<PullEnd> {
+	private async pulled(route: NatsRoute): Promise<PullOutcome> {
 		const pulledAtMs = this.clock.monotonicNow();
-		let end: PullEnd = "empty";
+		let outcome: PullOutcome = "empty";
 
 		try {
 			this.pull = route.pull(this.slots.free);
 			for await (const msg of this.pull) {
-				end = "delivered";
+				outcome = "delivered";
 				this.slots.run(route.delivered(msg, pulledAtMs), this.deliver);
 			}
 		} catch (cause) {
-			if (this.connection.reconnecting) return end;
+			if (this.connection.reconnecting) return outcome;
 
 			this.pullFailed(route, cause);
 
 			return "failed";
 		}
 
-		return end;
+		return outcome;
 	}
 
 	private pullFailed(route: NatsRoute, cause: unknown): void {
-		const ending = classifyPullError(cause);
-		if (ending === "lost") {
+		const failure = classifyPullError(cause);
+		if (failure === "lost") {
 			this.end("lost", new TopologyLostError({ lost: ["messages"], cause }));
-		} else if (ending === "failed") {
+		} else if (failure === "permanent") {
 			this.end("failed", cause);
 		} else {
 			void this.explain(route, cause);

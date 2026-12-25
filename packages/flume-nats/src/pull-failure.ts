@@ -5,9 +5,9 @@ import {
 } from "@nats-io/transport-node";
 import { isMissing } from "./request-failures";
 
-export type PullEnding = "lost" | "failed" | "transient";
+export type PullFailure = "lost" | "permanent" | "transient";
 
-export function classifyPullError(cause: unknown): PullEnding {
+export function classifyPullError(cause: unknown): PullFailure {
 	if (isMissing(cause)) return "lost";
 
 	if (
@@ -15,7 +15,7 @@ export function classifyPullError(cause: unknown): PullEnding {
 		cause instanceof ClosedConnectionError ||
 		cause instanceof InvalidArgumentError
 	) {
-		return "failed";
+		return "permanent";
 	}
 
 	return "transient";

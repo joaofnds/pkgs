@@ -5,7 +5,7 @@ import { isMissing, wentUnanswered } from "./request-failures";
 
 export const UNANSWERED_FOR_MS = 30_000;
 
-const DENIED_FOR_MS = 5_000;
+const MISSING_FOR_MS = 5_000;
 
 export const FIRST_RESEND_DELAY_MS = 10;
 
@@ -33,14 +33,14 @@ export function untilAnswered<T>(
 	});
 }
 
-/** A leader that returns to its cluster denies what was created without it, until it hears from the new leader. */
+/** A leader that returns to its cluster reports missing what was created without it, until it hears from the new leader. */
 export function untilFound<T>(
 	request: () => Promise<T>,
 	asking: Asking,
 ): Promise<T> {
 	return askedAgain(request, asking, {
 		after: isMissing,
-		forMs: DENIED_FOR_MS,
+		forMs: MISSING_FOR_MS,
 	});
 }
 

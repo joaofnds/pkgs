@@ -17,17 +17,17 @@ describe(classifyPullError, () => {
 				"subscription",
 				"_INBOX.x",
 			),
-			ending: "failed",
+			kind: "permanent",
 		},
 		{
 			failure: "a closed connection",
 			cause: new ClosedConnectionError(),
-			ending: "failed",
+			kind: "permanent",
 		},
 		{
 			failure: "a pull the client refuses for its arguments",
 			cause: InvalidArgumentError.format("expires", "must be at least 1000ms"),
-			ending: "failed",
+			kind: "permanent",
 		},
 		{
 			failure: "a missing consumer",
@@ -36,7 +36,7 @@ describe(classifyPullError, () => {
 				code: 404,
 				description: "consumer not found",
 			}),
-			ending: "lost",
+			kind: "lost",
 		},
 		{
 			failure: "a missing stream",
@@ -45,12 +45,12 @@ describe(classifyPullError, () => {
 				code: 404,
 				description: "stream not found",
 			}),
-			ending: "lost",
+			kind: "lost",
 		},
 		{
 			failure: "a pull turned away over a server limit",
 			cause: new PullStatusError(409, "Exceeded MaxWaiting"),
-			ending: "transient",
+			kind: "transient",
 		},
 		{
 			failure: "a JetStream API error a later call can survive",
@@ -59,14 +59,14 @@ describe(classifyPullError, () => {
 				code: 404,
 				description: "no message found",
 			}),
-			ending: "transient",
+			kind: "transient",
 		},
 		{
 			failure: "an unrecognised error",
 			cause: new Error("unexpected"),
-			ending: "transient",
+			kind: "transient",
 		},
-	])("reads $failure as $ending", ({ cause, ending }) => {
-		expect(classifyPullError(cause)).toBe(ending);
+	])("reads $failure as $kind", ({ cause, kind }) => {
+		expect(classifyPullError(cause)).toBe(kind);
 	});
 });

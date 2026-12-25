@@ -16,7 +16,7 @@ import {
 import { positionName, pullSubject } from "./nats-names";
 import { pullExpiryMs } from "./pull-expiry";
 import { classifyPullError } from "./pull-failure";
-import { Pull, PullSource, Route } from "./pull-source";
+import { Pull, PulledStream, PullSource } from "./pull-source";
 import { settlesDeliveryOf } from "./reply-delivery";
 import { UnfencedLease } from "./unfenced-lease";
 
@@ -41,7 +41,7 @@ export class NatsRoute {
 
 	constructor(
 		private readonly name: DeliveryRoute,
-		{ source, stream }: Route,
+		{ source, stream }: PulledStream,
 		private readonly context: RouteContext,
 	) {
 		const { sub, instance, parking } = context;

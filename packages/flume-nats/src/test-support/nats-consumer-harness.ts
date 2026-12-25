@@ -14,7 +14,7 @@ import { GuardedBrokerProbe } from "../guarded-broker-probe";
 import { NatsConnectionState } from "../nats-connection-state";
 import { NatsConsumer } from "../nats-consumer";
 import { JetStreamDelivery } from "../nats-delivered-message";
-import { Routes } from "../pull-source";
+import { PulledStreams } from "../pull-source";
 import { FakeStatusFeed } from "./fake-status-feed";
 import { labelPrintSubscription } from "./label-print-subscription";
 import { ReceivedDelivery } from "./received-delivery";
@@ -67,7 +67,7 @@ export class NatsConsumerHarness {
 			sub,
 			terms,
 			deliver,
-			routes: routesOf(sub, { topic, redrive }),
+			streams: streamsOf(sub, { topic, redrive }),
 			connection: new NatsConnectionState(
 				statuses,
 				new GuardedBrokerProbe(new RecordingBrokerProbe()),
@@ -111,10 +111,10 @@ export class NatsConsumerHarness {
 	}
 }
 
-function routesOf(
+function streamsOf(
 	sub: Subscription,
 	{ topic, redrive }: { readonly topic: SpyPulls; readonly redrive: SpyPulls },
-): Routes {
+): PulledStreams {
 	const topicRoute = { source: topic, stream: "flume__orders" };
 
 	if (sub.delivery === DeliveryMode.Broadcast) return { topic: topicRoute };

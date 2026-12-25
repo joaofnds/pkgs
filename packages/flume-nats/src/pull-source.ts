@@ -18,12 +18,12 @@ export interface PullSource {
 	lookup(): Promise<unknown>;
 }
 
-export interface Route {
+export interface PulledStream {
 	readonly source: PullSource;
 	readonly stream: string;
 }
 
-export interface Routes {
-	readonly topic: Route;
-	readonly redrive?: Route;
+export interface PulledStreams {
+	readonly topic: PulledStream;
+	readonly redrive?: PulledStream;
 }
