@@ -88,7 +88,7 @@ export class RecreatablePosition implements PreparedConsumer {
 	}
 
 	private async recreated(): Promise<void> {
-		const { sub, endingOf, recreate, lost } = this.recreation;
+		const { sub, endingOf } = this.recreation;
 		const ending = await this.retrying(() => endingOf(sub));
 
 		if (ending === "retired") {
@@ -96,13 +96,25 @@ export class RecreatablePosition implements PreparedConsumer {
 			return;
 		}
 
-		await this.retrying(() => recreate(sub));
-		lost(sub);
+		await this.positionRecreated();
 
 		const next = await this.retrying(() => this.activated());
 
 		this.current = next;
 		this.follow(next);
+	}
+
+	private async positionRecreated(): Promise<void> {
+		const { sub, recreate, lost } = this.recreation;
+		try {
+			await this.retrying(() => recreate(sub));
+		} catch (cause) {
+			if (refusedPermission(cause)) lost(sub);
+
+			throw cause;
+		}
+
+		lost(sub);
 	}
 
 	private async activated(): Promise<RunningConsumer> {

@@ -274,9 +274,11 @@ describe(PositionRecreatingConsumer, () => {
 	});
 
 	describe("when the credentials may not create the position again", () => {
+		const denied = new TopologyWriteRefusedError("permission");
+
+		beforeEach(() => positions.failNextRecreate(denied));
+
 		it("ends as lacking a permission", async () => {
-			const denied = new TopologyWriteRefusedError("permission");
-			positions.failNextRecreate(denied);
 			const handle = await positions.consumeThrough(consumer, refreshCache);
 
 			endAsLost(broker, refreshCache);
@@ -286,6 +288,15 @@ describe(PositionRecreatingConsumer, () => {
 				reason: "permission",
 				cause: denied,
 			});
+		});
+
+		it("records the loss of the position", async () => {
+			const handle = await positions.consumeThrough(consumer, refreshCache);
+
+			endAsLost(broker, refreshCache);
+			await handle.lifetime.ended;
+
+			expect(positions.lost).toEqual([refreshCache]);
 		});
 	});
 
