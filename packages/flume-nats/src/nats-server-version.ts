@@ -1,3 +1,4 @@
+import { ServerInfo } from "@nats-io/transport-node";
 import {
 	REQUIRED_VERSION,
 	UnsupportedNatsServerError,
@@ -7,10 +8,23 @@ const RELEASE = /^(\d+)\.(\d+)\.(\d+)/;
 
 const REQUIRED = REQUIRED_VERSION.split(".").map(Number);
 
-export function requireSupportedVersion(version: string): void {
+const LOSING_STREAMS: readonly string[] = ["2.12.14", "2.14.4"];
+
+export function requireSupportedVersion({
+	version,
+	cluster,
+}: Pick<ServerInfo, "version" | "cluster">): void {
 	const release = RELEASE.exec(version);
-	if (release === null || !isSupported(release.slice(1).map(Number))) {
-		throw new UnsupportedNatsServerError(version);
+	if (release === null) {
+		throw new UnsupportedNatsServerError({ version, problem: "unreadable" });
+	}
+
+	if (!isSupported(release.slice(1).map(Number))) {
+		throw new UnsupportedNatsServerError({ version, problem: "older" });
+	}
+
+	if (cluster !== undefined && LOSING_STREAMS.includes(version)) {
+		throw new UnsupportedNatsServerError({ version, problem: "loses-streams" });
 	}
 }
 

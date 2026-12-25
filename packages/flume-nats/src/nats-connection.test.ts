@@ -130,7 +130,10 @@ describe(isPermanentDialError, () => {
 	it.each([
 		{
 			server: "older than flume needs",
-			failure: new UnsupportedNatsServerError("2.10.0"),
+			failure: new UnsupportedNatsServerError({
+				version: "2.10.0",
+				problem: "older",
+			}),
 		},
 		{
 			server: "with too small a max_payload",

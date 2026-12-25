@@ -414,6 +414,7 @@ describe(NatsBroker, () => {
 					expect.objectContaining({
 						constructor: UnsupportedNatsServerError,
 						version: "2.12.2",
+						problem: "older",
 					}),
 				);
 			});

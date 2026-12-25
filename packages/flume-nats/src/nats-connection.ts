@@ -60,7 +60,7 @@ function requiresTls(servers: readonly string[]): boolean {
 export function requireSupportedServer(server: ServerInfo | undefined): void {
 	if (server === undefined) return;
 
-	requireSupportedVersion(server.version);
+	requireSupportedVersion(server);
 
 	if (server.max_payload < MIN_MAX_PAYLOAD_BYTES) {
 		throw new MaxPayloadTooSmallError(server.max_payload);
