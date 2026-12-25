@@ -2,6 +2,7 @@ import { ParkingCause } from "../domain/dead-letter";
 import { DropCause } from "../domain/drop-cause";
 import { FailureObservation } from "../ports/failure-observation";
 import {
+	AttemptFailureObservation,
 	DeliveryObservation,
 	GapObservation,
 	ParkedExpiryObservation,
@@ -27,6 +28,12 @@ export interface FailedCall {
 	readonly sub: SubscriptionObservation;
 	readonly msg: DeliveryObservation;
 	readonly error: FailureObservation;
+}
+
+export interface AttemptFailedCall {
+	readonly sub: SubscriptionObservation;
+	readonly msg: DeliveryObservation;
+	readonly error: AttemptFailureObservation;
 }
 
 export interface PublishFailedCall {
@@ -60,7 +67,7 @@ export class FakeProbe implements Probe {
 	readonly publishedTopics: TopicObservation[] = [];
 	readonly publishFailedCalls: PublishFailedCall[] = [];
 	readonly handledCalls: HandledCall[] = [];
-	readonly failedCalls: FailedCall[] = [];
+	readonly failedCalls: AttemptFailedCall[] = [];
 	readonly ackFailedCalls: FailedCall[] = [];
 	readonly handBackFailedCalls: FailedCall[] = [];
 	readonly leaseExtensionFailedCalls: FailedCall[] = [];
@@ -146,7 +153,7 @@ export class FakeProbe implements Probe {
 	failed(
 		sub: SubscriptionObservation,
 		msg: DeliveryObservation,
-		error: FailureObservation,
+		error: AttemptFailureObservation,
 	): void {
 		this.failedCalls.push({ sub, msg, error });
 	}

@@ -171,12 +171,16 @@ describe(GuardedProbe, () => {
 		},
 		failed: {
 			call: (target, delivered) =>
-				target.delivery(delivered).failed(new Error("boom"), "handler"),
+				target.delivery(delivered).failed({
+					stage: "handler",
+					cause: new Error("boom"),
+					handlerDurationMs: 5,
+				}),
 			recorded: (delegate) => delegate.failedCalls,
 			expected: {
 				sub: source,
 				msg: { ...observedDelivery, stage: "handler" },
-				error: boom,
+				error: { ...boom, handlerDurationMs: 5 },
 			},
 		},
 		ackFailed: {
@@ -384,7 +388,9 @@ describe(GuardedProbe, () => {
 	it("keeps a thrown delivery outside the failure observation", async () => {
 		const delivered = await deliveredTo(sub);
 
-		probe.delivery(delivered).failed(delivered.msg, "handler");
+		probe
+			.delivery(delivered)
+			.failed({ stage: "handler", cause: delivered.msg });
 
 		expect(delegate.failedCalls[0].error).toEqual({
 			name: "ThrownValue",

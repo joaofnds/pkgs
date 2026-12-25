@@ -36,15 +36,13 @@ export class DeliverySettlement {
 		}
 	}
 
-	async handBack(cause: unknown, delayMs: number): Promise<void> {
+	async handBack(delayMs: number): Promise<void> {
 		try {
 			this.requireRunning();
 			await this.delivery.msg.nack(delayMs);
 		} catch (refusal) {
 			this.probe.handBackFailed(refusal);
 			throw refusal;
-		} finally {
-			this.probe.failed(cause, "handler");
 		}
 	}
 

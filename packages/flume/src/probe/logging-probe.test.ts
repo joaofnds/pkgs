@@ -64,11 +64,12 @@ describe(LoggingProbe, () => {
 		expect(logger.lines).toEqual([]);
 	});
 
-	it("logs a failure at warn with the error message and where it was thrown", () => {
+	it("logs a failure at warn with the error message, where it was thrown and how long the handler ran", () => {
 		probe.failed(sub, deliveryObservation(), {
 			name: "TypeError",
 			message: "handler blew up",
 			stack: "TypeError: handler blew up\n    at charge (charge.ts:12:9)",
+			handlerDurationMs: 30,
 		});
 
 		expect(logger.lines).toEqual([
@@ -85,6 +86,7 @@ describe(LoggingProbe, () => {
 					handlerInvoked: true,
 					error: "handler blew up",
 					stack: "TypeError: handler blew up\n    at charge (charge.ts:12:9)",
+					handlerDurationMs: 30,
 				},
 			},
 		]);

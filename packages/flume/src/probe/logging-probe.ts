@@ -2,6 +2,7 @@ import { ParkingCause } from "../domain/dead-letter";
 import { DropCause } from "../domain/drop-cause";
 import { FailureObservation } from "../ports/failure-observation";
 import {
+	AttemptFailureObservation,
 	DeliveryObservation,
 	GapObservation,
 	ParkedExpiryObservation,
@@ -109,12 +110,13 @@ export class LoggingProbe implements Probe {
 	failed(
 		sub: SubscriptionObservation,
 		msg: DeliveryObservation,
-		error: FailureObservation,
+		error: AttemptFailureObservation,
 	): void | PromiseLike<void> {
 		return this.logger.warn("flume.failed", {
 			...this.context(sub, msg),
 			error: error.message,
 			stack: error.stack,
+			handlerDurationMs: error.handlerDurationMs,
 		});
 	}
 

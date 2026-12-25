@@ -172,7 +172,10 @@ describe(Worker, () => {
 
 				it("reports the handler's failure", () => {
 					expect(probe.failedCalls.map(({ error }) => error)).toEqual([
-						observedFailure({ name: "Error", message: "charge declined" }),
+						{
+							...observedFailure({ name: "Error", message: "charge declined" }),
+							handlerDurationMs: THIRD_OF_LEASE_MS,
+						},
 					]);
 				});
 

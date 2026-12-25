@@ -56,6 +56,41 @@ describe(Worker, () => {
 		});
 	});
 
+	it("reports how long a handler ran before it failed", async () => {
+		const sub = sendEmail({
+			handler: {
+				handle: async () => {
+					clock.advance(30);
+					throw new Error("card declined");
+				},
+			},
+		});
+		await workers.running(sub);
+
+		await broker.deliverFresh(sub, { id: "1", body: jsonEnvelope({}) });
+
+		expect(probe.failedCalls.map((call) => call.error)).toEqual([
+			{
+				...observedFailure({ name: "Error", message: "card declined" }),
+				handlerDurationMs: 30,
+			},
+		]);
+	});
+
+	it("reports no handler duration for an event the handler never saw", async () => {
+		const sub = sendEmail({ handler });
+		await workers.running(sub);
+
+		await broker.deliverFresh(sub, { id: "1", body: Uint8Array.of(0) });
+
+		expect(probe.failedCalls.map((call) => call.error)).toMatchObject([
+			{
+				name: "UnsupportedEnvelopeVersionError",
+				handlerDurationMs: undefined,
+			},
+		]);
+	});
+
 	it("names the instance a broadcast delivery is for", async () => {
 		const sub = sendEmail({ handler, delivery: DeliveryMode.Broadcast });
 		await workers.running(sub);
@@ -156,7 +191,7 @@ describe(Worker, () => {
 		});
 	});
 
-	describe("reports to the probe only after the broker side-effect", () => {
+	describe("the order of reports and settlements", () => {
 		let order: OrderProbe;
 
 		beforeEach(() => {
@@ -177,7 +212,7 @@ describe(Worker, () => {
 			]);
 		});
 
-		it("nacks before reporting a failure", async () => {
+		it("reports a failure before it hands the delivery back", async () => {
 			handler.fail();
 			const sub = sendEmail({ handler });
 			await workers.running(sub, { probe: order });
@@ -188,7 +223,7 @@ describe(Worker, () => {
 			});
 
 			expect(order.calls).toEqual([
-				{ call: "failed", acked: false, nacked: true, parked: false },
+				{ call: "failed", acked: false, nacked: false, parked: false },
 			]);
 		});
 

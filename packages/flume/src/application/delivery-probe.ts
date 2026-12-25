@@ -11,6 +11,7 @@ import {
 	SubscriptionObservation,
 } from "../ports/probe";
 import { ProcessingTiming } from "../ports/processing-timing";
+import { AttemptFailure } from "./attempt-failure";
 
 export interface ObservedDelivery {
 	readonly identity: SubscriptionObservation;
@@ -55,12 +56,12 @@ export class DeliveryProbe {
 		);
 	}
 
-	failed(error: unknown, stage: DeliveryStage): void {
+	failed({ stage, cause, handlerDurationMs }: AttemptFailure): void {
 		observeSafely(() =>
 			this.delegate.failed(
 				this.identity,
 				this.observed(stage),
-				observeFailure(error),
+				Object.freeze({ ...observeFailure(cause), handlerDurationMs }),
 			),
 		);
 	}

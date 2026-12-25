@@ -2,6 +2,7 @@ import { Envelope } from "../domain/envelope";
 import { Event } from "../domain/event";
 import { PermanentFailure } from "../domain/permanent-failure";
 import { AttemptDelivery } from "./attempt-delivery";
+import { AttemptFailure } from "./attempt-failure";
 import { AttemptServices } from "./attempt-services";
 import { DeliveryProbe } from "./delivery-probe";
 import { HandlerEnding, HandlerOutcome } from "./handler-outcome";
@@ -21,7 +22,7 @@ export class HandlerCall {
 		try {
 			event = this.eventOf(envelope, attempt);
 		} catch (cause) {
-			return { status: "undecodable", cause };
+			return { status: "undecodable", failure: { stage: "decode", cause } };
 		}
 
 		return this.invoke(event, envelope.dispatchedAt.getTime());
@@ -52,18 +53,27 @@ export class HandlerCall {
 
 		const handling = this.handle(event, run.signal);
 		const ending = await run.ended(handling);
+		const handlerDurationMs = this.services.clock.monotonicNow() - startMs;
 
-		if (ending.status === "cut") return { ...ending, handling };
+		if (ending.status === "returned") {
+			const endToEndLatencyMs =
+				this.services.clock.now().getTime() - dispatchedAtMs;
 
-		if (ending.status !== "returned") return ending;
+			return {
+				status: "handled",
+				timing: { handlerDurationMs, endToEndLatencyMs },
+			};
+		}
 
-		return {
-			status: "handled",
-			timing: {
-				handlerDurationMs: this.services.clock.monotonicNow() - startMs,
-				endToEndLatencyMs: this.services.clock.now().getTime() - dispatchedAtMs,
-			},
+		const failure: AttemptFailure = {
+			stage: "handler",
+			cause: ending.cause,
+			handlerDurationMs,
 		};
+
+		if (ending.status === "cut") return { status: "cut", failure, handling };
+
+		return { status: ending.status, failure };
 	}
 
 	private async handle(

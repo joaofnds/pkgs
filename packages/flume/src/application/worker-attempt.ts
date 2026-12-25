@@ -1,10 +1,9 @@
-import { ParkingSource } from "../domain/dead-letter";
 import { DeliveryMode } from "../domain/delivery-mode";
 import { Envelope } from "../domain/envelope";
 import { expiresBeforeRetry } from "../domain/retention-deadline";
 import { retryDelayMs } from "../domain/retry-policy";
 import { UnsupportedEnvelopeVersionError } from "../domain/unsupported-envelope-version-error";
-import { DeliveryStage } from "../ports/probe";
+import { ProcessingTiming } from "../ports/processing-timing";
 import { AttemptDelivery } from "./attempt-delivery";
 import { AttemptServices } from "./attempt-services";
 import { BroadcastEnding } from "./broadcast-ending";
@@ -48,7 +47,6 @@ export class WorkerAttempt {
 						clock: services.clock,
 						extension,
 						settlement,
-						probe,
 					})
 				: new CompetingEnding(settlement, probe);
 		this.call = new HandlerCall(delivery, services, extension, probe);
@@ -77,35 +75,31 @@ export class WorkerAttempt {
 
 	private async run(envelope: Envelope, attempt: number): Promise<void> {
 		const outcome = await this.call.run(envelope, attempt);
-		switch (outcome.status) {
-			case "handled":
-				if (await this.settlement.acknowledge()) {
-					this.probe.handled(outcome.timing);
-				}
 
-				return;
+		if (outcome.status === "handled") return this.finish(outcome.timing);
+
+		this.probe.failed(outcome.failure);
+
+		switch (outcome.status) {
 			case "undecodable":
-				return this.giveUp(outcome.cause, "decode", {
-					cause: "codec-failure",
-				});
+				return this.ending.giveUp({ cause: "codec-failure" });
 			case "cut":
 				return this.ending.release(outcome);
 			case "permanent":
-				return this.giveUp(outcome.cause, "handler", {
-					cause: "permanent-failure",
-				});
+				return this.ending.giveUp({ cause: "permanent-failure" });
 			case "failed":
-				return this.retry(outcome.cause, envelope, attempt);
+				return this.retry(envelope, attempt);
 		}
 	}
 
-	private async retry(
-		cause: unknown,
-		envelope: Envelope,
-		attempt: number,
-	): Promise<void> {
+	private async finish(timing: ProcessingTiming): Promise<void> {
+		const acknowledged = await this.settlement.acknowledge();
+		if (acknowledged) this.probe.handled(timing);
+	}
+
+	private async retry(envelope: Envelope, attempt: number): Promise<void> {
 		if (this.delivery.terms.retry.exhaustedBy(attempt)) {
-			return this.giveUp(cause, "handler", { cause: "exhausted" });
+			return this.ending.giveUp({ cause: "exhausted" });
 		}
 
 		const delayMs = retryDelayMs({
@@ -120,10 +114,10 @@ export class WorkerAttempt {
 		});
 
 		if (expiresFirst) {
-			return this.giveUp(cause, "handler", { cause: "retention-deadline" });
+			return this.ending.giveUp({ cause: "retention-deadline" });
 		}
 
-		const ending = await this.ending.retry(cause, delayMs);
+		const ending = await this.ending.retry(delayMs);
 		if (ending === "run-again") {
 			return this.run(envelope, attempt + 1);
 		}
@@ -139,18 +133,12 @@ export class WorkerAttempt {
 		);
 	}
 
-	private giveUp(
-		cause: unknown,
-		stage: DeliveryStage,
-		source: ParkingSource,
-	): Promise<void> {
-		this.probe.failed(cause, stage);
-		return this.ending.giveUp(source);
-	}
-
 	private giveUpUnreadable(cause: unknown): Promise<void> {
+		this.probe.failed({ stage: "envelope", cause });
+
 		const unsupported = cause instanceof UnsupportedEnvelopeVersionError;
-		return this.giveUp(cause, "envelope", {
+
+		return this.ending.giveUp({
 			cause: unsupported ? "unsupported-envelope-version" : "invalid-envelope",
 			messageId: this.delivery.msg.id,
 			size: this.delivery.msg.body.byteLength,

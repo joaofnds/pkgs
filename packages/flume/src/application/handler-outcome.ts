@@ -1,4 +1,5 @@
 import { ProcessingTiming } from "../ports/processing-timing";
+import { AttemptFailure } from "./attempt-failure";
 
 export interface HandlerFailure {
 	readonly status: "permanent" | "failed";
@@ -7,21 +8,20 @@ export interface HandlerFailure {
 
 export type HandlerEnding = { readonly status: "returned" } | HandlerFailure;
 
-export interface HandlerCut {
-	readonly status: "cut";
-	readonly cause: unknown;
-	readonly handling: Promise<HandlerEnding>;
-}
-
-export interface UndecodableEvent {
-	readonly status: "undecodable";
-	readonly cause: unknown;
-}
-
 export interface HandledEvent {
 	readonly status: "handled";
 	readonly timing: ProcessingTiming;
 }
 
-export type HandlerOutcome =
-	HandledEvent | UndecodableEvent | HandlerCut | HandlerFailure;
+export interface CutAttempt {
+	readonly status: "cut";
+	readonly failure: AttemptFailure;
+	readonly handling: Promise<HandlerEnding>;
+}
+
+export interface FailedAttempt {
+	readonly status: "undecodable" | "permanent" | "failed";
+	readonly failure: AttemptFailure;
+}
+
+export type HandlerOutcome = HandledEvent | CutAttempt | FailedAttempt;

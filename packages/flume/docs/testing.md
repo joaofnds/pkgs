@@ -82,3 +82,6 @@ const probe = new SlowestHandler(
   new ConsoleProbeLogger(console, new SystemClock()),
 );
 ```
+
+`failed` gives the time of a run that failed as `handlerDurationMs` on its error, and
+leaves it out for an event the handler never saw.

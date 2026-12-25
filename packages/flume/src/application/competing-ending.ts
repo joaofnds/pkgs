@@ -3,7 +3,7 @@ import { SettlementUnconfirmedError } from "../ports/settlement-unconfirmed-erro
 import { DeliveryEnding, RetryOutcome } from "./delivery-ending";
 import { DeliveryProbe } from "./delivery-probe";
 import { DeliverySettlement } from "./delivery-settlement";
-import { HandlerCut } from "./handler-outcome";
+import { CutAttempt } from "./handler-outcome";
 
 export class CompetingEnding implements DeliveryEnding {
 	constructor(
@@ -11,8 +11,8 @@ export class CompetingEnding implements DeliveryEnding {
 		private readonly probe: DeliveryProbe,
 	) {}
 
-	async retry(cause: unknown, delayMs: number): Promise<RetryOutcome> {
-		await this.settlement.handBack(cause, delayMs);
+	async retry(delayMs: number): Promise<RetryOutcome> {
+		await this.settlement.handBack(delayMs);
 		return "ended";
 	}
 
@@ -20,18 +20,18 @@ export class CompetingEnding implements DeliveryEnding {
 		return this.settlement.park(source);
 	}
 
-	release(cut: HandlerCut): Promise<void> {
+	release(cut: CutAttempt): Promise<void> {
 		void this.reportLateSuccess(cut);
-		return this.settlement.handBack(cut.cause, 0);
+		return this.settlement.handBack(0);
 	}
 
 	private async reportLateSuccess({
-		cause,
+		failure,
 		handling,
-	}: HandlerCut): Promise<void> {
-		const handled = await handling;
-		if (handled.status !== "returned") return;
+	}: CutAttempt): Promise<void> {
+		const ending = await handling;
+		if (ending.status !== "returned") return;
 
-		this.probe.ackFailed(new SettlementUnconfirmedError(cause));
+		this.probe.ackFailed(new SettlementUnconfirmedError(failure.cause));
 	}
 }

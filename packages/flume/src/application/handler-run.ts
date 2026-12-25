@@ -1,10 +1,13 @@
 import { CancelTimer, Clock } from "../ports/clock";
 import { AttemptDelivery } from "./attempt-delivery";
 import { DeadlineExceededError } from "./deadline-exceeded-error";
-import { HandlerCut, HandlerEnding } from "./handler-outcome";
+import { HandlerEnding } from "./handler-outcome";
 import { LeaseExtender } from "./lease-extender";
 
-type CutRun = Omit<HandlerCut, "handling">;
+interface CutRun {
+	readonly status: "cut";
+	readonly cause: unknown;
+}
 
 export class HandlerRun {
 	private readonly aborting = new AbortController();

@@ -171,6 +171,7 @@ export type {
 } from "./ports/parking-store";
 export { PayloadTooLargeError } from "./ports/payload-too-large-error";
 export type {
+	AttemptFailureObservation,
 	DeliveryObservation,
 	DeliveryStage,
 	GapObservation,

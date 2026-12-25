@@ -43,6 +43,10 @@ export interface DeliveryObservation {
 	readonly instanceId?: string;
 }
 
+export interface AttemptFailureObservation extends FailureObservation {
+	readonly handlerDurationMs?: number;
+}
+
 export interface PublishFailureObservation extends FailureObservation {
 	readonly reason:
 		PublishRefusedReason | PublishRejectedReason | PublishUnknownReason;
@@ -121,7 +125,7 @@ export interface Probe {
 	failed(
 		sub: SubscriptionObservation,
 		msg: DeliveryObservation,
-		error: FailureObservation,
+		error: AttemptFailureObservation,
 	): void;
 	ackFailed(
 		sub: SubscriptionObservation,
