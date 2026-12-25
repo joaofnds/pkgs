@@ -37,10 +37,16 @@ describe(StreamsConnectorModule, () => {
 	});
 
 	describe("when an app only sends events", () => {
-		it("logs no error", async () => {
-			const app = FakeApp.withOwnStreams();
-			app.options.receiveEvents = [];
+		let app: FakeApp;
 
+		beforeEach(() => {
+			app = FakeApp.withOwnStreams();
+			app.options.receiveEvents = [];
+		});
+
+		afterEach(() => app.stopNow());
+
+		it("logs no error", async () => {
 			await app.start();
 			await app.emit("A");
 			await app.stop();
@@ -50,22 +56,30 @@ describe(StreamsConnectorModule, () => {
 	});
 
 	describe("when events were sent before an app first started", () => {
-		it("receives only later ones", async () => {
-			const app = FakeApp.withOwnStreams();
-			const stream = new StreamDriver({
+		let app: FakeApp;
+		let stream: StreamDriver;
+
+		beforeEach(async () => {
+			app = FakeApp.withOwnStreams();
+			stream = new StreamDriver({
 				stream: app.receive,
 				...app.options.stream,
 			});
 			await stream.connect();
 			await stream.add({ payload: "A" });
+		});
 
+		afterEach(async () => {
+			await Promise.all([app.stopNow(), stream.disconnect()]);
+		});
+
+		it("receives only later ones", async () => {
 			await app.start();
 			const arrival = app.eventEmitter.waitFor(app.receive);
-			await stream.add({ payload: "B" });
-			const received = await arrival;
-			await Promise.all([app.stop(), stream.disconnect()]);
 
-			expect(received).toEqual(["B"]);
+			await stream.add({ payload: "B" });
+
+			expect(await arrival).toEqual(["B"]);
 		});
 	});
 
