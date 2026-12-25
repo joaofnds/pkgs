@@ -29,7 +29,7 @@ export class StarvesRestoredPositions extends BrokerDecorator {
 			signal,
 		);
 
-		prepared.lifetime.observeTerminal((outcome) => {
+		prepared.lifetime.observeEnd((outcome) => {
 			if (isLoss(outcome)) this.lost.add(sub.key());
 		});
 

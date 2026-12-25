@@ -52,7 +52,7 @@ describe(LossCheckingConsumer, () => {
 
 		await handle.stop();
 
-		expect([await handle.lifetime.terminal, ending.reads]).toEqual([
+		expect([await handle.lifetime.ended, ending.reads]).toEqual([
 			{ status: "stopped" },
 			0,
 		]);
@@ -91,10 +91,10 @@ describe(LossCheckingConsumer, () => {
 			reading.lifetime.fail("failed", cause);
 
 			expect({
-				terminal: await handle.lifetime.terminal,
+				ended: await handle.lifetime.ended,
 				reads: ending.reads,
 			}).toEqual({
-				terminal: { status: "terminal", reason: "failed", cause },
+				ended: { status: "terminal", reason: "failed", cause },
 				reads: 0,
 			});
 		});
@@ -125,7 +125,7 @@ describe(LossCheckingConsumer, () => {
 
 			await elapse(clock, FIRST_RETRY_DELAY_MS);
 
-			expect(await handle.lifetime.terminal).toEqual({
+			expect(await handle.lifetime.ended).toEqual({
 				status: "terminal",
 				reason: "retired",
 			});
@@ -149,7 +149,7 @@ describe(LossCheckingConsumer, () => {
 		});
 
 		it("ends as lost without reading it again", async () => {
-			expect([await handle.lifetime.terminal, ending.reads]).toEqual([
+			expect([await handle.lifetime.ended, ending.reads]).toEqual([
 				expect.objectContaining({ status: "terminal", reason: "lost" }),
 				1,
 			]);
@@ -175,7 +175,7 @@ describe(LossCheckingConsumer, () => {
 		});
 
 		it("ends as lost", async () => {
-			expect(await handle.lifetime.terminal).toEqual(
+			expect(await handle.lifetime.ended).toEqual(
 				expect.objectContaining({ status: "terminal", reason: "lost" }),
 			);
 		});
@@ -205,7 +205,7 @@ describe(LossCheckingConsumer, () => {
 		});
 
 		it("ends as lost without waiting for the read", async () => {
-			expect(await handle.lifetime.terminal).toEqual(
+			expect(await handle.lifetime.ended).toEqual(
 				expect.objectContaining({ status: "terminal", reason: "lost" }),
 			);
 		});
@@ -227,7 +227,7 @@ describe(LossCheckingConsumer, () => {
 
 			ending.answers("retired");
 
-			expect(await handle.lifetime.terminal).toEqual({
+			expect(await handle.lifetime.ended).toEqual({
 				status: "terminal",
 				reason: "retired",
 			});
@@ -241,7 +241,7 @@ describe(LossCheckingConsumer, () => {
 
 			ending.answers("lost");
 
-			expect(await handle.lifetime.terminal).toEqual({
+			expect(await handle.lifetime.ended).toEqual({
 				status: "terminal",
 				reason: "lost",
 				cause: expect.any(TopologyLostError),

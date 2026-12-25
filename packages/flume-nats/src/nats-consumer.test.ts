@@ -194,7 +194,7 @@ describe(NatsConsumer, () => {
 
 			await statuses.push({ type: "error", error: denial });
 
-			expect(await subject.lifetime.terminal).toEqual({
+			expect(await subject.lifetime.ended).toEqual({
 				status: "terminal",
 				reason: "failed",
 				cause: denial,
@@ -346,7 +346,7 @@ describe(NatsConsumer, () => {
 				parking.refuse(lost);
 				await park.settled;
 
-				expect(await subject.lifetime.terminal).toEqual({
+				expect(await subject.lifetime.ended).toEqual({
 					status: "terminal",
 					reason: "lost",
 					cause: lost,
@@ -458,7 +458,7 @@ describe(NatsConsumer, () => {
 
 			await statuses.push({ type: "error", error: denial });
 
-			expect(await subject.lifetime.terminal).toEqual({
+			expect(await subject.lifetime.ended).toEqual({
 				status: "terminal",
 				reason: "failed",
 				cause: denial,
@@ -641,7 +641,7 @@ describe(NatsConsumer, () => {
 
 			await subject.activate();
 
-			expect(await subject.lifetime.terminal).toEqual({
+			expect(await subject.lifetime.ended).toEqual({
 				status: "terminal",
 				reason: "lost",
 				cause: expect.any(TopologyLostError),
@@ -708,7 +708,7 @@ describe(NatsConsumer, () => {
 
 				await subject.activate();
 
-				expect(await subject.lifetime.terminal).toEqual({
+				expect(await subject.lifetime.ended).toEqual({
 					status: "terminal",
 					reason: "lost",
 					cause: expect.any(TopologyLostError),
@@ -730,7 +730,7 @@ describe(NatsConsumer, () => {
 
 				await subject.activate();
 
-				expect(await subject.lifetime.terminal).toEqual({
+				expect(await subject.lifetime.ended).toEqual({
 					status: "terminal",
 					reason: "lost",
 					cause: expect.any(TopologyLostError),
@@ -747,7 +747,7 @@ describe(NatsConsumer, () => {
 
 			await subject.activate();
 
-			expect(await subject.lifetime.terminal).toEqual({
+			expect(await subject.lifetime.ended).toEqual({
 				status: "terminal",
 				reason: "lost",
 				cause: new TopologyLostError({
@@ -916,7 +916,7 @@ describe(NatsConsumer, () => {
 
 			await subject.activate();
 
-			expect(await subject.lifetime.terminal).toEqual({
+			expect(await subject.lifetime.ended).toEqual({
 				status: "terminal",
 				reason: "failed",
 				cause: expect.any(ClosedConnectionError),

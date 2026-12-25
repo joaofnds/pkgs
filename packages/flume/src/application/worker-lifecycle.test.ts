@@ -70,7 +70,7 @@ describe(Worker, () => {
 			await run.startDeclared();
 
 			refusedReader.lifetime.fail("refused", refusal);
-			await refused.terminal;
+			await refused.ended;
 
 			expect(run.status()).toMatchObject({
 				subscriptions: [
@@ -292,7 +292,7 @@ describe(Worker, () => {
 			it("ends a refused subscription terminal", async () => {
 				a.lifetime.fail("refused");
 
-				expect(await first.terminal).toMatchObject({
+				expect(await first.ended).toMatchObject({
 					status: "terminal",
 					reason: "refused",
 				});
@@ -301,7 +301,7 @@ describe(Worker, () => {
 			it("keeps a refused subscription's sibling running", async () => {
 				a.lifetime.fail("refused");
 
-				await first.terminal;
+				await first.ended;
 
 				expect(sibling.state.status).toBe("running");
 			});
@@ -358,7 +358,7 @@ describe(Worker, () => {
 			});
 
 			it("ends the failed subscription with its failure", async () => {
-				expect(await failed.terminal).toMatchObject({
+				expect(await failed.ended).toMatchObject({
 					subscription: "second",
 					reason: "failed",
 					cause: denied,
@@ -431,7 +431,7 @@ describe(Worker, () => {
 				});
 
 				it("ends the subscription it fails for", async () => {
-					expect(await later.terminal).toMatchObject({
+					expect(await later.ended).toMatchObject({
 						subscription: "second",
 						status: "terminal",
 						cause: fault,
@@ -480,7 +480,7 @@ describe(Worker, () => {
 				const isolated = run.register(jobsSubscription("second"));
 
 				await run.startDeclared();
-				await isolated.terminal;
+				await isolated.ended;
 				await run.stop(AbortSignal.abort());
 
 				expect(second.calls).toEqual(["stop"]);

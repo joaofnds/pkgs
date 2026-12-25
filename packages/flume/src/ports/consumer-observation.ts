@@ -23,8 +23,8 @@ export type ConsumerState =
 
 export interface ConsumerObservation {
 	readonly state: ConsumerState;
-	readonly terminal: Promise<ConsumerOutcome>;
-	observeTerminal(listener: (outcome: ConsumerOutcome) => void): void;
+	readonly ended: Promise<ConsumerOutcome>;
+	observeEnd(listener: (outcome: ConsumerOutcome) => void): void;
 	observeReadFailures(listener: (cause: unknown) => void): void;
 	observeSweepFailures(listener: (cause: unknown) => void): void;
 }

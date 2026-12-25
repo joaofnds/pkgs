@@ -19,14 +19,14 @@ describe(ConsumerLifetime, () => {
 	it("resolves its terminal outcome once it fails", async () => {
 		lifetime.fail("refused", cause);
 
-		expect(await lifetime.terminal).toEqual(refused);
+		expect(await lifetime.ended).toEqual(refused);
 	});
 
 	it("tells an observer that comes after the end how it ended", () => {
 		const observed: unknown[] = [];
 		lifetime.fail("refused", cause);
 
-		lifetime.observeTerminal((outcome) => observed.push(outcome));
+		lifetime.observeEnd((outcome) => observed.push(outcome));
 
 		expect(observed).toEqual([refused]);
 	});
@@ -61,10 +61,10 @@ describe(ConsumerLifetime, () => {
 	describe("when an observer throws", () => {
 		it("still tells the others", () => {
 			const observed: unknown[] = [];
-			lifetime.observeTerminal(() => {
+			lifetime.observeEnd(() => {
 				throw new Error("observer failed");
 			});
-			lifetime.observeTerminal((outcome) => observed.push(outcome));
+			lifetime.observeEnd((outcome) => observed.push(outcome));
 
 			lifetime.fail("refused", cause);
 

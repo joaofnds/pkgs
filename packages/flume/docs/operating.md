@@ -120,7 +120,9 @@ need a started instance.
 
 `flume.status()` answers from memory with `connected`, the state and drop count of each
 subscription, its unread and parked counts, its gaps, and any drift. `on()` returns the
-health of one subscription, whose `terminal` promise resolves with the reason it ended.
+health of one subscription, whose `ended` promise resolves once it ends. The `status` it
+resolves with is `stopped` after a stop you asked for, and `terminal`, with the `reason`,
+after any other end.
 
 A broadcast subscription has no unread or parked count. Events that a redrive moved and
 that still wait for a handler are in neither count. The counts and gaps are read from the

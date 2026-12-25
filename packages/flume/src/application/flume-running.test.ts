@@ -125,7 +125,7 @@ describe(Flume, () => {
 
 			server.state.deletePosition(ordersSubscription("charge"));
 
-			expect(await charge.terminal).toEqual(
+			expect(await charge.ended).toEqual(
 				expect.objectContaining({
 					reason: "lost",
 					cause: expect.any(TopologyLostError),
@@ -140,7 +140,7 @@ describe(Flume, () => {
 			retireSubscription(server, "charge");
 			server.state.deletePosition(ordersSubscription("charge"));
 
-			expect(await charge.terminal).toEqual(
+			expect(await charge.ended).toEqual(
 				expect.objectContaining({ status: "terminal", reason: "retired" }),
 			);
 		});
@@ -152,7 +152,7 @@ describe(Flume, () => {
 			retireTopic(server, "orders");
 			server.state.deleteTopic(new Topic("orders"));
 
-			expect(await charge.terminal).toEqual(
+			expect(await charge.ended).toEqual(
 				expect.objectContaining({ status: "terminal", reason: "retired" }),
 			);
 		});

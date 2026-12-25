@@ -138,7 +138,7 @@ describe(RedisBroker, () => {
 						rejection,
 						parkingStreams: await server.client.exists(parkingStreamKey(sub)),
 						deliveryCounts: await server.groupOf(sub).deliveryCounts(msg.id),
-						end: await consumer.lifetime.terminal,
+						end: await consumer.lifetime.ended,
 					}).toEqual({
 						rejection: expect.any(TopologyLostError),
 						parkingStreams: 0,
@@ -160,7 +160,7 @@ describe(RedisBroker, () => {
 						rejection,
 						parkingKey: await server.client.get(parkingStreamKey(sub)),
 						deliveryCounts: await server.groupOf(sub).deliveryCounts(msg.id),
-						end: await consumer.lifetime.terminal,
+						end: await consumer.lifetime.ended,
 					}).toEqual({
 						rejection: expect.any(TopologyLostError),
 						parkingKey: "not a stream",
@@ -463,7 +463,7 @@ describe(RedisBroker, () => {
 			await server.client.del(parkingStreamKey(charge));
 
 			handler.fail();
-			const outcome = await subscription.terminal;
+			const outcome = await subscription.ended;
 
 			expect({
 				outcome,

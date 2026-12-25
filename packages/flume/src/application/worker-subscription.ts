@@ -21,12 +21,12 @@ import { SubscriptionEndedError } from "./subscription-ended-error";
 import { SubscriptionState, SubscriptionWaiting } from "./subscription-wait";
 import { failureCausedBy } from "./terminal-failure";
 
-type TerminalOutcome = ConsumerOutcome & SubscriptionObservation;
+type ObservedOutcome = ConsumerOutcome & SubscriptionObservation;
 
 export interface SubscriptionHealth {
 	readonly identity: SubscriptionObservation;
 	readonly state: SubscriptionState;
-	readonly terminal: Promise<TerminalOutcome>;
+	readonly ended: Promise<ObservedOutcome>;
 }
 
 export type StartPulling = () => void;
@@ -63,7 +63,7 @@ export class WorkerSubscription {
 			get state() {
 				return currentState();
 			},
-			terminal: this.lifetime.terminal.then((outcome) =>
+			ended: this.lifetime.ended.then((outcome) =>
 				Object.freeze({ ...identity, ...outcome }),
 			),
 		});
@@ -130,7 +130,7 @@ export class WorkerSubscription {
 
 		prepared.lifetime.observeReadFailures(this.reports.readFailed);
 		prepared.lifetime.observeSweepFailures(this.reports.sweepFailed);
-		prepared.lifetime.observeTerminal((outcome) => {
+		prepared.lifetime.observeEnd((outcome) => {
 			if (outcome.status === "terminal") this.reportFailure(outcome);
 		});
 

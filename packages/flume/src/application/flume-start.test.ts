@@ -152,7 +152,7 @@ describe(Flume, () => {
 
 				await rejectionOf(flume.start());
 
-				expect(await charge.terminal).toEqual({
+				expect(await charge.ended).toEqual({
 					...charge.identity,
 					status: "stopped",
 				});

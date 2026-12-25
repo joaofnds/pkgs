@@ -90,7 +90,7 @@ describe(Flume, () => {
 
 			await later.start();
 
-			expect(await running.terminal).toEqual(
+			expect(await running.ended).toEqual(
 				expect.objectContaining({ status: "terminal", reason: "retired" }),
 			);
 		});
@@ -102,7 +102,7 @@ describe(Flume, () => {
 
 			await retiring.retire([charge]);
 
-			expect(await running.terminal).toEqual(
+			expect(await running.ended).toEqual(
 				expect.objectContaining({ status: "terminal", reason: "retired" }),
 			);
 		});

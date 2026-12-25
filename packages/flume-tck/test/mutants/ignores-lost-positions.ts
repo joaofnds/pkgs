@@ -21,11 +21,11 @@ export class IgnoresLostPositions extends BrokerDecorator {
 			get state(): ConsumerState {
 				return isLoss(inner.state) ? { status: "running" } : inner.state;
 			},
-			terminal: inner.terminal.then((outcome) =>
+			ended: inner.ended.then((outcome) =>
 				isLoss(outcome) ? new Promise<ConsumerOutcome>(() => {}) : outcome,
 			),
-			observeTerminal: (listener) =>
-				inner.observeTerminal((outcome) => {
+			observeEnd: (listener) =>
+				inner.observeEnd((outcome) => {
 					if (!isLoss(outcome)) listener(outcome);
 				}),
 			observeReadFailures: (listener) => inner.observeReadFailures(listener),

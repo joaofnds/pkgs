@@ -220,7 +220,7 @@ describe(Worker, () => {
 				activated.reject(new Error("pull unavailable"));
 				await stopping;
 
-				expect(await billing.terminal).toMatchObject({ status: "stopped" });
+				expect(await billing.ended).toMatchObject({ status: "stopped" });
 			});
 		});
 
@@ -279,7 +279,7 @@ describe(Worker, () => {
 				release.resolve();
 				await stopping;
 
-				expect(await billing.terminal).toMatchObject({
+				expect(await billing.ended).toMatchObject({
 					status: "terminal",
 					reason: "failed",
 					cause: fault,

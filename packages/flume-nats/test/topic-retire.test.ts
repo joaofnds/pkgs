@@ -97,7 +97,7 @@ describe(NatsBroker, () => {
 
 			it("ends each of its subscriptions as retired", async () => {
 				const endings = await Promise.all(
-					subscriptions.map((health) => health.terminal),
+					subscriptions.map((health) => health.ended),
 				);
 
 				expect(endings).toMatchObject([
@@ -107,7 +107,7 @@ describe(NatsBroker, () => {
 			});
 
 			it("lets it create nothing", async () => {
-				await Promise.all(subscriptions.map((health) => health.terminal));
+				await Promise.all(subscriptions.map((health) => health.ended));
 
 				expect(await topicLeftovers(inspector, token)).toEqual(
 					onlyRetiredEntries,

@@ -246,7 +246,7 @@ export class RedisBroker implements Broker {
 			instance: this.instance,
 		});
 
-		void consumer.lifetime.terminal.then(() => this.endReading(reading));
+		void consumer.lifetime.ended.then(() => this.endReading(reading));
 
 		return consumer;
 	}

@@ -66,9 +66,7 @@ describe(RedisBroker, () => {
 			await previous.flume.start();
 
 			expect(
-				await Promise.all(
-					previous.subscriptions.map((health) => health.terminal),
-				),
+				await Promise.all(previous.subscriptions.map((health) => health.ended)),
 			).toMatchObject([
 				{ status: "terminal", reason: "retired" },
 				{ status: "terminal", reason: "retired" },
@@ -79,9 +77,7 @@ describe(RedisBroker, () => {
 			const previous = orders.previousVersion();
 
 			await previous.flume.start();
-			await Promise.all(
-				previous.subscriptions.map((health) => health.terminal),
-			);
+			await Promise.all(previous.subscriptions.map((health) => health.ended));
 			await orders.untilOnlyRecordLeft();
 
 			expect(await orders.keys()).toEqual(Array.from(orders.recordKeys));

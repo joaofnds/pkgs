@@ -10,9 +10,9 @@ export function withEndingsRelabelled(
 		get state() {
 			return relabel(inner.state);
 		},
-		terminal: inner.terminal.then(relabel),
-		observeTerminal: (listener) =>
-			inner.observeTerminal((outcome) => listener(relabel(outcome))),
+		ended: inner.ended.then(relabel),
+		observeEnd: (listener) =>
+			inner.observeEnd((outcome) => listener(relabel(outcome))),
 		observeReadFailures: (listener) => inner.observeReadFailures(listener),
 		observeSweepFailures: (listener) => inner.observeSweepFailures(listener),
 	};

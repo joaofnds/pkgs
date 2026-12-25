@@ -112,7 +112,7 @@ describe(PositionRecreatingConsumer, () => {
 
 		endAsLost(broker, charge);
 
-		expect([await handle.lifetime.terminal, positions.created]).toEqual([
+		expect([await handle.lifetime.ended, positions.created]).toEqual([
 			{
 				status: "terminal",
 				reason: "lost",
@@ -221,11 +221,11 @@ describe(PositionRecreatingConsumer, () => {
 			await handle.stop();
 
 			expect({
-				terminal: await handle.lifetime.terminal,
+				ended: await handle.lifetime.ended,
 				created: positions.created,
 				lost: positions.lost,
 			}).toEqual({
-				terminal: {
+				ended: {
 					status: "terminal",
 					reason: "lost",
 					cause: anError(TopologyLostError),
@@ -244,11 +244,11 @@ describe(PositionRecreatingConsumer, () => {
 			endAsLost(broker, refreshCache);
 
 			expect({
-				terminal: await handle.lifetime.terminal,
+				ended: await handle.lifetime.ended,
 				created: positions.created,
 				lost: positions.lost,
 			}).toEqual({
-				terminal: { status: "terminal", reason: "retired" },
+				ended: { status: "terminal", reason: "retired" },
 				created: [],
 				lost: [],
 			});
@@ -262,7 +262,7 @@ describe(PositionRecreatingConsumer, () => {
 
 			endAsLost(broker, refreshCache);
 
-			expect([await handle.lifetime.terminal, positions.lost]).toEqual([
+			expect([await handle.lifetime.ended, positions.lost]).toEqual([
 				{
 					status: "terminal",
 					reason: "lost",
@@ -281,7 +281,7 @@ describe(PositionRecreatingConsumer, () => {
 
 			endAsLost(broker, refreshCache);
 
-			expect(await handle.lifetime.terminal).toEqual({
+			expect(await handle.lifetime.ended).toEqual({
 				status: "terminal",
 				reason: "lost",
 				cause: denied,
@@ -297,7 +297,7 @@ describe(PositionRecreatingConsumer, () => {
 
 			endAsLost(broker, refreshCache);
 
-			expect([await handle.lifetime.terminal, positions.created]).toEqual([
+			expect([await handle.lifetime.ended, positions.created]).toEqual([
 				{ status: "terminal", reason: "lost", cause: denied },
 				[],
 			]);
@@ -338,11 +338,11 @@ describe(PositionRecreatingConsumer, () => {
 			expect({
 				positions: server.state.instancePositions(orders, 0),
 				lost: positions.lost,
-				terminal: await handle.lifetime.terminal,
+				ended: await handle.lifetime.ended,
 			}).toEqual({
 				positions: [],
 				lost: [refreshCache],
-				terminal: { status: "stopped" },
+				ended: { status: "stopped" },
 			});
 		});
 	});
@@ -356,7 +356,7 @@ describe(PositionRecreatingConsumer, () => {
 
 			await handle.stop();
 
-			expect(await handle.lifetime.terminal).toEqual({ status: "stopped" });
+			expect(await handle.lifetime.ended).toEqual({ status: "stopped" });
 		});
 	});
 
@@ -471,7 +471,7 @@ describe(PositionRecreatingConsumer, () => {
 				await handle.stop();
 				await elapse(clock, MAX_RECONNECT_DELAY_MS);
 
-				expect([await handle.lifetime.terminal, positions.created]).toEqual([
+				expect([await handle.lifetime.ended, positions.created]).toEqual([
 					{ status: "stopped" },
 					[],
 				]);
@@ -485,7 +485,7 @@ describe(PositionRecreatingConsumer, () => {
 
 			await handle.stop();
 
-			expect(await handle.lifetime.terminal).toEqual({ status: "stopped" });
+			expect(await handle.lifetime.ended).toEqual({ status: "stopped" });
 		});
 	});
 });

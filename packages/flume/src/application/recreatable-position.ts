@@ -65,7 +65,7 @@ export class RecreatablePosition implements PreparedConsumer {
 		prepared.lifetime.observeSweepFailures((cause) =>
 			this.owner.sweepFailed(cause),
 		);
-		prepared.lifetime.observeTerminal((outcome) => this.ended(outcome));
+		prepared.lifetime.observeEnd((outcome) => this.ended(outcome));
 	}
 
 	private ended(outcome: ConsumerOutcome): void {

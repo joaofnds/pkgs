@@ -400,7 +400,7 @@ describe(NatsBroker, () => {
 					expect({
 						failure,
 						pending: await labelPrint.topicPosition.ackPending(),
-						ending: await held.consumer.lifetime.terminal,
+						ending: await held.consumer.lifetime.ended,
 					}).toEqual({
 						failure: expect.any(TopologyLostError),
 						pending: 1,
@@ -476,7 +476,7 @@ describe(NatsBroker, () => {
 				);
 				await prepared.activate();
 
-				expect(await prepared.lifetime.terminal).toEqual(ENDED_AS_LOST);
+				expect(await prepared.lifetime.ended).toEqual(ENDED_AS_LOST);
 			});
 		});
 
@@ -512,7 +512,7 @@ describe(NatsBroker, () => {
 					await remove(inspector.manager, subscriptions.refusedStream);
 
 					expect({
-						refused: await subscriptions.refused.lifetime.terminal,
+						refused: await subscriptions.refused.lifetime.ended,
 						healthy: await subscriptions.healthyReceives(),
 					}).toEqual({
 						refused: ENDED_AS_LOST,
@@ -527,7 +527,7 @@ describe(NatsBroker, () => {
 				});
 				await using subscriptions = await RefusedBesideHealthy.through(broker);
 
-				const outcome = await subscriptions.refused.lifetime.terminal;
+				const outcome = await subscriptions.refused.lifetime.ended;
 
 				expect({
 					refused: outcome,

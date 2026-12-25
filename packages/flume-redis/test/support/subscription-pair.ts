@@ -16,7 +16,7 @@ interface ConsumerEvidence {
 	readonly status: string;
 }
 
-type ConsumerEnd = Awaited<RunningConsumer["lifetime"]["terminal"]>;
+type ConsumerEnd = Awaited<RunningConsumer["lifetime"]["ended"]>;
 
 export class SubscriptionPair {
 	readonly troubledSub: Subscription;
@@ -97,7 +97,7 @@ export class SubscriptionPair {
 		readonly healthy: ConsumerEvidence;
 	}> {
 		return {
-			troubled: await this.troubledConsumer.lifetime.terminal,
+			troubled: await this.troubledConsumer.lifetime.ended,
 			healthy: await this.healthyReceives(),
 		};
 	}
