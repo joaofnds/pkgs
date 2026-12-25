@@ -6,7 +6,7 @@ import { TopologyStore } from "../ports/topology-store";
 import { EntryRef, subscriptionEntry, topicEntry } from "./entry-ref";
 import { SubscriptionSource, subscriptionSource } from "./entry-source";
 import { RetireRejectedError } from "./retire-rejected-error";
-import { TopologyRecord } from "./topology-record";
+import { RecordedEntry, TopologyRecord } from "./topology-record";
 
 export class Retirer {
 	private readonly record: TopologyRecord;
@@ -25,11 +25,12 @@ export class Retirer {
 
 	async retireTopic(topic: Topic, namespace: string): Promise<void> {
 		const target = { topic: topic.name };
-		const recorded = await this.record.maybeEntry(topicEntry(topic));
-		if (recorded !== undefined && recorded.owner !== namespace) {
+		const declared = await this.declaredEntry(topicEntry(topic), target);
+		const owner = declared.entry.owner;
+		if (owner !== namespace) {
 			throw new RetireRejectedError(target, {
 				reason: "not-owner",
-				owner: recorded.owner,
+				owner,
 			});
 		}
 
@@ -62,13 +63,22 @@ export class Retirer {
 		target: TopologyTarget,
 	): Promise<void> {
 		for (;;) {
-			const current = await this.record.maybeRecordedEntry(ref);
-			if (current === undefined) {
-				throw new RetireRejectedError(target, { reason: "not-declared" });
-			}
-
+			const current = await this.declaredEntry(ref, target);
 			const next = current.entry.retire();
-			if (await this.record.replace(ref, { current, next })) return;
+			const replaced = await this.record.replace(ref, { current, next });
+			if (replaced) return;
 		}
+	}
+
+	private async declaredEntry<E extends TopologyEntry>(
+		ref: EntryRef<E>,
+		target: TopologyTarget,
+	): Promise<RecordedEntry<E>> {
+		const recorded = await this.record.maybeRecordedEntry(ref);
+		if (recorded === undefined) {
+			throw new RetireRejectedError(target, { reason: "not-declared" });
+		}
+
+		return recorded;
 	}
 }
