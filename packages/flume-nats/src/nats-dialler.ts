@@ -18,7 +18,7 @@ import { NatsConnectionState } from "./nats-connection-state";
 import { RequestsPerTurn } from "./requests-per-turn";
 
 export class NatsDialler {
-	private readonly abandoned = new Set<Promise<void>>();
+	private readonly closing = new Set<Promise<void>>();
 
 	constructor(
 		private readonly dialServer: typeof connect,
@@ -37,12 +37,18 @@ export class NatsDialler {
 		}
 	}
 
-	async untilAbandonedClosed(signal: AbortSignal): Promise<void> {
-		if (this.abandoned.size === 0) return;
+	close(session: NatsSession): void {
+		this.trackClosing(session.connection.close());
+	}
+
+	async untilClosed(signal: AbortSignal): Promise<void> {
+		if (this.closing.size === 0) return;
 
 		try {
-			await untilAborted(Promise.all(this.abandoned), signal);
+			await untilAborted(Promise.all(this.closing), signal);
 		} catch (cause) {
+			if (!signal.aborted) throw cause;
+
 			throw new CloseIncompleteError({
 				outstanding: this.settings.servers,
 				cause,
@@ -83,15 +89,19 @@ export class NatsDialler {
 	}
 
 	private closeOnArrival(dialled: Promise<NatsSession>): void {
-		const closing = dialled
-			.then(
+		this.trackClosing(
+			dialled.then(
 				({ connection }) =>
 					connection
 						.close()
 						.catch((cause) => this.probe.abandonedConnectionFailed(cause)),
 				(cause) => this.probe.dialFailed(cause),
-			)
-			.finally(() => this.abandoned.delete(closing));
-		this.abandoned.add(closing);
+			),
+		);
+	}
+
+	private trackClosing(closed: Promise<void>): void {
+		const closing = closed.finally(() => this.closing.delete(closing));
+		this.closing.add(closing);
 	}
 }

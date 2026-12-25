@@ -522,6 +522,36 @@ describe(NatsBroker, () => {
 		});
 
 		describe("when its signal aborts", () => {
+			it("rejects naming the connection still closing", async () => {
+				const released = Promise.withResolvers<void>();
+				const broker = new NatsBroker(
+					createFlumeInstance({ clock: systemClock, random }),
+					{
+						servers: [brokerUrl()],
+						replicas: 1,
+						probe: new RecordingBrokerProbe(),
+					},
+					dialHeldWhileClosing(released.promise),
+				);
+				await broker.connect(unbounded);
+				const deadline = new AbortController();
+				const reason = new Error("close deadline");
+				const closing = rejectionOf(broker.close(deadline.signal));
+
+				deadline.abort(reason);
+				const failure = await Promise.race([closing, nextTurn()]);
+				released.resolve();
+
+				expect({ failure, connected: broker.connected }).toEqual({
+					failure: expect.objectContaining({
+						constructor: CloseIncompleteError,
+						outstanding: [brokerUrl()],
+						cause: reason,
+					}),
+					connected: false,
+				});
+			});
+
 			it("rejects naming the connection still dialling", async () => {
 				using proxy = await FaultProxy.start(brokerUrl());
 				proxy.holdNew();
