@@ -1,6 +1,6 @@
 import { TopicDeclaration } from "../adapter";
+import { Declaration } from "../application/declaration";
 import { Retention, Topic } from "../index";
-import { Declaration } from "../ports/declaration";
 
 export function ordersOwnedBy(owner: string, maxAgeMs: number): Declaration {
 	return {

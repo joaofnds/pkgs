@@ -1,7 +1,7 @@
 import { Subscription } from "../domain/subscription";
 import { TopicDeclaration } from "../domain/topic-declaration";
 import { TopicSettings } from "../domain/topic-entry";
-import { Declaration } from "../ports/declaration";
+import { Declaration } from "./declaration";
 import { DeclarationOutcome } from "./declaration-outcome";
 import { DeclarationTally } from "./declaration-tally";
 import {

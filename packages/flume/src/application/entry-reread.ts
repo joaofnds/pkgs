@@ -1,8 +1,8 @@
 import { Topic } from "../domain/topic";
 import { jitteredPeriodMs } from "../mechanism/jittered-period";
 import { CancelTimer, Clock } from "../ports/clock";
-import { Declaration } from "../ports/declaration";
 import { Random } from "../ports/random";
+import { Declaration } from "./declaration";
 import { DECLARATION_REREAD_PERIOD_MS } from "./declaration-reread-period";
 import { TopologyObservation } from "./topology-observation";
 import { TopologyObserver } from "./topology-observer";

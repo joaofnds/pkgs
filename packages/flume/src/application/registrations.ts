@@ -4,8 +4,8 @@ import { SubscriptionAddress } from "../domain/subscription-address";
 import { Topic } from "../domain/topic";
 import { TopicDeclaration } from "../domain/topic-declaration";
 import { describeSubscription } from "../domain/topology-target";
-import { Declaration } from "../ports/declaration";
 import { TopologyEntryAddress } from "../ports/topology-store";
+import { Declaration } from "./declaration";
 import { Recreation } from "./recreation";
 import { RegistrationClosedError } from "./registration-closed-error";
 

@@ -1,7 +1,7 @@
 import { DeliveryMode } from "../domain/delivery-mode";
 import { Subscription } from "../domain/subscription";
-import { Declaration } from "../ports/declaration";
 import { TopologyStore } from "../ports/topology-store";
+import { Declaration } from "./declaration";
 import { DeclarationMode } from "./declaration-mode";
 import { DeclarationOutcome } from "./declaration-outcome";
 import { DeclarationRules } from "./declaration-rules";
