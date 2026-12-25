@@ -59,12 +59,13 @@ describe(Worker, () => {
 				late.finish();
 			});
 
-			it("hands every stop caller the same promise", () => {
-				const stop = run.stop(AbortSignal.abort());
+			it("keeps a second stop pending until the same cleanup finishes", async () => {
+				void run.stop(AbortSignal.abort());
 
 				const again = run.stop(AbortSignal.abort());
+				preparation.finish(late.handle());
 
-				expect(again).toBe(stop);
+				expect(await settlesWithinATurn(again)).toBe(false);
 			});
 
 			it("shows the subscription whose consumer is being prepared as stopping", () => {
@@ -193,14 +194,14 @@ describe(Worker, () => {
 				);
 			});
 
-			it("hands every stop caller the same rejection", async () => {
-				const stop = run.stop(AbortSignal.abort());
+			it("rejects a second stop with the same failure", async () => {
+				const stop = rejectionOf(run.stop(AbortSignal.abort()));
 
-				const other = run.stop(AbortSignal.abort());
+				const again = rejectionOf(run.stop(AbortSignal.abort()));
 				held.finish();
-				await rejectionOf(stop);
+				const failure = await stop;
 
-				expect(other).toBe(stop);
+				expect(await again).toBe(failure);
 			});
 		});
 

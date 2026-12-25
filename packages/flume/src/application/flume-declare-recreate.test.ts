@@ -73,9 +73,10 @@ describe(Flume, () => {
 				expect(health.state.status).toBe("running");
 			});
 
-			it("writes a retired subscription's entry active again", async () => {
+			it("writes a retired subscription's entry active again, as declared now", async () => {
 				await deployment.declared(ordersWith(["charge"]));
 				retireSubscription(server, "charge");
+				clock.advance(60_000);
 				registerCharge(flume);
 
 				await flume.declare({
@@ -84,7 +85,7 @@ describe(Flume, () => {
 
 				expect(chargeEntry(server)).toEqual(
 					expect.objectContaining({
-						declaredAt: startedAt.getTime(),
+						declaredAt: startedAt.getTime() + 60_000,
 						state: "active",
 					}),
 				);
@@ -206,16 +207,17 @@ describe(Flume, () => {
 					expect(health.state.status).toBe("running");
 				});
 
-				it("writes a retired topic's entry active again", async () => {
+				it("writes a retired topic's entry active again, as declared now", async () => {
 					await deployment.declared(ordersWith(["charge"]));
 					retireTopic(server, "orders");
+					clock.advance(60_000);
 					flume.topic("orders");
 
 					await flume.declare({ recreate: [{ topic: "orders" }] });
 
 					expect(server.state.topicEntry("orders")).toEqual(
 						expect.objectContaining({
-							declaredAt: startedAt.getTime(),
+							declaredAt: startedAt.getTime() + 60_000,
 							state: "active",
 						}),
 					);

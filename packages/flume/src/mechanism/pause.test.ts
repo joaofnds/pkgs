@@ -1,9 +1,19 @@
 import { describe, expect, it } from "bun:test";
 import { getEventListeners } from "node:events";
+import { settlesWithinATurn } from "../test-support/settles-within-a-turn";
 import { FakeClock } from "../testing/fake-clock";
 import { pause } from "./pause";
 
 describe(pause, () => {
+	it("waits until the time has passed", async () => {
+		const clock = new FakeClock();
+		const paused = pause(100, { clock, signals: [] });
+
+		clock.advance(99);
+
+		expect(await settlesWithinATurn(paused)).toBe(false);
+	});
+
 	it("resolves once the time has passed", async () => {
 		const clock = new FakeClock();
 		const paused = pause(100, { clock, signals: [] });

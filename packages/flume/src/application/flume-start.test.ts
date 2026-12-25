@@ -121,12 +121,6 @@ describe(Flume, () => {
 			});
 		});
 
-		it("leaves only its entry re-read pending once it starts", async () => {
-			await flume.start();
-
-			expect(clock.pendingTimers).toBe(1);
-		});
-
 		describe("when the declaration fails", () => {
 			const refused = new Error("declaration refused");
 

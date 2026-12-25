@@ -428,8 +428,15 @@ describe(Flume, () => {
 				);
 
 				await advanceInSteps(clock, { steps: 9, stepMs: 10_000 });
+				const [held] = broker.deliveries;
+				const beforeItsFirstExtension = held.extensions;
 
-				expect(broker.deliveries.map((msg) => msg.extensions)).toEqual([0]);
+				await advanceInSteps(clock, { steps: 1, stepMs: 10_000 });
+
+				expect({
+					beforeItsFirstExtension,
+					atAThirdOfItsLease: held.extensions,
+				}).toEqual({ beforeItsFirstExtension: 0, atAThirdOfItsLease: 1 });
 			});
 
 			describe("when a re-read finds a shorter lease", () => {

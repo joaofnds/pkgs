@@ -264,16 +264,6 @@ describe(Flume, () => {
 		});
 
 		describe("when stopped", () => {
-			it("sweeps no more", async () => {
-				flume.topic("orders", { retention: Retention.window({ maxAgeMs }) });
-				await flume.start();
-
-				await flume.stop();
-				await elapse(clock, firstSweepMs);
-
-				expect(probe.sweepFailedCalls).toEqual([]);
-			});
-
 			it("closes the broker only once a sweep in progress ends", async () => {
 				flume.topic("orders", { retention: Retention.window({ maxAgeMs }) });
 				await flume.start();

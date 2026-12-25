@@ -64,13 +64,21 @@ describe(Flume, () => {
 			expect(broker.connected).toBe(false);
 		});
 
-		it("stops its consumers before it closes the broker", async () => {
+		it("keeps the broker connected until its consumers have stopped", async () => {
 			registerCharge(flume);
 			await flume.start();
+			const release = broker.holdConsumerStops();
 
-			await flume.stop();
+			const stopping = flume.stop();
+			await nextTurn();
+			const whileStopping = broker.connected;
+			release();
+			await stopping;
 
-			expect(broker.connected).toBe(false);
+			expect({ whileStopping, onceStopped: broker.connected }).toEqual({
+				whileStopping: true,
+				onceStopped: false,
+			});
 		});
 
 		it("leaves no timer behind once it stops", async () => {
