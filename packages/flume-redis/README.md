@@ -29,6 +29,10 @@ errors. This one covers what is different about Redis.
 | `deduplication` | `false` | stores an event emitted twice with one id only once, within the topic's window. `true` runs up to 16 deduplicated emits at once, and `{ connections: n }` up to `n` |
 | `probe` | logs to the console | hears connection and server events |
 
+The URL is the only connection setting, so there is none for a client certificate. For a
+server whose certificate comes from a private authority, start the process with
+`NODE_EXTRA_CA_CERTS` set to that authority's file.
+
 Deduplication costs every emit, repeated or not. A deduplicated emit takes about three
 times as long and runs alone on its connection. Each event id also takes 120 to 232
 bytes of memory for the length of the window.
@@ -87,6 +91,20 @@ on writing to it, and those events are lost.
 
 Leave `stream-node-max-entries` between 1 and 10,000 and `stream-node-max-bytes` above 0.
 `start()` refuses other values, since one trim could then hold up the whole server.
+
+`start()` rejects with one of these when the server cannot carry Flume.
+
+| Error | What to change |
+| --- | --- |
+| `UnsupportedRedisServerError` | The server is older than 7.2, in cluster mode, or a Sentinel. Its `problem` says which. |
+| `UnsupportedEvictionPolicyError` | Set `maxmemory-policy` to `noeviction`. |
+| `UnsupportedNodeSizeError` | Set the `setting` it names to a value in the range above. |
+| `AppendOnlyFileRequiredError` | Turn `appendonly` on, or leave `confirm: "disk"` out. |
+| `UnreadableMemoryInfoError` | The server's `INFO` reply lacks the `field` it names. Redis and Valkey both send it, so look at any proxy in between. |
+
+Flume checks the version, the mode, the node size and the append-only file at `start()`
+only. Give a replica the same version and settings as its primary, since nothing checks it
+when it is promoted.
 
 Each instance opens three connections and one more for every subscription. With
 deduplication, 16 connections, or the number you set, replace one of the three.
@@ -155,11 +173,15 @@ The default probe logs these to the console, each name after `flume.broker.`, as
 `flume.broker.disconnected`. To use your own logger, pass
 `new LoggingBrokerProbe(logger)`.
 
-| Level | Events |
-| --- | --- |
-| `error` | `disconnected` |
-| `warn` | `dial_failed`, `memory_unbounded`, `memory_unknown`, `node_size_unknown`, `confirm_unreachable` |
-| `info` | `connected`, `reconnected` |
+| Level | Event | Meaning | Response |
+| --- | --- | --- | --- |
+| `error` | `disconnected` | A connection to the server was lost. | Flume reconnects by itself. Look at the server if no `reconnected` follows. |
+| `warn` | `dial_failed` | An attempt to connect failed. It is logged once for each new `error`. | Flume keeps trying. Read the `error`, since a wrong password or address never clears by itself. |
+| `warn` | `memory_unbounded` | `maxmemory` is 0, so Flume cannot refuse emits before the host runs out of memory. | Set `maxmemory`. |
+| `warn` | `memory_unknown` | The server did not say how much memory it uses. Flume goes on with the last answer. | Read the `error`. |
+| `warn` | `node_size_unknown` | The server refused `CONFIG GET`, so Flume could not check the stream node size. | Grant `+config\|get`. On a managed service, check the two settings in its console. |
+| `warn` | `confirm_unreachable` | Fewer replicas are connected than `confirm` asks for, so emits end as unknown. | Connect more replicas, or lower `replicas`. |
+| `info` | `connected`, `reconnected` | Every connection is open. | None. |
 
 ## License
 
