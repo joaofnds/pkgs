@@ -50,13 +50,21 @@ export class StreamsConnectorOptions {
 		);
 		this.requireWholeNumbers(
 			{ from: 1, to: Number.MAX_SAFE_INTEGER },
-			{ "reclaim.count": reclaim.count },
+			{
+				"stream.maxLen": stream.maxLen,
+				"stream.deadMaxLen": stream.deadMaxLen,
+				"reclaim.count": reclaim.count,
+			},
 		);
 		this.requireNumbers({
 			"reclaim.maxDeliveries": reclaim.maxDeliveries,
 			"reclaim.throughputThreshold": reclaim.throughputThreshold,
 		});
-		this.requireRepliesAsText();
+		this.requireUnset({
+			"redis.commandOptions.typeMapping": redis.commandOptions?.typeMapping,
+			"redis.commandsQueueMaxLength": redis.commandsQueueMaxLength,
+			"redis.keyPrefix": redis.keyPrefix,
+		});
 		this.requireOneDirection();
 	}
 
@@ -76,12 +84,14 @@ export class StreamsConnectorOptions {
 		return this.receiveEvents.find((e) => e.name === stream);
 	}
 
-	private requireRepliesAsText() {
-		if (!this.redis.commandOptions?.typeMapping) return;
+	private requireUnset(settings: Record<string, unknown>) {
+		for (const [name, value] of Object.entries(settings)) {
+			if (value === undefined) continue;
 
-		throw new Error(
-			"redis.commandOptions.typeMapping must not be set, because the connector reads the replies of Redis as text",
-		);
+			throw new Error(
+				`${name} must not be set, because the connector does not work with it, got ${inspect(value)}`,
+			);
+		}
 	}
 
 	private requireOneDirection() {
@@ -89,7 +99,7 @@ export class StreamsConnectorOptions {
 			if (!this.streams.includes(event.name)) continue;
 
 			throw new Error(
-				`${event.name} is both sent and received, so the app would send each event again without end`,
+				`${event.name} is in both sendEvents and receiveEvents, so the app would send each event again without end`,
 			);
 		}
 	}

@@ -6,12 +6,26 @@ import { FakeApp } from "./fake-app";
 
 describe(StreamsConnectorOptions, () => {
 	const LONGEST_MS = 2 ** 30 - 1;
-	const count = {
-		setting: "reclaim.count",
-		configure: (options: Options, value: number) => {
-			options.reclaim.count = value;
+	const counts = [
+		{
+			setting: "reclaim.count",
+			configure: (options: Options, value: number) => {
+				options.reclaim.count = value;
+			},
 		},
-	};
+		{
+			setting: "stream.maxLen",
+			configure: (options: Options, value: number) => {
+				options.stream.maxLen = value;
+			},
+		},
+		{
+			setting: "stream.deadMaxLen",
+			configure: (options: Options, value: number) => {
+				options.stream.deadMaxLen = value;
+			},
+		},
+	];
 	const pingInterval = {
 		setting: "redis.pingInterval",
 		configure: (options: Options, value: number) => {
@@ -53,7 +67,7 @@ describe(StreamsConnectorOptions, () => {
 		},
 	];
 
-	describe.each([count, pingInterval, ...durations])(
+	describe.each([...counts, pingInterval, ...durations])(
 		"$setting",
 		({ configure }) => {
 			it("accepts 1", () => {
@@ -72,7 +86,7 @@ describe(StreamsConnectorOptions, () => {
 		},
 	);
 
-	describe.each([count, ...durations])("$setting", ({ configure }) => {
+	describe.each([...counts, ...durations])("$setting", ({ configure }) => {
 		it("rejects 0", () => {
 			const options = FakeApp.withOwnStreams().options;
 			configure(options, 0);
@@ -82,7 +96,7 @@ describe(StreamsConnectorOptions, () => {
 	});
 
 	describe.each([pingInterval, ...durations])("$setting", ({ configure }) => {
-		it("accepts the longest time that fits a timer twice", () => {
+		it("accepts the longest time", () => {
 			const options = FakeApp.withOwnStreams().options;
 			configure(options, LONGEST_MS);
 
@@ -121,12 +135,22 @@ describe(StreamsConnectorOptions, () => {
 		});
 	});
 
-	describe("when the app asks for the replies of Redis in other types", () => {
-		it("rejects the options", () => {
+	describe.each([
+		{
+			setting: "redis.commandOptions.typeMapping",
+			redis: {
+				commandOptions: { typeMapping: { [RESP_TYPES.BLOB_STRING]: Buffer } },
+			},
+		},
+		{ setting: "redis.keyPrefix", redis: { keyPrefix: "app:" } },
+		{
+			setting: "redis.commandsQueueMaxLength",
+			redis: { commandsQueueMaxLength: 1000 },
+		},
+	])("$setting", ({ redis }) => {
+		it("is rejected", () => {
 			const options = FakeApp.withOwnStreams().options;
-			options.redis.commandOptions = {
-				typeMapping: { [RESP_TYPES.BLOB_STRING]: Buffer },
-			};
+			options.redis = redis;
 
 			expect(() => new StreamsConnectorOptions(options)).toThrow(Error);
 		});

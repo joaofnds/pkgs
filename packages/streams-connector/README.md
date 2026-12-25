@@ -71,19 +71,29 @@ If you want to now more about what each param means, please read the [redis stre
 
 The reclaim will only happen when the throughput is below the provided threshold
 
-`readTimeout`, `interval`, `count` and the `timeout` in `redis.commandOptions` must be whole
-numbers above zero, and `pingInterval` in `redis` can also be zero. The app does not start with
+`readTimeout`, `interval` and the `timeout` in `redis.commandOptions` must be whole numbers
+above zero, and `pingInterval` in `redis` can also be zero. The app does not start with
 another value, nor with a time longer than 2^30 - 1 milliseconds, which is about 12 days.
-`maxDeliveries` and `throughputThreshold` can be any number, `Infinity` included. The app does
-not start when one is `NaN`, which is what `Number` makes of an environment variable that is
-not set, nor when one is text, which is what Nest's `ConfigService` returns for a variable.
+`count`, `maxLen` and `deadMaxLen` must be whole numbers above zero too, because Redis would
+drop each event at once with a `maxLen` of zero.
+
+`maxDeliveries` and `throughputThreshold` can be any number, `Infinity` included. With a
+`throughputThreshold` of zero no failed event is delivered again. The app does not start when
+one is missing, nor when it is `NaN`, which is what `Number` makes of an environment variable
+that is not set, nor when it is text, which is what Nest's `ConfigService` returns for a
+variable.
 
 An app cannot list one event under both `sendEvents` and `receiveEvents`. It emits each event it
 receives, so it would send that event again without end, and it does not start.
 
-The connector takes nothing but the `timeout` from `redis.commandOptions`. The app does not
-start with a `typeMapping` there, because the connector reads the replies of Redis itself and
-always gives `deserialize` text.
+The connector takes nothing but the `timeout` from `redis.commandOptions`, and the app does not
+start with one of these settings:
+
+- `typeMapping` in `redis.commandOptions`, because the connector reads the replies of Redis
+  itself and always gives `deserialize` text
+- `keyPrefix` in `redis`, because an event would arrive under a name that no handler has
+- `commandsQueueMaxLength` in `redis`, because a full queue refuses the ping that tells
+  whether Redis is there
 
 On the streams the app receives, the Redis user needs `XGROUP CREATE`, `XREADGROUP`, `XACK`,
 `XPENDING` and `XCLAIM`, on the ones it sends `XADD`, and on the `dead:` streams `XADD`,
