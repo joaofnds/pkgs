@@ -1,6 +1,7 @@
 import { EventId } from "../domain/event-id";
 import { Subscription } from "../domain/subscription";
 import { Topic } from "../domain/topic";
+import { TypedTopic } from "../domain/typed-topic";
 import { untilAborted } from "../mechanism/until-aborted";
 import { Clock } from "../ports/clock";
 import { Bytes } from "../ports/codec";
@@ -164,7 +165,7 @@ export class FakeBroker implements Broker {
 		return this.server.published;
 	}
 
-	publishedTo(topic: Topic | string): readonly PublishedMessage[] {
+	publishedTo(topic: string | Topic | TypedTopic): readonly PublishedMessage[] {
 		return this.server.publishedTo(topic);
 	}
 

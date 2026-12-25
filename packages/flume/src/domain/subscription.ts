@@ -1,5 +1,5 @@
 import { DeliveryMode, isDeliveryMode } from "./delivery-mode";
-import { EventHandler } from "./event-handler";
+import { EventHandler, validHandler } from "./event-handler";
 import { InvalidDeclarationError } from "./invalid-declaration-error";
 import { isIntegerWithin } from "./is-integer-within";
 import { RetryPolicy } from "./retry-policy";
@@ -98,21 +98,6 @@ function validStart(
 	}
 
 	return from;
-}
-
-function validHandler(handler: EventHandler): EventHandler {
-	if (
-		typeof handler !== "object" ||
-		handler === null ||
-		typeof handler.handle !== "function"
-	) {
-		throw new InvalidDeclarationError({
-			field: "subscription.handler",
-			requirement: "an object with a handle method",
-		});
-	}
-
-	return handler;
 }
 
 function validSlots(slots: number): number {

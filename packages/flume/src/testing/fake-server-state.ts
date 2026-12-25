@@ -7,6 +7,7 @@ import { SubscriptionAddress } from "../domain/subscription-address";
 import { SubscriptionStart } from "../domain/subscription-start";
 import { Topic } from "../domain/topic";
 import { TopicEntry } from "../domain/topic-entry";
+import { TypedTopic, topicOf } from "../domain/typed-topic";
 import { Clock } from "../ports/clock";
 import { Bytes, Codec } from "../ports/codec";
 import {
@@ -449,8 +450,8 @@ export class FakeServerState {
 		return this.parkings.entries(subscription, page);
 	}
 
-	publishedTo(topic: Topic | string): readonly PublishedMessage[] {
-		const stored = typeof topic === "string" ? new Topic(topic) : topic;
+	publishedTo(topic: string | Topic | TypedTopic): readonly PublishedMessage[] {
+		const stored = topicOf(topic);
 		return this.publishes.filter((message) => message.topic.equals(stored));
 	}
 

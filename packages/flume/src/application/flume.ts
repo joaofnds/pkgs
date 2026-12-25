@@ -1,10 +1,10 @@
 import { EventHandler } from "../domain/event-handler";
 import { InvalidDeclarationError } from "../domain/invalid-declaration-error";
+import { ParsedPayloadHandler } from "../domain/parsed-payload-handler";
 import { Subscription } from "../domain/subscription";
 import { SubscriptionAddress } from "../domain/subscription-address";
-import { Topic } from "../domain/topic";
 import { TopicDeclaration } from "../domain/topic-declaration";
-import { TopologyTarget } from "../domain/topology-target";
+import { TypedTopic, topicOf } from "../domain/typed-topic";
 import { untilAborted } from "../mechanism/until-aborted";
 import { Clock } from "../ports/clock";
 import { Bytes, Codec } from "../ports/codec";
@@ -53,6 +53,7 @@ import { SubscriptionParking } from "./subscription-parking";
 import { SubscriptionTarget } from "./subscription-target";
 import { subscriptionAddress, targetAddress } from "./target-address";
 import { parseTopicOptions, TopicOptions } from "./topic-options";
+import { TopicTarget } from "./topic-target";
 import { TopologyObserver } from "./topology-observer";
 import { TopologyRecord } from "./topology-record";
 import { TopologyUpkeep } from "./topology-upkeep";
@@ -174,30 +175,30 @@ export class Flume {
 		});
 	}
 
-	async emit(
-		topic: string,
-		payload: unknown,
+	async emit<T>(
+		topic: string | TypedTopic<T>,
+		payload: NoInfer<T>,
 		options?: PublishOptions,
 	): Promise<string> {
 		this.work.requireServing();
 
-		return this.dispatcher.dispatch(new Topic(topic), payload, options);
+		return this.dispatcher.dispatch(topicOf(topic), payload, options);
 	}
 
 	async emitEncoded(
-		topic: string,
+		topic: string | TypedTopic,
 		payload: Bytes,
 		options?: PublishOptions,
 	): Promise<string> {
 		this.work.requireServing();
 
-		return this.dispatcher.dispatchEncoded(new Topic(topic), payload, options);
+		return this.dispatcher.dispatchEncoded(topicOf(topic), payload, options);
 	}
 
-	topic(name: string, options: TopicOptions = {}): void {
+	topic(named: string | TypedTopic, options: TopicOptions = {}): void {
 		this.registrations.requireOpen();
 
-		const topic = new Topic(name);
+		const topic = topicOf(named);
 		const declaration = new TopicDeclaration({
 			...parseTopicOptions(options),
 			topic,
@@ -218,6 +219,11 @@ export class Flume {
 		this.declaredTopics.add(topic);
 	}
 
+	on<T>(
+		target: SubscriptionTarget<T>,
+		handler: EventHandler<NoInfer<T>>,
+		options?: SubscribeOptions,
+	): SubscriptionHealth;
 	on(
 		target: SubscriptionTarget,
 		handler: EventHandler,
@@ -234,7 +240,10 @@ export class Flume {
 			topic,
 			namespace,
 			name,
-			handler,
+			handler:
+				typeof target.topic === "string"
+					? handler
+					: new ParsedPayloadHandler(target.topic, handler),
 		});
 		this.registrations.addSubscription(subscription);
 
@@ -287,7 +296,7 @@ export class Flume {
 	}
 
 	async retire(
-		targets: readonly TopologyTarget[],
+		targets: readonly (TopicTarget | SubscriptionTarget)[],
 		options: RetireOptions = {},
 	): Promise<void> {
 		this.work.requireIdle();
@@ -394,7 +403,7 @@ export class Flume {
 	}
 
 	private addressesOf(
-		targets: readonly TopologyTarget[],
+		targets: readonly (TopicTarget | SubscriptionTarget)[],
 		field: string,
 	): readonly TopologyEntryAddress[] {
 		return targets.map((target) =>

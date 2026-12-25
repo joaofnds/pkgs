@@ -33,6 +33,19 @@ passes in, gets back or can meet as an error, so its editor offers nothing else.
 release, since the adapters pin the core's exact version. Each has a `testing` entry
 beside it.
 
+## A payload has a type only after a check ran
+
+Another service, or another version of this one, wrote the payload, so a type nobody
+checked would be a guess. A handler gets one only through its topic's `parse`, and a plain
+name gives it `unknown`.
+
+A payload that `parse` refuses is refused again on every attempt, so its event is parked at
+once. It is parked as a `permanent-failure`, since a cause of its own would be a format
+change and take two releases.
+
+`emit` leaves the check to the compiler. `parse` reads what the codec decoded, which can
+differ from what was sent, as a `Date` that arrives as a string does.
+
 ## Settings live on the server, because two versions run at once
 
 The first instance to declare a topic or subscription records its settings, and every

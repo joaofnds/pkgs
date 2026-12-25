@@ -1,4 +1,5 @@
 import { Topic } from "../domain/topic";
+import { TypedTopic } from "../domain/typed-topic";
 import { FlumeInstance } from "../ports/flume-instance";
 import { FakeBroker } from "./fake-broker";
 import { FakeBrokerMisuseError } from "./fake-broker-misuse-error";
@@ -43,7 +44,7 @@ export class FakeServer {
 		return broker;
 	}
 
-	publishedTo(topic: Topic | string): readonly PublishedMessage[] {
+	publishedTo(topic: string | Topic | TypedTopic): readonly PublishedMessage[] {
 		return this.state.publishedTo(topic);
 	}
 }

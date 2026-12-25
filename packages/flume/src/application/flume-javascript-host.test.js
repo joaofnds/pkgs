@@ -3,6 +3,7 @@ import {
 	Flume,
 	InvalidDeclarationError,
 	InvalidFlumeConfigurationError,
+	InvalidNameError,
 	JsonCodec,
 } from "../index";
 import { anError } from "../test-support/an-error";
@@ -169,6 +170,38 @@ describe(Flume, () => {
 				}),
 			);
 		});
+
+		it("refuses a typed topic without a parse, naming it", () => {
+			const target = { topic: { name: "orders" }, subscription: "charge" };
+
+			expect(() => flume.on(target, new RecordingHandler())).toThrow(
+				anError(InvalidDeclarationError, { field: "subscription.topic.parse" }),
+			);
+		});
+
+		it("refuses a handler without a handle method on a typed topic", () => {
+			const target = {
+				topic: { name: "orders", parse: (payload) => payload },
+				subscription: "charge",
+			};
+
+			expect(() => flume.on(target, {})).toThrow(
+				anError(InvalidDeclarationError, { field: "subscription.handler" }),
+			);
+		});
+
+		it.each([null, undefined, 1, {}])(
+			"refuses %p as an emit's topic",
+			async (topic) => {
+				await flume.start();
+
+				const emitted = flume.emit(topic, "one");
+
+				expect(await rejectionOf(emitted)).toEqual(
+					anError(InvalidNameError, { kind: "topic" }),
+				);
+			},
+		);
 
 		it("refuses to retire a topic's bare name, showing what a target is", async () => {
 			expect(await rejectionOf(flume.retire(["orders"]))).toEqual(

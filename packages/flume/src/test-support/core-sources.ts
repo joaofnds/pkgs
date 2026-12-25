@@ -11,7 +11,9 @@ export interface SourceFile {
 
 export function coreSources(): SourceFile[] {
 	return readdirSync(SRC, { recursive: true, encoding: "utf8" })
-		.filter((path) => /\.(ts|js)$/.test(path) && !/\.test\.(ts|js)$/.test(path))
+		.filter(
+			(path) => /\.(ts|js)$/.test(path) && !/\.test(-d)?\.(ts|js)$/.test(path),
+		)
 		.map((path) => ({
 			path,
 			layer: path.includes("/") ? path.split("/")[0] : ".",

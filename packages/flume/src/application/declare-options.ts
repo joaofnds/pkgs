@@ -1,11 +1,12 @@
 import { InvalidDeclarationError } from "../domain/invalid-declaration-error";
 import { refuseUnsupportedOptions } from "../domain/refuse-unsupported-options";
-import { TopologyTarget } from "../domain/topology-target";
 import { CallBounds, parseCallBounds } from "./call-bounds";
+import { SubscriptionTarget } from "./subscription-target";
+import { TopicTarget } from "./topic-target";
 
 export interface DeclareOptions extends CallBounds {
 	readonly reconcile?: boolean;
-	readonly recreate?: readonly TopologyTarget[];
+	readonly recreate?: readonly (TopicTarget | SubscriptionTarget)[];
 }
 
 export function parseDeclareOptions({

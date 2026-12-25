@@ -4,6 +4,7 @@ import {
 	Flume,
 	InvalidDeclarationError,
 	InvalidFlumeConfigurationError,
+	InvalidNameError,
 	Retention,
 	Topic,
 	TopologyMismatchError,
@@ -457,8 +458,9 @@ describe(Flume, () => {
 					);
 
 					expect(failure).toEqual(
-						anError(InvalidFlumeConfigurationError, {
-							field: "declare.recreate.subscription",
+						anError(InvalidNameError, {
+							kind: "subscription",
+							value: undefined,
 						}),
 					);
 				});

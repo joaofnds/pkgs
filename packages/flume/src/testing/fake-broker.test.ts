@@ -11,6 +11,7 @@ import { billingSubscription } from "../test-support/billing-subscription";
 import { connectedBroker } from "../test-support/connected-broker";
 import { consumeDeclared } from "../test-support/consume-declared";
 import { ordersSubscription } from "../test-support/orders-subscription";
+import { placedOrders } from "../test-support/placed-orders";
 import { rejectionOf } from "../test-support/rejection-of";
 import { FakeBroker } from "./fake-broker";
 import { FakeBrokerMisuseError } from "./fake-broker-misuse-error";
@@ -136,6 +137,13 @@ describe(FakeBroker, () => {
 		expect(broker.publishedTo("b").map(({ body }) => body)).toEqual([
 			Uint8Array.of(2),
 		]);
+	});
+
+	it("reads what a typed topic was sent", async () => {
+		server.state.createTopic(new Topic("orders"));
+		await broker.publish(new Topic("orders"), Uint8Array.of(1), eventId);
+
+		expect(broker.publishedTo(placedOrders)).toHaveLength(1);
 	});
 
 	describe("when a member stops holding a delivery", () => {

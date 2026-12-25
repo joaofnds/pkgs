@@ -50,6 +50,7 @@ export type {
 	SubscriptionWaiting,
 } from "./application/subscription-wait";
 export type { TopicOptions } from "./application/topic-options";
+export type { TopicTarget } from "./application/topic-target";
 export type { TopologyEndReason } from "./application/topology-end";
 export type { SubscriptionHealth } from "./application/worker-subscription";
 export { SystemClock } from "./clock/system-clock";
@@ -85,6 +86,7 @@ export { Topic } from "./domain/topic";
 export { TopologyMismatchError } from "./domain/topology-mismatch-error";
 export type { TopologyTarget } from "./domain/topology-target";
 export { TruncatedDeadLetterError } from "./domain/truncated-dead-letter-error";
+export type { TypedTopic } from "./domain/typed-topic";
 export { UnreadableRecordEntryError } from "./domain/unreadable-record-entry-error";
 export { UnsupportedDeadLetterVersionError } from "./domain/unsupported-dead-letter-version-error";
 export { UnsupportedRecordVersionError } from "./domain/unsupported-record-version-error";

@@ -124,7 +124,7 @@ error of each failed attempt is in the `flume.failed` log lines with the same `e
 | `cause` | Meaning | Response |
 | --- | --- | --- |
 | `exhausted` | The last attempt failed. | Fix what failed, then redrive it. |
-| `permanent-failure` | The handler threw `PermanentFailure`. | Fix what it names, then redrive it. |
+| `permanent-failure` | The handler threw `PermanentFailure`, or the topic's `parse` refused the payload. | Fix what it names, then redrive it. |
 | `retention-deadline` | An attempt failed, and the topic would remove the event before the next. | Fix what failed, then redrive it. |
 | `delivery-limit` | It was delivered as often as allowed, and the last run never reported, as when its instance crashed. | Look for a crash or a lost connection, then redrive it. |
 | `codec-failure` | Your codec cannot read its payload. It is parked at once, with a `codecError` in place of `payload` and the bytes in `body`. | Deploy a codec that reads it, then redrive it. |

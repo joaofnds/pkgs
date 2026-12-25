@@ -5,6 +5,7 @@ import {
 	FlumeAlreadyStartedError,
 	FlumeBusyError,
 	InvalidFlumeConfigurationError,
+	InvalidNameError,
 	PublishRejectedError,
 	RetireRejectedError,
 	RollbackFailedError,
@@ -454,9 +455,7 @@ describe(Flume, () => {
 
 			it("refuses an undefined subscription instead of taking the topic", async () => {
 				expect(await rejectionOf(flume.retire([target]))).toEqual(
-					anError(InvalidFlumeConfigurationError, {
-						field: "retire.targets.subscription",
-					}),
+					anError(InvalidNameError, { kind: "subscription", value: undefined }),
 				);
 			});
 

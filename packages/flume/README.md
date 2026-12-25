@@ -84,6 +84,51 @@ broadcast subscription.
 Names are lowercase letters, digits and hyphens, in segments joined by dots. A topic
 name has at most 128 characters, a namespace or a subscription name at most 64.
 
+## Give a payload a type
+
+A handler on a plain topic name gets a payload of type `unknown`. Wherever a call takes a
+topic's name, it also takes an object with that `name` and a `parse` function.
+
+```ts
+import type { TypedTopic } from "@joaofnds/flume";
+
+interface OrderPlaced {
+  readonly orderId: string;
+}
+
+const orderPlaced: TypedTopic<OrderPlaced> = {
+  name: "order.placed",
+  parse: (payload) => {
+    if (
+      typeof payload !== "object" ||
+      payload === null ||
+      !("orderId" in payload) ||
+      typeof payload.orderId !== "string"
+    ) {
+      throw new TypeError("an order.placed event has an orderId");
+    }
+
+    return { orderId: payload.orderId };
+  },
+};
+
+flume.on(
+  { topic: orderPlaced, subscription: "send-receipt" },
+  { handle: async ({ payload }) => console.log(payload.orderId) },
+);
+await flume.emit(orderPlaced, { orderId: "ord_123" });
+```
+
+`parse` returns the payload or throws, as the `parse` of a [Zod](https://zod.dev) schema
+does, so `{ name: "order.placed", parse: schema.parse }` is a typed topic too.
+
+The handler gets what `parse` returns, and `emit` compiles only with a payload of that
+type. When `parse` throws, the event is parked at once, and you can redrive it after you
+deploy a `parse` that accepts it.
+
+`parse` gets what the codec read, so with JSON a `Date` arrives as a string. `emit` does not
+run it, so code the compiler does not check can still send anything.
+
 ## What you can rely on
 
 - **Every event reaches every subscription at least once.** A handler can see the
@@ -109,8 +154,9 @@ A handler that throws, or passes its deadline, runs again after 1 second, then 2
 4, up to the lease, each time with random jitter. After the fifth attempt the event is
 parked, which stores it apart from the topic until you
 [list it or hand it back](docs/operating.md#parked-events-wait-for-you). Throw
-`PermanentFailure` to park it at once. An event is also parked when its topic would
-remove it before the next attempt, and when Flume cannot read it.
+`PermanentFailure` to park it at once. An event is also parked when its topic's `parse`
+refuses it, when its topic would remove it before the next attempt, and when Flume cannot
+read it.
 
 `signal` aborts at the handler's deadline and when `stop()` runs out of time, both with a
 `DeadlineExceededError` as its reason, and when the subscription ends, with a
@@ -152,7 +198,7 @@ codec wrote it goes out with `emitEncoded(topic, bytes, { id })`.
 
 Up to 1,024 emits or 2 MiB can be sent and unanswered at once. Later ones wait for room
 until their deadline. Nothing limits how many wait, so await your emits when a producer
-can outpace the server. A payload type is never checked, so validate it in the handler.
+can outpace the server.
 
 ## Starting and stopping
 

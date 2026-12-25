@@ -1,10 +1,10 @@
 import { InvalidFlumeConfigurationError } from "../domain/invalid-flume-configuration-error";
 import { refuseUnsupportedOptions } from "../domain/refuse-unsupported-options";
 import { SubscriptionAddress } from "../domain/subscription-address";
-import { Topic } from "../domain/topic";
-import { TopologyTarget } from "../domain/topology-target";
+import { topicOf } from "../domain/typed-topic";
 import { TopologyEntryAddress } from "../ports/topology-store";
 import { SubscriptionTarget } from "./subscription-target";
+import { TopicTarget } from "./topic-target";
 
 interface TargetScope {
 	readonly field: string;
@@ -12,31 +12,19 @@ interface TargetScope {
 }
 
 export function targetAddress(
-	target: TopologyTarget,
-	{ field, namespace }: TargetScope,
+	target: TopicTarget | SubscriptionTarget,
+	scope: TargetScope,
 ): TopologyEntryAddress {
-	requireTarget(target, field);
+	requireTarget(target, scope.field);
 
-	const topic = new Topic(target.topic);
-	if (target.subscription !== undefined) {
+	if ("subscription" in target) {
 		return {
 			kind: "subscription",
-			subscription: new SubscriptionAddress({
-				topic,
-				namespace,
-				name: target.subscription,
-			}),
+			subscription: subscriptionAddress(target, scope),
 		};
 	}
 
-	if ("subscription" in target) {
-		throw new InvalidFlumeConfigurationError({
-			field: `${field}.subscription`,
-			requirement: "a subscription's name, or left out to name the topic",
-		});
-	}
-
-	return { kind: "topic", topic };
+	return { kind: "topic", topic: topicOf(target.topic) };
 }
 
 export function subscriptionAddress(
@@ -46,13 +34,16 @@ export function subscriptionAddress(
 	requireTarget(target, field);
 
 	return new SubscriptionAddress({
-		topic: new Topic(target.topic),
+		topic: topicOf(target.topic),
 		namespace,
 		name: target.subscription,
 	});
 }
 
-function requireTarget(target: TopologyTarget, field: string): void {
+function requireTarget(
+	target: TopicTarget & Partial<SubscriptionTarget>,
+	field: string,
+): void {
 	if (typeof target !== "object" || target === null) {
 		throw new InvalidFlumeConfigurationError({
 			field,
