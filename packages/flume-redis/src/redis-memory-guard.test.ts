@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "bun:test";
-import { EventId } from "@joaofnds/flume";
+import { EmittedEvent, EventId, Topic } from "@joaofnds/flume";
 import { FakeClock } from "@joaofnds/flume/testing";
 import { nextTurn, rejectionOf } from "@joaofnds/flume-test-support";
 import { GuardedBrokerProbe } from "./guarded-broker-probe";
@@ -14,7 +14,10 @@ import { UnreadableMemoryInfoError } from "./unreadable-memory-info-error";
 import { UnsupportedEvictionPolicyError } from "./unsupported-eviction-policy-error";
 
 const unaborted = new AbortController().signal;
-const eventId = new EventId({ producer: "billing", value: "e-1" });
+const event: EmittedEvent = {
+	topic: new Topic("orders"),
+	eventId: new EventId({ producer: "billing", value: "e-1" }),
+};
 
 describe(RedisMemoryGuard, () => {
 	let clock: FakeClock;
@@ -38,7 +41,7 @@ describe(RedisMemoryGuard, () => {
 
 		await guard.start(unaborted);
 
-		expect(refusalOf(guard, eventId)).toBe("admitted");
+		expect(refusalOf(guard, event)).toBe("admitted");
 	});
 
 	it("refuses emits with reason memory from the read at start at 90% of maxmemory", async () => {
@@ -46,7 +49,7 @@ describe(RedisMemoryGuard, () => {
 
 		await guard.start(unaborted);
 
-		expect(refusalOf(guard, eventId)).toEqual(refusedEmit("memory", eventId));
+		expect(refusalOf(guard, event)).toEqual(refusedEmit("memory", event));
 	});
 
 	it("refuses emits with reason memory from the first read after memory reaches 90%", async () => {
@@ -55,7 +58,7 @@ describe(RedisMemoryGuard, () => {
 		info.answer(infoMemory({ used: 900, max: 1_000 }));
 		await nextMemoryRead(clock);
 
-		expect(refusalOf(guard, eventId)).toEqual(refusedEmit("memory", eventId));
+		expect(refusalOf(guard, event)).toEqual(refusedEmit("memory", event));
 	});
 
 	it("admits emits again from the first read after memory falls below 90%", async () => {
@@ -65,7 +68,7 @@ describe(RedisMemoryGuard, () => {
 		info.answer(infoMemory({ used: 899, max: 1_000 }));
 		await nextMemoryRead(clock);
 
-		expect(refusalOf(guard, eventId)).toBe("admitted");
+		expect(refusalOf(guard, event)).toBe("admitted");
 	});
 
 	it("refuses emits with reason eviction-policy while a read finds an allkeys policy", async () => {
@@ -74,8 +77,8 @@ describe(RedisMemoryGuard, () => {
 		info.answer(infoMemory({ used: 100, max: 1_000, policy: "allkeys-lru" }));
 		await nextMemoryRead(clock);
 
-		expect(refusalOf(guard, eventId)).toEqual(
-			refusedEmit("eviction-policy", eventId),
+		expect(refusalOf(guard, event)).toEqual(
+			refusedEmit("eviction-policy", event),
 		);
 	});
 
@@ -86,7 +89,7 @@ describe(RedisMemoryGuard, () => {
 
 			await guard.start(unaborted);
 
-			expect(refusalOf(guard, eventId)).toBe("admitted");
+			expect(refusalOf(guard, event)).toBe("admitted");
 		},
 	);
 
@@ -201,14 +204,14 @@ describe(RedisMemoryGuard, () => {
 		});
 
 		it("refuses emits by the last reading", () => {
-			expect(refusalOf(guard, eventId)).toEqual(refusedEmit("memory", eventId));
+			expect(refusalOf(guard, event)).toEqual(refusedEmit("memory", event));
 		});
 
 		it("admits emits again from the first read after the load that finds room", async () => {
 			info.answer(infoMemory({ used: 10, max: 1_000 }));
 			await nextMemoryRead(clock);
 
-			expect(refusalOf(guard, eventId)).toBe("admitted");
+			expect(refusalOf(guard, event)).toBe("admitted");
 		});
 	});
 
@@ -227,7 +230,7 @@ describe(RedisMemoryGuard, () => {
 
 			await guard.start(unaborted);
 
-			expect(refusalOf(guard, eventId)).toBe("admitted");
+			expect(refusalOf(guard, event)).toBe("admitted");
 		});
 
 		it("shows its memory use as unbounded", async () => {
@@ -247,7 +250,7 @@ describe(RedisMemoryGuard, () => {
 			info.answer("# Memory\r\nmaxmemory_policy:noeviction\r\n");
 			await nextMemoryRead(clock);
 
-			expect(refusalOf(guard, eventId)).toEqual(refusedEmit("memory", eventId));
+			expect(refusalOf(guard, event)).toEqual(refusedEmit("memory", event));
 		});
 	});
 
@@ -260,14 +263,14 @@ describe(RedisMemoryGuard, () => {
 		});
 
 		it("refuses emits by the last reading", () => {
-			expect(refusalOf(guard, eventId)).toEqual(refusedEmit("memory", eventId));
+			expect(refusalOf(guard, event)).toEqual(refusedEmit("memory", event));
 		});
 
 		it("admits emits again from the next read that finds room", async () => {
 			info.answer(infoMemory({ used: 100, max: 1_000 }));
 			await nextMemoryRead(clock);
 
-			expect(refusalOf(guard, eventId)).toBe("admitted");
+			expect(refusalOf(guard, event)).toBe("admitted");
 		});
 	});
 

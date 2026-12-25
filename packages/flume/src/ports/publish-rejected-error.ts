@@ -1,5 +1,5 @@
-import { EventId } from "../domain/event-id";
-import { CausedError } from "./caused-error";
+import { EmittedEvent } from "./emitted-event";
+import { PublishError } from "./publish-error";
 
 export type PublishRejectedReason =
 	| "frame-too-large"
@@ -10,13 +10,24 @@ export type PublishRejectedReason =
 	| "unsupported-record-version"
 	| "invalid-record";
 
-export class PublishRejectedError extends CausedError {
+const MEANING: Readonly<Record<PublishRejectedReason, string>> = {
+	"frame-too-large": "it is larger than an event can be",
+	"not-declared": "declare the topic before you emit to it",
+	lost: "the topic was declared, and the server no longer has it",
+	retired: "the topic was retired",
+	permission: "the server denied the credentials",
+	"unsupported-record-version":
+		"a newer version of flume wrote the topic's record",
+	"invalid-record": "the topic's record is damaged",
+};
+
+export class PublishRejectedError extends PublishError {
 	constructor(
 		readonly reason: PublishRejectedReason,
-		readonly eventId: EventId,
+		event: EmittedEvent,
 		cause?: unknown,
 	) {
-		super(`publish rejected: ${reason}`, cause);
+		super(event, `was rejected (${reason}): ${MEANING[reason]}`, cause);
 		this.name = "PublishRejectedError";
 	}
 }

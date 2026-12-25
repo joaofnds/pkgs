@@ -1,5 +1,5 @@
-import { EventId } from "../domain/event-id";
-import { CausedError } from "./caused-error";
+import { EmittedEvent } from "./emitted-event";
+import { PublishError } from "./publish-error";
 
 export type PublishRefusedReason =
 	| "disconnected"
@@ -10,13 +10,23 @@ export type PublishRefusedReason =
 	| "eviction-policy"
 	| "unavailable";
 
-export class PublishRefusedError extends CausedError {
+const MEANING: Readonly<Record<PublishRefusedReason, string>> = {
+	disconnected: "the connection to the server is down",
+	"record-unavailable": "the topic's record could not be read",
+	"window-full": "the emits before it left no room until its deadline",
+	full: "the topic holds as much as its retention allows",
+	memory: "the server is close to its memory limit",
+	"eviction-policy": "the server's eviction policy can delete events",
+	unavailable: "the server cannot store events right now",
+};
+
+export class PublishRefusedError extends PublishError {
 	constructor(
 		readonly reason: PublishRefusedReason,
-		readonly eventId: EventId,
+		event: EmittedEvent,
 		cause?: unknown,
 	) {
-		super(`publish refused: ${reason}`, cause);
+		super(event, `was refused (${reason}): ${MEANING[reason]}`, cause);
 		this.name = "PublishRefusedError";
 	}
 }

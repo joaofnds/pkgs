@@ -1,20 +1,20 @@
-import { Bytes, EventId, Topic } from "@joaofnds/flume";
+import { Bytes, EmittedEvent, EventId, Topic } from "@joaofnds/flume";
 import { FakeBroker } from "@joaofnds/flume/testing";
 import { BrokerDecorator } from "../src/broker-decorator";
 
 export class RefusingBroker extends BrokerDecorator {
 	constructor(
 		inner: FakeBroker,
-		private readonly failure: (eventId: EventId) => Error,
+		private readonly failure: (event: EmittedEvent) => Error,
 	) {
 		super(inner);
 	}
 
 	override publish(
-		_topic: Topic,
+		topic: Topic,
 		_body: Bytes,
 		eventId: EventId,
 	): Promise<void> {
-		return Promise.reject(this.failure(eventId));
+		return Promise.reject(this.failure({ topic, eventId }));
 	}
 }

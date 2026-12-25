@@ -1,7 +1,7 @@
 import {
 	CancelTimer,
 	Clock,
-	EventId,
+	EmittedEvent,
 	MemoryUse,
 	PublishRefusedError,
 	PublishRefusedReason,
@@ -62,9 +62,9 @@ export class RedisMemoryGuard {
 		return this.use;
 	}
 
-	refuse(eventId: EventId): void {
+	refuse(event: EmittedEvent): void {
 		if (this.admission !== "admitted") {
-			throw new PublishRefusedError(this.admission, eventId);
+			throw new PublishRefusedError(this.admission, event);
 		}
 	}
 

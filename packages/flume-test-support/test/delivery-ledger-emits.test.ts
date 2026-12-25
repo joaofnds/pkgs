@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import {
-	EventId,
+	EmittedEvent,
 	PublishRefusedError,
 	PublishRejectedError,
 	PublishUnknownError,
@@ -113,17 +113,17 @@ describe(DeliveryLedger, () => {
 	describe.each([
 		[
 			"refused",
-			(eventId: EventId) => new PublishRefusedError("disconnected", eventId),
+			(event: EmittedEvent) => new PublishRefusedError("disconnected", event),
 			anError(PublishRefusedError, { reason: "disconnected" }),
 		],
 		[
 			"rejected",
-			(eventId: EventId) => new PublishRejectedError("not-declared", eventId),
+			(event: EmittedEvent) => new PublishRejectedError("not-declared", event),
 			anError(PublishRejectedError, { reason: "not-declared" }),
 		],
 		[
 			"unknown",
-			(eventId: EventId) => new PublishUnknownError("deadline", eventId),
+			(event: EmittedEvent) => new PublishUnknownError("deadline", event),
 			anError(PublishUnknownError, { reason: "deadline" }),
 		],
 	] as const)(
@@ -170,8 +170,7 @@ describe(DeliveryLedger, () => {
 				wrap: (inner) =>
 					new RefusingBroker(
 						inner,
-						(eventId) =>
-							new PublishUnknownError("unclassified", eventId, cause),
+						(event) => new PublishUnknownError("unclassified", event, cause),
 					),
 			});
 
@@ -215,7 +214,7 @@ describe(DeliveryLedger, () => {
 				wrap: (inner) =>
 					new RefusingBroker(
 						inner,
-						(eventId) => new PublishRejectedError("not-declared", eventId),
+						(event) => new PublishRejectedError("not-declared", event),
 					),
 			});
 

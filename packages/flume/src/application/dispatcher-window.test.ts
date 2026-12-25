@@ -1,10 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import {
-	EventId,
-	PublishRefusedError,
-	PublishUnknownError,
-	Topic,
-} from "../index";
+import { PublishRefusedError, PublishUnknownError, Topic } from "../index";
 import { anError } from "../test-support/an-error";
 import { confirmHeld } from "../test-support/confirm-held";
 import { connectedBroker } from "../test-support/connected-broker";
@@ -138,7 +133,7 @@ describe(Dispatcher, () => {
 				expect(await rejectionOf(emitted)).toEqual(
 					anError(PublishUnknownError, {
 						reason: "deadline",
-						eventId: new EventId({ producer: "test", value: "e-0000" }),
+						eventId: "e-0000",
 					}),
 				);
 			});
@@ -256,10 +251,7 @@ describe(Dispatcher, () => {
 				expect(await sent[PUBLISH_WINDOW_MAX_COUNT]).toEqual(
 					anError(PublishRefusedError, {
 						reason: "window-full",
-						eventId: new EventId({
-							producer: "test",
-							value: `e-${PUBLISH_WINDOW_MAX_COUNT}`,
-						}),
+						eventId: `e-${PUBLISH_WINDOW_MAX_COUNT}`,
 					}),
 				);
 				expect(heldEventIds(broker)).not.toContain(

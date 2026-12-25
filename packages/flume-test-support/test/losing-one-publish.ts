@@ -52,6 +52,6 @@ export class LosingOnePublish extends BrokerDecorator {
 		this.lost = true;
 		await this.healthy.deliverFresh(this.broadcast, { id: "lost", body });
 
-		throw new PublishUnknownError("deadline", eventId);
+		throw new PublishUnknownError("deadline", { topic, eventId });
 	}
 }

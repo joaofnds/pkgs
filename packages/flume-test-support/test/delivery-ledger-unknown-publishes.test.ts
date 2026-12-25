@@ -60,7 +60,7 @@ describe(DeliveryLedger, () => {
 				wrap: (inner) =>
 					new RefusingBroker(
 						inner,
-						(eventId) => new PublishUnknownError("deadline", eventId),
+						(event) => new PublishUnknownError("deadline", event),
 					),
 			});
 
@@ -430,7 +430,7 @@ describe(DeliveryLedger, () => {
 				wrap: (inner) =>
 					new RefusingBroker(
 						inner,
-						(eventId) => new PublishUnknownError("deadline", eventId),
+						(event) => new PublishUnknownError("deadline", event),
 					),
 			});
 

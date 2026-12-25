@@ -1,5 +1,4 @@
 import { DeadLetter, ParkingCause } from "../domain/dead-letter";
-import { EventId } from "../domain/event-id";
 import { FrameTooLargeError } from "../domain/frame-too-large-error";
 import { InvalidDeadLetterError } from "../domain/invalid-dead-letter-error";
 import { TruncatedDeadLetterError } from "../domain/truncated-dead-letter-error";
@@ -12,7 +11,8 @@ export interface ParkedDeadLetter {
 	readonly cause: ParkingCause;
 	readonly deliveryCount: number;
 	readonly parkedAt: Date;
-	readonly eventId?: EventId;
+	readonly eventId?: string;
+	readonly producer?: string;
 	readonly size: number;
 	/** Shorter than `size` when the message was too large to park whole. */
 	readonly body: Bytes;
@@ -56,7 +56,10 @@ export function parkedMessage(entry: ParkedEntry): ParkedMessage {
 		cause: letter.details.source.cause,
 		deliveryCount: letter.details.deliveryCount,
 		parkedAt: letter.details.parkedAt,
-		...(letter.eventId && { eventId: letter.eventId }),
+		...(letter.eventId && {
+			eventId: letter.eventId.value,
+			producer: letter.eventId.producer,
+		}),
 		size: letter.size,
 		body: letter.body,
 	};

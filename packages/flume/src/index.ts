@@ -155,6 +155,7 @@ export type {
 	ConsumerOutcome,
 	ConsumerState,
 } from "./ports/consumer-observation";
+export type { EmittedEvent } from "./ports/emitted-event";
 export type { FailureObservation } from "./ports/failure-observation";
 export type { FlumeInstance } from "./ports/flume-instance";
 export { InvalidTimerDelayError } from "./ports/invalid-timer-delay-error";

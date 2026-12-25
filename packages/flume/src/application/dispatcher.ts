@@ -8,6 +8,7 @@ import { Topic } from "../domain/topic";
 import { Deadline } from "../mechanism/deadline";
 import { Clock } from "../ports/clock";
 import { Bytes, Codec } from "../ports/codec";
+import { EmittedEvent } from "../ports/emitted-event";
 import { PayloadTooLargeError } from "../ports/payload-too-large-error";
 import { isPublishFailure, PublishFailure } from "../ports/publish-failure";
 import { PublishRefusedError } from "../ports/publish-refused-error";
@@ -32,8 +33,7 @@ export interface DispatcherOptions {
 }
 
 interface Sending {
-	readonly topic: Topic;
-	readonly id: EventId;
+	readonly event: EmittedEvent;
 	readonly frame: Bytes;
 	readonly deadline: Deadline;
 }
@@ -90,30 +90,33 @@ export class Dispatcher {
 		encodePayload: () => Bytes,
 	): Promise<void> {
 		const deadline = new Deadline(this.clock, this.publishDeadlineMs);
-		const id = new EventId({
-			producer: this.producer,
-			value: publishId(options, this.random),
-		});
+		const event: EmittedEvent = {
+			topic,
+			eventId: new EventId({
+				producer: this.producer,
+				value: publishId(options, this.random),
+			}),
+		};
 
 		try {
-			const frame = this.frame(id, encodePayload);
+			const frame = this.frame(event, encodePayload);
 			const unread = () => {
-				throw new PublishRefusedError("record-unavailable", id);
+				throw new PublishRefusedError("record-unavailable", event);
 			};
 
 			if (!this.topics.declared(topic)) {
-				await this.within(this.topics.confirm(topic, id), deadline, unread);
+				await this.within(this.topics.confirm(event), deadline, unread);
 			}
 
 			if (this.topics.caps(topic)) {
-				await this.within(this.topics.admit(topic, id), deadline, unread);
+				await this.within(this.topics.admit(event), deadline, unread);
 			}
 
-			await this.send({ topic, id, frame, deadline });
+			await this.send({ event, frame, deadline });
 		} catch (cause) {
 			if (!isPublishFailure(cause)) throw cause;
 
-			const failure = await this.explained(topic, cause, deadline);
+			const failure = await this.explained(event, cause, deadline);
 
 			this.probe.publishFailed(topic, failure);
 
@@ -123,10 +126,10 @@ export class Dispatcher {
 		this.probe.published(topic);
 	}
 
-	private frame(id: EventId, encodePayload: () => Bytes): Bytes {
+	private frame(event: EmittedEvent, encodePayload: () => Bytes): Bytes {
 		try {
 			return new Envelope({
-				id,
+				id: event.eventId,
 				dispatchedAt: this.clock.now(),
 				payload: encodePayload(),
 			}).toBytes();
@@ -135,39 +138,39 @@ export class Dispatcher {
 				cause instanceof PayloadTooLargeError ||
 				cause instanceof FrameTooLargeError
 			) {
-				throw new PublishRejectedError("frame-too-large", id, cause);
+				throw new PublishRejectedError("frame-too-large", event, cause);
 			}
 
 			throw cause;
 		}
 	}
 
-	private async send({ topic, id, frame, deadline }: Sending): Promise<void> {
+	private async send({ event, frame, deadline }: Sending): Promise<void> {
 		try {
 			const reservation = await this.window.admit(
 				frame.byteLength,
-				id,
+				event,
 				deadline,
 			);
 			const sending = Promise.try(() =>
-				this.publisher.publish(topic, frame, id),
+				this.publisher.publish(event.topic, frame, event.eventId),
 			);
 			const release = () => reservation.release();
 
 			sending.then(release, release);
 
 			await this.within(sending, deadline, () => {
-				throw new PublishUnknownError("deadline", id);
+				throw new PublishUnknownError("deadline", event);
 			});
 		} catch (cause) {
 			if (isPublishFailure(cause)) throw cause;
 
-			throw new PublishUnknownError("unclassified", id, cause);
+			throw new PublishUnknownError("unclassified", event, cause);
 		}
 	}
 
 	private async explained(
-		topic: Topic,
+		event: EmittedEvent,
 		failure: PublishFailure,
 		deadline: Deadline,
 	): Promise<PublishFailure> {
@@ -179,7 +182,7 @@ export class Dispatcher {
 		}
 
 		return this.within<PublishFailure>(
-			this.topics.explainLoss(topic, failure),
+			this.topics.explainLoss(event, failure),
 			deadline,
 			() => failure,
 		);

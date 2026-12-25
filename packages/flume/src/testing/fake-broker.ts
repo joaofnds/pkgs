@@ -11,6 +11,7 @@ import {
 	MemoryUse,
 	PreparedConsumer,
 } from "../ports/consumer";
+import { EmittedEvent } from "../ports/emitted-event";
 import { FlumeInstance } from "../ports/flume-instance";
 import { ParkingStore } from "../ports/parking-store";
 import {
@@ -74,7 +75,7 @@ export class FakeBroker implements Broker {
 	private memoryUse?: MemoryUse;
 	private holdingPublishes = false;
 	private deduplicating = false;
-	private publishFailure?: (eventId: EventId) => Error;
+	private publishFailure?: (event: EmittedEvent) => Error;
 	private prepareHold?: (sub: Subscription) => boolean;
 	private prepareFailure?: PrepareFailure;
 
@@ -289,11 +290,11 @@ export class FakeBroker implements Broker {
 	}
 
 	refusePublishes(cause: PublishRefusedReason): void {
-		this.publishFailure = (eventId) => new PublishRefusedError(cause, eventId);
+		this.publishFailure = (event) => new PublishRefusedError(cause, event);
 	}
 
 	rejectPublishes(cause: PublishRejectedReason): void {
-		this.publishFailure = (eventId) => new PublishRejectedError(cause, eventId);
+		this.publishFailure = (event) => new PublishRejectedError(cause, event);
 	}
 
 	holdPublishes(): void {
@@ -309,20 +310,22 @@ export class FakeBroker implements Broker {
 	}
 
 	async publish(topic: Topic, body: Bytes, eventId: EventId): Promise<void> {
-		if (!this.connected) throw new PublishRefusedError("disconnected", eventId);
+		const event: EmittedEvent = { topic, eventId };
 
-		if (this.publishFailure) throw this.publishFailure(eventId);
+		if (!this.connected) throw new PublishRefusedError("disconnected", event);
+
+		if (this.publishFailure) throw this.publishFailure(event);
 
 		if (this.holdingPublishes) {
 			await this.held.hold(new HeldPublish(topic, body));
 		}
 
 		if (!this.server.hasTopic(topic)) {
-			throw new PublishRejectedError("lost", eventId);
+			throw new PublishRejectedError("lost", event);
 		}
 
 		if (this.server.isFull(topic, body)) {
-			throw new PublishRefusedError("full", eventId);
+			throw new PublishRefusedError("full", event);
 		}
 
 		const nowMs = this.clock.now().getTime();

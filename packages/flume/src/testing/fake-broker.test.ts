@@ -279,13 +279,17 @@ describe(FakeBroker, () => {
 			);
 
 			expect(await rejectionOf(publishing)).toEqual(
-				anError(PublishRejectedError, { reason: "lost", eventId }),
+				anError(PublishRejectedError, {
+					reason: "lost",
+					topic: "a",
+					eventId: eventId.value,
+				}),
 			);
 		});
 	});
 
 	describe("when a test makes publishes fail", () => {
-		it("refuses one with the seeded cause and the event id, recording nothing", async () => {
+		it("refuses one with the seeded cause, the topic and the event id, recording nothing", async () => {
 			broker.refusePublishes("disconnected");
 
 			const publishing = broker.publish(
@@ -297,13 +301,14 @@ describe(FakeBroker, () => {
 			expect(await rejectionOf(publishing)).toEqual(
 				anError(PublishRefusedError, {
 					reason: "disconnected",
-					eventId,
+					topic: "a",
+					eventId: eventId.value,
 				}),
 			);
 			expect(broker.published).toHaveLength(0);
 		});
 
-		it("rejects one with the seeded cause and the event id, recording nothing", async () => {
+		it("rejects one with the seeded cause, the topic and the event id, recording nothing", async () => {
 			broker.rejectPublishes("not-declared");
 
 			const publishing = broker.publish(
@@ -315,7 +320,8 @@ describe(FakeBroker, () => {
 			expect(await rejectionOf(publishing)).toEqual(
 				anError(PublishRejectedError, {
 					reason: "not-declared",
-					eventId,
+					topic: "a",
+					eventId: eventId.value,
 				}),
 			);
 			expect(broker.published).toHaveLength(0);

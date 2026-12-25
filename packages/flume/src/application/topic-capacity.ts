@@ -1,8 +1,8 @@
-import { EventId } from "../domain/event-id";
 import { Topic } from "../domain/topic";
 import { TopicSettings } from "../domain/topic-entry";
 import { Deadline } from "../mechanism/deadline";
 import { Clock } from "../ports/clock";
+import { EmittedEvent } from "../ports/emitted-event";
 import { PublishRefusedError } from "../ports/publish-refused-error";
 import { TopologyStore } from "../ports/topology-store";
 import { publishFailureOfRead } from "./publish-failure-of-read";
@@ -37,20 +37,20 @@ export class TopicCapacity {
 		return !this.store.capsTopicEntries && this.limits.has(topic.name);
 	}
 
-	async admit(topic: Topic, eventId: EventId): Promise<void> {
-		const maxEntries = this.limits.get(topic.name);
+	async admit(event: EmittedEvent): Promise<void> {
+		const maxEntries = this.limits.get(event.topic.name);
 		if (maxEntries === undefined) return;
 
-		const length = await this.readLength(topic, eventId);
+		const length = await this.readLength(event);
 
-		if (length >= maxEntries) throw new PublishRefusedError("full", eventId);
+		if (length >= maxEntries) throw new PublishRefusedError("full", event);
 	}
 
-	private async readLength(topic: Topic, eventId: EventId): Promise<number> {
+	private async readLength(event: EmittedEvent): Promise<number> {
 		try {
-			return await this.length(topic);
+			return await this.length(event.topic);
 		} catch (cause) {
-			throw publishFailureOfRead(cause, eventId);
+			throw publishFailureOfRead(cause, event);
 		}
 	}
 

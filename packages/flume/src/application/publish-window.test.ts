@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 import { EventId } from "../domain/event-id";
+import { Topic } from "../domain/topic";
 import { Deadline } from "../mechanism/deadline";
+import { EmittedEvent } from "../ports/emitted-event";
 import { rejectionOf } from "../test-support/rejection-of";
 import { settlesWithinATurn } from "../test-support/settles-within-a-turn";
 import { FakeClock } from "../testing/fake-clock";
@@ -8,7 +10,10 @@ import { PublishWindow } from "./publish-window";
 
 describe(PublishWindow, () => {
 	const MIB = 1024 * 1024;
-	const eventId = new EventId({ producer: "billing", value: "e-1" });
+	const event: EmittedEvent = {
+		topic: new Topic("orders"),
+		eventId: new EventId({ producer: "billing", value: "e-1" }),
+	};
 	let clock: FakeClock;
 	let deadline: Deadline;
 	let window: PublishWindow;
@@ -21,7 +26,7 @@ describe(PublishWindow, () => {
 
 	it("holds 1,024 publishes at once", async () => {
 		const admissions = Array.from({ length: 1_025 }, () =>
-			window.admit(1, eventId, deadline),
+			window.admit(1, event, deadline),
 		);
 
 		expect({
@@ -31,8 +36,8 @@ describe(PublishWindow, () => {
 	});
 
 	it("holds 2 MiB at once", async () => {
-		const filling = window.admit(2 * MIB, eventId, deadline);
-		const next = window.admit(1, eventId, deadline);
+		const filling = window.admit(2 * MIB, event, deadline);
+		const next = window.admit(1, event, deadline);
 
 		expect({
 			filling: await settlesWithinATurn(filling),
@@ -41,9 +46,9 @@ describe(PublishWindow, () => {
 	});
 
 	it("admits as many waiting publishes as a release makes room for", async () => {
-		const held = await window.admit(2 * MIB, eventId, deadline);
-		const fitting = window.admit(MIB, eventId, deadline);
-		const over = window.admit(MIB + 1, eventId, deadline);
+		const held = await window.admit(2 * MIB, event, deadline);
+		const fitting = window.admit(MIB, event, deadline);
+		const over = window.admit(MIB + 1, event, deadline);
 
 		held.release();
 
@@ -54,8 +59,8 @@ describe(PublishWindow, () => {
 	});
 
 	it("leaves no timer behind once a waiting publish is admitted", async () => {
-		const held = await window.admit(2 * MIB, eventId, deadline);
-		const waiting = window.admit(MIB, eventId, deadline);
+		const held = await window.admit(2 * MIB, event, deadline);
+		const waiting = window.admit(MIB, event, deadline);
 
 		held.release();
 		await waiting;
@@ -64,25 +69,25 @@ describe(PublishWindow, () => {
 	});
 
 	it("has all its room again once an admitted publish that waited is released", async () => {
-		const held = await window.admit(2 * MIB, eventId, deadline);
-		const waiting = window.admit(MIB, eventId, deadline);
+		const held = await window.admit(2 * MIB, event, deadline);
+		const waiting = window.admit(MIB, event, deadline);
 		held.release();
 		const admitted = await waiting;
 
 		admitted.release();
 
 		expect(
-			await settlesWithinATurn(window.admit(2 * MIB, eventId, deadline)),
+			await settlesWithinATurn(window.admit(2 * MIB, event, deadline)),
 		).toBe(true);
 	});
 
 	describe("when a waiting publish reaches its deadline", () => {
 		it("admits a smaller one behind it", async () => {
-			await window.admit(MIB, eventId, deadline);
+			await window.admit(MIB, event, deadline);
 			const refused = rejectionOf(
-				window.admit(2 * MIB, eventId, new Deadline(clock, 100)),
+				window.admit(2 * MIB, event, new Deadline(clock, 100)),
 			);
-			const smaller = window.admit(MIB, eventId, deadline);
+			const smaller = window.admit(MIB, event, deadline);
 
 			clock.advance(100);
 			await refused;
@@ -91,9 +96,9 @@ describe(PublishWindow, () => {
 		});
 
 		it("never takes the room it waited for", async () => {
-			const held = await window.admit(2 * MIB, eventId, deadline);
+			const held = await window.admit(2 * MIB, event, deadline);
 			const refused = rejectionOf(
-				window.admit(2 * MIB, eventId, new Deadline(clock, 100)),
+				window.admit(2 * MIB, event, new Deadline(clock, 100)),
 			);
 			clock.advance(100);
 			await refused;
@@ -101,7 +106,7 @@ describe(PublishWindow, () => {
 			held.release();
 
 			expect(
-				await settlesWithinATurn(window.admit(2 * MIB, eventId, deadline)),
+				await settlesWithinATurn(window.admit(2 * MIB, event, deadline)),
 			).toBe(true);
 		});
 	});

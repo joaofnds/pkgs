@@ -1,13 +1,18 @@
 import { describe, expect, it } from "bun:test";
 import {
+	EmittedEvent,
 	EventId,
 	PublishRefusedError,
 	PublishRejectedError,
+	Topic,
 } from "@joaofnds/flume";
 import { ErrorReply } from "redis";
 import { publishFailureOf } from "./publish-failure";
 
-const eventId = new EventId({ producer: "billing", value: "e-1" });
+const event: EmittedEvent = {
+	topic: new Topic("orders"),
+	eventId: new EventId({ producer: "billing", value: "e-1" }),
+};
 
 describe(publishFailureOf, () => {
 	it.each([
@@ -20,7 +25,7 @@ describe(publishFailureOf, () => {
 	])("refuses the emit as unavailable for %s", (message) => {
 		const reply = new ErrorReply(message);
 
-		expect(publishFailureOf(reply, eventId)).toEqual(
+		expect(publishFailureOf(reply, event)).toEqual(
 			expect.objectContaining({
 				constructor: PublishRefusedError,
 				reason: "unavailable",
@@ -33,14 +38,14 @@ describe(publishFailureOf, () => {
 		{ message: "NOPERM this user has no permissions", reason: "permission" },
 		{ message: "WRONGTYPE Operation against a key", reason: "lost" },
 	])("rejects the emit as $reason for $message", ({ message, reason }) => {
-		expect(publishFailureOf(new ErrorReply(message), eventId)).toEqual(
+		expect(publishFailureOf(new ErrorReply(message), event)).toEqual(
 			expect.objectContaining({ constructor: PublishRejectedError, reason }),
 		);
 	});
 
 	it("refuses the emit as memory for an OOM reply", () => {
 		expect(
-			publishFailureOf(new ErrorReply("OOM command not allowed"), eventId),
+			publishFailureOf(new ErrorReply("OOM command not allowed"), event),
 		).toEqual(
 			expect.objectContaining({
 				constructor: PublishRefusedError,
@@ -52,6 +57,6 @@ describe(publishFailureOf, () => {
 	it("passes on a reply no code it knows names", () => {
 		const reply = new ErrorReply("ERR an error no code names");
 
-		expect(publishFailureOf(reply, eventId)).toBe(reply);
+		expect(publishFailureOf(reply, event)).toBe(reply);
 	});
 });

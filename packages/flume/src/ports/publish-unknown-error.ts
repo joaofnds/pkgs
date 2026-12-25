@@ -1,17 +1,22 @@
-import { EventId } from "../domain/event-id";
-import { CausedError } from "./caused-error";
+import { EmittedEvent } from "./emitted-event";
+import { PublishError } from "./publish-error";
 
 export type PublishUnknownReason = "deadline" | "unclassified";
 
-export class PublishUnknownError extends CausedError {
-	constructor(reason: "deadline", eventId: EventId);
-	constructor(reason: "unclassified", eventId: EventId, cause: unknown);
+const MEANING: Readonly<Record<PublishUnknownReason, string>> = {
+	deadline: "nothing confirmed it in time",
+	unclassified: "the publish failed without saying whether it was stored",
+};
+
+export class PublishUnknownError extends PublishError {
+	constructor(reason: "deadline", event: EmittedEvent);
+	constructor(reason: "unclassified", event: EmittedEvent, cause: unknown);
 	constructor(
 		readonly reason: PublishUnknownReason,
-		readonly eventId: EventId,
+		event: EmittedEvent,
 		cause?: unknown,
 	) {
-		super(`publish outcome unknown: ${reason}`, cause);
+		super(event, `may be stored (${reason}): ${MEANING[reason]}`, cause);
 		this.name = "PublishUnknownError";
 	}
 }

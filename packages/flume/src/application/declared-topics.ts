@@ -1,8 +1,8 @@
-import { EventId } from "../domain/event-id";
 import { Topic } from "../domain/topic";
 import { TopicEntry, TopicSettings } from "../domain/topic-entry";
 import { UnreadableRecordEntryError } from "../domain/unreadable-record-entry-error";
 import { Clock } from "../ports/clock";
+import { EmittedEvent } from "../ports/emitted-event";
 import { PublishRejectedError } from "../ports/publish-rejected-error";
 import { StoredEntry, TopologyStore } from "../ports/topology-store";
 import { publishFailureOfRead } from "./publish-failure-of-read";
@@ -44,46 +44,45 @@ export class DeclaredTopics {
 		this.sweeper.govern(retentions);
 	}
 
-	async confirm(topic: Topic, eventId: EventId): Promise<void> {
-		const entry = await this.maybeEntry(topic, eventId);
+	async confirm(event: EmittedEvent): Promise<void> {
+		const entry = await this.maybeEntry(event);
 		if (entry === undefined) {
-			throw new PublishRejectedError("not-declared", eventId);
+			throw new PublishRejectedError("not-declared", event);
 		}
 
 		if (entry.state === "retired") {
-			throw new PublishRejectedError("retired", eventId);
+			throw new PublishRejectedError("retired", event);
 		}
 
-		this.govern(new Map([[topic.name, entry.settings]]));
-		this.add(topic);
+		this.govern(new Map([[event.topic.name, entry.settings]]));
+		this.add(event.topic);
 	}
 
 	caps(topic: Topic): boolean {
 		return this.capacity.caps(topic);
 	}
 
-	admit(topic: Topic, eventId: EventId): Promise<void> {
-		return this.capacity.admit(topic, eventId);
+	admit(event: EmittedEvent): Promise<void> {
+		return this.capacity.admit(event);
 	}
 
 	async explainLoss(
-		topic: Topic,
+		event: EmittedEvent,
 		loss: PublishRejectedError,
 	): Promise<PublishRejectedError> {
-		const recorded = await this.recorded(topic, loss.eventId);
+		const recorded = await this.recorded(event);
 		if (recorded === "active" || recorded === "unknown") return loss;
 
-		this.forget(topic);
+		this.forget(event.topic);
 
-		return new PublishRejectedError(recorded, loss.eventId);
+		return new PublishRejectedError(recorded, event);
 	}
 
 	private async recorded(
-		topic: Topic,
-		eventId: EventId,
+		event: EmittedEvent,
 	): Promise<"active" | "retired" | "not-declared" | "unknown"> {
 		try {
-			const entry = await this.maybeEntry(topic, eventId);
+			const entry = await this.maybeEntry(event);
 			return entry?.state ?? "not-declared";
 		} catch {
 			return "unknown";
@@ -91,28 +90,27 @@ export class DeclaredTopics {
 	}
 
 	private async maybeEntry(
-		topic: Topic,
-		eventId: EventId,
+		event: EmittedEvent,
 	): Promise<TopicEntry | undefined> {
-		const stored = await this.read(topic, eventId);
+		const stored = await this.read(event);
 		if (stored.kind === "absent") return undefined;
 
 		try {
 			return TopicEntry.decode(stored.bytes);
 		} catch (cause) {
 			if (cause instanceof UnreadableRecordEntryError) {
-				throw new PublishRejectedError(cause.reason, eventId, cause);
+				throw new PublishRejectedError(cause.reason, event, cause);
 			}
 
 			throw cause;
 		}
 	}
 
-	private async read(topic: Topic, eventId: EventId): Promise<StoredEntry> {
+	private async read(event: EmittedEvent): Promise<StoredEntry> {
 		try {
-			return await this.store.readEntry({ kind: "topic", topic });
+			return await this.store.readEntry({ kind: "topic", topic: event.topic });
 		} catch (cause) {
-			throw publishFailureOfRead(cause, eventId);
+			throw publishFailureOfRead(cause, event);
 		}
 	}
 }

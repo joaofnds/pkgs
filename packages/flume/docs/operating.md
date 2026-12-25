@@ -47,12 +47,48 @@ A service can also start with `flume.start({ declare: "verify" })`, after a depl
 never declared as `not-declared`. It still creates the position of its own instance on a
 broadcast subscription, so its credentials need that right.
 
+## Why an emit failed
+
+`emit` rejects with one of three errors. The error says whether the event was stored, and
+its `reason` says why.
+
+A `PublishRefusedError` stored nothing, and the same emit can succeed later.
+
+| `reason` | Meaning | Response |
+| --- | --- | --- |
+| `disconnected` | The connection is down. | Emit again. Flume reconnects by itself. |
+| `unavailable` | The server answered that it cannot store events now, such as while it loads or fails over. | Emit again. |
+| `window-full` | 1,024 emits or 2 MiB were unanswered until this one's deadline. | Await your emits, or run more instances. |
+| `full` | The topic holds as many events or bytes as its retention allows. | Find the subscription that fell behind, or raise the limit. |
+| `memory` | The server is close to its memory limit. | Free memory on the server or give it more. |
+| `eviction-policy` | The server's policy can delete events to make room. | Set the policy your adapter's guide asks for. |
+| `record-unavailable` | The topic's record could not be read. | Emit again. If it stays, look at the `cause`. |
+
+A `PublishRejectedError` stored nothing, and the same emit fails until you fix the cause.
+
+| `reason` | Meaning | Response |
+| --- | --- | --- |
+| `not-declared` | No service has declared the topic. | Check the topic's name. The service that owns it registers it with `topic()` and starts or runs `declare()`. |
+| `retired` | A deploy step retired the topic. | Stop emitting to it. |
+| `lost` | The topic was declared, and something other than Flume deleted it. | Run `declare({ recreate: [{ topic }] })`. |
+| `frame-too-large` | The payload is over 60 KiB. | Store it elsewhere and emit a reference. |
+| `permission` | The server denied the credentials. | Grant the rights your adapter's guide lists. |
+| `unsupported-record-version` | A newer Flume wrote the topic's record. | Upgrade this service. |
+| `invalid-record` | Flume cannot read the topic's record. | Something else wrote to Flume's keys. Look at the `cause`. |
+
+A `PublishUnknownError` may have stored the event. Emit it again with the same `id`.
+
+| `reason` | Meaning |
+| --- | --- |
+| `deadline` | Nothing confirmed the event within `publishDeadlineMs`. |
+| `unclassified` | The publish failed in a way that does not say. The `cause` holds the error. |
+
 ## Parked events wait for you
 
 ```ts
 for (const message of await flume.parked(target, { limit: 100 })) {
   if (message.kind === "undecodable") console.log(message.error);
-  else console.log(message.cause, message.deliveryCount, message.eventId?.value);
+  else console.log(message.cause, message.deliveryCount, message.eventId);
 }
 
 const { moved, skipped } = await flume.redrive(target, { limit: 100 });

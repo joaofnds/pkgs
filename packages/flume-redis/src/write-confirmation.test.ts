@@ -1,9 +1,17 @@
 import { beforeEach, describe, expect, it } from "bun:test";
-import { EventId, PublishUnknownError } from "@joaofnds/flume";
+import {
+	EmittedEvent,
+	EventId,
+	PublishUnknownError,
+	Topic,
+} from "@joaofnds/flume";
 import { nextTurn, rejectionOf } from "@joaofnds/flume-test-support";
 import { WriteConfirmation } from "./write-confirmation";
 
-const eventId = new EventId({ producer: "billing", value: "e-1" });
+const event: EmittedEvent = {
+	topic: new Topic("orders"),
+	eventId: new EventId({ producer: "billing", value: "e-1" }),
+};
 
 describe(WriteConfirmation, () => {
 	let questions: PromiseWithResolvers<boolean>[];
@@ -22,8 +30,8 @@ describe(WriteConfirmation, () => {
 
 	it("asks once for the writes answered in one turn", async () => {
 		const confirmed = Promise.all([
-			confirmation.confirmed(eventId),
-			confirmation.confirmed(eventId),
+			confirmation.confirmed(event),
+			confirmation.confirmed(event),
 		]);
 		await nextTurn();
 		const asked = questions.length;
@@ -38,14 +46,14 @@ describe(WriteConfirmation, () => {
 		let first: Promise<void>;
 
 		beforeEach(async () => {
-			first = confirmation.confirmed(eventId);
+			first = confirmation.confirmed(event);
 			await nextTurn();
 		});
 
 		it("asks once for every later write, and only after that answer", async () => {
-			const second = confirmation.confirmed(eventId);
+			const second = confirmation.confirmed(event);
 			await nextTurn();
-			const third = confirmation.confirmed(eventId);
+			const third = confirmation.confirmed(event);
 			await nextTurn();
 			const askedMeanwhile = questions.length;
 
@@ -62,7 +70,7 @@ describe(WriteConfirmation, () => {
 			questions[0]?.reject(new Error("read ECONNRESET"));
 			await rejectionOf(first);
 
-			const next = confirmation.confirmed(eventId);
+			const next = confirmation.confirmed(event);
 			await nextTurn();
 			questions[1]?.resolve(true);
 
@@ -74,7 +82,7 @@ describe(WriteConfirmation, () => {
 				const broken = new Error("read ECONNRESET");
 				const failures = Promise.all([
 					rejectionOf(first),
-					rejectionOf(confirmation.confirmed(eventId)),
+					rejectionOf(confirmation.confirmed(event)),
 				]);
 
 				questions[0]?.reject(broken);
@@ -86,13 +94,13 @@ describe(WriteConfirmation, () => {
 
 	describe("when the writes were not confirmed in time", () => {
 		it("rejects as unknown", async () => {
-			const rejection = rejectionOf(confirmation.confirmed(eventId));
+			const rejection = rejectionOf(confirmation.confirmed(event));
 			await nextTurn();
 
 			questions[0]?.resolve(false);
 
 			expect(await rejection).toEqual(
-				new PublishUnknownError("deadline", eventId),
+				new PublishUnknownError("deadline", event),
 			);
 		});
 	});

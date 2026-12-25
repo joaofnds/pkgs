@@ -1,4 +1,9 @@
-import { BrokerFactory, EventId, PublishUnknownError } from "@joaofnds/flume";
+import {
+	BrokerFactory,
+	EventId,
+	PublishUnknownError,
+	Topic,
+} from "@joaofnds/flume";
 import { TappedBroker } from "@joaofnds/flume-test-support";
 
 export function leavingEmitsUnknown(factory: BrokerFactory): BrokerFactory {
@@ -6,10 +11,10 @@ export function leavingEmitsUnknown(factory: BrokerFactory): BrokerFactory {
 		new TappedBroker(factory(instance), {
 			publish: () =>
 				Promise.reject(
-					new PublishUnknownError(
-						"deadline",
-						new EventId({ producer: "load", value: "unanswered" }),
-					),
+					new PublishUnknownError("deadline", {
+						topic: new Topic("load"),
+						eventId: new EventId({ producer: "load", value: "unanswered" }),
+					}),
 				),
 		});
 }

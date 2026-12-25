@@ -152,7 +152,7 @@ describe(FakeBroker, () => {
 			);
 
 			expect([error, broker.publishedTo(orders)]).toEqual([
-				new PublishRejectedError("lost", eventId),
+				new PublishRejectedError("lost", { topic: orders, eventId }),
 				[],
 			]);
 		});
@@ -212,7 +212,7 @@ describe(FakeBroker, () => {
 			confirmHeld(broker);
 
 			expect(await publishing).toEqual(
-				new PublishRejectedError("lost", eventId),
+				new PublishRejectedError("lost", { topic: orders, eventId }),
 			);
 		});
 

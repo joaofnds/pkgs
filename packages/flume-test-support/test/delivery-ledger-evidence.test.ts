@@ -180,7 +180,7 @@ describe(DeliveryLedger, () => {
 				wrap: (inner) =>
 					new RefusingBroker(
 						inner,
-						(eventId) => new PublishRefusedError("disconnected", eventId),
+						(event) => new PublishRefusedError("disconnected", event),
 					),
 			});
 			const charge = app.subscribe({ topic: ORDERS, name: CHARGE });

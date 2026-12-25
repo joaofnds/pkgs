@@ -204,7 +204,7 @@ describe(RedisBroker, () => {
 					refusal: expect.objectContaining({
 						constructor: PublishRejectedError,
 						reason: "lost",
-						eventId,
+						eventId: eventId.value,
 					}),
 					marker: 0,
 				});
@@ -344,7 +344,7 @@ describe(RedisBroker, () => {
 					rejection: expect.objectContaining({
 						constructor: PublishRejectedError,
 						reason: "permission",
-						eventId,
+						eventId: eventId.value,
 					}),
 					stored: 0,
 					marker: 0,
@@ -388,7 +388,7 @@ describe(RedisBroker, () => {
 					retry: expect.objectContaining({
 						constructor: PublishRejectedError,
 						reason: "lost",
-						eventId,
+						eventId: eventId.value,
 					}),
 					fresh: expect.objectContaining({
 						constructor: PublishRejectedError,
@@ -417,7 +417,7 @@ describe(RedisBroker, () => {
 					rejection: expect.objectContaining({
 						constructor: PublishRejectedError,
 						reason: "retired",
-						eventId,
+						eventId: eventId.value,
 					}),
 					stored: 0,
 				});

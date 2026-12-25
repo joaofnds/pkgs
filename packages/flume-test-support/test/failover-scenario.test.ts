@@ -126,9 +126,9 @@ describe(failoverScenario, () => {
 
 	it("counts an emit a read found stored after the failover", async () => {
 		const evidence = await drill.run({
-			...publishingAfterFailover(drill.controls, async (stored, eventId) => {
+			...publishingAfterFailover(drill.controls, async (stored, event) => {
 				await stored();
-				throw new PublishUnknownError("deadline", eventId);
+				throw new PublishUnknownError("deadline", event);
 			}),
 			storedEvents: { has: async () => true },
 		});
@@ -318,8 +318,8 @@ describe(failoverScenario, () => {
 	describe("when the broker refuses every emit after the failover", () => {
 		it("reports none stored after it", async () => {
 			const evidence = await drill.run(
-				publishingAfterFailover(drill.controls, async (_stored, eventId) => {
-					throw new PublishRefusedError("unavailable", eventId);
+				publishingAfterFailover(drill.controls, async (_stored, event) => {
+					throw new PublishRefusedError("unavailable", event);
 				}),
 			);
 
@@ -334,8 +334,8 @@ describe(failoverScenario, () => {
 			);
 
 			const failure = await drill.failureOf({
-				...publishingAfterFailover(drill.controls, async (_stored, eventId) => {
-					throw new PublishUnknownError("deadline", eventId);
+				...publishingAfterFailover(drill.controls, async (_stored, event) => {
+					throw new PublishUnknownError("deadline", event);
 				}),
 				storedEvents: new FailingOnMiss(drill.controls.storedEvents, unread),
 			});

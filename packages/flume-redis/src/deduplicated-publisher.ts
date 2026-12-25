@@ -1,5 +1,6 @@
 import {
 	Bytes,
+	EmittedEvent,
 	EventId,
 	FlumeInstance,
 	MAX_PUBLISH_DEADLINE_MS,
@@ -33,7 +34,7 @@ interface Emit {
 	readonly entry: string;
 	readonly marker: string;
 	readonly fields: Record<string, Buffer>;
-	readonly eventId: EventId;
+	readonly event: EmittedEvent;
 }
 
 export interface DeduplicatedPublisherOptions {
@@ -58,21 +59,23 @@ export class DeduplicatedPublisher implements Publisher {
 	}
 
 	publish(topic: Topic, body: Bytes, eventId: EventId): Promise<void> {
+		const event: EmittedEvent = { topic, eventId };
 		const emit: Emit = {
 			stream: topicStreamKey(topic),
 			entry: topicEntryKey(topic),
 			marker: publishMarkerKey(topic, eventId),
 			fields: { [ENVELOPE_FIELD]: asBuffer(body) },
-			eventId,
+			event,
 		};
+
 		return this.pool
 			.run(async (link) => {
 				await this.store(link, emit);
-				await confirmationOf(link.connection, this.confirm).confirmed(eventId);
+				await confirmationOf(link.connection, this.confirm).confirmed(event);
 			})
 			.catch((cause: unknown) => {
 				if (cause instanceof DeduplicationWaitExceededError) {
-					throw new PublishRefusedError("unavailable", eventId, cause);
+					throw new PublishRefusedError("unavailable", event, cause);
 				}
 
 				throw cause;
@@ -91,7 +94,7 @@ export class DeduplicatedPublisher implements Publisher {
 				signals: [],
 			});
 		} catch (cause) {
-			throw rejectionOf(cause, emit.eventId);
+			throw rejectionOf(cause, emit.event);
 		}
 	}
 }
@@ -100,7 +103,7 @@ async function storeOnce(
 	link: RedisLink<RedisConnection>,
 	emit: Emit,
 ): Promise<void> {
-	if (!link.isOpen) throw new PublishRefusedError("disconnected", emit.eventId);
+	if (!link.isOpen) throw new PublishRefusedError("disconnected", emit.event);
 
 	const [, streamType, stored, marker] = await Promise.all([
 		link.connection.watch([emit.marker, emit.entry]),
@@ -109,16 +112,16 @@ async function storeOnce(
 		link.connection.get(emit.marker),
 	]);
 	if (stored.kind === "absent") {
-		throw new PublishRejectedError("lost", emit.eventId);
+		throw new PublishRejectedError("lost", emit.event);
 	}
 
 	const entry = TopicEntry.decode(stored.bytes);
 	if (entry.state === "retired") {
-		throw new PublishRejectedError("retired", emit.eventId);
+		throw new PublishRejectedError("retired", emit.event);
 	}
 
 	if (streamType !== "stream") {
-		throw new PublishRejectedError("lost", emit.eventId);
+		throw new PublishRejectedError("lost", emit.event);
 	}
 
 	if (marker === null) {
@@ -162,13 +165,13 @@ async function appendWithMarker(
 	// Left in place, the marker would answer a retry as stored.
 	await connection.del(emit.marker);
 
-	throw new PublishRejectedError("lost", emit.eventId, refusal);
+	throw new PublishRejectedError("lost", emit.event, refusal);
 }
 
-function rejectionOf(cause: unknown, eventId: EventId): unknown {
+function rejectionOf(cause: unknown, event: EmittedEvent): unknown {
 	if (cause instanceof UnreadableRecordEntryError) {
-		return new PublishRejectedError(cause.reason, eventId, cause);
+		return new PublishRejectedError(cause.reason, event, cause);
 	}
 
-	return publishFailureOf(cause, eventId);
+	return publishFailureOf(cause, event);
 }

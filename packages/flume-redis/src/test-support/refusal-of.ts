@@ -1,9 +1,12 @@
-import { EventId } from "@joaofnds/flume";
+import { EmittedEvent } from "@joaofnds/flume";
 import { RedisMemoryGuard } from "../redis-memory-guard";
 
-export function refusalOf(guard: RedisMemoryGuard, eventId: EventId): unknown {
+export function refusalOf(
+	guard: RedisMemoryGuard,
+	event: EmittedEvent,
+): unknown {
 	try {
-		guard.refuse(eventId);
+		guard.refuse(event);
 		return "admitted";
 	} catch (refusal) {
 		return refusal;

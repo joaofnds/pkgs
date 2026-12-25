@@ -123,6 +123,14 @@ describe(Flume, () => {
 			]);
 		});
 
+		it("names the namespace that emitted a parked event", async () => {
+			const listed = await flume.parked(target, { limit: 1 });
+
+			expect(listed).toEqual([
+				expect.objectContaining({ eventId: "first", producer: "billing" }),
+			]);
+		});
+
 		it("lists each original as the broker delivered it", async () => {
 			const listed = await flume.parked(target, { limit: 100 });
 
@@ -343,7 +351,7 @@ describe(Flume, () => {
 				parked.map(
 					(message) =>
 						message.kind === "dead-letter" && [
-							message.eventId?.value,
+							message.eventId,
 							message.deliveryCount,
 						],
 				),

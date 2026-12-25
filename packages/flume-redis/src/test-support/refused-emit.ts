@@ -1,10 +1,11 @@
 import { expect } from "bun:test";
-import { EventId, PublishRefusedError } from "@joaofnds/flume";
+import { EmittedEvent, PublishRefusedError } from "@joaofnds/flume";
 
-export function refusedEmit(reason: string, eventId: EventId): unknown {
+export function refusedEmit(reason: string, event: EmittedEvent): unknown {
 	return expect.objectContaining({
 		constructor: PublishRefusedError,
 		reason,
-		eventId,
+		topic: event.topic.name,
+		eventId: event.eventId.value,
 	});
 }

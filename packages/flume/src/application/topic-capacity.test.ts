@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 import { EventId } from "../domain/event-id";
 import { Topic } from "../domain/topic";
+import { EmittedEvent } from "../ports/emitted-event";
 import { PublishRefusedError } from "../ports/publish-refused-error";
 import { anError } from "../test-support/an-error";
 import { appendCopies } from "../test-support/append-copies";
@@ -15,7 +16,10 @@ import { TopicCapacity } from "./topic-capacity";
 
 describe(TopicCapacity, () => {
 	const topic = new Topic("orders");
-	const eventId = new EventId({ producer: "billing", value: "event-1" });
+	const event: EmittedEvent = {
+		topic,
+		eventId: new EventId({ producer: "billing", value: "event-1" }),
+	};
 	let server: FakeServer;
 	let clock: FakeClock;
 	let broker: FakeBroker;
@@ -30,7 +34,7 @@ describe(TopicCapacity, () => {
 		appendCopies(server, topic, 1);
 		const capacity = ordersCapacity({ maxEntries: 2, broker, clock });
 
-		const admitted = capacity.admit(topic, eventId);
+		const admitted = capacity.admit(event);
 
 		expect(await admitted).toBeUndefined();
 	});
@@ -39,21 +43,21 @@ describe(TopicCapacity, () => {
 		appendCopies(server, topic, 2);
 		const capacity = ordersCapacity({ maxEntries: 2, broker, clock });
 
-		const refusal = await rejectionOf(capacity.admit(topic, eventId));
+		const refusal = await rejectionOf(capacity.admit(event));
 
 		expect(refusal).toEqual(
-			anError(PublishRefusedError, { reason: "full", eventId }),
+			anError(PublishRefusedError, { reason: "full", eventId: "event-1" }),
 		);
 	});
 
 	it("admits on the length it read for one second", async () => {
 		appendCopies(server, topic, 1);
 		const capacity = ordersCapacity({ maxEntries: 2, broker, clock });
-		await capacity.admit(topic, eventId);
+		await capacity.admit(event);
 		appendCopies(server, topic, 1);
 		clock.advance(999);
 
-		const admitted = capacity.admit(topic, eventId);
+		const admitted = capacity.admit(event);
 
 		expect(await admitted).toBeUndefined();
 	});
@@ -61,14 +65,14 @@ describe(TopicCapacity, () => {
 	it("reads the length again after one second", async () => {
 		appendCopies(server, topic, 1);
 		const capacity = ordersCapacity({ maxEntries: 2, broker, clock });
-		await capacity.admit(topic, eventId);
+		await capacity.admit(event);
 		appendCopies(server, topic, 1);
 		clock.advance(1_000);
 
-		const refusal = await rejectionOf(capacity.admit(topic, eventId));
+		const refusal = await rejectionOf(capacity.admit(event));
 
 		expect(refusal).toEqual(
-			anError(PublishRefusedError, { reason: "full", eventId }),
+			anError(PublishRefusedError, { reason: "full", eventId: "event-1" }),
 		);
 	});
 
@@ -78,7 +82,7 @@ describe(TopicCapacity, () => {
 
 		capacity.govern(windowSettings(3_600_000, [topic]));
 
-		expect(await capacity.admit(topic, eventId)).toBeUndefined();
+		expect(await capacity.admit(event)).toBeUndefined();
 	});
 
 	describe("when the broker caps a topic's entries itself", () => {
@@ -99,10 +103,13 @@ describe(TopicCapacity, () => {
 			const capacity = ordersCapacity({ maxEntries: 2, broker, clock });
 			broker.dropConnection();
 
-			const refusal = await rejectionOf(capacity.admit(topic, eventId));
+			const refusal = await rejectionOf(capacity.admit(event));
 
 			expect(refusal).toEqual(
-				anError(PublishRefusedError, { reason: "disconnected", eventId }),
+				anError(PublishRefusedError, {
+					reason: "disconnected",
+					eventId: "event-1",
+				}),
 			);
 		});
 	});
@@ -114,12 +121,12 @@ describe(TopicCapacity, () => {
 			const capacity = ordersCapacity({ maxEntries: 2, broker, clock });
 			broker.failLengthReadsWith(failure);
 
-			const refusal = await rejectionOf(capacity.admit(topic, eventId));
+			const refusal = await rejectionOf(capacity.admit(event));
 
 			expect(refusal).toEqual(
 				anError(PublishRefusedError, {
 					reason: "record-unavailable",
-					eventId,
+					eventId: "event-1",
 					cause: failure,
 				}),
 			);
@@ -129,13 +136,13 @@ describe(TopicCapacity, () => {
 			appendCopies(server, topic, 2);
 			const capacity = ordersCapacity({ maxEntries: 2, broker, clock });
 			broker.failLengthReadsWith(failure);
-			await rejectionOf(capacity.admit(topic, eventId));
+			await rejectionOf(capacity.admit(event));
 			broker.restoreLengthReads();
 
-			const refusal = await rejectionOf(capacity.admit(topic, eventId));
+			const refusal = await rejectionOf(capacity.admit(event));
 
 			expect(refusal).toEqual(
-				anError(PublishRefusedError, { reason: "full", eventId }),
+				anError(PublishRefusedError, { reason: "full", eventId: "event-1" }),
 			);
 		});
 	});

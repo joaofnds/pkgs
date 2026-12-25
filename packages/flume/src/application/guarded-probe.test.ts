@@ -147,7 +147,7 @@ describe(GuardedProbe, () => {
 			call: (target) =>
 				target.publishFailed(
 					topic,
-					new PublishRefusedError("disconnected", eventId),
+					new PublishRefusedError("disconnected", { topic, eventId }),
 				),
 			recorded: (delegate) => delegate.publishFailedCalls,
 			expected: {
@@ -257,7 +257,7 @@ describe(GuardedProbe, () => {
 			() => {
 				probe.publishFailed(
 					topic,
-					new PublishRefusedError("disconnected", eventId),
+					new PublishRefusedError("disconnected", { topic, eventId }),
 				);
 				return delegate.publishFailedCalls[0].topic;
 			},
@@ -434,7 +434,7 @@ describe(GuardedProbe, () => {
 	});
 
 	it("observes a publish failure as its class, reason, message and event", () => {
-		const refusal = new PublishRefusedError("disconnected", eventId);
+		const refusal = new PublishRefusedError("disconnected", { topic, eventId });
 
 		probe.publishFailed(topic, refusal);
 

@@ -28,7 +28,8 @@ describe(NatsPublisher, () => {
 				expect.objectContaining({
 					constructor: PublishRefusedError,
 					reason: "full",
-					eventId,
+					topic: topic.name,
+					eventId: eventId.value,
 					cause,
 				}),
 			);

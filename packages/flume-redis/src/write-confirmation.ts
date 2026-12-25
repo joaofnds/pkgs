@@ -1,11 +1,11 @@
-import { EventId, PublishUnknownError } from "@joaofnds/flume";
+import { EmittedEvent, PublishUnknownError } from "@joaofnds/flume";
 import { RedisConfirmation } from "./redis-broker-options";
 import { RedisConnection, SOCKET_TIMEOUT_MS } from "./redis-connection";
 
 export const CONFIRMATION_TIMEOUT_MS = SOCKET_TIMEOUT_MS / 2;
 
 export interface Confirmation {
-	confirmed(eventId: EventId): Promise<void>;
+	confirmed(event: EmittedEvent): Promise<void>;
 }
 
 export class WriteConfirmation implements Confirmation {
@@ -14,10 +14,10 @@ export class WriteConfirmation implements Confirmation {
 
 	constructor(private readonly ask: () => Promise<boolean>) {}
 
-	async confirmed(eventId: EventId): Promise<void> {
+	async confirmed(event: EmittedEvent): Promise<void> {
 		this.next ??= this.round();
 		const stored = await this.next;
-		if (!stored) throw new PublishUnknownError("deadline", eventId);
+		if (!stored) throw new PublishUnknownError("deadline", event);
 	}
 
 	private async round(): Promise<boolean> {

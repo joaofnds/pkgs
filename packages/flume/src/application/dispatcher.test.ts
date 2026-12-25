@@ -3,7 +3,6 @@ import { Envelope } from "../domain/envelope";
 import { MAX_PAYLOAD_BYTES } from "../domain/frame-limits";
 import { DEFAULT_RETENTION_AGE_MS } from "../domain/retention";
 import {
-	EventId,
 	InvalidEnvelopeError,
 	JsonCodec,
 	PublishRefusedError,
@@ -302,7 +301,7 @@ describe(Dispatcher, () => {
 	] as const)("when %s", (_, fail, outcome, reason) => {
 		beforeEach(fail);
 
-		it("rejects naming the reason and the event id", async () => {
+		it("rejects naming the reason, the topic and the event", async () => {
 			const emitted = new Dispatcher(options).dispatch(topic, "order", {
 				id: "order-42",
 			});
@@ -310,7 +309,9 @@ describe(Dispatcher, () => {
 			expect(await rejectionOf(emitted)).toEqual(
 				anError<PublishRefusedError | PublishRejectedError>(outcome, {
 					reason,
-					eventId: new EventId({ producer: "test", value: "order-42" }),
+					topic: topic.name,
+					eventId: "order-42",
+					producer: "test",
 				}),
 			);
 			expect(broker.published).toHaveLength(0);
@@ -342,7 +343,7 @@ describe(Dispatcher, () => {
 				anError(PublishUnknownError, {
 					reason: "unclassified",
 					cause: boom,
-					eventId: new EventId({ producer: "test", value: "order-42" }),
+					eventId: "order-42",
 				}),
 			);
 		});

@@ -1,25 +1,25 @@
 import {
-	EventId,
+	EmittedEvent,
 	PublishRefusedError,
 	PublishRejectedError,
 } from "@joaofnds/flume";
 import { clearsByItself, isErrorCode } from "./reply-codes";
 
-export function publishFailureOf(cause: unknown, eventId: EventId): unknown {
+export function publishFailureOf(cause: unknown, event: EmittedEvent): unknown {
 	if (isErrorCode(cause, "NOPERM")) {
-		return new PublishRejectedError("permission", eventId, cause);
+		return new PublishRejectedError("permission", event, cause);
 	}
 
 	if (isErrorCode(cause, "OOM")) {
-		return new PublishRefusedError("memory", eventId, cause);
+		return new PublishRefusedError("memory", event, cause);
 	}
 
 	if (isErrorCode(cause, "WRONGTYPE")) {
-		return new PublishRejectedError("lost", eventId, cause);
+		return new PublishRejectedError("lost", event, cause);
 	}
 
 	if (clearsByItself(cause)) {
-		return new PublishRefusedError("unavailable", eventId, cause);
+		return new PublishRefusedError("unavailable", event, cause);
 	}
 
 	return cause;

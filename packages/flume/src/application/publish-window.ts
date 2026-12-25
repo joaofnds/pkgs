@@ -1,5 +1,5 @@
-import { EventId } from "../domain/event-id";
 import { Deadline } from "../mechanism/deadline";
+import { EmittedEvent } from "../ports/emitted-event";
 import { PublishRefusedError } from "../ports/publish-refused-error";
 
 export const PUBLISH_WINDOW_MAX_COUNT = 1_024;
@@ -21,7 +21,7 @@ export class PublishWindow {
 
 	admit(
 		bytes: number,
-		eventId: EventId,
+		event: EmittedEvent,
 		deadline: Deadline,
 	): Promise<PublishReservation> {
 		if (this.waiting.size === 0 && this.fits(bytes)) {
@@ -41,7 +41,7 @@ export class PublishWindow {
 
 			const cancelTimer = deadline.onExpiry(() => {
 				this.waiting.delete(publish);
-				reject(new PublishRefusedError("window-full", eventId));
+				reject(new PublishRefusedError("window-full", event));
 
 				this.admitWaiting();
 			});

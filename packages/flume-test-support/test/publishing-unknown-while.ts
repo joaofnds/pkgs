@@ -13,7 +13,7 @@ export function publishingUnknownWhile(
 			if (!unknown()) return publish(topic, body, eventId);
 
 			seen();
-			throw new PublishUnknownError("deadline", eventId);
+			throw new PublishUnknownError("deadline", { topic, eventId });
 		};
 
 		return broker;

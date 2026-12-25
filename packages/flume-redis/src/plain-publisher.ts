@@ -1,5 +1,6 @@
 import {
 	Bytes,
+	EmittedEvent,
 	EventId,
 	Publisher,
 	PublishRefusedError,
@@ -20,8 +21,10 @@ export class PlainPublisher implements Publisher {
 	) {}
 
 	async publish(topic: Topic, body: Bytes, eventId: EventId): Promise<void> {
+		const event: EmittedEvent = { topic, eventId };
+
 		if (!this.link.isOpen) {
-			throw new PublishRefusedError("disconnected", eventId);
+			throw new PublishRefusedError("disconnected", event);
 		}
 
 		const id = await this.link.connection
@@ -29,10 +32,10 @@ export class PlainPublisher implements Publisher {
 				[ENVELOPE_FIELD]: asBuffer(body),
 			})
 			.catch((cause: unknown) => {
-				throw publishFailureOf(cause, eventId);
+				throw publishFailureOf(cause, event);
 			});
-		if (id === null) throw new PublishRejectedError("lost", eventId);
+		if (id === null) throw new PublishRejectedError("lost", event);
 
-		await this.confirmation.confirmed(eventId);
+		await this.confirmation.confirmed(event);
 	}
 }

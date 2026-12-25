@@ -112,7 +112,8 @@ so an event can be parked after fewer runs than its maximum.
 | `PublishRejectedError` | no | Fix the cause. The topic is missing or retired, the event is over 60 KiB, or the credentials lack permission. |
 | `PublishUnknownError` | maybe | Retry with the same id, and expect a duplicate. |
 
-Each carries a `reason` and the `eventId`. Anything else `emit` throws is a mistake in the
+Each carries a `reason`, the `topic`, and the `eventId` with its `producer`. The
+[meaning of each reason](docs/operating.md#why-an-emit-failed) says what to do. Anything else `emit` throws is a mistake in the
 call, such as a name or an id that is not allowed, a payload that JSON cannot hold, or an
 emit before `start()` or after `stop()`, and nothing was sent.
 
@@ -124,7 +125,7 @@ try {
 } catch (error) {
   if (!isPublishFailure(error)) throw error;
 
-  console.error(error.name, error.reason, error.eventId.value);
+  console.error(error.name, error.reason, error.topic, error.eventId);
 }
 ```
 

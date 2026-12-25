@@ -92,7 +92,7 @@ describe(RedisBroker, () => {
 					rejection: expect.objectContaining({
 						constructor: PublishRejectedError,
 						reason: "permission",
-						eventId,
+						eventId: eventId.value,
 						cause: errorReply("NOPERM"),
 					}),
 					stored: 0,
@@ -147,7 +147,7 @@ describe(RedisBroker, () => {
 					expect.objectContaining({
 						constructor: PublishRefusedError,
 						reason: "disconnected",
-						eventId,
+						eventId: eventId.value,
 					}),
 				);
 			});

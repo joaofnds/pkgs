@@ -182,7 +182,7 @@ describe(NatsBroker, () => {
 					rejection: expect.objectContaining({
 						constructor: PublishRejectedError,
 						reason: "permission",
-						eventId,
+						eventId: eventId.value,
 						cause: deniedByServer(),
 					}),
 					stored: 0,
@@ -208,7 +208,7 @@ describe(NatsBroker, () => {
 					expect.objectContaining({
 						constructor: PublishRefusedError,
 						reason: "disconnected",
-						eventId,
+						eventId: eventId.value,
 					}),
 				);
 			});
@@ -230,7 +230,7 @@ describe(NatsBroker, () => {
 					expect.objectContaining({
 						constructor: PublishRejectedError,
 						reason: "lost",
-						eventId,
+						eventId: eventId.value,
 						cause: expect.objectContaining({ cause: expect.any(RequestError) }),
 					}),
 				);

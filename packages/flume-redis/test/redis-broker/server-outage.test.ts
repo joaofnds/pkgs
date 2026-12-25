@@ -203,7 +203,7 @@ describe(RedisBroker, () => {
 					refusal: expect.objectContaining({
 						constructor: PublishRefusedError,
 						reason: "unavailable",
-						eventId,
+						eventId: eventId.value,
 						cause: errorReply(reply),
 					}),
 					stored: 0,
