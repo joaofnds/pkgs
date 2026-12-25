@@ -56,6 +56,10 @@ jobs:
         with:
           bun-version: 1.4.4
 
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 26.13.1
+
       - run: bun install --frozen-lockfile
       - run: bun run nx test @joaofnds/flume-redis --output-style=static
 
@@ -76,6 +80,10 @@ jobs:
       - uses: oven-sh/setup-bun@v2.2.0
         with:
           bun-version: 1.4.4
+
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 26.13.1
 
       - run: bun install --frozen-lockfile
       - run: bun run nx test:maxmemory @joaofnds/flume-redis --output-style=static
@@ -98,6 +106,10 @@ jobs:
         with:
           bun-version: 1.4.4
 
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 26.13.1
+
       - run: bun install --frozen-lockfile
       - run: bun run nx test:node-size @joaofnds/flume-redis --output-style=static
 
@@ -119,6 +131,10 @@ jobs:
         with:
           bun-version: 1.4.4
 
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 26.13.1
+
       - run: bun install --frozen-lockfile
       - run: bun run nx test:command-placement @joaofnds/flume-redis --output-style=static
 
@@ -139,6 +155,10 @@ jobs:
       - uses: oven-sh/setup-bun@v2.2.0
         with:
           bun-version: 1.4.4
+
+      - uses: actions/setup-node@v7.1.0
+        with:
+          node-version: 26.13.1
 
       - run: bun install --frozen-lockfile
       - run: bun run nx test @joaofnds/flume-nats --output-style=static

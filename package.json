@@ -16,8 +16,7 @@
 		"version": "bun run nx release --skip-publish",
 		"publish": "bun run nx release publish",
 		"format": "bun fmt",
-		"check:node": "node --test scripts/*compatibility.test.cjs",
-		"nx": "bun node_modules/nx/dist/bin/nx.js"
+		"check:node": "node --test scripts/*compatibility.test.cjs"
 	},
 	"devDependencies": {
 		"@biomejs/biome": "^2.6.8",
