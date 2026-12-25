@@ -118,11 +118,14 @@ const records: Record<keyof Probe, Recording> = {
 	},
 	publishFailed: {
 		report: (probe) =>
-			probe.publishFailed({ name: "orders" }, { ...error, reason: "deadline" }),
+			probe.publishFailed(
+				{ name: "orders" },
+				{ ...error, reason: "deadline", eventId: "order-42" },
+			),
 		recorded: (probe) => probe.publishFailedCalls,
 		expected: {
 			topic: { name: "orders" },
-			failure: { ...error, reason: "deadline" },
+			failure: { ...error, reason: "deadline", eventId: "order-42" },
 		},
 	},
 	handled: {
