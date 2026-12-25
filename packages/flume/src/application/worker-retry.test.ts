@@ -235,9 +235,9 @@ describe(Worker, () => {
 
 				sub = sendEmail({ handler, maxAttempts: 3 });
 				await workers.running(sub);
-				handler.fail();
+				const succeed = handler.fail();
 				await broker.deliverFresh(sub, { id: "1", body });
-				handler.succeed();
+				succeed();
 
 				second = await broker.redeliver(sub, { id: "1", body, count: 2 });
 			});

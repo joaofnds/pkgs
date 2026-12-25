@@ -255,7 +255,7 @@ describe(Flume, () => {
 			await minimal.emit("orders", order);
 			await own.idle();
 
-			expect(handler.payloads()).toEqual([order]);
+			expect(handler.payloads).toEqual([order]);
 		});
 
 		it("writes the payload exactly as JSON.stringify writes it", async () => {

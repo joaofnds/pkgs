@@ -32,7 +32,7 @@ await testing.start();
 await testing.emit("order.placed", { cents: 4200 });
 await server.broker(testing.instanceId).idle();
 
-assert.deepEqual(handler.payloads(), [{ cents: 4200 }]);
+assert.deepEqual(handler.payloads, [{ cents: 4200 }]);
 ```
 
 `FakeClock` moves only when a test calls `advance`, so a retry or a deadline is a call
@@ -50,9 +50,11 @@ accept();
 await testing.emit("order.placed", { cents: 4200 });
 ```
 
+A `RecordingHandler` fails the same way. `handler.fail()` makes it throw until its undo
+is called, and `handler.fail(new PermanentFailure("card declined"))` chooses the error.
+
 Instances that share a `FakeServer` share one `FakeRandom` too, because it hands out
-their ids. `handler.fail()` makes a handler throw until `handler.succeed()`. Each of
-these fakes has a `reset()`, which makes it as new for the next test.
+their ids. Each of these fakes has a `reset()`, which makes it as new for the next test.
 
 ## Replacing a part
 

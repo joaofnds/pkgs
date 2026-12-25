@@ -161,12 +161,13 @@ describe(Worker, () => {
 	describe("when a probe attempts to settle or overwrite a failed delivery", () => {
 		let sub: Subscription;
 		let body: Bytes;
+		let succeed: () => void;
 
 		beforeEach(async () => {
 			sub = sendEmail({ handler });
 			await workers.running(sub, { probe: new MeddlingProbe() });
 			body = jsonEnvelope("original payload");
-			handler.fail();
+			succeed = handler.fail();
 		});
 
 		it("leaves the failed delivery nacked and unacknowledged", async () => {
@@ -181,11 +182,11 @@ describe(Worker, () => {
 
 		it("redelivers the original bytes", async () => {
 			await broker.deliverFresh(sub, { id: "1", body });
-			handler.succeed();
+			succeed();
 
 			await broker.redeliver(sub, { id: "1", body, count: 2 });
 
-			expect(handler.payloads()).toEqual([
+			expect(handler.payloads).toEqual([
 				"original payload",
 				"original payload",
 			]);

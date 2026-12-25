@@ -134,7 +134,7 @@ describe(Worker, () => {
 		it("hands each delivered event to the handler", async () => {
 			await broker.idle();
 
-			expect(handler.payloads()).toEqual([{ foo: "bar" }, { bar: "baz" }]);
+			expect(handler.payloads).toEqual([{ foo: "bar" }, { bar: "baz" }]);
 		});
 
 		it("hands the handler each event's own id", async () => {
@@ -227,8 +227,8 @@ describe(Worker, () => {
 			const msgTwo = await broker.deliverFresh(subTwo, { id: "1", body });
 
 			expect({
-				one: { ran: handlerOne.payloads(), settlement: settlementOf(msgOne) },
-				two: { ran: handlerTwo.payloads(), settlement: settlementOf(msgTwo) },
+				one: { ran: handlerOne.payloads, settlement: settlementOf(msgOne) },
+				two: { ran: handlerTwo.payloads, settlement: settlementOf(msgTwo) },
 			}).toEqual({
 				one: {
 					ran: [{ foo: "bar" }],

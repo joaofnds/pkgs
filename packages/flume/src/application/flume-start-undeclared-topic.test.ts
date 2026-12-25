@@ -115,7 +115,7 @@ describe(Flume, () => {
 				await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
 				await broker.idle();
 
-				expect(handler.payloads()).toEqual(["early"]);
+				expect(handler.payloads).toEqual(["early"]);
 			});
 
 			it("ends the subscription as lost when its position is deleted while it waits", async () => {
@@ -323,7 +323,7 @@ describe(Flume, () => {
 				await flume.start();
 				await broker.idle();
 
-				expect(handler.payloads()).toEqual(["one", "two"]);
+				expect(handler.payloads).toEqual(["one", "two"]);
 			});
 
 			describe("when the topic's record holds untilAcknowledged", () => {
@@ -388,7 +388,7 @@ describe(Flume, () => {
 						await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
 						await broker.idle();
 
-						expect(handler.payloads()).toEqual(["one", "two"]);
+						expect(handler.payloads).toEqual(["one", "two"]);
 					});
 				});
 			});
@@ -424,7 +424,7 @@ describe(Flume, () => {
 					await owner.emit("audit", "after");
 					await server.broker(later.instanceId).idle();
 
-					expect(handler.payloads()).toEqual(["after"]);
+					expect(handler.payloads).toEqual(["after"]);
 				});
 			});
 		});

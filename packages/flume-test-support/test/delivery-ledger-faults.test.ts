@@ -73,7 +73,7 @@ describe(DeliveryLedger, () => {
 		});
 
 		it("hands the handler the ledger's synthetic payload", () => {
-			expect(handler.payloads()).toEqual([
+			expect(handler.payloads).toEqual([
 				{ ledgerTopic: ORDERS, ledgerKey: ORDER },
 			]);
 		});

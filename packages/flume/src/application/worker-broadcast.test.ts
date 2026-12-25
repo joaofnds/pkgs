@@ -127,13 +127,13 @@ describe(Worker, () => {
 				delivery: DeliveryMode.Broadcast,
 			});
 			await workers.running(sub);
-			handler.fail();
+			const succeed = handler.fail();
 			const delivering = broker.deliverFresh(sub, {
 				id: "1",
 				body: jsonEnvelope({}),
 			});
 			await nextTurn();
-			handler.succeed();
+			succeed();
 
 			await elapse(clock, FIRST_DELAY_MS);
 			const delivery = await delivering;
@@ -154,13 +154,13 @@ describe(Worker, () => {
 				delivery: DeliveryMode.Broadcast,
 			});
 			await workers.running(sub);
-			handler.fail();
+			const succeed = handler.fail();
 			const delivering = broker.deliverFresh(sub, {
 				id: "1",
 				body: jsonEnvelope({}),
 			});
 			await nextTurn();
-			handler.succeed();
+			succeed();
 
 			await elapse(clock, FIRST_DELAY_MS);
 			await delivering;

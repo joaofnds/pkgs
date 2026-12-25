@@ -168,7 +168,7 @@ describe(Flume, () => {
 					await later.start();
 					await server.broker(later.instanceId).idle();
 
-					expect(handler.payloads()).toEqual(["held"]);
+					expect(handler.payloads).toEqual(["held"]);
 				});
 			});
 

@@ -119,7 +119,7 @@ describe("flume consumer", () => {
 			{ orderId: "ord_123", cents: 4200 },
 		);
 		assert.deepEqual(
-			[chargeCard.payloads(), sendReceipt.payloads()],
+			[chargeCard.payloads, sendReceipt.payloads],
 			[
 				[{ orderId: "ord_123", cents: 4200 }],
 				[{ orderId: "ord_123", cents: 4200 }],
@@ -144,7 +144,7 @@ describe("flume consumer", () => {
 				await flume.emit("orders", { orderId: "o-1" });
 				await server.broker(flume.instanceId).idle();
 				await flume.stop();
-				process.stdout.write(JSON.stringify(receipts.payloads()));
+				process.stdout.write(JSON.stringify(receipts.payloads));
 			})();
 		`;
 

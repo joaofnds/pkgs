@@ -121,7 +121,7 @@ describe(RedisBroker, () => {
 			await flume.emit(topic.name, "second");
 			await pollUntil(
 				"the second message is handled",
-				() => handler.payloads().includes("second"),
+				() => handler.payloads.includes("second"),
 				5_000,
 				systemClock,
 			);

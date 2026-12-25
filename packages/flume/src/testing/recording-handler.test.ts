@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "bun:test";
+import { PermanentFailure } from "../domain/permanent-failure";
 import { orderEvent } from "../test-support/order-event";
 import { rejectionOf } from "../test-support/rejection-of";
 import { RecordingHandler } from "./recording-handler";
@@ -14,7 +15,7 @@ describe(RecordingHandler, () => {
 		await handler.handle(orderEvent("one"));
 		await handler.handle(orderEvent("two"));
 
-		expect(handler.payloads()).toEqual(["one", "two"]);
+		expect(handler.payloads).toEqual(["one", "two"]);
 	});
 
 	it("records an event it fails", async () => {
@@ -22,13 +23,20 @@ describe(RecordingHandler, () => {
 
 		await rejectionOf(handler.handle(orderEvent("one")));
 
-		expect(handler.payloads()).toEqual(["one"]);
+		expect(handler.payloads).toEqual(["one"]);
 	});
 
-	it("handles events again once it succeeds", async () => {
-		handler.fail();
+	it("throws the error it is given", async () => {
+		const declined = new PermanentFailure("card declined");
+		handler.fail(declined);
 
-		handler.succeed();
+		expect(await rejectionOf(handler.handle(orderEvent("one")))).toBe(declined);
+	});
+
+	it("handles events again once the failure is undone", async () => {
+		const succeed = handler.fail();
+
+		succeed();
 
 		expect(await handler.handle(orderEvent("one"))).toBeUndefined();
 	});

@@ -164,7 +164,7 @@ describe(NatsBroker, () => {
 				probe,
 			});
 			service.on(CHARGE_CARD, handler);
-			handler.fail();
+			const succeed = handler.fail();
 			await service.start({ declare: "verify" });
 			await operator.emit(ORDERS.name, "order");
 			await pollUntil(
@@ -173,7 +173,7 @@ describe(NatsBroker, () => {
 				SETTLES_WITHIN_MS,
 				systemClock,
 			);
-			handler.succeed();
+			succeed();
 
 			const redriven = await service.redrive(CHARGE_CARD, { limit: 10 });
 
