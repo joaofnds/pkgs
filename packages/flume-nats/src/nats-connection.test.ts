@@ -11,8 +11,11 @@ import {
 	TimeoutError,
 	UserAuthenticationExpiredError,
 } from "@nats-io/transport-node";
+import { DialFailedError } from "./dial-failed-error";
+import { MaxPayloadTooSmallError } from "./max-payload-too-small-error";
 import { connectionOptions, isPermanentDialError } from "./nats-connection";
 import { dialledServer } from "./test-support/dialled-server";
+import { UnsupportedNatsServerError } from "./unsupported-nats-server-error";
 
 const lastInfo: ServerInfo = {
 	client_id: 1,
@@ -119,7 +122,22 @@ describe(isPermanentDialError, () => {
 			cause: new RequestError(denial.message, { cause: denial }),
 		},
 	])("is permanent for $failure", ({ cause }) => {
-		expect(isPermanentDialError(cause)).toBe(true);
+		const failure = new DialFailedError(["nats://nats-1:4222"], cause);
+
+		expect(isPermanentDialError(failure)).toBe(true);
+	});
+
+	it.each([
+		{
+			server: "older than flume needs",
+			failure: new UnsupportedNatsServerError("2.10.0"),
+		},
+		{
+			server: "with too small a max_payload",
+			failure: new MaxPayloadTooSmallError(1024),
+		},
+	])("is permanent for a server $server", ({ failure }) => {
+		expect(isPermanentDialError(failure)).toBe(true);
 	});
 
 	it.each([
@@ -151,6 +169,8 @@ describe(isPermanentDialError, () => {
 			cause: new RequestError("failed", { cause: new TimeoutError() }),
 		},
 	])("is not permanent for $failure", ({ cause }) => {
-		expect(isPermanentDialError(cause)).toBe(false);
+		const failure = new DialFailedError(["nats://nats-1:4222"], cause);
+
+		expect(isPermanentDialError(failure)).toBe(false);
 	});
 });

@@ -4,9 +4,11 @@ import {
 	AuthorizationError,
 	NodeConnectionOptions,
 	PermissionViolationError,
+	RequestError,
 	ServerInfo,
 	UserAuthenticationExpiredError,
 } from "@nats-io/transport-node";
+import { DialFailedError } from "./dial-failed-error";
 import {
 	MaxPayloadTooSmallError,
 	MIN_MAX_PAYLOAD_BYTES,
@@ -65,23 +67,26 @@ export function requireSupportedServer(server: ServerInfo | undefined): void {
 	}
 }
 
-export function isPermanentDialError(cause: unknown): boolean {
-	const failure =
-		cause instanceof Error && cause.cause instanceof PermissionViolationError
-			? cause.cause
-			: cause;
+export function isPermanentDialError(failure: unknown): boolean {
 	return (
 		failure instanceof MaxPayloadTooSmallError ||
 		failure instanceof UnsupportedNatsServerError ||
-		isRefusedLogin(failure) ||
-		failure instanceof UserAuthenticationExpiredError ||
-		failure instanceof PermissionViolationError
+		(failure instanceof DialFailedError && refusesTheUser(failure.cause))
 	);
 }
 
-function isRefusedLogin(failure: unknown): boolean {
+function refusesTheUser(cause: unknown): boolean {
+	const refusal = cause instanceof RequestError ? cause.cause : cause;
 	return (
-		failure instanceof AuthorizationError &&
-		!failure.message.toLowerCase().includes(LOGIN_TIMED_OUT)
+		isRefusedLogin(refusal) ||
+		refusal instanceof UserAuthenticationExpiredError ||
+		refusal instanceof PermissionViolationError
+	);
+}
+
+function isRefusedLogin(refusal: unknown): boolean {
+	return (
+		refusal instanceof AuthorizationError &&
+		!refusal.message.toLowerCase().includes(LOGIN_TIMED_OUT)
 	);
 }

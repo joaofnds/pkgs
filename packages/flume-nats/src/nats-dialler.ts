@@ -8,7 +8,6 @@ import { NatsSession } from "./jetstream-session";
 import {
 	ConnectionSettings,
 	connectionOptions,
-	isPermanentDialError,
 	requireSupportedServer,
 } from "./nats-connection";
 import { NatsConnectionState } from "./nats-connection-state";
@@ -54,23 +53,13 @@ export class NatsDialler {
 	}
 
 	private async open(): Promise<NatsSession> {
-		try {
-			return await this.startSession();
-		} catch (cause) {
-			if (isPermanentDialError(cause)) throw cause;
-
-			throw new DialFailedError(this.settings.servers, cause);
-		}
-	}
-
-	private async startSession(): Promise<NatsSession> {
-		const connection = await this.dialServer(
-			connectionOptions(this.settings, this.instance),
+		const connection = await this.answered(
+			this.dialServer(connectionOptions(this.settings, this.instance)),
 		);
 		try {
 			requireSupportedServer(connection.info);
 
-			const manager = await jetstreamManager(connection);
+			const manager = await this.answered(jetstreamManager(connection));
 
 			return {
 				connection,
@@ -82,6 +71,14 @@ export class NatsDialler {
 		} catch (cause) {
 			await connection.close();
 			throw cause;
+		}
+	}
+
+	private async answered<T>(answer: Promise<T>): Promise<T> {
+		try {
+			return await answer;
+		} catch (cause) {
+			throw new DialFailedError(this.settings.servers, cause);
 		}
 	}
 

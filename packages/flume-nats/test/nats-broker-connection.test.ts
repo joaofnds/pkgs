@@ -324,7 +324,11 @@ describe(NatsBroker, () => {
 				await refused.untilOneClosed();
 
 				expect({ failure, connections: await refused.counts() }).toEqual({
-					failure: deniedByServer(),
+					failure: expect.objectContaining({
+						constructor: DialFailedError,
+						servers: [brokerUrl()],
+						cause: deniedByServer(),
+					}),
 					connections: { open: 0, closed: 1 },
 				});
 			});
@@ -380,7 +384,11 @@ describe(NatsBroker, () => {
 				const failure = await rejectionOf(broker.connect(unbounded));
 
 				expect(failure).toEqual(
-					expect.objectContaining({ constructor: AuthorizationError }),
+					expect.objectContaining({
+						constructor: DialFailedError,
+						servers: [brokerUrl()],
+						cause: expect.objectContaining({ constructor: AuthorizationError }),
+					}),
 				);
 			});
 		});
