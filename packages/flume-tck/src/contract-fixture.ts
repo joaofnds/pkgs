@@ -24,7 +24,6 @@ import { DirectBrokers } from "./drivers/direct-brokers";
 import { Holds } from "./drivers/holds";
 import { ParkingControl } from "./drivers/parking-control";
 import { RecordEntries } from "./drivers/record-entries";
-import { rejections } from "./drivers/rejections";
 import { BrokerServer } from "./profile";
 import { ConditionWait } from "./wait";
 
@@ -162,7 +161,9 @@ export class ContractFixture {
 			Promise.allSettled(this.consumers.map((consumer) => consumer.stop())),
 		]);
 		const closes = await this.direct.close();
-		const failures = rejections([...allows, ...stops, ...ends, ...closes]);
+		const failures = [...allows, ...stops, ...ends, ...closes]
+			.filter((ending) => ending.status === "rejected")
+			.map((ending) => ending.reason);
 
 		if (failures.length > 0) {
 			throw new AggregateError(failures, "the contract fixture did not stop");
