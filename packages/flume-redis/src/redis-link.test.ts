@@ -57,6 +57,32 @@ describe(RedisLink, () => {
 			expect(observer.events).toEqual([["dialFailed", refused], ["ready"]]);
 		});
 
+		it("reads why the last dial failed until one opens the connection", async () => {
+			client.refuseDials(reset, refused);
+			const connected = link.connect(unaborted);
+			await nextTurn();
+			await passOn(clock, FIRST_DELAY_MS);
+			const whileDown = link.dialFailure;
+
+			await passOn(clock, 2 * FIRST_DELAY_MS);
+			await connected;
+
+			expect([whileDown, link.dialFailure]).toEqual([refused, undefined]);
+		});
+
+		it("forgets a failed dial once it connects anew", async () => {
+			client.refuseDials(refused);
+			const abandoned = rejectionOf(link.connect(unaborted));
+			await nextTurn();
+			await link.close();
+			await abandoned;
+			client.holdDial();
+
+			void rejectionOf(link.connect(unaborted));
+
+			expect(link.dialFailure).toBeUndefined();
+		});
+
 		describe("when a dial fails for good", () => {
 			it("rejects with the failure and leaves nothing running", async () => {
 				client.refuseDials(wrongPassword);

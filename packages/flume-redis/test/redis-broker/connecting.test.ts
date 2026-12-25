@@ -3,6 +3,7 @@ import { SystemClock, SystemRandom } from "@joaofnds/flume";
 import {
 	cutOff,
 	FaultProxy,
+	pollUntil,
 	reconnected,
 	rejectionOf,
 } from "@joaofnds/flume-test-support";
@@ -56,6 +57,30 @@ describe(RedisBroker, () => {
 			await reconnected(proxy, () => broker.connected, systemClock);
 
 			expect(broker.connected).toBe(true);
+		});
+	});
+
+	describe("when the server refuses every dial", () => {
+		it("reads why the last one failed until the server accepts", async () => {
+			using proxy = await FaultProxy.start(brokerUrl());
+			proxy.refuseNew();
+			const broker = brokers.build({ url: proxy.url });
+			const connecting = broker.connect(new AbortController().signal);
+			await pollUntil(
+				"a dial fails",
+				() => broker.dialFailure !== undefined,
+				5_000,
+				systemClock,
+			);
+			const whileRefused = broker.dialFailure;
+
+			proxy.acceptNew();
+			await connecting;
+
+			expect([whileRefused, broker.dialFailure]).toEqual([
+				expect.any(Error),
+				undefined,
+			]);
 		});
 	});
 

@@ -129,6 +129,12 @@ export class RedisBroker implements Broker {
 		return this.state.connected;
 	}
 
+	get dialFailure(): unknown {
+		return [...this.links, ...this.readings].find(
+			({ dialFailure }) => dialFailure !== undefined,
+		)?.dialFailure;
+	}
+
 	get memory(): MemoryUse | undefined {
 		return this.memoryGuard.memory;
 	}

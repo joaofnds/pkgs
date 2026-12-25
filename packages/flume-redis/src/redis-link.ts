@@ -42,6 +42,7 @@ export class RedisLink<Connection extends LinkedConnection = LinkedConnection> {
 	private closing = new AbortController();
 	private settling: Promise<unknown> = Promise.resolve();
 	private established = false;
+	private lastDialFailure: unknown;
 
 	constructor(options: RedisLinkOptions<Connection>) {
 		this.name = options.name;
@@ -68,6 +69,10 @@ export class RedisLink<Connection extends LinkedConnection = LinkedConnection> {
 		return this.established && this.connection.isReady;
 	}
 
+	get dialFailure(): unknown {
+		return this.lastDialFailure;
+	}
+
 	onReady(listener: () => void): void {
 		this.readied.push(listener);
 	}
@@ -82,6 +87,7 @@ export class RedisLink<Connection extends LinkedConnection = LinkedConnection> {
 
 	async connect(signal: AbortSignal): Promise<void> {
 		this.closing = new AbortController();
+		this.lastDialFailure = undefined;
 
 		const abort = () => this.halt(signal.reason);
 
@@ -132,6 +138,7 @@ export class RedisLink<Connection extends LinkedConnection = LinkedConnection> {
 
 	private establish(): void {
 		this.established = true;
+		this.lastDialFailure = undefined;
 		this.redialDelay.opened();
 		this.liveness.start();
 
@@ -175,6 +182,8 @@ export class RedisLink<Connection extends LinkedConnection = LinkedConnection> {
 			},
 			isPermanent,
 			failed: (cause) => {
+				this.lastDialFailure = cause;
+
 				for (const dialFailed of this.failedDials) dialFailed(cause);
 			},
 			clock: this.clock,

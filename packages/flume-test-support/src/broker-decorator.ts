@@ -22,6 +22,10 @@ export class BrokerDecorator implements Broker {
 		return this.inner.connected;
 	}
 
+	get dialFailure(): unknown {
+		return this.inner.dialFailure;
+	}
+
 	get memory(): MemoryUse | undefined {
 		return this.inner.memory;
 	}

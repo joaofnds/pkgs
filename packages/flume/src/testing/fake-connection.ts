@@ -11,6 +11,7 @@ export class FakeConnection {
 	private connections = 0;
 	private closed = new AbortController();
 	private holdingDials = false;
+	private dialError: unknown;
 	private dial?: AbortController;
 	private holdingCloses = false;
 	private readonly closeHeld = Promise.withResolvers<void>();
@@ -21,6 +22,10 @@ export class FakeConnection {
 
 	get connected(): boolean {
 		return this.isConnected;
+	}
+
+	get dialFailure(): unknown {
+		return this.dialling ? this.dialError : undefined;
 	}
 
 	get dialling(): boolean {
@@ -41,6 +46,11 @@ export class FakeConnection {
 
 	holdDials(): void {
 		this.holdingDials = true;
+	}
+
+	failDialsWith(error: unknown): void {
+		this.holdingDials = true;
+		this.dialError = error;
 	}
 
 	holdCloses(): void {

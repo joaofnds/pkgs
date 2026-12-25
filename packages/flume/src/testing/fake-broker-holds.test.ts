@@ -247,6 +247,39 @@ describe(FakeBroker, () => {
 		});
 	});
 
+	describe("when failing dials", () => {
+		const refused = new Error("connect ECONNREFUSED 127.0.0.1:4222");
+		let failing: FakeBroker;
+
+		beforeEach(() => {
+			failing = new FakeServer().connect({
+				id: INSTANCE,
+				clock,
+				random: new FakeRandom(),
+			});
+			failing.failDialsWith(refused);
+		});
+
+		it("reads no failed dial before it connects", () => {
+			expect(failing.dialFailure).toBeUndefined();
+		});
+
+		it("keeps dialling, and reads why the last dial failed, until the signal aborts", async () => {
+			const dial = new AbortController();
+			const reason = new Error("gave up");
+			const connecting = rejectionOf(failing.connect(dial.signal));
+
+			const { dialling, dialFailure } = failing;
+			dial.abort(reason);
+
+			expect({ dialling, dialFailure, rejection: await connecting }).toEqual({
+				dialling: true,
+				dialFailure: refused,
+				rejection: reason,
+			});
+		});
+	});
+
 	describe("when holding connects", () => {
 		let held: FakeBroker;
 

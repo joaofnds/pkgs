@@ -191,6 +191,24 @@ describe(Flume, () => {
 			},
 		);
 
+		describe("when every dial fails", () => {
+			it("names the last failure as the cause once its deadline passes", async () => {
+				const refused = new Error("connect ECONNREFUSED 127.0.0.1:4222");
+				broker.failDialsWith(refused);
+				const declaring = rejectionOf(flume.declare({ deadlineMs: 5_000 }));
+
+				clock.advance(5_000);
+
+				expect(await declaring).toEqual(
+					anError(DeadlineExceededError, {
+						operation: "declare",
+						deadlineMs: 5_000,
+						cause: refused,
+					}),
+				);
+			});
+		});
+
 		describe("while a declare runs", () => {
 			let declaring: Promise<unknown>;
 

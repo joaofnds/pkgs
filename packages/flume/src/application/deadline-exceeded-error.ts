@@ -27,4 +27,12 @@ export class DeadlineExceededError extends CausedError {
 		this.operation = props.operation;
 		this.deadlineMs = props.deadlineMs;
 	}
+
+	causedBy(cause: unknown): DeadlineExceededError {
+		return new DeadlineExceededError({
+			operation: this.operation,
+			deadlineMs: this.deadlineMs,
+			cause,
+		});
+	}
 }

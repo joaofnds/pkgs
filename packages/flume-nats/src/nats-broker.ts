@@ -70,6 +70,7 @@ export class NatsBroker implements Broker {
 	readonly parking: ParkingStore;
 	readonly retention: RetentionSweep;
 	private connecting?: Connecting;
+	private lastDialFailure: unknown;
 	private readonly probe: GuardedBrokerProbe;
 	private readonly dialler: NatsDialler;
 	private readonly streams: StreamPublisher;
@@ -128,6 +129,10 @@ export class NatsBroker implements Broker {
 
 	get connected(): boolean {
 		return this.session?.state.connected ?? false;
+	}
+
+	get dialFailure(): unknown {
+		return this.lastDialFailure;
 	}
 
 	async connect(signal: AbortSignal): Promise<void> {
@@ -229,14 +234,19 @@ export class NatsBroker implements Broker {
 	}
 
 	private async establish(signal: AbortSignal): Promise<void> {
+		this.lastDialFailure = undefined;
 		this.session = await retryUntilAborted({
 			attempt: () => this.dialler.dial(signal),
 			isPermanent: isPermanentDialError,
-			failed: (cause) => this.probe.dialFailed(cause),
+			failed: (cause) => {
+				this.lastDialFailure = cause;
+				this.probe.dialFailed(cause);
+			},
 			clock: this.instance.clock,
 			random: this.instance.random,
 			signal,
 		});
+		this.lastDialFailure = undefined;
 		this.probe.connected();
 	}
 

@@ -121,6 +121,10 @@ export class FakeBroker implements Broker {
 		return this.connection.connected;
 	}
 
+	get dialFailure(): unknown {
+		return this.connection.dialFailure;
+	}
+
 	get dialling(): boolean {
 		return this.connection.dialling;
 	}
@@ -188,6 +192,10 @@ export class FakeBroker implements Broker {
 
 	holdConnects(): void {
 		this.connection.holdDials();
+	}
+
+	failDialsWith(error: unknown): void {
+		this.connection.failDialsWith(error);
 	}
 
 	holdCloses(): void {

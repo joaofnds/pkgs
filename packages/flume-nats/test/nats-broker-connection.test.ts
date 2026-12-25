@@ -206,6 +206,48 @@ describe(NatsBroker, () => {
 			expect(broker.connected).toBe(true);
 		});
 
+		it("reads why the last dial failed until the server accepts", async () => {
+			using proxy = await FaultProxy.start(brokerUrl());
+			proxy.refuseNew();
+			const broker = brokers.create({ servers: [proxy.url] });
+			const connecting = broker.connect(unbounded);
+			await pollUntil(
+				"a dial fails",
+				() => broker.dialFailure !== undefined,
+				5_000,
+				systemClock,
+			);
+			const whileRefused = broker.dialFailure;
+
+			proxy.acceptNew();
+			await connecting;
+
+			expect([whileRefused, broker.dialFailure]).toEqual([
+				expect.any(Error),
+				undefined,
+			]);
+		});
+
+		it("forgets a failed dial once it connects anew", async () => {
+			using proxy = await FaultProxy.start(brokerUrl());
+			proxy.refuseNew();
+			const broker = brokers.create({ servers: [proxy.url] });
+			const abandoned = rejectionOf(broker.connect(unbounded));
+			await pollUntil(
+				"a dial fails",
+				() => broker.dialFailure !== undefined,
+				5_000,
+				systemClock,
+			);
+			await broker.close(unbounded);
+			await abandoned;
+			proxy.holdNew();
+
+			void rejectionOf(broker.connect(unbounded));
+
+			expect(broker.dialFailure).toBeUndefined();
+		});
+
 		it("reports why each dial before the first connection failed", async () => {
 			const probe = new RecordingBrokerProbe();
 			const broker = brokers.create({ servers: ["nats://127.0.0.1:1"], probe });

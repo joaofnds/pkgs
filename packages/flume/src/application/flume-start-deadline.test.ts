@@ -41,6 +41,24 @@ describe(Flume, () => {
 	afterEach(() => deployment.stop());
 
 	describe("start", () => {
+		describe("when every dial fails", () => {
+			it("names the last failure as the cause once its deadline passes", async () => {
+				const refused = new Error("connect ECONNREFUSED 127.0.0.1:4222");
+				broker.failDialsWith(refused);
+				const starting = rejectionOf(flume.start());
+
+				clock.advance(30_000);
+
+				expect(await starting).toEqual(
+					anError(DeadlineExceededError, {
+						operation: "start",
+						deadlineMs: 30_000,
+						cause: refused,
+					}),
+				);
+			});
+		});
+
 		describe("when the broker never connects", () => {
 			beforeEach(() => broker.holdConnects());
 
