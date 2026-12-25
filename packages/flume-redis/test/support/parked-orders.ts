@@ -45,7 +45,7 @@ export class ParkedOrders {
 		);
 		return parked
 			.map((message) =>
-				message.kind === "dead-letter" ? orderIn(message.body) : message,
+				message.kind === "dead-letter" ? message.payload : message,
 			)
 			.sort();
 	}

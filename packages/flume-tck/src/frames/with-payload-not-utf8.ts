@@ -1,5 +1,6 @@
 import { envelopeFrame } from "./envelope-frame";
+import { payloadNotUtf8 } from "./payload-not-utf8";
 
 export function withPayloadNotUtf8(): Uint8Array {
-	return envelopeFrame(Uint8Array.of(0xff, 0xfe, 0xfd));
+	return envelopeFrame(payloadNotUtf8());
 }

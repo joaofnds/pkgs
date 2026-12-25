@@ -7,7 +7,7 @@ import { TopicDeclaration } from "../domain/topic-declaration";
 import { TopologyTarget } from "../domain/topology-target";
 import { untilAborted } from "../mechanism/until-aborted";
 import { Clock } from "../ports/clock";
-import { Bytes } from "../ports/codec";
+import { Bytes, Codec } from "../ports/codec";
 import { Broker } from "../ports/consumer";
 import { ParkingPage } from "../ports/parking-store";
 import { TopologyEntryAddress } from "../ports/topology-store";
@@ -84,6 +84,7 @@ export class Flume {
 	readonly namespace: string;
 	readonly instanceId: string;
 	private readonly broker: Broker;
+	private readonly codec: Codec;
 	private readonly clock: Clock;
 	private readonly probe: GuardedProbe;
 	private readonly stopDeadline: ReservedDeadline;
@@ -125,6 +126,7 @@ export class Flume {
 		this.namespace = namespace;
 		this.instanceId = instance.id;
 		this.broker = broker;
+		this.codec = codec;
 		this.clock = clock;
 		this.probe = guarded;
 		this.stopDeadline = new ReservedDeadline("stop", stopDeadlineMs);
@@ -318,7 +320,7 @@ export class Flume {
 			{ operation: "parked", target, options },
 			(address, page, bounded) => this.parking.list(address, page, bounded),
 		);
-		return entries.map(parkedMessage);
+		return entries.map((entry) => parkedMessage(entry, this.codec));
 	}
 
 	async redrive(
@@ -329,7 +331,10 @@ export class Flume {
 			{ operation: "redrive", target, options },
 			(address, page, bounded) => this.parking.redrive(address, page, bounded),
 		);
-		return { moved, skipped: skipped.map(parkedMessage) };
+		return {
+			moved,
+			skipped: skipped.map((entry) => parkedMessage(entry, this.codec)),
+		};
 	}
 
 	async stop(): Promise<void> {

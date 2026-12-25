@@ -17,6 +17,7 @@ import { metadataFrame } from "../test-support/metadata-frame";
 import { parkingDetails } from "../test-support/parking-details";
 import { unreadableMetadata } from "../test-support/unreadable-metadata";
 import { DeadLetter, ParkingDetails } from "./dead-letter";
+import { Envelope } from "./envelope";
 import { MAX_LIVE_FRAME_BYTES, MAX_PARKING_FRAME_BYTES } from "./frame-limits";
 
 const eventId = new EventId({ producer: "billing", value: "order-42" });
@@ -49,7 +50,11 @@ describe(DeadLetter, () => {
 			);
 
 			expect(parsed).toEqual(
-				expect.objectContaining({ eventId, body, details: written }),
+				expect.objectContaining({
+					envelope: Envelope.parse(body),
+					body,
+					details: written,
+				}),
 			);
 		},
 	);
@@ -67,7 +72,7 @@ describe(DeadLetter, () => {
 
 			expect(parsed).toEqual(
 				expect.objectContaining({
-					eventId: undefined,
+					envelope: undefined,
 					body: Uint8Array.of(2),
 					details: written,
 				}),
@@ -249,7 +254,7 @@ describe(DeadLetter, () => {
 
 			letter.toBytes().fill(0);
 
-			expect(DeadLetter.parse(letter.toBytes()).eventId).toEqual(eventId);
+			expect(DeadLetter.parse(letter.toBytes())).toEqual(letter);
 		});
 	});
 

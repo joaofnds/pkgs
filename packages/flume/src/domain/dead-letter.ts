@@ -1,6 +1,5 @@
 import { isDeliveryCount } from "./delivery-count";
 import { Envelope } from "./envelope";
-import { EventId } from "./event-id";
 import {
 	MAX_LIVE_FRAME_BYTES,
 	MAX_PARKING_FRAME_BYTES,
@@ -192,7 +191,7 @@ function readMetadata(metadata: unknown): ParkingDetails {
 export class DeadLetter {
 	readonly body: Uint8Array;
 	readonly details: ParkingDetails;
-	readonly eventId?: EventId;
+	readonly envelope?: Envelope;
 	private readonly metadata: Uint8Array;
 
 	constructor(props: {
@@ -203,7 +202,7 @@ export class DeadLetter {
 
 		validateDelivery(details);
 		if (readable(details.source)) {
-			this.eventId = envelopeIn(body).id;
+			this.envelope = envelopeIn(body);
 		} else {
 			validateUnreadable(details.source, body);
 		}

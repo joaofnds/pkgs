@@ -9,26 +9,43 @@ import { EVERY_PARKED } from "../every-parked";
 import { cutShort } from "../frames/cut-short";
 import { ofALaterVersion } from "../frames/of-a-later-version";
 import { overTheFrameLimit } from "../frames/over-the-frame-limit";
+import { payloadNotUtf8 } from "../frames/payload-not-utf8";
 import { withPayloadNotUtf8 } from "../frames/with-payload-not-utf8";
 import { declinesDuring } from "../handlers/declines-during";
 import { Fault } from "../handlers/fault";
 import { HOUR_MS } from "../hour";
 import { outcomeOf } from "../readings/outcome-of";
-import { parkedAsPublished } from "../readings/parked-as-published";
+import { parkedWithBody } from "../readings/parked-with-body";
 import { startedOwner } from "../setups/started-owner";
 
 export const envelopeCases = {
 	"parks a delivery whose frame is of an envelope version it does not support as unsupported, without running its handler":
-		parksWithoutRunning(ofALaterVersion, "unsupported-envelope-version"),
+		parksWithoutRunning({
+			frame: ofALaterVersion,
+			cause: "unsupported-envelope-version",
+			body: ofALaterVersion,
+		}),
 
 	"parks a delivery whose frame is cut short as an invalid envelope, without running its handler":
-		parksWithoutRunning(cutShort, "invalid-envelope"),
+		parksWithoutRunning({
+			frame: cutShort,
+			cause: "invalid-envelope",
+			body: cutShort,
+		}),
 
 	"parks a delivery whose payload is not UTF-8 as a codec failure, without running its handler":
-		parksWithoutRunning(withPayloadNotUtf8, "codec-failure"),
+		parksWithoutRunning({
+			frame: withPayloadNotUtf8,
+			cause: "codec-failure",
+			body: payloadNotUtf8,
+		}),
 
 	"parks a delivery whose frame is over the frame limit as an invalid envelope, without running its handler":
-		parksWithoutRunning(overTheFrameLimit, "invalid-envelope"),
+		parksWithoutRunning({
+			frame: overTheFrameLimit,
+			cause: "invalid-envelope",
+			body: overTheFrameLimit,
+		}),
 
 	"drops a broadcast delivery whose frame is of an envelope version it does not support as unsupported, without running its handler":
 		dropsOnBroadcastWithoutRunning(
@@ -80,11 +97,9 @@ export const envelopeCases = {
 				actual: {
 					moved: redriven.moved,
 					skipped: redriven.skipped.map((message) =>
-						parkedAsPublished(message, truncated),
+						parkedWithBody(message, truncated),
 					),
-					parked: parked.map((message) =>
-						parkedAsPublished(message, truncated),
-					),
+					parked: parked.map((message) => parkedWithBody(message, truncated)),
 				},
 				expected: {
 					moved: 1,

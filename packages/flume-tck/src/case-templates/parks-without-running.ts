@@ -2,12 +2,13 @@ import { FakeProbe } from "@joaofnds/flume/testing";
 import { assertClaim } from "../assert-claim";
 import { ContractCase } from "../contract-case";
 import { EVERY_PARKED } from "../every-parked";
-import { parkedAsPublished } from "../readings/parked-as-published";
+import { parkedWithBody } from "../readings/parked-with-body";
 
-export function parksWithoutRunning(
-	frame: () => Uint8Array,
-	cause: string,
-): ContractCase {
+export function parksWithoutRunning(props: {
+	readonly frame: () => Uint8Array;
+	readonly cause: string;
+	readonly body: () => Uint8Array;
+}): ContractCase {
 	return async (fixture) => {
 		const probe = new FakeProbe();
 		const app = fixture.instance({ probe });
@@ -17,9 +18,7 @@ export function parksWithoutRunning(
 		app.on(fixture.subscription("charge"), handler);
 		await app.start();
 
-		const published = frame();
-
-		await fixture.resources.publish(published);
+		await fixture.resources.publish(props.frame());
 		await fixture.poll(
 			"the delivery is parked",
 			() => probe.parkedCalls.length > 0,
@@ -35,9 +34,9 @@ export function parksWithoutRunning(
 				"the delivery parks once with its cause and the bytes it arrived with, and its handler never runs",
 			actual: {
 				runs: handler.events.items.length,
-				parked: parked.map((message) => parkedAsPublished(message, published)),
+				parked: parked.map((message) => parkedWithBody(message, props.body())),
 			},
-			expected: { runs: 0, parked: [[cause, 1, true]] },
+			expected: { runs: 0, parked: [[props.cause, 1, true]] },
 		});
 	};
 }

@@ -1,5 +1,4 @@
 import { Flume, Topic } from "@joaofnds/flume";
-import { orderIn } from "@joaofnds/flume-test-support";
 
 export async function ordersParked(
 	observer: Flume,
@@ -11,7 +10,7 @@ export async function ordersParked(
 	);
 	return parked
 		.map((message) =>
-			message.kind === "dead-letter" ? orderIn(message.body) : message,
+			message.kind === "dead-letter" ? message.payload : message,
 		)
 		.sort();
 }

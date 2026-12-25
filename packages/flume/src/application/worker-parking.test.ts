@@ -88,7 +88,7 @@ describe(Worker, () => {
 			expect(settlementOf(delivery)).toEqual(PARKED);
 			expect(parkedRecord(broker, sub)).toEqual(
 				expect.objectContaining({
-					eventId: JSON_EVENT_ID,
+					envelope: expect.objectContaining({ id: JSON_EVENT_ID }),
 					body,
 					details: {
 						source: { cause: "permanent-failure" },
@@ -116,7 +116,7 @@ describe(Worker, () => {
 		it("parks it with its message id and no logical ID", () => {
 			expect(parkedRecord(broker, sub)).toEqual(
 				expect.objectContaining({
-					eventId: undefined,
+					envelope: undefined,
 					body,
 					details: {
 						source: { cause: "invalid-envelope", messageId: "7", size: 1 },
@@ -160,7 +160,7 @@ describe(Worker, () => {
 		it("parks its native bytes under its message id", () => {
 			expect(parkedRecord(broker, sub)).toEqual(
 				expect.objectContaining({
-					eventId: undefined,
+					envelope: undefined,
 					body,
 					details: {
 						source: {
@@ -241,7 +241,7 @@ describe(Worker, () => {
 			expect(settlementOf(delivery)).toEqual(PARKED);
 			expect(parkedRecord(broker, sub)).toEqual(
 				expect.objectContaining({
-					eventId: JSON_EVENT_ID,
+					envelope: expect.objectContaining({ id: JSON_EVENT_ID }),
 					body,
 					details: {
 						source: { cause: "codec-failure" },

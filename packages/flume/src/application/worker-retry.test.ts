@@ -183,7 +183,7 @@ describe(Worker, () => {
 				expect(broker.parkedBy(sub)).toHaveLength(1);
 				expect(parkedRecord(broker, sub)).toEqual(
 					expect.objectContaining({
-						eventId: JSON_EVENT_ID,
+						envelope: expect.objectContaining({ id: JSON_EVENT_ID }),
 						body,
 					}),
 				);

@@ -88,12 +88,15 @@ A `PublishUnknownError` may have stored the event. Emit it again with the same `
 ```ts
 for (const message of await flume.parked(target, { limit: 100 })) {
   if (message.kind === "undecodable") console.log(message.error);
-  else console.log(message.cause, message.deliveryCount, message.eventId);
+  else console.log(message.eventId, message.cause, message.payload);
 }
 
 const { moved, skipped } = await flume.redrive(target, { limit: 100 });
 console.log(moved, skipped.length);
 ```
+
+The `cause` says why the event was parked, and `payload` is what your codec reads from it.
+The error of each failed attempt is in the `flume.failed` log lines with the same `eventId`.
 
 `redrive` hands parked events back to the subscription that parked them, with their
 original ids. One call looks at up to `limit` messages, 100 at most, and leaves parked any
@@ -102,7 +105,8 @@ it cannot read. To move the ones behind those, pass the last skipped `position` 
 need a started instance.
 
 An event whose payload your codec refuses is parked at once with the cause
-`codec-failure`. Deploy a codec that reads it, then redrive it.
+`codec-failure`. It is listed with a `codecError` in place of its `payload`, and its `body`
+holds the bytes. Deploy a codec that reads it, then redrive it.
 
 A message Flume did not write is parked with the cause `invalid-envelope` and no
 `eventId`, and `redrive` never moves it. Its `body` holds the bytes as they were stored.

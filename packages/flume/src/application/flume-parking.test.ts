@@ -5,10 +5,12 @@ import { MAX_PARKING_FRAME_BYTES } from "../domain/frame-limits";
 import {
 	DeadlineExceededError,
 	DeliveryMode,
+	EventId,
 	Flume,
 	FlumeStoppedError,
 	FrameTooLargeError,
 	InvalidFlumeConfigurationError,
+	JsonDecodingError,
 	ParkingRejectedError,
 	ParkingRejectedReason,
 	PermanentFailure,
@@ -20,6 +22,8 @@ import { anError } from "../test-support/an-error";
 import { DecliningUntilFixed } from "../test-support/declining-until-fixed";
 import { DecodingCodec } from "../test-support/decoding-codec";
 import { Deployment } from "../test-support/deployment";
+import { envelopeBytes } from "../test-support/envelope-bytes";
+import { jsonBytes } from "../test-support/json-bytes";
 import { nextTurn } from "../test-support/next-turn";
 import { ordersSubscription } from "../test-support/orders-subscription";
 import { parkedPositions } from "../test-support/parked-positions";
@@ -138,14 +142,43 @@ describe(Flume, () => {
 			]);
 		});
 
-		it("lists each original as the broker delivered it", async () => {
-			const listed = await flume.parked(target, { limit: 100 });
+		it("gives an event's payload, decoded and as its codec wrote it", async () => {
+			const listed = await flume.parked(target, { limit: 1 });
 
-			expect(listed).toEqual(
-				broker.published.map(({ body }) =>
-					expect.objectContaining({ kind: "dead-letter", body }),
-				),
-			);
+			const body = jsonBytes("first");
+			expect(listed).toEqual([
+				expect.objectContaining({
+					payload: "first",
+					body,
+					size: body.byteLength,
+				}),
+			]);
+		});
+
+		describe("when the codec refuses a payload", () => {
+			it("lists the event with what the codec threw", async () => {
+				const orderId = new EventId({ producer: "billing", value: "order-1" });
+				const refused = new DeadLetter({
+					body: envelopeBytes(orderId, Uint8Array.of(1, 2)),
+					details: parkingDetails(charging),
+				});
+				server.state.recordParked(charging, refused.toBytes());
+
+				const listed = await flume.parked(target, { limit: 100 });
+
+				expect(listed.at(-1)).toEqual({
+					kind: "dead-letter",
+					position: expect.any(String),
+					cause: "exhausted",
+					deliveryCount: 2,
+					parkedAt: new Date(42),
+					eventId: "order-1",
+					producer: "billing",
+					size: 2,
+					body: Uint8Array.of(1, 2),
+					codecError: anError(JsonDecodingError),
+				});
+			});
 		});
 
 		it("lists at most its limit", async () => {

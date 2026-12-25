@@ -1,10 +1,11 @@
+import { DeadLetter } from "../domain/dead-letter";
 import { SubscriptionAddress } from "../domain/subscription-address";
 import {
 	ParkedEntry,
 	RedriveChoice,
 	RedriveRules,
 } from "../ports/parking-store";
-import { parkedMessage } from "./parked-message";
+import { deadLetterIn } from "./parked-message";
 import { admitParking } from "./parking-admission";
 
 export function redriveRulesFor(address: SubscriptionAddress): RedriveRules {
@@ -15,10 +16,13 @@ export function redriveRulesFor(address: SubscriptionAddress): RedriveRules {
 }
 
 function redriveChoice(entry: ParkedEntry): RedriveChoice {
-	const message = parkedMessage(entry);
-	if (message.kind === "undecodable" || message.cause === "invalid-envelope") {
+	const letter = deadLetterIn(entry);
+	if (
+		!(letter instanceof DeadLetter) ||
+		letter.details.source.cause === "invalid-envelope"
+	) {
 		return { kind: "skip" };
 	}
 
-	return { kind: "move", envelope: message.body };
+	return { kind: "move", envelope: letter.body };
 }
