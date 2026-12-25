@@ -412,7 +412,7 @@ describe(NatsRetentionSweep, () => {
 				);
 				await orders.create();
 				await gaps.untilOlderThan(LIVE_INTENT_MS);
-				const completing = interruptedAtPurgeOf(orders.stream, {
+				const completing = interruptedAtPurgeOf(parkingStreamName(topic), {
 					inspector,
 					interrupt: () => orders.publish(1),
 				});

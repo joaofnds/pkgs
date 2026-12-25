@@ -36,6 +36,35 @@ describe(purgeTopic, () => {
 
 		expect(purges.requested).toEqual([{ seq: 5_000_001 }]);
 	});
+
+	it("asks for no purge below message 1, which NATS 2.12.0 answers by emptying the stream", async () => {
+		const purges = new SpyPurges();
+
+		const end = await purgeTopic(
+			purges,
+			topic,
+			{ first: 1, purgeBelow: 1, storedMessages: 5 },
+			unbounded,
+		);
+
+		expect({ end, requested: purges.requested }).toEqual({
+			end: "finished",
+			requested: [],
+		});
+	});
+
+	it("purges at a later first message with nothing below it, which moves the consumers past what was removed outside flume", async () => {
+		const purges = new SpyPurges();
+
+		await purgeTopic(
+			purges,
+			topic,
+			{ first: 6, purgeBelow: 6, storedMessages: 1 },
+			unbounded,
+		);
+
+		expect(purges.requested).toEqual([{ seq: 6 }]);
+	});
 });
 
 describe(purgeParkings, () => {

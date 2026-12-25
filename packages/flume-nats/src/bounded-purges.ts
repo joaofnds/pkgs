@@ -6,7 +6,7 @@ import {
 	parkingSubject,
 	topicStreamName,
 } from "./nats-names";
-import { ParkingBounds, TopicPurge } from "./purge-bounds";
+import { FIRST_SEQUENCE, ParkingBounds, TopicPurge } from "./purge-bounds";
 
 const PURGE_STEP = 10_000;
 
@@ -28,9 +28,13 @@ export async function purgeTopic(
 	signal: AbortSignal,
 ): Promise<PurgeEnd> {
 	const last = Math.max(first, purgeBelow);
+	if (last === FIRST_SEQUENCE) return "finished";
+
 	const step = storedMessages > PURGE_STEP ? PURGE_STEP : last - first;
 	let below = first;
 
+	// Purging at the first message stored removes nothing, yet moves each consumer
+	// past messages removed outside flume, which every later sweep would count again.
 	do {
 		if (signal.aborted) return "stopped";
 

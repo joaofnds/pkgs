@@ -5,7 +5,7 @@ import { consumerName, parkingStreamName, parkingSubject } from "./nats-names";
 import { StreamPurge } from "./position-gaps";
 import { maybeFirstOnSubject, maybeFirstStoredSince } from "./stream-lookups";
 
-const FIRST_SEQUENCE = 1;
+export const FIRST_SEQUENCE = 1;
 
 export type ParkingBounds = Readonly<Record<string, number>>;
 
