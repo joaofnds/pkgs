@@ -136,14 +136,22 @@ describe(Declarer, () => {
 			]);
 		});
 
-		it("reports each setting the other writer's resources hold differently as drift on a declare", async () => {
+		it("gives the other writer's topic the declared settings on a declare", async () => {
+			await new Declarer(store).declare({ topics: [orders], subscriptions: [] });
+
+			expect(await store.inspectTopic(orders)).toEqual({
+				kind: "present",
+				settings: [{ field: "max_msgs", declared: -1, actual: -1 }],
+			});
+		});
+
+		it("reports each setting the other writer's position holds differently as drift on a declare", async () => {
 			const outcome = await new Declarer(store).declare({
 				topics: [orders],
 				subscriptions: [charge],
 			});
 
 			expect(outcome.drift).toEqual([
-				{ topic: "orders", field: "max_msgs", declared: -1, actual: 1_000 },
 				{
 					topic: "orders",
 					namespace: "billing",

@@ -27,7 +27,8 @@ await deploy.retire([{ topic: "order.placed", subscription: "send-receipt" }]);
 await deploy.stop();
 ```
 
-- `declare()` creates what is missing and starts nothing.
+- `declare()` creates what is missing and starts nothing. A subscription can be declared
+  before the service that owns its topic is deployed.
 - `declare({ reconcile: true })` writes your settings over the recorded ones. Running
   instances apply them within a minute. A topic's strategy and a subscription's
   delivery mode never change, so use a new name for those.

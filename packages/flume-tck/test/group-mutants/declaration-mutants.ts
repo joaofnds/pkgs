@@ -4,6 +4,8 @@ import { CreatesPositionsAtNew } from "../mutants/creates-positions-at-new";
 import { CreatesTopicsItReads } from "../mutants/creates-topics-it-reads";
 import { OwnsSubscriptionEntriesAsTopic } from "../mutants/owns-subscription-entries-as-topic";
 import { ReadsEveryEntryAsAbsent } from "../mutants/reads-every-entry-as-absent";
+import { ReconcilesNoTopics } from "../mutants/reconciles-no-topics";
+import { ReconcilesTopicsByRecreating } from "../mutants/reconciles-topics-by-recreating";
 import { RecreatesExistingTopics } from "../mutants/recreates-existing-topics";
 import { RefusesExistingPositions } from "../mutants/refuses-existing-positions";
 import { ReportsCreatedPositionsAsDeclared } from "../mutants/reports-created-positions-as-declared";
@@ -41,7 +43,13 @@ export const declarationMutants: Record<keyof typeof declarationCases, Mutant> =
 				topologyMutant((store) => new ReportsCreatedPositionsAsDeclared(store)),
 			failsOn: "the create resolves with the position the broker holds",
 		},
-		"reports each broker setting a topic created elsewhere holds as drift": {
+		"gives a topic found with no entry the settings its owner declares": {
+			decorator: () =>
+				topologyMutant((store) => new ReconcilesNoTopics(store)),
+			failsOn:
+				"a start after the first declaration finds no broker setting that differs from it",
+		},
+		"reports each broker setting a declared topic holds differently as drift": {
 			decorator: () => topologyMutant((store) => new ReportsNoSettings(store)),
 			failsOn: "the start reports each differing broker setting as drift",
 		},
@@ -58,6 +66,24 @@ export const declarationMutants: Record<keyof typeof declarationCases, Mutant> =
 					topologyMutant((store) => new CreatesTopicsItReads(store)),
 				failsOn:
 					"the start resolves with the subscription waiting in starting, and once admitted it handles the owner's event",
+			},
+		"keeps every event sent before a waiting subscription notices its topic's owner":
+			{
+				decorator: () =>
+					topologyMutant((store) => new ReconcilesTopicsByRecreating(store)),
+				failsOn: "the subscription handles both events",
+			},
+		"keeps the events of a subscription whose service restarts before noticing its topic's owner":
+			{
+				decorator: () =>
+					topologyMutant((store) => new ReconcilesTopicsByRecreating(store)),
+				failsOn: "the restarted subscription handles both events",
+			},
+		"gives a topic a waiting subscription created the strategy its owner declares":
+			{
+				decorator: () =>
+					topologyMutant((store) => new ReconcilesNoTopics(store)),
+				failsOn: "archive handles what the window kept",
 			},
 		"rejects an emit to an undeclared topic as not declared until the owner declares it":
 			{

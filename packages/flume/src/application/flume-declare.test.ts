@@ -29,7 +29,6 @@ import { topicAddress } from "../test-support/topic-address";
 import { FakeBroker } from "../testing/fake-broker";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeServer } from "../testing/fake-server";
-import { RecordingHandler } from "../testing/recording-handler";
 
 describe(Flume, () => {
 	const startedAt = new Date("2026-06-18T12:00:00.000Z");
@@ -141,6 +140,30 @@ describe(Flume, () => {
 			});
 		});
 
+		describe.each([
+			["declares", {}],
+			["reconciles", { reconcile: true }],
+		])("when it %s a subscription whose topic has no owner yet", (_, options) => {
+			beforeEach(async () => {
+				subscribeToOrders(flume, "charge");
+				await flume.declare(options);
+			});
+
+			it("creates the subscription's position", () => {
+				expect(server.inspectPosition(ordersSubscription("charge")).kind).toBe(
+					"present",
+				);
+			});
+
+			it("writes the subscription's entry", () => {
+				expect(entryState(chargeEntry(server))).toBe("active");
+			});
+
+			it("leaves the topic's entry to its owner", () => {
+				expect(server.topicEntry("orders")).toBeUndefined();
+			});
+		});
+
 		describe("while a declare runs", () => {
 			let declaring: Promise<unknown>;
 
@@ -202,25 +225,6 @@ describe(Flume, () => {
 					anError(DeclarationIncompleteError, {
 						targets: [
 							{ topic: "orders", subscription: "charge", reason: "retired" },
-						],
-					}),
-				);
-			});
-
-			it("rejects naming a subscription whose topic no namespace has declared as not declared", async () => {
-				flume.on(
-					{ topic: "payments", subscription: "charge" },
-					new RecordingHandler(),
-				);
-
-				expect(await rejectionOf(flume.declare())).toEqual(
-					anError(DeclarationIncompleteError, {
-						targets: [
-							{
-								topic: "payments",
-								subscription: "charge",
-								reason: "not-declared",
-							},
 						],
 					}),
 				);
@@ -338,25 +342,6 @@ describe(Flume, () => {
 								topic: "orders",
 								subscription: "refund",
 								reason: "invalid-record",
-							},
-						],
-					}),
-				);
-			});
-
-			it("rejects a reconcile naming a subscription it cannot create", async () => {
-				flume.on(
-					{ topic: "payments", subscription: "charge" },
-					new RecordingHandler(),
-				);
-
-				expect(await rejectionOf(flume.declare({ reconcile: true }))).toEqual(
-					anError(DeclarationIncompleteError, {
-						targets: [
-							{
-								topic: "payments",
-								subscription: "charge",
-								reason: "not-declared",
 							},
 						],
 					}),

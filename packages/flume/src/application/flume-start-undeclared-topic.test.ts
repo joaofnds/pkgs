@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import {
+	DeliveryMode,
 	Flume,
 	InvalidDeclarationError,
 	Retention,
@@ -12,6 +13,7 @@ import { billingSubscription } from "../test-support/billing-subscription";
 import { chargeEntry } from "../test-support/charge-entry";
 import { Deployment } from "../test-support/deployment";
 import { elapse } from "../test-support/elapse";
+import { entryState } from "../test-support/entry-state";
 import { observedFailure } from "../test-support/observed-failure";
 import { ordersSubscription } from "../test-support/orders-subscription";
 import { rejectionOf } from "../test-support/rejection-of";
@@ -55,16 +57,56 @@ describe(Flume, () => {
 				expect(health.state).toEqual({ status: "starting" });
 			});
 
-			it("creates neither the subscription's position nor its entry", async () => {
-				const handler = new RecordingHandler();
-				flume.on({ topic: "orders", subscription: "charge" }, handler);
+			it("creates the subscription's position and its entry", async () => {
+				subscribeToOrders(flume, "charge");
 
 				await flume.start();
 
-				expect([
-					server.inspectPosition(ordersSubscription("charge")).kind,
-					chargeEntry(server),
-				]).toEqual(["absent", undefined]);
+				expect({
+					position: server.inspectPosition(ordersSubscription("charge")).kind,
+					entry: entryState(chargeEntry(server)),
+				}).toEqual({ position: "present", entry: "active" });
+			});
+
+			it("creates no position for a broadcast subscription", async () => {
+				const refresh = ordersSubscription("refresh", {
+					delivery: DeliveryMode.Broadcast,
+				});
+				subscribeToOrders(flume, "refresh", {
+					delivery: DeliveryMode.Broadcast,
+				});
+
+				await flume.start();
+
+				expect(server.inspectPosition(refresh, flume.instanceId).kind).toBe(
+					"absent",
+				);
+			});
+
+			it("handles what the owner sent before the re-read", async () => {
+				const handler = new RecordingHandler();
+				flume.on({ topic: "orders", subscription: "charge" }, handler);
+				await flume.start();
+				const owner = await deployment.startedOwnerOf("orders");
+				await owner.emit("orders", "early");
+
+				await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
+				await broker.idle();
+
+				expect(handler.payloads()).toEqual(["early"]);
+			});
+
+			it("ends the subscription as lost when its position is deleted while it waits", async () => {
+				const health = subscribeToOrders(flume, "charge");
+				await flume.start();
+				server.deletePosition(ordersSubscription("charge"));
+
+				await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
+
+				expect(health.state).toMatchObject({
+					status: "terminal",
+					reason: "lost",
+				});
 			});
 
 			it("starts the subscription once the owner declares the topic and a period passes", async () => {
@@ -310,40 +352,18 @@ describe(Flume, () => {
 				});
 
 				describe("when the owner declares the topic after the start", () => {
-					it("ends the subscription as refused naming from", async () => {
-						const archiving = flume.on(
-							{ topic: "audit", subscription: "archive" },
-							new RecordingHandler(),
-							{ from: "retained" },
-						);
-						await flume.start();
-						await auditOwner(deployment, Retention.DEFAULT);
-
-						await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
-
-						expect(archiving.state).toEqual({
-							status: "terminal",
-							reason: "refused",
-							cause: anError(InvalidDeclarationError, { field: "from" }),
+					it("handles all the topic ever held", async () => {
+						const handler = new RecordingHandler();
+						flume.on({ topic: "audit", subscription: "archive" }, handler, {
+							from: "retained",
 						});
-					});
-
-					it("starts a subscription waiting on another topic", async () => {
-						flume.on(
-							{ topic: "audit", subscription: "archive" },
-							new RecordingHandler(),
-							{
-								from: "retained",
-							},
-						);
-						const charging = subscribeToOrders(flume, "charge");
 						await flume.start();
-						await auditOwner(deployment, Retention.DEFAULT);
-						await deployment.startedOwnerOf("orders");
+						await auditOwner(deployment, Retention.DEFAULT, ["one", "two"]);
 
 						await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
+						await broker.idle();
 
-						expect(charging.state).toEqual({ status: "running" });
+						expect(handler.payloads()).toEqual(["one", "two"]);
 					});
 				});
 			});

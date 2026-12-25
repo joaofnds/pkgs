@@ -2,7 +2,7 @@ import { retentionStrategyCases } from "../../src/cases/retention-strategy-cases
 import { StoreWithServerTimeAhead } from "../../src/store-with-server-time-ahead";
 import { Mutant } from "../mutant";
 import { acknowledgesOnDelivery } from "../mutants/acknowledges-on-delivery";
-import { CreatesTopicsWithStrategy } from "../mutants/creates-topics-with-strategy";
+import { HoldsTopicsUnderStrategy } from "../mutants/holds-topics-under-strategy";
 import { topologyMutant } from "../topology-mutant";
 
 const MINUTE_MS = 60_000;
@@ -15,7 +15,7 @@ export const retentionStrategyMutants: Record<
 		{
 			decorator: () =>
 				topologyMutant(
-					(store) => new CreatesTopicsWithStrategy(store, "window"),
+					(store) => new HoldsTopicsUnderStrategy(store, "window"),
 				),
 			failsOn: "the topic holds 0 messages",
 		},
@@ -28,20 +28,20 @@ export const retentionStrategyMutants: Record<
 	"keeps an acknowledged message on a window topic": {
 		decorator: () =>
 			topologyMutant(
-				(store) => new CreatesTopicsWithStrategy(store, "untilAcknowledged"),
+				(store) => new HoldsTopicsUnderStrategy(store, "untilAcknowledged"),
 			),
 		failsOn: "a window topic keeps a message every subscription acknowledged",
 	},
 	"keeps nothing on an untilAcknowledged topic no subscription reads": {
 		decorator: () =>
-			topologyMutant((store) => new CreatesTopicsWithStrategy(store, "window")),
+			topologyMutant((store) => new HoldsTopicsUnderStrategy(store, "window")),
 		failsOn: "the topic holds 0 messages",
 	},
 	"keeps every message inside its age on a window topic no subscription reads":
 		{
 			decorator: () =>
 				topologyMutant(
-					(store) => new CreatesTopicsWithStrategy(store, "untilAcknowledged"),
+					(store) => new HoldsTopicsUnderStrategy(store, "untilAcknowledged"),
 				),
 			failsOn:
 				"a window topic keeps every message inside its age while no subscription reads it",

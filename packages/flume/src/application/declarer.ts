@@ -1,10 +1,11 @@
 import { DeliveryMode } from "../domain/delivery-mode";
+import { Subscription } from "../domain/subscription";
 import { Declaration } from "../ports/declaration";
 import { TopologyStore } from "../ports/topology-store";
 import { DeclarationMode } from "./declaration-mode";
 import { DeclarationOutcome } from "./declaration-outcome";
 import { DeclarationRules } from "./declaration-rules";
-import { NOT_DECLARED, WAITING } from "./entry-outcome";
+import { EndedEntry, NOT_DECLARED, WAITING, Waiting } from "./entry-outcome";
 import { InstancePositionSource } from "./instance-position-source";
 import { Recreation } from "./recreation";
 import { SharedPositionSource } from "./shared-position-source";
@@ -57,7 +58,7 @@ export class Declarer {
 			return new DeclarationRules(this.record, {
 				topic: (topic) => this.topics.verify(topic),
 				position: (subscription) => this.starting.verify(subscription),
-				undeclaredTopic: NOT_DECLARED,
+				undeclaredTopic: async () => NOT_DECLARED,
 			});
 		}
 
@@ -77,7 +78,20 @@ export class Declarer {
 				recreation.subscriptions.includes(subscription)
 					? subscriptions.recreate(subscription, topic)
 					: subscriptions.declare(subscription, topic),
-			undeclaredTopic: WAITING,
+			undeclaredTopic: (subscription) => this.declareAhead(subscription),
 		});
+	}
+
+	private async declareAhead(
+		subscription: Subscription,
+	): Promise<EndedEntry | Waiting> {
+		if (subscription.delivery === DeliveryMode.Competing) {
+			await this.topics.createAhead(subscription);
+		}
+
+		const position = await this.deploying.declareAhead(subscription);
+		if (position.kind === "ended") return position;
+
+		return WAITING;
 	}
 }

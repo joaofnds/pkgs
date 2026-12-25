@@ -1,4 +1,6 @@
 import { InvalidDeclarationError } from "../domain/invalid-declaration-error";
+import { Retention } from "../domain/retention";
+import { Subscription } from "../domain/subscription";
 import { TopicDeclaration } from "../domain/topic-declaration";
 import { TopicEntry } from "../domain/topic-entry";
 import { TopologyLostError } from "../ports/topology-lost-error";
@@ -11,6 +13,11 @@ import { LOST, NOT_DECLARED, RETIRED, TopicOutcome } from "./entry-outcome";
 import { topicEntry } from "./entry-ref";
 import { driftFrom } from "./topology-drift";
 import { TopologyRecord } from "./topology-record";
+
+const RECONCILED: PresentTopic = Object.freeze({
+	kind: "present",
+	settings: [],
+});
 
 export class TopicDeclarer {
 	constructor(
@@ -38,9 +45,19 @@ export class TopicDeclarer {
 		const recorded = await this.record.maybeEntry(
 			topicEntry(declaration.topic),
 		);
-		if (recorded === undefined) return this.foundOrCreated(declaration);
+		if (recorded === undefined) return this.first(declaration);
 
 		return this.verified(declaration, recorded);
+	}
+
+	async createAhead({ topic, namespace }: Subscription): Promise<void> {
+		await this.foundOrCreated(
+			new TopicDeclaration({
+				topic,
+				owner: namespace,
+				retention: Retention.DEFAULT,
+			}),
+		);
 	}
 
 	async verify(declaration: TopicDeclaration): Promise<TopicOutcome> {
@@ -59,7 +76,19 @@ export class TopicDeclarer {
 		);
 		if (!reactivated) return RETIRED;
 
-		return this.foundOrCreated(declaration);
+		const resource = await this.foundOrCreated(declaration);
+		if (resource.kind === "absent") return LOST;
+
+		return this.recordedFor(declaration, resource);
+	}
+
+	private async first(declaration: TopicDeclaration): Promise<TopicOutcome> {
+		const resource = await this.foundOrCreated(declaration);
+		if (resource.kind === "absent") return LOST;
+
+		await this.store.reconcileTopic(declaration);
+
+		return this.recordedFor(declaration, RECONCILED);
 	}
 
 	private async verified(
@@ -76,12 +105,17 @@ export class TopicDeclarer {
 
 	private async foundOrCreated(
 		declaration: TopicDeclaration,
-	): Promise<TopicOutcome> {
+	): Promise<BrokerResource> {
 		const found = await this.store.inspectTopic(declaration);
-		const resource =
-			found.kind === "present" ? found : await this.created(declaration);
-		if (resource.kind === "absent") return LOST;
+		if (found.kind === "present") return found;
 
+		return this.created(declaration);
+	}
+
+	private async recordedFor(
+		declaration: TopicDeclaration,
+		resource: PresentTopic,
+	): Promise<TopicOutcome> {
 		const recorded = await this.record.writeIfAbsent(
 			topicEntry(declaration.topic),
 			(declaredAt) => TopicEntry.of(declaration, declaredAt),

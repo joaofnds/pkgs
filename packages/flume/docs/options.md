@@ -69,6 +69,7 @@ flume.on(
 );
 ```
 
-Each instance starts at the events sent after it started. A failing event waits for its
+Each instance starts at the events sent once its subscription runs, so one that waits for
+its topic's owner misses those sent before it noticed the owner. A failing event waits for its
 retries in its slot, so with one slot it holds up the events behind it. After the last
 attempt it is dropped and reported, never parked.

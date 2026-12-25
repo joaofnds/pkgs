@@ -104,8 +104,26 @@ export const declarationCases = {
 			});
 		},
 
-	"reports each broker setting a topic created elsewhere holds as drift":
+	"gives a topic found with no entry the settings its owner declares": async (
+		fixture: ContractFixture,
+	) => {
+		await fixture.resources.createDriftedTopic();
+
+		await declared(fixture);
+
+		const later = await startedOwner(fixture, {});
+		assertClaim({
+			claim:
+				"a start after the first declaration finds no broker setting that differs from it",
+			actual: later.status().drift,
+			expected: [],
+		});
+	},
+
+	"reports each broker setting a declared topic holds differently as drift":
 		async (fixture: ContractFixture) => {
+			await declared(fixture);
+			await fixture.resources.deleteTopic();
 			const differing = await fixture.resources.createDriftedTopic();
 			const app = fixture.instance();
 			app.topic(fixture.topic);
@@ -191,6 +209,95 @@ export const declarationCases = {
 					"the start resolves with the subscription waiting in starting, and once admitted it handles the owner's event",
 				actual: [waiting, handler.ids],
 				expected: ["starting", ["declared-1"]],
+			});
+		},
+
+	"keeps every event sent before a waiting subscription notices its topic's owner":
+		async (fixture: ContractFixture) => {
+			const clock = new FakeClock();
+			const app = fixture.instance({ clock });
+			const handler = fixture.handler();
+			app.on(fixture.subscription("charge"), handler);
+			await app.start();
+			const owner = await startedOwner(fixture, {});
+			await emitNumbered(owner, fixture.topic, 2);
+
+			clock.advance(DECLARATION_REREAD_PERIOD_MS);
+
+			await fixture.until(
+				"the subscription handles both events",
+				() => handler.events.items.length >= 2,
+			);
+			assertClaim({
+				claim:
+					"the subscription handles what was sent while it still waited for the topic",
+				actual: handler.payloads.toSorted(),
+				expected: [1, 2],
+			});
+		},
+
+	"keeps the events of a subscription whose service restarts before noticing its topic's owner":
+		async (fixture: ContractFixture) => {
+			const waiting = fixture.instance();
+			waiting.on(fixture.subscription("charge"), fixture.handler());
+			await waiting.start();
+			const owner = await startedOwner(fixture, {});
+			await emitNumbered(owner, fixture.topic, 2);
+			await waiting.stop();
+			const restarted = fixture.instance();
+			const handler = fixture.handler();
+			restarted.on(fixture.subscription("charge"), handler);
+
+			await restarted.start();
+
+			await fixture.until(
+				"the restarted subscription handles both events",
+				() => handler.events.items.length >= 2,
+			);
+			assertClaim({
+				claim:
+					"the restarted subscription handles what was sent before the restart",
+				actual: handler.payloads.toSorted(),
+				expected: [1, 2],
+			});
+		},
+
+	"gives a topic a waiting subscription created the strategy its owner declares":
+		async (fixture: ContractFixture) => {
+			const waiting = fixture.instance();
+			waiting.on(fixture.subscription("charge"), fixture.handler());
+			await waiting.start();
+			await waiting.stop();
+			const owner = await startedOwner(fixture, {
+				retention: Retention.window({ maxAgeMs: HOUR_MS }),
+			});
+			const charge = fixture.handler();
+			const charging = fixture.instance();
+			charging.on(fixture.subscription("charge"), charge);
+			await charging.start();
+			await emitNumbered(owner, fixture.topic, 1);
+			await fixture.until(
+				"charge handles the event",
+				() => charge.events.items.length > 0,
+			);
+			await charging.stop();
+			const archive = fixture.handler();
+			const archiving = fixture.instance();
+			archiving.on(fixture.subscription("archive"), archive, {
+				from: "retained",
+			});
+
+			await archiving.start();
+
+			await fixture.until(
+				"archive handles what the window kept",
+				() => archive.events.items.length > 0,
+			);
+			assertClaim({
+				claim:
+					"a window topic keeps an event its only subscription acknowledged",
+				actual: archive.payloads,
+				expected: [1],
 			});
 		},
 

@@ -1,5 +1,4 @@
 import { DeliveryMode } from "../domain/delivery-mode";
-import { InvalidDeclarationError } from "../domain/invalid-declaration-error";
 import { Subscription } from "../domain/subscription";
 import { rejections } from "../mechanism/rejections";
 import { untilAborted } from "../mechanism/until-aborted";
@@ -138,10 +137,7 @@ export class Worker {
 		this.subscriptions.get(end.subscription.key())?.reportFailure(endedBy(end));
 	}
 
-	refuse(
-		sub: Subscription,
-		cause: InvalidDeclarationError | PermissionRefusal,
-	): void {
+	refuse(sub: Subscription, cause: PermissionRefusal): void {
 		this.subscriptions.get(sub.key())?.reportFailure({
 			status: "terminal",
 			reason: "refused",

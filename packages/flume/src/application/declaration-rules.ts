@@ -1,5 +1,4 @@
 import { Subscription } from "../domain/subscription";
-import { Topic } from "../domain/topic";
 import { TopicDeclaration } from "../domain/topic-declaration";
 import { TopicSettings } from "../domain/topic-entry";
 import { Declaration } from "../ports/declaration";
@@ -24,7 +23,9 @@ export interface EntryRules {
 		subscription: Subscription,
 		topic: TopicSettings,
 	) => Promise<PositionOutcome>;
-	readonly undeclaredTopic: EndedEntry | Waiting;
+	readonly undeclaredTopic: (
+		subscription: Subscription,
+	) => Promise<EndedEntry | Waiting>;
 }
 
 export class DeclarationRules {
@@ -75,17 +76,32 @@ export class DeclarationRules {
 		return endingUnreadable(() => this.entries.topic(declaration));
 	}
 
-	async applyToSubscription(
+	applyToSubscription(
 		subscription: Subscription,
 	): Promise<SubscriptionOutcome> {
-		const topic = await endingUnreadable(() =>
-			this.recordedTopic(subscription.topic),
+		return endingUnreadable(() => this.onRecordedTopic(subscription));
+	}
+
+	private async onRecordedTopic(
+		subscription: Subscription,
+	): Promise<SubscriptionOutcome> {
+		const recorded = await this.record.maybeEntry(
+			topicEntry(subscription.topic),
 		);
-		return this.onTopic(topic, subscription);
+		if (recorded === undefined) {
+			return this.entries.undeclaredTopic(subscription);
+		}
+
+		if (recorded.state === "retired") return RETIRED;
+
+		return this.onTopic(
+			{ kind: "declared", drift: [], retention: recorded.settings },
+			subscription,
+		);
 	}
 
 	private async onTopic(
-		topic: TopicOutcome | Waiting,
+		topic: TopicOutcome,
 		subscription: Subscription,
 	): Promise<SubscriptionOutcome> {
 		if (topic.kind !== "declared") return topic;
@@ -102,14 +118,5 @@ export class DeclarationRules {
 			drift,
 			settings: { terms, retention: topic.retention },
 		};
-	}
-
-	private async recordedTopic(topic: Topic): Promise<TopicOutcome | Waiting> {
-		const recorded = await this.record.maybeEntry(topicEntry(topic));
-		if (recorded === undefined) return this.entries.undeclaredTopic;
-
-		if (recorded.state === "retired") return RETIRED;
-
-		return { kind: "declared", drift: [], retention: recorded.settings };
 	}
 }

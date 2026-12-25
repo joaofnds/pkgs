@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { InvalidDeclarationError } from "../domain/invalid-declaration-error";
 import {
 	type PreparedConsumer,
 	type SubscriptionHealth,
 	TopologyLostError,
+	TopologyReadRefusedError,
 } from "../index";
 import { connectedBroker } from "../test-support/connected-broker";
 import { consumerBySubscription } from "../test-support/consumer-by-subscription";
@@ -150,10 +150,7 @@ describe(Worker, () => {
 				});
 				run.register(waiting);
 				await run.startDeclared(waiting);
-				run.refuse(
-					waiting,
-					new InvalidDeclarationError({ field: "from", requirement: "new" }),
-				);
+				run.refuse(waiting, new TopologyReadRefusedError("permission"));
 
 				await run.admit(waiting, declaredSettings(waiting));
 
@@ -170,10 +167,7 @@ describe(Worker, () => {
 				await run.startDeclared(waiting);
 				const stopped = run.stop(AbortSignal.abort());
 
-				run.refuse(
-					waiting,
-					new InvalidDeclarationError({ field: "from", requirement: "new" }),
-				);
+				run.refuse(waiting, new TopologyReadRefusedError("permission"));
 				await stopped;
 
 				expect([health.state, probe.subscriptionEndings]).toEqual([

@@ -35,6 +35,18 @@ export class SubscriptionDeclarer {
 		return this.verified(subscription, recorded);
 	}
 
+	/** The topic has no owner yet, so whatever it holds was sent after this. */
+	async declareAhead(subscription: Subscription): Promise<PositionOutcome> {
+		const recorded = await this.record.maybeEntry(
+			subscriptionEntry(subscription),
+		);
+		if (recorded === undefined) {
+			return this.foundOrCreated(subscription, "retained");
+		}
+
+		return this.verified(subscription, recorded);
+	}
+
 	async verify(subscription: Subscription): Promise<PositionOutcome> {
 		const recorded = await this.record.maybeEntry(
 			subscriptionEntry(subscription),

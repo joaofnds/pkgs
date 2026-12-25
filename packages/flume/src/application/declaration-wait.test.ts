@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 import { DeliveryMode } from "../domain/delivery-mode";
-import { InvalidDeclarationError } from "../domain/invalid-declaration-error";
 import { DEFAULT_RETENTION_AGE_MS } from "../domain/retention";
 import { TopologyReadRefusedError } from "../ports/topology-read-refused-error";
 import { TopologyWriteRefusedError } from "../ports/topology-write-refused-error";
@@ -225,32 +224,6 @@ describe(DeclarationWait, () => {
 				refused: [{ subscription: charge, cause: refusal }],
 				failed: [],
 				pending: 0,
-			});
-		});
-	});
-
-	describe("when a re-read refuses the subscription's declaration", () => {
-		it("refuses it instead of admitting it", async () => {
-			const archive = ordersSubscription("archive", { from: "retained" });
-			wait.start([archive], creating);
-			await owner.declare(ordersDeclaration);
-
-			await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
-
-			expect({
-				admitted: recorded.admitted,
-				refused: recorded.refused,
-			}).toEqual({
-				admitted: [],
-				refused: [
-					{
-						subscription: archive,
-						cause: expect.objectContaining({
-							constructor: InvalidDeclarationError,
-							field: "from",
-						}),
-					},
-				],
 			});
 		});
 	});

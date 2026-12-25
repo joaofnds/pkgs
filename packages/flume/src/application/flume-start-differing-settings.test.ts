@@ -59,17 +59,14 @@ describe(Flume, () => {
 
 		afterEach(() => untilReleased.release());
 
-		describe("when the broker already holds the declared resources", () => {
-			const charge = ordersSubscription("charge");
+		describe("when the broker holds resources that no entry records", () => {
+			const orders = new Topic("orders");
 
 			beforeEach(() => {
-				server.seedTopic(new Topic("orders"), [
+				server.seedTopic(orders, [
 					{ field: "max_msgs", declared: -1, actual: 1_000 },
-					{ field: "replicas", declared: 1, actual: 1 },
 				]);
-				server.seedPosition(charge, [
-					{ field: "ack_wait", declared: 30_000, actual: 5_000 },
-				]);
+				server.seedPosition(ordersSubscription("charge"), []);
 			});
 
 			it("writes each resource's record entry", async () => {
@@ -80,6 +77,30 @@ describe(Flume, () => {
 				expect([server.topicEntry("orders"), chargeEntry(server)]).toEqual([
 					expect.objectContaining({ owner: "billing", state: "active" }),
 					expect.objectContaining({ owner: "billing", state: "active" }),
+				]);
+			});
+
+			it("gives the topic the settings its owner declares", async () => {
+				flume.topic("orders");
+
+				await flume.start();
+
+				expect(server.inspectTopic(orders)).toEqual({
+					kind: "present",
+					settings: [{ field: "max_msgs", declared: -1, actual: -1 }],
+				});
+			});
+		});
+
+		describe("when the broker holds a declared topic and position under other settings", () => {
+			beforeEach(async () => {
+				await deployment.declared(ordersWith(["charge"]));
+				server.seedTopic(new Topic("orders"), [
+					{ field: "max_msgs", declared: -1, actual: 1_000 },
+					{ field: "replicas", declared: 1, actual: 1 },
+				]);
+				server.seedPosition(ordersSubscription("charge"), [
+					{ field: "ack_wait", declared: 30_000, actual: 5_000 },
 				]);
 			});
 
@@ -588,7 +609,7 @@ describe(Flume, () => {
 		});
 
 		describe("when the broker refuses a re-read of the entry of a subscription that waits for its topic", () => {
-			it("creates no position for it once its topic is declared", async () => {
+			it("does not consume for it once its topic is declared", async () => {
 				subscribeToOrders(flume, "charge");
 				await flume.start();
 				broker.failEntryReadsWith(new TopologyReadRefusedError("permission"), {
@@ -601,9 +622,7 @@ describe(Flume, () => {
 
 				await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
 
-				expect(server.inspectPosition(ordersSubscription("charge")).kind).toBe(
-					"absent",
-				);
+				expect(broker.isConsuming(ordersSubscription("charge"))).toBe(false);
 			});
 		});
 
