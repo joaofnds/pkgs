@@ -120,7 +120,7 @@ export interface MemoryUse {
 
 export interface Broker extends Publisher, Consumer {
 	readonly connected: boolean;
-	/** Why the last dial of a connection still down failed, `undefined` while none has. */
+	/** Why the last dial of a connection still down failed, `undefined` while none has or the client does not say. */
 	readonly dialFailure: unknown;
 	readonly memory?: MemoryUse;
 	readonly topology: TopologyStore;

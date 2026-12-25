@@ -40,6 +40,11 @@ that runs `declare({ reconcile: true })`. That raises and lowers the topic's own
 The streams that hold parked and redriven events serve every service on the topic, so
 their replicas only go up.
 
+A server outside a cluster keeps one replica, so `start()` rejects with an
+`InvalidFlumeConfigurationError` when you ask it for more. A cluster with fewer servers
+than `replicas` refuses the topic with a `TopologyWriteRefusedError` whose `reason` is
+`unavailable`, until you add servers or ask for fewer.
+
 ### Credentials
 
 `authenticator` takes one of the authenticators of `@nats-io/transport-node`, a function
