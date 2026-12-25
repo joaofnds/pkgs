@@ -132,7 +132,7 @@ export class TopologyUpkeep {
 		if (address.kind === "topic") topics.forget(address.topic);
 
 		for (const subscription of registrations.subscriptionsAt(address)) {
-			worker.end({ subscription, reason: "retired" });
+			worker.end({ subscription, ending: { reason: "retired" } });
 		}
 	}
 

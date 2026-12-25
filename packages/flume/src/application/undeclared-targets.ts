@@ -7,10 +7,10 @@ export function undeclaredTargets({
 }: DeclarationReport): readonly UndeclaredTarget[] {
 	return [
 		...endedTopics.map(({ topic, reason }) => ({ topic: topic.name, reason })),
-		...ended.map(({ subscription, reason }) => ({
+		...ended.map(({ subscription, ending }) => ({
 			topic: subscription.topic.name,
 			subscription: subscription.name,
-			reason,
+			reason: ending.reason,
 		})),
 	];
 }

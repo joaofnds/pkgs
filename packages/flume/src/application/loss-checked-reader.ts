@@ -8,7 +8,7 @@ import { ConsumerOutcome } from "../ports/consumer-observation";
 import { Random } from "../ports/random";
 import { refusedPermission } from "../ports/refused-permission";
 import { startDeadline } from "./reserved-deadline";
-import { endedBy, isLoss } from "./terminal-failure";
+import { failureOfEnding, isLoss } from "./terminal-failure";
 import { TopologyEndReason } from "./topology-end";
 
 const LOSS_CHECK_DEADLINE_MS = 30_000;
@@ -58,7 +58,7 @@ export class LossCheckedReader implements PreparedConsumer {
 
 	private async explain(loss: ConsumerOutcome): Promise<void> {
 		const reason = await this.recordedEnding();
-		this.owner.end(reason === "retired" ? endedBy({ reason }) : loss);
+		this.owner.end(reason === "retired" ? failureOfEnding({ reason }) : loss);
 	}
 
 	private async recordedEnding(): Promise<TopologyEndReason> {

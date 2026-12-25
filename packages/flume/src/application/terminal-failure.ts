@@ -2,13 +2,13 @@ import { ConsumerFailure, ConsumerState } from "../ports/consumer-observation";
 import { ParkingLostError } from "../ports/parking-lost-error";
 import { LostResources } from "../ports/retention-sweep";
 import { TopologyLostError } from "../ports/topology-lost-error";
-import { SubscriptionEnding } from "./topology-end";
+import { EntryEnding } from "./topology-end";
 
-export function failedBy(cause: unknown): ConsumerFailure {
+export function failureCausedBy(cause: unknown): ConsumerFailure {
 	return { status: "terminal", reason: "failed", cause };
 }
 
-export function endedBy(ending: SubscriptionEnding): ConsumerFailure {
+export function failureOfEnding(ending: EntryEnding): ConsumerFailure {
 	if (ending.reason !== "lost") {
 		return { status: "terminal", reason: ending.reason };
 	}

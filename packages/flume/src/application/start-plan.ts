@@ -1,9 +1,9 @@
 import { GoverningSettings } from "./recorded-settings";
-import { TopologyEnd } from "./topology-end";
+import { SubscriptionEnd } from "./topology-end";
 
 export interface StartPlan {
 	readonly ready: ReadonlyMap<string, GoverningSettings>;
-	readonly ended: readonly TopologyEnd[];
+	readonly ended: readonly SubscriptionEnd[];
 }
 
 export interface StartSignals {

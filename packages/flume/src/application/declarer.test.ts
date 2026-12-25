@@ -227,7 +227,7 @@ describe(Declarer, () => {
 			});
 
 			expect(declared.ended).toEqual([
-				{ subscription: charge, reason: "lost", lost: ["parking"] },
+				{ subscription: charge, ending: { reason: "lost", lost: ["parking"] } },
 			]);
 		});
 	});
@@ -266,7 +266,10 @@ describe(Declarer, () => {
 
 			expect({ ended: declared.ended, entry }).toEqual({
 				ended: [
-					{ subscription: broadcast, reason: "lost", lost: ["messages"] },
+					{
+						subscription: broadcast,
+						ending: { reason: "lost", lost: ["messages"] },
+					},
 				],
 				entry: { kind: "absent" },
 			});

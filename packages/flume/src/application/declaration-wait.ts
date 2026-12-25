@@ -9,7 +9,7 @@ import {
 import { DeclarationRules } from "./declaration-rules";
 import { GoverningSettings } from "./recorded-settings";
 import { SubscriptionWait } from "./subscription-wait";
-import { endOf, TopologyEnd } from "./topology-end";
+import { SubscriptionEnd } from "./topology-end";
 
 export type SubscriptionRules = Pick<DeclarationRules, "applyToSubscription">;
 
@@ -23,7 +23,7 @@ export interface DeclarationWaitOptions {
 		subscription: Subscription,
 		settings: GoverningSettings,
 	) => Promise<void>;
-	readonly end: (end: TopologyEnd) => void;
+	readonly end: (end: SubscriptionEnd) => void;
 	readonly refuse: (
 		subscription: Subscription,
 		cause: PermissionRefusal,
@@ -127,7 +127,7 @@ export class DeclarationWait {
 
 				return false;
 			case "ended":
-				this.options.end(endOf(subscription, outcome));
+				this.options.end({ subscription, ending: outcome.ending });
 
 				return false;
 			case "waiting":

@@ -2,12 +2,12 @@ import { TopicSettings } from "../domain/topic-entry";
 import { TopologyDriftObservation } from "../ports/probe";
 import { GoverningSettings } from "./recorded-settings";
 import { SubscriptionWait } from "./subscription-wait";
-import { TopicEnd, TopologyEnd } from "./topology-end";
+import { SubscriptionEnd, TopicEnd } from "./topology-end";
 
 export interface DeclarationReport {
 	readonly drift: readonly TopologyDriftObservation[];
 	readonly waiting: readonly SubscriptionWait[];
-	readonly ended: readonly TopologyEnd[];
+	readonly ended: readonly SubscriptionEnd[];
 	readonly endedTopics: readonly TopicEnd[];
 }
 

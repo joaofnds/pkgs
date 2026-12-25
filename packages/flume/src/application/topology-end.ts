@@ -1,13 +1,12 @@
 import { Subscription } from "../domain/subscription";
 import { Topic } from "../domain/topic";
+import { ConsumerFailureReason } from "../ports/consumer-observation";
 import { LostResources } from "../ports/retention-sweep";
 
-export type TopologyEndReason =
-	| "lost"
-	| "retired"
-	| "not-declared"
-	| "invalid-record"
-	| "unsupported-record-version";
+export type TopologyEndReason = Exclude<
+	ConsumerFailureReason,
+	"refused" | "failed"
+>;
 
 export const END_MEANING: Readonly<Record<TopologyEndReason, string>> = {
 	lost: "is gone from the server",
@@ -23,21 +22,11 @@ export interface TopicEnd {
 	readonly reason: TopologyEndReason;
 }
 
-export type SubscriptionEnding =
+export type EntryEnding =
 	| { readonly reason: "lost"; readonly lost: LostResources }
 	| { readonly reason: Exclude<TopologyEndReason, "lost"> };
 
-export type TopologyEnd = SubscriptionEnding & {
+export interface SubscriptionEnd {
 	readonly subscription: Subscription;
-};
-
-export function endOf(
-	subscription: Subscription,
-	ending: SubscriptionEnding,
-): TopologyEnd {
-	if (ending.reason === "lost") {
-		return { subscription, reason: ending.reason, lost: ending.lost };
-	}
-
-	return { subscription, reason: ending.reason };
+	readonly ending: EntryEnding;
 }

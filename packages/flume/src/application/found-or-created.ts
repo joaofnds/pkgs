@@ -2,7 +2,7 @@ import { Subscription } from "../domain/subscription";
 import { SubscriptionStart } from "../domain/subscription-start";
 import { TopologyLostError } from "../ports/topology-lost-error";
 import { PresentPosition, TopologyStore } from "../ports/topology-store";
-import { EndedEntry, endedWithout } from "./entry-outcome";
+import { EndedEntry, ended } from "./entry-outcome";
 
 export async function foundOrCreated(
 	store: TopologyStore,
@@ -15,7 +15,9 @@ export async function foundOrCreated(
 	try {
 		return await store.createPosition(subscription, start);
 	} catch (cause) {
-		if (cause instanceof TopologyLostError) return endedWithout(cause.lost);
+		if (cause instanceof TopologyLostError) {
+			return ended({ reason: "lost", lost: cause.lost });
+		}
 
 		throw cause;
 	}

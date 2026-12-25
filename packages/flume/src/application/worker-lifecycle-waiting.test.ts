@@ -94,7 +94,10 @@ describe(Worker, () => {
 				lost = run.register(waiting);
 				await run.startDeclared(waiting);
 
-				run.end({ subscription: waiting, reason: "lost", lost: ["messages"] });
+				run.end({
+					subscription: waiting,
+					ending: { reason: "lost", lost: ["messages"] },
+				});
 			});
 
 			it("ends the subscription as lost", () => {
@@ -125,7 +128,10 @@ describe(Worker, () => {
 				await run.startDeclared(waiting);
 				const stopped = run.stop(AbortSignal.abort());
 
-				run.end({ subscription: waiting, reason: "lost", lost: ["messages"] });
+				run.end({
+					subscription: waiting,
+					ending: { reason: "lost", lost: ["messages"] },
+				});
 				await stopped;
 
 				expect([health.state, probe.subscriptionEndedCalls]).toEqual([

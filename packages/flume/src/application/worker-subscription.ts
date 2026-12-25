@@ -19,7 +19,7 @@ import { observeSubscription } from "./observe-subscription";
 import { RecordedSettings } from "./recorded-settings";
 import { SubscriptionEndedError } from "./subscription-ended-error";
 import { SubscriptionState, SubscriptionWaiting } from "./subscription-wait";
-import { failedBy } from "./terminal-failure";
+import { failureCausedBy } from "./terminal-failure";
 
 type TerminalOutcome = ConsumerOutcome & SubscriptionObservation;
 
@@ -161,7 +161,7 @@ export class WorkerSubscription {
 			await prepared.activate();
 			this.lifetime.run();
 		} catch (cause) {
-			this.reportFailure(failedBy(cause));
+			this.reportFailure(failureCausedBy(cause));
 		}
 	}
 

@@ -3,7 +3,7 @@ import { TopologyEntry } from "../domain/topology-entry";
 import { UnreadableRecordEntryError } from "../domain/unreadable-record-entry-error";
 import { Bytes } from "../ports/codec";
 import { TopologyStore } from "../ports/topology-store";
-import { endingUnreadable, LOST, RETIRED } from "./entry-outcome";
+import { endedIfUnreadable, LOST, RETIRED } from "./entry-outcome";
 import { EntryRef, subscriptionEntry, topicEntry } from "./entry-ref";
 import { TopologyEndReason } from "./topology-end";
 
@@ -92,14 +92,14 @@ export class TopologyRecord {
 	}
 
 	async endingOf(subscription: Subscription): Promise<TopologyEndReason> {
-		const ending = await endingUnreadable(async () => {
+		const outcome = await endedIfUnreadable(async () => {
 			if (await this.isRetired(subscriptionEntry(subscription))) return RETIRED;
 
 			if (await this.isRetired(topicEntry(subscription.topic))) return RETIRED;
 
 			return LOST;
 		});
-		return ending.reason;
+		return outcome.ending.reason;
 	}
 
 	private async isRetired(ref: EntryRef<TopologyEntry>): Promise<boolean> {

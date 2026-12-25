@@ -6,7 +6,7 @@ import { DeclarationOutcome } from "./declaration-outcome";
 import { DeclarationTally } from "./declaration-tally";
 import {
 	EndedEntry,
-	endingUnreadable,
+	endedIfUnreadable,
 	PositionOutcome,
 	RETIRED,
 	SubscriptionOutcome,
@@ -73,13 +73,13 @@ export class DeclarationRules {
 	}
 
 	applyToTopic(declaration: TopicDeclaration): Promise<TopicOutcome> {
-		return endingUnreadable(() => this.entries.topic(declaration));
+		return endedIfUnreadable(() => this.entries.topic(declaration));
 	}
 
 	applyToSubscription(
 		subscription: Subscription,
 	): Promise<SubscriptionOutcome> {
-		return endingUnreadable(() => this.onRecordedTopic(subscription));
+		return endedIfUnreadable(() => this.onRecordedTopic(subscription));
 	}
 
 	private async onRecordedTopic(
@@ -106,7 +106,7 @@ export class DeclarationRules {
 	): Promise<SubscriptionOutcome> {
 		if (topic.kind !== "declared") return topic;
 
-		const position = await endingUnreadable(() =>
+		const position = await endedIfUnreadable(() =>
 			this.entries.position(subscription, topic.retention),
 		);
 		if (position.kind !== "declared") return position;

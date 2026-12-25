@@ -19,8 +19,12 @@ import { StartPlan, StartSignals } from "./start-plan";
 import { StopFailedError } from "./stop-failed-error";
 import { SubscriptionEndedError } from "./subscription-ended-error";
 import { SubscriptionWait } from "./subscription-wait";
-import { endedBy, failedBy, resourcesLostBy } from "./terminal-failure";
-import { TopologyEnd } from "./topology-end";
+import {
+	failureCausedBy,
+	failureOfEnding,
+	resourcesLostBy,
+} from "./terminal-failure";
+import { SubscriptionEnd } from "./topology-end";
 import { WorkerAttempt } from "./worker-attempt";
 import {
 	StartPulling,
@@ -110,7 +114,7 @@ export class Worker {
 			);
 			startPulling();
 		} catch (cause) {
-			workerSub.reportFailure(failedBy(cause));
+			workerSub.reportFailure(failureCausedBy(cause));
 		}
 	}
 
@@ -124,8 +128,10 @@ export class Worker {
 		return this.subscriptions.get(sub.key())?.state.status === "waiting";
 	}
 
-	end(end: TopologyEnd): void {
-		this.subscriptions.get(end.subscription.key())?.reportFailure(endedBy(end));
+	end({ subscription, ending }: SubscriptionEnd): void {
+		this.subscriptions
+			.get(subscription.key())
+			?.reportFailure(failureOfEnding(ending));
 	}
 
 	refuse(sub: Subscription, cause: PermissionRefusal): void {
@@ -164,7 +170,7 @@ export class Worker {
 			try {
 				starts.push(await this.prepare(workerSub, settings, signal));
 			} catch (cause) {
-				if (!signal.aborted) workerSub.reportFailure(failedBy(cause));
+				if (!signal.aborted) workerSub.reportFailure(failureCausedBy(cause));
 				throw signal.reason;
 			}
 		}

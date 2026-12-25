@@ -187,7 +187,12 @@ describe(DeclarationWait, () => {
 				pending: clock.pendingTimers,
 			}).toEqual({
 				admitted: [],
-				ended: [{ subscription: charge, reason: "lost", lost: ["messages"] }],
+				ended: [
+					{
+						subscription: charge,
+						ending: { reason: "lost", lost: ["messages"] },
+					},
+				],
 				pending: 0,
 			});
 		});

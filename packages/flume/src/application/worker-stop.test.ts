@@ -379,7 +379,7 @@ describe(Worker, () => {
 			{
 				ending: "retired",
 				end: (w: DeclaredWorker, sub: Subscription) =>
-					w.end({ subscription: sub, reason: "retired" }),
+					w.end({ subscription: sub, ending: { reason: "retired" } }),
 				says: { subscription: "send-email", reason: "retired" },
 			},
 		])(

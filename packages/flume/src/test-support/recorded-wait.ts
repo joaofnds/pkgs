@@ -4,7 +4,7 @@ import {
 	SubscriptionRules,
 } from "../application/declaration-wait";
 import { SubscriptionWait } from "../application/subscription-wait";
-import { TopologyEnd } from "../application/topology-end";
+import { SubscriptionEnd } from "../application/topology-end";
 import { TopologyDriftObservation } from "../ports/probe";
 
 interface FailedReread {
@@ -14,7 +14,7 @@ interface FailedReread {
 
 export class RecordedWait {
 	readonly admitted: Subscription[] = [];
-	readonly ended: TopologyEnd[] = [];
+	readonly ended: SubscriptionEnd[] = [];
 	readonly refused: FailedReread[] = [];
 	readonly failed: FailedReread[] = [];
 	readonly drift: TopologyDriftObservation[] = [];
