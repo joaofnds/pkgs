@@ -103,7 +103,11 @@ export class RedisConnection
 		const settle = () => settled.abort();
 
 		client
-			.sendCommand(["PING"], { asap: true, rejectInFlight: false })
+			.sendCommand(["PING"], {
+				asap: true,
+				rejectInFlight: false,
+				timeout: undefined,
+			})
 			.then(settle, settle);
 
 		// in one long wait, a process that was blocked blames Redis for its own silence

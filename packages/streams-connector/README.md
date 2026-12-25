@@ -147,13 +147,15 @@ An app does not start while Redis is away, and its process ends when your
 `reconnectStrategy` gives up, so let a supervisor restart it.
 
 The connector pings Redis every five seconds and replaces a connection on which the answer
-takes longer than `timeout`. An event sent on it would not be confirmed in time either. It
-notices a Redis host that vanished without closing its connections within about ten seconds,
-and within `readTimeout` more on the connection that receives events. A process that was
-paused keeps its connections, because a pause of any length uses up only a fifth of
-`timeout`. Set `pingInterval` in `redis` to change how often it asks, or to 0 to turn that
-off. The pings start once a connection is ready, so it is the operating system that notices
-a host that vanishes just before.
+takes longer than `timeout`. It notices a Redis host that vanished without closing its
+connections within about ten seconds, and within `readTimeout` more on the connection that
+receives events. A process that was paused keeps its connections, because a pause of any
+length uses up only a fifth of `timeout`. Set `pingInterval` in `redis` to change how often
+it asks, or to 0 to turn that off. The pings start once a connection is ready, so it is the
+operating system that notices a host that vanishes just before.
+
+An event that takes longer than `timeout` to cross the connection may never arrive, so raise
+`timeout` when you send large events over a slow link.
 
 Remove the `socketTimeout` that this section advised up to version 0.6.13. It closes healthy
 connections after a pause, and the default `reconnectStrategy` then ends the process.

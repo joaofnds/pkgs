@@ -455,38 +455,38 @@ describe("connection to Redis", () => {
 		});
 	});
 
-	describe("when Redis takes no more of the events that wait to be sent", () => {
-		let crowded: FakeApp;
+	describe("when Redis ends a connection on which an event waits to be sent", () => {
+		let ended: FakeApp;
 
 		beforeEach(async () => {
-			crowded = FakeApp.withOwnStreams();
-			crowded.options.redis.url = proxy.url;
-			crowded.options.redis.commandOptions = { timeout: 50 };
-			await crowded.start();
-			const filled = proxy.stopReadingAfter("XADD");
-			const rejection = rejectionOf(crowded.emit("A".repeat(8_000_000)));
-			await filled;
-			await crowded.startPings();
-			await rejectionOf(crowded.emit("B"));
+			ended = FakeApp.withOwnStreams();
+			ended.options.redis.url = proxy.url;
+			ended.options.redis.commandOptions = { timeout: 50 };
+			await ended.start();
+			const ending = proxy.endAfter("XADD");
+			const rejection = rejectionOf(ended.emit("A".repeat(8_000_000)));
+			await ending;
 			await rejection;
+			await ended.startPings();
+			await rejectionOf(ended.emit("B"));
 		});
 
-		afterEach(() => crowded.stopNow());
+		afterEach(() => ended.stopNow());
 
 		it("logs that a ping went unanswered", async () => {
-			await crowded.missPings();
+			await ended.missPings();
 
-			expect(crowded.logger.errors).toContain(UNANSWERED_PING);
+			expect(ended.logger.errors).toContain(UNANSWERED_PING);
 		});
 
-		it("leaves a connection that has ended to the driver", async () => {
-			const redialsFailed = crowded.untilRedialsFail();
+		it("leaves the redial to the driver once the connection is gone", async () => {
+			const redialsFailed = ended.untilRedialsFail();
 			proxy.close();
 			await redialsFailed;
 
-			await crowded.missPings();
+			await ended.missPings();
 
-			expect(crowded.logger.errors).not.toContain(UNANSWERED_PING);
+			expect(ended.logger.errors).not.toContain(UNANSWERED_PING);
 		});
 	});
 
