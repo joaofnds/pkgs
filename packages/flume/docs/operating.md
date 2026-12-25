@@ -66,7 +66,7 @@ A `PublishRefusedError` stored nothing, and the same emit can succeed later.
 | `full` | The topic holds as many events or bytes as its retention allows. | Find the subscription that fell behind, or raise the limit. |
 | `memory` | The server is close to its memory limit. | Free memory on the server or give it more. |
 | `eviction-policy` | The server's policy can delete events to make room. | Set the policy your adapter's guide asks for. |
-| `record-unavailable` | The topic's record could not be read. | Emit again. If it stays, look at the `cause`. |
+| `record-unavailable` | The topic's record, or how much the topic holds, could not be read. | Emit again. If it stays, look at the `cause`. |
 
 A `PublishRejectedError` stored nothing, and the same emit fails until you fix the cause.
 

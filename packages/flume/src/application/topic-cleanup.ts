@@ -73,7 +73,7 @@ export class TopicCleanup {
 		if (recorded?.state === "retired") {
 			return this.whilePermitted({
 				topic: turn.topic,
-				step: `delete retired topic ${turn.topic.name}`,
+				step: `delete retired topic "${turn.topic.name}"`,
 				work: () => this.deleteRetired(turn.topic),
 			});
 		}
@@ -136,7 +136,7 @@ export class TopicCleanup {
 		try {
 			await this.whilePermitted({
 				topic,
-				step: `delete the position of retired subscription ${namespace}/${name}`,
+				step: `delete the position of retired subscription "${name}" in namespace "${namespace}"`,
 				work: () => this.options.topology.deletePosition(subscription),
 			});
 		} catch (cause) {

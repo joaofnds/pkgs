@@ -126,7 +126,7 @@ describe(RetentionSweeper, () => {
 							constructor: SweepRefusedError,
 							reason: "permission",
 							steps: [
-								"delete the position of retired subscription billing/charge",
+								'delete the position of retired subscription "charge" in namespace "billing"',
 							],
 						}),
 					},
@@ -268,7 +268,7 @@ describe(RetentionSweeper, () => {
 						cause: expect.objectContaining({
 							constructor: SweepRefusedError,
 							reason: "permission",
-							steps: ["delete retired topic orders"],
+							steps: ['delete retired topic "orders"'],
 						}),
 					},
 				]);
