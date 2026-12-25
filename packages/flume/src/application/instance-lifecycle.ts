@@ -68,8 +68,30 @@ export class InstanceLifecycle {
 		timers: ReservedTimers,
 		signal: AbortSignal,
 	): Promise<void> {
-		const { broker, work, declarer, registrations, serverClock } = this.options;
+		const { broker, work, declarer } = this.options;
 		const rules = declarer.rulesToStart(mode);
+
+		try {
+			const outcome = await this.declared(rules, signal);
+
+			await this.consume(outcome, rules, {
+				cutoff: AbortSignal.any([signal, timers.cutoff]),
+				deadline: timers.deadline,
+			});
+		} catch (failure) {
+			if (work.stopped) throw failure;
+
+			work.end();
+
+			await throwAfterClosing(failure, broker, signal);
+		}
+	}
+
+	private async declared(
+		rules: DeclarationRules,
+		signal: AbortSignal,
+	): Promise<DeclarationOutcome> {
+		const { broker, registrations, serverClock, worker } = this.options;
 
 		try {
 			await broker.connect(signal);
@@ -85,16 +107,11 @@ export class InstanceLifecycle {
 				await untilAborted(serverClock.sample(), signal);
 			}
 
-			await this.consume(outcome, rules, {
-				cutoff: AbortSignal.any([signal, timers.cutoff]),
-				deadline: timers.deadline,
-			});
+			return outcome;
 		} catch (failure) {
-			if (work.stopped) throw failure;
+			await worker.stop(AbortSignal.abort());
 
-			work.end();
-
-			await throwAfterClosing(failure, broker, signal);
+			throw failure;
 		}
 	}
 

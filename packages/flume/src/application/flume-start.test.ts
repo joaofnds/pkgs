@@ -14,6 +14,7 @@ import { chargeEntry } from "../test-support/charge-entry";
 import { Deployment } from "../test-support/deployment";
 import { registerCharge } from "../test-support/register-charge";
 import { rejectionOf } from "../test-support/rejection-of";
+import { subscribeToOrders } from "../test-support/subscribe-to-orders";
 import { FakeBroker } from "../testing/fake-broker";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeServer } from "../testing/fake-server";
@@ -146,6 +147,17 @@ describe(Flume, () => {
 				await rejectionOf(flume.start());
 
 				expect(broker.connected).toBe(false);
+			});
+
+			it("ends the instance and its subscriptions as stopped", async () => {
+				const charge = subscribeToOrders(flume, "charge");
+
+				await rejectionOf(flume.start());
+
+				expect([await flume.ended, await charge.terminal]).toEqual([
+					{ status: "stopped", cleanupErrors: [] },
+					{ ...charge.identity, status: "stopped" },
+				]);
 			});
 
 			it("refuses a later start", async () => {
