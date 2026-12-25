@@ -68,7 +68,7 @@ export class NatsDialler {
 
 	private async startSession(): Promise<NatsSession> {
 		const connection = await this.dialServer(
-			connectionOptions(this.settings, this.instance.random),
+			connectionOptions(this.settings, this.instance),
 		);
 		try {
 			requireMaxPayload(connection.info);

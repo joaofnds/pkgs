@@ -27,9 +27,10 @@ const lastInfo: ServerInfo = {
 };
 
 describe(connectionOptions, () => {
+	const instance = { id: "00000000000000aa", random: new FakeRandom(0.5) };
 	const options = connectionOptions(
 		{ servers: ["nats://127.0.0.1:4222"], authenticators: [] },
-		new FakeRandom(0.5),
+		instance,
 	);
 
 	it("keeps reconnecting without a limit", () => {
@@ -47,7 +48,7 @@ describe(connectionOptions, () => {
 	it("requires TLS of tls: servers", () => {
 		const overTls = connectionOptions(
 			{ servers: ["tls://127.0.0.1:4222"], authenticators: [] },
-			new FakeRandom(0.5),
+			instance,
 		);
 
 		expect(overTls.tls).toEqual({});

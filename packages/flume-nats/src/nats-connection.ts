@@ -1,4 +1,4 @@
-import { Random, reconnectDelayMs } from "@joaofnds/flume";
+import { FlumeInstance, reconnectDelayMs } from "@joaofnds/flume";
 import {
 	Authenticator,
 	AuthorizationError,
@@ -25,9 +25,10 @@ const LOGIN_TIMED_OUT = "authentication timeout";
 
 export function connectionOptions(
 	{ servers, authenticators }: ConnectionSettings,
-	random: Random,
+	{ id, random }: Pick<FlumeInstance, "id" | "random">,
 ): NodeConnectionOptions {
 	return {
+		name: `flume:${id}`,
 		servers: Array.from(servers),
 		tls: requiresTls(servers) ? {} : undefined,
 		authenticator: Array.from(authenticators),

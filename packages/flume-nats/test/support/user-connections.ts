@@ -7,8 +7,13 @@ import { asUser } from "./as-user";
 const systemClock = new SystemClock();
 const CONNECTION_STATE = { open: 0, closed: 1 } as const;
 
+interface ListedConnection {
+	readonly cid: number;
+	readonly name: string;
+}
+
 interface ListedConnections {
-	readonly data: { readonly connections: readonly { readonly cid: number }[] };
+	readonly data: { readonly connections: readonly ListedConnection[] };
 }
 
 export interface ConnectionCounts {
@@ -30,12 +35,22 @@ export class UserConnections {
 		});
 	}
 
-	open(): Promise<number> {
-		return this.count("open");
+	async open(): Promise<number> {
+		const open = await this.list("open");
+
+		return open.length;
 	}
 
-	closed(): Promise<number> {
-		return this.count("closed");
+	async closed(): Promise<number> {
+		const closed = await this.list("closed");
+
+		return closed.length;
+	}
+
+	async openNames(): Promise<readonly string[]> {
+		const open = await this.list("open");
+
+		return open.map((connection) => connection.name);
 	}
 
 	async counts(): Promise<ConnectionCounts> {
@@ -56,7 +71,9 @@ export class UserConnections {
 		);
 	}
 
-	private count(state: keyof typeof CONNECTION_STATE): Promise<number> {
+	private list(
+		state: keyof typeof CONNECTION_STATE,
+	): Promise<readonly ListedConnection[]> {
 		return UserConnections.asSystem(async (system) => {
 			const reply = await system.request(
 				"$SYS.REQ.SERVER.PING.CONNZ",
@@ -68,11 +85,8 @@ export class UserConnections {
 			);
 
 			const listed = reply.json<ListedConnections>();
-			const later = listed.data.connections.filter(
-				({ cid }) => cid > this.lastSeenId,
-			);
 
-			return later.length;
+			return listed.data.connections.filter(({ cid }) => cid > this.lastSeenId);
 		});
 	}
 
