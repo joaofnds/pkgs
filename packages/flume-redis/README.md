@@ -119,7 +119,7 @@ This user can do everything Flume does. Every key starts with `flume:`.
 ACL SETUSER billing on >secret ~flume:* \
   +xadd +xreadgroup +xack +xclaim +xpending +xinfo +xgroup +xtrim +xdel +xlen +xrange \
   +get +set +del +unlink +exists +type +hget +hgetall +hset +hincrby +sadd +sismember \
-  +smembers +incr +watch +unwatch +multi +exec +wait +waitaof +time +info +ping +hello \
+  +smembers +incr +watch +unwatch +multi +exec +wait +waitaof +time +info +ping +select \
   +client|setinfo +client|setname +client|id +client|unblock +config|get
 ```
 

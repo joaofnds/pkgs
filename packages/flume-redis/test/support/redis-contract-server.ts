@@ -18,13 +18,12 @@ import {
 import { CHECK_INTERVAL_MS } from "../../src/redis-liveness";
 import { positionOf } from "../../src/redis-position";
 import { brokerUrl } from "../broker-url";
+import { documentedPermissions } from "./documented-permissions";
 import { positionParts } from "./position-parts";
 import { RedisClient } from "./redis-client";
 import { ServerUser, serverUser } from "./server-user";
 import { streamGroups } from "./stream-groups";
 import { writesToAllButParkings } from "./writes-to-all-but-parkings";
-
-const EVERYTHING = ["~*", "&*", "+@all"];
 
 export class RedisContractServer implements BrokerServer {
 	readonly clock = new SystemClock();
@@ -48,14 +47,16 @@ export class RedisContractServer implements BrokerServer {
 		await inspector.connect();
 		opening.defer(() => inspector.close());
 
-		const user = opening.use(await serverUser(inspector, EVERYTHING));
+		const user = opening.use(
+			await serverUser(inspector, documentedPermissions()),
+		);
 
 		return new RedisContractServer(inspector, user, opening.move());
 	}
 
 	async refusingAcknowledgements() {
 		const refused = this.opened.use(
-			await serverUser(this.inspector, [...EVERYTHING, "-xack"]),
+			await serverUser(this.inspector, [...documentedPermissions(), "-xack"]),
 		);
 		return redisBroker({ url: refused.url });
 	}
@@ -153,7 +154,7 @@ export class RedisContractServer implements BrokerServer {
 
 	async refuseParkingWrites({ topic }: Subscription) {
 		await this.user.grant(writesToAllButParkings(topic));
-		return () => this.user.grant(EVERYTHING);
+		return () => this.user.grant(["resetkeys", ...documentedPermissions()]);
 	}
 
 	async storeParkedRecord(
