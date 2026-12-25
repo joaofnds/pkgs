@@ -26,6 +26,7 @@ export class FaultProxy implements Disposable {
 		readonly intercept: (write: () => void) => void;
 		connection?: ConnectionPair;
 	};
+	private readStop?: { readonly marker: RequestMarker; stopped(): void };
 	private stalled = false;
 	private arrival: Arrival = "forward";
 	private lingering = false;
@@ -121,6 +122,17 @@ export class FaultProxy implements Disposable {
 
 	silence(): void {
 		for (const pair of this.pairs) pair.silence();
+	}
+
+	stopReadingAfter(pattern: string): Promise<void> {
+		const stopped = Promise.withResolvers<void>();
+
+		this.readStop = {
+			marker: new RequestMarker(pattern),
+			stopped: stopped.resolve,
+		};
+
+		return stopped.promise;
 	}
 
 	refuseNew(): void {
@@ -242,6 +254,12 @@ export class FaultProxy implements Disposable {
 		if (this.stallTrigger?.marker.completedBy(pair, chunk)) {
 			this.stalled = true;
 			this.stallTrigger.held();
+		}
+
+		if (this.readStop?.marker.completedBy(pair, chunk)) {
+			pair.client.pause();
+			this.readStop.stopped();
+			this.readStop = undefined;
 		}
 	}
 

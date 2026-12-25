@@ -303,6 +303,22 @@ describe(FaultProxy, () => {
 		});
 	});
 
+	describe("stopReadingAfter", () => {
+		it("leaves unread what the connection sends after the pattern", async () => {
+			const stopped = await clients.connect(proxy.url);
+			const other = await clients.connect(proxy.url);
+			const stopping = proxy.stopReadingAfter("last");
+			await stopped.echo("last");
+			await stopping;
+			const before = upstream.received();
+
+			stopped.send("lost");
+			await other.echo("ping");
+
+			expect(upstream.received() - before).toBe(PING_BYTES);
+		});
+	});
+
 	describe("refuseNew", () => {
 		it("closes a new connection while the port stays bound", async () => {
 			proxy.refuseNew();
