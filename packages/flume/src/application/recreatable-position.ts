@@ -14,7 +14,7 @@ import { ConsumerOutcome } from "../ports/consumer-observation";
 import { Random } from "../ports/random";
 import { refusedPermission } from "../ports/refused-permission";
 import { TopologyLostError } from "../ports/topology-lost-error";
-import { isLoss } from "./terminal-failure";
+import { failureCausedBy, isLoss } from "./terminal-failure";
 import { TopologyEndReason } from "./topology-end";
 
 export interface PositionRecreation {
@@ -83,7 +83,7 @@ export class RecreatablePosition implements PreparedConsumer {
 		} catch (cause) {
 			if (this.stopping.signal.aborted) return;
 
-			this.owner.fail("lost", cause);
+			this.owner.end(failureCausedBy(cause));
 		}
 	}
 

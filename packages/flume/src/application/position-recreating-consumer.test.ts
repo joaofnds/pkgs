@@ -274,7 +274,7 @@ describe(PositionRecreatingConsumer, () => {
 	});
 
 	describe("when the credentials may not create the position again", () => {
-		it("ends as lost with the refusal", async () => {
+		it("ends as lacking a permission", async () => {
 			const denied = new TopologyWriteRefusedError("permission");
 			positions.failNextRecreate(denied);
 			const handle = await positions.consumeThrough(consumer, refreshCache);
@@ -283,14 +283,14 @@ describe(PositionRecreatingConsumer, () => {
 
 			expect(await handle.lifetime.ended).toEqual({
 				status: "terminal",
-				reason: "lost",
+				reason: "permission",
 				cause: denied,
 			});
 		});
 	});
 
 	describe("when the credentials may not read whether its subscription was retired", () => {
-		it("ends as lost with the refusal, and creates no position", async () => {
+		it("ends as lacking a permission, and creates no position", async () => {
 			const denied = new TopologyReadRefusedError("permission");
 			positions.failNextEndingRead(denied);
 			const handle = await positions.consumeThrough(consumer, refreshCache);
@@ -298,7 +298,7 @@ describe(PositionRecreatingConsumer, () => {
 			endAsLost(broker, refreshCache);
 
 			expect([await handle.lifetime.ended, positions.created]).toEqual([
-				{ status: "terminal", reason: "lost", cause: denied },
+				{ status: "terminal", reason: "permission", cause: denied },
 				[],
 			]);
 		});
