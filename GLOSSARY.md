@@ -42,8 +42,9 @@ choice.
   ended without a stop request: `status()` shows it terminal with its cause.
 - **parking (dead-letter)** means storing an event a subscription gave up on apart from
   its topic, under that subscription, before settling the original. A subscription gives
-  up when the attempts run out, the handler says the failure is permanent, the event
-  passes its retry deadline, or the event cannot be read. A broadcast event is never
+  up when the attempts run out, the handler says the failure is permanent, the topic's
+  `parse` refuses the payload, the event passes its retry deadline, or the event cannot
+  be read. A broadcast event is never
   parked. It is dropped and reported.
 - **redrive** means asking the subscriber that parked an event to process it
   again under its original event identity. One redrive can yield more than one

@@ -1,10 +1,9 @@
 import { EventHandler } from "../domain/event-handler";
 import { InvalidDeclarationError } from "../domain/invalid-declaration-error";
-import { ParsedPayloadHandler } from "../domain/parsed-payload-handler";
 import { Subscription } from "../domain/subscription";
 import { SubscriptionAddress } from "../domain/subscription-address";
 import { TopicDeclaration } from "../domain/topic-declaration";
-import { TypedTopic, topicOf } from "../domain/typed-topic";
+import { payloadParseOf, TypedTopic, topicOf } from "../domain/typed-topic";
 import { untilAborted } from "../mechanism/until-aborted";
 import { Clock } from "../ports/clock";
 import { Bytes, Codec } from "../ports/codec";
@@ -234,17 +233,26 @@ export class Flume {
 	}
 
 	/**
-	 * Subscribes this service, so each event goes to one of its instances. A
-	 * broadcast subscription gives it to all of them. Call it before `start()`.
+	 * Subscribes this service, before `start()`. Each event goes to one of its
+	 * instances, with the payload that the topic's `parse` returns.
 	 */
 	on<T>(
-		target: SubscriptionTarget<T>,
+		target: SubscriptionTarget<TypedTopic<T>>,
 		handler: EventHandler<NoInfer<T>>,
 		options?: SubscribeOptions,
 	): SubscriptionHealth;
 	on(
 		target: SubscriptionTarget,
 		handler: EventHandler,
+	/**
+	 * Subscribes this service, before `start()`. Each event goes to one of its
+	 * instances, with a payload nothing has checked.
+	 */
+	on(
+		target: SubscriptionTarget,
+		handler: EventHandler,
+		options?: SubscribeOptions,
+	): SubscriptionHealth;
 		options: SubscribeOptions = {},
 	): SubscriptionHealth {
 		this.registrations.requireOpen();
@@ -258,10 +266,8 @@ export class Flume {
 			topic,
 			namespace,
 			name,
-			handler:
-				typeof target.topic === "string"
-					? handler
-					: new ParsedPayloadHandler(target.topic, handler),
+			parse: payloadParseOf(target.topic),
+			handler,
 		});
 		this.registrations.addSubscription(subscription);
 

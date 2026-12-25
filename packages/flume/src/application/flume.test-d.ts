@@ -1,4 +1,10 @@
-import { Event, EventHandler, Flume } from "../index";
+import {
+	Event,
+	EventHandler,
+	Flume,
+	SubscriptionTarget,
+	TypedTopic,
+} from "../index";
 import { PlacedOrder, placedOrders } from "../test-support/placed-orders";
 
 interface CancelledOrder extends PlacedOrder {
@@ -11,7 +17,10 @@ declare const placedHandler: EventHandler<PlacedOrder>;
 declare const cancelledHandler: EventHandler<CancelledOrder>;
 declare const anyHandler: EventHandler;
 
+declare const eitherTopic: string | TypedTopic<PlacedOrder>;
+
 const target = { topic: placedOrders, subscription: "charge" };
+const plainTarget = { topic: "orders", subscription: "charge" };
 
 export async function typedTopic(): Promise<void> {
 	flume.topic(placedOrders);
@@ -43,6 +52,19 @@ export async function plainName(): Promise<void> {
 
 	// @ts-expect-error Nothing checks a plain name's payload, so its type is unknown.
 	flume.on({ topic: "orders", subscription: "charge" }, placedHandler);
+
+	// @ts-expect-error Naming the type does not check the payload either.
+	flume.on<PlacedOrder>(plainTarget, placedHandler);
+
+	// @ts-expect-error A topic that may be a plain name may go unchecked.
+	flume.on({ topic: eitherTopic, subscription: "charge" }, placedHandler);
+}
+
+export function targetOfTypedTopics(): void {
+	// @ts-expect-error A target of typed topics cannot hold a plain name.
+	const named: SubscriptionTarget<TypedTopic<PlacedOrder>> = plainTarget;
+
+	flume.on(named, placedHandler);
 }
 
 export async function nameWithoutParse(): Promise<void> {

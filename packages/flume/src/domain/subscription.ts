@@ -6,6 +6,7 @@ import { RetryPolicy } from "./retry-policy";
 import { SubscriptionAddress } from "./subscription-address";
 import { isSubscriptionStart, SubscriptionStart } from "./subscription-start";
 import { Topic } from "./topic";
+import { TypedTopic, unchecked } from "./typed-topic";
 
 export const MIN_LEASE_MS = 5_000;
 export const MAX_LEASE_MS = 300_000;
@@ -23,6 +24,7 @@ export class Subscription {
 	readonly topic: Topic;
 	readonly namespace: string;
 	readonly name: string;
+	readonly parse: TypedTopic["parse"];
 	readonly handler: EventHandler;
 	readonly retry: RetryPolicy;
 	readonly delivery: DeliveryMode;
@@ -36,6 +38,7 @@ export class Subscription {
 		readonly topic: Topic;
 		readonly namespace: string;
 		readonly name: string;
+		readonly parse?: TypedTopic["parse"];
 		readonly handler: EventHandler;
 		readonly retry: RetryPolicy;
 		readonly delivery: DeliveryMode;
@@ -52,6 +55,7 @@ export class Subscription {
 		this.delivery = validDelivery(props.delivery);
 		this.from = validStart(props.from ?? "new", this.delivery);
 		this.retry = props.retry;
+		this.parse = props.parse ?? unchecked;
 		this.handler = validHandler(props.handler);
 		this.slots = validSlots(props.slots ?? DEFAULT_SLOTS);
 		this.leaseMs = validLease(props.leaseMs ?? DEFAULT_LEASE_MS);

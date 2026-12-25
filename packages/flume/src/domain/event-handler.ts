@@ -18,7 +18,7 @@ export interface EventHandler<T = unknown> {
 	readonly handle: (event: Event<T>, context: HandlerContext) => Promise<void>;
 }
 
-export function validHandler<T>(handler: EventHandler<T>): EventHandler<T> {
+export function validHandler(handler: EventHandler): EventHandler {
 	if (
 		typeof handler !== "object" ||
 		handler === null ||

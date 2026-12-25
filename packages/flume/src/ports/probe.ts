@@ -27,6 +27,7 @@ export interface SubscriptionObservation {
 export type DeliveryStage =
 	| "envelope"
 	| "decode"
+	| "parse"
 	| "handler"
 	| "park"
 	| "drop"

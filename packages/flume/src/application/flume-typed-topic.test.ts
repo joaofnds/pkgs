@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { Event, EventId, Flume, Topic } from "../index";
+import { DeliveryMode, Event, EventId, Flume, Topic } from "../index";
 import { chargeEntry } from "../test-support/charge-entry";
 import { Deployment } from "../test-support/deployment";
 import { entryState } from "../test-support/entry-state";
@@ -96,17 +96,12 @@ describe(Flume, () => {
 				expect(charge.events).toEqual([]);
 			});
 
-			it("reports what parse threw", () => {
-				expect(probe.failedCalls).toEqual([
-					expect.objectContaining({
-						error: expect.objectContaining({
-							message: 'the parse of topic "orders" refused the payload',
-							cause: expect.objectContaining({
-								name: "TypeError",
-								message: "a placed order has an orderId and a placedAt",
-							}),
-						}),
-					}),
+			it("reports what parse threw, before any handler run", () => {
+				expect(probe.failedCalls).toMatchObject([
+					{
+						msg: { stage: "parse", handlerInvoked: false },
+						error: { name: "TypeError" },
+					},
 				]);
 			});
 
@@ -125,6 +120,52 @@ describe(Flume, () => {
 				await server.broker(upgraded.instanceId).idle();
 
 				expect(accepted.payloads).toEqual(['{"orderId":1}']);
+			});
+		});
+	});
+
+	describe("when parse is async", () => {
+		it.each([
+			["resolves", async () => order],
+			["rejects", () => Promise.reject(new Error("refused later"))],
+		])(
+			"parks an event whose parse %s, before any handler run",
+			async (_, parse) => {
+				const asyncTarget = { ...target, topic: { name: "orders", parse } };
+				flume.topic("orders");
+				flume.on(asyncTarget, charge);
+				await flume.start();
+
+				await flume.emit("orders", order, { id: "order-1" });
+				await broker.idle();
+
+				const listed = await flume.parked(target, { limit: 100 });
+				expect({
+					parked: parkedSummary(listed),
+					handled: charge.events,
+				}).toEqual({
+					parked: [["order-1", "permanent-failure", 1, startedAt]],
+					handled: [],
+				});
+			},
+		);
+	});
+
+	describe("on a broadcast subscription", () => {
+		it("drops an event that parse refuses, before any handler run", async () => {
+			flume.topic(placedOrders);
+			flume.on(target, charge, { delivery: DeliveryMode.Broadcast });
+			await flume.start();
+
+			await flume.emit("orders", { orderId: 1 });
+			await broker.idle();
+
+			expect({
+				dropped: probe.droppedCalls,
+				handled: charge.events,
+			}).toMatchObject({
+				dropped: [{ cause: "permanent-failure" }],
+				handled: [],
 			});
 		});
 	});

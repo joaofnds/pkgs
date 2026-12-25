@@ -123,11 +123,14 @@ await flume.emit(orderPlaced, { orderId: "ord_123" });
 does, so `{ name: "order.placed", parse: schema.parse }` is a typed topic too.
 
 The handler gets what `parse` returns, and `emit` compiles only with a payload of that
-type. When `parse` throws, the event is parked at once, and you can redrive it after you
-deploy a `parse` that accepts it.
+type. When `parse` throws, the event is parked at once without a handler run, and you can
+redrive it after you deploy a `parse` that accepts it. A `parse` that returns a promise
+parks every event, so use `schema.parse` and not `schema.parseAsync`.
 
-`parse` gets what the codec read, so with JSON a `Date` arrives as a string. `emit` does not
-run it, so code the compiler does not check can still send anything.
+`parse` gets what the codec read, so with JSON a `Date` arrives as a string. A schema that
+returns a `Date` has to accept that string, as `z.coerce.date()` does and `z.date()` does
+not. `emit` does not run `parse`, so code the compiler does not check can still send
+anything.
 
 ## What you can rely on
 
@@ -146,7 +149,7 @@ run it, so code the compiler does not check can still send anything.
 A [broadcast subscription](docs/options.md#broadcast-gives-every-instance-every-event)
 trades some of this away. An instance misses the events sent while it is not running. One
 that crashes loses the events it had not finished, and nothing reports them. An event that
-keeps failing is dropped and reported.
+would be parked is dropped and reported.
 
 ## A handler that fails runs again
 

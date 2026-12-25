@@ -18,24 +18,29 @@ export class HandlerCall {
 	) {}
 
 	async run(envelope: Envelope, attempt: number): Promise<HandlerOutcome> {
-		let event: Event;
+		let decoded: unknown;
 		try {
-			event = this.eventOf(envelope, attempt);
+			decoded = this.services.codec.decode(envelope.payload);
 		} catch (cause) {
 			return { status: "undecodable", failure: { stage: "decode", cause } };
 		}
 
-		return this.invoke(event, envelope.dispatchedAt.getTime());
-	}
+		let payload: unknown;
+		try {
+			payload = this.delivery.sub.parse(decoded);
+		} catch (cause) {
+			return { status: "permanent", failure: { stage: "parse", cause } };
+		}
 
-	private eventOf(envelope: Envelope, attempt: number): Event {
-		return new Event({
+		const event = new Event({
 			topic: this.delivery.msg.topic,
-			payload: this.services.codec.decode(envelope.payload),
+			payload,
 			id: envelope.id,
 			deliveryCount: attempt,
 			dispatchedAt: new Date(envelope.dispatchedAt.getTime()),
 		});
+
+		return this.invoke(event, envelope.dispatchedAt.getTime());
 	}
 
 	private async invoke(

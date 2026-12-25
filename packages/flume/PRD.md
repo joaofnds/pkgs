@@ -47,6 +47,9 @@ A payload that `parse` refuses is refused again on every attempt, so its event i
 once. It is parked as a `permanent-failure`, since a cause of its own would be a format
 change and take two releases.
 
+`parse` runs before the handler, outside its deadline, so a refusal never counts as a
+handler run. It must therefore answer at once, and one that returns a promise is refused.
+
 `emit` leaves the check to the compiler. `parse` reads what the codec decoded, which can
 differ from what was sent, as a `Date` that arrives as a string does.
 
