@@ -4,8 +4,10 @@ import {
 	isRetentionAge,
 	isRetentionLimit,
 	isRetentionStrategy,
+	Retention,
 	RetentionStrategy,
 } from "./retention";
+import { Topic } from "./topic";
 import { TopicDeclaration } from "./topic-declaration";
 import {
 	declaredProps,
@@ -51,6 +53,17 @@ export class TopicEntry extends TopologyEntry<TopicSettings> {
 
 	static decode(bytes: Uint8Array): TopicEntry {
 		return new TopicEntry(decodedProps(bytes, decodeSettings));
+	}
+
+	declarationOf(topic: Topic): TopicDeclaration {
+		const { strategy, deduplicationWindowMs, ...limits } = this.settings;
+
+		return new TopicDeclaration({
+			topic,
+			owner: this.owner,
+			retention: Retention[strategy](limits),
+			deduplicationWindowMs,
+		});
 	}
 
 	retire(): TopicEntry {

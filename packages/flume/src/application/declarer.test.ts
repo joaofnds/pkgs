@@ -3,6 +3,7 @@ import { DeliveryMode } from "../domain/delivery-mode";
 import { Retention } from "../domain/retention";
 import { Topic } from "../domain/topic";
 import { TopicDeclaration } from "../domain/topic-declaration";
+import { TopicEntry } from "../domain/topic-entry";
 import { TopologyReadRefusedError } from "../ports/topology-read-refused-error";
 import { TopologyWriteRefusedError } from "../ports/topology-write-refused-error";
 import { agedSettings } from "../test-support/aged-settings";
@@ -11,6 +12,7 @@ import { fakeInstance } from "../test-support/fake-instance";
 import { GatedTopologyStore } from "../test-support/gated-topology-store";
 import { InterruptedTopologyStore } from "../test-support/interrupted-topology-store";
 import { jsonBytes } from "../test-support/json-bytes";
+import { limitedTopic } from "../test-support/limited-topic";
 import { ordersSubscription } from "../test-support/orders-subscription";
 import { RacedTopologyStore } from "../test-support/raced-topology-store";
 import { recordTopic } from "../test-support/record-topic";
@@ -195,6 +197,32 @@ describe(Declarer, () => {
 					actual: 5_000,
 				},
 			]);
+		});
+	});
+
+	describe("when another writer records the topic with other settings before it does", () => {
+		it("gives the topic the settings in the record", async () => {
+			const recorded = limitedTopic({ maxBytes: 2 });
+			const server = new FakeServer();
+			const store = new InterruptedTopologyStore(
+				server.state,
+				fakeInstance(new FakeClock()),
+			);
+			store.interruptTopicChange(() =>
+				server.state.createEntry(
+					{ kind: "topic", topic: recorded.topic },
+					TopicEntry.of(recorded, 0).encode(),
+				),
+			);
+
+			await new Declarer(store).declare({
+				topics: [limitedTopic({})],
+				subscriptions: [],
+			});
+
+			expect(server.state.isFull(recorded.topic, Uint8Array.of(1, 2, 3))).toBe(
+				true,
+			);
 		});
 	});
 

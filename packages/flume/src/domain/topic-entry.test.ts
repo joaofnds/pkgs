@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
-import { TopicEntry } from "../adapter";
+import { TopicDeclaration, TopicEntry } from "../adapter";
+import { Retention, Topic } from "../index";
 import { anError } from "../test-support/an-error";
 import { decodedEntry } from "../test-support/decoded-entry";
 import { limitedTopic } from "../test-support/limited-topic";
@@ -66,6 +67,33 @@ describe(TopicEntry, () => {
 				deduplicationWindowMs: 300_000,
 			});
 		});
+	});
+
+	describe("declarationOf", () => {
+		const topic = new Topic("orders.created");
+
+		it.each([
+			Retention.untilAcknowledged({ maxAgeMs: 3_600_000 }),
+			Retention.window({
+				maxAgeMs: 3_600_000,
+				maxEntries: 10,
+				maxBytes: 1_024,
+			}),
+		])(
+			"returns the declaration an entry with $strategy was recorded from",
+			(retention) => {
+				const declaration = new TopicDeclaration({
+					topic,
+					owner: "billing",
+					retention,
+					deduplicationWindowMs: 300_000,
+				});
+
+				const recorded = TopicEntry.of(declaration, DECLARED_AT);
+
+				expect(recorded.declarationOf(topic)).toEqual(declaration);
+			},
+		);
 	});
 
 	describe("differencesFrom", () => {

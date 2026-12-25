@@ -9,7 +9,13 @@ import {
 	PresentTopic,
 	TopologyStore,
 } from "../ports/topology-store";
-import { LOST, NOT_DECLARED, RETIRED, TopicOutcome } from "./entry-outcome";
+import {
+	DeclaredTopic,
+	LOST,
+	NOT_DECLARED,
+	RETIRED,
+	TopicOutcome,
+} from "./entry-outcome";
 import { topicEntry } from "./entry-ref";
 import { driftFrom } from "./topology-drift";
 import { TopologyRecord } from "./topology-record";
@@ -79,7 +85,9 @@ export class TopicDeclarer {
 		const resource = await this.foundOrCreated(declaration);
 		if (resource.kind === "absent") return LOST;
 
-		return this.recordedFor(declaration, resource);
+		const recorded = await this.recorded(declaration);
+
+		return declaredTopic(declaration, resource, recorded);
 	}
 
 	private async first(declaration: TopicDeclaration): Promise<TopicOutcome> {
@@ -88,7 +96,15 @@ export class TopicDeclarer {
 
 		await this.store.reconcileTopic(declaration);
 
-		return this.recordedFor(declaration, RECONCILED);
+		const recorded = await this.recorded(declaration);
+		const declared = declaredTopic(declaration, RECONCILED, recorded);
+		if (declared.drift.length > 0) {
+			await this.store.reconcileTopic(
+				recorded.declarationOf(declaration.topic),
+			);
+		}
+
+		return declared;
 	}
 
 	private async verified(
@@ -112,16 +128,11 @@ export class TopicDeclarer {
 		return this.created(declaration);
 	}
 
-	private async recordedFor(
-		declaration: TopicDeclaration,
-		resource: PresentTopic,
-	): Promise<TopicOutcome> {
-		const recorded = await this.record.writeIfAbsent(
+	private recorded(declaration: TopicDeclaration): Promise<TopicEntry> {
+		return this.record.writeIfAbsent(
 			topicEntry(declaration.topic),
 			(declaredAt) => TopicEntry.of(declaration, declaredAt),
 		);
-
-		return declaredTopic(declaration, resource, recorded);
 	}
 
 	private async created(
@@ -141,7 +152,7 @@ function declaredTopic(
 	declaration: TopicDeclaration,
 	resource: PresentTopic,
 	recorded: TopicEntry,
-): TopicOutcome {
+): DeclaredTopic {
 	return {
 		kind: "declared",
 		drift: driftFrom(resource, {
