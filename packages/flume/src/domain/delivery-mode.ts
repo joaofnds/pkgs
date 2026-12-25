@@ -2,8 +2,8 @@ export const DeliveryMode = {
 	/** Each event goes to one instance of the service. */
 	Competing: "competing",
 	/**
-	 * Each running instance gets every event. One that fails every attempt is
-	 * dropped, not parked.
+	 * Each running instance gets every event. One that would be parked is dropped
+	 * instead.
 	 */
 	Broadcast: "broadcast",
 } as const;

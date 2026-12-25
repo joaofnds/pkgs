@@ -55,7 +55,7 @@ export interface FlumeStatus {
 	readonly gaps: readonly SubscriptionGapStatus[];
 	/**
 	 * What waits on the topics this instance uses, for the subscriptions of every
-	 * service.
+	 * service. Broadcast ones are left out.
 	 */
 	readonly backlog: readonly SubscriptionBacklogStatus[];
 	readonly subscriptions: readonly SubscriptionStatus[];

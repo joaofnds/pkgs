@@ -4,6 +4,7 @@ import { requireTimerDelay } from "./require-timer-delay";
 const DEFAULT_CALL_DEADLINE_MS = 30_000;
 
 export interface CallBounds {
+	/** Ends the call early. What it already changed on the server can stay. */
 	readonly signal?: AbortSignal;
 	/** 30 seconds by default. */
 	readonly deadlineMs?: number;

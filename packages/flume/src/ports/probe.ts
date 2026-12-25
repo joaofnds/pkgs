@@ -113,8 +113,10 @@ export interface Probe {
 	subscriptionEnded(event: SubscriptionEndObservation): void;
 	/** The server applies the setting it recorded, not the one in the code. */
 	topologyDrift(drift: TopologyDriftObservation): void;
+	/** Flume goes on with the settings it read last, and tries again. */
 	topologyRereadFailed(failure: TopologyRereadFailureObservation): void;
 	readFailed(sub: SubscriptionObservation, error: FailureObservation): void;
+	/** No event is lost. The topic can grow until a later try succeeds. */
 	sweepFailed(topic: TopicObservation, error: SweepFailureObservation): void;
 	/** Events left a topic before the subscription confirmed them. */
 	gap(gap: GapObservation): void;
@@ -134,7 +136,7 @@ export interface Probe {
 		msg: DeliveryObservation,
 		error: AttemptFailureObservation,
 	): void;
-	/** The handler succeeded, and the event may run again. */
+	/** The server may not know that the event is done, so it may run again. */
 	ackFailed(
 		sub: SubscriptionObservation,
 		msg: DeliveryObservation,
@@ -146,6 +148,7 @@ export interface Probe {
 		msg: DeliveryObservation,
 		error: FailureObservation,
 	): void;
+	/** Flume tries again. The event may run twice if its lease ends first. */
 	leaseExtensionFailed(
 		sub: SubscriptionObservation,
 		msg: DeliveryObservation,
@@ -162,6 +165,7 @@ export interface Probe {
 		msg: DeliveryObservation,
 		cause: DropCause,
 	): void;
+	/** The event stays on the server, and its next delivery tries again. */
 	parkFailed(
 		sub: SubscriptionObservation,
 		msg: DeliveryObservation,

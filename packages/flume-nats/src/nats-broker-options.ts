@@ -18,7 +18,10 @@ export interface NatsBrokerOptions {
 	/** Called for every connection, so it can return a new token each time. */
 	readonly authenticator?: Authenticator | readonly Authenticator[];
 	readonly probe?: BrokerProbe;
-	/** Stores an event emitted twice with the same id once. */
+	/**
+	 * Stores an event emitted twice with the same id once, within its topic's
+	 * `deduplicationWindowMs`.
+	 */
 	readonly deduplication?: boolean;
 }
 

@@ -13,17 +13,19 @@ export interface RetryOptions {
 }
 
 /**
- * The server records these when the subscription is created, except `slots`
- * and `handlerDeadlineMs`. A later change applies after
- * `declare({ reconcile: true })`, except to `delivery`, which never changes.
+ * `slots` and `handlerDeadlineMs` are each instance's own. The server keeps the
+ * others from when the subscription was created. A later change to `retry`,
+ * `leaseMs` or `parkingAgeMs` applies after `declare({ reconcile: true })`, and
+ * `delivery` and `from` never change.
  */
 export interface SubscribeOptions {
 	readonly retry?: RetryOptions;
 	/** Competing by default. */
 	readonly delivery?: DeliveryMode;
 	/**
-	 * Whether a subscription created now also gets the events its topic already
-	 * holds. `"new"` by default, which leaves them out.
+	 * Whether a new subscription also gets the events its topic already holds.
+	 * `"new"`, the default, leaves them out. `"retained"` needs a competing
+	 * subscription and a topic with `Retention.window`.
 	 */
 	readonly from?: SubscriptionStart;
 	/** How many handlers run at once in this instance. 4 by default. */

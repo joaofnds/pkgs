@@ -11,7 +11,7 @@ const MONOTONIC_START_MS = 1_000;
 
 /**
  * Stands still until a test calls `advance`, which wakes the timers that came
- * due.
+ * due, or `set`, which wakes none.
  */
 export class FakeClock implements Clock {
 	private readonly start: Date;

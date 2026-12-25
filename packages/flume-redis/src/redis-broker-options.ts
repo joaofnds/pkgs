@@ -12,8 +12,9 @@ export interface RedisBrokerOptions {
 	readonly url: string;
 	readonly probe?: BrokerProbe;
 	/**
-	 * Stores an event emitted twice with the same id once, at the cost of an emit
-	 * that takes about three times as long. `true` uses 16 connections for it.
+	 * Stores an event emitted twice with the same id once, within its topic's
+	 * `deduplicationWindowMs`. Every emit takes about three times as long. `true`
+	 * uses 16 connections for it.
 	 */
 	readonly deduplication?: boolean | { readonly connections: number };
 	/**

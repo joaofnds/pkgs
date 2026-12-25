@@ -193,7 +193,10 @@ export class Flume {
 		return this.dispatcher.dispatch(topicOf(topic), payload, options);
 	}
 
-	/** Emits a payload the codec wrote earlier, such as one kept in an outbox table. */
+	/**
+	 * Emits a payload the codec wrote earlier, such as one kept in an outbox table,
+	 * and ends as `emit()` does.
+	 */
 	async emitEncoded(
 		topic: string | TypedTopic,
 		payload: Bytes,
@@ -205,8 +208,8 @@ export class Flume {
 	}
 
 	/**
-	 * Makes this service the topic's owner, which creates it. Call it before
-	 * `start()`. A service that uses a topic another one owns does not call it.
+	 * Makes `start()` and `declare()` create the topic, with this service as its
+	 * owner. Leave it out for a topic that another service owns.
 	 */
 	topic(named: string | TypedTopic, options: TopicOptions = {}): void {
 		this.registrations.requireOpen();
@@ -241,9 +244,6 @@ export class Flume {
 		handler: EventHandler<NoInfer<T>>,
 		options?: SubscribeOptions,
 	): SubscriptionHealth;
-	on(
-		target: SubscriptionTarget,
-		handler: EventHandler,
 	/**
 	 * Subscribes this service, before `start()`. Each event goes to one of its
 	 * instances, with a payload nothing has checked.
@@ -253,6 +253,9 @@ export class Flume {
 		handler: EventHandler,
 		options?: SubscribeOptions,
 	): SubscriptionHealth;
+	on(
+		target: SubscriptionTarget,
+		handler: EventHandler,
 		options: SubscribeOptions = {},
 	): SubscriptionHealth {
 		this.registrations.requireOpen();
@@ -377,7 +380,10 @@ export class Flume {
 		};
 	}
 
-	/** Takes no new events, and waits for the running handlers. */
+	/**
+	 * Takes no new events and waits for the running handlers, then aborts those that
+	 * `stopDeadlineMs` leaves no time for.
+	 */
 	async stop(): Promise<void> {
 		const timers = this.stopDeadline.start(this.clock);
 
