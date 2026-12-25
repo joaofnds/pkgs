@@ -9,6 +9,7 @@ import { rejectionOf } from "../test-support/rejection-of";
 import { retireTopic } from "../test-support/retire-topic";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeServer } from "../testing/fake-server";
+import { Declarer } from "./declarer";
 import { Reconciler } from "./reconciler";
 
 describe(Reconciler, () => {
@@ -39,7 +40,7 @@ describe(Reconciler, () => {
 			});
 
 			const rejection = await rejectionOf(
-				new Reconciler(store).reconcile(changed),
+				new Reconciler(store, new Declarer(store)).reconcile(changed),
 			);
 
 			expect({ rejection, entry: server.state.topicEntry("orders") }).toEqual({
@@ -55,7 +56,10 @@ describe(Reconciler, () => {
 		it("reports the topic as retired, leaving its entry so", async () => {
 			store.interruptTopicChange(() => retireTopic(server, "orders"));
 
-			const reconciled = await new Reconciler(store).reconcile(changed);
+			const reconciled = await new Reconciler(
+				store,
+				new Declarer(store),
+			).reconcile(changed);
 
 			expect({
 				endedTopics: reconciled.endedTopics,

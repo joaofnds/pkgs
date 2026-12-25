@@ -12,7 +12,7 @@ export interface RecordedEntry<E extends TopologyEntry> {
 	readonly bytes: Bytes;
 }
 
-interface EntryChange {
+export interface EntryChange {
 	readonly current: RecordedEntry<TopologyEntry>;
 	readonly next: TopologyEntry;
 }
@@ -37,11 +37,16 @@ export class TopologyRecord {
 		return recorded?.entry;
 	}
 
+	async holds({ address }: EntryRef<TopologyEntry>): Promise<boolean> {
+		const stored = await this.store.readEntry(address);
+		return stored.kind === "present";
+	}
+
 	async maybeReadableEntry<E extends TopologyEntry>(
 		ref: EntryRef<E>,
-	): Promise<E | undefined> {
+	): Promise<RecordedEntry<E> | undefined> {
 		try {
-			return await this.maybeEntry(ref);
+			return await this.maybeRecordedEntry(ref);
 		} catch (cause) {
 			if (cause instanceof UnreadableRecordEntryError) return undefined;
 

@@ -55,10 +55,6 @@ export class Declarer {
 		return this.rulesCreatingWith(this.deploying, recreate).apply(declaration);
 	}
 
-	rulesToDeclare(): DeclarationRules {
-		return this.rulesCreatingWith(this.deploying, NOTHING_RECREATED);
-	}
-
 	rulesToStart(mode: DeclarationMode): DeclarationRules {
 		if (mode === "verify") {
 			return new DeclarationRules(this.record, {

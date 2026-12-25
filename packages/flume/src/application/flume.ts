@@ -152,7 +152,7 @@ export class Flume {
 			publishDeadlineMs,
 		});
 		this.declarer = new Declarer(broker.topology);
-		this.reconciler = new Reconciler(broker.topology);
+		this.reconciler = new Reconciler(broker.topology, this.declarer);
 		this.retirer = new Retirer(broker.topology);
 		this.worker = this.consumingWorker(services);
 		this.parking = new SubscriptionParking(broker.parking, broker.topology);

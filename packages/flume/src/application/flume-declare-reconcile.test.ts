@@ -13,7 +13,6 @@ import {
 import { anError } from "../test-support/an-error";
 import { chargeEntry } from "../test-support/charge-entry";
 import { Deployment } from "../test-support/deployment";
-import { entryState } from "../test-support/entry-state";
 import { ordersSubscription } from "../test-support/orders-subscription";
 import { ordersWith } from "../test-support/orders-with";
 import { registerCharge } from "../test-support/register-charge";
@@ -224,20 +223,21 @@ describe(Flume, () => {
 			});
 
 			describe("when a subscription is retired and its position still exists", () => {
-				it("names the subscription as retired, leaving its entry so", async () => {
+				it("names the subscription as retired, leaving its entry as it is", async () => {
 					await deployment.declared(ordersWith(["charge"]));
 					retireSubscription(server, "charge");
-					registerCharge(flume);
+					const retired = chargeEntry(server);
+					registerCharge(flume, { retry: { maxAttempts: 8 } });
 
 					const refusal = await rejectionOf(flume.declare({ reconcile: true }));
 
-					expect({ refusal, state: entryState(chargeEntry(server)) }).toEqual({
+					expect({ refusal, entry: chargeEntry(server) }).toEqual({
 						refusal: anError(DeclarationIncompleteError, {
 							targets: [
 								{ topic: "orders", subscription: "charge", reason: "retired" },
 							],
 						}),
-						state: "retired",
+						entry: retired,
 					});
 				});
 			});
@@ -259,6 +259,15 @@ describe(Flume, () => {
 					);
 				});
 
+				it("creates no topic of the declaration", async () => {
+					flume.topic("orders", { retention: hourly });
+					flume.on(archive, new RecordingHandler(), { from: "retained" });
+
+					await rejectionOf(flume.declare({ reconcile: true }));
+
+					expect(server.state.topicEntry("orders")).toBeUndefined();
+				});
+
 				it("writes no entry of the declaration", async () => {
 					await deployment.started((earlier) =>
 						earlier.topic("orders", { retention: hourly }),
@@ -270,6 +279,24 @@ describe(Flume, () => {
 					await rejectionOf(flume.declare({ reconcile: true }));
 
 					expect(server.state.topicEntry("orders")).toEqual(recorded);
+				});
+			});
+
+			describe("when a new subscription asks for messages that the recorded topic of another namespace does not retain", () => {
+				it("writes no entry of the declaration", async () => {
+					await deployment.started(
+						(earlier) => earlier.topic("orders", { retention: hourly }),
+						{ clock, namespace: "shipping" },
+					);
+					flume.topic("invoices");
+					flume.topic("orders", {
+						retention: Retention.window({ maxAgeMs: 3_600_000 }),
+					});
+					subscribeToOrders(flume, "charge", { from: "retained" });
+
+					await rejectionOf(flume.declare({ reconcile: true }));
+
+					expect(server.state.topicEntry("invoices")).toBeUndefined();
 				});
 			});
 

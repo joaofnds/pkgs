@@ -3,11 +3,6 @@ import { SubscriptionStart } from "../domain/subscription-start";
 import { PresentPosition } from "../ports/topology-store";
 import { EndedEntry, WaitingEntry } from "./entry-outcome";
 
-export const UNREAD_POSITION: PresentPosition = Object.freeze({
-	kind: "present",
-	settings: [],
-});
-
 export type PositionReading = PresentPosition | EndedEntry | WaitingEntry;
 
 export interface PositionSource {

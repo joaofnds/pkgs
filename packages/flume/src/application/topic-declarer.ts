@@ -31,14 +31,14 @@ export class TopicDeclarer {
 		);
 		if (recorded === undefined) return;
 
-		if (recorded.owner !== declaration.owner) {
+		if (recorded.entry.owner !== declaration.owner) {
 			throw new InvalidDeclarationError({
 				field: "declare.recreate",
-				requirement: `topics this namespace owns, and namespace "${recorded.owner}" owns "${declaration.topic.name}"`,
+				requirement: `topics this namespace owns, and namespace "${recorded.entry.owner}" owns "${declaration.topic.name}"`,
 			});
 		}
 
-		recorded.requireSameStrategy(declaration);
+		recorded.entry.requireSameStrategy(declaration);
 	}
 
 	async declare(declaration: TopicDeclaration): Promise<TopicOutcome> {

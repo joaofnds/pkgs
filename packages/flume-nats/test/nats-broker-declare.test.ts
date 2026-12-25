@@ -482,9 +482,10 @@ describe(NatsBroker, () => {
 		it("sets the deduplication window as the duplicate window of the topic's stream", async () => {
 			const { topic, token } = uniqueTestTopic();
 			const broker = await brokers.connect();
-			await new Declarer(broker.topology).declare(declaration(topic));
+			const declarer = new Declarer(broker.topology);
+			await declarer.declare(declaration(topic));
 
-			await new Reconciler(broker.topology).reconcile({
+			await new Reconciler(broker.topology, declarer).reconcile({
 				topics: [
 					new TopicDeclaration({
 						topic,
@@ -504,9 +505,10 @@ describe(NatsBroker, () => {
 			const { topic, token } = uniqueTestTopic();
 			const broker = await brokers.connect();
 			const declared = declaration(topic);
-			await new Declarer(broker.topology).declare(declared);
+			const declarer = new Declarer(broker.topology);
+			await declarer.declare(declared);
 
-			await new Reconciler(broker.topology).reconcile({
+			await new Reconciler(broker.topology, declarer).reconcile({
 				topics: declared.topics,
 				subscriptions: [labelPrintSubscription({ topic, leaseMs: 60_000 })],
 			});

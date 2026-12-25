@@ -338,15 +338,16 @@ describe(Flume, () => {
 				);
 			});
 
-			it("leaves the entry of a subscription whose position is gone as it was", async () => {
+			it("records the reconciled settings of a subscription whose position is gone, for its recreation", async () => {
 				await deployment.declared(ordersWith(["charge"]));
 				server.state.deletePosition(charge);
-				const recorded = chargeEntry(server);
 				registerCharge(flume, { retry: { maxAttempts: 8 } });
 
 				await rejectionOf(flume.declare({ reconcile: true }));
 
-				expect(chargeEntry(server)).toEqual(recorded);
+				expect(chargeEntry(server)).toMatchObject({
+					settings: { maxAttempts: 8 },
+				});
 			});
 
 			it("rejects a reconcile naming a topic whose entry it cannot decode", async () => {
