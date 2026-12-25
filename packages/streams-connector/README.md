@@ -162,6 +162,8 @@ When Redis Cloud or Redis Software moves a database during maintenance, the conn
 reconnects as it does after any other outage. It turns off
 [smart client handoffs](https://redis.io/docs/latest/develop/clients/sch), which do not work
 with the connection that receives events, so `maintNotifications` in `redis` has no effect.
+Maintenance can also slow Redis down, and the connector keeps to your `timeout` meanwhile.
+Raise it if events are rejected then.
 
 Remove the `socketTimeout` that this section advised up to version 0.6.13. It closes healthy
 connections after a pause, and the default `reconnectStrategy` then ends the process.
