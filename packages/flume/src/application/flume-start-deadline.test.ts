@@ -296,7 +296,9 @@ describe(Flume, () => {
 				clock.advance(4_000);
 				await starting;
 
-				expect(server.instancePositions(new Topic("orders"), 0)).toEqual([]);
+				expect(server.state.instancePositions(new Topic("orders"), 0)).toEqual(
+					[],
+				);
 			});
 		});
 

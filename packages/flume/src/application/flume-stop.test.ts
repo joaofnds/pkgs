@@ -152,7 +152,9 @@ describe(Flume, () => {
 			let stopping: Promise<unknown>;
 
 			beforeEach(async () => {
-				server.failPositionCreatesWith(new TopologyWriteRefusedError("memory"));
+				server.state.failPositionCreatesWith(
+					new TopologyWriteRefusedError("memory"),
+				);
 				flume.topic("orders");
 				subscribeToOrders(flume, "refresh-cache", {
 					delivery: DeliveryMode.Broadcast,
@@ -188,7 +190,7 @@ describe(Flume, () => {
 
 		describe("while a lost position is created again", () => {
 			it("closes the broker only once the loss is recorded", async () => {
-				const brokers = new RecoveringBrokers(server);
+				const brokers = new RecoveringBrokers(server.state);
 				const recovering = deployment.instance({ broker: brokers.connect });
 				const [recoveringBroker] = brokers.opened;
 				recovering.topic("orders");

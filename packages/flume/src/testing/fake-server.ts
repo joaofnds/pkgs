@@ -1,9 +1,14 @@
+import { SubscriptionAddress } from "../domain/subscription-address";
+import { Topic } from "../domain/topic";
+import { Bytes } from "../ports/codec";
 import { FlumeInstance } from "../ports/flume-instance";
 import { FakeBroker } from "./fake-broker";
 import { FakeBrokerMisuseError } from "./fake-broker-misuse-error";
-import { FakeServerState } from "./fake-server-state";
+import { FakeServerOptions, FakeServerState } from "./fake-server-state";
+import { PublishedMessage } from "./published-message";
 
-export class FakeServer extends FakeServerState {
+export class FakeServer {
+	readonly state: FakeServerState;
 	private readonly brokers = new Map<string, FakeBroker>();
 
 	readonly connect = (instance: FlumeInstance): FakeBroker => {
@@ -11,15 +16,23 @@ export class FakeServer extends FakeServerState {
 			throw new FakeBrokerMisuseError("instance-connected", instance.id);
 		}
 
-		const broker = new FakeBroker(instance, this);
+		const broker = new FakeBroker(instance, this.state);
 
 		this.brokers.set(instance.id, broker);
 
 		return broker;
 	};
 
-	override reset(): void {
-		super.reset();
+	constructor(options: FakeServerOptions = {}) {
+		this.state = new FakeServerState(options);
+	}
+
+	get published(): readonly PublishedMessage[] {
+		return this.state.published;
+	}
+
+	reset(): void {
+		this.state.reset();
 		this.brokers.clear();
 	}
 
@@ -30,5 +43,13 @@ export class FakeServer extends FakeServerState {
 		}
 
 		return broker;
+	}
+
+	publishedTo(topic: Topic | string): readonly PublishedMessage[] {
+		return this.state.publishedTo(topic);
+	}
+
+	parkedBy(subscription: SubscriptionAddress): readonly Bytes[] {
+		return this.state.parkedBy(subscription);
 	}
 }

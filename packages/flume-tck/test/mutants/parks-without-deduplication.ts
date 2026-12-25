@@ -1,8 +1,8 @@
 import { Bytes } from "@joaofnds/flume";
 import { SubscriptionAddress } from "@joaofnds/flume/adapter";
-import { FakeServer } from "@joaofnds/flume/testing";
+import { FakeServerState } from "@joaofnds/flume/adapter/testing";
 
-export class ParksWithoutDeduplication extends FakeServer {
+export class ParksWithoutDeduplication extends FakeServerState {
 	override park(subscription: SubscriptionAddress, frame: Bytes): void {
 		this.recordParked(subscription, frame);
 	}

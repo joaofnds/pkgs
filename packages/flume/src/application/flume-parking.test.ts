@@ -182,7 +182,7 @@ describe(Flume, () => {
 						},
 					}),
 				});
-				server.recordParked(ordersSubscription("charge"), kept.toBytes());
+				server.state.recordParked(ordersSubscription("charge"), kept.toBytes());
 
 				const listed = await flume.parked(target, { limit: 100 });
 
@@ -197,7 +197,10 @@ describe(Flume, () => {
 
 		describe("when a parked record does not decode", () => {
 			it("lists it with the error that stopped its decoding", async () => {
-				server.recordParked(ordersSubscription("charge"), new Uint8Array([4]));
+				server.state.recordParked(
+					ordersSubscription("charge"),
+					new Uint8Array([4]),
+				);
 
 				const listed = await flume.parked(target, { limit: 100 });
 
@@ -209,7 +212,7 @@ describe(Flume, () => {
 			});
 
 			it("lists one a newer version of flume parked with that version", async () => {
-				server.recordParked(
+				server.state.recordParked(
 					ordersSubscription("charge"),
 					new Uint8Array([5, 0, 0]),
 				);
@@ -224,7 +227,7 @@ describe(Flume, () => {
 			});
 
 			it("lists one past the parking frame limit with the frame's size", async () => {
-				server.recordParked(
+				server.state.recordParked(
 					ordersSubscription("charge"),
 					new Uint8Array(MAX_PARKING_FRAME_BYTES + 1),
 				);
@@ -425,7 +428,7 @@ describe(Flume, () => {
 
 		describe("when a parked record does not decode", () => {
 			it("leaves one past the parking frame limit parked and lists it as skipped", async () => {
-				server.recordParked(
+				server.state.recordParked(
 					ordersSubscription("charge"),
 					new Uint8Array(MAX_PARKING_FRAME_BYTES + 1),
 				);
@@ -453,7 +456,10 @@ describe(Flume, () => {
 			});
 
 			it("leaves it parked and lists it as skipped", async () => {
-				server.recordParked(ordersSubscription("charge"), new Uint8Array([4]));
+				server.state.recordParked(
+					ordersSubscription("charge"),
+					new Uint8Array([4]),
+				);
 
 				const redriven = await flume.redrive(target, {
 					limit: 100,
@@ -477,7 +483,7 @@ describe(Flume, () => {
 
 		describe("when a message was parked as an invalid envelope", () => {
 			it("leaves it parked and lists it as skipped", async () => {
-				server.recordParked(
+				server.state.recordParked(
 					ordersSubscription("charge"),
 					new DeadLetter({
 						body: Uint8Array.of(1),
@@ -545,10 +551,13 @@ describe(Flume, () => {
 					body: broker.published[0].body,
 					details: parkingDetails(charging),
 				}).toBytes();
-				server.recordParked(ordersSubscription("charge"), new Uint8Array([4]));
-				server.recordParked(ordersSubscription("charge"), runnable);
-				server.recordParked(ordersSubscription("charge"), runnable);
-				server.recordParked(ordersSubscription("charge"), runnable);
+				server.state.recordParked(
+					ordersSubscription("charge"),
+					new Uint8Array([4]),
+				);
+				server.state.recordParked(ordersSubscription("charge"), runnable);
+				server.state.recordParked(ordersSubscription("charge"), runnable);
+				server.state.recordParked(ordersSubscription("charge"), runnable);
 			});
 
 			it("looks at no more messages than its limit, those it skips included", async () => {
@@ -610,8 +619,9 @@ describe(Flume, () => {
 
 						expect([
 							refusal,
-							server.parkedEntries(ordersSubscription("charge"), { limit: 100 })
-								.length,
+							server.state.parkedEntries(ordersSubscription("charge"), {
+								limit: 100,
+							}).length,
 						]).toEqual([
 							anError(ParkingRejectedError, { reason, target: atFault }),
 							3,

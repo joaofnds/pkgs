@@ -48,7 +48,7 @@ describe(Flume, () => {
 
 			await flume.declare();
 
-			expect(server.topicEntry("orders")).toMatchObject({
+			expect(server.state.topicEntry("orders")).toMatchObject({
 				settings: { deduplicationWindowMs: 300_000 },
 			});
 		});
@@ -60,7 +60,7 @@ describe(Flume, () => {
 
 			await flume.declare();
 
-			expect(server.topicEntry("orders")).toMatchObject({
+			expect(server.state.topicEntry("orders")).toMatchObject({
 				settings: { maxBytes: 1_024 },
 			});
 		});

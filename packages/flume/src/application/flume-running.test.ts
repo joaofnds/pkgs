@@ -123,7 +123,7 @@ describe(Flume, () => {
 			const charge = registerCharge(flume);
 			await flume.start();
 
-			server.deletePosition(ordersSubscription("charge"));
+			server.state.deletePosition(ordersSubscription("charge"));
 
 			expect(await charge.terminal).toEqual(
 				expect.objectContaining({
@@ -138,7 +138,7 @@ describe(Flume, () => {
 			await flume.start();
 
 			retireSubscription(server, "charge");
-			server.deletePosition(ordersSubscription("charge"));
+			server.state.deletePosition(ordersSubscription("charge"));
 
 			expect(await charge.terminal).toEqual(
 				expect.objectContaining({ status: "terminal", reason: "retired" }),
@@ -150,7 +150,7 @@ describe(Flume, () => {
 			await flume.start();
 
 			retireTopic(server, "orders");
-			server.deleteTopic(new Topic("orders"));
+			server.state.deleteTopic(new Topic("orders"));
 
 			expect(await charge.terminal).toEqual(
 				expect.objectContaining({ status: "terminal", reason: "retired" }),
@@ -164,12 +164,13 @@ describe(Flume, () => {
 			});
 			await flume.start();
 
-			server.deletePosition(ordersSubscription("notify"));
+			server.state.deletePosition(ordersSubscription("notify"));
 			await elapse(clock, MAX_RECONNECT_DELAY_MS);
 
 			expect({
 				state: notify.state,
-				positions: server.instancePositions(new Topic("orders"), 0).length,
+				positions: server.state.instancePositions(new Topic("orders"), 0)
+					.length,
 				lost: flume.status().gaps.map(({ unknown }) => unknown.count),
 			}).toEqual({ state: { status: "running" }, positions: 1, lost: [1] });
 		});
@@ -180,10 +181,10 @@ describe(Flume, () => {
 				delivery: DeliveryMode.Broadcast,
 			});
 			await flume.start();
-			const restore = server.failPositionCreatesWith(
+			const restore = server.state.failPositionCreatesWith(
 				new TopologyWriteRefusedError("unavailable"),
 			);
-			server.deletePosition(ordersSubscription("notify"));
+			server.state.deletePosition(ordersSubscription("notify"));
 			await nextTurn();
 
 			restore();
@@ -191,7 +192,8 @@ describe(Flume, () => {
 
 			expect({
 				state: notify.state,
-				positions: server.instancePositions(new Topic("orders"), 0).length,
+				positions: server.state.instancePositions(new Topic("orders"), 0)
+					.length,
 			}).toEqual({ state: { status: "running" }, positions: 1 });
 		});
 
@@ -199,7 +201,7 @@ describe(Flume, () => {
 			const denied = new TopologyWriteRefusedError("permission");
 
 			it("ends the subscription of a retired subscription entry as retired", async () => {
-				server.failPositionDeletesWith(denied);
+				server.state.failPositionDeletesWith(denied);
 				const charge = registerCharge(flume);
 				await flume.start();
 				retireSubscription(server, "charge");
@@ -212,8 +214,8 @@ describe(Flume, () => {
 			});
 
 			it("ends the subscriptions of a retired topic entry as retired", async () => {
-				server.failTopicDeletesWith(denied);
-				server.failPositionDeletesWith(denied);
+				server.state.failTopicDeletesWith(denied);
+				server.state.failPositionDeletesWith(denied);
 				const charge = registerCharge(flume);
 				await flume.start();
 				retireTopic(server, "orders");
@@ -239,14 +241,14 @@ describe(Flume, () => {
 					{ topic: "orders", subscription: "notify" },
 				);
 
-				server.deletePosition(ordersSubscription("notify"));
+				server.state.deletePosition(ordersSubscription("notify"));
 				await nextTurn();
 				restore();
 				await elapse(clock, MAX_RECONNECT_DELAY_MS);
 
 				expect({
 					state: notify.state,
-					positions: server.instancePositions(new Topic("orders"), 0),
+					positions: server.state.instancePositions(new Topic("orders"), 0),
 				}).toEqual({
 					state: expect.objectContaining({
 						status: "terminal",

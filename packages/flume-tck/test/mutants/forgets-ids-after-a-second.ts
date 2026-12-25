@@ -1,9 +1,9 @@
 import { EventId, Topic } from "@joaofnds/flume";
-import { FakeServer } from "@joaofnds/flume/testing";
+import { FakeServerState } from "@joaofnds/flume/adapter/testing";
 
 const FORGOTTEN_AFTER_MS = 1_000;
 
-export class ForgetsIdsAfterASecond extends FakeServer {
+export class ForgetsIdsAfterASecond extends FakeServerState {
 	private readonly storedAtMs = new Map<string, number>();
 
 	override storedWithinWindow(

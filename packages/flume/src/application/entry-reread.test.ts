@@ -8,7 +8,7 @@ import { ordersOwnedBy } from "../test-support/orders-owned-by";
 import { ordersSubscription } from "../test-support/orders-subscription";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeRandom } from "../testing/fake-random";
-import { FakeServer } from "../testing/fake-server";
+import { FakeServerState } from "../testing/fake-server-state";
 import { DECLARATION_REREAD_PERIOD_MS } from "./declaration-reread-period";
 import { Declarer } from "./declarer";
 import { EntryReread } from "./entry-reread";
@@ -33,7 +33,7 @@ describe(EntryReread, () => {
 	beforeEach(async () => {
 		clock = new FakeClock();
 
-		const server = new FakeServer();
+		const server = new FakeServerState();
 
 		store = new GatedTopologyStore(server, fakeInstance(clock));
 		await new Declarer(store).declare({

@@ -1,5 +1,5 @@
-import { FakeServer } from "@joaofnds/flume/testing";
+import { FakeServerState } from "@joaofnds/flume/adapter/testing";
 
-export class KeepsStoppedBroadcastGroups extends FakeServer {
+export class KeepsStoppedBroadcastGroups extends FakeServerState {
 	override leavePosition(): void {}
 }

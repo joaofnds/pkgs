@@ -69,7 +69,7 @@ describe(requireBroadcastPositionKept, () => {
 
 	describe("when the instance recreated the position", () => {
 		beforeEach(async () => {
-			server.deleteInstancePosition(positionOf(app, destination));
+			server.state.deleteInstancePosition(positionOf(app, destination));
 			await runOnClock(
 				clock,
 				pollUntil(
@@ -111,7 +111,7 @@ describe(requireBroadcastPositionKept, () => {
 			refused = reading.app;
 			const position = positionOf(refused, reading.destination);
 			const positions = serverBroadcastPositions(server);
-			server.deleteInstancePosition(position);
+			server.state.deleteInstancePosition(position);
 			await runOnClock(
 				clock,
 				pollUntil(
@@ -143,7 +143,9 @@ describe(requireBroadcastPositionKept, () => {
 			);
 
 			other = reading.app;
-			server.deleteInstancePosition(positionOf(other, reading.destination));
+			server.state.deleteInstancePosition(
+				positionOf(other, reading.destination),
+			);
 			await runOnClock(
 				clock,
 				pollUntil(

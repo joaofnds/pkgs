@@ -5,7 +5,7 @@ export function positionParts(
 	server: FakeServer,
 	subscription: Subscription,
 ): readonly string[] {
-	const position = server.inspectPosition(subscription);
+	const position = server.state.inspectPosition(subscription);
 	const gone = position.kind === "absent" && position.lost.includes("messages");
 
 	return [

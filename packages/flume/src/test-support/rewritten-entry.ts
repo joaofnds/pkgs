@@ -13,7 +13,7 @@ export function rewrittenEntry(
 		readonly settings?: Record<string, unknown>;
 	},
 ): Uint8Array {
-	const stored = server.readEntry(address);
+	const stored = server.state.readEntry(address);
 	if (stored.kind === "absent") throw new Error("no entry to rewrite");
 
 	const entry: StoredFields = JSON.parse(
@@ -27,7 +27,7 @@ export function rewrittenEntry(
 		}),
 	);
 
-	server.replaceEntry(address, { current: stored.bytes, next: bytes });
+	server.state.replaceEntry(address, { current: stored.bytes, next: bytes });
 
 	return bytes;
 }

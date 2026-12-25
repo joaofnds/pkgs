@@ -32,7 +32,7 @@ describe("the cause of a rejected emit", () => {
 	afterEach(() => flume.stop());
 
 	it("says what is wrong with a topic's record entry", async () => {
-		server.createEntry(topicAddress("orders"), utf8Bytes("{"));
+		server.state.createEntry(topicAddress("orders"), utf8Bytes("{"));
 
 		const rejection = await rejectionOf(flume.emit("orders", "one"));
 
@@ -43,7 +43,10 @@ describe("the cause of a rejected emit", () => {
 	});
 
 	it("says which version of a topic's record entry is unsupported", async () => {
-		server.createEntry(topicAddress("orders"), utf8Bytes('{"version":99}'));
+		server.state.createEntry(
+			topicAddress("orders"),
+			utf8Bytes('{"version":99}'),
+		);
 
 		const rejection = await rejectionOf(flume.emit("orders", "one"));
 

@@ -9,7 +9,7 @@ import { fakeInstance } from "../test-support/fake-instance";
 import { ordersSubscription } from "../test-support/orders-subscription";
 import { utf8Bytes } from "../test-support/utf8-bytes";
 import { FakeClock } from "../testing/fake-clock";
-import { FakeServer } from "../testing/fake-server";
+import { FakeServerState } from "../testing/fake-server-state";
 import { FakeTopologyStore } from "../testing/fake-topology-store";
 import { Declarer } from "./declarer";
 import { TopologyObserver } from "./topology-observer";
@@ -22,12 +22,12 @@ const refunds = new Topic("refunds");
 const charge = ordersSubscription("charge", { maxAttempts: 3 });
 
 describe(TopologyObserver, () => {
-	let server: FakeServer;
+	let server: FakeServerState;
 	let store: FakeTopologyStore;
 	let observer: TopologyObserver;
 
 	beforeEach(() => {
-		server = new FakeServer();
+		server = new FakeServerState();
 		store = new FakeTopologyStore(server, fakeInstance(new FakeClock()));
 		observer = new TopologyObserver(store);
 	});

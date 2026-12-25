@@ -35,7 +35,7 @@ describe(FakeBroker, () => {
 	beforeEach(async () => {
 		clock = new FakeClock();
 		server = new FakeServer();
-		server.createTopic(orders);
+		server.state.createTopic(orders);
 		broker = await connectedBroker(server, { clock });
 	});
 
@@ -308,7 +308,7 @@ describe(FakeBroker, () => {
 				await publishOrders(broker, 1);
 				await publishOrders(broker, 2);
 
-				expect(server.pendingDeliveries(competing)).toBe(1);
+				expect(server.state.pendingDeliveries(competing)).toBe(1);
 			});
 
 			it("stops counting an acknowledged delivery", async () => {
@@ -321,7 +321,7 @@ describe(FakeBroker, () => {
 
 				await held.seen[0].ack();
 
-				expect(server.pendingDeliveries(competing)).toBe(0);
+				expect(server.state.pendingDeliveries(competing)).toBe(0);
 			});
 
 			it("counts a delivery handed back that waits to come again", async () => {
@@ -334,7 +334,7 @@ describe(FakeBroker, () => {
 
 				await held.seen[0].nack(1_000);
 
-				expect(server.pendingDeliveries(competing)).toBe(1);
+				expect(server.state.pendingDeliveries(competing)).toBe(1);
 			});
 
 			it("counts each instance's broadcast deliveries apart", async () => {
@@ -345,14 +345,16 @@ describe(FakeBroker, () => {
 				await second.idle();
 
 				expect([
-					server.pendingDeliveries(broadcast, INSTANCE),
-					server.pendingDeliveries(broadcast, SECOND_INSTANCE),
+					server.state.pendingDeliveries(broadcast, INSTANCE),
+					server.state.pendingDeliveries(broadcast, SECOND_INSTANCE),
 				]).toEqual([1, 0]);
 			});
 
 			describe("when it holds no such position", () => {
 				it("refuses to count, naming the subscription", () => {
-					expect(() => server.pendingDeliveries(broadcast, INSTANCE)).toThrow(
+					expect(() =>
+						server.state.pendingDeliveries(broadcast, INSTANCE),
+					).toThrow(
 						anError(FakeBrokerMisuseError, {
 							misuse: "unknown-position",
 							subject: '["orders","billing","refresh-cache"]',

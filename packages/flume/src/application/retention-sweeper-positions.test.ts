@@ -31,7 +31,7 @@ describe(RetentionSweeper, () => {
 		clock = new FakeClock(new Date(1_000_000_000));
 		store = new RecordingRetentionSweep();
 		server = new FakeServer();
-		sweeping = new SweepingInstance({ clock, store, server });
+		sweeping = new SweepingInstance({ clock, store, server: server.state });
 	});
 
 	describe("observing the broadcast positions of a topic", () => {

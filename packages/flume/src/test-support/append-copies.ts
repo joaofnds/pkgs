@@ -7,6 +7,6 @@ export function appendCopies(
 	count: number,
 ): void {
 	for (let index = 0; index < count; index += 1) {
-		server.append(topic, new Uint8Array([index]), 0);
+		server.state.append(topic, new Uint8Array([index]), 0);
 	}
 }

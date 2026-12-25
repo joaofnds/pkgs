@@ -109,7 +109,7 @@ describe(Flume, () => {
 
 				it("creates it", () => {
 					expect(
-						server.inspectPosition(
+						server.state.inspectPosition(
 							ordersSubscription("notify", broadcast),
 							flume.instanceId,
 						).kind,
@@ -142,9 +142,9 @@ describe(Flume, () => {
 					await flume.start({ declare: "verify" });
 
 					expect({
-						topic: server.inspectTopic(new Topic("orders")),
-						position: server.inspectPosition(charge),
-						topicEntry: server.topicEntry("orders"),
+						topic: server.state.inspectTopic(new Topic("orders")),
+						position: server.state.inspectPosition(charge),
+						topicEntry: server.state.topicEntry("orders"),
 						positionEntry: chargeEntry(server),
 					}).toEqual({
 						topic: { kind: "absent" },
@@ -228,7 +228,7 @@ describe(Flume, () => {
 
 					await flume.start({ declare: "verify" });
 
-					expect(server.inspectPosition(charge)).toEqual({
+					expect(server.state.inspectPosition(charge)).toEqual({
 						kind: "absent",
 						lost: ["messages"],
 					});
@@ -238,7 +238,7 @@ describe(Flume, () => {
 			describe("when a declared position was deleted", () => {
 				it("ends the subscription as lost", async () => {
 					await deployment.declared(ordersWith(["charge"]));
-					server.deletePosition(charge);
+					server.state.deletePosition(charge);
 					const health = subscribeToOrders(flume, "charge");
 
 					await flume.start({ declare: "verify" });
@@ -254,7 +254,7 @@ describe(Flume, () => {
 			describe("when a declared topic's stream was deleted", () => {
 				it("ends a subscription of it as lost", async () => {
 					await deployment.declared(ordersWith(["charge"]));
-					server.deleteTopic(new Topic("orders"));
+					server.state.deleteTopic(new Topic("orders"));
 					const health = registerCharge(flume);
 
 					await flume.start({ declare: "verify" });

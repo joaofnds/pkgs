@@ -37,7 +37,7 @@ describe(RetentionSweeper, () => {
 		clock = new FakeClock(new Date(1_000_000_000));
 		store = new RecordingRetentionSweep();
 		server = new FakeServer();
-		sweeping = new SweepingInstance({ clock, store, server });
+		sweeping = new SweepingInstance({ clock, store, server: server.state });
 	});
 
 	describe("when a subscription the topic's index lists is retired", () => {
@@ -48,7 +48,7 @@ describe(RetentionSweeper, () => {
 
 			await elapse(clock, SWEEP_DUE_MS);
 
-			expect(server.inspectPosition(charge)).toEqual({
+			expect(server.state.inspectPosition(charge)).toEqual({
 				kind: "absent",
 				lost: ["messages"],
 			});
@@ -75,7 +75,7 @@ describe(RetentionSweeper, () => {
 		it("reports no failure of a delete in progress as it stops", async () => {
 			const release = sweeping.holdTopologyDeletes();
 			retireKeepingPosition(server, ordersSubscription("charge"));
-			server.failPositionDeletesWith(new Error("connection closed"));
+			server.state.failPositionDeletesWith(new Error("connection closed"));
 			const started = sweeping.sweepOrdersKeptFor(MINUTE_MS);
 			await elapse(clock, SWEEP_DUE_MS);
 
@@ -88,7 +88,7 @@ describe(RetentionSweeper, () => {
 			it("reports the failure and still sweeps the topic", async () => {
 				const refused = new Error("refused");
 				retireKeepingPosition(server, ordersSubscription("charge"));
-				server.failPositionDeletesWith(refused);
+				server.state.failPositionDeletesWith(refused);
 				sweeping.sweepOrdersKeptFor(MINUTE_MS);
 
 				await elapse(clock, SWEEP_DUE_MS);
@@ -108,7 +108,7 @@ describe(RetentionSweeper, () => {
 
 			beforeEach(async () => {
 				retireKeepingPosition(server, ordersSubscription("charge"));
-				allow = server.failPositionDeletesWith(
+				allow = server.state.failPositionDeletesWith(
 					new TopologyWriteRefusedError("permission"),
 				);
 				sweeping.sweepOrdersKeptFor(MINUTE_MS);
@@ -138,7 +138,9 @@ describe(RetentionSweeper, () => {
 
 				await elapse(clock, FIVE_MINUTES_MS);
 
-				expect(server.inspectPosition(ordersSubscription("charge"))).toEqual({
+				expect(
+					server.state.inspectPosition(ordersSubscription("charge")),
+				).toEqual({
 					kind: "absent",
 					lost: ["messages"],
 				});
@@ -149,9 +151,9 @@ describe(RetentionSweeper, () => {
 	describe("when the topic's entry is retired", () => {
 		it("deletes the topic and the position and parked messages of each subscription its index lists", async () => {
 			const charge = ordersSubscription("charge");
-			server.createTopic(orders);
-			server.createPosition(charge, "new");
-			server.park(charge, Uint8Array.of(1), {
+			server.state.createTopic(orders);
+			server.state.createPosition(charge, "new");
+			server.state.park(charge, Uint8Array.of(1), {
 				delivery: "1",
 				parkedAtMs: 0,
 			});
@@ -163,9 +165,9 @@ describe(RetentionSweeper, () => {
 			await elapse(clock, SWEEP_DUE_MS);
 
 			expect({
-				topic: server.inspectTopic(orders),
-				position: server.inspectPosition(charge),
-				parked: server.parkedEntries(charge, { limit: 100 }),
+				topic: server.state.inspectTopic(orders),
+				position: server.state.inspectPosition(charge),
+				parked: server.state.parkedEntries(charge, { limit: 100 }),
 			}).toEqual({
 				topic: { kind: "absent" },
 				position: { kind: "absent", lost: ["messages"] },
@@ -180,12 +182,12 @@ describe(RetentionSweeper, () => {
 			retireTopic(server, "orders");
 			sweeping.sweepOrdersKeptFor(MINUTE_MS);
 			await elapse(clock, SWEEP_DUE_MS);
-			server.createTopic(orders);
-			server.createPosition(charge, "new");
+			server.state.createTopic(orders);
+			server.state.createPosition(charge, "new");
 
 			await elapse(clock, SWEEP_DUE_MS);
 
-			expect(server.inspectPosition(charge)).toEqual({
+			expect(server.state.inspectPosition(charge)).toEqual({
 				kind: "absent",
 				lost: ["messages"],
 			});
@@ -207,15 +209,15 @@ describe(RetentionSweeper, () => {
 				recordSubscription(server, ordersSubscription("charge"));
 				recordTopic(server, orders, MINUTE_MS);
 				retireTopic(server, "orders");
-				server.createTopic(orders);
-				server.failPositionDeletesWith(refused);
+				server.state.createTopic(orders);
+				server.state.failPositionDeletesWith(refused);
 				sweeping.sweepOrdersKeptFor(MINUTE_MS);
 
 				await elapse(clock, SWEEP_DUE_MS);
 
 				expect({
 					failures: sweeping.failures,
-					topic: server.inspectTopic(orders).kind,
+					topic: server.state.inspectTopic(orders).kind,
 				}).toEqual({
 					failures: [{ topic: orders, cause: refused }],
 					topic: "present",
@@ -228,8 +230,8 @@ describe(RetentionSweeper, () => {
 				const refused = new Error("refused");
 				recordTopic(server, orders, MINUTE_MS);
 				retireTopic(server, "orders");
-				server.createTopic(orders);
-				server.failTopicDeletesWith(refused);
+				server.state.createTopic(orders);
+				server.state.failTopicDeletesWith(refused);
 				sweeping.sweepOrdersKeptFor(MINUTE_MS);
 
 				await elapse(clock, SWEEP_DUE_MS);
@@ -248,8 +250,8 @@ describe(RetentionSweeper, () => {
 			beforeEach(async () => {
 				recordTopic(server, orders, MINUTE_MS);
 				retireTopic(server, "orders");
-				server.createTopic(orders);
-				allow = server.failTopicDeletesWith(
+				server.state.createTopic(orders);
+				allow = server.state.failTopicDeletesWith(
 					new TopologyWriteRefusedError("permission"),
 				);
 				sweeping.sweepOrdersKeptFor(MINUTE_MS);
@@ -277,7 +279,7 @@ describe(RetentionSweeper, () => {
 
 				await elapse(clock, FIVE_MINUTES_MS);
 
-				expect(server.inspectTopic(orders)).toEqual({ kind: "absent" });
+				expect(server.state.inspectTopic(orders)).toEqual({ kind: "absent" });
 			});
 		});
 	});
@@ -309,9 +311,9 @@ describe(RetentionSweeper, () => {
 		});
 
 		it("deletes no position the topic's index lists", () => {
-			expect(server.inspectPosition(ordersSubscription("charge")).kind).toBe(
-				"present",
-			);
+			expect(
+				server.state.inspectPosition(ordersSubscription("charge")).kind,
+			).toBe("present");
 		});
 	});
 
@@ -332,7 +334,7 @@ describe(RetentionSweeper, () => {
 
 	describe("when a later release wrote the entry of a subscription the topic's index lists", () => {
 		beforeEach(async () => {
-			server.createEntry(
+			server.state.createEntry(
 				{ kind: "subscription", subscription: ordersSubscription("charge") },
 				jsonBytes({ version: 2 }),
 			);
@@ -357,7 +359,10 @@ describe(RetentionSweeper, () => {
 
 	describe("when a later release wrote the topic's entry", () => {
 		it("reports that it cannot read the entry and sweeps nothing of the topic", async () => {
-			server.createEntry(topicAddress("orders"), jsonBytes({ version: 2 }));
+			server.state.createEntry(
+				topicAddress("orders"),
+				jsonBytes({ version: 2 }),
+			);
 			sweeping.sweepOrdersKeptFor(MINUTE_MS);
 
 			await elapse(clock, SWEEP_DUE_MS);

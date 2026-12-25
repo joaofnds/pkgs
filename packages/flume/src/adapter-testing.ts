@@ -23,4 +23,5 @@ export {
 export { sweepPeriodMs } from "./domain/sweep-period";
 export { consume } from "./testing/consume";
 export { consumerTerms } from "./testing/consumer-terms";
+export { FakeServerState } from "./testing/fake-server-state";
 export { ThrowingProbe } from "./testing/throwing-probe";

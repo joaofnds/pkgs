@@ -45,14 +45,14 @@ describe(Flume, () => {
 
 			it("creates a named subscription's lost position", async () => {
 				await deployment.declared(ordersWith(["charge"]));
-				server.deletePosition(charge);
+				server.state.deletePosition(charge);
 				registerCharge(flume);
 
 				await flume.declare({
 					recreate: [{ topic: "orders", subscription: "charge" }],
 				});
 
-				expect(server.inspectPosition(charge)).toEqual({
+				expect(server.state.inspectPosition(charge)).toEqual({
 					kind: "present",
 					settings: [],
 				});
@@ -60,7 +60,7 @@ describe(Flume, () => {
 
 			it("lets a later start run the recreated subscription", async () => {
 				await deployment.declared(ordersWith(["charge"]));
-				server.deletePosition(charge);
+				server.state.deletePosition(charge);
 				registerCharge(flume);
 				await flume.declare({
 					recreate: [{ topic: "orders", subscription: "charge" }],
@@ -93,7 +93,7 @@ describe(Flume, () => {
 			it("lets a later start run a recreated retired subscription", async () => {
 				await deployment.declared(ordersWith(["charge"]));
 				retireSubscription(server, "charge");
-				server.deletePosition(charge);
+				server.state.deletePosition(charge);
 				registerCharge(flume);
 				await flume.declare({
 					recreate: [{ topic: "orders", subscription: "charge" }],
@@ -110,8 +110,8 @@ describe(Flume, () => {
 				it("refuses naming the subscription retired", async () => {
 					await deployment.declared(ordersWith(["charge"]));
 					retireSubscription(server, "charge");
-					server.deletePosition(charge);
-					server.loseNextEntryReplacement();
+					server.state.deletePosition(charge);
+					server.state.loseNextEntryReplacement();
 					registerCharge(flume);
 
 					const refusal = await rejectionOf(
@@ -132,8 +132,8 @@ describe(Flume, () => {
 				it("creates no position while the entry stays retired", async () => {
 					await deployment.declared(ordersWith(["charge"]));
 					retireSubscription(server, "charge");
-					server.deletePosition(charge);
-					server.loseNextEntryReplacement();
+					server.state.deletePosition(charge);
+					server.state.loseNextEntryReplacement();
 					registerCharge(flume);
 
 					await rejectionOf(
@@ -142,7 +142,7 @@ describe(Flume, () => {
 						}),
 					);
 
-					expect(server.inspectPosition(charge)).toEqual({
+					expect(server.state.inspectPosition(charge)).toEqual({
 						kind: "absent",
 						lost: ["messages"],
 					});
@@ -177,12 +177,12 @@ describe(Flume, () => {
 
 				it("creates the topic's lost stream", async () => {
 					await deployment.declared(ordersWith(["charge"]));
-					server.deleteTopic(orders);
+					server.state.deleteTopic(orders);
 					flume.topic("orders");
 
 					await flume.declare({ recreate: [{ topic: "orders" }] });
 
-					expect(server.inspectTopic(orders)).toEqual({
+					expect(server.state.inspectTopic(orders)).toEqual({
 						kind: "present",
 						settings: [],
 					});
@@ -190,7 +190,7 @@ describe(Flume, () => {
 
 				it("lets a later start run a subscription recreated beside it", async () => {
 					await deployment.declared(ordersWith(["charge"]));
-					server.deleteTopic(orders);
+					server.state.deleteTopic(orders);
 					registerCharge(flume);
 					await flume.declare({
 						recreate: [
@@ -213,7 +213,7 @@ describe(Flume, () => {
 
 					await flume.declare({ recreate: [{ topic: "orders" }] });
 
-					expect(server.topicEntry("orders")).toEqual(
+					expect(server.state.topicEntry("orders")).toEqual(
 						expect.objectContaining({
 							declaredAt: startedAt.getTime(),
 							state: "active",
@@ -225,15 +225,18 @@ describe(Flume, () => {
 					it("names the topic as retired and creates no stream", async () => {
 						await deployment.declared(ordersWith([]));
 						retireTopic(server, "orders");
-						server.deleteTopic(orders);
-						server.loseNextEntryReplacement();
+						server.state.deleteTopic(orders);
+						server.state.loseNextEntryReplacement();
 						flume.topic("orders");
 
 						const refusal = await rejectionOf(
 							flume.declare({ recreate: [{ topic: "orders" }] }),
 						);
 
-						expect({ refusal, stream: server.inspectTopic(orders) }).toEqual({
+						expect({
+							refusal,
+							stream: server.state.inspectTopic(orders),
+						}).toEqual({
 							refusal: anError(DeclarationIncompleteError, {
 								targets: [{ topic: "orders", reason: "retired" }],
 							}),
@@ -245,7 +248,7 @@ describe(Flume, () => {
 				describe("when another namespace owns the topic", () => {
 					it("refuses naming recreate", async () => {
 						await deployment.startedOwnerOf("orders");
-						server.deleteTopic(orders);
+						server.state.deleteTopic(orders);
 						flume.topic("orders");
 
 						const failure = await rejectionOf(
@@ -260,14 +263,16 @@ describe(Flume, () => {
 					describe("when it refuses", () => {
 						it("creates no stream", async () => {
 							await deployment.startedOwnerOf("orders");
-							server.deleteTopic(orders);
+							server.state.deleteTopic(orders);
 							flume.topic("orders");
 
 							await rejectionOf(
 								flume.declare({ recreate: [{ topic: "orders" }] }),
 							);
 
-							expect(server.inspectTopic(orders)).toEqual({ kind: "absent" });
+							expect(server.state.inspectTopic(orders)).toEqual({
+								kind: "absent",
+							});
 						});
 					});
 				});
@@ -275,7 +280,7 @@ describe(Flume, () => {
 				describe("when its recorded strategy differs from the declared one", () => {
 					it("refuses with a topology mismatch naming the strategy", async () => {
 						await deployment.declared(ordersWith(["charge"]));
-						server.deleteTopic(orders);
+						server.state.deleteTopic(orders);
 						flume.topic("orders", {
 							retention: Retention.window({ maxAgeMs: 3_600_000 }),
 						});
@@ -292,7 +297,7 @@ describe(Flume, () => {
 					describe("when the strategy differs", () => {
 						it("creates no stream", async () => {
 							await deployment.declared(ordersWith(["charge"]));
-							server.deleteTopic(orders);
+							server.state.deleteTopic(orders);
 							flume.topic("orders", {
 								retention: Retention.window({ maxAgeMs: 3_600_000 }),
 							});
@@ -301,7 +306,9 @@ describe(Flume, () => {
 								flume.declare({ recreate: [{ topic: "orders" }] }),
 							);
 
-							expect(server.inspectTopic(orders)).toEqual({ kind: "absent" });
+							expect(server.state.inspectTopic(orders)).toEqual({
+								kind: "absent",
+							});
 						});
 					});
 				});
@@ -344,7 +351,7 @@ describe(Flume, () => {
 			describe("when it names only a subscription of a lost topic", () => {
 				it("names the topic and the subscription as lost", async () => {
 					await deployment.declared(ordersWith(["charge"]));
-					server.deleteTopic(new Topic("orders"));
+					server.state.deleteTopic(new Topic("orders"));
 					registerCharge(flume);
 
 					const refusal = await rejectionOf(
@@ -365,7 +372,7 @@ describe(Flume, () => {
 
 				it("leaves the topic's stream missing", async () => {
 					await deployment.declared(ordersWith(["charge"]));
-					server.deleteTopic(new Topic("orders"));
+					server.state.deleteTopic(new Topic("orders"));
 					registerCharge(flume);
 
 					await rejectionOf(
@@ -374,7 +381,7 @@ describe(Flume, () => {
 						}),
 					);
 
-					expect(server.inspectTopic(new Topic("orders"))).toEqual({
+					expect(server.state.inspectTopic(new Topic("orders"))).toEqual({
 						kind: "absent",
 					});
 				});
@@ -404,7 +411,7 @@ describe(Flume, () => {
 						}),
 					);
 
-					expect(server.topicEntry("orders")).toBeUndefined();
+					expect(server.state.topicEntry("orders")).toBeUndefined();
 				});
 			});
 
@@ -467,7 +474,7 @@ describe(Flume, () => {
 						}),
 					);
 
-					expect(server.topicEntry("orders")).toBeUndefined();
+					expect(server.state.topicEntry("orders")).toBeUndefined();
 				});
 			});
 		});

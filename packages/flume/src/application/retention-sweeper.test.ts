@@ -51,7 +51,7 @@ describe(RetentionSweeper, () => {
 		clock = new FakeClock(new Date(1_000_000_000));
 		store = new RecordingRetentionSweep();
 		server = new FakeServer();
-		sweeping = new SweepingInstance({ clock, store, server });
+		sweeping = new SweepingInstance({ clock, store, server: server.state });
 	});
 
 	it("sweeps a topic it uses once its period passes, at its age before server time", async () => {
@@ -120,7 +120,10 @@ describe(RetentionSweeper, () => {
 		],
 		["a subscription whose entry it cannot read", utf8Bytes("{}")],
 	])("sweeps no parking of %s", async (_, entry) => {
-		server.createEntry({ kind: "subscription", subscription: charge }, entry);
+		server.state.createEntry(
+			{ kind: "subscription", subscription: charge },
+			entry,
+		);
 		sweeping.sweepOrdersKeptFor(MINUTE_MS);
 
 		await elapse(clock, SWEEP_DUE_MS);
@@ -129,7 +132,7 @@ describe(RetentionSweeper, () => {
 	});
 
 	it("sweeps no parking of a subscription the index lists with no entry", async () => {
-		server.seedIndexMember(charge);
+		server.state.seedIndexMember(charge);
 		sweeping.sweepOrdersKeptFor(MINUTE_MS);
 
 		await elapse(clock, SWEEP_DUE_MS);

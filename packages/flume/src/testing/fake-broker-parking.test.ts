@@ -28,7 +28,7 @@ describe(FakeBroker, () => {
 	beforeEach(async () => {
 		clock = new FakeClock();
 		server = new FakeServer();
-		server.createTopic(new Topic("orders"));
+		server.state.createTopic(new Topic("orders"));
 		broker = await connectedBroker(server, { clock });
 	});
 
@@ -54,7 +54,7 @@ describe(FakeBroker, () => {
 
 		it("delivers only once what a redrive moved while the subscription's position was lost", async () => {
 			const audit = ordersSubscription("audit");
-			server.recordParked(audit, Uint8Array.of(5));
+			server.state.recordParked(audit, Uint8Array.of(5));
 			await broker.parking.redrive(
 				audit,
 				{ limit: 10 },
@@ -63,7 +63,7 @@ describe(FakeBroker, () => {
 			);
 			await RecordingMember.join(broker, audit);
 			await broker.idle();
-			server.deletePosition(audit);
+			server.state.deletePosition(audit);
 
 			const recreated = await RecordingMember.join(broker, audit);
 			await broker.idle();
@@ -120,12 +120,12 @@ describe(FakeBroker, () => {
 
 		it("keeps in a sweep a dead letter parked at the cutoff", () => {
 			const charge = ordersSubscription("charge");
-			server.park(charge, Uint8Array.of(5), {
+			server.state.park(charge, Uint8Array.of(5), {
 				delivery: "topic:1",
 				parkedAtMs: 1_000,
 			});
 
-			expect(server.expireParked(charge, 1_000)).toBe(0);
+			expect(server.state.expireParked(charge, 1_000)).toBe(0);
 		});
 
 		describe("when a page starts after a position it never listed", () => {
@@ -153,7 +153,7 @@ describe(FakeBroker, () => {
 
 			beforeEach(async () => {
 				parks = [];
-				const allow = server.refuseParkingWith(charge, refused);
+				const allow = server.state.refuseParkingWith(charge, refused);
 				charging = await RecordingMember.join(broker, charge, async (msg) => {
 					parks.push(await outcomeOf(msg.park(msg.body, unbounded)));
 				});
@@ -259,11 +259,11 @@ describe(FakeBroker, () => {
 		describe("when the subscription's parking was deleted", () => {
 			it("reads the position as absent, its parking lost", () => {
 				const charge = ordersSubscription("charge");
-				server.createPosition(charge, "new");
+				server.state.createPosition(charge, "new");
 
-				server.deleteParking(charge);
+				server.state.deleteParking(charge);
 
-				expect(server.inspectPosition(charge)).toEqual({
+				expect(server.state.inspectPosition(charge)).toEqual({
 					kind: "absent",
 					lost: ["parking"],
 				});
@@ -272,14 +272,14 @@ describe(FakeBroker, () => {
 			describe("when the position is created again", () => {
 				it("holds nothing the deleted parking held", async () => {
 					const charge = ordersSubscription("charge");
-					server.createPosition(charge, "new");
-					server.recordParked(charge, Uint8Array.of(5));
-					server.deleteParking(charge);
+					server.state.createPosition(charge, "new");
+					server.state.recordParked(charge, Uint8Array.of(5));
+					server.state.deleteParking(charge);
 
-					server.createPosition(charge, "new");
+					server.state.createPosition(charge, "new");
 
 					expect({
-						position: server.inspectPosition(charge).kind,
+						position: server.state.inspectPosition(charge).kind,
 						parked: server.parkedBy(charge),
 					}).toEqual({ position: "present", parked: [] });
 				});
@@ -288,12 +288,12 @@ describe(FakeBroker, () => {
 					const charge = ordersSubscription("charge");
 					const frame = Uint8Array.of(5);
 					const park = { delivery: "topic:1", parkedAtMs: 0 };
-					server.createPosition(charge, "new");
-					server.park(charge, frame, park);
-					server.deleteParking(charge);
-					server.createPosition(charge, "new");
+					server.state.createPosition(charge, "new");
+					server.state.park(charge, frame, park);
+					server.state.deleteParking(charge);
+					server.state.createPosition(charge, "new");
 
-					server.park(charge, frame, park);
+					server.state.park(charge, frame, park);
 
 					expect(server.parkedBy(charge)).toEqual([frame]);
 				});
@@ -309,7 +309,7 @@ describe(FakeBroker, () => {
 					parking = await consumeDeclared(broker, charge, async (msg) => {
 						parks.push(await rejectionOf(msg.park(msg.body, unbounded)));
 					});
-					server.deleteParking(charge);
+					server.state.deleteParking(charge);
 
 					await publishOrders(broker, 1);
 					await broker.idle();

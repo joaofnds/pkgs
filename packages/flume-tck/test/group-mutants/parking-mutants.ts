@@ -12,6 +12,7 @@ import { ParksWithoutDeduplication } from "../mutants/parks-without-deduplicatio
 import { RedrivesToTheTopic } from "../mutants/redrives-to-the-topic";
 import { ReportsLostParkingAsLostPosition } from "../mutants/reports-lost-parking-as-lost-position";
 import { ReportsParkingLossAsTopologyLoss } from "../mutants/reports-parking-loss-as-topology-loss";
+import { MutatedServer } from "../mutated-server";
 import { topologyMutant } from "../topology-mutant";
 
 export const parkingMutants: Record<keyof typeof parkingCases, Mutant> = {
@@ -36,7 +37,7 @@ export const parkingMutants: Record<keyof typeof parkingCases, Mutant> = {
 	"parks a delivery once when the instance that parked it dies before acknowledging it, and another instance parks it again":
 		{
 			decorator: () => (healthy) => healthy,
-			server: (clock) => new ParksWithoutDeduplication({ clock }),
+			server: () => new MutatedServer(new ParksWithoutDeduplication()),
 			failsOn: "the subscription holds one parked message for the delivery",
 		},
 	"ends a subscription as lost when its park finds the parking deleted outside flume":

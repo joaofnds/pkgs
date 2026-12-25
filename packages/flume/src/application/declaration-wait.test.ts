@@ -35,7 +35,7 @@ describe(DeclarationWait, () => {
 	beforeEach(() => {
 		clock = new FakeClock();
 		server = new FakeServer();
-		store = new GatedTopologyStore(server, fakeInstance(clock));
+		store = new GatedTopologyStore(server.state, fakeInstance(clock));
 		owner = new Declarer(store);
 		creating = owner.rulesToStart("create");
 		recorded = new RecordedWait();
@@ -100,7 +100,7 @@ describe(DeclarationWait, () => {
 			wait.start([waitingForTopic(refresh)], creating);
 			await owner.declare(ordersDeclaration);
 			const memory = new TopologyWriteRefusedError("memory");
-			server.failPositionCreatesWith(memory);
+			server.state.failPositionCreatesWith(memory);
 
 			await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
 
@@ -127,7 +127,7 @@ describe(DeclarationWait, () => {
 			});
 			wait.start([waitingForTopic(refresh)], creating);
 			await owner.declare(ordersDeclaration);
-			server.failPositionCreatesWith(denied);
+			server.state.failPositionCreatesWith(denied);
 
 			await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
 
@@ -176,7 +176,7 @@ describe(DeclarationWait, () => {
 				...ordersDeclaration,
 				subscriptions: [charge],
 			});
-			server.deletePosition(charge);
+			server.state.deletePosition(charge);
 			wait.start([waitingForTopic(charge)], creating);
 
 			await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
@@ -259,7 +259,7 @@ describe(DeclarationWait, () => {
 
 			expect({
 				admitted: recorded.admitted,
-				position: server.inspectPosition(charge).kind,
+				position: server.state.inspectPosition(charge).kind,
 				pending: clock.pendingTimers,
 			}).toEqual({ admitted: [], position: "absent", pending: 0 });
 		});
@@ -327,8 +327,8 @@ describe(DeclarationWait, () => {
 			await nextTurn();
 
 			expect({
-				charge: server.inspectPosition(charge).kind,
-				refund: server.inspectPosition(refund).kind,
+				charge: server.state.inspectPosition(charge).kind,
+				refund: server.state.inspectPosition(refund).kind,
 			}).toEqual({ charge: "present", refund: "absent" });
 		});
 

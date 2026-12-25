@@ -3,6 +3,7 @@ import { Mutant } from "../mutant";
 import { DropsRepeatedIds } from "../mutants/drops-repeated-ids";
 import { ForgetsIdsAfterASecond } from "../mutants/forgets-ids-after-a-second";
 import { PublishesUnderFreshIds } from "../mutants/publishes-under-fresh-ids";
+import { MutatedServer } from "../mutated-server";
 
 const dropsRepeatedIdsOfANamespace: Mutant["decorator"] = () => {
 	const seen = new Set<string>();
@@ -36,7 +37,7 @@ export const publishDeduplicationMutants: Record<
 	"stores an event emitted again inside its topic's window once after a shorter window has ended":
 		{
 			decorator: () => (healthy) => healthy,
-			server: (clock) => new ForgetsIdsAfterASecond({ clock }),
+			server: () => new MutatedServer(new ForgetsIdsAfterASecond()),
 			failsOn:
 				"an event emitted again once a shorter window on another topic has ended is still stored once",
 		},

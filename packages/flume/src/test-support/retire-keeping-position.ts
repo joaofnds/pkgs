@@ -6,8 +6,8 @@ export function retireKeepingPosition(
 	server: FakeServer,
 	subscription: Subscription,
 ): void {
-	server.createTopic(subscription.topic);
-	server.createPosition(subscription, "new");
+	server.state.createTopic(subscription.topic);
+	server.state.createPosition(subscription, "new");
 	recordSubscription(
 		server,
 		subscription,

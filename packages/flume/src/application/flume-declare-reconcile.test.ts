@@ -55,7 +55,7 @@ describe(Flume, () => {
 
 				await flume.declare({ reconcile: true });
 
-				expect(server.topicEntry("orders")).toEqual({
+				expect(server.state.topicEntry("orders")).toEqual({
 					version: 1,
 					owner: "billing",
 					declaredAt: startedAt.getTime(),
@@ -100,27 +100,27 @@ describe(Flume, () => {
 						}),
 					}),
 				);
-				server.append(orders, new Uint8Array([1]), 0);
+				server.state.append(orders, new Uint8Array([1]), 0);
 				flume.topic("orders", {
 					retention: Retention.window({ maxAgeMs: 3_600_000, maxEntries: 2 }),
 				});
 
 				await flume.declare({ reconcile: true });
 
-				expect(server.isFull(orders, new Uint8Array([2]))).toBe(false);
+				expect(server.state.isFull(orders, new Uint8Array([2]))).toBe(false);
 			});
 
 			it("changes the settings the broker holds for a subscription's position in place", async () => {
 				await deployment.started(ordersWith(["charge"]));
 				const charge = ordersSubscription("charge");
-				server.seedPosition(charge, [
+				server.state.seedPosition(charge, [
 					{ field: "ack_wait", declared: 60_000, actual: 30_000 },
 				]);
 				registerCharge(flume);
 
 				await flume.declare({ reconcile: true });
 
-				expect(server.inspectPosition(charge)).toEqual({
+				expect(server.state.inspectPosition(charge)).toEqual({
 					kind: "present",
 					settings: [{ field: "ack_wait", declared: 60_000, actual: 60_000 }],
 				});
@@ -139,7 +139,7 @@ describe(Flume, () => {
 				await flume.declare({ reconcile: true });
 
 				expect(
-					server.subscriptionEntry({
+					server.state.subscriptionEntry({
 						topic: "orders",
 						namespace: "billing",
 						name: "refresh",
@@ -162,12 +162,12 @@ describe(Flume, () => {
 					await deployment.started((earlier) =>
 						earlier.topic("orders", { retention: hourly }),
 					);
-					server.loseNextEntryReplacement();
+					server.state.loseNextEntryReplacement();
 					flume.topic("orders", { retention: daily });
 
 					await flume.declare({ reconcile: true });
 
-					expect(server.topicEntry("orders")).toMatchObject({
+					expect(server.state.topicEntry("orders")).toMatchObject({
 						settings: {
 							strategy: "untilAcknowledged",
 							maxAgeMs: 86_400_000,
@@ -197,13 +197,13 @@ describe(Flume, () => {
 						earlier.topic("invoices", { retention: hourly });
 						earlier.topic("orders", { retention: hourly });
 					});
-					const invoices = server.topicEntry("invoices");
+					const invoices = server.state.topicEntry("invoices");
 					flume.topic("invoices", { retention: daily });
 					flume.topic("orders", { retention: hourlyWindow });
 
 					await rejectionOf(flume.declare({ reconcile: true }));
 
-					expect(server.topicEntry("invoices")).toEqual(invoices);
+					expect(server.state.topicEntry("invoices")).toEqual(invoices);
 				});
 			});
 
@@ -263,13 +263,13 @@ describe(Flume, () => {
 					await deployment.started((earlier) =>
 						earlier.topic("orders", { retention: hourly }),
 					);
-					const recorded = server.topicEntry("orders");
+					const recorded = server.state.topicEntry("orders");
 					flume.topic("orders", { retention: daily });
 					flume.on(archive, new RecordingHandler(), { from: "retained" });
 
 					await rejectionOf(flume.declare({ reconcile: true }));
 
-					expect(server.topicEntry("orders")).toEqual(recorded);
+					expect(server.state.topicEntry("orders")).toEqual(recorded);
 				});
 			});
 
@@ -292,7 +292,7 @@ describe(Flume, () => {
 						subscribeToOrders(earlier, "audit");
 						subscribeToOrders(earlier, "charge");
 					});
-					const audit = server.subscriptionEntry({
+					const audit = server.state.subscriptionEntry({
 						topic: "orders",
 						namespace: "billing",
 						name: "audit",
@@ -308,7 +308,7 @@ describe(Flume, () => {
 					await rejectionOf(flume.declare({ reconcile: true }));
 
 					expect(
-						server.subscriptionEntry({
+						server.state.subscriptionEntry({
 							topic: "orders",
 							namespace: "billing",
 							name: "audit",
@@ -323,12 +323,12 @@ describe(Flume, () => {
 						(earlier) => earlier.topic("orders", { retention: hourly }),
 						{ clock, namespace: "shipping" },
 					);
-					const orders = server.topicEntry("orders");
+					const orders = server.state.topicEntry("orders");
 					flume.topic("orders", { retention: daily });
 
 					await flume.declare({ reconcile: true });
 
-					expect(server.topicEntry("orders")).toEqual(orders);
+					expect(server.state.topicEntry("orders")).toEqual(orders);
 				});
 
 				it("leaves the limits the broker holds for it as they are", async () => {
@@ -342,14 +342,14 @@ describe(Flume, () => {
 							}),
 						{ clock, namespace: "shipping" },
 					);
-					server.append(orders, new Uint8Array([1]), 0);
+					server.state.append(orders, new Uint8Array([1]), 0);
 					flume.topic("orders", {
 						retention: Retention.window({ maxAgeMs: 3_600_000, maxEntries: 2 }),
 					});
 
 					await flume.declare({ reconcile: true });
 
-					expect(server.isFull(orders, new Uint8Array([2]))).toBe(true);
+					expect(server.state.isFull(orders, new Uint8Array([2]))).toBe(true);
 				});
 
 				it("reports its owner, and each setting its entry holds differently, as drift", async () => {

@@ -5,7 +5,7 @@ import { jsonBytes } from "../test-support/json-bytes";
 import { ordersSubscription } from "../test-support/orders-subscription";
 import { utf8Bytes } from "../test-support/utf8-bytes";
 import { FakeClock } from "../testing/fake-clock";
-import { FakeServer } from "../testing/fake-server";
+import { FakeServerState } from "../testing/fake-server-state";
 import { FakeTopologyStore } from "../testing/fake-topology-store";
 import { TopologyRecord } from "./topology-record";
 
@@ -54,7 +54,7 @@ describe(TopologyRecord, () => {
 		] as const)(
 			"ends it with the cause of a $entry entry that is $state",
 			async ({ address, bytes, reason }) => {
-				const server = new FakeServer();
+				const server = new FakeServerState();
 				server.createEntry(address, bytes);
 				const store = new FakeTopologyStore(
 					server,

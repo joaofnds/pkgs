@@ -40,7 +40,7 @@ describe(PositionRecreatingConsumer, () => {
 
 	beforeEach(async () => {
 		server = new FakeServer();
-		server.createTopic(orders);
+		server.state.createTopic(orders);
 		clock = new FakeClock();
 		broker = await connectedBroker(server, { clock, id: INSTANCE_ID });
 		consumer = broker;
@@ -52,7 +52,7 @@ describe(PositionRecreatingConsumer, () => {
 		endAsLost(broker, refreshCache);
 		await nextTurn();
 
-		server.append(orders, utf8Bytes("after the loss"), 0);
+		server.state.append(orders, utf8Bytes("after the loss"), 0);
 		await nextTurn();
 
 		expect({
@@ -133,13 +133,13 @@ describe(PositionRecreatingConsumer, () => {
 				slots: 2,
 			});
 			await positions.consumeThrough(consumer, twoSlots);
-			server.append(orders, utf8Bytes("before the loss"), 0);
+			server.state.append(orders, utf8Bytes("before the loss"), 0);
 			await nextTurn();
 			endAsLost(broker, twoSlots);
 			await nextTurn();
 
-			server.append(orders, utf8Bytes("after the loss"), 0);
-			server.append(orders, utf8Bytes("past the slots"), 0);
+			server.state.append(orders, utf8Bytes("after the loss"), 0);
+			server.state.append(orders, utf8Bytes("past the slots"), 0);
 			await nextTurn();
 
 			expect(positions.delivered).toEqual([
@@ -160,11 +160,11 @@ describe(PositionRecreatingConsumer, () => {
 		beforeEach(async () => {
 			release = positions.holdHandlers();
 			handle = await positions.consumeThrough(consumer, oneSlot);
-			server.append(orders, utf8Bytes("before the loss"), 0);
+			server.state.append(orders, utf8Bytes("before the loss"), 0);
 			await nextTurn();
 			endAsLost(broker, oneSlot);
 			await nextTurn();
-			server.append(orders, utf8Bytes("after the loss"), 0);
+			server.state.append(orders, utf8Bytes("after the loss"), 0);
 			await nextTurn();
 		});
 
@@ -189,7 +189,7 @@ describe(PositionRecreatingConsumer, () => {
 
 			expect({
 				delivered: positions.delivered,
-				positions: server.instancePositions(orders, 0),
+				positions: server.state.instancePositions(orders, 0),
 			}).toEqual({ delivered: ["before the loss"], positions: [] });
 		});
 	});
@@ -336,7 +336,7 @@ describe(PositionRecreatingConsumer, () => {
 			await nextTurn();
 
 			expect({
-				positions: server.instancePositions(orders, 0),
+				positions: server.state.instancePositions(orders, 0),
 				lost: positions.lost,
 				terminal: await handle.lifetime.terminal,
 			}).toEqual({

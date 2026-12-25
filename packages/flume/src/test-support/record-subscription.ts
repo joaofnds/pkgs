@@ -10,7 +10,7 @@ export function recordSubscription(
 	subscription: Subscription,
 	entry: SubscriptionEntry = SubscriptionEntry.of(subscription, 0),
 ): void {
-	server.createEntry(
+	server.state.createEntry(
 		{
 			kind: "subscription",
 			subscription: new SubscriptionAddress(subscription),

@@ -34,7 +34,7 @@ describe(FakeBroker, () => {
 	beforeEach(async () => {
 		clock = new FakeClock();
 		server = new FakeServer();
-		server.createTopic(orders);
+		server.state.createTopic(orders);
 		broker = await connectedBroker(server, { clock });
 		delivered = [];
 		await consumeDeclared(broker, sub, async (msg) => {
@@ -284,7 +284,7 @@ describe(FakeBroker, () => {
 			const audit = ordersSubscription("audit");
 
 			it("removes the message from an untilAcknowledged topic", async () => {
-				server.reconcileTopic(
+				server.state.reconcileTopic(
 					orders,
 					Retention.untilAcknowledged({ maxAgeMs: 60_000 }),
 				);
@@ -298,7 +298,7 @@ describe(FakeBroker, () => {
 			});
 
 			it("keeps the message on an untilAcknowledged topic while one subscription holds it", async () => {
-				server.reconcileTopic(
+				server.state.reconcileTopic(
 					orders,
 					Retention.untilAcknowledged({ maxAgeMs: 60_000 }),
 				);
@@ -312,7 +312,10 @@ describe(FakeBroker, () => {
 			});
 
 			it("keeps the message on a window topic", async () => {
-				server.reconcileTopic(orders, Retention.window({ maxAgeMs: 60_000 }));
+				server.state.reconcileTopic(
+					orders,
+					Retention.window({ maxAgeMs: 60_000 }),
+				);
 				await RecordingMember.join(broker, charge);
 				await RecordingMember.join(broker, audit);
 
@@ -326,7 +329,7 @@ describe(FakeBroker, () => {
 		describe("when a sweep removes a message no member took", () => {
 			it("delivers it to no member", async () => {
 				const charge = ordersSubscription("charge");
-				server.createPosition(charge, "new");
+				server.state.createPosition(charge, "new");
 				await publishOrders(broker, 1);
 
 				await broker.retention.sweep(

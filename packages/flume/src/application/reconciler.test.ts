@@ -23,9 +23,12 @@ describe(Reconciler, () => {
 
 	beforeEach(() => {
 		server = new FakeServer();
-		server.createTopic(orders);
+		server.state.createTopic(orders);
 		recordTopic(server, orders, RECORDED_AGE_MS);
-		store = new InterruptedTopologyStore(server, fakeInstance(new FakeClock()));
+		store = new InterruptedTopologyStore(
+			server.state,
+			fakeInstance(new FakeClock()),
+		);
 	});
 
 	describe("when the broker refuses to change a topic's stream", () => {
@@ -39,7 +42,7 @@ describe(Reconciler, () => {
 				new Reconciler(store).reconcile(changed),
 			);
 
-			expect({ rejection, entry: server.topicEntry("orders") }).toEqual({
+			expect({ rejection, entry: server.state.topicEntry("orders") }).toEqual({
 				rejection: refusal,
 				entry: expect.objectContaining({
 					settings: expect.objectContaining({ maxAgeMs: RECORDED_AGE_MS }),
@@ -56,7 +59,7 @@ describe(Reconciler, () => {
 
 			expect({
 				endedTopics: reconciled.endedTopics,
-				entry: server.topicEntry("orders"),
+				entry: server.state.topicEntry("orders"),
 			}).toEqual({
 				endedTopics: [{ topic: orders, reason: "retired" }],
 				entry: expect.objectContaining({ state: "retired" }),

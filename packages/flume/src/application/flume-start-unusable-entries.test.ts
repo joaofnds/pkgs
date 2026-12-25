@@ -52,12 +52,14 @@ describe(Flume, () => {
 			it("creates no position for a retired subscription", async () => {
 				await deployment.startedAndStopped(ordersWith(["charge"]));
 				retireSubscription(server, "charge");
-				server.deletePosition(ordersSubscription("charge"));
+				server.state.deletePosition(ordersSubscription("charge"));
 				registerCharge(flume);
 
 				await flume.start();
 
-				expect(server.inspectPosition(ordersSubscription("charge"))).toEqual({
+				expect(
+					server.state.inspectPosition(ordersSubscription("charge")),
+				).toEqual({
 					kind: "absent",
 					lost: ["messages"],
 				});
@@ -88,12 +90,12 @@ describe(Flume, () => {
 			it("creates no stream for a retired topic", async () => {
 				await deployment.startedAndStopped(ordersWith([]));
 				retireTopic(server, "orders");
-				server.deleteTopic(new Topic("orders"));
+				server.state.deleteTopic(new Topic("orders"));
 				flume.topic("orders");
 
 				await flume.start();
 
-				expect(server.inspectTopic(new Topic("orders"))).toEqual({
+				expect(server.state.inspectTopic(new Topic("orders"))).toEqual({
 					kind: "absent",
 				});
 			});
@@ -247,8 +249,8 @@ describe(Flume, () => {
 				await flume.start();
 
 				expect([
-					server.readEntry(topicAddress("orders")),
-					server.readEntry(subscriptionAddress("charge")),
+					server.state.readEntry(topicAddress("orders")),
+					server.state.readEntry(subscriptionAddress("charge")),
 				]).toEqual([
 					{ kind: "present", bytes: topic },
 					{ kind: "present", bytes: charge },

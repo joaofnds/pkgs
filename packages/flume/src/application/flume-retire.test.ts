@@ -57,9 +57,9 @@ describe(Flume, () => {
 
 			await flume.retire([charge]);
 
-			expect(server.inspectPosition(ordersSubscription("charge")).kind).toBe(
-				"absent",
-			);
+			expect(
+				server.state.inspectPosition(ordersSubscription("charge")).kind,
+			).toBe("absent");
 		});
 
 		it("keeps the entry's settings, owner and first declaration time", async () => {
@@ -132,7 +132,7 @@ describe(Flume, () => {
 
 				await flume.retire([charge, orders]);
 
-				expect(entryState(server.topicEntry("orders"))).toBe("retired");
+				expect(entryState(server.state.topicEntry("orders"))).toBe("retired");
 			});
 
 			it("deletes the topic's stream once its subscriptions are retired", async () => {
@@ -140,7 +140,9 @@ describe(Flume, () => {
 
 				await flume.retire([charge, orders]);
 
-				expect(server.inspectTopic(new Topic("orders")).kind).toBe("absent");
+				expect(server.state.inspectTopic(new Topic("orders")).kind).toBe(
+					"absent",
+				);
 			});
 
 			it("rejects an emit to it with reason retired", async () => {
@@ -160,11 +162,11 @@ describe(Flume, () => {
 
 			it("skips a subscription the index lists with no entry", async () => {
 				await deployment.declared(ordersWith(["charge"]));
-				server.seedIndexMember(ordersSubscription("refund"));
+				server.state.seedIndexMember(ordersSubscription("refund"));
 
 				await flume.retire([charge, orders]);
 
-				expect(entryState(server.topicEntry("orders"))).toBe("retired");
+				expect(entryState(server.state.topicEntry("orders"))).toBe("retired");
 			});
 
 			describe("while a subscription of the topic is active", () => {
@@ -175,8 +177,8 @@ describe(Flume, () => {
 
 					expect({
 						rejection,
-						state: entryState(server.topicEntry("orders")),
-						stream: server.inspectTopic(new Topic("orders")).kind,
+						state: entryState(server.state.topicEntry("orders")),
+						stream: server.state.inspectTopic(new Topic("orders")).kind,
 					}).toEqual({
 						rejection: anError(RetireRejectedError, {
 							reason: "active-subscriptions",
@@ -224,8 +226,8 @@ describe(Flume, () => {
 
 					expect({
 						rejection,
-						state: entryState(server.topicEntry("orders")),
-						stream: server.inspectTopic(new Topic("orders")).kind,
+						state: entryState(server.state.topicEntry("orders")),
+						stream: server.state.inspectTopic(new Topic("orders")).kind,
 					}).toEqual({
 						rejection: anError(RetireRejectedError, {
 							rejection: { reason: "not-owner", owner: "orders" },
@@ -249,16 +251,16 @@ describe(Flume, () => {
 			describe("when the stream delete fails after the tombstone", () => {
 				it("leaves the entry retired", async () => {
 					await deployment.declared(ordersWith(["charge"]));
-					server.failTopicDeletesWith(new Error("connection reset"));
+					server.state.failTopicDeletesWith(new Error("connection reset"));
 
 					await rejectionOf(flume.retire([charge, orders]));
 
-					expect(entryState(server.topicEntry("orders"))).toBe("retired");
+					expect(entryState(server.state.topicEntry("orders"))).toBe("retired");
 				});
 
 				it("deletes the stream on a rerun", async () => {
 					await deployment.declared(ordersWith(["charge"]));
-					const restore = server.failTopicDeletesWith(
+					const restore = server.state.failTopicDeletesWith(
 						new Error("connection reset"),
 					);
 					await rejectionOf(flume.retire([charge, orders]));
@@ -268,8 +270,8 @@ describe(Flume, () => {
 					await rerun.retire([orders]);
 
 					expect({
-						state: entryState(server.topicEntry("orders")),
-						stream: server.inspectTopic(new Topic("orders")).kind,
+						state: entryState(server.state.topicEntry("orders")),
+						stream: server.state.inspectTopic(new Topic("orders")).kind,
 					}).toEqual({
 						state: "retired",
 						stream: "absent",
@@ -281,7 +283,7 @@ describe(Flume, () => {
 		describe("when another writer replaces the entry first", () => {
 			it("reads it again and writes it as retired", async () => {
 				await deployment.declared(ordersWith(["charge"]));
-				server.loseNextEntryReplacement();
+				server.state.loseNextEntryReplacement();
 
 				await flume.retire([charge]);
 
@@ -292,7 +294,7 @@ describe(Flume, () => {
 		describe("when the position delete fails after the tombstone", () => {
 			it("leaves the entry retired", async () => {
 				await deployment.declared(ordersWith(["charge"]));
-				server.failPositionDeletesWith(new Error("connection reset"));
+				server.state.failPositionDeletesWith(new Error("connection reset"));
 
 				await rejectionOf(flume.retire([charge]));
 
@@ -301,7 +303,7 @@ describe(Flume, () => {
 
 			it("deletes the position on a rerun", async () => {
 				await deployment.declared(ordersWith(["charge"]));
-				const restore = server.failPositionDeletesWith(
+				const restore = server.state.failPositionDeletesWith(
 					new Error("connection reset"),
 				);
 				await rejectionOf(flume.retire([charge]));
@@ -310,21 +312,22 @@ describe(Flume, () => {
 
 				await rerun.retire([charge]);
 
-				expect(server.inspectPosition(ordersSubscription("charge")).kind).toBe(
-					"absent",
-				);
+				expect(
+					server.state.inspectPosition(ordersSubscription("charge")).kind,
+				).toBe("absent");
 			});
 		});
 
 		describe("when the subscription has no entry", () => {
 			it("rejects as not declared and deletes nothing", async () => {
-				server.seedPosition(ordersSubscription("charge"), []);
+				server.state.seedPosition(ordersSubscription("charge"), []);
 
 				const rejection = await rejectionOf(flume.retire([charge]));
 
 				expect({
 					rejection,
-					position: server.inspectPosition(ordersSubscription("charge")).kind,
+					position: server.state.inspectPosition(ordersSubscription("charge"))
+						.kind,
 				}).toEqual({
 					rejection: anError(RetireRejectedError, {
 						reason: "not-declared",

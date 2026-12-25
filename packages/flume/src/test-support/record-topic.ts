@@ -8,7 +8,7 @@ export function recordTopic(
 	topic: Topic,
 	maxAgeMs: number,
 ): void {
-	server.createEntry(
+	server.state.createEntry(
 		{ kind: "topic", topic },
 		TopicEntry.of(agedTopic(topic, maxAgeMs), 0).encode(),
 	);

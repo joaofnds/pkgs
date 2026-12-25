@@ -187,7 +187,7 @@ describe(Flume, () => {
 			});
 
 			it("rejects the event as retired once a re-read finds the topic retired while the server refuses to delete its stream", async () => {
-				server.failTopicDeletesWith(
+				server.state.failTopicDeletesWith(
 					new TopologyWriteRefusedError("permission"),
 				);
 				await flume.start();
@@ -207,7 +207,7 @@ describe(Flume, () => {
 				await flume.start();
 				await flume.emit("orders", "one");
 				retireTopic(server, "orders");
-				server.deleteTopic(new Topic("orders"));
+				server.state.deleteTopic(new Topic("orders"));
 
 				const emitted = flume.emit("orders", "two");
 
@@ -237,7 +237,7 @@ describe(Flume, () => {
 				await deployment.startedOwnerOf("orders");
 				await flume.start();
 				await flume.emit("orders", "one");
-				server.deleteTopic(new Topic("orders"));
+				server.state.deleteTopic(new Topic("orders"));
 				broker.failTopologyCallsWith(new Error("control connection reset"));
 
 				const emitted = flume.emit("orders", "two");
@@ -449,7 +449,7 @@ describe(Flume, () => {
 				await producer.start();
 				await producer.emit("orders", "one");
 				retireTopic(uncapped, "orders");
-				uncapped.deleteTopic(new Topic("orders"));
+				uncapped.state.deleteTopic(new Topic("orders"));
 				await rejectionOf(producer.emit("orders", "two"));
 				const successor = onUncapped.instance({ namespace: "orders" });
 				successor.topic("orders", {

@@ -6,7 +6,7 @@ export function serverBroadcastPositions(
 ): BroadcastPositions {
 	return {
 		has: async (position) =>
-			server
+			server.state
 				.instancePositions(position.subscription.topic, 0)
 				.some(({ instanceId }) => instanceId === position.instanceId),
 	};

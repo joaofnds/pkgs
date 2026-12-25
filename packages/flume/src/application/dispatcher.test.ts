@@ -28,6 +28,7 @@ import { FakeBroker } from "../testing/fake-broker";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeProbe } from "../testing/fake-probe";
 import { FakeServer } from "../testing/fake-server";
+import { FakeServerState } from "../testing/fake-server-state";
 import { FakeTopologyStore, UNGUARDED } from "../testing/fake-topology-store";
 import { ThrowingProbe } from "../testing/throwing-probe";
 import { DeclaredTopics } from "./declared-topics";
@@ -385,7 +386,7 @@ describe(Dispatcher, () => {
 	describe("when the topic's entry read outlasts the publish deadline", () => {
 		it("refuses the event as record-unavailable and never publishes it", async () => {
 			const store = new GatedTopologyStore(
-				new FakeServer(),
+				new FakeServerState(),
 				fakeInstance(clock),
 			);
 			await new Declarer(store).declare({
@@ -414,7 +415,7 @@ describe(Dispatcher, () => {
 		it("refuses the event as record-unavailable and never publishes it", async () => {
 			const lengthRead = Promise.withResolvers<void>();
 			const store = new FakeTopologyStore(
-				new FakeServer({ capsTopicEntries: false }),
+				new FakeServerState({ capsTopicEntries: false }),
 				fakeInstance(clock),
 				{ ...UNGUARDED, lengthRead: () => lengthRead.promise },
 			);
@@ -453,7 +454,7 @@ describe(Dispatcher, () => {
 	describe("when the broker finds no stream for a topic that has no entry yet", () => {
 		it("rejects the event as not declared", async () => {
 			const store = new FakeTopologyStore(
-				new FakeServer(),
+				new FakeServerState(),
 				fakeInstance(clock),
 			);
 			const topics = new DeclaredTopics(store, clock, UNSWEPT_TOPICS);
@@ -475,7 +476,10 @@ describe(Dispatcher, () => {
 		let rejected: Promise<unknown>;
 
 		beforeEach(async () => {
-			store = new GatedTopologyStore(new FakeServer(), fakeInstance(clock));
+			store = new GatedTopologyStore(
+				new FakeServerState(),
+				fakeInstance(clock),
+			);
 			const topics = new DeclaredTopics(store, clock, UNSWEPT_TOPICS);
 			topics.add(topic);
 			broker.rejectPublishes("lost");

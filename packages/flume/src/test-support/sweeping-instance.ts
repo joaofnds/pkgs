@@ -5,7 +5,7 @@ import { ParkedExpiry, SweptGap } from "../ports/retention-sweep";
 import { TopologyEntryAddress } from "../ports/topology-store";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeRandom } from "../testing/fake-random";
-import { FakeServer } from "../testing/fake-server";
+import { FakeServerState } from "../testing/fake-server-state";
 import {
 	FakeTopologyStore,
 	TopologyGuards,
@@ -18,7 +18,7 @@ import { windowSettings } from "./window-settings";
 interface SweepingInstanceProps {
 	readonly clock: FakeClock;
 	readonly store: RecordingRetentionSweep;
-	readonly server: FakeServer;
+	readonly server: FakeServerState;
 }
 
 export class SweepingInstance {

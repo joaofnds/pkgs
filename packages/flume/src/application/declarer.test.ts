@@ -19,6 +19,7 @@ import { StaleTopologyStore } from "../test-support/stale-topology-store";
 import { VanishingTopologyStore } from "../test-support/vanishing-topology-store";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeServer } from "../testing/fake-server";
+import { FakeServerState } from "../testing/fake-server-state";
 import { FakeTopologyStore } from "../testing/fake-topology-store";
 import { Declarer } from "./declarer";
 
@@ -45,7 +46,7 @@ describe(Declarer, () => {
 
 		beforeEach(() => {
 			topology = new FakeTopologyStore(
-				new FakeServer(),
+				new FakeServerState(),
 				fakeInstance(new FakeClock()),
 			);
 		});
@@ -104,7 +105,7 @@ describe(Declarer, () => {
 	describe("when the broker still denies each resource after it has created it", () => {
 		it("declares them", async () => {
 			const store = new StaleTopologyStore(
-				new FakeServer(),
+				new FakeServerState(),
 				fakeInstance(new FakeClock()),
 			);
 
@@ -125,7 +126,7 @@ describe(Declarer, () => {
 
 		beforeEach(() => {
 			store = new RacedTopologyStore(
-				new FakeServer(),
+				new FakeServerState(),
 				fakeInstance(new FakeClock()),
 			);
 			store.loseTopicCreatesTo([
@@ -201,7 +202,10 @@ describe(Declarer, () => {
 
 		beforeEach(() => {
 			server = new FakeServer();
-			store = new VanishingTopologyStore(server, fakeInstance(new FakeClock()));
+			store = new VanishingTopologyStore(
+				server.state,
+				fakeInstance(new FakeClock()),
+			);
 		});
 
 		it("ends the topic as lost", async () => {
@@ -214,7 +218,7 @@ describe(Declarer, () => {
 		});
 
 		it("ends the subscription as lost, naming what was lost with its position", async () => {
-			server.createTopic(topic);
+			server.state.createTopic(topic);
 			store.losePositionCreates(["parking"]);
 
 			const declared = await new Declarer(store).declare({
@@ -234,7 +238,10 @@ describe(Declarer, () => {
 
 		beforeEach(() => {
 			server = new FakeServer();
-			store = new FakeTopologyStore(server, fakeInstance(new FakeClock()));
+			store = new FakeTopologyStore(
+				server.state,
+				fakeInstance(new FakeClock()),
+			);
 			recordTopic(server, topic, 60_000);
 		});
 
@@ -252,7 +259,7 @@ describe(Declarer, () => {
 				subscriptions: [broadcast],
 			});
 
-			const entry = server.readEntry({
+			const entry = server.state.readEntry({
 				kind: "subscription",
 				subscription: broadcast,
 			});
@@ -269,7 +276,7 @@ describe(Declarer, () => {
 	describe("when the broker refuses to create a topic's stream", () => {
 		it("rejects with the refusal instead of reporting the topic lost", async () => {
 			const refusal = new TopologyWriteRefusedError("memory");
-			const store = refusingWrites(new FakeServer(), refusal);
+			const store = refusingWrites(new FakeServerState(), refusal);
 
 			const rejection = await rejectionOf(
 				new Declarer(store).declare({ topics: [orders], subscriptions: [] }),
@@ -285,7 +292,7 @@ describe(Declarer, () => {
 		it("rejects with the failure of the read that looks for its owner", async () => {
 			const failure = new TopologyReadRefusedError("disconnected");
 			const store = new GatedTopologyStore(
-				new FakeServer(),
+				new FakeServerState(),
 				fakeInstance(new FakeClock()),
 			);
 			store.failNextRead(failure);
@@ -304,9 +311,12 @@ describe(Declarer, () => {
 			retireTopic(server, "orders");
 
 			const rejection = await rejectionOf(
-				new Declarer(refusingWrites(server, refusal)).declare(declaration, {
-					recreate: declaration,
-				}),
+				new Declarer(refusingWrites(server.state, refusal)).declare(
+					declaration,
+					{
+						recreate: declaration,
+					},
+				),
 			);
 
 			expect(rejection).toBe(refusal);

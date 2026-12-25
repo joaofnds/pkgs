@@ -51,7 +51,7 @@ describe(Flume, () => {
 			it("rejects with the broker's error", async () => {
 				const refused = new Error("position refused");
 				await deployment.startedOwnerOf("orders");
-				server.failPositionCreatesWith(refused);
+				server.state.failPositionCreatesWith(refused);
 				subscribeToOrders(flume, "charge");
 
 				const rejection = await rejectionOf(flume.start());
@@ -62,7 +62,7 @@ describe(Flume, () => {
 			it("closes the broker", async () => {
 				const refused = new Error("position refused");
 				await deployment.startedOwnerOf("orders");
-				server.failPositionCreatesWith(refused);
+				server.state.failPositionCreatesWith(refused);
 				subscribeToOrders(flume, "charge");
 
 				await rejectionOf(flume.start());
@@ -175,7 +175,7 @@ describe(Flume, () => {
 			});
 
 			it("retries at the reconnect delay a position refused once its waiting topic is declared", async () => {
-				const memoryFalls = server.failPositionCreatesWith(memory);
+				const memoryFalls = server.state.failPositionCreatesWith(memory);
 				const refresh = subscribeToOrders(flume, "refresh-cache", {
 					delivery: DeliveryMode.Broadcast,
 				});
@@ -190,7 +190,7 @@ describe(Flume, () => {
 			});
 
 			it("reports each reason in turn when a subscription waits for its topic and then its position", async () => {
-				server.failPositionCreatesWith(memory);
+				server.state.failPositionCreatesWith(memory);
 				subscribeToOrders(flume, "refresh-cache", {
 					delivery: DeliveryMode.Broadcast,
 				});
@@ -217,7 +217,7 @@ describe(Flume, () => {
 		describe("when the server refuses a competing position for memory", () => {
 			it("rejects with the refusal", async () => {
 				await deployment.startedOwnerOf("orders");
-				server.failPositionCreatesWith(memory);
+				server.state.failPositionCreatesWith(memory);
 				subscribeToOrders(flume, "charge");
 
 				const rejection = await rejectionOf(flume.start());
@@ -230,7 +230,7 @@ describe(Flume, () => {
 			it("rejects with the refusal", async () => {
 				const denied = new TopologyWriteRefusedError("permission");
 				await deployment.startedOwnerOf("orders");
-				server.failPositionCreatesWith(denied);
+				server.state.failPositionCreatesWith(denied);
 				subscribeToOrders(flume, "refresh-cache", {
 					delivery: DeliveryMode.Broadcast,
 				});
@@ -246,7 +246,7 @@ describe(Flume, () => {
 		describe("when the server refuses a broadcast position for memory", () => {
 			it("writes the subscription's entry", async () => {
 				await deployment.startedOwnerOf("orders");
-				server.failPositionCreatesWith(memory);
+				server.state.failPositionCreatesWith(memory);
 				subscribeToOrders(flume, "refresh-cache", {
 					delivery: DeliveryMode.Broadcast,
 				});
@@ -254,7 +254,7 @@ describe(Flume, () => {
 				await flume.declare();
 
 				expect(
-					server.subscriptionEntry({
+					server.state.subscriptionEntry({
 						topic: "orders",
 						namespace: "billing",
 						name: "refresh-cache",

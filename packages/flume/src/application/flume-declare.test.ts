@@ -57,7 +57,7 @@ describe(Flume, () => {
 
 			await flume.declare();
 
-			expect(server.topicEntry("orders")).toEqual({
+			expect(server.state.topicEntry("orders")).toEqual({
 				version: 1,
 				owner: "billing",
 				declaredAt: startedAt.getTime(),
@@ -96,7 +96,7 @@ describe(Flume, () => {
 
 			await flume.declare({ reconcile: true });
 
-			expect(server.topicEntry("orders")).toMatchObject({
+			expect(server.state.topicEntry("orders")).toMatchObject({
 				settings: { maxAgeMs: DEFAULT_RETENTION_AGE_MS },
 			});
 		});
@@ -111,7 +111,9 @@ describe(Flume, () => {
 
 			await flume.declare();
 
-			expect(server.topicEntry("orders")).toMatchObject({ state: "active" });
+			expect(server.state.topicEntry("orders")).toMatchObject({
+				state: "active",
+			});
 		});
 
 		it("is refused once started", async () => {
@@ -158,7 +160,7 @@ describe(Flume, () => {
 
 			it("creates no position for an instance that never reads it", () => {
 				expect(
-					server.inspectPosition(
+					server.state.inspectPosition(
 						ordersSubscription("charge", { delivery: DeliveryMode.Broadcast }),
 						flume.instanceId,
 					).kind,
@@ -179,7 +181,7 @@ describe(Flume, () => {
 
 				it("creates the subscription's position", () => {
 					expect(
-						server.inspectPosition(ordersSubscription("charge")).kind,
+						server.state.inspectPosition(ordersSubscription("charge")).kind,
 					).toBe("present");
 				});
 
@@ -188,7 +190,7 @@ describe(Flume, () => {
 				});
 
 				it("leaves the topic's entry to its owner", () => {
-					expect(server.topicEntry("orders")).toBeUndefined();
+					expect(server.state.topicEntry("orders")).toBeUndefined();
 				});
 			},
 		);
@@ -238,7 +240,7 @@ describe(Flume, () => {
 
 			it("rejects naming a subscription whose position is gone as lost", async () => {
 				await deployment.declared(ordersWith(["charge"]));
-				server.deletePosition(charge);
+				server.state.deletePosition(charge);
 				registerCharge(flume);
 
 				expect(await rejectionOf(flume.declare())).toEqual(
@@ -252,15 +254,15 @@ describe(Flume, () => {
 
 			it("declares every other target before it rejects", async () => {
 				await deployment.declared(ordersWith(["charge"]));
-				server.deletePosition(charge);
+				server.state.deletePosition(charge);
 				registerCharge(flume);
 				subscribeToOrders(flume, "refund");
 
 				await rejectionOf(flume.declare());
 
-				expect(server.inspectPosition(ordersSubscription("refund")).kind).toBe(
-					"present",
-				);
+				expect(
+					server.state.inspectPosition(ordersSubscription("refund")).kind,
+				).toBe("present");
 			});
 
 			it("rejects naming a retired subscription as retired", async () => {
@@ -279,7 +281,7 @@ describe(Flume, () => {
 
 			it("rejects naming a topic whose stream is gone, and its subscriptions, as lost", async () => {
 				await deployment.declared(ordersWith(["charge"]));
-				server.deleteTopic(new Topic("orders"));
+				server.state.deleteTopic(new Topic("orders"));
 				registerCharge(flume);
 
 				expect(await rejectionOf(flume.declare())).toEqual(
@@ -294,7 +296,7 @@ describe(Flume, () => {
 
 			it("reports the drift it found before it rejects", async () => {
 				await deployment.declared(ordersWith(["charge"]));
-				server.deletePosition(charge);
+				server.state.deletePosition(charge);
 				rewrittenEntry(server, topicAddress("orders"), {
 					settings: { maxAgeMs: 3_600_000 },
 				});
@@ -309,7 +311,7 @@ describe(Flume, () => {
 
 			it("rejects a reconcile naming a topic whose stream is gone, and its subscriptions, as lost", async () => {
 				await deployment.declared(ordersWith(["charge"]));
-				server.deleteTopic(new Topic("orders"));
+				server.state.deleteTopic(new Topic("orders"));
 				registerCharge(flume);
 
 				expect(await rejectionOf(flume.declare({ reconcile: true }))).toEqual(
@@ -324,7 +326,7 @@ describe(Flume, () => {
 
 			it("rejects a reconcile naming a subscription whose position is gone as lost", async () => {
 				await deployment.declared(ordersWith(["charge"]));
-				server.deletePosition(charge);
+				server.state.deletePosition(charge);
 				registerCharge(flume);
 
 				expect(await rejectionOf(flume.declare({ reconcile: true }))).toEqual(
@@ -338,7 +340,7 @@ describe(Flume, () => {
 
 			it("leaves the entry of a subscription whose position is gone as it was", async () => {
 				await deployment.declared(ordersWith(["charge"]));
-				server.deletePosition(charge);
+				server.state.deletePosition(charge);
 				const recorded = chargeEntry(server);
 				registerCharge(flume, { retry: { maxAttempts: 8 } });
 
@@ -374,7 +376,9 @@ describe(Flume, () => {
 
 				await rejectionOf(flume.declare({ reconcile: true }));
 
-				expect(server.inspectTopic(new Topic("invoices")).kind).toBe("present");
+				expect(server.state.inspectTopic(new Topic("invoices")).kind).toBe(
+					"present",
+				);
 			});
 
 			it("rejects a reconcile naming a first subscription on another namespace's topic whose entry it cannot decode", async () => {

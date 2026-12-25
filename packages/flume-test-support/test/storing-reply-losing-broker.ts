@@ -12,7 +12,7 @@ export class StoringReplyLosingBroker extends BrokerDecorator {
 	}
 
 	override async publish(topic: Topic, body: Bytes): Promise<void> {
-		this.server.record(topic, body);
+		this.server.state.record(topic, body);
 		throw this.lostReply;
 	}
 }

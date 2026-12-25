@@ -23,14 +23,14 @@ const frame = Uint8Array.of(6);
 describe(FakeServer, () => {
 	it("refuses to replace an entry another instance changed", () => {
 		const server = new FakeServer();
-		server.createEntry(record, Uint8Array.of(1));
+		server.state.createEntry(record, Uint8Array.of(1));
 
-		const replaced = server.replaceEntry(record, {
+		const replaced = server.state.replaceEntry(record, {
 			current: Uint8Array.of(2),
 			next: Uint8Array.of(3),
 		});
 
-		expect({ replaced, entry: server.readEntry(record) }).toEqual({
+		expect({ replaced, entry: server.state.readEntry(record) }).toEqual({
 			replaced: false,
 			entry: { kind: "present", bytes: Uint8Array.of(1) },
 		});
@@ -42,7 +42,7 @@ describe(FakeServer, () => {
 		it("gives the id and the payload of each event", async () => {
 			const server = new FakeServer();
 			const broker = await connectedBroker(server, { clock: new FakeClock() });
-			server.createTopic(orders);
+			server.state.createTopic(orders);
 			const body = envelopeBytes(placed, jsonBytes({ cents: 4200 }));
 
 			await broker.publish(orders, body, placed);
@@ -55,7 +55,7 @@ describe(FakeServer, () => {
 		it("decodes a payload with the codec it is given", async () => {
 			const server = new FakeServer({ codec: new RawBytesCodec() });
 			const broker = await connectedBroker(server, { clock: new FakeClock() });
-			server.createTopic(orders);
+			server.state.createTopic(orders);
 			const body = envelopeBytes(placed, Uint8Array.of(7));
 
 			await broker.publish(orders, body, placed);
@@ -72,12 +72,12 @@ describe(FakeServer, () => {
 		beforeEach(async () => {
 			server = new FakeServer();
 			const broker = await connectedBroker(server, { clock: new FakeClock() });
-			server.createTopic(orders, Retention.window({ maxAgeMs: 60_000 }));
+			server.state.createTopic(orders, Retention.window({ maxAgeMs: 60_000 }));
 			await RecordingMember.join(broker, charge);
 			await publishOrders(broker, 1);
-			server.createEntry(record, Uint8Array.of(1));
-			server.recordParked(charge, Uint8Array.of(5));
-			server.lost(charge, "messages");
+			server.state.createEntry(record, Uint8Array.of(1));
+			server.state.recordParked(charge, Uint8Array.of(5));
+			server.state.lost(charge, "messages");
 		});
 
 		it("forgets every message published to it", () => {
@@ -89,13 +89,13 @@ describe(FakeServer, () => {
 		it("holds no topic", () => {
 			server.reset();
 
-			expect(server.hasTopic(orders)).toBe(false);
+			expect(server.state.hasTopic(orders)).toBe(false);
 		});
 
 		it("holds no message for a topic", () => {
 			server.reset();
 
-			expect(server.topicLength(orders)).toBe(0);
+			expect(server.state.topicLength(orders)).toBe(0);
 		});
 
 		it("forgets every dead letter", () => {
@@ -108,10 +108,10 @@ describe(FakeServer, () => {
 			server.reset();
 
 			expect({
-				topic: server.inspectTopic(orders).kind,
-				position: server.inspectPosition(charge).kind,
-				entry: server.readEntry(record).kind,
-				subscriptions: server.listSubscriptions(orders),
+				topic: server.state.inspectTopic(orders).kind,
+				position: server.state.inspectPosition(charge).kind,
+				entry: server.state.readEntry(record).kind,
+				subscriptions: server.state.listSubscriptions(orders),
 			}).toEqual({
 				topic: "absent",
 				position: "absent",
@@ -123,64 +123,64 @@ describe(FakeServer, () => {
 		it("forgets the events it counted as missed", () => {
 			server.reset();
 
-			expect(server.gaps(orders)).toEqual([]);
+			expect(server.state.gaps(orders)).toEqual([]);
 		});
 
 		it("creates positions a test made it refuse", () => {
-			server.failPositionCreatesWith(new Error("refused"));
+			server.state.failPositionCreatesWith(new Error("refused"));
 
 			server.reset();
-			server.createTopic(orders);
+			server.state.createTopic(orders);
 
-			expect(() => server.createPosition(charge, "new")).not.toThrow();
+			expect(() => server.state.createPosition(charge, "new")).not.toThrow();
 		});
 
 		it("deletes what a test made it refuse to delete", () => {
-			server.failPositionDeletesWith(new Error("refused"));
-			server.failTopicDeletesWith(new Error("refused"));
+			server.state.failPositionDeletesWith(new Error("refused"));
+			server.state.failTopicDeletesWith(new Error("refused"));
 
 			server.reset();
 
 			expect(() => {
-				server.deletePositionByFlume(charge);
-				server.deleteTopicByFlume(orders);
+				server.state.deletePositionByFlume(charge);
+				server.state.deleteTopicByFlume(orders);
 			}).not.toThrow();
 		});
 
 		it("replaces an entry after a test made it lose a replacement", () => {
-			server.loseNextEntryReplacement();
+			server.state.loseNextEntryReplacement();
 
 			server.reset();
-			const current = server.createEntry(record, Uint8Array.of(1));
+			const current = server.state.createEntry(record, Uint8Array.of(1));
 
 			expect(
-				server.replaceEntry(record, { current, next: Uint8Array.of(2) }),
+				server.state.replaceEntry(record, { current, next: Uint8Array.of(2) }),
 			).toBe(true);
 		});
 
 		it("parks a dead letter a test made it refuse", () => {
-			server.refuseParkingWith(charge, new Error("refused"));
+			server.state.refuseParkingWith(charge, new Error("refused"));
 
 			server.reset();
-			server.park(charge, frame, { delivery: "topic:2", parkedAtMs: 0 });
+			server.state.park(charge, frame, { delivery: "topic:2", parkedAtMs: 0 });
 
 			expect(server.parkedBy(charge)).toEqual([frame]);
 		});
 
 		it("parks into a parking a test deleted", () => {
-			server.deleteParking(charge);
+			server.state.deleteParking(charge);
 
 			server.reset();
-			server.park(charge, frame, { delivery: "topic:2", parkedAtMs: 0 });
+			server.state.park(charge, frame, { delivery: "topic:2", parkedAtMs: 0 });
 
 			expect(server.parkedBy(charge)).toEqual([frame]);
 		});
 
 		it("parks a delivery again it parked before", () => {
-			server.park(charge, frame, { delivery: "topic:2", parkedAtMs: 0 });
+			server.state.park(charge, frame, { delivery: "topic:2", parkedAtMs: 0 });
 
 			server.reset();
-			server.park(charge, frame, { delivery: "topic:2", parkedAtMs: 0 });
+			server.state.park(charge, frame, { delivery: "topic:2", parkedAtMs: 0 });
 
 			expect(server.parkedBy(charge)).toEqual([frame]);
 		});
@@ -190,7 +190,7 @@ describe(FakeServer, () => {
 			const consumer = await consumeDeclared(broker, charge, acks);
 
 			server.reset();
-			server.deleteTopic(orders);
+			server.state.deleteTopic(orders);
 
 			expect(consumer.lifetime.state).toEqual({ status: "running" });
 		});
@@ -209,7 +209,7 @@ describe(FakeServer, () => {
 			server.reset();
 			await connectedBroker(server, { clock });
 
-			expect(server.adoptClock(new FakeClock())).toBe(clock);
+			expect(server.state.adoptClock(new FakeClock())).toBe(clock);
 		});
 	});
 });

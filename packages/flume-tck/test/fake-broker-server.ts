@@ -54,38 +54,38 @@ export function fakeBrokerServer({
 			readAgainWithinMs: 0,
 		}),
 		createDriftedTopic: async (topic: Topic) => {
-			server.seedTopic(topic, DRIFTED_TOPIC_SETTINGS);
+			server.state.seedTopic(topic, DRIFTED_TOPIC_SETTINGS);
 			return [DRIFTED_TOPIC_SETTINGS[0]];
 		},
-		deleteTopic: async (topic: Topic) => server.deleteTopic(topic),
+		deleteTopic: async (topic: Topic) => server.state.deleteTopic(topic),
 		deletePosition: async (subscription: Subscription) =>
-			server.deletePosition(subscription),
+			server.state.deletePosition(subscription),
 		deleteInstancePosition: async (
 			subscription: Subscription,
 			instanceId: string,
-		) => server.deleteInstancePosition({ subscription, instanceId }),
+		) => server.state.deleteInstancePosition({ subscription, instanceId }),
 		instancePositionRemoved: async (
 			subscription: Subscription,
 			instanceId: string,
-		) => server.instancePositionRemoved({ subscription, instanceId }),
+		) => server.state.instancePositionRemoved({ subscription, instanceId }),
 		topicHeld: async (topic: Topic) =>
-			server.inspectTopic(topic).kind === "present",
-		topicLength: async (topic: Topic) => server.topicLength(topic),
+			server.state.inspectTopic(topic).kind === "present",
+		topicLength: async (topic: Topic) => server.state.topicLength(topic),
 		positionParts: async (subscription: Subscription) =>
 			positionParts(server, subscription),
 		pendingDeliveries: async (subscription: Subscription) =>
-			server.pendingDeliveries(subscription),
+			server.state.pendingDeliveries(subscription),
 		deleteParking: async (subscription: Subscription) =>
-			server.deleteParking(subscription),
+			server.state.deleteParking(subscription),
 		refuseParkingWrites: async (subscription: Subscription) => {
-			const allow = server.refuseParkingWith(
+			const allow = server.state.refuseParkingWith(
 				subscription,
 				new Error("the parking stream refuses writes"),
 			);
 			return async () => allow();
 		},
 		storeParkedRecord: async (subscription: Subscription, record: Uint8Array) =>
-			server.recordParked(subscription, record),
+			server.state.recordParked(subscription, record),
 		close: async () => {},
 	};
 }

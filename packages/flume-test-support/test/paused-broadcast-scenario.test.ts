@@ -50,12 +50,12 @@ describe(pausedBroadcastScenario, () => {
 					...controls,
 					pause: async (position) => {
 						await controls.pause(position);
-						const [other] = server.instancePositions(
+						const [other] = server.state.instancePositions(
 							position.subscription.topic,
 							0,
 						);
 						live = { ...position, instanceId: other.instanceId };
-						server.deleteInstancePosition(live);
+						server.state.deleteInstancePosition(live);
 					},
 				}),
 			);

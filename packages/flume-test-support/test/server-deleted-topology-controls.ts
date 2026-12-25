@@ -14,6 +14,6 @@ export function serverDeletedTopologyControls(
 		settleWithinMs: 5_000,
 		storedEvents: { has: async () => false },
 		broker: (instance) => server.connect(instance),
-		deleteTopology: async () => server.deleteTopic(new Topic(topic)),
+		deleteTopology: async () => server.state.deleteTopic(new Topic(topic)),
 	};
 }

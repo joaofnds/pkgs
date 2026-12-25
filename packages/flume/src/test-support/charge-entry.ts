@@ -1,7 +1,7 @@
 import { FakeServer } from "../testing/fake-server";
 
 export function chargeEntry(server: FakeServer): unknown {
-	return server.subscriptionEntry({
+	return server.state.subscriptionEntry({
 		topic: "orders",
 		namespace: "billing",
 		name: "charge",

@@ -36,7 +36,7 @@ export function serverPausedBroadcastControls(
 		pause: async (position) => {
 			for (const broker of paused) restores.push(broker.dropConnection());
 
-			server.deleteInstancePosition(position);
+			server.state.deleteInstancePosition(position);
 		},
 		resume: async () => {
 			for (const restore of restores.splice(0)) restore();

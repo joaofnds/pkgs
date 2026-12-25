@@ -53,7 +53,7 @@ describe(Flume, () => {
 
 			await flume.start();
 
-			expect(server.topicEntry("orders")).toEqual({
+			expect(server.state.topicEntry("orders")).toEqual({
 				version: 1,
 				owner: "billing",
 				declaredAt: startedAt.getTime(),
@@ -112,7 +112,7 @@ describe(Flume, () => {
 
 			await flume.start();
 
-			expect(server.topicEntry("orders")).toMatchObject({
+			expect(server.state.topicEntry("orders")).toMatchObject({
 				settings: {
 					strategy: "untilAcknowledged",
 					maxAgeMs: 604_800_000,

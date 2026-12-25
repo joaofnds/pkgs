@@ -85,7 +85,8 @@ describe(Flume, () => {
 				await flume.start();
 
 				expect({
-					position: server.inspectPosition(ordersSubscription("charge")).kind,
+					position: server.state.inspectPosition(ordersSubscription("charge"))
+						.kind,
 					entry: entryState(chargeEntry(server)),
 				}).toEqual({ position: "present", entry: "active" });
 			});
@@ -100,9 +101,9 @@ describe(Flume, () => {
 
 				await flume.start();
 
-				expect(server.inspectPosition(refresh, flume.instanceId).kind).toBe(
-					"absent",
-				);
+				expect(
+					server.state.inspectPosition(refresh, flume.instanceId).kind,
+				).toBe("absent");
 			});
 
 			it("handles what the owner sent before the re-read", async () => {
@@ -121,7 +122,7 @@ describe(Flume, () => {
 			it("ends the subscription as lost when its position is deleted while it waits", async () => {
 				const health = subscribeToOrders(flume, "charge");
 				await flume.start();
-				server.deletePosition(ordersSubscription("charge"));
+				server.state.deletePosition(ordersSubscription("charge"));
 
 				await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
 
@@ -354,7 +355,7 @@ describe(Flume, () => {
 
 					await rejectionOf(flume.start());
 
-					expect(server.inspectPosition(archive)).toEqual({
+					expect(server.state.inspectPosition(archive)).toEqual({
 						kind: "absent",
 						lost: ["messages"],
 					});
@@ -402,7 +403,7 @@ describe(Flume, () => {
 						new RecordingHandler(),
 					);
 					await earlier.declare();
-					server.deletePosition(archive);
+					server.state.deletePosition(archive);
 					await owner.emit("audit", "before");
 					flume.on(
 						{ topic: "audit", subscription: "archive" },

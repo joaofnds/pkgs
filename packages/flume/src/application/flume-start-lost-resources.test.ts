@@ -54,7 +54,7 @@ describe(Flume, () => {
 
 			it("ends a subscription whose position is gone as lost", async () => {
 				await deployment.startedAndStopped(ordersWith(["charge"]));
-				server.deletePosition(ordersSubscription("charge"));
+				server.state.deletePosition(ordersSubscription("charge"));
 				const health = registerCharge(flume);
 
 				await flume.start();
@@ -65,12 +65,12 @@ describe(Flume, () => {
 			it("leaves a lost position deleted", async () => {
 				await deployment.startedAndStopped(ordersWith(["charge"]));
 				const charge = ordersSubscription("charge");
-				server.deletePosition(charge);
+				server.state.deletePosition(charge);
 				registerCharge(flume);
 
 				await flume.start();
 
-				expect(server.inspectPosition(charge)).toEqual({
+				expect(server.state.inspectPosition(charge)).toEqual({
 					kind: "absent",
 					lost: ["messages"],
 				});
@@ -78,7 +78,7 @@ describe(Flume, () => {
 
 			it("reports the lost subscription's end to the probe", async () => {
 				await deployment.startedAndStopped(ordersWith(["charge"]));
-				server.deletePosition(ordersSubscription("charge"));
+				server.state.deletePosition(ordersSubscription("charge"));
 				registerCharge(flume);
 
 				await flume.start();
@@ -94,7 +94,7 @@ describe(Flume, () => {
 
 			it("adds a gap of unknown size to the status of a subscription whose position is gone", async () => {
 				await deployment.startedAndStopped(ordersWith(["charge"]));
-				server.deletePosition(ordersSubscription("charge"));
+				server.state.deletePosition(ordersSubscription("charge"));
 				registerCharge(flume);
 
 				await flume.start();
@@ -116,7 +116,7 @@ describe(Flume, () => {
 
 			it("reports the lost subscription's gap of unknown size to the probe", async () => {
 				await deployment.startedAndStopped(ordersWith(["charge"]));
-				server.deletePosition(ordersSubscription("charge"));
+				server.state.deletePosition(ordersSubscription("charge"));
 				registerCharge(flume);
 
 				await flume.start();
@@ -136,7 +136,7 @@ describe(Flume, () => {
 
 			it("starts the subscriptions whose resources survive", async () => {
 				await deployment.startedAndStopped(ordersWith(["charge", "audit"]));
-				server.deletePosition(ordersSubscription("charge"));
+				server.state.deletePosition(ordersSubscription("charge"));
 				registerCharge(flume);
 				const audit = subscribeToOrders(flume, "audit");
 
@@ -147,7 +147,7 @@ describe(Flume, () => {
 
 			it("ends every subscription of a topic whose stream is gone as lost", async () => {
 				await deployment.startedAndStopped(ordersWith(["charge", "audit"]));
-				server.deleteTopic(new Topic("orders"));
+				server.state.deleteTopic(new Topic("orders"));
 				const charge = registerCharge(flume);
 				const audit = subscribeToOrders(flume, "audit");
 
@@ -158,7 +158,7 @@ describe(Flume, () => {
 
 			it("ends a subscription new to a lost topic as lost", async () => {
 				await deployment.startedAndStopped(ordersWith([]));
-				server.deleteTopic(new Topic("orders"));
+				server.state.deleteTopic(new Topic("orders"));
 				flume.topic("orders");
 				const refund = subscribeToOrders(flume, "refund");
 
@@ -169,7 +169,7 @@ describe(Flume, () => {
 
 			it("ends a subscription new to a lost topic another namespace declared as lost", async () => {
 				await deployment.startedOwnerOf("orders");
-				server.deleteTopic(new Topic("orders"));
+				server.state.deleteTopic(new Topic("orders"));
 				const charge = subscribeToOrders(flume, "charge");
 
 				await flume.start();
@@ -179,19 +179,19 @@ describe(Flume, () => {
 
 			it("leaves a lost topic stream deleted", async () => {
 				await deployment.startedAndStopped(ordersWith([]));
-				server.deleteTopic(new Topic("orders"));
+				server.state.deleteTopic(new Topic("orders"));
 				flume.topic("orders");
 
 				await flume.start();
 
-				expect(server.inspectTopic(new Topic("orders"))).toEqual({
+				expect(server.state.inspectTopic(new Topic("orders"))).toEqual({
 					kind: "absent",
 				});
 			});
 
 			it("rejects an emit to a lost topic with reason lost", async () => {
 				await deployment.startedAndStopped(ordersWith([]));
-				server.deleteTopic(new Topic("orders"));
+				server.state.deleteTopic(new Topic("orders"));
 				flume.topic("orders");
 				await flume.start();
 
@@ -207,7 +207,7 @@ describe(Flume, () => {
 
 				beforeEach(async () => {
 					await deployment.startedAndStopped(ordersWith(["charge"]));
-					server.deleteParking(ordersSubscription("charge"));
+					server.state.deleteParking(ordersSubscription("charge"));
 					health = registerCharge(flume);
 				});
 
@@ -236,7 +236,7 @@ describe(Flume, () => {
 
 				describe("when the position went with it", () => {
 					it("adds both a gap and an expired parked count", async () => {
-						server.deletePosition(ordersSubscription("charge"));
+						server.state.deletePosition(ordersSubscription("charge"));
 
 						await flume.start();
 						await nextTurn();
@@ -264,7 +264,7 @@ describe(Flume, () => {
 					{ retry: new RetryPolicy({ maxAttempts: 1 }) },
 				);
 				await flume.start();
-				server.deleteParking(ordersSubscription("charge"));
+				server.state.deleteParking(ordersSubscription("charge"));
 
 				await flume.emit("orders", "one");
 				await broker.idle();

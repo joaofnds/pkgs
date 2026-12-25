@@ -24,7 +24,7 @@ export async function startOverMemory({
 }> {
 	await deployment.startedAndStopped(ordersWith(["charge"]));
 
-	const memoryFalls = server.failPositionCreatesWith(
+	const memoryFalls = server.state.failPositionCreatesWith(
 		new TopologyWriteRefusedError("memory"),
 	);
 	const charge = subscribeToOrders(flume, "charge");

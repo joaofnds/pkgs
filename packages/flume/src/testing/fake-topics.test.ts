@@ -27,7 +27,7 @@ describe(FakeTopics, () => {
 
 	it("reads a seeded setting as declared once the topic is reconciled", async () => {
 		const [declaration] = ordersOwnedBy("billing", 60_000).topics;
-		server.seedTopic(orders, [drifted]);
+		server.state.seedTopic(orders, [drifted]);
 
 		await broker.topology.reconcileTopic(declaration);
 
@@ -38,8 +38,8 @@ describe(FakeTopics, () => {
 	});
 
 	it("gives a seeded topic the retention it is created with", async () => {
-		server.seedTopic(orders, [drifted]);
-		server.createTopic(
+		server.state.seedTopic(orders, [drifted]);
+		server.state.createTopic(
 			orders,
 			Retention.untilAcknowledged({ maxAgeMs: 60_000 }),
 		);
@@ -48,20 +48,20 @@ describe(FakeTopics, () => {
 		await publishOrders(broker, 1);
 		await broker.idle();
 
-		expect(server.topicLength(orders)).toBe(0);
+		expect(server.state.topicLength(orders)).toBe(0);
 	});
 
 	it("takes a body over a byte limit it cannot enforce", () => {
 		const uncapped = new FakeServer({ capsTopicBytes: false });
-		uncapped.createTopic(orders, twoBytes);
+		uncapped.state.createTopic(orders, twoBytes);
 
-		expect(uncapped.isFull(orders, Uint8Array.of(1, 2, 3))).toBe(false);
+		expect(uncapped.state.isFull(orders, Uint8Array.of(1, 2, 3))).toBe(false);
 	});
 
 	it("gives a topic created again after its deletion its new retention", async () => {
-		server.createTopic(orders, Retention.window({ maxAgeMs: 60_000 }));
-		server.deleteTopic(orders);
-		server.createTopic(
+		server.state.createTopic(orders, Retention.window({ maxAgeMs: 60_000 }));
+		server.state.deleteTopic(orders);
+		server.state.createTopic(
 			orders,
 			Retention.untilAcknowledged({ maxAgeMs: 60_000 }),
 		);
@@ -70,13 +70,13 @@ describe(FakeTopics, () => {
 		await publishOrders(broker, 1);
 		await broker.idle();
 
-		expect(server.topicLength(orders)).toBe(0);
+		expect(server.state.topicLength(orders)).toBe(0);
 	});
 
 	it("takes a body that fills its byte limit exactly", () => {
-		server.createTopic(orders, twoBytes);
+		server.state.createTopic(orders, twoBytes);
 
-		expect(server.isFull(orders, Uint8Array.of(1, 2))).toBe(false);
+		expect(server.state.isFull(orders, Uint8Array.of(1, 2))).toBe(false);
 	});
 
 	it("counts an event as stored until its deduplication window ends", () => {
@@ -92,18 +92,18 @@ describe(FakeTopics, () => {
 	});
 
 	it("keeps in a sweep a message stored at the cutoff", async () => {
-		server.createTopic(orders, Retention.window({ maxAgeMs: 60_000 }));
+		server.state.createTopic(orders, Retention.window({ maxAgeMs: 60_000 }));
 		await publishOrders(broker, 1);
 
-		server.sweep(orders, clock.now().getTime());
+		server.state.sweep(orders, clock.now().getTime());
 
-		expect(server.topicLength(orders)).toBe(1);
+		expect(server.state.topicLength(orders)).toBe(1);
 	});
 
 	describe("when the topic is created", () => {
 		it("keeps a seeded setting as it is", async () => {
 			const [declaration] = ordersOwnedBy("billing", 60_000).topics;
-			server.seedTopic(orders, [drifted]);
+			server.state.seedTopic(orders, [drifted]);
 
 			await broker.topology.createTopic(declaration);
 
@@ -116,18 +116,18 @@ describe(FakeTopics, () => {
 
 	describe("when a body is over a byte limit it enforces", () => {
 		it("refuses it", () => {
-			server.createTopic(orders, twoBytes);
+			server.state.createTopic(orders, twoBytes);
 
-			expect(server.isFull(orders, Uint8Array.of(1, 2, 3))).toBe(true);
+			expect(server.state.isFull(orders, Uint8Array.of(1, 2, 3))).toBe(true);
 		});
 	});
 
 	describe("when the messages it holds leave a body no room under its byte limit", () => {
 		it("refuses the body", async () => {
-			server.createTopic(orders, twoBytes);
+			server.state.createTopic(orders, twoBytes);
 			await publishOrders(broker, 1, 2);
 
-			expect(server.isFull(orders, Uint8Array.of(3))).toBe(true);
+			expect(server.state.isFull(orders, Uint8Array.of(3))).toBe(true);
 		});
 	});
 });

@@ -5,7 +5,7 @@ export function deleteEveryInstancePosition(
 	server: FakeServer,
 	topic: Topic,
 ): void {
-	for (const position of server.instancePositions(topic, 0)) {
-		server.deleteInstancePosition(position);
+	for (const position of server.state.instancePositions(topic, 0)) {
+		server.state.deleteInstancePosition(position);
 	}
 }

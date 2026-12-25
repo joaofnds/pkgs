@@ -220,7 +220,7 @@ describe(FakeBroker, () => {
 
 		beforeEach(async () => {
 			closed = new FakeServer();
-			closed.createTopic(broadcast.topic);
+			closed.state.createTopic(broadcast.topic);
 
 			const closing = await connectedBroker(closed, { clock });
 			await closing.topology.createPosition(broadcast, "new");
@@ -243,7 +243,9 @@ describe(FakeBroker, () => {
 		it("leaves the position on the server", async () => {
 			await stopping;
 
-			expect(closed.instancePositions(broadcast.topic, 0)).toHaveLength(1);
+			expect(closed.state.instancePositions(broadcast.topic, 0)).toHaveLength(
+				1,
+			);
 		});
 	});
 
@@ -389,7 +391,10 @@ describe(FakeBroker, () => {
 		it("removes nothing more once the signal of a held sweep aborts", async () => {
 			const giving = new AbortController();
 			const release = broker.holdSweeps();
-			server.createTopic(sub.topic, Retention.window({ maxAgeMs: 60_000 }));
+			server.state.createTopic(
+				sub.topic,
+				Retention.window({ maxAgeMs: 60_000 }),
+			);
 			await broker.publish(sub.topic, new Uint8Array([1]), eventId);
 			const sweeping = broker.retention.sweep({
 				...windowSweep(sub.topic, clock.now().getTime() + 1),
@@ -400,7 +405,7 @@ describe(FakeBroker, () => {
 			release();
 			await sweeping;
 
-			expect(server.topicLength(sub.topic)).toBe(1);
+			expect(server.state.topicLength(sub.topic)).toBe(1);
 		});
 	});
 
@@ -545,7 +550,7 @@ describe(FakeBroker, () => {
 		afterEach(() => confirmHeld(broker));
 
 		it("records a held publish once it is confirmed", async () => {
-			server.createTopic(new Topic("a"));
+			server.state.createTopic(new Topic("a"));
 			const publishing = broker.publish(
 				new Topic("a"),
 				new Uint8Array([1]),
@@ -560,8 +565,8 @@ describe(FakeBroker, () => {
 		});
 
 		it("resolves a wait for held publishes already held", async () => {
-			server.createTopic(new Topic("a"));
-			server.createTopic(new Topic("b"));
+			server.state.createTopic(new Topic("a"));
+			server.state.createTopic(new Topic("b"));
 			void broker.publish(new Topic("a"), new Uint8Array([1]), eventId);
 			void broker.publish(new Topic("b"), new Uint8Array([2]), eventId);
 

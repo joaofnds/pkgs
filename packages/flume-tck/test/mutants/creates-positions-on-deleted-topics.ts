@@ -3,13 +3,13 @@ import {
 	Subscription,
 	TopologyStore,
 } from "@joaofnds/flume/adapter";
-import { FakeServer } from "@joaofnds/flume/testing";
+import { FakeServerState } from "@joaofnds/flume/adapter/testing";
 import { TopologyStoreDecorator } from "../../src/topology-store-decorator";
 
 export class CreatesPositionsOnDeletedTopics extends TopologyStoreDecorator {
 	constructor(
 		inner: TopologyStore,
-		private readonly server: Pick<FakeServer, "seedPosition">,
+		private readonly server: FakeServerState,
 	) {
 		super(inner);
 	}

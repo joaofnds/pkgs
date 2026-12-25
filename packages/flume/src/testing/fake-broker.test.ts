@@ -113,8 +113,8 @@ describe(FakeBroker, () => {
 	});
 
 	it("records every published message", async () => {
-		server.createTopic(new Topic("a"));
-		server.createTopic(new Topic("b"));
+		server.state.createTopic(new Topic("a"));
+		server.state.createTopic(new Topic("b"));
 
 		await broker.publish(new Topic("a"), new Uint8Array([1]), eventId);
 		await broker.publish(new Topic("b"), new Uint8Array([2]), eventId);
@@ -128,8 +128,8 @@ describe(FakeBroker, () => {
 	});
 
 	it("finds the published messages of one topic", async () => {
-		server.createTopic(new Topic("a"));
-		server.createTopic(new Topic("b"));
+		server.state.createTopic(new Topic("a"));
+		server.state.createTopic(new Topic("b"));
 		await broker.publish(new Topic("a"), new Uint8Array([1]), eventId);
 		await broker.publish(new Topic("b"), new Uint8Array([2]), eventId);
 

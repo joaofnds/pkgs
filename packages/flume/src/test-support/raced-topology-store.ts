@@ -7,7 +7,7 @@ import {
 	PresentPosition,
 	PresentTopic,
 } from "../ports/topology-store";
-import { FakeServer } from "../testing/fake-server";
+import { FakeServerState } from "../testing/fake-server-state";
 import { FakeTopologyStore } from "../testing/fake-topology-store";
 
 export class RacedTopologyStore extends FakeTopologyStore {
@@ -15,7 +15,7 @@ export class RacedTopologyStore extends FakeTopologyStore {
 	private positionSettings: readonly BrokerSetting[] = [];
 
 	constructor(
-		private readonly fakeServer: FakeServer,
+		private readonly fakeServer: FakeServerState,
 		private readonly racer: FlumeInstance,
 	) {
 		super(fakeServer, racer);

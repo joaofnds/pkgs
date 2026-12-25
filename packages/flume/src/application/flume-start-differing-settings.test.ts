@@ -63,10 +63,10 @@ describe(Flume, () => {
 			const orders = new Topic("orders");
 
 			beforeEach(() => {
-				server.seedTopic(orders, [
+				server.state.seedTopic(orders, [
 					{ field: "max_msgs", declared: -1, actual: 1_000 },
 				]);
-				server.seedPosition(ordersSubscription("charge"), []);
+				server.state.seedPosition(ordersSubscription("charge"), []);
 			});
 
 			it("writes each resource's record entry", async () => {
@@ -74,7 +74,10 @@ describe(Flume, () => {
 
 				await flume.start();
 
-				expect([server.topicEntry("orders"), chargeEntry(server)]).toEqual([
+				expect([
+					server.state.topicEntry("orders"),
+					chargeEntry(server),
+				]).toEqual([
 					expect.objectContaining({ owner: "billing", state: "active" }),
 					expect.objectContaining({ owner: "billing", state: "active" }),
 				]);
@@ -85,7 +88,7 @@ describe(Flume, () => {
 
 				await flume.start();
 
-				expect(server.inspectTopic(orders)).toEqual({
+				expect(server.state.inspectTopic(orders)).toEqual({
 					kind: "present",
 					settings: [{ field: "max_msgs", declared: -1, actual: -1 }],
 				});
@@ -125,11 +128,11 @@ describe(Flume, () => {
 		describe("when the broker holds a declared topic and position under other settings", () => {
 			beforeEach(async () => {
 				await deployment.declared(ordersWith(["charge"]));
-				server.seedTopic(new Topic("orders"), [
+				server.state.seedTopic(new Topic("orders"), [
 					{ field: "max_msgs", declared: -1, actual: 1_000 },
 					{ field: "replicas", declared: 1, actual: 1 },
 				]);
-				server.seedPosition(ordersSubscription("charge"), [
+				server.state.seedPosition(ordersSubscription("charge"), [
 					{ field: "ack_wait", declared: 30_000, actual: 5_000 },
 				]);
 			});
@@ -258,13 +261,13 @@ describe(Flume, () => {
 				await deployment.started((earlier) =>
 					earlier.topic("orders", { retention: hourly }),
 				);
-				const written = server.topicEntry("orders");
+				const written = server.state.topicEntry("orders");
 				flume.topic("orders", { retention: daily });
 				clock.advance(1_000);
 
 				await flume.start();
 
-				expect(server.topicEntry("orders")).toEqual(written);
+				expect(server.state.topicEntry("orders")).toEqual(written);
 			});
 
 			it("reports no drift once its declaration matches the record", async () => {
