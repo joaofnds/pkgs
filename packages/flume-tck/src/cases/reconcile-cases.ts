@@ -71,7 +71,7 @@ export const reconcileCases = {
 			assertClaim({
 				claim: "the reconcile is refused naming the strategy",
 				actual: outcome,
-				expected: "TopologyMismatchError: strategy",
+				expected: "TopologyMismatchError: topic.retention",
 			});
 			assertClaim({
 				claim: "the entry keeps the strategy it recorded",
@@ -245,7 +245,7 @@ export const reconcileCases = {
 			assertClaim({
 				claim: "the reconcile is refused naming the delivery",
 				actual: outcome,
-				expected: "TopologyMismatchError: delivery",
+				expected: "TopologyMismatchError: subscription.delivery",
 			});
 
 			const [, entry] = await fixture.records.topicAnd("charge");

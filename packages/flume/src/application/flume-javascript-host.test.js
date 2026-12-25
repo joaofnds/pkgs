@@ -192,13 +192,13 @@ describe(Flume, () => {
 			[
 				"a retention not built by Retention",
 				{ retention: { strategy: "untilAcknowledged", maxAgeMs: 1 } },
-				"retention",
+				"topic.retention",
 			],
-			["a null retention", { retention: null }, "retention"],
+			["a null retention", { retention: null }, "topic.retention"],
 			[
 				"a null deduplication window",
 				{ deduplicationWindowMs: null },
-				"deduplicationWindowMs",
+				"topic.deduplicationWindowMs",
 			],
 		])("refuses a topic with %s, naming it", (_, options, field) => {
 			expect(() => flume.topic("orders", options)).toThrow(

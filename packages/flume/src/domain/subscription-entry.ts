@@ -9,6 +9,7 @@ import {
 	TopologyEntry,
 } from "./topology-entry";
 import { TopologyMismatchError } from "./topology-mismatch-error";
+import { describeSubscription } from "./topology-target";
 
 export type SubscriptionSettings = {
 	readonly delivery: DeliveryMode;
@@ -48,8 +49,8 @@ export class SubscriptionEntry extends TopologyEntry<SubscriptionSettings> {
 	reconciledTo(subscription: Subscription): SubscriptionEntry {
 		if (this.settings.delivery !== subscription.delivery) {
 			throw new TopologyMismatchError({
-				field: "delivery",
-				requirement: `the recorded ${this.settings.delivery}, since competing and broadcast positions are different broker resources`,
+				field: "subscription.delivery",
+				requirement: `${this.settings.delivery} for ${describeSubscription(subscription)}, as its record entry holds, since competing and broadcast positions are different broker resources`,
 			});
 		}
 

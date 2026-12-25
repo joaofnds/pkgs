@@ -6,6 +6,7 @@ import {
 } from "../domain/subscription-address";
 import { Topic } from "../domain/topic";
 import { TopicDeclaration } from "../domain/topic-declaration";
+import { describeSubscription } from "../domain/topology-target";
 import { Declaration } from "../ports/declaration";
 import { TopologyEntryAddress } from "../ports/topology-store";
 import { Recreation } from "./recreation";
@@ -77,7 +78,7 @@ export class Registrations {
 		const declaration = this.topics.get(topic.name);
 		if (declaration === undefined) {
 			throw new InvalidDeclarationError({
-				field: "recreate",
+				field: "declare.recreate",
 				requirement: `topics this instance declared, and ${topic.name} is not one`,
 			});
 		}
@@ -89,8 +90,8 @@ export class Registrations {
 		const subscription = this.maybeSubscription(address);
 		if (subscription === undefined) {
 			throw new InvalidDeclarationError({
-				field: "recreate",
-				requirement: `subscriptions this instance registered, and ${address.topic.name} ${address.name} is not one`,
+				field: "declare.recreate",
+				requirement: `subscriptions this instance registered, and ${describeSubscription(address)} is not one`,
 			});
 		}
 

@@ -91,7 +91,10 @@ export class SubscriptionDeclarer {
 		subscription: Subscription,
 		topic: TopicSettings,
 	): Promise<PositionOutcome> {
-		if (subscription.from === "retained") requireRetainingTopic(topic);
+		if (subscription.from === "retained") {
+			requireRetainingTopic(subscription, topic);
+		}
+
 		return this.foundOrCreated(subscription, subscription.from);
 	}
 

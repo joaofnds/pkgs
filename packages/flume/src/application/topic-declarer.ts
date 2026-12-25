@@ -33,7 +33,7 @@ export class TopicDeclarer {
 
 		if (recorded.owner !== declaration.owner) {
 			throw new InvalidDeclarationError({
-				field: "recreate",
+				field: "declare.recreate",
 				requirement: `topics this namespace owns, and ${declaration.topic.name} is owned by ${recorded.owner}`,
 			});
 		}

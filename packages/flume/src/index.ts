@@ -49,7 +49,6 @@ export type {
 } from "./application/subscription-wait";
 export type { TopicOptions } from "./application/topic-options";
 export type { TopologyEndReason } from "./application/topology-end";
-export type { TopologyTarget } from "./application/topology-target";
 export type { PortContract } from "./application/validate-port";
 export { validatePort } from "./application/validate-port";
 export { WorkerAlreadyStartedError } from "./application/worker-already-started-error";
@@ -112,6 +111,7 @@ export type {
 } from "./domain/topology-entry";
 export { TopologyEntry } from "./domain/topology-entry";
 export { TopologyMismatchError } from "./domain/topology-mismatch-error";
+export type { TopologyTarget } from "./domain/topology-target";
 export { TruncatedDeadLetterError } from "./domain/truncated-dead-letter-error";
 export { UnreadableRecordEntryError } from "./domain/unreadable-record-entry-error";
 export { UnsupportedEnvelopeVersionError } from "./domain/unsupported-envelope-version-error";

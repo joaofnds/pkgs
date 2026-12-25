@@ -132,7 +132,7 @@ describe(TopicEntry, () => {
 	});
 
 	describe("reconciledTo", () => {
-		it("refuses another strategy", () => {
+		it("refuses another strategy, naming the topic", () => {
 			const recorded = TopicEntry.of(
 				ordersCreatedDeclaration({ maxAgeMs: 3_600_000 }),
 				DECLARED_AT,
@@ -140,7 +140,11 @@ describe(TopicEntry, () => {
 			const declared = limitedTopic({});
 
 			expect(() => recorded.reconciledTo(declared)).toThrow(
-				anError(TopologyMismatchError, { field: "strategy" }),
+				anError(TopologyMismatchError, {
+					field: "topic.retention",
+					requirement:
+						"untilAcknowledged on topic orders.created, as its record entry holds, since a topic that needs another strategy is a new topic",
+				}),
 			);
 		});
 	});

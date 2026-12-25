@@ -69,7 +69,9 @@ describe(TopicDeclaration, () => {
 				expect(() =>
 					ordersCreatedDeclaration({ maxAgeMs, deduplicationWindowMs }),
 				).toThrow(
-					anError(InvalidDeclarationError, { field: "deduplicationWindowMs" }),
+					anError(InvalidDeclarationError, {
+						field: "topic.deduplicationWindowMs",
+					}),
 				);
 			});
 		});

@@ -362,7 +362,7 @@ export const declarationCases = {
 				claim:
 					"the start is refused naming from, and the subscription has no position",
 				actual: [refused, await fixture.resources.positionParts("archive")],
-				expected: ["InvalidDeclarationError: from", []],
+				expected: ["InvalidDeclarationError: subscription.from", []],
 			});
 		},
 

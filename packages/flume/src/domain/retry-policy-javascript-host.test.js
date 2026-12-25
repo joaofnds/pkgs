@@ -8,7 +8,7 @@ describe(RetryPolicy, () => {
 		(_, maxAttempts) => {
 			expect(() => new RetryPolicy({ maxAttempts })).toThrow(
 				anError(InvalidDeclarationError, {
-					field: "subscription.maxAttempts",
+					field: "subscription.retry.maxAttempts",
 				}),
 			);
 		},

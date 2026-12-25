@@ -27,7 +27,7 @@ export class TopicDeclaration {
 
 		if (!(retention instanceof Retention)) {
 			throw new InvalidDeclarationError({
-				field: "retention",
+				field: "topic.retention",
 				requirement:
 					"a Retention built by Retention.untilAcknowledged or Retention.window",
 			});
@@ -44,7 +44,7 @@ export class TopicDeclaration {
 			})
 		) {
 			throw new InvalidDeclarationError({
-				field: "deduplicationWindowMs",
+				field: "topic.deduplicationWindowMs",
 				requirement: `an integer from ${MIN_DEDUPLICATION_WINDOW_MS} through ${MAX_DEDUPLICATION_WINDOW_MS} ms and at most the topic's retention.maxAgeMs`,
 			});
 		}

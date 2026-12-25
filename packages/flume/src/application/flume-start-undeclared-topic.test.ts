@@ -335,7 +335,7 @@ describe(Flume, () => {
 					);
 
 					expect(await rejectionOf(flume.start())).toEqual(
-						anError(InvalidDeclarationError, { field: "from" }),
+						anError(InvalidDeclarationError, { field: "subscription.from" }),
 					);
 				});
 
@@ -369,7 +369,7 @@ describe(Flume, () => {
 					);
 
 					expect(await rejectionOf(flume.start())).toEqual(
-						anError(InvalidDeclarationError, { field: "from" }),
+						anError(InvalidDeclarationError, { field: "subscription.from" }),
 					);
 				});
 

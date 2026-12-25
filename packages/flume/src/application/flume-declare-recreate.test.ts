@@ -253,7 +253,7 @@ describe(Flume, () => {
 						);
 
 						expect(failure).toEqual(
-							anError(InvalidDeclarationError, { field: "recreate" }),
+							anError(InvalidDeclarationError, { field: "declare.recreate" }),
 						);
 					});
 
@@ -285,7 +285,7 @@ describe(Flume, () => {
 						);
 
 						expect(failure).toEqual(
-							anError(TopologyMismatchError, { field: "strategy" }),
+							anError(TopologyMismatchError, { field: "topic.retention" }),
 						);
 					});
 
@@ -335,7 +335,7 @@ describe(Flume, () => {
 						);
 
 						expect(failure).toEqual(
-							anError(InvalidDeclarationError, { field: "recreate" }),
+							anError(InvalidDeclarationError, { field: "declare.recreate" }),
 						);
 					});
 				});
@@ -391,7 +391,7 @@ describe(Flume, () => {
 					);
 
 					expect(failure).toEqual(
-						anError(InvalidDeclarationError, { field: "recreate" }),
+						anError(InvalidDeclarationError, { field: "declare.recreate" }),
 					);
 				});
 
@@ -453,7 +453,7 @@ describe(Flume, () => {
 					);
 
 					expect(failure).toEqual(
-						anError(InvalidDeclarationError, { field: "recreate" }),
+						anError(InvalidDeclarationError, { field: "declare.recreate" }),
 					);
 				});
 

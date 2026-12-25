@@ -170,14 +170,16 @@ export class Reconciler {
 			topic.equals(subscription.topic),
 		);
 		if (declared !== undefined) {
-			requireRetainingTopic(TopicEntry.settingsOf(declared));
+			requireRetainingTopic(subscription, TopicEntry.settingsOf(declared));
 			return;
 		}
 
 		const recorded = await this.record.maybeReadableEntry(
 			topicEntry(subscription.topic),
 		);
-		if (recorded !== undefined) requireRetainingTopic(recorded.settings);
+		if (recorded !== undefined) {
+			requireRetainingTopic(subscription, recorded.settings);
+		}
 	}
 
 	private async plan<E extends TopologyEntry, Created>(

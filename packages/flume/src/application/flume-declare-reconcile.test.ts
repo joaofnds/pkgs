@@ -189,7 +189,7 @@ describe(Flume, () => {
 					const failure = await rejectionOf(flume.declare({ reconcile: true }));
 
 					expect(failure).toBeInstanceOf(TopologyMismatchError);
-					expect(failure).toMatchObject({ field: "strategy" });
+					expect(failure).toMatchObject({ field: "topic.retention" });
 				});
 
 				it("writes no entry of the declaration", async () => {
@@ -252,7 +252,10 @@ describe(Flume, () => {
 					const failure = await rejectionOf(flume.declare({ reconcile: true }));
 
 					expect(failure).toEqual(
-						anError(InvalidDeclarationError, { field: "from" }),
+						anError(InvalidDeclarationError, {
+							message:
+								"subscription.from must be new for subscription archive on orders, unless that topic keeps its events with Retention.window",
+						}),
 					);
 				});
 
@@ -280,7 +283,7 @@ describe(Flume, () => {
 					const failure = await rejectionOf(flume.declare({ reconcile: true }));
 
 					expect(failure).toBeInstanceOf(TopologyMismatchError);
-					expect(failure).toMatchObject({ field: "delivery" });
+					expect(failure).toMatchObject({ field: "subscription.delivery" });
 				});
 
 				it("writes no entry of the declaration", async () => {

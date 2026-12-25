@@ -14,7 +14,7 @@ export class RetryPolicy {
 	constructor({ maxAttempts }: { readonly maxAttempts: number }) {
 		if (!isMaxAttempts(maxAttempts)) {
 			throw new InvalidDeclarationError({
-				field: "subscription.maxAttempts",
+				field: "subscription.retry.maxAttempts",
 				requirement: `an integer from ${MIN_MAX_ATTEMPTS} through ${MAX_MAX_ATTEMPTS} attempts`,
 			});
 		}

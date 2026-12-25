@@ -42,7 +42,7 @@ describe(SubscriptionEntry, () => {
 	});
 
 	describe("reconciledTo", () => {
-		it("refuses another delivery", () => {
+		it("refuses another delivery, naming the subscription", () => {
 			const recorded = SubscriptionEntry.of(
 				ordersSubscription("charge", { delivery: DeliveryMode.Competing }),
 				DECLARED_AT,
@@ -52,7 +52,11 @@ describe(SubscriptionEntry, () => {
 			});
 
 			expect(() => recorded.reconciledTo(declared)).toThrow(
-				anError(TopologyMismatchError, { field: "delivery" }),
+				anError(TopologyMismatchError, {
+					field: "subscription.delivery",
+					requirement:
+						"competing for subscription charge on orders, as its record entry holds, since competing and broadcast positions are different broker resources",
+				}),
 			);
 		});
 	});

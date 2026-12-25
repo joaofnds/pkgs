@@ -1,5 +1,5 @@
+import { describeTarget, TopologyTarget } from "../domain/topology-target";
 import { TopologyEndReason } from "./topology-end";
-import { describeTarget, TopologyTarget } from "./topology-target";
 
 export interface UndeclaredTarget extends TopologyTarget {
 	readonly reason: TopologyEndReason;

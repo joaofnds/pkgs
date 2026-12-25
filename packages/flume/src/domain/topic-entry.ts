@@ -14,6 +14,7 @@ import {
 	TopologyEntry,
 } from "./topology-entry";
 import { TopologyMismatchError } from "./topology-mismatch-error";
+import { describeTarget } from "./topology-target";
 
 export type TopicSettings = {
 	readonly strategy: RetentionStrategy;
@@ -50,11 +51,11 @@ export class TopicEntry extends TopologyEntry<TopicSettings> {
 		return new TopicEntry({ ...this.props(), state: "retired" });
 	}
 
-	requireSameStrategy({ retention }: TopicDeclaration): void {
+	requireSameStrategy({ topic, retention }: TopicDeclaration): void {
 		if (this.settings.strategy !== retention.strategy) {
 			throw new TopologyMismatchError({
-				field: "strategy",
-				requirement: `the recorded ${this.settings.strategy}, since a topic that needs another strategy is a new topic`,
+				field: "topic.retention",
+				requirement: `${this.settings.strategy} on ${describeTarget({ topic: topic.name })}, as its record entry holds, since a topic that needs another strategy is a new topic`,
 			});
 		}
 	}

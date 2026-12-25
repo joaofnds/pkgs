@@ -2,9 +2,9 @@ import { InvalidFlumeConfigurationError } from "../domain/invalid-flume-configur
 import { refuseUnsupportedOptions } from "../domain/refuse-unsupported-options";
 import { SubscriptionAddress } from "../domain/subscription-address";
 import { Topic } from "../domain/topic";
+import { TopologyTarget } from "../domain/topology-target";
 import { TopologyEntryAddress } from "../ports/topology-store";
 import { SubscriptionTarget } from "./subscription-target";
-import { TopologyTarget } from "./topology-target";
 
 interface TargetScope {
 	readonly field: string;

@@ -1,4 +1,4 @@
-import { describeTarget, TopologyTarget } from "./topology-target";
+import { describeTarget, TopologyTarget } from "../domain/topology-target";
 
 export type RetireRejectedReason =
 	"not-declared" | "not-owner" | "active-subscriptions";

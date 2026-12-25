@@ -15,7 +15,7 @@ describe(TopicDeclaration, () => {
 						owner: "orders",
 						retention: { maxAgeMs: DAY },
 					}),
-			).toThrow(anError(InvalidDeclarationError, { field: "retention" }));
+			).toThrow(anError(InvalidDeclarationError, { field: "topic.retention" }));
 		});
 	});
 
@@ -26,7 +26,9 @@ describe(TopicDeclaration, () => {
 				expect(() =>
 					ordersCreatedDeclaration({ maxAgeMs: DAY, deduplicationWindowMs }),
 				).toThrow(
-					anError(InvalidDeclarationError, { field: "deduplicationWindowMs" }),
+					anError(InvalidDeclarationError, {
+						field: "topic.deduplicationWindowMs",
+					}),
 				);
 			},
 		);

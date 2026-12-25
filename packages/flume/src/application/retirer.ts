@@ -1,11 +1,11 @@
 import { SubscriptionAddress } from "../domain/subscription-address";
 import { Topic } from "../domain/topic";
 import { TopologyEntry } from "../domain/topology-entry";
+import { TopologyTarget } from "../domain/topology-target";
 import { TopologyStore } from "../ports/topology-store";
 import { EntryRef, subscriptionEntry, topicEntry } from "./entry-ref";
 import { RetireRejectedError } from "./retire-rejected-error";
 import { TopologyRecord } from "./topology-record";
-import { TopologyTarget } from "./topology-target";
 
 export class Retirer {
 	private readonly record: TopologyRecord;

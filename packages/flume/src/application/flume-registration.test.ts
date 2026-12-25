@@ -118,7 +118,9 @@ describe(Flume, () => {
 						deduplicationWindowMs: 60_001,
 					}),
 				).toThrow(
-					anError(InvalidDeclarationError, { field: "deduplicationWindowMs" }),
+					anError(InvalidDeclarationError, {
+						field: "topic.deduplicationWindowMs",
+					}),
 				);
 			});
 		});
