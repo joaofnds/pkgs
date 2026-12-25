@@ -1,18 +1,23 @@
+import { describeFailure } from "./describe-failure";
+
 export class RollbackFailedError extends AggregateError {
 	readonly failure: unknown;
 	readonly rollback: unknown;
 
-	constructor(props: {
+	constructor({
+		failure,
+		rollback,
+	}: {
 		readonly failure: unknown;
 		readonly rollback: unknown;
 	}) {
 		super(
-			[props.failure, props.rollback],
-			"the call failed, and undoing what it had done failed too",
-			{ cause: props.failure },
+			[failure, rollback],
+			`the call failed (${describeFailure(failure)}), and undoing what it had done failed too (${describeFailure(rollback)})`,
+			{ cause: failure },
 		);
 		this.name = "RollbackFailedError";
-		this.failure = props.failure;
-		this.rollback = props.rollback;
+		this.failure = failure;
+		this.rollback = rollback;
 	}
 }

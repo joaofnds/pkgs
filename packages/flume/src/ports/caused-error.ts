@@ -1,4 +1,4 @@
-import { observeFailure } from "./observe-failure";
+import { describeFailure } from "./describe-failure";
 
 export class CausedError extends Error {
 	constructor(message: string, cause?: unknown) {
@@ -12,7 +12,5 @@ export class CausedError extends Error {
 function messageNaming(message: string, cause: unknown): string {
 	if (cause === undefined) return message;
 
-	const failure = observeFailure(cause);
-
-	return `${message} (${failure.name}: ${failure.message})`;
+	return `${message} (${describeFailure(cause)})`;
 }

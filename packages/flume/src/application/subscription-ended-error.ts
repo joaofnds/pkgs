@@ -1,9 +1,17 @@
+import { describeTarget } from "../domain/topology-target";
 import { CausedError } from "../ports/caused-error";
 import {
 	ConsumerFailure,
 	ConsumerFailureReason,
 } from "../ports/consumer-observation";
 import { SubscriptionObservation } from "../ports/probe";
+import { END_MEANING } from "./topology-end";
+
+const MEANING: Readonly<Record<ConsumerFailureReason, string>> = {
+	...END_MEANING,
+	refused: "lacks a permission it needs",
+	failed: "could not read its events",
+};
 
 export class SubscriptionEndedError extends CausedError {
 	readonly topic: string;
@@ -17,7 +25,7 @@ export class SubscriptionEndedError extends CausedError {
 		cause,
 	}: SubscriptionObservation & ConsumerFailure) {
 		super(
-			`subscription "${subscription}" of topic "${topic}" ended: ${reason}`,
+			`${describeTarget({ topic, subscription })} ended (${reason}): it ${MEANING[reason]}`,
 			cause,
 		);
 		this.name = "SubscriptionEndedError";

@@ -1,18 +1,22 @@
-export class ConsumerStopFailedError extends Error {
+import { describeTarget } from "../domain/topology-target";
+import { CausedError } from "../ports/caused-error";
+
+export class ConsumerStopFailedError extends CausedError {
 	readonly topic: string;
 	readonly subscription: string;
 
-	constructor(props: {
+	constructor({
+		topic,
+		subscription,
+		cause,
+	}: {
 		readonly topic: string;
 		readonly subscription: string;
 		readonly cause: unknown;
 	}) {
-		super(
-			`the consumer for topic "${props.topic}" and subscription "${props.subscription}" failed to stop`,
-			{ cause: props.cause },
-		);
+		super(`${describeTarget({ topic, subscription })} failed to stop`, cause);
 		this.name = "ConsumerStopFailedError";
-		this.topic = props.topic;
-		this.subscription = props.subscription;
+		this.topic = topic;
+		this.subscription = subscription;
 	}
 }
