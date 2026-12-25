@@ -16,11 +16,11 @@ import { consumerBySubscription } from "../test-support/consumer-by-subscription
 import { DeclaredWorker } from "../test-support/declared-worker";
 import { DeliveringOnActivation } from "../test-support/delivering-on-activation";
 import { EndWatchingProbe } from "../test-support/end-watching-probe";
+import { FakeReader } from "../test-support/fake-reader";
 import { jobsSubscription } from "../test-support/jobs-subscription";
 import { jsonBytes } from "../test-support/json-bytes";
 import { nextTurn } from "../test-support/next-turn";
 import { preparedHandle } from "../test-support/prepared-handle";
-import { RecordingReader } from "../test-support/recording-reader";
 import { rejectionOf } from "../test-support/rejection-of";
 import { RunningWorkers } from "../test-support/running-workers";
 import { ScriptedConsumer } from "../test-support/scripted-consumer";
@@ -145,7 +145,7 @@ describe(Worker, () => {
 		describe("when a later prepare is refused", () => {
 			const refusal = new Error("consumer refused");
 			let second: PromiseWithResolvers<PreparedConsumer>;
-			let pulled: RecordingReader;
+			let pulled: FakeReader;
 			let run: DeclaredWorker;
 			let refused: SubscriptionHealth;
 			let started: Promise<unknown>;
@@ -154,7 +154,7 @@ describe(Worker, () => {
 				const preparingSecond = Promise.withResolvers<void>();
 
 				second = Promise.withResolvers<PreparedConsumer>();
-				pulled = new RecordingReader();
+				pulled = new FakeReader();
 				run = workers.create({
 					consumer: consumerBySubscription({
 						first: () => pulled,
@@ -176,7 +176,7 @@ describe(Worker, () => {
 			});
 
 			it("holds every pull until all consumers are prepared", () => {
-				expect(pulled.calls).toEqual([]);
+				expect(pulled.hasPulled).toBe(false);
 			});
 
 			it("disposes the prepared consumer without pulling from it", async () => {
@@ -184,7 +184,10 @@ describe(Worker, () => {
 
 				await started;
 
-				expect(pulled.calls).toEqual(["stop"]);
+				expect({ hasPulled: pulled.hasPulled, open: pulled.open }).toEqual({
+					hasPulled: false,
+					open: false,
+				});
 			});
 
 			it("fails the startup naming the refused subscription", async () => {
@@ -215,7 +218,7 @@ describe(Worker, () => {
 		});
 
 		describe("when a prepared consumer fails before every consumer is prepared", () => {
-			let early: RecordingReader;
+			let early: FakeReader;
 			let later: PromiseWithResolvers<PreparedConsumer>;
 			let run: DeclaredWorker;
 			let started: Promise<unknown>;
@@ -223,7 +226,7 @@ describe(Worker, () => {
 			beforeEach(async () => {
 				const installing = Promise.withResolvers<void>();
 
-				early = new RecordingReader();
+				early = new FakeReader();
 				later = Promise.withResolvers<PreparedConsumer>();
 				run = workers.create({
 					consumer: consumerBySubscription({
@@ -261,13 +264,16 @@ describe(Worker, () => {
 			});
 
 			it("never pulls from any consumer", async () => {
-				const second = new RecordingReader();
+				const second = new FakeReader();
 				early.lifetime.fail("refused");
 				later.resolve(second);
 
 				await started;
 
-				expect([...early.calls, ...second.calls]).not.toContain("activate");
+				expect({ early: early.hasPulled, second: second.hasPulled }).toEqual({
+					early: false,
+					second: false,
+				});
 			});
 		});
 
@@ -368,7 +374,7 @@ describe(Worker, () => {
 
 		describe("while a later consumer is still being prepared", () => {
 			let second: PromiseWithResolvers<PreparedConsumer>;
-			let reader: RecordingReader;
+			let reader: FakeReader;
 			let first: SubscriptionHealth;
 			let later: SubscriptionHealth;
 			let run: DeclaredWorker;
@@ -377,7 +383,7 @@ describe(Worker, () => {
 			beforeEach(async () => {
 				const prepared = Promise.withResolvers<void>();
 
-				reader = new RecordingReader();
+				reader = new FakeReader();
 				second = Promise.withResolvers<PreparedConsumer>();
 				run = workers.create({
 					consumer: consumerBySubscription({
@@ -400,7 +406,7 @@ describe(Worker, () => {
 			});
 
 			it("asks for no native read", () => {
-				expect(reader.calls).toEqual([]);
+				expect(reader.hasPulled).toBe(false);
 			});
 
 			it("pulls from the committed consumer once every consumer is prepared", async () => {
@@ -408,7 +414,7 @@ describe(Worker, () => {
 
 				await start;
 
-				expect(reader.calls).toEqual(["activate"]);
+				expect(reader.hasPulled).toBe(true);
 			});
 
 			it("lists the subscriptions in registration order", async () => {
@@ -466,7 +472,7 @@ describe(Worker, () => {
 
 		describe("when activating one consumer ends a later one", () => {
 			it("stops the later one without activating it", async () => {
-				const second = new RecordingReader();
+				const second = new FakeReader();
 				const run = workers.create({
 					consumer: consumerBySubscription({
 						first: () =>
@@ -483,7 +489,10 @@ describe(Worker, () => {
 				await isolated.ended;
 				await run.stop(AbortSignal.abort());
 
-				expect(second.calls).toEqual(["stop"]);
+				expect({ hasPulled: second.hasPulled, open: second.open }).toEqual({
+					hasPulled: false,
+					open: false,
+				});
 			});
 		});
 	});
