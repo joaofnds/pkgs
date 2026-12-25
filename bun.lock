@@ -32,7 +32,7 @@
     },
     "packages/flume": {
       "name": "@joaofnds/flume",
-      "version": "0.4.1",
+      "version": "0.4.2",
       "devDependencies": {
         "@types/node": "^26.6.6",
         "typescript": "^7.0.2",
@@ -51,7 +51,7 @@
     },
     "packages/flume-nats": {
       "name": "@joaofnds/flume-nats",
-      "version": "0.4.1",
+      "version": "0.4.2",
       "devDependencies": {
         "@joaofnds/flume": "workspace:*",
         "@joaofnds/flume-tck": "workspace:^",
@@ -69,7 +69,7 @@
     },
     "packages/flume-redis": {
       "name": "@joaofnds/flume-redis",
-      "version": "0.4.1",
+      "version": "0.4.2",
       "devDependencies": {
         "@joaofnds/flume": "workspace:*",
         "@joaofnds/flume-tck": "workspace:^",
