@@ -1,10 +1,13 @@
 import { beforeEach, describe, expect, it } from "bun:test";
-import { Retention, Topic } from "../index";
+import { EventId, Retention, Topic } from "../index";
 import { acks } from "../test-support/acks";
 import { connectedBroker } from "../test-support/connected-broker";
 import { consumeDeclared } from "../test-support/consume-declared";
+import { envelopeBytes } from "../test-support/envelope-bytes";
+import { jsonBytes } from "../test-support/json-bytes";
 import { ordersSubscription } from "../test-support/orders-subscription";
 import { publishOrders } from "../test-support/publish-orders";
+import { RawBytesCodec } from "../test-support/raw-bytes-codec";
 import { RecordingMember } from "../test-support/recording-member";
 import { FakeClock } from "./fake-clock";
 import { FakeServer } from "./fake-server";
@@ -30,6 +33,36 @@ describe(FakeServer, () => {
 		expect({ replaced, entry: server.readEntry(record) }).toEqual({
 			replaced: false,
 			entry: { kind: "present", bytes: Uint8Array.of(1) },
+		});
+	});
+
+	describe("published", () => {
+		const placed = new EventId({ producer: "billing", value: "order-1" });
+
+		it("gives the id and the payload of each event", async () => {
+			const server = new FakeServer();
+			const broker = await connectedBroker(server, { clock: new FakeClock() });
+			server.createTopic(orders);
+			const body = envelopeBytes(placed, jsonBytes({ cents: 4200 }));
+
+			await broker.publish(orders, body, placed);
+
+			expect(
+				server.published.map(({ id, payload }) => ({ id, payload })),
+			).toEqual([{ id: "order-1", payload: { cents: 4200 } }]);
+		});
+
+		it("decodes a payload with the codec it is given", async () => {
+			const server = new FakeServer({ codec: new RawBytesCodec() });
+			const broker = await connectedBroker(server, { clock: new FakeClock() });
+			server.createTopic(orders);
+			const body = envelopeBytes(placed, Uint8Array.of(7));
+
+			await broker.publish(orders, body, placed);
+
+			expect(server.published.map(({ payload }) => payload)).toEqual([
+				Uint8Array.of(7),
+			]);
 		});
 	});
 

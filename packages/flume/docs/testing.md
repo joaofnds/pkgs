@@ -35,6 +35,19 @@ await server.broker(testing.instanceId).idle();
 assert.deepEqual(handler.payloads, [{ cents: 4200 }]);
 ```
 
+For a service that only publishes, read what the server stored. Each message has its
+`topic`, `id` and `payload`.
+
+```ts
+assert.deepEqual(
+  server.publishedTo("order.placed").map((message) => message.payload),
+  [{ cents: 4200 }],
+);
+```
+
+`FakeServer` reads payloads as JSON. With your own codec, pass it to both, as in
+`new FakeServer({ codec })`.
+
 `FakeClock` moves only when a test calls `advance`, so a retry or a deadline is a call
 away.
 

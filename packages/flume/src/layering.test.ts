@@ -24,7 +24,7 @@ const IMPORTS_BY_LAYER = [
 	},
 	{
 		layer: "testing",
-		imports: ["mechanism", "clock", "ports", "domain"],
+		imports: ["mechanism", "clock", "codec", "ports", "domain"],
 	},
 ];
 const ASYNC_ROUTINE = /\basync\s+(?:function\b|\(|\w+\s*[(<])|\.then\(/;

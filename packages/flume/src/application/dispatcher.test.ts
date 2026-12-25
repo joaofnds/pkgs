@@ -1,10 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { Envelope } from "../domain/envelope";
 import { MAX_PAYLOAD_BYTES } from "../domain/frame-limits";
 import { DEFAULT_RETENTION_AGE_MS } from "../domain/retention";
 import {
 	InvalidEnvelopeError,
-	JsonCodec,
 	PublishRefusedError,
 	PublishRejectedError,
 	PublishUnknownError,
@@ -41,13 +39,11 @@ describe(Dispatcher, () => {
 	const topic = new Topic("user.created");
 	const publishDeadlineMs = 5_000;
 	let broker: FakeBroker;
-	let codec: JsonCodec;
 	let clock: FakeClock;
 	let probe: FakeProbe;
 	let options: DispatcherOptions;
 
 	beforeEach(async () => {
-		codec = new JsonCodec();
 		clock = new FakeClock(new Date("2026-06-18T12:00:00.000Z"));
 		broker = await connectedBroker(new FakeServer(), { clock });
 		broker.server.createTopic(topic);
@@ -60,11 +56,9 @@ describe(Dispatcher, () => {
 	it("publishes a framed envelope carrying the encoded payload", async () => {
 		await new Dispatcher(options).dispatch(topic, { userId: "123" });
 
-		const payloads = broker.published.map(({ body }) =>
-			codec.decode(Envelope.parse(body).payload),
-		);
-
-		expect(payloads).toEqual([{ userId: "123" }]);
+		expect(broker.published.map(({ payload }) => payload)).toEqual([
+			{ userId: "123" },
+		]);
 	});
 
 	it("publishes to the topic's name", async () => {

@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { DeadLetter } from "../domain/dead-letter";
-import { Envelope } from "../domain/envelope";
-import { Flume, JsonCodec } from "../index";
+import { Flume } from "../index";
 import { AbortAwaitingHandler } from "../test-support/abort-awaiting-handler";
 import { AgedOrders } from "../test-support/aged-orders";
 import { billingSubscription } from "../test-support/billing-subscription";
@@ -46,11 +45,9 @@ describe(Flume, () => {
 
 		await flume.emit("user.created", { userId: "1" });
 
-		const payloads = broker.published.map(({ body }) =>
-			new JsonCodec().decode(Envelope.parse(body).payload),
-		);
-
-		expect(payloads).toEqual([{ userId: "1" }]);
+		expect(server.published.map(({ payload }) => payload)).toEqual([
+			{ userId: "1" },
+		]);
 	});
 
 	it("stamps an emitted event from the injected clock", async () => {

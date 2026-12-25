@@ -1,3 +1,4 @@
+import { JsonCodec } from "../codec/json-codec";
 import { DeliveryMode } from "../domain/delivery-mode";
 import { EventId } from "../domain/event-id";
 import { Retention } from "../domain/retention";
@@ -7,7 +8,7 @@ import { SubscriptionStart } from "../domain/subscription-start";
 import { Topic } from "../domain/topic";
 import { TopicEntry } from "../domain/topic-entry";
 import { Clock } from "../ports/clock";
-import { Bytes } from "../ports/codec";
+import { Bytes, Codec } from "../ports/codec";
 import {
 	ParkedEntry,
 	ParkingPage,
@@ -44,6 +45,7 @@ import { PublishedMessage } from "./published-message";
 
 export interface FakeServerOptions {
 	readonly clock?: Clock;
+	readonly codec?: Codec;
 	readonly capsTopicBytes?: boolean;
 	readonly capsTopicEntries?: boolean;
 }
@@ -56,6 +58,7 @@ export interface LostPositions {
 export class FakeServerState {
 	readonly capsTopicBytes: boolean;
 	readonly capsTopicEntries: boolean;
+	private readonly codec: Codec;
 	private publishes: PublishedMessage[] = [];
 	private topics: FakeTopics;
 	private topologyRecord = new FakeRecord();
@@ -71,6 +74,7 @@ export class FakeServerState {
 
 	constructor(private readonly options: FakeServerOptions = {}) {
 		this.clock = options.clock;
+		this.codec = options.codec ?? new JsonCodec();
 		this.capsTopicBytes = options.capsTopicBytes ?? true;
 		this.capsTopicEntries = options.capsTopicEntries ?? true;
 		this.topics = this.noTopics();
@@ -119,7 +123,7 @@ export class FakeServerState {
 	}
 
 	record(topic: Topic, body: Bytes): void {
-		this.publishes.push(new PublishedMessage(topic, body));
+		this.publishes.push(new PublishedMessage(topic, body, this.codec));
 	}
 
 	recordParked(subscription: SubscriptionAddress, body: Bytes): void {
