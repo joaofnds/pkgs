@@ -4,6 +4,7 @@
 		"declaration": true,
 		"emitDecoratorMetadata": true,
 		"experimentalDecorators": true,
+		"inlineSources": true,
 		"lib": ["esnext"],
 		"module": "commonjs",
 		"outDir": "./dist",
