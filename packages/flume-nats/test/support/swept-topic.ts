@@ -57,7 +57,8 @@ export class SweptTopic {
 			);
 		}
 
-		return (await this.storedAt(count)) + 1;
+		const storedAtMs = await this.storedAt(count);
+		return storedAtMs + 1;
 	}
 
 	async publish(message: number): Promise<void> {
@@ -69,12 +70,12 @@ export class SweptTopic {
 	}
 
 	async remaining(): Promise<number[]> {
-		const { state } = await this.inspector.manager.streams.info(this.stream);
-		if (state.messages === 0) return [];
+		const info = await this.inspector.manager.streams.info(this.stream);
+		if (info.state.messages === 0) return [];
 
 		return Array.from(
-			{ length: state.last_seq - state.first_seq + 1 },
-			(_, index) => state.first_seq + index,
+			{ length: info.state.last_seq - info.state.first_seq + 1 },
+			(_, index) => info.state.first_seq + index,
 		);
 	}
 
@@ -100,21 +101,27 @@ export class SweptTopic {
 	}
 
 	async ageOut(): Promise<void> {
-		const { streams } = this.inspector.manager;
 		const config = { subjects: [this.subject] };
 
-		await streams.update(this.stream, {
+		await this.inspector.manager.streams.update(this.stream, {
 			...config,
 			max_age: nanos(AGED_OUT_AFTER_MS),
 			duplicate_window: nanos(AGED_OUT_AFTER_MS),
 		});
 		await pollUntil(
 			"the MaxAge removes every stored message",
-			async () => (await this.remaining()).length === 0,
+			async () => {
+				const remaining = await this.remaining();
+
+				return remaining.length === 0;
+			},
 			10 * AGED_OUT_AFTER_MS,
 			systemClock,
 		);
-		await streams.update(this.stream, { ...config, max_age: 0 });
+		await this.inspector.manager.streams.update(this.stream, {
+			...config,
+			max_age: 0,
+		});
 	}
 
 	async storeNext(): Promise<number> {

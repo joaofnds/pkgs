@@ -17,8 +17,11 @@ export class ListsOnlyDeadLetters extends BrokerDecorator {
 	override get parking(): ParkingStore {
 		const inner = this.inner.parking;
 		return {
-			list: async (subscription, page, signal) =>
-				(await inner.list(subscription, page, signal)).filter(decodes),
+			list: async (subscription, page, signal) => {
+				const listed = await inner.list(subscription, page, signal);
+
+				return listed.filter(decodes);
+			},
 			redrive: (subscription, page, rules, signal) =>
 				inner.redrive(subscription, page, rules, signal),
 		};

@@ -103,28 +103,27 @@ export class WorkerAttempt {
 		envelope: Envelope,
 		attempt: number,
 	): Promise<void> {
-		const { terms } = this.delivery;
-
-		if (terms.retry.exhaustedBy(attempt)) {
+		if (this.delivery.terms.retry.exhaustedBy(attempt)) {
 			return this.giveUp(cause, "handler", { cause: "exhausted" });
 		}
 
 		const delayMs = retryDelayMs({
 			deliveryCount: attempt,
-			leaseMs: terms.leaseMs,
+			leaseMs: this.delivery.terms.leaseMs,
 			jitter: this.services.random.fraction(),
 		});
 		const expiresFirst = expiresBeforeRetry({
 			remainingMs: this.remainingMs(),
 			retryDelayMs: delayMs,
-			leaseMs: terms.leaseMs,
+			leaseMs: this.delivery.terms.leaseMs,
 		});
 
 		if (expiresFirst) {
 			return this.giveUp(cause, "handler", { cause: "retention-deadline" });
 		}
 
-		if ((await this.ending.retry(cause, delayMs)) === "run-again") {
+		const ending = await this.ending.retry(cause, delayMs);
+		if (ending === "run-again") {
 			return this.run(envelope, attempt + 1);
 		}
 	}

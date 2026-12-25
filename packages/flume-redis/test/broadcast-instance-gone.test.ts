@@ -143,7 +143,11 @@ describe(RedisBroker, () => {
 
 				await pollUntil(
 					"the group of the gone instance is destroyed",
-					async () => !(await groups.names(topic)).includes(gone),
+					async () => {
+						const names = await groups.names(topic);
+
+						return !names.includes(gone);
+					},
 					REMOVED_WITHIN_MS,
 					systemClock,
 				);

@@ -22,9 +22,13 @@ export function storedEventsIn(read: JetStreamRead): StoredEvents {
 		has: ({ topic, eventId }) =>
 			read(async (manager) => {
 				const stream = topicStreamName(new Topic(topic));
-				const { state } = await manager.streams.info(stream);
+				const info = await manager.streams.info(stream);
 
-				for (let seq = state.first_seq; seq <= state.last_seq; seq++) {
+				for (
+					let seq = info.state.first_seq;
+					seq <= info.state.last_seq;
+					seq++
+				) {
 					const stored = await manager.streams.getMessage(stream, { seq });
 					if (stored && Envelope.parse(stored.data).id.value === eventId) {
 						return true;
@@ -42,8 +46,8 @@ export function positionsIn(read: JetStreamRead): BroadcastPositions {
 			read(async (manager) => {
 				const stream = topicStreamName(position.subscription.topic);
 
-				for await (const { name } of manager.consumers.list(stream)) {
-					if (name === instancePositionName(position)) return true;
+				for await (const consumer of manager.consumers.list(stream)) {
+					if (consumer.name === instancePositionName(position)) return true;
 				}
 
 				return false;
@@ -55,11 +59,11 @@ export function pendingIn(read: JetStreamRead): PendingDeliveries {
 	return {
 		count: (destination) =>
 			read(async (manager) => {
-				const { num_ack_pending } = await manager.consumers.info(
+				const info = await manager.consumers.info(
 					topicStreamName(new Topic(destination.topic)),
 					consumerOf(destination),
 				);
-				return num_ack_pending;
+				return info.num_ack_pending;
 			}),
 	};
 }

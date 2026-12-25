@@ -83,10 +83,12 @@ function quietSince({
 }): boolean {
 	if (first.connection !== now.connection) return false;
 
-	const { activity } = now;
-	if (activity.kind === "idle") return activity.idleMs >= now.atMs - first.atMs;
+	if (now.activity.kind === "idle") {
+		return now.activity.idleMs >= now.atMs - first.atMs;
+	}
 
 	return (
-		first.activity.kind === "marked" && first.activity.mark === activity.mark
+		first.activity.kind === "marked" &&
+		first.activity.mark === now.activity.mark
 	);
 }

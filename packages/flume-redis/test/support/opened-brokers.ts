@@ -119,9 +119,9 @@ export class OpenedBrokers implements AsyncDisposable {
 		broker: Broker,
 		sub: Subscription,
 	): Promise<DeliveredMessage> {
-		const { delivered } = await this.awaitDelivery(broker, sub);
+		const awaited = await this.awaitDelivery(broker, sub);
 
-		return delivered;
+		return awaited.delivered;
 	}
 
 	async hold({

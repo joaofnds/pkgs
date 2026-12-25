@@ -38,7 +38,6 @@ export class ParkingTrim {
 		{ subscription, cutoffServerMs }: ParkingSweep,
 		{ signal, expired }: TopicSweep,
 	): Promise<void> {
-		const { topic } = subscription;
 		const cutoff = StreamId.firstAt(cutoffServerMs);
 		let trims: TrimPrecision = "approximately";
 
@@ -50,7 +49,7 @@ export class ParkingTrim {
 
 			const { removed, intent } = chunk;
 			const recorded = await this.intents.settle(
-				{ topic, id: intent },
+				{ topic: subscription.topic, id: intent },
 				{
 					find: async () => expiriesOf(subscription, removed),
 					increment: expiryIncrement,

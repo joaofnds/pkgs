@@ -28,23 +28,23 @@ export class TopicConsumers {
 		topic: Topic,
 		config: Partial<ConsumerConfig> & { readonly durable_name: string },
 	): Promise<ConsumerInfo> {
-		const { consumers } = this.session().manager;
+		const session = this.session();
 		const stream = topicStreamName(topic);
 
 		return this.requests.ensureExists({
-			create: () => consumers.add(stream, config),
-			read: () => consumers.info(stream, config.durable_name),
+			create: () => session.manager.consumers.add(stream, config),
+			read: () => session.manager.consumers.info(stream, config.durable_name),
 			lost: ["messages"],
 		});
 	}
 
 	async deleteAll(subscription: SubscriptionAddress): Promise<void> {
-		const { consumers } = this.session().manager;
+		const session = this.session();
 		const stream = topicStreamName(subscription.topic);
 
 		for (const consumer of await this.namesOf(subscription)) {
 			await this.requests.maybeMissing(() =>
-				consumers.delete(stream, consumer),
+				session.manager.consumers.delete(stream, consumer),
 			);
 		}
 	}
@@ -52,16 +52,15 @@ export class TopicConsumers {
 	private async namesOf(
 		subscription: SubscriptionAddress,
 	): Promise<ReadonlySet<string>> {
-		const { topic } = subscription;
-		const { connection } = this.session();
+		const session = this.session();
 		const listed = await this.requests.maybeMissing(() =>
-			listedConsumers(connection, topicStreamName(topic)),
+			listedConsumers(session.connection, topicStreamName(subscription.topic)),
 		);
 		const read = (listed ?? [])
 			.map(({ name }) => name)
 			.filter(
 				(name) =>
-					maybeSubscriptionOfPosition(topic, name)?.key() ===
+					maybeSubscriptionOfPosition(subscription.topic, name)?.key() ===
 					subscription.key(),
 			);
 

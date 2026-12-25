@@ -294,11 +294,11 @@ class FailoverRun {
 		);
 		await this.requireReplicaHoldsHeld(receipt);
 
-		const { deliveries } = this.ledger.counts(receipt, HELD);
+		const counts = this.ledger.counts(receipt, HELD);
 
 		await this.controls.failover();
 
-		return deliveries;
+		return counts.deliveries;
 	}
 
 	private async keysSettledOnReplica(
@@ -367,7 +367,8 @@ class FailoverRun {
 		const lost: string[] = [];
 
 		for (const [key, event] of confirmed) {
-			if (!(await this.controls.storedEvents.has(event))) lost.push(key);
+			const stored = await this.controls.storedEvents.has(event);
+			if (!stored) lost.push(key);
 		}
 
 		if (lost.length > 0) throw new LostConfirmedEmitsError(lost);
@@ -414,11 +415,11 @@ class FailoverRun {
 		role: FailoverRole,
 		message: DeliveredMessage,
 	): DeliveredMessage {
-		const { ledgerKey: key } = readLedgerPayload(message.body, this.codec);
+		const parsed = readLedgerPayload(message.body, this.codec);
 
-		this.keysById.set(message.id, key);
+		this.keysById.set(message.id, parsed.ledgerKey);
 
-		if (role !== "holder" || key !== HELD) return message;
+		if (role !== "holder" || parsed.ledgerKey !== HELD) return message;
 
 		this.heldMessage ??= message;
 

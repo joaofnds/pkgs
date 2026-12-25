@@ -93,13 +93,13 @@ export class SweptSubscription {
 		const sequences: number[] = [];
 
 		for (let message = 1; message <= count; message += 1) {
-			const { seq } = await this.inspector.client.publish(
+			const published = await this.inspector.client.publish(
 				this.parkingSubject,
 				`${message}`,
 			);
 
-			sequences.push(seq);
-			await this.record.serverPast(await this.parkedAt(seq));
+			sequences.push(published.seq);
+			await this.record.serverPast(await this.parkedAt(published.seq));
 		}
 
 		return sequences;
@@ -114,11 +114,10 @@ export class SweptSubscription {
 	}
 
 	async pastLastParked(): Promise<number> {
-		const { state } = await this.inspector.manager.streams.info(
-			this.parkingStream,
-		);
+		const info = await this.inspector.manager.streams.info(this.parkingStream);
 
-		return (await this.parkedAt(state.last_seq)) + 1;
+		const parkedAtMs = await this.parkedAt(info.state.last_seq);
+		return parkedAtMs + 1;
 	}
 
 	async stillParked(): Promise<number[]> {

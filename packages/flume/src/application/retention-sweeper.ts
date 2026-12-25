@@ -104,25 +104,21 @@ export class RetentionSweeper {
 	}
 
 	private async refreshCounts(topic: Topic): Promise<void> {
-		const { store } = this.options;
-
 		await this.reporting(topic, async () => {
-			this.totals.set(topic.name, await store.gaps(topic));
+			this.totals.set(topic.name, await this.options.store.gaps(topic));
 		});
 
 		await this.reporting(topic, async () => {
-			this.backlogs.set(topic.name, await store.backlog(topic));
+			this.backlogs.set(topic.name, await this.options.store.backlog(topic));
 		});
 	}
 
 	private async sweep(turn: SweepTurn): Promise<void> {
-		const { topic } = turn;
+		await this.losses.recordPending(turn.topic);
 
-		await this.losses.recordPending(topic);
+		await this.reporting(turn.topic, () => this.cleanup.clean(turn));
 
-		await this.reporting(topic, () => this.cleanup.clean(turn));
-
-		await this.refreshCounts(topic);
+		await this.refreshCounts(turn.topic);
 	}
 
 	private async reporting(

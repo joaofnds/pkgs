@@ -307,14 +307,13 @@ describe(RedisBroker, () => {
 				operator.redrive({ topic, subscription: "charge" }, { limit: 10 }),
 			);
 
+			const parked = await operator.parked(
+				{ topic, subscription: "charge" },
+				{ limit: 10 },
+			);
 			expect({
 				refused,
-				parked: (
-					await operator.parked(
-						{ topic, subscription: "charge" },
-						{ limit: 10 },
-					)
-				).length,
+				parked: parked.length,
 			}).toEqual({ refused: "memory", parked: 1 });
 		});
 
@@ -489,10 +488,10 @@ describe(RedisBroker, () => {
 				cutoffServerMs: LONG_AGO_MS,
 			});
 
+			const gaps = await sweep.retention.gaps(topic);
 			expect({
 				stored: await server.client.xLen(stream),
-				neverDelivered: (await sweep.retention.gaps(topic))[0]?.totals
-					.neverDelivered,
+				neverDelivered: gaps[0]?.totals.neverDelivered,
 			}).toEqual({ stored: 0, neverDelivered: { count: 3, bound: "exact" } });
 		});
 

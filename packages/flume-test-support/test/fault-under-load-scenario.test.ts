@@ -126,7 +126,7 @@ describe(faultUnderLoadScenario, () => {
 		it("reports the broker disconnected, then connected again", async () => {
 			const connections = new ServerConnections(server);
 
-			const { connectedStates } = await drill.run({
+			const report = await drill.run({
 				broker: connections.broker,
 				fault: async () => {
 					connections.drop();
@@ -135,7 +135,7 @@ describe(faultUnderLoadScenario, () => {
 				},
 			});
 
-			expect(connectedStates).toEqual([true, false, true]);
+			expect(report.connectedStates).toEqual([true, false, true]);
 		});
 	});
 
@@ -143,7 +143,7 @@ describe(faultUnderLoadScenario, () => {
 		it("reports the broker connected again before the run ends", async () => {
 			let reportsConnected = true;
 
-			const { connectedStates } = await drill.run({
+			const report = await drill.run({
 				broker: connectedOnlyWhen(
 					drill.controls.broker,
 					() => reportsConnected,
@@ -157,7 +157,7 @@ describe(faultUnderLoadScenario, () => {
 				},
 			});
 
-			expect(connectedStates).toEqual([true, false, true]);
+			expect(report.connectedStates).toEqual([true, false, true]);
 		});
 	});
 

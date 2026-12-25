@@ -27,7 +27,6 @@ export function leaderFaultUnderLoad({
 		requests: RequestsInFlight,
 	) => Promise<void>;
 }): Promise<FaultUnderLoadEvidence> {
-	const { manager } = inspector;
 	const topic = `orders.${random.id()}`;
 	const leaders = new StreamLeaders(
 		inspector,
@@ -43,9 +42,9 @@ export function leaderFaultUnderLoad({
 		deliverWithinMs: leaseMs + 15_000,
 		confirmAgainWithinMs: 30_000,
 		broker: natsBroker({ servers: urls, replicas: 3 }),
-		storedEvents: storedEventsIn((read) => read(manager)),
-		pending: pendingIn((read) => read(manager)),
-		positions: positionsIn((read) => read(manager)),
+		storedEvents: storedEventsIn((read) => read(inspector.manager)),
+		pending: pendingIn((read) => read(inspector.manager)),
+		positions: positionsIn((read) => read(inspector.manager)),
 		fault: (requests) => fault(leaders, requests),
 	});
 }

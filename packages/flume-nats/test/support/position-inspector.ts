@@ -20,13 +20,18 @@ export class PositionInspector {
 	}
 
 	async ackPending(): Promise<number> {
-		return (await this.info()).num_ack_pending;
+		const info = await this.info();
+		return info.num_ack_pending;
 	}
 
 	untilPulled(): Promise<void> {
 		return pollUntil(
 			"a pull waits on the server",
-			async () => (await this.info()).num_waiting === 1,
+			async () => {
+				const info = await this.info();
+
+				return info.num_waiting === 1;
+			},
 			5_000,
 			systemClock,
 		);

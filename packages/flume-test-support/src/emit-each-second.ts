@@ -21,7 +21,8 @@ export async function emitEachSecond({
 			(_, order) => outcomeOf(flume.emit(topic.name, { second, order })),
 		);
 
-		outcomes.push(...(await Promise.all(window)));
+		const settled = await Promise.all(window);
+		outcomes.push(...settled);
 		clock.advance(1_000);
 	}
 

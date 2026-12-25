@@ -200,13 +200,12 @@ export class DeadLetter {
 		readonly details: ParkingDetails;
 	}) {
 		const { body, details } = props;
-		const { source } = details;
 
 		validateDelivery(details);
-		if (readable(source)) {
+		if (readable(details.source)) {
 			this.eventId = envelopeIn(body).id;
 		} else {
-			validateUnreadable(source, body);
+			validateUnreadable(details.source, body);
 		}
 
 		const metadata = encoder.encode(JSON.stringify(writeMetadata(details)));
@@ -222,9 +221,9 @@ export class DeadLetter {
 	}
 
 	get size(): number {
-		const { source } = this.details;
-
-		return readable(source) ? this.body.length : source.size;
+		return readable(this.details.source)
+			? this.body.length
+			: this.details.source.size;
 	}
 
 	toBytes(): Uint8Array {

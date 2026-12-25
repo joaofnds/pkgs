@@ -57,7 +57,8 @@ export class BroadcastConsumers {
 			consumer,
 		);
 
-		return (await gone.next({ expires: 5_000 })) !== null;
+		const message = await gone.next({ expires: 5_000 });
+		return message !== null;
 	}
 
 	async names(): Promise<string[]> {

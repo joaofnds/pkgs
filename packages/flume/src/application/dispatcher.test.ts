@@ -136,9 +136,9 @@ describe(Dispatcher, () => {
 	it("publishes a frame that holds only its own bytes", async () => {
 		await new Dispatcher(options).dispatch(topic, 1);
 
-		const { body } = broker.published[0];
+		const published = broker.published[0];
 
-		expect(body.buffer.byteLength).toBe(body.byteLength);
+		expect(published.body.buffer.byteLength).toBe(published.body.byteLength);
 	});
 
 	it("resolves a publish the broker confirms in the last millisecond of its deadline", async () => {

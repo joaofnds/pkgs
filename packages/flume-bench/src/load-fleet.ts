@@ -86,7 +86,7 @@ export class LoadFleet {
 	}
 
 	async stopWorkers(): Promise<void> {
-		const { workers } = this;
+		const workers = this.workers;
 
 		this.workers = [];
 		await Promise.all(workers.map(({ flume }) => flume.stop()));
@@ -116,7 +116,8 @@ export class LoadFleet {
 	async confirmed(
 		emits: readonly Promise<readonly unknown[]>[],
 	): Promise<void> {
-		const failures = (await Promise.all(emits)).flat();
+		const failuresOfEach = await Promise.all(emits);
+		const failures = failuresOfEach.flat();
 		if (failures.length > 0) throw new UnconfirmedEmitsError(failures);
 	}
 
@@ -164,14 +165,14 @@ export class LoadFleet {
 				slots: SLOTS,
 				handler: {
 					handle: async ({ payload }) => {
-						const { ledgerKey: key } = parseLedgerPayload(payload);
+						const parsed = parseLedgerPayload(payload);
 
-						await this.handle(Number(key));
+						await this.handle(Number(parsed.ledgerKey));
 						this.ledger.observe({
 							destination,
-							key,
+							key: parsed.ledgerKey,
 							kind: "effect",
-							recordId: key,
+							recordId: parsed.ledgerKey,
 						});
 						this.handledCount += 1;
 					},
@@ -181,9 +182,9 @@ export class LoadFleet {
 	}
 
 	private async handle(index: number): Promise<void> {
-		const { clock } = this.controls;
-
-		this.deliveredMs.push(clock.monotonicNow() - this.dueAtMs[index]);
-		await elapsed(handlerMsOf(index), clock);
+		this.deliveredMs.push(
+			this.controls.clock.monotonicNow() - this.dueAtMs[index],
+		);
+		await elapsed(handlerMsOf(index), this.controls.clock);
 	}
 }

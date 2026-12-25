@@ -353,7 +353,8 @@ describe(Worker, () => {
 		});
 
 		it("hands the delivery back", async () => {
-			expect((await pending).nacked).toBe(true);
+			const settled = await pending;
+			expect(settled.nacked).toBe(true);
 		});
 
 		it("reports the deadline as its failure", async () => {

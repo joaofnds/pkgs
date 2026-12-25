@@ -26,16 +26,22 @@ export class RecordStream {
 	constructor(private readonly manager: JetStreamManager) {}
 
 	async serverTimeMs(): Promise<number> {
-		const { ts } = await this.manager.streams.info(RECORD_STREAM);
-		if (ts === undefined) throw new Error("stream info carries no server time");
+		const info = await this.manager.streams.info(RECORD_STREAM);
+		if (info.ts === undefined) {
+			throw new Error("stream info carries no server time");
+		}
 
-		return Date.parse(ts);
+		return Date.parse(info.ts);
 	}
 
 	serverPast(ms: number): Promise<void> {
 		return pollUntil(
 			`server time passes ${ms}`,
-			async () => (await this.serverTimeMs()) > ms,
+			async () => {
+				const nowMs = await this.serverTimeMs();
+
+				return nowMs > ms;
+			},
 			SERVER_CLOCK_WAIT_MS,
 			systemClock,
 		);
@@ -56,10 +62,10 @@ export class RecordStream {
 	}
 
 	async subjectsOf(token: string): Promise<string[]> {
-		const { state } = await this.manager.streams.info(RECORD_STREAM, {
+		const info = await this.manager.streams.info(RECORD_STREAM, {
 			subjects_filter: ">",
 		});
-		return Object.keys(state.subjects ?? {})
+		return Object.keys(info.state.subjects ?? {})
 			.filter((subject) => subject.split(".")[2] === token)
 			.sort();
 	}

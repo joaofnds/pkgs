@@ -6,13 +6,12 @@ import { withStreamCalls } from "./with-stream-calls";
 export function deletingAtItsUpdate(
 	inspector: JetStreamInspector,
 ): NatsTopologyStore {
-	const { streams } = inspector.manager;
 	const session = inspector.replacing({
 		manager: withStreamCalls(inspector.manager, {
 			update: async (stream, config) => {
-				await streams.delete(stream);
+				await inspector.manager.streams.delete(stream);
 
-				return streams.update(stream, config);
+				return inspector.manager.streams.update(stream, config);
 			},
 		}),
 	});

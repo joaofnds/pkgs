@@ -10,6 +10,7 @@ export class StoreWithServerTimeAhead extends TopologyStoreDecorator {
 	}
 
 	override async serverTime(): Promise<number> {
-		return (await this.inner.serverTime()) + this.aheadMs;
+		const serverTimeMs = await this.inner.serverTime();
+		return serverTimeMs + this.aheadMs;
 	}
 }

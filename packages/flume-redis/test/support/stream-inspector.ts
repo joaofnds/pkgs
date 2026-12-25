@@ -26,7 +26,11 @@ export class StreamInspector {
 	async untilEmpty(stream: string): Promise<void> {
 		await pollUntil(
 			`${stream} is empty`,
-			async () => (await this.client.xLen(stream)) === 0,
+			async () => {
+				const length = await this.client.xLen(stream);
+
+				return length === 0;
+			},
 			5_000,
 			new SystemClock(),
 		);

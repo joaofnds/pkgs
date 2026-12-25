@@ -170,10 +170,9 @@ describe(NatsRetentionSweep, () => {
 
 		await retention.sweep(topicSweep(topic, cutoffServerMs));
 
+		const recorded = await gaps.read<{ readonly totals: object }>();
 		expect({
-			recorded: Object.keys(
-				(await gaps.read<{ readonly totals: object }>()).totals,
-			),
+			recorded: Object.keys(recorded.totals),
 			charge: await maybeTotalsOf(retention, charge.address),
 		}).toEqual({
 			recorded: [charge.consumer],
@@ -483,7 +482,8 @@ describe(NatsRetentionSweep, () => {
 				}),
 			);
 
-			const subjects = (await requests.heard()).map(({ subject }) => subject);
+			const heard = await requests.heard();
+			const subjects = heard.map(({ subject }) => subject);
 
 			expect({
 				direct: subjects.filter((subject) =>

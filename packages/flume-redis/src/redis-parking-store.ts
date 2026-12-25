@@ -156,8 +156,10 @@ async function move(
 	const redrive = redriveStreamKey(subscription);
 	const transaction = connection.multi();
 
-	for (const { envelope } of moves) {
-		transaction.xAdd(redrive, "*", { [ENVELOPE_FIELD]: asBuffer(envelope) });
+	for (const moved of moves) {
+		transaction.xAdd(redrive, "*", {
+			[ENVELOPE_FIELD]: asBuffer(moved.envelope),
+		});
 	}
 
 	transaction.xDel(
@@ -174,10 +176,9 @@ async function readPage(
 	subscription: SubscriptionAddress,
 	page: ParkingPage,
 ): Promise<readonly ParkedEntry[]> {
-	const { after } = page;
-	if (after !== undefined && StreamId.parse(after).isLast) return [];
+	if (page.after !== undefined && StreamId.parse(page.after).isLast) return [];
 
-	const start = after === undefined ? "-" : `(${after}`;
+	const start = page.after === undefined ? "-" : `(${page.after}`;
 	const entries = await connection
 		.withTypeMapping(BINARY_REPLIES)
 		.xRange(parkingStreamKey(subscription), start, "+", {

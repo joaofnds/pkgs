@@ -161,20 +161,20 @@ export const parkingCases = {
 
 	"ends a subscription as lost when its park finds the parking deleted outside flume":
 		async (fixture: ContractFixture) => {
-			const { charge } = await parkedIntoDeletedParking(fixture, "order-1");
+			const parking = await parkedIntoDeletedParking(fixture, "order-1");
 
 			assertClaim({
 				claim:
 					"the park that found the parking deleted ends the subscription as lost",
-				actual: ending(charge.state),
+				actual: ending(parking.charge.state),
 				expected: { reason: "lost", cause: "TopologyLostError" },
 			});
 		},
 
 	"parks the delivery a deleted parking left pending once a recreate makes the parking again":
 		async (fixture: ContractFixture) => {
-			const { app } = await parkedIntoDeletedParking(fixture, "order-1");
-			await app.stop();
+			const parking = await parkedIntoDeletedParking(fixture, "order-1");
+			await parking.app.stop();
 			const recreating = fixture.instance();
 			recreating.topic(fixture.topic);
 			recreating.on(fixture.subscription("charge"), fixture.handler(), {
@@ -193,11 +193,13 @@ export const parkingCases = {
 				{ afterMs: MIN_LEASE_MS + fixture.retryLatenessMs },
 			);
 
+			const parked = await later.parked(
+				fixture.subscription("charge"),
+				EVERY_PARKED,
+			);
 			assertClaim({
 				claim: "the delivery left pending parks once",
-				actual: (
-					await later.parked(fixture.subscription("charge"), EVERY_PARKED)
-				).map(parkedCause),
+				actual: parked.map(parkedCause),
 				expected: [["order-1", "permanent-failure"]],
 			});
 		},
@@ -309,6 +311,10 @@ export const parkingCases = {
 				() => [charge, refund].every(({ ids }) => ids.includes("later")),
 			);
 
+			const parked = await app.parked(
+				fixture.subscription("charge"),
+				EVERY_PARKED,
+			);
 			assertClaim({
 				claim:
 					"each parked charge runs once more as its first attempt, no refund runs again, and the parking is left empty",
@@ -322,9 +328,7 @@ export const parkingCases = {
 						.map((event) => `${event.id}@${event.deliveryCount}`)
 						.sort(),
 					refunds: refund.ids.sort(),
-					parked: (
-						await app.parked(fixture.subscription("charge"), EVERY_PARKED)
-					).map(listed),
+					parked: parked.map(listed),
 				},
 				expected: {
 					moved: { first: 2, overlapping: 1 },
@@ -376,11 +380,13 @@ export const parkingCases = {
 			actual: outcome,
 			expected: reason,
 		});
+		const parked = await app.parked(
+			fixture.subscription("charge"),
+			EVERY_PARKED,
+		);
 		assertClaim({
 			claim: "the message stays parked at its position",
-			actual: (
-				await app.parked(fixture.subscription("charge"), EVERY_PARKED)
-			).map(({ position }) => position),
+			actual: parked.map(({ position }) => position),
 			expected: [before.position],
 		});
 	},
@@ -408,15 +414,19 @@ export const parkingCases = {
 				() => probe.parkedCalls.length === 2,
 			);
 
+			const parkedByOuter = await outer.parked(
+				fixture.subscription("c"),
+				EVERY_PARKED,
+			);
+			const parkedByInner = await inner.parked(
+				fixture.subscription("b.c"),
+				EVERY_PARKED,
+			);
 			assertClaim({
 				claim: "each subscription lists only the message it parked itself",
 				actual: {
-					outer: (
-						await outer.parked(fixture.subscription("c"), EVERY_PARKED)
-					).map(listed),
-					inner: (
-						await inner.parked(fixture.subscription("b.c"), EVERY_PARKED)
-					).map(listed),
+					outer: parkedByOuter.map(listed),
+					inner: parkedByInner.map(listed),
 				},
 				expected: {
 					outer: [["first", "permanent-failure", 1]],

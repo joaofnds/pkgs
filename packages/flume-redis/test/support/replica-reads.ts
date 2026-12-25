@@ -36,13 +36,12 @@ export function settledIn(
 				throw new Error(`the server holds no group ${group} on ${stream}`);
 			}
 
-			const delivered =
-				(await client.xRange(
-					stream,
-					"-",
-					String(found["last-delivered-id"]),
-				)) ?? [];
-			if (delivered.length === 0) return [];
+			const delivered = await client.xRange(
+				stream,
+				"-",
+				String(found["last-delivered-id"]),
+			);
+			if (delivered === null || delivered.length === 0) return [];
 
 			const pending = await client.xPendingRange(
 				stream,

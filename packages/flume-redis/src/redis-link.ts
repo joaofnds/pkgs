@@ -158,12 +158,11 @@ export class RedisLink<Connection extends LinkedConnection = LinkedConnection> {
 		readonly isPermanent: (cause: unknown) => boolean;
 		readonly afterMs: number;
 	}): Promise<void> {
-		const { clock } = this;
-		const { signal } = this.closing;
+		const signal = this.closing.signal;
 		const waited =
 			afterMs === 0
 				? Promise.resolve()
-				: pause(afterMs, { clock, signals: [signal] });
+				: pause(afterMs, { clock: this.clock, signals: [signal] });
 		const due = Promise.all([this.settling, waited]);
 		const connected = retryUntilAborted({
 			attempt: async () => {
@@ -177,7 +176,7 @@ export class RedisLink<Connection extends LinkedConnection = LinkedConnection> {
 			failed: (cause) => {
 				for (const dialFailed of this.failedDials) dialFailed(cause);
 			},
-			clock,
+			clock: this.clock,
 			random: this.random,
 			signal,
 		});

@@ -16,15 +16,13 @@ export function interruptedAtPurgeOf(
 		readonly interrupt: () => Promise<void>;
 	},
 ): NatsRetentionSweep {
-	const { streams } = inspector.manager;
-
 	return retentionSweepOver(
 		inspector.replacing({
 			manager: withStreamCalls(inspector.manager, {
 				purge: async (stream, options) => {
 					if (stream === purged) await interrupt();
 
-					return streams.purge(stream, options);
+					return inspector.manager.streams.purge(stream, options);
 				},
 			}),
 		}),

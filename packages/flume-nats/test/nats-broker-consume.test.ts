@@ -53,6 +53,7 @@ import { RefusedBesideHealthy } from "./support/refused-beside-healthy";
 import { RunningConsumers } from "./support/running-consumers";
 import { SubscriptionStreams } from "./support/subscription-streams";
 import { uniqueTestTopic } from "./support/unique-test-topic";
+import { uniqueTopic } from "./support/unique-topic";
 
 const random = new SystemRandom();
 const unbounded = new AbortController().signal;
@@ -84,17 +85,19 @@ describe(NatsBroker, () => {
 		it("acknowledges an acked delivery on the server", async () => {
 			const broker = await brokers.connect();
 			await using held = await HeldDelivery.through(broker);
-			const { topicPosition } = labelPrintStreams(inspector, held.token);
-			const pendingBefore = await topicPosition.ackPending();
+			const streams = labelPrintStreams(inspector, held.token);
+			const pendingBefore = await streams.topicPosition.ackPending();
 
 			await held.message.ack();
 
-			expect([pendingBefore, await topicPosition.ackPending()]).toEqual([1, 0]);
+			expect([pendingBefore, await streams.topicPosition.ackPending()]).toEqual(
+				[1, 0],
+			);
 		});
 
 		it("acknowledges all 20 deliveries settled within one round trip, refusing none", async () => {
 			const { topic, token } = uniqueTestTopic();
-			const { topicPosition } = labelPrintStreams(inspector, token);
+			const streams = labelPrintStreams(inspector, token);
 			const broker = await brokers.connect();
 			const subscription = labelPrintSubscription({ topic, slots: 20 });
 			await new Declarer(broker.topology).declare({
@@ -123,7 +126,7 @@ describe(NatsBroker, () => {
 
 			expect([
 				settled.filter(({ status }) => status === "fulfilled").length,
-				await topicPosition.ackPending(),
+				await streams.topicPosition.ackPending(),
 			]).toEqual([20, 0]);
 		});
 
@@ -131,7 +134,7 @@ describe(NatsBroker, () => {
 			it("runs the delivery", async () => {
 				using proxy = await FaultProxy.start(brokerUrl());
 				const { topic, token } = uniqueTestTopic();
-				const { topicPosition } = labelPrintStreams(inspector, token);
+				const streams = labelPrintStreams(inspector, token);
 				const declared = declaration(topic);
 				const [sub] = declared.subscriptions;
 				const publisher = await brokers.connect();
@@ -150,7 +153,11 @@ describe(NatsBroker, () => {
 				await publishedEach(publisher, topic, [1]);
 				await pollUntil(
 					"the server has sent the delivery",
-					async () => (await topicPosition.ackPending()) === 1,
+					async () => {
+						const pending = await streams.topicPosition.ackPending();
+
+						return pending === 1;
+					},
 					5_000,
 					systemClock,
 				);
@@ -350,24 +357,23 @@ describe(NatsBroker, () => {
 
 			describe("when another stream took its parking subject", () => {
 				it("stores nothing there and leaves it pending", async () => {
-					const { token } = held;
-					await inspector.manager.streams.delete(`flume__${token}__park`);
+					await inspector.manager.streams.delete(`flume__${held.token}__park`);
 					await inspector.manager.streams.add({
-						name: `other_${token}`,
-						subjects: [`flume.p.${token}.>`],
+						name: `other_${held.token}`,
+						subjects: [`flume.p.${held.token}.>`],
 					});
 
 					const failure = await rejectionOf(
 						held.message.park(FRAME, unbounded),
 					);
 
-					const { state } = await inspector.manager.streams.info(
-						`other_${token}`,
+					const info = await inspector.manager.streams.info(
+						`other_${held.token}`,
 					);
 
 					expect({
 						failure,
-						stored: state.messages,
+						stored: info.state.messages,
 						pending: await labelPrint.topicPosition.ackPending(),
 					}).toEqual({
 						failure: expect.objectContaining({
@@ -428,7 +434,7 @@ describe(NatsBroker, () => {
 		describe("when the signal of a preparation has aborted", () => {
 			it("rejects with the signal's reason", async () => {
 				const broker = await brokers.connect();
-				const { topic } = uniqueTestTopic();
+				const topic = uniqueTopic();
 				const [sub] = declaration(topic).subscriptions;
 				const reason = new Error("the consumer stopped");
 
@@ -574,8 +580,8 @@ describe(NatsBroker, () => {
 
 	describe("when a hand-back lands after another instance claimed the delivery", () => {
 		it("delivers the message again at once, so the stale hand-back costs a duplicate run and never a loss", async () => {
-			const { topic } = uniqueTestTopic();
-			const { topics } = declaration(topic);
+			const topic = uniqueTopic();
+			const declared = declaration(topic);
 			const stalled = await brokers.connect({ clock: new FakeClock() });
 			const claiming = await brokers.connect();
 			const oneSlot = labelPrintSubscription({
@@ -589,7 +595,7 @@ describe(NatsBroker, () => {
 				slots: 2,
 			});
 			await new Declarer(stalled.topology).declare({
-				topics,
+				topics: declared.topics,
 				subscriptions: [oneSlot],
 			});
 			using held = new HeldDeliveries();

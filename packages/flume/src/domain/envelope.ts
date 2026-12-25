@@ -41,10 +41,9 @@ export class Envelope {
 	}
 
 	toBytes(): Uint8Array {
-		const { payload } = this;
 		const { producer, value } = this.id;
 		const headerLength = FIXED_HEADER_BYTES + producer.length + value.length;
-		const frame = new Uint8Array(headerLength + payload.byteLength);
+		const frame = new Uint8Array(headerLength + this.payload.byteLength);
 		const view = new DataView(frame.buffer);
 
 		view.setUint8(0, VERSION);
@@ -52,12 +51,12 @@ export class Envelope {
 		view.setFloat64(TIMESTAMP_OFFSET, this.dispatchedAt.getTime());
 		view.setUint16(PRODUCER_LENGTH_OFFSET, producer.length);
 		view.setUint16(ID_LENGTH_OFFSET, value.length);
-		view.setUint16(PAYLOAD_LENGTH_OFFSET, payload.byteLength);
+		view.setUint16(PAYLOAD_LENGTH_OFFSET, this.payload.byteLength);
 		encoder.encodeInto(
 			producer + value,
 			frame.subarray(FIXED_HEADER_BYTES, headerLength),
 		);
-		frame.set(payload, headerLength);
+		frame.set(this.payload, headerLength);
 
 		return frame;
 	}

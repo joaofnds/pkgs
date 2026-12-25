@@ -9,12 +9,12 @@ export class CountsSlotsPerPosition extends BrokerDecorator {
 		deliver: Deliver,
 		signal: AbortSignal,
 	): Promise<PreparedConsumer> {
-		const { slots } = consumerTerms(sub);
+		const perPosition = consumerTerms(sub);
 		const { leaseMs, removesAcknowledged } = terms;
 
 		return this.inner.prepare(
 			sub,
-			{ slots, leaseMs, removesAcknowledged },
+			{ slots: perPosition.slots, leaseMs, removesAcknowledged },
 			deliver,
 			signal,
 		);

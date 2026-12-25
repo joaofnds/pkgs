@@ -50,7 +50,8 @@ export class DeliverySettlement {
 	}
 
 	async drop(cause: DropCause): Promise<void> {
-		if (!(await this.acknowledge())) return;
+		const acknowledged = await this.acknowledge();
+		if (!acknowledged) return;
 
 		this.delivery.dropped();
 
@@ -85,8 +86,8 @@ export class DeliverySettlement {
 	}
 
 	private requireRunning(): void {
-		const { signal } = this.delivery;
-
-		if (signal.aborted) throw new SettlementUnconfirmedError(signal.reason);
+		if (this.delivery.signal.aborted) {
+			throw new SettlementUnconfirmedError(this.delivery.signal.reason);
+		}
 	}
 }

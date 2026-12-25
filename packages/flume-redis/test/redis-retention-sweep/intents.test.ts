@@ -244,8 +244,9 @@ describe(RedisRetentionSweep, () => {
 
 				const counted = await harness.sweeps.reported(topic, { by: settled });
 
+				const ids = await harness.topics.ids(topic);
 				expect({
-					remaining: (await harness.topics.ids(topic)).length,
+					remaining: ids.length,
 					totals: await harness.sweeps.maybeTotalsOf(chargeOf(topic)),
 					counted,
 				}).toEqual({ remaining: 2, totals: undefined, counted: [] });
@@ -277,8 +278,9 @@ describe(RedisRetentionSweep, () => {
 					expired: (expiry) => expired.push(expiry),
 				});
 
+				const ids = await harness.topics.parkedIds(chargeOf(topic));
 				expect({
-					remaining: (await harness.topics.parkedIds(chargeOf(topic))).length,
+					remaining: ids.length,
 					totals: await harness.sweeps.maybeExpiredOf(chargeOf(topic)),
 					expired,
 				}).toEqual({ remaining: 2, totals: undefined, expired: [] });

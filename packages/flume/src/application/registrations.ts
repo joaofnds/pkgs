@@ -25,15 +25,14 @@ export class Registrations {
 	}
 
 	addTopic(declaration: TopicDeclaration): void {
-		const { topic } = declaration;
-		if (this.topics.has(topic.name)) {
+		if (this.topics.has(declaration.topic.name)) {
 			throw new InvalidDeclarationError({
 				field: "topic",
-				requirement: `declared once per instance, and ${topic.name} already is`,
+				requirement: `declared once per instance, and ${declaration.topic.name} already is`,
 			});
 		}
 
-		this.topics.set(topic.name, declaration);
+		this.topics.set(declaration.topic.name, declaration);
 	}
 
 	addSubscription(subscription: Subscription): void {

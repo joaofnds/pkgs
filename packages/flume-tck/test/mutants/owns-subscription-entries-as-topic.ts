@@ -22,10 +22,12 @@ export class OwnsSubscriptionEntriesAsTopic extends TopologyStoreDecorator {
 			return this.inner.createEntry(address, entryAt);
 		}
 
-		const { owner } = readPresentRecordEntry(topic.bytes);
+		const entry = readPresentRecordEntry(topic.bytes);
 
 		return this.inner.createEntry(address, (serverTimeMs) =>
-			changedRecordEntry(entryAt(serverTimeMs), { fields: { owner } }),
+			changedRecordEntry(entryAt(serverTimeMs), {
+				fields: { owner: entry.owner },
+			}),
 		);
 	}
 }

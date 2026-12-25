@@ -172,7 +172,11 @@ describe(RedisBroker, () => {
 				await brokers.consume(broker, sub, deliveries.deliver);
 				await pollUntil(
 					"the pending list empties",
-					async () => (await group.pendingCount()) === 0,
+					async () => {
+						const pending = await group.pendingCount();
+
+						return pending === 0;
+					},
 					10_000,
 					systemClock,
 				);
@@ -227,7 +231,7 @@ describe(RedisBroker, () => {
 					await msg.extend();
 					await msg.nack(0);
 
-					const [entry] = await delivery.group.pendingEntries(delivery.id);
+					const entry = await delivery.group.pendingEntry(delivery.id);
 					const idle = entry.millisecondsSinceLastDelivery;
 
 					expect(idle).toBeGreaterThanOrEqual(OTHER_CLAIM_IDLE_MS);

@@ -179,8 +179,10 @@ export class RedisTopologyStore implements TopologyStore {
 		subscription: Subscription,
 	): Promise<PositionResource> {
 		const stream = topicStreamKey(subscription.topic);
-		const { group } = positionOf(subscription, this.instanceId);
-		if (await this.streams.hasGroup({ stream, group })) return PRESENT;
+		const position = positionOf(subscription, this.instanceId);
+		if (await this.streams.hasGroup({ stream, group: position.group })) {
+			return PRESENT;
+		}
 
 		return { kind: "absent", lost: ["messages"] };
 	}
@@ -188,7 +190,8 @@ export class RedisTopologyStore implements TopologyStore {
 	private async canRead(subscription: Subscription): Promise<boolean> {
 		const group = groupName(subscription);
 		const stream = topicStreamKey(subscription.topic);
-		if (!(await this.streams.hasGroup({ stream, group }))) return false;
+		const exists = await this.streams.hasGroup({ stream, group });
+		if (!exists) return false;
 
 		return this.streams.hasGroup({
 			stream: redriveStreamKey(subscription),
@@ -201,36 +204,43 @@ export class RedisTopologyStore implements TopologyStore {
 		start: SubscriptionStart,
 	): Promise<void> {
 		const stream = topicStreamKey(subscription.topic);
-		const { group } = positionOf(subscription, this.instanceId);
+		const position = positionOf(subscription, this.instanceId);
 
 		if (subscription.delivery === DeliveryMode.Broadcast) {
-			return this.streams.createGroup({ stream, group }, "$");
+			return this.streams.createGroup({ stream, group: position.group }, "$");
 		}
 
 		if (start === "retained") {
 			await this.streams.createRetainedGroup(subscription);
 		} else {
-			await this.streams.createGroup({ stream, group }, "$");
+			await this.streams.createGroup({ stream, group: position.group }, "$");
 		}
 
 		const redrive = redriveStreamKey(subscription);
 
 		await this.streams.create(parkingStreamKey(subscription));
 		await this.streams.create(redrive);
-		await this.streams.createGroup({ stream: redrive, group }, "0");
+		await this.streams.createGroup(
+			{ stream: redrive, group: position.group },
+			"0",
+		);
 	}
 
 	private async positionGroups(
 		subscription: SubscriptionAddress,
 	): Promise<string[]> {
-		const { topic } = subscription;
-		const groups = await groupsOf(this.control, topicStreamKey(topic));
+		const groups = await groupsOf(
+			this.control,
+			topicStreamKey(subscription.topic),
+		);
 		const instanceGroups = groups
 			.map(({ name }) => String(name))
 			.filter(
 				(group) =>
-					maybeInstancePositionOfGroup(topic, group)?.subscription.key() ===
-					subscription.key(),
+					maybeInstancePositionOfGroup(
+						subscription.topic,
+						group,
+					)?.subscription.key() === subscription.key(),
 			);
 
 		return [groupName(subscription), ...instanceGroups];

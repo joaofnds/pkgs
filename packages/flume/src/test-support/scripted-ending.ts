@@ -15,9 +15,9 @@ export class ScriptedEnding {
 	}
 
 	failsOnce(cause: unknown): void {
-		const { reject } = this.answer;
+		const answer = this.answer;
 
 		this.answer = Promise.withResolvers<TopologyEndReason>();
-		reject(cause);
+		answer.reject(cause);
 	}
 }

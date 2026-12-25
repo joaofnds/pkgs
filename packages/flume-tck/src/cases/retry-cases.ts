@@ -257,11 +257,11 @@ export const retryCases = {
 
 	"starts each retry of a failing delivery inside the retry curve's bound":
 		async (fixture: ContractFixture) => {
-			const { runs } = await failingEveryRun(fixture);
+			const failing = await failingEveryRun(fixture);
 
 			await fixture.until(
 				"the handler runs on every attempt",
-				() => runs.items.length === DEFAULT_MAX_ATTEMPTS,
+				() => failing.runs.items.length === DEFAULT_MAX_ATTEMPTS,
 				{
 					afterMs: retryBudgetMs({
 						attempts: DEFAULT_MAX_ATTEMPTS,
@@ -269,7 +269,7 @@ export const retryCases = {
 					}),
 				},
 			);
-			const starts = retryStarts(runs.items, fixture.retryLatenessMs);
+			const starts = retryStarts(failing.runs.items, fixture.retryLatenessMs);
 
 			assertClaim({
 				claim:

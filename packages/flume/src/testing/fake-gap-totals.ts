@@ -37,11 +37,10 @@ export class FakeGapTotals {
 
 	expired(subscription: SubscriptionAddress, count: number): void {
 		const current = this.current(subscription);
-		const { parked } = current;
 
 		this.totals.set(subscriptionKey(subscription), {
 			...current,
-			parked: { ...parked, expired: parked.expired + count },
+			parked: { ...current.parked, expired: current.parked.expired + count },
 		});
 	}
 
@@ -58,8 +57,8 @@ export class FakeGapTotals {
 	}
 
 	forget(topic: Topic): void {
-		for (const [key, { subscription }] of this.totals) {
-			if (subscription.topic.equals(topic)) this.totals.delete(key);
+		for (const [key, gaps] of this.totals) {
+			if (gaps.subscription.topic.equals(topic)) this.totals.delete(key);
 		}
 	}
 

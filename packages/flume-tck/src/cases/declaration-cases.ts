@@ -307,6 +307,7 @@ export const declarationCases = {
 				() => audit.state.status !== "starting",
 			);
 
+			const entries = await fixture.records.topicAnd("charge");
 			assertClaim({
 				claim:
 					"the missing topic's subscription ends as not declared with no topic, position or entry created, and the declared topic's subscription runs",
@@ -316,9 +317,7 @@ export const declarationCases = {
 					audit: ending(audit.state),
 					topic: await fixture.resources.topicPresent(),
 					position: await fixture.resources.positionParts("charge"),
-					entries: (await fixture.records.topicAnd("charge")).map(
-						(entry) => entry.kind,
-					),
+					entries: entries.map((entry) => entry.kind),
 				},
 				expected: {
 					deployed: "resolved",
@@ -353,14 +352,13 @@ export const declarationCases = {
 			);
 			await Promise.all(apps.map((app) => app.stop()));
 
+			const entries = await fixture.records.topicAnd("charge");
 			assertClaim({
 				claim:
 					"both starts resolve, the topic and subscription each have an entry, and the instances handle each event once between them",
 				actual: {
 					starts: starts.map((start) => start.status),
-					entries: (await fixture.records.topicAnd("charge")).map(
-						(entry) => entry.kind,
-					),
+					entries: entries.map((entry) => entry.kind),
 					handled: handlers.flatMap(({ payloads }) => payloads).toSorted(),
 				},
 				expected: {

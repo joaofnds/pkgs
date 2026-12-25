@@ -18,8 +18,8 @@ export class HalfOpenRedisConnections {
 			request: (chunk) => {
 				if (connection.silenced) return Buffer.alloc(0);
 
-				for (const { frame } of requests.read(chunk)) {
-					const [command, subcommand, name] = frame.args;
+				for (const request of requests.read(chunk)) {
+					const [command, subcommand, name] = request.frame.args;
 					if (
 						command?.toUpperCase() === "CLIENT" &&
 						subcommand?.toUpperCase() === "SETNAME" &&

@@ -74,8 +74,8 @@ export class FakePositions {
 	}
 
 	delete(affected: (sub: Subscription) => boolean): void {
-		for (const [key, { group }] of this.positions) {
-			if (affected(group.sub)) this.remove(key);
+		for (const [key, position] of this.positions) {
+			if (affected(position.group.sub)) this.remove(key);
 		}
 	}
 

@@ -20,10 +20,12 @@ export async function pollUntil(
 			clock,
 		);
 
-	while (!(await check())) {
+	let holds = await check();
+	while (!holds) {
 		if (deadline.passed) throw new ConditionUnmetError({ condition, withinMs });
 
 		await elapsed(POLL_INTERVAL_MS, clock);
+		holds = await check();
 	}
 }
 

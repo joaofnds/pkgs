@@ -154,7 +154,8 @@ export class NatsConsumer implements PreparedConsumer {
 				continue;
 			}
 
-			if ((await this.pulled(this.topic)) === "failed") {
+			const pulled = await this.pulled(this.topic);
+			if (pulled === "failed") {
 				await this.pause(this.topicBackoff.failed());
 			} else {
 				this.topicBackoff.succeeded();

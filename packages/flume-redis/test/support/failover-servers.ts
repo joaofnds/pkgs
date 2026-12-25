@@ -116,7 +116,11 @@ export class FailoverServers implements AsyncDisposable {
 			await primary.setRange(FILLER_KEY, FILLER_BYTES, "x");
 			await pollUntil(
 				"the replica holds the filler",
-				async () => (await this.replica.strLen(FILLER_KEY)) > FILLER_BYTES,
+				async () => {
+					const copiedBytes = await this.replica.strLen(FILLER_KEY);
+
+					return copiedBytes > FILLER_BYTES;
+				},
 				10_000,
 				this.clock,
 			);

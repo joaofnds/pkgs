@@ -33,11 +33,16 @@ export class TopicDeclaration {
 			});
 		}
 
-		const { maxAgeMs } = retention;
-		const { deduplicationWindowMs = defaultDeduplicationWindow(maxAgeMs) } =
-			props;
+		const deduplicationWindowMs =
+			props.deduplicationWindowMs === undefined
+				? defaultDeduplicationWindow(retention.maxAgeMs)
+				: props.deduplicationWindowMs;
 
-		if (!isDeduplicationWindow(deduplicationWindowMs, { maxAgeMs })) {
+		if (
+			!isDeduplicationWindow(deduplicationWindowMs, {
+				maxAgeMs: retention.maxAgeMs,
+			})
+		) {
 			throw new InvalidDeclarationError({
 				field: "deduplicationWindowMs",
 				requirement: `an integer from ${MIN_DEDUPLICATION_WINDOW_MS} through ${MAX_DEDUPLICATION_WINDOW_MS} ms and at most the topic's retention.maxAgeMs`,

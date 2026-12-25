@@ -111,14 +111,13 @@ export class Flume {
 		} = parseFlumeOptions(options);
 		const instance = createFlumeInstance({ clock, random });
 		const broker = brokerFor(instance);
-		const { topology } = broker;
 		const guarded = new GuardedProbe(probe);
 		const services = {
 			codec,
 			clock,
 			random,
 			probe: guarded,
-			serverClock: new ServerClock(topology, clock),
+			serverClock: new ServerClock(broker.topology, clock),
 		};
 
 		this.namespace = namespace;
@@ -131,12 +130,16 @@ export class Flume {
 			...services,
 			instanceId: instance.id,
 			store: broker.retention,
-			topology,
+			topology: broker.topology,
 			failed: (topic, cause) => guarded.sweepFailed(topic, cause),
 			counted: (gap) => guarded.gap(gap),
 			expired: (expiry) => guarded.parkedExpired(expiry),
 		});
-		this.declaredTopics = new DeclaredTopics(topology, clock, this.sweeper);
+		this.declaredTopics = new DeclaredTopics(
+			broker.topology,
+			clock,
+			this.sweeper,
+		);
 		this.dispatcher = new Dispatcher({
 			...services,
 			publisher: broker,
@@ -144,11 +147,11 @@ export class Flume {
 			producer: namespace,
 			publishDeadlineMs,
 		});
-		this.declarer = new Declarer(topology);
-		this.reconciler = new Reconciler(topology);
-		this.retirer = new Retirer(topology);
+		this.declarer = new Declarer(broker.topology);
+		this.reconciler = new Reconciler(broker.topology);
+		this.retirer = new Retirer(broker.topology);
 		this.worker = this.consumingWorker(services);
-		this.parking = new SubscriptionParking(broker.parking, topology);
+		this.parking = new SubscriptionParking(broker.parking, broker.topology);
 
 		const running = {
 			...services,
@@ -166,7 +169,7 @@ export class Flume {
 			sweeper: this.sweeper,
 			upkeep: new TopologyUpkeep({
 				...running,
-				observer: new TopologyObserver(topology),
+				observer: new TopologyObserver(broker.topology),
 			}),
 		});
 	}
@@ -331,8 +334,7 @@ export class Flume {
 
 	private consumingWorker(services: WorkerServices): Worker {
 		const { clock, random } = services;
-		const { topology } = this.broker;
-		const record = new TopologyRecord(topology);
+		const record = new TopologyRecord(this.broker.topology);
 		const endingOf = (subscription: Subscription) =>
 			record.endingOf(subscription);
 
@@ -343,7 +345,7 @@ export class Flume {
 					consumer: this.broker,
 					endingOf,
 					recreate: async (subscription) => {
-						await topology.createPosition(subscription, "new");
+						await this.broker.topology.createPosition(subscription, "new");
 					},
 					lost: (subscription) => {
 						void this.sweeper.lost(subscription, "messages");
@@ -393,9 +395,9 @@ export class Flume {
 		targets: readonly TopologyTarget[],
 		field: string,
 	): readonly TopologyEntryAddress[] {
-		const { namespace } = this;
-
-		return targets.map((target) => targetAddress(target, { field, namespace }));
+		return targets.map((target) =>
+			targetAddress(target, { field, namespace: this.namespace }),
+		);
 	}
 
 	private async retireEach(

@@ -15,8 +15,8 @@ export async function topicLeftovers(
 	const subjects = await record.subjectsOf(token);
 	const states = await Promise.all(
 		subjects.map(async (subject) => {
-			const { value } = await record.entry(subject);
-			return [subject, value.state] as const;
+			const entry = await record.entry(subject);
+			return [subject, entry.value.state] as const;
 		}),
 	);
 

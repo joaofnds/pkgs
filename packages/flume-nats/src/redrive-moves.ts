@@ -24,7 +24,7 @@ export class RedriveMoves {
 
 	run({ subscription, envelope, source }: RedriveMove): Promise<boolean> {
 		return topologyWrite(async () => {
-			const { duplicate } = await this.streams.publish({
+			const published = await this.streams.publish({
 				stream: redriveStreamName(subscription.topic),
 				subject: redriveSubject(subscription),
 				body: envelope,
@@ -39,7 +39,7 @@ export class RedriveMoves {
 				source.sequence,
 			);
 
-			return !duplicate;
+			return !published.duplicate;
 		});
 	}
 }

@@ -418,7 +418,11 @@ describe(RedisBroker, () => {
 			const reader = await server.connections.readingIdOf(instance);
 			await pollUntil(
 				"the waiting read is unblocked",
-				async () => (await server.client.clientUnblock(reader, "ERROR")) === 1,
+				async () => {
+					const unblocked = await server.client.clientUnblock(reader, "ERROR");
+
+					return unblocked === 1;
+				},
 				5_000,
 				systemClock,
 			);

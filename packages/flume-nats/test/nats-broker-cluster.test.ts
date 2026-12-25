@@ -83,7 +83,8 @@ describe(NatsBroker, () => {
 
 			await withCharge(flumes.open({ broker }), topic).start();
 
-			const reads = (await requests.heard())
+			const heard = await requests.heard();
+			const reads = heard
 				.filter(({ subject }) => subject.includes(".GET."))
 				.map(({ subject, body }) => [
 					subject,
@@ -281,14 +282,14 @@ describe(NatsBroker, () => {
 
 				const failure = await rejectionOf(retention.sweep(everythingOn(topic)));
 
-				const { state } = await running.manager.streams.info(stream);
+				const info = await running.manager.streams.info(stream);
 				await leaders.electedWithout(paused);
 				await retention.sweep(everythingOn(topic));
 				const [gap] = await retention.gaps(topic);
 
 				expect({
 					failure,
-					kept: state.messages,
+					kept: info.state.messages,
 					neverDelivered: gap?.totals.neverDelivered.count,
 				}).toEqual({ failure: expect.any(Error), kept: 1, neverDelivered: 1 });
 			},
@@ -347,10 +348,13 @@ describe(NatsBroker, () => {
 				},
 			);
 
+			const retried = await retry;
+			const info = await inspector.manager.streams.info(stream);
+
 			expect({
 				unknown,
-				retry: await retry,
-				stored: (await inspector.manager.streams.info(stream)).state.messages,
+				retry: retried,
+				stored: info.state.messages,
 			}).toEqual({
 				unknown: expect.objectContaining({
 					constructor: PublishUnknownError,
@@ -402,9 +406,10 @@ describe(NatsBroker, () => {
 			await publishing.stop();
 			await cluster.start(holder);
 
+			const info = await inspector.manager.streams.info(stream);
 			expect({
 				refusal,
-				stored: (await inspector.manager.streams.info(stream)).state.messages,
+				stored: info.state.messages,
 			}).toEqual({
 				refusal: expect.objectContaining({
 					constructor: PublishRefusedError,

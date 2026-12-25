@@ -45,7 +45,11 @@ export class UserConnections {
 	untilOneClosed(): Promise<void> {
 		return pollUntil(
 			`the one connection of ${this.user} closes`,
-			async () => (await this.closed()) === 1 && (await this.open()) === 0,
+			async () => {
+				const counts = await this.counts();
+
+				return counts.closed === 1 && counts.open === 0;
+			},
 			5_000,
 			systemClock,
 		);
@@ -61,9 +65,13 @@ export class UserConnections {
 					state: CONNECTION_STATE[state],
 				}),
 			);
-			const { connections } = reply.json<ListedConnections>().data;
 
-			return connections.filter(({ cid }) => cid > this.lastSeenId).length;
+			const listed = reply.json<ListedConnections>();
+			const later = listed.data.connections.filter(
+				({ cid }) => cid > this.lastSeenId,
+			);
+
+			return later.length;
 		});
 	}
 

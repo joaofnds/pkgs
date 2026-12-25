@@ -31,8 +31,8 @@ export class CompetingEnding implements DeliveryEnding {
 		cause,
 		handling,
 	}: HandlerCut): Promise<void> {
-		const { status } = await handling;
-		if (status !== "returned") return;
+		const handled = await handling;
+		if (handled.status !== "returned") return;
 
 		this.probe.ackFailed(new SettlementUnconfirmedError(cause));
 	}

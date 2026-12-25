@@ -45,9 +45,10 @@ describe(RedisBroker, () => {
 
 			proxy.acceptNew();
 
+			const delivery = await subscription.deliveredOnceConnected();
 			expect({
 				whileUnreachable,
-				delivered: (await subscription.deliveredOnceConnected()).body,
+				delivered: delivery.body,
 				after: subscription.status,
 			}).toEqual({
 				whileUnreachable: "running",
@@ -126,10 +127,11 @@ describe(RedisBroker, () => {
 			proxy.sever();
 			await subscription.untilDisconnected(5_000);
 
-			expect([
-				(await subscription.deliveredOnceConnected()).body,
-				subscription.status,
-			]).toEqual([new Uint8Array([2]), "running"]);
+			const delivery = await subscription.deliveredOnceConnected();
+			expect([delivery.body, subscription.status]).toEqual([
+				new Uint8Array([2]),
+				"running",
+			]);
 		});
 
 		it("delivers again after the connection stops answering", async () => {
@@ -140,10 +142,11 @@ describe(RedisBroker, () => {
 			proxy.silence();
 			await subscription.untilDisconnected(20_000);
 
-			expect([
-				(await subscription.deliveredOnceConnected()).body,
-				subscription.status,
-			]).toEqual([new Uint8Array([2]), "running"]);
+			const delivery = await subscription.deliveredOnceConnected();
+			expect([delivery.body, subscription.status]).toEqual([
+				new Uint8Array([2]),
+				"running",
+			]);
 		}, 30_000);
 
 		it("keeps delivering a subscription's messages while the server never answers another's reads", async () => {

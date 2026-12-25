@@ -168,13 +168,13 @@ describe(RedisLink, () => {
 		});
 
 		it("asks nothing of the server until the connection is open again", async () => {
-			const { checks } = client;
+			const checksBefore = client.checks;
 			client.holdDial();
 			client.drop(reset);
 
 			await passOn(clock, CHECK_INTERVAL_MS);
 
-			expect(client.checks).toBe(checks);
+			expect(client.checks).toBe(checksBefore);
 		});
 	});
 

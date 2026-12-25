@@ -69,10 +69,10 @@ async function maybeGroupBound(
 	if (group.pending === 0) return delivered.next();
 
 	try {
-		const { firstId } = await control.xPending(stream, String(group.name));
-		return firstId === null
+		const pending = await control.xPending(stream, String(group.name));
+		return pending.firstId === null
 			? delivered.next()
-			: StreamId.parse(String(firstId));
+			: StreamId.parse(String(pending.firstId));
 	} catch (cause) {
 		if (isErrorCode(cause, "NOGROUP")) return undefined;
 

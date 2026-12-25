@@ -56,16 +56,16 @@ export class RedisSettlement implements Settlement {
 	}
 
 	handBack(entry: HeldEntry, delayMs: number): Promise<Hold> {
-		const { leaseMs } = this.options.terms;
+		const leaseMs = this.options.terms.leaseMs;
+
 		return this.reclaimIfHeld(entry, leaseMs - Math.min(delayMs, leaseMs));
 	}
 
 	async park(entry: HeldEntry, frame: Bytes): Promise<Hold> {
 		const { instance, transactions, terms } = this.options;
-		const { leaseMs } = terms;
 		const waitLimit = new AbortController();
-		const cancelWaitLimit = instance.clock.after(leaseMs, () =>
-			waitLimit.abort(new ParkWaitExceededError(leaseMs)),
+		const cancelWaitLimit = instance.clock.after(terms.leaseMs, () =>
+			waitLimit.abort(new ParkWaitExceededError(terms.leaseMs)),
 		);
 
 		try {

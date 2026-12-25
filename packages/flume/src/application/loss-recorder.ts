@@ -25,14 +25,15 @@ export class LossRecorder {
 	constructor(private readonly options: LossRecorderOptions) {}
 
 	async record(loss: Loss): Promise<boolean> {
-		const { topic } = loss.subscription;
-
 		try {
 			await this.options.store.lost(loss.subscription, loss.resource);
 		} catch (cause) {
-			this.unrecorded.set(topic.name, [...this.pending(topic), loss]);
+			this.unrecorded.set(loss.subscription.topic.name, [
+				...this.pending(loss.subscription.topic),
+				loss,
+			]);
 
-			this.options.failed(topic, cause);
+			this.options.failed(loss.subscription.topic, cause);
 
 			return false;
 		}

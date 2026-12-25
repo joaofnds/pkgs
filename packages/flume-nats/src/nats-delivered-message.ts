@@ -68,19 +68,17 @@ export class NatsDeliveredMessage implements DeliveredMessage {
 	private readonly unsettled: () => void;
 
 	constructor(delivery: NatsDelivery) {
-		const { msg } = delivery;
-
 		this.topic = delivery.topic;
 		this.route = delivery.route;
 		this.instanceId = delivery.instanceId;
-		this.msg = msg;
+		this.msg = delivery.msg;
 		this.lease = delivery.lease;
 		this.parking = delivery.parking;
 		this.unsettled = delivery.unsettled;
-		this.id = String(msg.seq);
-		this.body = msg.data;
-		this.deliveryCount = msg.info.deliveryCount;
-		this.storedAtServerMs = Number(msg.timestampNanos / NANOS_PER_MS);
+		this.id = String(delivery.msg.seq);
+		this.body = delivery.msg.data;
+		this.deliveryCount = delivery.msg.info.deliveryCount;
+		this.storedAtServerMs = Number(delivery.msg.timestampNanos / NANOS_PER_MS);
 	}
 
 	async ack(): Promise<void> {

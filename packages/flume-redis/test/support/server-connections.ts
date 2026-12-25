@@ -27,7 +27,11 @@ export class ServerConnections {
 	): Promise<NamedConnection[]> {
 		await pollUntil(
 			`${count} connections are open`,
-			async () => (await this.of(instanceId)).length === count,
+			async () => {
+				const connections = await this.of(instanceId);
+
+				return connections.length === count;
+			},
 			5_000,
 			this.clock,
 		);
@@ -36,7 +40,8 @@ export class ServerConnections {
 	}
 
 	async namesOf(instanceId: string): Promise<string[]> {
-		return (await this.of(instanceId)).map(({ name }) => name);
+		const connections = await this.of(instanceId);
+		return connections.map(({ name }) => name);
 	}
 
 	async idsNamed(name: string): Promise<number[]> {
@@ -52,7 +57,8 @@ export class ServerConnections {
 	}
 
 	async readingIdOf(instance: FlumeInstance): Promise<number> {
-		const reader = (await this.of(instance.id)).find(({ name }) =>
+		const connections = await this.of(instance.id);
+		const reader = connections.find(({ name }) =>
 			name.startsWith(`flume:${instance.id}:read:`),
 		);
 		if (reader === undefined) {
@@ -86,10 +92,11 @@ export class ServerConnections {
 	): Promise<void> {
 		await pollUntil(
 			"a read waits on the server",
-			async () =>
-				(await this.waitingReaderIdsOf(instance.id)).some(
-					(id) => !apartFrom.includes(id),
-				),
+			async () => {
+				const readers = await this.waitingReaderIdsOf(instance.id);
+
+				return readers.some((id) => !apartFrom.includes(id));
+			},
 			15_000,
 			this.clock,
 		);
@@ -98,7 +105,11 @@ export class ServerConnections {
 	async untilNoReadWaits(instanceId: string): Promise<void> {
 		await pollUntil(
 			"no read waits on the server",
-			async () => (await this.waitingReaderIdsOf(instanceId)).length === 0,
+			async () => {
+				const readers = await this.waitingReaderIdsOf(instanceId);
+
+				return readers.length === 0;
+			},
 			5_000,
 			this.clock,
 		);
@@ -107,13 +118,16 @@ export class ServerConnections {
 	async untilEmitWaitsForReplicas(): Promise<void> {
 		await pollUntil(
 			"an emit waits for its replicas",
-			async () =>
-				(await this.client.clientList()).some(
+			async () => {
+				const clients = await this.client.clientList();
+
+				return clients.some(
 					({ name, flags, cmd }) =>
 						/^flume:.*:publish(:\d+)?$/.test(name) &&
 						flags.includes("b") &&
 						cmd === "wait",
-				),
+				);
+			},
 			5_000,
 			this.clock,
 		);

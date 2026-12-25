@@ -31,15 +31,18 @@ export class FakeConsumerList implements Pick<NatsConnection, "request"> {
 	}
 
 	async request(_: string, payload?: string | Uint8Array): Promise<Msg> {
-		const { offset }: ListingRequest = JSON.parse(String(payload));
+		const listing: ListingRequest = JSON.parse(String(payload));
 
-		this.offsets.push(offset);
+		this.offsets.push(listing.offset);
 
 		for (const { before, change } of this.changes) {
 			if (before === this.offsets.length) change(this.names);
 		}
 
-		const page = this.names.slice(offset, offset + this.pageSize);
+		const page = this.names.slice(
+			listing.offset,
+			listing.offset + this.pageSize,
+		);
 
 		return new StubJsonReply({
 			total: this.names.length,

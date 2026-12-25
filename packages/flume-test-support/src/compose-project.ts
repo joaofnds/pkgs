@@ -77,11 +77,11 @@ export class ComposeProject implements AsyncDisposable {
 	}
 
 	private async compose(...args: string[]): Promise<string> {
-		const { stdout } = await exec(
+		const ran = await exec(
 			"docker",
 			["compose", "-p", this.name, "-f", this.file, ...args],
 			{ timeout: 120_000 },
 		);
-		return stdout.trim();
+		return ran.stdout.trim();
 	}
 }

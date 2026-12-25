@@ -75,9 +75,8 @@ describe(RedisBroker, () => {
 		describe("when its user may not append to the topic", () => {
 			it("rejects as permission, keeping the server's error and storing nothing", async () => {
 				const topic = uniqueTopic();
-				await new Declarer((await brokers.connect()).topology).declare(
-					declaration(topic),
-				);
+				const unrestricted = await brokers.connect();
+				await new Declarer(unrestricted.topology).declare(declaration(topic));
 				await using user = await server.userWithout("xadd");
 				const broker = await brokers.connect({ url: user.url });
 				const eventId = new EventId({ producer: "billing", value: "e-1" });

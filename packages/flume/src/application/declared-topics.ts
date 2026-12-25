@@ -83,7 +83,8 @@ export class DeclaredTopics {
 		eventId: EventId,
 	): Promise<"active" | "retired" | "not-declared" | "unknown"> {
 		try {
-			return (await this.maybeEntry(topic, eventId))?.state ?? "not-declared";
+			const entry = await this.maybeEntry(topic, eventId);
+			return entry?.state ?? "not-declared";
 		} catch {
 			return "unknown";
 		}

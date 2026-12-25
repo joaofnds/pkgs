@@ -105,7 +105,8 @@ export class ConsumerGroup {
 	}
 
 	async pendingCount(): Promise<number> {
-		return (await this.client.xPending(this.stream, this.name)).pending;
+		const summary = await this.client.xPending(this.stream, this.name);
+		return summary.pending;
 	}
 
 	async lag(): Promise<number | "unknown"> {
@@ -120,6 +121,15 @@ export class ConsumerGroup {
 
 	pendingEntries(id: string): Promise<PendingEntries> {
 		return this.client.xPendingRange(this.stream, this.name, id, id, 1);
+	}
+
+	async pendingEntry(id: string): Promise<PendingEntries[number]> {
+		const [entry] = await this.pendingEntries(id);
+		if (entry === undefined) {
+			throw new Error(`${this.name} holds no pending ${id}`);
+		}
+
+		return entry;
 	}
 
 	async deliveryCounts(id: string): Promise<number[]> {

@@ -216,9 +216,8 @@ describe(RedisBroker, () => {
 			const outcome = redriving(broker, charge, { limit: 1 });
 			await committing;
 			const expired: ParkedExpiry[] = [];
-			await (
-				await brokers.connect()
-			).retention.sweep({
+			const sweeping = await brokers.connect();
+			await sweeping.retention.sweep({
 				topic: charge.topic,
 				strategy: "window",
 				cutoffServerMs: 0,

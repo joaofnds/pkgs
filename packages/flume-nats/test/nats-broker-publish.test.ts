@@ -30,6 +30,7 @@ import { messageIds } from "./support/message-ids";
 import { OpenedBrokers } from "./support/opened-brokers";
 import { publishedEach } from "./support/published-each";
 import { uniqueTestTopic } from "./support/unique-test-topic";
+import { uniqueTopic } from "./support/unique-topic";
 import { untilWaitingPast } from "./support/until-waiting-past";
 
 const systemClock = new SystemClock();
@@ -51,7 +52,7 @@ describe(NatsBroker, () => {
 
 	describe("topic length", () => {
 		it("reads how many messages the topic's stream holds", async () => {
-			const { topic } = uniqueTestTopic();
+			const topic = uniqueTopic();
 			const broker = await brokers.connect();
 			await new Declarer(broker.topology).declare(declaration(topic));
 			await publishedEach(broker, topic, [1, 2]);
@@ -94,7 +95,7 @@ describe(NatsBroker, () => {
 
 		describe("when the server keeps answering that a copy is still in process", () => {
 			it("gives up once 10 s have passed since its first attempt, cutting short the wait of its last request", async () => {
-				const { topic } = uniqueTestTopic();
+				const topic = uniqueTopic();
 				const clock = new FakeClock();
 				const broker = await brokers.connect({ clock, deduplication: true });
 				await using responder = await inProcessAnswers(topicSubject(topic));
@@ -130,7 +131,7 @@ describe(NatsBroker, () => {
 
 			it("leaves the publish undecided once its connection drops, since its first copy may be stored", async () => {
 				using proxy = await FaultProxy.start(brokerUrl());
-				const { topic } = uniqueTestTopic();
+				const topic = uniqueTopic();
 				const clock = new FakeClock();
 				const broker = await brokers.connect({
 					clock,
@@ -162,9 +163,8 @@ describe(NatsBroker, () => {
 		describe("when its user may not publish to the topic", () => {
 			it("rejects as permission, keeping the server's error and storing nothing", async () => {
 				const { topic, token } = uniqueTestTopic();
-				await new Declarer((await brokers.connect()).topology).declare(
-					declaration(topic),
-				);
+				const unrestricted = await brokers.connect();
+				await new Declarer(unrestricted.topology).declare(declaration(topic));
 				const broker = await brokers.connect({
 					authenticator: asUser("nopublish"),
 				});
@@ -174,10 +174,10 @@ describe(NatsBroker, () => {
 					broker.publish(topic, new Uint8Array([1]), eventId),
 				);
 
+				const info = await inspector.manager.streams.info(`flume__${token}`);
 				expect({
 					rejection,
-					stored: (await inspector.manager.streams.info(`flume__${token}`))
-						.state.messages,
+					stored: info.state.messages,
 				}).toEqual({
 					rejection: expect.objectContaining({
 						constructor: PublishRejectedError,
@@ -193,7 +193,7 @@ describe(NatsBroker, () => {
 		describe("when the server is unreachable", () => {
 			it("refuses as disconnected at once", async () => {
 				using proxy = await FaultProxy.start(brokerUrl());
-				const { topic } = uniqueTestTopic();
+				const topic = uniqueTopic();
 				const broker = await brokers.connect({ servers: [proxy.url] });
 				await new Declarer(broker.topology).declare(declaration(topic));
 				await cutOff(proxy, () => broker.connected, systemClock);

@@ -192,7 +192,9 @@ export class RedisRetentionSweep implements RetentionSweep {
 		withoutGroups: RemovedWithoutGroups,
 		signal: AbortSignal,
 	): Promise<void> {
-		if (signal.aborted || (await streamDeleted(this.control, stream))) return;
+		if (signal.aborted) return;
+
+		if (await streamDeleted(this.control, stream)) return;
 
 		await trimAcknowledged(this.control, stream, withoutGroups, signal);
 	}

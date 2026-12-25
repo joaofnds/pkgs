@@ -8,9 +8,9 @@ export class FakeTurns implements Pick<Clock, "turnEnd"> {
 	}
 
 	end(): void {
-		const { resolve } = this.turn;
+		const turn = this.turn;
 
 		this.turn = Promise.withResolvers<void>();
-		resolve();
+		turn.resolve();
 	}
 }

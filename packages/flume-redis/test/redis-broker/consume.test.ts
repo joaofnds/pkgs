@@ -210,12 +210,10 @@ describe(RedisBroker, () => {
 						}),
 				);
 				const first = await brokers.connect();
-				const connected = [
-					first,
-					...(await Promise.all(
-						Array.from({ length: 9 }, () => brokers.connect()),
-					)),
-				];
+				const others = await Promise.all(
+					Array.from({ length: 9 }, () => brokers.connect()),
+				);
+				const connected = [first, ...others];
 				await new Declarer(first.topology).declare({
 					topics: declared.topics,
 					subscriptions,
@@ -290,10 +288,7 @@ describe(RedisBroker, () => {
 
 					await msg.nack(delayMs);
 
-					const [entry] = await ConsumerGroup.onTopic(
-						server.client,
-						sub,
-					).pendingEntries(msg.id);
+					const entry = await server.groupOf(sub).pendingEntry(msg.id);
 
 					expect(entry.deliveriesCounter).toBe(1);
 					expect(entry.millisecondsSinceLastDelivery).toBeWithin(
@@ -379,9 +374,9 @@ describe(RedisBroker, () => {
 				"",
 			]);
 
-			const { invalidFrame } = await brokers.firstDelivery(broker, sub);
+			const delivery = await brokers.firstDelivery(broker, sub);
 
-			expect(invalidFrame?.cause).toEqual(
+			expect(delivery.invalidFrame?.cause).toEqual(
 				expect.objectContaining({
 					constructor: InvalidRedisEntryError,
 					fields: ["note", "from"],
@@ -408,14 +403,13 @@ describe(RedisBroker, () => {
 					systemClock,
 				);
 
+				const parked = await flume.parked(
+					{ topic: topic.name, subscription: "charge" },
+					{ limit: 10 },
+				);
 				expect({
 					runs: handler.events.length,
-					parked: (
-						await flume.parked(
-							{ topic: topic.name, subscription: "charge" },
-							{ limit: 10 },
-						)
-					).map(parkedAs),
+					parked: parked.map(parkedAs),
 					pending: await ConsumerGroup.onTopic(
 						server.client,
 						chargeOf(topic),

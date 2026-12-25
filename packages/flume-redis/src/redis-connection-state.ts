@@ -35,10 +35,10 @@ export class RedisConnectionState {
 	reportDials(link: RedisLink): void {
 		link.onReady(() => this.dialFailuresReported.clear());
 		link.onDialFailed((cause) => {
-			const { message } = observeFailure(cause);
-			if (this.dialFailuresReported.has(message)) return;
+			const failure = observeFailure(cause);
+			if (this.dialFailuresReported.has(failure.message)) return;
 
-			this.dialFailuresReported.add(message);
+			this.dialFailuresReported.add(failure.message);
 			this.probe.dialFailed(cause);
 		});
 	}

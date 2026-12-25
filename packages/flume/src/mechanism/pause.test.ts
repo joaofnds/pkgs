@@ -29,13 +29,13 @@ describe(pause, () => {
 
 	it("leaves no listener on a signal that outlives it", async () => {
 		const clock = new FakeClock();
-		const { signal } = new AbortController();
-		const paused = pause(100, { clock, signals: [signal] });
+		const abort = new AbortController();
+		const paused = pause(100, { clock, signals: [abort.signal] });
 
 		clock.advance(100);
 		await paused;
 
-		expect(getEventListeners(signal, "abort")).toHaveLength(0);
+		expect(getEventListeners(abort.signal, "abort")).toHaveLength(0);
 	});
 
 	describe("when a signal has already aborted", () => {

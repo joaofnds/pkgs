@@ -5,5 +5,6 @@ export async function namesListedBy(
 	server: FakeConsumerList,
 	stream: string,
 ): Promise<string[]> {
-	return (await listedConsumers(server, stream)).map(({ name }) => name);
+	const consumers = await listedConsumers(server, stream);
+	return consumers.map(({ name }) => name);
 }

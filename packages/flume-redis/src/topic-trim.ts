@@ -114,9 +114,7 @@ async function planChunk(
 	const positions = groupPositions(await connection.xInfoGroups(stream));
 	const cutoff = chunkCutoff(positions, { first, ageCutoff });
 	const deleted = deletedMark(info);
-	const deletedUncounted =
-		deleted !== NOTHING_DELETED &&
-		deleted !== (await connection.hGet(gapsKey(topic), COUNTED_DELETION));
+	const deletedUncounted = await isUncounted(connection, topic, deleted);
 
 	return {
 		first,
@@ -126,6 +124,18 @@ async function planChunk(
 		deleted,
 		deletedUncounted,
 	};
+}
+
+async function isUncounted(
+	connection: RedisConnection,
+	topic: Topic,
+	deleted: string,
+): Promise<boolean> {
+	if (deleted === NOTHING_DELETED) return false;
+
+	const counted = await connection.hGet(gapsKey(topic), COUNTED_DELETION);
+
+	return deleted !== counted;
 }
 
 async function trimChunk(
@@ -209,9 +219,9 @@ function chunkCutoff(
 ): StreamId {
 	let cutoff = ageCutoff;
 
-	for (const { lastDelivered } of positions) {
-		const bound = lastDelivered.next();
-		if (!lastDelivered.isBefore(first) && bound.isBefore(cutoff)) {
+	for (const position of positions) {
+		const bound = position.lastDelivered.next();
+		if (!position.lastDelivered.isBefore(first) && bound.isBefore(cutoff)) {
 			cutoff = bound;
 		}
 	}

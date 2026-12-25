@@ -56,12 +56,12 @@ describe(Declarer, () => {
 				subscriptions: [],
 			});
 
-			const { retentions } = await new Declarer(topology).declare({
+			const declared = await new Declarer(topology).declare({
 				topics: [agedTopic(topic, LATER_AGE_MS)],
 				subscriptions: [],
 			});
 
-			expect(retentions).toEqual(
+			expect(declared.retentions).toEqual(
 				new Map([[topic.name, agedSettings(RECORDED_AGE_MS)]]),
 			);
 		});
@@ -72,12 +72,12 @@ describe(Declarer, () => {
 				subscriptions: [],
 			});
 
-			const { retentions } = await new Declarer(topology).declare({
+			const declared = await new Declarer(topology).declare({
 				topics: [],
 				subscriptions: [charge],
 			});
 
-			expect(retentions).toEqual(
+			expect(declared.retentions).toEqual(
 				new Map([[topic.name, agedSettings(RECORDED_AGE_MS)]]),
 			);
 		});
@@ -88,14 +88,14 @@ describe(Declarer, () => {
 				subscriptions: [charge],
 			});
 
-			const { retentions } = await new Declarer(topology)
+			const declared = await new Declarer(topology)
 				.rulesToStart("verify")
 				.apply({
 					topics: [],
 					subscriptions: [charge],
 				});
 
-			expect(retentions).toEqual(
+			expect(declared.retentions).toEqual(
 				new Map([[topic.name, agedSettings(RECORDED_AGE_MS)]]),
 			);
 		});
@@ -194,24 +194,24 @@ describe(Declarer, () => {
 		});
 
 		it("ends the topic as lost", async () => {
-			const { endedTopics } = await new Declarer(store).declare({
+			const declared = await new Declarer(store).declare({
 				topics: [orders],
 				subscriptions: [],
 			});
 
-			expect(endedTopics).toEqual([{ topic, reason: "lost" }]);
+			expect(declared.endedTopics).toEqual([{ topic, reason: "lost" }]);
 		});
 
 		it("ends the subscription as lost, naming what was lost with its position", async () => {
 			server.createTopic(topic);
 			store.losePositionCreates(["parking"]);
 
-			const { ended } = await new Declarer(store).declare({
+			const declared = await new Declarer(store).declare({
 				topics: [orders],
 				subscriptions: [charge],
 			});
 
-			expect(ended).toEqual([
+			expect(declared.ended).toEqual([
 				{ subscription: charge, reason: "lost", lost: ["parking"] },
 			]);
 		});
@@ -228,15 +228,15 @@ describe(Declarer, () => {
 		});
 
 		it("ends the topic as lost on a verify", async () => {
-			const { endedTopics } = await new Declarer(store)
+			const declared = await new Declarer(store)
 				.rulesToStart("verify")
 				.apply({ topics: [orders], subscriptions: [] });
 
-			expect(endedTopics).toEqual([{ topic, reason: "lost" }]);
+			expect(declared.endedTopics).toEqual([{ topic, reason: "lost" }]);
 		});
 
 		it("ends a new subscription of the topic as lost too, recording no entry for it", async () => {
-			const { ended } = await new Declarer(store).declare({
+			const declared = await new Declarer(store).declare({
 				topics: [orders],
 				subscriptions: [broadcast],
 			});
@@ -246,7 +246,7 @@ describe(Declarer, () => {
 				subscription: broadcast,
 			});
 
-			expect({ ended, entry }).toEqual({
+			expect({ ended: declared.ended, entry }).toEqual({
 				ended: [
 					{ subscription: broadcast, reason: "lost", lost: ["messages"] },
 				],

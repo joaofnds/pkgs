@@ -154,10 +154,9 @@ class PausedHolderRun {
 	}
 
 	private extensionsOnceFenced(): readonly Hold[] {
-		const { extensions } = this.settlements;
-		const fenced = extensions.indexOf("fenced");
+		const fenced = this.settlements.extensions.indexOf("fenced");
 
-		return fenced === -1 ? [] : extensions.slice(fenced);
+		return fenced === -1 ? [] : this.settlements.extensions.slice(fenced);
 	}
 
 	private open(role: PausedHolderRole): Opened {

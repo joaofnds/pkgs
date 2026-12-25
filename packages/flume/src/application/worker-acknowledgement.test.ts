@@ -121,11 +121,11 @@ describe(Worker, () => {
 		);
 
 		it("sets a broadcast redelivery aside while it sends the acknowledgement again", async () => {
-			const { sub } = await unconfirmed.deliver({
+			const delivery = await unconfirmed.deliver({
 				delivery: DeliveryMode.Broadcast,
 			});
 
-			await broker.redeliver(sub, {
+			await broker.redeliver(delivery.sub, {
 				id: "1",
 				body: jsonEnvelope({ x: 1 }),
 				count: 2,
@@ -184,11 +184,11 @@ describe(Worker, () => {
 		});
 
 		it("leaves the delivery unacknowledged for the broker to deliver again once a lease has passed", async () => {
-			const { pending } = await unconfirmed.deliver();
+			const delivery = await unconfirmed.deliver();
 
 			await advanceInSteps(clock, A_LEASE);
 
-			expect(settlementOf(await pending)).toEqual({
+			expect(settlementOf(await delivery.pending)).toEqual({
 				acked: false,
 				nacked: false,
 				parked: false,
@@ -196,10 +196,10 @@ describe(Worker, () => {
 		});
 
 		it("reports ackFailed once a lease has passed, instead of handled or failed", async () => {
-			const { pending } = await unconfirmed.deliver();
+			const delivery = await unconfirmed.deliver();
 
 			await advanceInSteps(clock, A_LEASE);
-			await pending;
+			await delivery.pending;
 
 			expect({
 				runs: handler.events.length,
@@ -217,9 +217,9 @@ describe(Worker, () => {
 		});
 
 		it("gives up at the stop cutoff", async () => {
-			const { worker: w } = await unconfirmed.deliver();
+			const delivery = await unconfirmed.deliver();
 
-			await w.stop(AbortSignal.abort());
+			await delivery.worker.stop(AbortSignal.abort());
 
 			expect(probe.ackFailedCalls).toHaveLength(1);
 		});
@@ -235,13 +235,14 @@ describe(Worker, () => {
 
 		describe("when the probe throws too", () => {
 			it("leaves the delivery unacknowledged", async () => {
-				const { pending } = await unconfirmed.deliver({
+				const delivery = await unconfirmed.deliver({
 					probe: new ThrowingProbe(),
 				});
 
 				await advanceInSteps(clock, A_LEASE);
 
-				expect((await pending).acked).toBe(false);
+				const settled = await delivery.pending;
+				expect(settled.acked).toBe(false);
 			});
 		});
 	});

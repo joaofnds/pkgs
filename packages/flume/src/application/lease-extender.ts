@@ -66,7 +66,8 @@ export class LeaseExtender {
 
 		this.extending = true;
 		try {
-			if ((await copy.extend()) === "fenced") this.fenced = copy;
+			const hold = await copy.extend();
+			if (hold === "fenced") this.fenced = copy;
 		} catch (error) {
 			this.props.refused(error);
 		} finally {

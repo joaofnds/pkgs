@@ -75,7 +75,8 @@ describe(ContractFixture, () => {
 			await fixture.resources.publish(new Uint8Array([1]));
 
 			const closing = rejectionOf(fixture.close());
-			await (await held.promise).untilCloseHeld();
+			const broker = await held.promise;
+			await broker.untilCloseHeld();
 			clock.advance(DELIVERY_TIMEOUT_MS);
 
 			expect(await closing).toEqual(
@@ -106,7 +107,8 @@ describe(ContractFixture, () => {
 			await fixture.records.replaceTopicConcurrently(2);
 
 			const closing = rejectionOf(fixture.close());
-			await (await held.promise).untilCloseHeld();
+			const broker = await held.promise;
+			await broker.untilCloseHeld();
 			clock.advance(DELIVERY_TIMEOUT_MS);
 
 			expect(await closing).toEqual(

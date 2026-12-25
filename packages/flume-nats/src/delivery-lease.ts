@@ -42,13 +42,11 @@ export class DeliveryLease implements Lease {
 	}
 
 	async renew(extend: () => Promise<void>): Promise<void> {
-		const { clock } = this.props;
-
 		await this.untilConfirmed(
 			async () => {
 				if (this.handedBack) return;
 
-				const sentAtMs = clock.monotonicNow();
+				const sentAtMs = this.props.clock.monotonicNow();
 
 				await extend();
 				this.anchoredAtMs = sentAtMs;

@@ -22,9 +22,16 @@ export class BeeTesting {
 
 	async drainQueue(queue: Queue) {
 		await queue.resume();
-		while (
-			(await queue.getJobCountByTypes("active", "delayed", "waiting")) > 0
-		) {}
+
+		let unfinished: number;
+		do {
+			unfinished = await queue.getJobCountByTypes(
+				"active",
+				"delayed",
+				"waiting",
+			);
+		} while (unfinished > 0);
+
 		await queue.pause();
 	}
 }

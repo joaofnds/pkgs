@@ -41,9 +41,12 @@ export class HandlerCall {
 		event: Event,
 		dispatchedAtMs: number,
 	): Promise<HandlerOutcome> {
-		const { clock } = this.services;
-		const startMs = clock.monotonicNow();
-		const run = new HandlerRun(this.delivery, clock, this.extension);
+		const startMs = this.services.clock.monotonicNow();
+		const run = new HandlerRun(
+			this.delivery,
+			this.services.clock,
+			this.extension,
+		);
 
 		this.probe.handlerInvoked(event.deliveryCount);
 
@@ -57,8 +60,8 @@ export class HandlerCall {
 		return {
 			status: "handled",
 			timing: {
-				handlerDurationMs: clock.monotonicNow() - startMs,
-				endToEndLatencyMs: clock.now().getTime() - dispatchedAtMs,
+				handlerDurationMs: this.services.clock.monotonicNow() - startMs,
+				endToEndLatencyMs: this.services.clock.now().getTime() - dispatchedAtMs,
 			},
 		};
 	}

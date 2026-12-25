@@ -29,11 +29,13 @@ export class LossCheckedReader implements PreparedConsumer {
 		private readonly prepared: PreparedConsumer,
 		private readonly check: LossCheck,
 	) {
-		const { lifetime } = prepared;
-
-		lifetime.observeReadFailures((cause) => this.owner.readFailed(cause));
-		lifetime.observeSweepFailures((cause) => this.owner.sweepFailed(cause));
-		lifetime.observeTerminal((outcome) => this.ended(outcome));
+		prepared.lifetime.observeReadFailures((cause) =>
+			this.owner.readFailed(cause),
+		);
+		prepared.lifetime.observeSweepFailures((cause) =>
+			this.owner.sweepFailed(cause),
+		);
+		prepared.lifetime.observeTerminal((outcome) => this.ended(outcome));
 	}
 
 	async activate(): Promise<void> {

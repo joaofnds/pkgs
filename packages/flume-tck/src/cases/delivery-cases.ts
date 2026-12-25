@@ -46,17 +46,17 @@ export const deliveryCases = {
 	"names no instance on a delivery any instance could have taken": async (
 		fixture: ContractFixture,
 	) => {
-		const { received } = await acknowledgingConsumer(fixture);
+		const consumer = await acknowledgingConsumer(fixture);
 
 		await fixture.resources.publish(new Uint8Array([1]));
 		await fixture.until(
 			"the message is delivered",
-			() => received.items.length === 1,
+			() => consumer.received.items.length === 1,
 		);
 
 		assertClaim({
 			claim: "the competing delivery names no instance",
-			actual: received.items.map(({ instanceId }) => instanceId),
+			actual: consumer.received.items.map(({ instanceId }) => instanceId),
 			expected: [undefined],
 		});
 	},
@@ -65,20 +65,20 @@ export const deliveryCases = {
 		fixture: ContractFixture,
 	) => {
 		await createdRecord(fixture);
-		const { received } = await acknowledgingConsumer(fixture);
+		const consumer = await acknowledgingConsumer(fixture);
 
 		const beforeMs = await fixture.resources.serverTime();
 		await fixture.resources.publish(new Uint8Array([1]));
 		const afterMs = await fixture.resources.serverTime();
 		await fixture.until(
 			"the message is delivered",
-			() => received.items.length === 1,
+			() => consumer.received.items.length === 1,
 		);
 
 		assertClaim({
 			claim:
 				"the message's stored time falls between the server times read before and after its publish",
-			actual: received.items.map(
+			actual: consumer.received.items.map(
 				({ storedAtServerMs }) =>
 					beforeMs <= storedAtServerMs && storedAtServerMs <= afterMs,
 			),
@@ -90,17 +90,17 @@ export const deliveryCases = {
 		fixture: ContractFixture,
 	) => {
 		const body = new Uint8Array([0xff, 0xfe, 0x00, 0xc3, 0x28, 0x80]);
-		const { received } = await acknowledgingConsumer(fixture);
+		const consumer = await acknowledgingConsumer(fixture);
 
 		await fixture.resources.publish(body);
 		await fixture.until(
 			"the body is delivered",
-			() => received.items.length === 1,
+			() => consumer.received.items.length === 1,
 		);
 
 		assertClaim({
 			claim: "the body arrives byte for byte",
-			actual: received.items.map((msg) => Array.from(msg.body)),
+			actual: consumer.received.items.map((msg) => Array.from(msg.body)),
 			expected: [Array.from(body)],
 		});
 	},
@@ -130,16 +130,16 @@ export const deliveryCases = {
 		fixture: ContractFixture,
 	) => {
 		await fixture.resources.publish(new Uint8Array([1]));
-		const { received } = await acknowledgingConsumer(fixture);
+		const consumer = await acknowledgingConsumer(fixture);
 
 		await fixture.resources.publish(new Uint8Array([2]));
 		await fixture.until("the later message is delivered", () =>
-			received.items.some((msg) => msg.body[0] === 2),
+			consumer.received.items.some((msg) => msg.body[0] === 2),
 		);
 
 		assertClaim({
 			claim: "the subscription receives only the later message",
-			actual: received.items.map((msg) => Array.from(msg.body)),
+			actual: consumer.received.items.map((msg) => Array.from(msg.body)),
 			expected: [[2]],
 		});
 	},
@@ -152,15 +152,15 @@ export const deliveryCases = {
 		const producer = await startedProducer(fixture);
 
 		await producer.emit(fixture.topic, 1);
-		const { handler } = await startedCharge(fixture);
+		const started = await startedCharge(fixture);
 		await fixture.until(
 			"the successor handles the event",
-			() => handler.events.items.length === 1,
+			() => started.handler.events.items.length === 1,
 		);
 
 		assertClaim({
 			claim: "the successor handles the event once",
-			actual: handler.payloads,
+			actual: started.handler.payloads,
 			expected: [1],
 		});
 	},

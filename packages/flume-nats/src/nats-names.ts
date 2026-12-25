@@ -119,9 +119,9 @@ export function maybeSubscriptionOfEntrySubject(
 	topic: Topic,
 	subject: string,
 ): SubscriptionAddress | undefined {
-	const { length } = subscriptionEntriesPrefix(topic);
+	const prefix = subscriptionEntriesPrefix(topic);
 
-	return maybeSubscriptionNamed(topic, subject.slice(length).split("."));
+	return maybeSubscriptionNamed(topic, subject.slice(prefix.length).split("."));
 }
 
 export function maybeSubscriptionOfConsumer(

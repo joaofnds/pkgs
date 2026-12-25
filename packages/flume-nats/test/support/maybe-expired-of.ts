@@ -9,5 +9,6 @@ export async function maybeExpiredOf(
 	retention: RetentionSweep,
 	subscription: SubscriptionAddress,
 ): Promise<ParkedExpiryTotals | undefined> {
-	return (await maybeGapsOf(retention, subscription))?.parked;
+	const gaps = await maybeGapsOf(retention, subscription);
+	return gaps?.parked;
 }

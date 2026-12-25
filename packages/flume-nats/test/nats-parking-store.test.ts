@@ -22,7 +22,7 @@ import { declaration } from "./support/declaration";
 import { JetStreamInspector } from "./support/jetstream-inspector";
 import { labelPrintOf } from "./support/label-print-of";
 import { OpenedBrokers } from "./support/opened-brokers";
-import { uniqueTestTopic } from "./support/unique-test-topic";
+import { uniqueTopic } from "./support/unique-topic";
 import { untilWaitingPast } from "./support/until-waiting-past";
 
 const systemClock = new SystemClock();
@@ -42,7 +42,7 @@ describe(NatsParkingStore, () => {
 	let stream: string;
 
 	beforeEach(async () => {
-		const { topic } = uniqueTestTopic();
+		const topic = uniqueTopic();
 		const broker = await brokers.connect();
 
 		subscription = labelPrintOf(topic);

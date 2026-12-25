@@ -34,9 +34,7 @@ export class SubscriptionEntry extends TopologyEntry<SubscriptionSettings> {
 		retry,
 		parkingAgeMs,
 	}: Subscription): SubscriptionSettings {
-		const { maxAttempts } = retry;
-
-		return { delivery, leaseMs, maxAttempts, parkingAgeMs };
+		return { delivery, leaseMs, maxAttempts: retry.maxAttempts, parkingAgeMs };
 	}
 
 	static decode(bytes: Uint8Array): SubscriptionEntry {
@@ -48,11 +46,10 @@ export class SubscriptionEntry extends TopologyEntry<SubscriptionSettings> {
 	}
 
 	reconciledTo(subscription: Subscription): SubscriptionEntry {
-		const { delivery } = this.settings;
-		if (delivery !== subscription.delivery) {
+		if (this.settings.delivery !== subscription.delivery) {
 			throw new TopologyMismatchError({
 				field: "delivery",
-				requirement: `the recorded ${delivery}, since competing and broadcast positions are different broker resources`,
+				requirement: `the recorded ${this.settings.delivery}, since competing and broadcast positions are different broker resources`,
 			});
 		}
 

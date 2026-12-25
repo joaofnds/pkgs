@@ -37,9 +37,8 @@ export class PositionWatch {
 			return;
 		}
 
-		const { connection } = observation;
-		if (this.first?.connection !== connection) {
-			this.first = { connection, atMs };
+		if (this.first?.connection !== observation.connection) {
+			this.first = { connection: observation.connection, atMs };
 		}
 		if (atMs - this.first.atMs >= this.options.thresholdMs) this.spanned = true;
 	}

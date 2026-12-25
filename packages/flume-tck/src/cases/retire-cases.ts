@@ -48,11 +48,12 @@ export const retireCases = {
 
 			await rerun.retire([fixture.subscription("charge")]);
 
+			const [, entry] = await fixture.records.topicAnd("charge");
 			assertClaim({
 				claim:
 					"the rerun deletes the position the crashed retire left, and the entry stays a tombstone",
 				actual: {
-					state: stateOf((await fixture.records.topicAnd("charge"))[1]),
+					state: stateOf(entry),
 					position: await fixture.resources.positionParts("charge"),
 				},
 				expected: {

@@ -41,7 +41,7 @@ describe(TopologyObserver, () => {
 			subscriptions: [charge],
 		});
 
-		const { retentions } = await observer.observe(
+		const observed = await observer.observe(
 			{
 				topics: [agedTopic(refunds, REFUNDS_AGE_MS)],
 				subscriptions: [charge],
@@ -49,7 +49,7 @@ describe(TopologyObserver, () => {
 			[],
 		);
 
-		expect(retentions).toEqual(
+		expect(observed.retentions).toEqual(
 			new Map([
 				[refunds.name, agedSettings(REFUNDS_AGE_MS)],
 				[orders.name, agedSettings(ORDERS_AGE_MS)],
@@ -60,12 +60,12 @@ describe(TopologyObserver, () => {
 	it("reports a subscription's topic whose entry it cannot read as unread", async () => {
 		server.createEntry({ kind: "topic", topic: orders }, utf8Bytes("{"));
 
-		const { unread } = await observer.observe(
+		const observed = await observer.observe(
 			{ topics: [], subscriptions: [charge] },
 			[],
 		);
 
-		expect(unread.map(({ address }) => address)).toEqual([
+		expect(observed.unread.map(({ address }) => address)).toEqual([
 			{ kind: "topic", topic: orders },
 		]);
 	});
@@ -85,7 +85,7 @@ describe(TopologyObserver, () => {
 				).encode(),
 			);
 
-			const { drift } = await observer.observe(
+			const observed = await observer.observe(
 				{
 					topics: [
 						agedTopic(orders, ORDERS_AGE_MS),
@@ -96,7 +96,7 @@ describe(TopologyObserver, () => {
 				[],
 			);
 
-			expect(drift.map(({ topic, field }) => [topic, field])).toEqual([
+			expect(observed.drift.map(({ topic, field }) => [topic, field])).toEqual([
 				["refunds", "strategy"],
 				["refunds", "maxAgeMs"],
 				["refunds", "deduplicationWindowMs"],

@@ -235,12 +235,12 @@ export class FakeServerState {
 		const stored = this.readEntry({ kind: "topic", topic });
 		if (stored.kind === "absent") return;
 
-		const { settings } = TopicEntry.decode(stored.bytes);
+		const entry = TopicEntry.decode(stored.bytes);
 
 		this.topics.markStored(
 			topic,
 			eventId,
-			nowMs + settings.deduplicationWindowMs,
+			nowMs + entry.settings.deduplicationWindowMs,
 		);
 	}
 

@@ -41,10 +41,10 @@ export class InstanceLifecycle {
 	constructor(private readonly options: InstanceLifecycleOptions) {}
 
 	start({ mode, timers, signal }: InstanceStart): Promise<void> {
-		const { work } = this.options;
-
-		return work.start(() =>
-			work.within(timers, signal, (bounded) => this.run(mode, timers, bounded)),
+		return this.options.work.start(() =>
+			this.options.work.within(timers, signal, (bounded) =>
+				this.run(mode, timers, bounded),
+			),
 		);
 	}
 
@@ -101,7 +101,7 @@ export class InstanceLifecycle {
 
 		drift.add(outcome.drift);
 
-		for (const { topic } of outcome.endedTopics) topics.forget(topic);
+		for (const ended of outcome.endedTopics) topics.forget(ended.topic);
 
 		topics.govern(outcome.retentions);
 	}

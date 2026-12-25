@@ -187,10 +187,12 @@ describe(Flume, () => {
 
 			await defaulted.emit("user.created", "payload");
 
-			const { dispatchedAt } = publishedEnvelope(own);
+			const envelope = publishedEnvelope(own);
 
-			expect(dispatchedAt.getTime()).toBeGreaterThanOrEqual(before.getTime());
-			expect(dispatchedAt.getTime()).toBeLessThanOrEqual(
+			expect(envelope.dispatchedAt.getTime()).toBeGreaterThanOrEqual(
+				before.getTime(),
+			);
+			expect(envelope.dispatchedAt.getTime()).toBeLessThanOrEqual(
 				new SystemClock().now().getTime(),
 			);
 		});

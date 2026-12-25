@@ -476,7 +476,8 @@ describe(NatsConsumer, () => {
 
 			await subject.activate();
 
-			expect((await delivery.message).instanceId).toBe(consumers.instance.id);
+			const message = await delivery.message;
+			expect(message.instanceId).toBe(consumers.instance.id);
 		});
 
 		it("holds a delivery past the point a competing one is fenced", async () => {

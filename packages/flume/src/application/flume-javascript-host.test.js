@@ -139,6 +139,11 @@ describe(Flume, () => {
 				"retention",
 			],
 			["a null retention", { retention: null }, "retention"],
+			[
+				"a null deduplication window",
+				{ deduplicationWindowMs: null },
+				"deduplicationWindowMs",
+			],
 		])("refuses a topic with %s, naming it", (_, options, field) => {
 			expect(() => flume.topic("orders", options)).toThrow(
 				anError(InvalidDeclarationError, { field }),

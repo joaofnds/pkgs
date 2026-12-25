@@ -98,9 +98,9 @@ describe(RedisBroker, () => {
 		])(
 			"finds the position absent for want of the %s stream",
 			async (_, streamOf) => {
-				const { sub } = await brokers.declare();
+				const declared = await brokers.declare();
 				const store = new RedisTopologyStore(
-					deletingBeforeGroupsRead(control, streamOf(sub)),
+					deletingBeforeGroupsRead(control, streamOf(declared.sub)),
 					new RedisTransactions(
 						control,
 						createFlumeInstance({ clock: systemClock, random }),
@@ -108,7 +108,7 @@ describe(RedisBroker, () => {
 					"0123456789abcdef",
 				);
 
-				const position = await store.inspectPosition(sub).then(
+				const position = await store.inspectPosition(declared.sub).then(
 					(found) => found,
 					(failure) => failure,
 				);
@@ -179,10 +179,10 @@ describe(RedisBroker, () => {
 
 		it("refuses a retained start on a missing topic stream as lost", async () => {
 			const broker = await brokers.connect();
-			const { subscriptions } = declaration(uniqueTopic());
+			const declared = declaration(uniqueTopic());
 
 			const failure = await rejectionOf(
-				broker.topology.createPosition(subscriptions[0], "retained"),
+				broker.topology.createPosition(declared.subscriptions[0], "retained"),
 			);
 
 			expect(failure).toBeInstanceOf(TopologyLostError);

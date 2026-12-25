@@ -44,6 +44,7 @@ import { OpenedBrokers } from "./support/opened-brokers";
 import { OpenedFlumes } from "./support/opened-flumes";
 import { RecordStream } from "./support/record-stream";
 import { uniqueTestTopic } from "./support/unique-test-topic";
+import { uniqueTopic } from "./support/unique-topic";
 import { untilDialled } from "./support/until-dialled";
 import { UserConnections } from "./support/user-connections";
 
@@ -370,7 +371,7 @@ describe(NatsBroker, () => {
 
 	describe("when the probes throw", () => {
 		it("keeps its connection while it delivers", async () => {
-			const { topic } = uniqueTestTopic();
+			const topic = uniqueTopic();
 			const handler = new RecordingHandler();
 			const flume = flumes.open({
 				broker: {
@@ -402,7 +403,7 @@ describe(NatsBroker, () => {
 	describe("close", () => {
 		it("ends a connection that stops answering without waiting on the server", async () => {
 			using proxy = await FaultProxy.start(brokerUrl());
-			const { topic } = uniqueTestTopic();
+			const topic = uniqueTopic();
 			const broker = await brokers.connect({ servers: [proxy.url] });
 			await new Declarer(broker.topology).declare(declaration(topic));
 			proxy.silence();

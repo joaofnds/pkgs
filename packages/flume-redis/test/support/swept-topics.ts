@@ -111,7 +111,8 @@ export class SweptTopics {
 		const group = this.server.redriveGroupOf(chargeOf(topic));
 
 		await group.create();
-		await group.acknowledge(...(await group.read(acknowledged)));
+		const delivered = await group.read(acknowledged);
+		await group.acknowledge(...delivered);
 
 		return route;
 	}

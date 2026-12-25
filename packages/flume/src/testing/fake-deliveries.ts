@@ -39,11 +39,9 @@ export class FakeDeliveries {
 	}
 
 	async idle(): Promise<void> {
-		const { clock } = this.options.instance;
-
 		do {
 			await this.quiet();
-			await clock.turnEnd();
+			await this.options.instance.clock.turnEnd();
 		} while (this.running > 0);
 	}
 
@@ -98,16 +96,14 @@ export class FakeDeliveries {
 		entry: GroupEntry,
 		session: DeliverySession,
 	): DeliveryBinding {
-		const { connection } = this.options;
-
 		return {
 			isCurrent: () => {
-				connection.requireConfirming();
+				this.options.connection.requireConfirming();
 
 				return session.isCurrent();
 			},
 			settle: () => {
-				connection.requireConfirming();
+				this.options.connection.requireConfirming();
 				session.settle();
 			},
 			handBack: (delayMs) => session.handBack(delayMs),

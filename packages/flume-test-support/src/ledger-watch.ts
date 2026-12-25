@@ -39,9 +39,10 @@ export class LedgerWatch {
 	}
 
 	interruptUnsettled({ holdsSettled }: LedgerFault, key: string): void {
-		const { deliveries } = this.evidenceOf(key);
-		const settled = holdsSettled?.(this.destination, key) ?? deliveries.settled;
-		if (!settled) deliveries.interrupt();
+		const evidence = this.evidenceOf(key);
+		const settled =
+			holdsSettled?.(this.destination, key) ?? evidence.deliveries.settled;
+		if (!settled) evidence.deliveries.interrupt();
 	}
 
 	missing(emissions: readonly EmissionRecord[]): string[] {

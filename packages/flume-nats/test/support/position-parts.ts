@@ -14,17 +14,22 @@ export async function positionParts(
 	manager: JetStreamManager,
 	subscription: Subscription,
 ): Promise<readonly string[]> {
-	const { topic } = subscription;
 	const consumer = consumerName(subscription);
 	const parts = await Promise.all([
-		consumerOn(manager, { stream: topicStreamName(topic), consumer }),
-		consumerOn(manager, { stream: redriveStreamName(topic), consumer }),
+		consumerOn(manager, {
+			stream: topicStreamName(subscription.topic),
+			consumer,
+		}),
+		consumerOn(manager, {
+			stream: redriveStreamName(subscription.topic),
+			consumer,
+		}),
 		storedOn(manager, {
-			stream: parkingStreamName(topic),
+			stream: parkingStreamName(subscription.topic),
 			subject: parkingSubject(subscription),
 		}),
 		storedOn(manager, {
-			stream: redriveStreamName(topic),
+			stream: redriveStreamName(subscription.topic),
 			subject: redriveSubject(subscription),
 		}),
 	]);

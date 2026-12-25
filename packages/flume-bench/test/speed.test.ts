@@ -26,21 +26,21 @@ describe(speed, () => {
 		const storeMs = 500;
 		const broker = storingAfter(server.connect, storeMs, clock);
 
-		const { emitsPerSecond } = await runOnClock(
+		const measured = await runOnClock(
 			clock,
 			speed(speedControls(broker, clock)),
 		);
 
-		expect(emitsPerSecond).toBeCloseTo(2_000, -2);
+		expect(measured.emitsPerSecond).toBeCloseTo(2_000, -2);
 	});
 
 	it("measures how fast the events that waited are handled", async () => {
-		const { handledPerSecond } = await runOnClock(
+		const measured = await runOnClock(
 			clock,
 			speed(speedControls(server.connect, clock)),
 		);
 
-		expect(handledPerSecond).toBeGreaterThan(1_000);
+		expect(measured.handledPerSecond).toBeGreaterThan(1_000);
 	});
 
 	it.each([

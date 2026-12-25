@@ -106,7 +106,8 @@ export class SubscriptionPair {
 	async healthyReceives(): Promise<ConsumerEvidence> {
 		await this.publish(this.healthySub.topic, 2);
 
-		const received = (await this.healthyDelivery).body;
+		const message = await this.healthyDelivery;
+		const received = message.body;
 
 		return { received, status: this.healthyConsumer.lifetime.state.status };
 	}

@@ -500,9 +500,10 @@ describe(Flume, () => {
 			it("looks at no more messages than its limit, those it skips included", async () => {
 				const redriven = await flume.redrive(target, { limit: 2 });
 
+				const stillParked = await parkedPositions(flume, "charge");
 				expect({
 					redriven,
-					stillParked: (await parkedPositions(flume, "charge")).length,
+					stillParked: stillParked.length,
 				}).toEqual({
 					redriven: {
 						moved: 1,

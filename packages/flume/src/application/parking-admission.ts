@@ -11,8 +11,8 @@ import { ParkingRejectedError } from "./parking-rejected-error";
 export function admitParking({ topic, subscription }: RedrivenEntries): void {
 	active(topic, TopicEntry.decode);
 
-	const { settings } = active(subscription, SubscriptionEntry.decode);
-	if (settings.delivery === DeliveryMode.Broadcast) {
+	const entry = active(subscription, SubscriptionEntry.decode);
+	if (entry.settings.delivery === DeliveryMode.Broadcast) {
 		throw new ParkingRejectedError("broadcast");
 	}
 }

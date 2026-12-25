@@ -145,7 +145,8 @@ export class NatsContractServer implements BrokerServer {
 	}
 
 	async topicHeld(topic: Topic): Promise<boolean> {
-		return (await this.maybeStream(topic)) !== undefined;
+		const stream = await this.maybeStream(topic);
+		return stream !== undefined;
 	}
 
 	async topicLength(topic: Topic): Promise<number> {
@@ -159,12 +160,12 @@ export class NatsContractServer implements BrokerServer {
 	}
 
 	async pendingDeliveries(subscription: Subscription): Promise<number> {
-		const { num_ack_pending } = await this.manager.consumers.info(
+		const info = await this.manager.consumers.info(
 			topicStreamName(subscription.topic),
 			consumerName(subscription),
 		);
 
-		return num_ack_pending;
+		return info.num_ack_pending;
 	}
 
 	async deleteParking(subscription: Subscription): Promise<void> {
@@ -172,16 +173,17 @@ export class NatsContractServer implements BrokerServer {
 	}
 
 	async refuseParkingWrites(subscription: Subscription) {
-		const { streams } = this.manager;
 		const name = parkingStreamName(subscription.topic);
-		const {
-			config: { max_bytes, discard },
-		} = await streams.info(name);
+		const info = await this.manager.streams.info(name);
+		const { max_bytes, discard } = info.config;
 
-		await streams.update(name, { max_bytes: 1, discard: DiscardPolicy.New });
+		await this.manager.streams.update(name, {
+			max_bytes: 1,
+			discard: DiscardPolicy.New,
+		});
 
 		return async () => {
-			await streams.update(name, { max_bytes, discard });
+			await this.manager.streams.update(name, { max_bytes, discard });
 		};
 	}
 

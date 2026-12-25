@@ -357,8 +357,9 @@ describe(RedisBroker, () => {
 				const instance = createFlumeInstance({ clock: systemClock, random });
 				await brokers.connect({ instance, deduplication: true });
 
+				const names = await server.connections.namesOf(instance.id);
 				expect(
-					(await server.connections.namesOf(instance.id)).filter((name) =>
+					names.filter((name) =>
 						name.startsWith(`flume:${instance.id}:publish:`),
 					),
 				).toHaveLength(16);

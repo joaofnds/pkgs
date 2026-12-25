@@ -24,11 +24,11 @@ export class TopicCapacity {
 	) {}
 
 	govern(retentions: ReadonlyMap<string, TopicSettings>): void {
-		for (const [topicKey, { maxEntries }] of retentions) {
-			if (maxEntries === undefined) {
+		for (const [topicKey, settings] of retentions) {
+			if (settings.maxEntries === undefined) {
 				this.limits.delete(topicKey);
 			} else {
-				this.limits.set(topicKey, maxEntries);
+				this.limits.set(topicKey, settings.maxEntries);
 			}
 		}
 	}

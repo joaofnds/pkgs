@@ -9,7 +9,8 @@ export async function streamGroups(
 
 		return groups.map(({ name }) => String(name));
 	} catch (cause) {
-		if ((await client.exists(stream)) === 1) throw cause;
+		const existing = await client.exists(stream);
+		if (existing === 1) throw cause;
 
 		return [];
 	}

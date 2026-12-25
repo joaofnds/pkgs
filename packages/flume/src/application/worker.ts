@@ -113,10 +113,12 @@ export class Worker {
 		const workerSub = this.subscriptions.get(sub.key());
 		if (workerSub?.state.status !== "starting") return;
 
-		const { signal } = this.shutdown;
-
 		try {
-			const startPulling = await this.prepare(workerSub, settings, signal);
+			const startPulling = await this.prepare(
+				workerSub,
+				settings,
+				this.shutdown.signal,
+			);
 
 			startPulling();
 		} catch (cause) {

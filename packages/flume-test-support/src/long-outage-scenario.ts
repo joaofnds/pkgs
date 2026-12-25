@@ -106,9 +106,7 @@ class LongOutageRun {
 	}
 
 	private async run(): Promise<LongOutageEvidence> {
-		const { topic } = this.controls;
-
-		this.app.flume.topic(topic);
+		this.app.flume.topic(this.controls.topic);
 
 		const receipt = this.subscribeHeld();
 		const cache = this.subscribeBroadcast();
@@ -185,7 +183,8 @@ class LongOutageRun {
 				this.controls.clock,
 			);
 
-			return { ...(await this.emitWhileCut()), heldSlots: this.held };
+			const emitted = await this.emitWhileCut();
+			return { ...emitted, heldSlots: this.held };
 		} finally {
 			this.controls.restore();
 		}
@@ -222,13 +221,11 @@ class LongOutageRun {
 
 	/** An emit through the ledger leaves a record that grows the heap this run samples. */
 	private emitWindow(second: number): Promise<string[]> {
-		const { topic } = this.controls;
-
 		return Promise.all(
 			Array.from({ length: PUBLISH_WINDOW_MAX_COUNT }, (_, order) =>
 				outcomeOf(
-					this.app.flume.emit(topic, {
-						ledgerTopic: topic,
+					this.app.flume.emit(this.controls.topic, {
+						ledgerTopic: this.controls.topic,
 						ledgerKey: `outage-${second}-${order}`,
 					}),
 				),

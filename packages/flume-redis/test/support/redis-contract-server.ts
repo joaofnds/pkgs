@@ -105,12 +105,13 @@ export class RedisContractServer implements BrokerServer {
 		instanceId: string,
 	): Promise<void> {
 		const stream = topicStreamKey(subscription.topic);
-		const { group } = positionOf(subscription, instanceId);
+		const position = positionOf(subscription, instanceId);
 
 		try {
-			await this.inspector.xGroupDestroy(stream, group);
+			await this.inspector.xGroupDestroy(stream, position.group);
 		} catch (cause) {
-			if ((await this.inspector.exists(stream)) === 1) throw cause;
+			const existing = await this.inspector.exists(stream);
+			if (existing === 1) throw cause;
 		}
 	}
 
@@ -118,17 +119,18 @@ export class RedisContractServer implements BrokerServer {
 		subscription: Subscription,
 		instanceId: string,
 	): Promise<boolean> {
-		const { group } = positionOf(subscription, instanceId);
+		const position = positionOf(subscription, instanceId);
 		const groups = await streamGroups(
 			this.inspector,
 			topicStreamKey(subscription.topic),
 		);
 
-		return !groups.includes(group);
+		return !groups.includes(position.group);
 	}
 
 	async topicHeld(topic: Topic): Promise<boolean> {
-		return (await this.inspector.exists(topicStreamKey(topic))) === 1;
+		const existing = await this.inspector.exists(topicStreamKey(topic));
+		return existing === 1;
 	}
 
 	topicLength(topic: Topic): Promise<number> {
@@ -140,12 +142,12 @@ export class RedisContractServer implements BrokerServer {
 	}
 
 	async pendingDeliveries(subscription: Subscription): Promise<number> {
-		const { pending } = await this.inspector.xPending(
+		const summary = await this.inspector.xPending(
 			topicStreamKey(subscription.topic),
 			groupName(subscription),
 		);
 
-		return pending;
+		return summary.pending;
 	}
 
 	async deleteParking(subscription: Subscription): Promise<void> {

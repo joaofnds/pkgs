@@ -53,8 +53,12 @@ export class HeldFirstOrder {
 
 		await pollUntil(
 			"every order but the first is acknowledged",
-			async () =>
-				(await charge.pendingCount()) === 1 && (await charge.lag()) === 0,
+			async () => {
+				const pending = await charge.pendingCount();
+				const lag = await charge.lag();
+
+				return pending === 1 && lag === 0;
+			},
 			5_000,
 			new SystemClock(),
 		);

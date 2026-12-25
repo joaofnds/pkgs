@@ -52,11 +52,10 @@ export class TopicEntry extends TopologyEntry<TopicSettings> {
 	}
 
 	requireSameStrategy({ retention }: TopicDeclaration): void {
-		const { strategy } = this.settings;
-		if (strategy !== retention.strategy) {
+		if (this.settings.strategy !== retention.strategy) {
 			throw new TopologyMismatchError({
 				field: "strategy",
-				requirement: `the recorded ${strategy}, since a topic that needs another strategy is a new topic`,
+				requirement: `the recorded ${this.settings.strategy}, since a topic that needs another strategy is a new topic`,
 			});
 		}
 	}

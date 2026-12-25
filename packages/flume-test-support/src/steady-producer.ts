@@ -41,7 +41,8 @@ export class SteadyProducer {
 		this.stopped.resolve();
 		await this.running;
 
-		return (await Promise.all(this.failures)).flat();
+		const failuresOfEach = await Promise.all(this.failures);
+		return failuresOfEach.flat();
 	}
 
 	private async produce(): Promise<void> {

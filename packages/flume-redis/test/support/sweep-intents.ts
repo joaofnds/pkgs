@@ -41,7 +41,11 @@ export class SweepIntents {
 
 		await pollUntil(
 			"every intent is older than twice the period",
-			async () => (await this.server.timeMs()) - 2 * periodMs > lastAtMs,
+			async () => {
+				const nowMs = await this.server.timeMs();
+
+				return nowMs - 2 * periodMs > lastAtMs;
+			},
 			5_000,
 			new SystemClock(),
 		);
@@ -52,7 +56,8 @@ export class SweepIntents {
 		ageMs: number,
 		intent: Record<string, string>,
 	): Promise<void> {
-		const writtenAtMs = (await this.server.timeMs()) - ageMs;
+		const nowMs = await this.server.timeMs();
+		const writtenAtMs = nowMs - ageMs;
 
 		await this.server.client.xAdd(
 			sweepIntentKey(topic),

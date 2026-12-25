@@ -40,21 +40,21 @@ export const lifecycleCases = {
 			await consumerLifetime(fixture, { settled: 1, left: 2 });
 			await consumerLifetime(fixture, { settled: 3, left: 4 });
 
-			const { received } = await acknowledgingConsumer(fixture, {
+			const consumer = await acknowledgingConsumer(fixture, {
 				leaseMs: MIN_LEASE_MS,
 			});
 			await fixture.until(
 				"the last consumer receives what the earlier ones left unsettled",
 				() =>
 					[2, 4].every((message) =>
-						received.items.some(({ body }) => body[0] === message),
+						consumer.received.items.some(({ body }) => body[0] === message),
 					),
 				{ afterMs: MIN_LEASE_MS },
 			);
 
 			assertClaim({
 				claim: "the last consumer receives nothing an earlier one settled",
-				actual: received.items.map(({ body }) => body[0]).toSorted(),
+				actual: consumer.received.items.map(({ body }) => body[0]).toSorted(),
 				expected: [2, 4],
 			});
 		},

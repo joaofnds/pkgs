@@ -19,7 +19,8 @@ export class DeclaredStreams {
 	}
 
 	async hasGroup({ stream, group }: StreamGroup): Promise<boolean> {
-		if (!(await this.has(stream))) return false;
+		const exists = await this.has(stream);
+		if (!exists) return false;
 
 		const groups = await groupsOf(this.control, stream);
 

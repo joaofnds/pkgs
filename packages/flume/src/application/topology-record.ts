@@ -33,7 +33,8 @@ export class TopologyRecord {
 	async maybeEntry<E extends TopologyEntry>(
 		ref: EntryRef<E>,
 	): Promise<E | undefined> {
-		return (await this.maybeRecordedEntry(ref))?.entry;
+		const recorded = await this.maybeRecordedEntry(ref);
+		return recorded?.entry;
 	}
 
 	async maybeReadableEntry<E extends TopologyEntry>(
@@ -80,7 +81,8 @@ export class TopologyRecord {
 
 		await this.replace(ref, { current, next });
 
-		return !(await this.isRetired(ref));
+		const retired = await this.isRetired(ref);
+		return !retired;
 	}
 
 	async endingOf(subscription: Subscription): Promise<TopologyEndReason> {
@@ -96,6 +98,7 @@ export class TopologyRecord {
 	}
 
 	private async isRetired(ref: EntryRef<TopologyEntry>): Promise<boolean> {
-		return (await this.maybeEntry(ref))?.state === "retired";
+		const entry = await this.maybeEntry(ref);
+		return entry?.state === "retired";
 	}
 }

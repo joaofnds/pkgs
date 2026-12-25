@@ -278,18 +278,14 @@ describe(FakeBroker, () => {
 
 			it("ends its consumer of a deleted position as lost only once the connection is restored", async () => {
 				const charge = ordersSubscription("charge");
-				const { lifetime } = await consumeDeclared(
-					broker,
-					charge,
-					async () => {},
-				);
+				const consuming = await consumeDeclared(broker, charge, async () => {});
 				broker.dropConnection();
 				second.server.deletePosition(charge);
-				const whileDropped = lifetime.state;
+				const whileDropped = consuming.lifetime.state;
 
 				broker.restoreConnection();
 
-				expect([whileDropped, lifetime.state]).toEqual([
+				expect([whileDropped, consuming.lifetime.state]).toEqual([
 					{ status: "running" },
 					{
 						status: "terminal",

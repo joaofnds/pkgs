@@ -9,7 +9,7 @@ import { JetStreamInspector } from "./support/jetstream-inspector";
 import { OpenedFlumes } from "./support/opened-flumes";
 import { refreshCacheConsumerOf } from "./support/refresh-cache-consumer-of";
 import { refreshingCache } from "./support/refreshing-cache";
-import { uniqueTestTopic } from "./support/unique-test-topic";
+import { uniqueTopic } from "./support/unique-topic";
 
 const SWEPT = Retention.window({ maxAgeMs: 60_000 });
 const THRESHOLD_MS = broadcastThresholdMs(MIN_LEASE_MS);
@@ -35,7 +35,7 @@ describe(NatsBroker, () => {
 
 			it("leaves the server to remove a gone instance's consumer a threshold after its last ack wait, and keeps those of live instances", async () => {
 				await using flumes = new OpenedFlumes();
-				const { topic } = uniqueTestTopic();
+				const topic = uniqueTopic();
 				const consumers = new BroadcastConsumers(inspector, topic);
 				const probes = [new FakeProbe(), new FakeProbe()];
 				const live = probes.map((probe) =>
@@ -73,7 +73,7 @@ describe(NatsBroker, () => {
 
 			it("deletes the consumer of every instance of a retired broadcast subscription, a gone instance's included", async () => {
 				await using flumes = new OpenedFlumes();
-				const { topic } = uniqueTestTopic();
+				const topic = uniqueTopic();
 				const consumers = new BroadcastConsumers(inspector, topic);
 				const live = refreshingCache(flumes, { topic, retention: SWEPT });
 				await live.start();
@@ -89,7 +89,7 @@ describe(NatsBroker, () => {
 
 			it("keeps a live instance's consumer while its one slot stays busy past the threshold, and delivers again once the slot frees", async () => {
 				await using flumes = new OpenedFlumes();
-				const { topic } = uniqueTestTopic();
+				const topic = uniqueTopic();
 				const consumers = new BroadcastConsumers(inspector, topic);
 				using handler = new HeldHandler();
 				const probe = new FakeProbe();
@@ -101,7 +101,7 @@ describe(NatsBroker, () => {
 					slots: 1,
 				});
 				await busy.start();
-				const { created } = await consumers.infoOf(busy);
+				const info = await consumers.infoOf(busy);
 				const gone = await consumers.leaveBehind(GONE_INSTANCE);
 				await busy.emit(topic.name, "refresh");
 				await pollUntil(
@@ -114,7 +114,11 @@ describe(NatsBroker, () => {
 
 				await pollUntil(
 					"the consumer of the gone instance is deleted",
-					async () => !(await consumers.names()).includes(gone),
+					async () => {
+						const names = await consumers.names();
+
+						return !names.includes(gone);
+					},
 					REMOVED_WITHIN_MS,
 					systemClock,
 				);
@@ -130,7 +134,7 @@ describe(NatsBroker, () => {
 				);
 
 				expect({ created: kept.created, gaps: probe.gapCalls }).toEqual({
-					created,
+					created: info.created,
 					gaps: [],
 				});
 			}, 90_000);

@@ -89,8 +89,11 @@ export class RecordedPurge {
 	}: TopicSweep): Promise<SweepState | undefined> {
 		const stored = await this.records.read(topic);
 		const info = await this.maybeStreamInfo(topicStreamName(topic));
-		const timed =
-			info ?? (await this.maybeStreamInfo(parkingStreamName(topic)));
+		let timed = info;
+		if (timed === undefined) {
+			timed = await this.maybeStreamInfo(parkingStreamName(topic));
+		}
+
 		if (timed === undefined) return undefined;
 
 		return { stored, info, now: { nowMs: serverTimeMs(timed), periodMs } };
@@ -103,15 +106,15 @@ export class RecordedPurge {
 		intent: Intent,
 	): Promise<"completed" | "held"> {
 		const { topic, signal } = sweep;
-		const { manager } = this.session();
+		const session = this.session();
 		const recorded = intent.parkings;
-		const bounds = await purgeBounds(manager, sweep, info);
+		const bounds = await purgeBounds(session.manager, sweep, info);
 		if (signal.aborted) return "held";
 
 		if (info !== undefined) {
 			const purgeBelow = Math.min(intent.purgeBelow, bounds.purgeBelow);
 			const topicPurge = await steps.run(purgeOf(topicStreamName(topic)), () =>
-				purgeTopic(manager, topic, { ...bounds, purgeBelow }, signal),
+				purgeTopic(session.manager, topic, { ...bounds, purgeBelow }, signal),
 			);
 			if (topicPurge.status === "refused" || topicPurge.value === "stopped") {
 				return "held";
@@ -159,11 +162,11 @@ export class RecordedPurge {
 		});
 
 		const topicPurge = await this.purgePlanned(sweep, steps, plan);
-		const { expiries } = await this.purgeParkings(sweep, steps, parkings);
+		const purged = await this.purgeParkings(sweep, steps, parkings);
 
 		await this.recordPurged(sweep, { ...stored, sequence }, plan, {
 			topicPurge,
-			expiries,
+			expiries: purged.expiries,
 		});
 	}
 
@@ -204,16 +207,15 @@ export class RecordedPurge {
 		steps: PermittedSteps,
 		info: StreamInfo | undefined,
 	): Promise<PurgePlan> {
-		const { topic } = sweep;
 		const { connection, manager } = this.session();
 		const bounds = await purgeBounds(manager, sweep, info);
-		const parkings = steps.permitted(purgeOf(parkingStreamName(topic)))
+		const parkings = steps.permitted(purgeOf(parkingStreamName(sweep.topic)))
 			? bounds.parkings
 			: {};
 
 		if (
 			info === undefined ||
-			!steps.permitted(purgeOf(topicStreamName(topic)))
+			!steps.permitted(purgeOf(topicStreamName(sweep.topic)))
 		) {
 			return {
 				...bounds,
@@ -227,7 +229,7 @@ export class RecordedPurge {
 		return {
 			...bounds,
 			purgesTopic: true,
-			counts: await purgeGaps(connection, topic, bounds),
+			counts: await purgeGaps(connection, sweep.topic, bounds),
 			parkings,
 		};
 	}

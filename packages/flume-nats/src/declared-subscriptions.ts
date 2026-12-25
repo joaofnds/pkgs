@@ -10,11 +10,11 @@ export async function declaredSubscriptions(
 	manager: JetStreamManager,
 	topic: Topic,
 ): Promise<readonly SubscriptionAddress[]> {
-	const { state } = await manager.streams.info(TOPOLOGY_STREAM, {
+	const info = await manager.streams.info(TOPOLOGY_STREAM, {
 		subjects_filter: subscriptionEntriesFilter(topic),
 	});
 
-	return Object.keys(state.subjects ?? {}).flatMap(
+	return Object.keys(info.state.subjects ?? {}).flatMap(
 		(subject) => maybeSubscriptionOfEntrySubject(topic, subject) ?? [],
 	);
 }

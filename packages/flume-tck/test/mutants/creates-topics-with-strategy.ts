@@ -17,11 +17,12 @@ export class CreatesTopicsWithStrategy extends TopologyStoreDecorator {
 	}
 
 	override createTopic(declaration: TopicDeclaration): Promise<PresentTopic> {
-		const { maxAgeMs } = declaration.retention;
 		const retention =
 			this.strategy === "window"
-				? Retention.window({ maxAgeMs })
-				: Retention.untilAcknowledged({ maxAgeMs });
+				? Retention.window({ maxAgeMs: declaration.retention.maxAgeMs })
+				: Retention.untilAcknowledged({
+						maxAgeMs: declaration.retention.maxAgeMs,
+					});
 
 		return this.inner.createTopic(
 			new TopicDeclaration({ ...declaration, retention }),

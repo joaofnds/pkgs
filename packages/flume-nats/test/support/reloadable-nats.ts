@@ -58,12 +58,7 @@ export class ReloadableNats implements AsyncDisposable {
 		const label = environment.WORKSPACE_TEST_LABEL;
 		if (!label) throw new UnlabelledContainerError();
 
-		const { stdout: image } = await docker(
-			"compose",
-			"config",
-			"--images",
-			"nats",
-		);
+		const listed = await docker("compose", "config", "--images", "nats");
 		const directory = await mkdtemp(
 			join(environment.TMPDIR ?? tmpdir(), "flume-nats-reloadable-"),
 		);
@@ -80,16 +75,16 @@ export class ReloadableNats implements AsyncDisposable {
 				"127.0.0.1::4222",
 				"--volume",
 				`${directory}:/test-config:ro`,
-				image,
+				listed.stdout,
 				"-c",
 				"/test-config/nats.json",
 			);
 
 			container = started.stdout;
 
-			const { stdout: address } = await docker("port", container, "4222/tcp");
+			const published = await docker("port", container, "4222/tcp");
 			const server = new ReloadableNats({
-				url: `nats://${address}`,
+				url: `nats://${published.stdout}`,
 				container,
 				directory,
 				clock,
@@ -97,7 +92,11 @@ export class ReloadableNats implements AsyncDisposable {
 
 			await pollUntil(
 				"the reloadable NATS server is ready",
-				async () => (await server.log()).includes(READY),
+				async () => {
+					const log = await server.log();
+
+					return log.includes(READY);
+				},
 				READY_WITHIN_MS,
 				clock,
 			);
@@ -127,7 +126,11 @@ export class ReloadableNats implements AsyncDisposable {
 
 		await pollUntil(
 			"the NATS server reloads its configuration",
-			async () => (await this.reloads()) > before,
+			async () => {
+				const reloads = await this.reloads();
+
+				return reloads > before;
+			},
 			RELOADED_WITHIN_MS,
 			this.clock,
 		);
@@ -143,13 +146,14 @@ export class ReloadableNats implements AsyncDisposable {
 	}
 
 	private async reloads(): Promise<number> {
-		return (await this.log()).split(RELOADED).length - 1;
+		const log = await this.log();
+		return log.split(RELOADED).length - 1;
 	}
 
 	private async log(): Promise<string> {
-		const { stderr } = await docker("logs", this.container);
+		const logs = await docker("logs", this.container);
 
-		return stderr;
+		return logs.stderr;
 	}
 }
 

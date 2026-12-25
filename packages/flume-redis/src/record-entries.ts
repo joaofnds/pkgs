@@ -85,7 +85,8 @@ export class RecordEntries {
 	private async index(subscription: SubscriptionAddress): Promise<void> {
 		const index = subscriptionIndexKey(subscription.topic);
 		const member = groupName(subscription);
-		if ((await this.control.sIsMember(index, member)) === 1) return;
+		const indexed = await this.control.sIsMember(index, member);
+		if (indexed === 1) return;
 
 		await this.control.sAdd(index, member);
 	}

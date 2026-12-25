@@ -45,12 +45,12 @@ describe(maybeInstancePositionOfGroup, () => {
 	const orders = new Topic("orders");
 
 	it("reads the subscription and instance of a broadcast group", () => {
-		const { group } = positionOf(
+		const position = positionOf(
 			refreshCacheSubscription(DeliveryMode.Broadcast),
 			FIRST,
 		);
 
-		expect(maybeInstancePositionOfGroup(orders, group)).toEqual({
+		expect(maybeInstancePositionOfGroup(orders, position.group)).toEqual({
 			subscription: new SubscriptionAddress({
 				topic: orders,
 				namespace: "billing",
@@ -85,9 +85,11 @@ describe(maybeSubscriptionOfPosition, () => {
 		["a competing group", DeliveryMode.Competing],
 		["one instance's broadcast group", DeliveryMode.Broadcast],
 	])("reads the subscription whose position %s is", (_, delivery) => {
-		const { group } = positionOf(refreshCacheSubscription(delivery), FIRST);
+		const position = positionOf(refreshCacheSubscription(delivery), FIRST);
 
-		expect(maybeSubscriptionOfPosition(orders, group)).toEqual(refreshCache);
+		expect(maybeSubscriptionOfPosition(orders, position.group)).toEqual(
+			refreshCache,
+		);
 	});
 
 	it.each([

@@ -69,17 +69,16 @@ export class TopicCleanup {
 	}
 
 	async clean(turn: SweepTurn): Promise<void> {
-		const { topic } = turn;
-		const recorded = await this.record.maybeEntry(topicEntry(topic));
+		const recorded = await this.record.maybeEntry(topicEntry(turn.topic));
 		if (recorded?.state === "retired") {
 			return this.whilePermitted({
-				topic,
-				step: `delete retired topic ${topic.name}`,
-				work: () => this.deleteRetired(topic),
+				topic: turn.topic,
+				step: `delete retired topic ${turn.topic.name}`,
+				work: () => this.deleteRetired(turn.topic),
 			});
 		}
 
-		const listed = await this.listed(topic);
+		const listed = await this.listed(turn.topic);
 
 		for (const { subscription, entry } of listed) {
 			if (entry.state === "retired") {
@@ -87,7 +86,7 @@ export class TopicCleanup {
 			}
 		}
 
-		await this.removeDeadPositions(topic, listed);
+		await this.removeDeadPositions(turn.topic, listed);
 		await this.removeExpired(
 			{ ...turn, retention: recorded?.settings ?? turn.retention },
 			listed,
@@ -95,21 +94,20 @@ export class TopicCleanup {
 	}
 
 	private async deleteRetired(topic: Topic): Promise<void> {
-		const { topology } = this.options;
+		const subscriptions = await this.options.topology.listSubscriptions(topic);
 
-		for (const subscription of await topology.listSubscriptions(topic)) {
-			await topology.deletePosition(subscription);
+		for (const subscription of subscriptions) {
+			await this.options.topology.deletePosition(subscription);
 		}
 
-		await topology.deleteTopic(topic);
+		await this.options.topology.deleteTopic(topic);
 	}
 
 	private async listed(topic: Topic): Promise<readonly ListedSubscription[]> {
+		const subscriptions = await this.options.topology.listSubscriptions(topic);
 		const listed: ListedSubscription[] = [];
 
-		for (const subscription of await this.options.topology.listSubscriptions(
-			topic,
-		)) {
+		for (const subscription of subscriptions) {
 			const entry = await this.maybeEntryOf(subscription);
 			if (entry) listed.push({ subscription, entry });
 		}

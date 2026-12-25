@@ -12,7 +12,8 @@ export function observeFailure(error: unknown): FailureObservation {
 
 function observeError(error: Error): FailureObservation {
 	try {
-		const { stack } = error;
+		const stack = error.stack;
+
 		return Object.freeze({
 			name: String(error.name),
 			message: messageOf(error),

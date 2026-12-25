@@ -47,10 +47,9 @@ export class InstancePositions {
 	}
 
 	async delete(position: InstancePosition): Promise<void> {
-		const { topic } = position.subscription;
-		const stream = topicStreamKey(topic);
+		const stream = topicStreamKey(position.subscription.topic);
 
-		await this.permissions.attempt(topic, (steps) =>
+		await this.permissions.attempt(position.subscription.topic, (steps) =>
 			steps.run(`delete broadcast positions of ${stream}`, () =>
 				destroyGroup(this.control, {
 					stream,
@@ -64,11 +63,14 @@ export class InstancePositions {
 		const stream = topicStreamKey(topic);
 		const positions: ObservedPosition[] = [];
 
-		for (const { name } of await groupsOf(this.control, stream)) {
-			const position = maybeInstancePositionOfGroup(topic, name);
+		for (const group of await groupsOf(this.control, stream)) {
+			const position = maybeInstancePositionOfGroup(topic, group.name);
 			if (position === undefined) continue;
 
-			const consumers = await this.maybeConsumersOf({ stream, group: name });
+			const consumers = await this.maybeConsumersOf({
+				stream,
+				group: group.name,
+			});
 			if (consumers === undefined) continue;
 
 			const activity = activityOf(consumers, position.instanceId);

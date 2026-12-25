@@ -68,9 +68,9 @@ export class TopicStreams {
 	}
 
 	async inspect(declaration: TopicDeclaration): Promise<BrokerResource> {
-		const { streams } = this.session().manager;
+		const session = this.session();
 		const info = await this.requests.maybeMissing(() =>
-			streams.info(topicStreamName(declaration.topic)),
+			session.manager.streams.info(topicStreamName(declaration.topic)),
 		);
 		if (info === undefined) return { kind: "absent" };
 
@@ -78,16 +78,16 @@ export class TopicStreams {
 	}
 
 	async create(declaration: TopicDeclaration): Promise<PresentTopic> {
-		const { streams } = this.session().manager;
+		const session = this.session();
 		const name = topicStreamName(declaration.topic);
 		const info = await this.requests.ensureExists({
 			create: () =>
-				streams.add({
+				session.manager.streams.add({
 					name,
 					subjects: [topicSubject(declaration.topic)],
 					...this.config(declaration),
 				}),
-			read: () => streams.info(name),
+			read: () => session.manager.streams.info(name),
 			lost: ["messages"],
 		});
 
@@ -95,9 +95,9 @@ export class TopicStreams {
 	}
 
 	async reconcile(declaration: TopicDeclaration): Promise<void> {
-		const { streams } = this.session().manager;
+		const session = this.session();
 		const updated = await this.requests.maybeMissing(() =>
-			streams.update(
+			session.manager.streams.update(
 				topicStreamName(declaration.topic),
 				this.config(declaration),
 			),
@@ -108,25 +108,29 @@ export class TopicStreams {
 	}
 
 	subscriptions(topic: Topic): Promise<readonly SubscriptionAddress[]> {
-		const { manager } = this.session();
+		const session = this.session();
 
-		return this.requests.send(() => declaredSubscriptions(manager, topic));
+		return this.requests.send(() =>
+			declaredSubscriptions(session.manager, topic),
+		);
 	}
 
 	async delete(topic: Topic): Promise<void> {
-		const { streams } = this.session().manager;
+		const session = this.session();
 
 		for (const stream of [
 			topicStreamName(topic),
 			parkingStreamName(topic),
 			redriveStreamName(topic),
 		]) {
-			await this.requests.maybeMissing(() => streams.delete(stream));
+			await this.requests.maybeMissing(() =>
+				session.manager.streams.delete(stream),
+			);
 		}
 
 		for (const filter of [gapRecordSubject(topic), lossRecordSubject(topic)]) {
 			await this.requests.maybeMissing(() =>
-				streams.purge(TOPOLOGY_STREAM, { filter }),
+				session.manager.streams.purge(TOPOLOGY_STREAM, { filter }),
 			);
 		}
 	}

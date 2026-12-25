@@ -46,6 +46,7 @@ import { RecordStream } from "./support/record-stream";
 import { storedAtServerMs } from "./support/stored-at-server-ms";
 import { SubscriptionStreams } from "./support/subscription-streams";
 import { uniqueTestTopic } from "./support/unique-test-topic";
+import { uniqueTopic } from "./support/unique-topic";
 import { untilWaitingPast } from "./support/until-waiting-past";
 
 const random = new SystemRandom();
@@ -74,11 +75,12 @@ describe(NatsBroker, () => {
 				topic: token,
 				subscription: "shipping.label_void",
 			});
-			const [first] = await own.park("first");
+			const first = await own.park("first");
 			await sibling.park("sibling");
-			const [second] = await own.park("second");
+			const second = await own.park("second");
 			await sibling.park("sibling");
-			const [third] = await own.park("third", "fourth");
+			const third = await own.park("third");
+			await own.park("fourth");
 
 			const page = await broker.parking.list(
 				labelPrintOf(topic),
@@ -120,9 +122,8 @@ describe(NatsBroker, () => {
 				allow_direct: false,
 			});
 			const broker = await brokers.connect();
-			const [position] = await labelPrintStreams(inspector, token).park(
-				"parked",
-			);
+			const labelPrint = labelPrintStreams(inspector, token);
+			const position = await labelPrint.park("parked");
 
 			const page = await broker.parking.list(
 				labelPrintOf(topic),
@@ -141,10 +142,9 @@ describe(NatsBroker, () => {
 
 		describe("when its user may not read the parking stream", () => {
 			it("refuses as permission, keeping the server's error", async () => {
-				const { topic } = uniqueTestTopic();
-				await new Declarer((await brokers.connect()).topology).declare(
-					declaration(topic),
-				);
+				const topic = uniqueTopic();
+				const unrestricted = await brokers.connect();
+				await new Declarer(unrestricted.topology).declare(declaration(topic));
 				const broker = await brokers.connect({
 					authenticator: asUser("noparking"),
 				});
@@ -165,7 +165,7 @@ describe(NatsBroker, () => {
 
 		describe("when its signal has aborted", () => {
 			it("rejects with its reason", async () => {
-				const { topic } = uniqueTestTopic();
+				const topic = uniqueTopic();
 				const broker = await brokers.connect();
 				await new Declarer(broker.topology).declare(declaration(topic));
 				const reason = new Error("the operator cancelled the listing");
@@ -244,7 +244,7 @@ describe(NatsBroker, () => {
 		});
 
 		it("moves the page's chosen entries oldest first onto the subscription's redrive subject and deletes them from its parking", async () => {
-			await labelPrint.park("first", "second", "third");
+			await labelPrint.parkEach("first", "second", "third");
 
 			const outcome = await broker.parking.redrive(
 				labelPrintOf(topic),
@@ -283,7 +283,7 @@ describe(NatsBroker, () => {
 		});
 
 		it("leaves an entry its rules skip parked and returns it", async () => {
-			await labelPrint.park("poison", "healthy");
+			await labelPrint.parkEach("poison", "healthy");
 
 			const outcome = await broker.parking.redrive(
 				labelPrintOf(topic),
@@ -307,7 +307,7 @@ describe(NatsBroker, () => {
 		});
 
 		it("starts after the listed position it is given", async () => {
-			await labelPrint.park("first", "second", "third");
+			await labelPrint.parkEach("first", "second", "third");
 			const [first] = await broker.parking.list(
 				labelPrintOf(topic),
 				{ limit: 1 },
@@ -359,7 +359,7 @@ describe(NatsBroker, () => {
 
 		it("moves each entry once while other brokers redrive the same parking", async () => {
 			const frames = Array.from({ length: 30 }, (_, i) => `frame ${i}`);
-			await labelPrint.park(...frames);
+			await labelPrint.parkEach(...frames);
 			const others = await Promise.all([
 				brokers.connect(),
 				brokers.connect(),
@@ -370,9 +370,10 @@ describe(NatsBroker, () => {
 				others.map((other) => movedUntilEmpty(other, labelPrintOf(topic))),
 			);
 
+			const redriven = await labelPrint.redriven();
 			expect({
 				moved: moved.reduce((sum, count) => sum + count, 0),
-				redriven: (await labelPrint.redriven()).toSorted(),
+				redriven: redriven.toSorted(),
 				parked: await labelPrint.parked(),
 			}).toEqual({
 				moved: frames.length,
@@ -645,7 +646,7 @@ describe(NatsBroker, () => {
 
 		describe("when its signal aborts between two entries", () => {
 			it("rejects with its reason, moving no further entry", async () => {
-				await labelPrint.park("first", "second");
+				await labelPrint.parkEach("first", "second");
 				const caller = new AbortController();
 				const reason = new Error("the operator cancelled the redrive");
 

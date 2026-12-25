@@ -104,13 +104,11 @@ async function storeOnce(
 ): Promise<void> {
 	if (!link.isOpen) throw new PublishRefusedError("disconnected", emit.eventId);
 
-	const { connection } = link;
-
 	const [, streamType, stored, marker] = await Promise.all([
-		connection.watch([emit.marker, emit.entry]),
-		connection.type(emit.stream),
-		readStoredEntry(connection, emit.entry),
-		connection.get(emit.marker),
+		link.connection.watch([emit.marker, emit.entry]),
+		link.connection.type(emit.stream),
+		readStoredEntry(link.connection, emit.entry),
+		link.connection.get(emit.marker),
 	]);
 	if (stored.kind === "absent") {
 		throw new PublishRejectedError("lost", emit.eventId);
@@ -127,12 +125,12 @@ async function storeOnce(
 
 	if (marker === null) {
 		await appendWithMarker(
-			connection,
+			link.connection,
 			emit,
 			entry.settings.deduplicationWindowMs,
 		);
 	} else {
-		await markAgainForConfirmation(connection, emit);
+		await markAgainForConfirmation(link.connection, emit);
 	}
 }
 

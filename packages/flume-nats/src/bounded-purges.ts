@@ -55,13 +55,13 @@ export async function purgeParkings(
 		const subscription = maybeSubscriptionOfConsumer(topic, consumer);
 		if (subscription === undefined) continue;
 
-		const { purged } = await manager.streams.purge(parkingStreamName(topic), {
+		const purge = await manager.streams.purge(parkingStreamName(topic), {
 			filter: parkingSubject(subscription),
 			seq,
 		});
 
-		if (purged > 0) {
-			expiries.push({ subscription, count: purged, bound: "exact" });
+		if (purge.purged > 0) {
+			expiries.push({ subscription, count: purge.purged, bound: "exact" });
 		}
 	}
 

@@ -128,8 +128,9 @@ describe(NatsRetentionSweep, () => {
 			await orders.publish(25_001);
 			const purges: (PurgeOpts | undefined)[] = [];
 
+			const storedAtMs = await orders.storedAt(25_001);
 			await recordingPurges(inspector, purges).sweep(
-				topicSweep(topic, (await orders.storedAt(25_001)) + 1, {
+				topicSweep(topic, storedAtMs + 1, {
 					periodMs: SHORT_PERIOD_MS,
 				}),
 			);

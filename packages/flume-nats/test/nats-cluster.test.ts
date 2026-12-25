@@ -46,7 +46,7 @@ describe(NatsCluster, () => {
 	it("replicates a stream of three replicas on its three servers", async () => {
 		await using n1 = await clusterInspector([await cluster.url("n1")]);
 
-		const { cluster: placement } = await n1.manager.streams.add({
+		const created = await n1.manager.streams.add({
 			name: "replicated",
 			subjects: ["replicated.>"],
 			num_replicas: 3,
@@ -54,8 +54,8 @@ describe(NatsCluster, () => {
 
 		expect(
 			[
-				placement?.leader,
-				...(placement?.replicas ?? []).map((r) => r.name),
+				created.cluster?.leader,
+				...(created.cluster?.replicas ?? []).map((r) => r.name),
 			].toSorted(),
 		).toEqual(["n1", "n2", "n3"]);
 	});
@@ -149,11 +149,12 @@ describe(NatsCluster, () => {
 				),
 		);
 
+		const reply = await n2.connection.request("$JS.API.INFO", "", {
+			timeout: 5_000,
+		});
 		expect({
 			whilePaused,
-			afterwards: (
-				await n2.connection.request("$JS.API.INFO", "", { timeout: 5_000 })
-			).json<{ readonly type: string }>().type,
+			afterwards: reply.json<{ readonly type: string }>().type,
 		}).toEqual({
 			whilePaused: expect.any(TimeoutError),
 			afterwards: "io.nats.jetstream.api.v1.account_info_response",

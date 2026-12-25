@@ -26,8 +26,12 @@ export class LossCheckingConsumer implements Consumer {
 		deliver: (msg: DeliveredMessage) => Promise<void>,
 		signal: AbortSignal,
 	): Promise<PreparedConsumer> {
-		const { consumer } = this.options;
-		const prepared = await consumer.prepare(sub, terms, deliver, signal);
+		const prepared = await this.options.consumer.prepare(
+			sub,
+			terms,
+			deliver,
+			signal,
+		);
 
 		return new LossCheckedReader(prepared, { ...this.options, sub });
 	}

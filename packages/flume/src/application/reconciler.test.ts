@@ -52,9 +52,12 @@ describe(Reconciler, () => {
 		it("reports the topic as retired, leaving its entry so", async () => {
 			store.interruptTopicChange(() => retireTopic(server, "orders"));
 
-			const { endedTopics } = await new Reconciler(store).reconcile(changed);
+			const reconciled = await new Reconciler(store).reconcile(changed);
 
-			expect({ endedTopics, entry: server.topicEntry("orders") }).toEqual({
+			expect({
+				endedTopics: reconciled.endedTopics,
+				entry: server.topicEntry("orders"),
+			}).toEqual({
 				endedTopics: [{ topic: orders, reason: "retired" }],
 				entry: expect.objectContaining({ state: "retired" }),
 			});

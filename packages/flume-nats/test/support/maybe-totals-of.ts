@@ -9,5 +9,6 @@ export async function maybeTotalsOf(
 	retention: RetentionSweep,
 	subscription: SubscriptionAddress,
 ): Promise<GapTotals | undefined> {
-	return (await maybeGapsOf(retention, subscription))?.totals;
+	const gaps = await maybeGapsOf(retention, subscription);
+	return gaps?.totals;
 }

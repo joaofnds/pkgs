@@ -43,14 +43,16 @@ export class SubscriptionStreams {
 		});
 	}
 
-	async park(...frames: string[]): Promise<string[]> {
-		return Array.fromAsync(frames, async (frame) => {
-			const { seq } = await this.inspector.client.publish(
-				this.parkingSubject,
-				frame,
-			);
-			return String(seq);
-		});
+	async park(frame: string): Promise<string> {
+		const published = await this.inspector.client.publish(
+			this.parkingSubject,
+			frame,
+		);
+		return String(published.seq);
+	}
+
+	async parkEach(...frames: string[]): Promise<void> {
+		for (const frame of frames) await this.park(frame);
 	}
 
 	async redrive(frame: string | Uint8Array, msgID?: string): Promise<void> {

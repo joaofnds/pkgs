@@ -17,17 +17,16 @@ export class ServiceRun {
 		private readonly options: RunOptions,
 		{ id, sleep }: { readonly id: string; readonly sleep: Sleep },
 	) {
-		const { isolated } = options;
 		const label = `pkgs.test-run=${id}`;
 
 		this.env = {
 			...process.env,
 			WORKSPACE_TEST_LABEL: label,
-			...(isolated && {
-				COMPOSE_PROJECT_NAME: `pkgs-test-${isolated.service}-${id}`,
+			...(options.isolated && {
+				COMPOSE_PROJECT_NAME: `pkgs-test-${options.isolated.service}-${id}`,
 			}),
 		};
-		this.services = new ComposeServices(this.env, isolated);
+		this.services = new ComposeServices(this.env, options.isolated);
 		this.leftovers = new LabelledLeftovers(label, sleep);
 	}
 
@@ -55,7 +54,8 @@ export class ServiceRun {
 		const started = await this.finished(this.services.up());
 		if (started !== 0 || this.interruption) return started;
 
-		const env = { ...this.env, ...(await this.brokerUrls()) };
+		const brokerUrls = await this.brokerUrls();
+		const env = { ...this.env, ...brokerUrls };
 		if (this.interruption) return started;
 
 		return this.finished(
@@ -79,10 +79,10 @@ export class ServiceRun {
 	}
 
 	private async brokerUrls(): Promise<NodeJS.ProcessEnv> {
-		const { isolated } = this.options;
-		if (!isolated) return {};
+		if (!this.options.isolated) return {};
 
-		const urls = (await this.services.urls(isolated)).join(" ");
+		const listed = await this.services.urls(this.options.isolated);
+		const urls = listed.join(" ");
 
 		console.log(`Test fixture ${this.env.COMPOSE_PROJECT_NAME} at ${urls}`);
 

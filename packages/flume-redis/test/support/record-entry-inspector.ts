@@ -12,10 +12,8 @@ export class RecordEntryInspector {
 	}
 
 	async retire(key: string): Promise<void> {
-		await this.client.set(
-			key,
-			JSON.stringify({ ...(await this.at(key)), state: "retired" }),
-		);
+		const entry = await this.at(key);
+		await this.client.set(key, JSON.stringify({ ...entry, state: "retired" }));
 	}
 
 	async rewriteUnchanged(key: string): Promise<void> {

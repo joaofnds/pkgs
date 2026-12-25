@@ -82,11 +82,10 @@ export class FakeBroker implements Broker {
 		readonly instance: FlumeInstance,
 		readonly server: FakeServerState,
 	) {
-		const { id } = instance;
 		const clock = server.adoptClock(instance.clock);
 
 		this.clock = clock;
-		this.connection = new FakeConnection(id);
+		this.connection = new FakeConnection(instance.id);
 		this.topologyFaults = new TopologyFaults(this.connection);
 		this.topology = new FakeTopologyStore(
 			server,
@@ -111,7 +110,9 @@ export class FakeBroker implements Broker {
 		});
 
 		server.observeLosses(({ affects, instanceId }) => {
-			if (instanceId === undefined || instanceId === id) this.lose(affects);
+			if (instanceId === undefined || instanceId === instance.id) {
+				this.lose(affects);
+			}
 		});
 	}
 

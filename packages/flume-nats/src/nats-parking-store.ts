@@ -107,10 +107,10 @@ export class NatsParkingStore implements ParkingStore {
 	}
 
 	private entryAt(subject: string, signal: AbortSignal): Promise<StoredEntry> {
-		const { manager } = this.session();
+		const session = this.session();
 		const { clock, random } = this.instance;
 
-		return untilAnswered(() => readStoredEntry(manager, subject), {
+		return untilAnswered(() => readStoredEntry(session.manager, subject), {
 			clock,
 			random,
 			signal,

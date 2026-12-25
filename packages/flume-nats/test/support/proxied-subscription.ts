@@ -12,7 +12,7 @@ import { ReceivedDelivery } from "../../src/test-support/received-delivery";
 import { RecordingBrokerProbe } from "../../src/test-support/recording-broker-probe";
 import { declaration } from "./declaration";
 import { OpenedBrokers } from "./opened-brokers";
-import { uniqueTestTopic } from "./unique-test-topic";
+import { uniqueTopic } from "./unique-topic";
 
 const systemClock = new SystemClock();
 const random = new SystemRandom();
@@ -45,7 +45,7 @@ export class ProxiedSubscription implements AsyncDisposable {
 	}
 
 	static async through(proxy: FaultProxy): Promise<ProxiedSubscription> {
-		const { topic } = uniqueTestTopic();
+		const topic = uniqueTopic();
 		const declared = declaration(topic);
 		const probe = new RecordingBrokerProbe();
 		const delivery = new ReceivedDelivery();
@@ -91,7 +91,8 @@ export class ProxiedSubscription implements AsyncDisposable {
 			new EventId({ producer: "billing", value: "e-2" }),
 		);
 
-		return (await this.delivery.message).body;
+		const message = await this.delivery.message;
+		return message.body;
 	}
 
 	[Symbol.asyncDispose](): Promise<void> {

@@ -140,9 +140,10 @@ describe(RedisRetentionSweep, () => {
 				.map(({ args }) => args)
 				.filter(([name, stream]) => name === "XTRIM" && stream === parking);
 
+			const ids = await harness.server.streams.ids(parking);
 			expect({
 				trims,
-				remaining: (await harness.server.streams.ids(parking)).length,
+				remaining: ids.length,
 				expired: await harness.sweeps.maybeExpiredOf(chargeOf(topic)),
 			}).toEqual({
 				trims: [

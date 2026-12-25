@@ -108,7 +108,11 @@ export class RetiredOrders {
 	async untilOnlyRecordLeft(): Promise<void> {
 		await this.until(
 			"the publish markers and acknowledged trim throttles expire",
-			async () => (await this.keys()).length === this.recordKeys.length,
+			async () => {
+				const keys = await this.keys();
+
+				return keys.length === this.recordKeys.length;
+			},
 		);
 	}
 

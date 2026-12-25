@@ -58,10 +58,10 @@ import { RedisTransactions } from "./redis-transactions";
 import { NODE_SIZE_SETTINGS, requireBoundedNodeSize } from "./stream-node-size";
 import { confirmationOf } from "./write-confirmation";
 
-export function redisBroker(options: RedisBrokerOptions): BrokerFactory {
-	const { probe = new LoggingBrokerProbe(new ConsoleProbeLogger(console)) } =
-		options;
-
+export function redisBroker({
+	probe = new LoggingBrokerProbe(new ConsoleProbeLogger(console)),
+	...options
+}: RedisBrokerOptions): BrokerFactory {
 	return (instance) =>
 		new RedisBroker(instance, { ...options, probe }, new SystemClock());
 }

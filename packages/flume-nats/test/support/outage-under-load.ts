@@ -14,7 +14,7 @@ import { JetStreamInspector } from "./jetstream-inspector";
 import { OpenedFlumes } from "./opened-flumes";
 import { outBytesAcrossOutage } from "./out-bytes-across-outage";
 import { RecordedDials } from "./recorded-dials";
-import { uniqueTestTopic } from "./unique-test-topic";
+import { uniqueTopic } from "./unique-topic";
 
 const systemClock = new SystemClock();
 
@@ -33,7 +33,7 @@ export async function outageUnderLoad(
 	using handler = new HeldHandler();
 	const clock = new FakeClock();
 	const dials = new RecordedDials();
-	const { topic } = uniqueTestTopic();
+	const topic = uniqueTopic();
 	const flume = flumes.adopt(
 		new Flume({
 			namespace: "billing",
@@ -78,13 +78,11 @@ export async function outageUnderLoad(
 	proxy.acceptNew();
 
 	const bytesAtReconnect = await outage.reconnected;
-	const { state } = await inspector.manager.streams.info(
-		topicStreamName(topic),
-	);
+	const info = await inspector.manager.streams.info(topicStreamName(topic));
 
 	return {
 		outcomes,
-		storedDuringOutage: state.messages - slots,
+		storedDuringOutage: info.state.messages - slots,
 		bytesSentDuringOutage: bytesAtReconnect - bytesAtDisconnect,
 	};
 }

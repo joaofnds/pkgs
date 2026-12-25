@@ -21,14 +21,14 @@ export class ParkedMessages {
 		{ from, limit }: ParkedRange,
 		signal: AbortSignal,
 	): Promise<readonly StoredMsg[]> {
-		const { manager } = this.session();
+		const session = this.session();
 		const { clock, random } = this.instance;
 		const messages: StoredMsg[] = [];
 		let next = from;
 
 		while (messages.length < limit) {
 			const message = await untilAnswered(
-				() => maybeFirstParked(manager, subscription, next),
+				() => maybeFirstParked(session.manager, subscription, next),
 				{ clock, random, signal },
 			);
 			if (message === undefined) break;

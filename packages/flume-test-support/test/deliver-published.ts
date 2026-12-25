@@ -11,9 +11,12 @@ export function deliverPublished(
 	} = {},
 ) {
 	const sub = options.sub ?? route();
-	const { body } = broker.publishedTo(options.from ?? sub.topic)[
+	const published = broker.publishedTo(options.from ?? sub.topic)[
 		options.index ?? 0
 	];
 
-	return broker.deliverFresh(sub, { id: `record-${options.index ?? 0}`, body });
+	return broker.deliverFresh(sub, {
+		id: `record-${options.index ?? 0}`,
+		body: published.body,
+	});
 }

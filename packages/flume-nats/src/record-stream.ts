@@ -41,10 +41,10 @@ export class RecordStream {
 	}
 
 	async read(address: TopologyEntryAddress): Promise<StoredEntry> {
-		const { manager } = this.session();
+		const session = this.session();
 
 		return this.requests.send(() =>
-			readStoredEntry(manager, entrySubject(address)),
+			readStoredEntry(session.manager, entrySubject(address)),
 		);
 	}
 
@@ -52,7 +52,9 @@ export class RecordStream {
 		address: TopologyEntryAddress,
 		entryAt: EntryAt,
 	): Promise<Bytes> {
-		const info = (await this.maybeInfo()) ?? (await this.createStream());
+		let info = await this.maybeInfo();
+		if (info === undefined) info = await this.createStream();
+
 		const entry = entryAt(serverTimeMs(info));
 		if (await this.write(address, entry, { over: 0 })) return entry;
 
@@ -68,9 +70,9 @@ export class RecordStream {
 		address: TopologyEntryAddress,
 		{ current, next }: EntryReplacement,
 	): Promise<boolean> {
-		const { manager } = this.session();
+		const session = this.session();
 		const stored = await this.requests.maybeMissing(() =>
-			maybeLastOnSubject(manager, {
+			maybeLastOnSubject(session.manager, {
 				stream: TOPOLOGY_STREAM,
 				subject: entrySubject(address),
 			}),
@@ -83,18 +85,18 @@ export class RecordStream {
 	}
 
 	private createStream(): Promise<StreamInfo> {
-		const { streams } = this.session().manager;
+		const session = this.session();
 
 		return this.requests.ensureExists({
 			create: () =>
-				streams.add({
+				session.manager.streams.add({
 					...this.shared.created,
 					name: TOPOLOGY_STREAM,
 					subjects: [`${TOPOLOGY_STREAM}.>`],
 					max_msgs_per_subject: 1,
 					discard: DiscardPolicy.New,
 				}),
-			read: () => streams.info(TOPOLOGY_STREAM),
+			read: () => session.manager.streams.info(TOPOLOGY_STREAM),
 			lost: ["messages"],
 		});
 	}

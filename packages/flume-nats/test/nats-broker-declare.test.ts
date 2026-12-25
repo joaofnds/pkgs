@@ -41,6 +41,7 @@ import { longestNames } from "./support/longest-names";
 import { OpenedBrokers } from "./support/opened-brokers";
 import { RecordStream } from "./support/record-stream";
 import { uniqueTestTopic } from "./support/unique-test-topic";
+import { uniqueTopic } from "./support/unique-topic";
 
 const systemClock = new SystemClock();
 const random = new SystemRandom();
@@ -63,7 +64,7 @@ describe(NatsBroker, () => {
 
 	describe("declare", () => {
 		it("creates the record stream holding one entry per subject", async () => {
-			const { topic } = uniqueTestTopic();
+			const topic = uniqueTopic();
 			await record.delete();
 			const broker = await brokers.connect();
 
@@ -118,9 +119,8 @@ describe(NatsBroker, () => {
 
 			await new Declarer(broker.topology).declare(declaration(topic));
 
-			expect((await inspector.streamConfig(streamOf(token))).allow_direct).toBe(
-				false,
-			);
+			const config = await inspector.streamConfig(streamOf(token));
+			expect(config.allow_direct).toBe(false);
 		});
 
 		it("creates the subscription's redrive consumer on its own redrive subject, from the start", async () => {
@@ -193,9 +193,8 @@ describe(NatsBroker, () => {
 				subscriptions: [],
 			});
 
-			expect(
-				(await inspector.streamConfig(`flume__${token}`)).duplicate_window,
-			).toBe(nanos(300_000));
+			const config = await inspector.streamConfig(`flume__${token}`);
+			expect(config.duplicate_window).toBe(nanos(300_000));
 		});
 
 		it("creates the competing consumer at new messages with the lease as its ack wait and no cap on unacknowledged deliveries", async () => {
@@ -318,9 +317,9 @@ describe(NatsBroker, () => {
 				await new Declarer(broker.topology).declare(declaration(topic));
 
 				const after = await record.serverTimeMs();
-				const { value } = await record.entry(subjectOf(token));
+				const entry = await record.entry(subjectOf(token));
 
-				expect(value.declaredAt).toBeWithin(before, after + 1);
+				expect(entry.value.declaredAt).toBeWithin(before, after + 1);
 			},
 		);
 
@@ -359,10 +358,10 @@ describe(NatsBroker, () => {
 
 				const time = await broker.topology.serverTime();
 
+				const config = await inspector.streamConfig("flume_topology");
 				expect({
 					time: Number.isSafeInteger(time),
-					description: (await inspector.streamConfig("flume_topology"))
-						.description,
+					description: config.description,
 				}).toEqual({ time: true, description: "created by another writer" });
 			});
 		});
@@ -435,7 +434,7 @@ describe(NatsBroker, () => {
 		describe("when another writer created it first with other settings", () => {
 			it("counts the topic stream as created", async () => {
 				const { topic, token } = uniqueTestTopic();
-				const { topics } = declaration(topic);
+				const declared = declaration(topic);
 				const broker = await brokers.connect();
 				await inspector.manager.streams.add({
 					name: `flume__${token}`,
@@ -443,7 +442,7 @@ describe(NatsBroker, () => {
 					retention: RetentionPolicy.Limits,
 				});
 
-				await broker.topology.createTopic(topics[0]);
+				await broker.topology.createTopic(declared.topics[0]);
 
 				expect(await inspector.streamConfig(`flume__${token}`)).toEqual(
 					expect.objectContaining({ retention: RetentionPolicy.Limits }),
@@ -461,17 +460,17 @@ describe(NatsBroker, () => {
 					ack_wait: nanos(5_000),
 				});
 
-				const { leaseMs } = await broker.topology.createPosition(
+				const position = await broker.topology.createPosition(
 					subscriptions[0],
 					"new",
 				);
 
-				const { ack_wait: held } = await inspector.consumerConfig({
+				const config = await inspector.consumerConfig({
 					stream: `flume__${token}`,
 					consumer: "shipping__label_print",
 				});
 
-				expect({ leaseMs, held }).toEqual({
+				expect({ leaseMs: position.leaseMs, held: config.ack_wait }).toEqual({
 					leaseMs: 5_000,
 					held: nanos(5_000),
 				});
@@ -497,9 +496,8 @@ describe(NatsBroker, () => {
 				subscriptions: [],
 			});
 
-			expect(
-				(await inspector.streamConfig(`flume__${token}`)).duplicate_window,
-			).toBe(nanos(300_000));
+			const config = await inspector.streamConfig(`flume__${token}`);
+			expect(config.duplicate_window).toBe(nanos(300_000));
 		});
 
 		it("sets the lease as the ack wait of the subscription's consumers on the topic's and the redrive stream", async () => {
@@ -545,7 +543,8 @@ describe(NatsBroker, () => {
 
 			await broker.topology.reconcilePosition(subscriptions[0]);
 
-			expect((await inspector.consumerConfig(consumer)).max_deliver).toBe(-1);
+			const config = await inspector.consumerConfig(consumer);
+			expect(config.max_deliver).toBe(-1);
 		});
 
 		describe("when a subscription's parked events are held in memory", () => {
@@ -599,15 +598,15 @@ describe(NatsBroker, () => {
 
 			await store.createPosition(sub, "new");
 
-			expect([
-				(await inspector.streamConfig(`flume__${token}__park`)).subjects,
-				(
-					await inspector.manager.consumers.info(
-						`flume__${token}`,
-						"shipping__label_print",
-					)
-				).num_pending,
-			]).toEqual([[`flume.p.${token}.>`], 1]);
+			const parking = await inspector.streamConfig(`flume__${token}__park`);
+			const position = await inspector.manager.consumers.info(
+				`flume__${token}`,
+				"shipping__label_print",
+			);
+			expect([parking.subjects, position.num_pending]).toEqual([
+				[`flume.p.${token}.>`],
+				1,
+			]);
 		});
 
 		describe("when its consumer went too", () => {
@@ -665,12 +664,12 @@ describe(NatsBroker, () => {
 
 				await store.createPosition(sub, "new");
 
-				const { num_pending: held } = await inspector.manager.consumers.info(
+				const info = await inspector.manager.consumers.info(
 					`flume__${token}__redrive`,
 					"shipping__label_print",
 				);
 
-				expect(held).toBe(1);
+				expect(info.num_pending).toBe(1);
 			});
 		});
 

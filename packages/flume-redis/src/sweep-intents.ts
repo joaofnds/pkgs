@@ -147,8 +147,8 @@ async function unknownGaps(
 	const groups = await groupsOf(connection, topicStreamKey(topic));
 	const subscriptions = new Map<string, SubscriptionAddress>();
 
-	for (const { name } of groups) {
-		const subscription = maybeSubscriptionOfPosition(topic, String(name));
+	for (const group of groups) {
+		const subscription = maybeSubscriptionOfPosition(topic, String(group.name));
 		if (subscription !== undefined) {
 			subscriptions.set(subscription.key(), subscription);
 		}

@@ -1,0 +1,14 @@
+language js
+
+JsObjectBindingPattern(properties=[$field]) as $pattern where {
+	$pattern <: within JsVariableDeclarator(id=$target, initializer=$source) where {
+		$target <: contains $pattern,
+		$source <: not contains or {
+			`require($_)`,
+			`consumerRequire($_)`,
+			`import($_)`
+		}
+	},
+	$field <: not JsObjectBindingPatternRest(),
+	register_diagnostic(span=$pattern, message="Read the one field from its object, such as log.type, so each use shows where the value comes from.")
+}

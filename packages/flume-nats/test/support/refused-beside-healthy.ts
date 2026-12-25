@@ -3,6 +3,7 @@ import { consume, Declarer } from "@joaofnds/flume/testing";
 import { ReceivedDelivery } from "../../src/test-support/received-delivery";
 import { declaration } from "./declaration";
 import { uniqueTestTopic } from "./unique-test-topic";
+import { uniqueTopic } from "./unique-topic";
 
 export class RefusedBesideHealthy implements AsyncDisposable {
 	readonly refusedStream: string;
@@ -30,7 +31,7 @@ export class RefusedBesideHealthy implements AsyncDisposable {
 
 	static async through(broker: Broker): Promise<RefusedBesideHealthy> {
 		const refusedTopic = uniqueTestTopic();
-		const { topic: healthyTopic } = uniqueTestTopic();
+		const healthyTopic = uniqueTopic();
 		const refused = declaration(refusedTopic.topic, "refused");
 		const healthy = declaration(healthyTopic);
 		const declarer = new Declarer(broker.topology);
@@ -63,9 +64,9 @@ export class RefusedBesideHealthy implements AsyncDisposable {
 			new EventId({ producer: "billing", value: "e-2" }),
 		);
 
-		const { body } = await this.delivery.message;
+		const message = await this.delivery.message;
 
-		return { body, status: this.healthy.lifetime.state.status };
+		return { body: message.body, status: this.healthy.lifetime.state.status };
 	}
 
 	async [Symbol.asyncDispose](): Promise<void> {

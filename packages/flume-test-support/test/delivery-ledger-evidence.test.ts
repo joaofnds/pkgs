@@ -139,10 +139,9 @@ describe(DeliveryLedger, () => {
 	describe("when destinations with similar labels miss events", () => {
 		it("reports each destination on its own", async () => {
 			const app = harness.instance();
-			const { instanceId } = app.flume;
-			app.flume.topic(`orders.at.instance.${instanceId}`);
+			app.flume.topic(`orders.at.instance.${app.flume.instanceId}`);
 			app.subscribe({
-				topic: `orders.at.instance.${instanceId}`,
+				topic: `orders.at.instance.${app.flume.instanceId}`,
 				name: "audit",
 			});
 			app.subscribe(
@@ -151,7 +150,7 @@ describe(DeliveryLedger, () => {
 			);
 			await harness.start(app);
 			await app.emit({
-				topic: `orders.at.instance.${instanceId}`,
+				topic: `orders.at.instance.${app.flume.instanceId}`,
 				key: "competing-lost",
 			});
 			await app.emit({ topic: ORDERS, key: "broadcast-lost" });
@@ -162,11 +161,11 @@ describe(DeliveryLedger, () => {
 				anError(LostEventsError, {
 					missing: new Map([
 						[
-							`"audit" on "orders.at.instance.${instanceId}" in "ns"`,
+							`"audit" on "orders.at.instance.${app.flume.instanceId}" in "ns"`,
 							["competing-lost"],
 						],
 						[
-							`"audit" on "orders" in "ns" at instance "${instanceId}"`,
+							`"audit" on "orders" in "ns" at instance "${app.flume.instanceId}"`,
 							["broadcast-lost"],
 						],
 					]),

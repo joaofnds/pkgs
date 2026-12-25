@@ -35,7 +35,7 @@ describe(longOutageScenario, () => {
 		const controls = serverLongOutageControls(server, clock);
 		const samples = [0, 1_000, 5_000, 1_000 + 2 * PUBLISH_WINDOW * 7];
 
-		const { keptPerRefusedEmitBytes } = await runOnClock(
+		const report = await runOnClock(
 			clock,
 			longOutageScenario({
 				...controls,
@@ -44,25 +44,25 @@ describe(longOutageScenario, () => {
 			}),
 		);
 
-		expect(keptPerRefusedEmitBytes).toBe(7);
+		expect(report.keptPerRefusedEmitBytes).toBe(7);
 	});
 
 	it("emits a publish window each second of the outage and has every emit refused as disconnected", async () => {
-		const { outageOutcomes } = await runOnClock(
+		const report = await runOnClock(
 			clock,
 			longOutageScenario(serverLongOutageControls(server, clock)),
 		);
 
-		expect(outageOutcomes).toEqual({ disconnected: 3 * PUBLISH_WINDOW });
+		expect(report.outageOutcomes).toEqual({ disconnected: 3 * PUBLISH_WINDOW });
 	});
 
 	it("holds every slot through the outage", async () => {
-		const { heldSlots } = await runOnClock(
+		const report = await runOnClock(
 			clock,
 			longOutageScenario(serverLongOutageControls(server, clock)),
 		);
 
-		expect(heldSlots).toBe(SLOTS);
+		expect(report.heldSlots).toBe(SLOTS);
 	});
 
 	it("lets the broker deliver again what its handlers hold past the lease", async () => {

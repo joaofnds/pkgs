@@ -147,11 +147,13 @@ describe(RedisBroker, () => {
 
 			it("reports the server's refusal to end the waiting read", async () => {
 				await using user = await server.userWithout("client|unblock");
-				const { consumer } = await waitingRead(server, brokers, user.url);
+				const waiting = await waitingRead(server, brokers, user.url);
 				const failures: unknown[] = [];
-				consumer.lifetime.observeReadFailures((cause) => failures.push(cause));
+				waiting.consumer.lifetime.observeReadFailures((cause) =>
+					failures.push(cause),
+				);
 
-				await consumer.stop();
+				await waiting.consumer.stop();
 
 				expect(failures).toEqual([errorReply("NOPERM")]);
 			});
@@ -204,8 +206,8 @@ describe(RedisBroker, () => {
 
 			it("reads nothing on a connection it reopened until the server has said it takes writes", async () => {
 				using proxy = await FaultProxy.start(brokerUrl());
-				const { instance } = await waitingRead(server, brokers, proxy.url);
-				const first = await server.connections.readingIdOf(instance);
+				const waiting = await waitingRead(server, brokers, proxy.url);
+				const first = await server.connections.readingIdOf(waiting.instance);
 
 				const commands = await monitored(server.client, async () => {
 					const unanswered = dropRedialRepliesAfter(proxy, "\r\nINFO\r\n");

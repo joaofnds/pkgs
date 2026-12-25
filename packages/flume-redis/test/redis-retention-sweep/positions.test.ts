@@ -90,9 +90,9 @@ describe(RedisRetentionSweep, () => {
 				),
 			});
 
-			const { positions } = await observing.observePositions(topic);
+			const observed = await observing.observePositions(topic);
 
-			expect(positions.map(({ instanceId }) => instanceId)).toEqual([
+			expect(observed.positions.map(({ instanceId }) => instanceId)).toEqual([
 				ANOTHER_INSTANCE_ID,
 			]);
 		});
@@ -108,9 +108,9 @@ describe(RedisRetentionSweep, () => {
 				control: deletingBefore(harness.control, "xInfoConsumers", stream),
 			});
 
-			const { positions } = await observing.observePositions(topic);
+			const observed = await observing.observePositions(topic);
 
-			expect(positions).toEqual([]);
+			expect(observed.positions).toEqual([]);
 		});
 	});
 

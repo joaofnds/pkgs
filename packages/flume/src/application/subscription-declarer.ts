@@ -49,7 +49,8 @@ export class SubscriptionDeclarer {
 		topic: TopicSettings,
 	): Promise<PositionOutcome> {
 		const ref = subscriptionEntry(subscription);
-		if ((await this.record.maybeEntry(ref)) === undefined) {
+		const entry = await this.record.maybeEntry(ref);
+		if (entry === undefined) {
 			return this.first(subscription, topic);
 		}
 

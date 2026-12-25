@@ -63,13 +63,13 @@ export class GapRecordStore {
 		{ sequence, record }: StoredGapRecord,
 		written: GapRecord,
 	): Promise<number> {
-		const { seq } = await this.session().client.publish(
+		const published = await this.session().client.publish(
 			gapRecordSubject(topic),
 			JSON.stringify({ ...record, ...written }),
 			{ expect: { lastSubjectSequence: sequence } },
 		);
 
-		return seq;
+		return published.seq;
 	}
 
 	async lost(
@@ -95,12 +95,12 @@ export class GapRecordStore {
 	}
 
 	async gaps(topic: Topic): Promise<readonly SubscriptionGaps[]> {
-		const { record } = await this.read(topic);
+		const stored = await this.read(topic);
 		const losses = await this.maybeLatest(lossRecordSubject(topic));
 
 		return subscriptionGaps(
 			topic,
-			record,
+			stored.record,
 			losses === undefined ? {} : lossRecordOf(losses),
 		);
 	}

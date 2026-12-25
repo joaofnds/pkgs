@@ -5,8 +5,8 @@ export async function startedWith(
 	links: readonly RedisLink[],
 	state: RedisConnectionState,
 ): Promise<void> {
-	const { signal } = new AbortController();
+	const abort = new AbortController();
 
-	await Promise.all(links.map((link) => link.connect(signal)));
+	await Promise.all(links.map((link) => link.connect(abort.signal)));
 	state.follow();
 }

@@ -47,10 +47,10 @@ import { Route, Routes } from "./pull-source";
 import { StreamPublisher } from "./stream-publisher";
 import { withLastCredentials } from "./with-last-credentials";
 
-export function natsBroker(options: NatsBrokerOptions): BrokerFactory {
-	const { probe = new LoggingBrokerProbe(new ConsoleProbeLogger(console)) } =
-		options;
-
+export function natsBroker({
+	probe = new LoggingBrokerProbe(new ConsoleProbeLogger(console)),
+	...options
+}: NatsBrokerOptions): BrokerFactory {
 	return (instance) => new NatsBroker(instance, { ...options, probe }, connect);
 }
 

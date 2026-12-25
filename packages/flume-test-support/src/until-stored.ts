@@ -9,7 +9,11 @@ export function untilStored(
 ): Promise<void> {
 	return pollUntil(
 		"an emit is stored",
-		async () => (await outcomeOf(emit())) === "stored",
+		async () => {
+			const outcome = await outcomeOf(emit());
+
+			return outcome === "stored";
+		},
 		withinMs,
 		clock,
 	);

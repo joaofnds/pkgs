@@ -39,7 +39,7 @@ import { OpenedBrokers } from "./support/opened-brokers";
 import { PositionInspector } from "./support/position-inspector";
 import { publishedEach } from "./support/published-each";
 import { RunningConsumers } from "./support/running-consumers";
-import { uniqueTestTopic } from "./support/unique-test-topic";
+import { uniqueTopic } from "./support/unique-topic";
 
 const systemClock = new SystemClock();
 const random = new SystemRandom();
@@ -69,7 +69,7 @@ describe(NatsBroker, () => {
 		afterAll(() => inspector.close());
 
 		beforeEach(async () => {
-			const { topic } = uniqueTestTopic();
+			const topic = uniqueTopic();
 
 			probe = new RecordingBrokerProbe();
 			deliveries = new HeldDeliveries();

@@ -49,9 +49,9 @@ export function pendingIn(read: RedisRead): PendingDeliveries {
 		count: (destination) =>
 			read(async (client) => {
 				const { stream, group } = groupOf(destination);
-				const { pending } = await client.xPending(stream, group);
+				const summary = await client.xPending(stream, group);
 
-				return pending;
+				return summary.pending;
 			}),
 	};
 }

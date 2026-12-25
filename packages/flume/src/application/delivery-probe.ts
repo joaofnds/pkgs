@@ -112,15 +112,13 @@ export class DeliveryProbe {
 	}
 
 	private observed(stage: DeliveryStage): DeliveryObservation {
-		const { msg } = this;
-
 		return Object.freeze({
-			topic: msg.topic.name,
-			id: msg.id,
+			topic: this.msg.topic.name,
+			id: this.msg.id,
 			deliveryCount: this.attempt,
 			stage,
 			handlerInvoked: this.invoked,
-			instanceId: msg.instanceId,
+			instanceId: this.msg.instanceId,
 		});
 	}
 }

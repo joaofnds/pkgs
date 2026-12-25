@@ -35,7 +35,11 @@ describe(RedisBroker, () => {
 			await keepMemoryNearMaxmemory(server);
 			await pollUntil(
 				"an emit refuses with reason memory",
-				async () => (await outcomeOf(flume.emit(topic, 1))) === "memory",
+				async () => {
+					const outcome = await outcomeOf(flume.emit(topic, 1));
+
+					return outcome === "memory";
+				},
 				5_000,
 				systemClock,
 			);
@@ -66,9 +70,10 @@ describe(RedisBroker, () => {
 			await emits.emit();
 			await flume.stop();
 
+			const storedAfter = await server.streamLength(stream);
 			expect({
 				outcomes: emits.outcomes,
-				storedSince: (await server.streamLength(stream)) - storedBefore,
+				storedSince: storedAfter - storedBefore,
 			}).toEqual({ outcomes: new Set(["memory"]), storedSince: 0 });
 		}, 60_000);
 	});

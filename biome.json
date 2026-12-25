@@ -182,6 +182,8 @@
 		"./biome-plugins/body-on-another-line-has-braces.grit",
 		"./biome-plugins/copy-with-array-from.grit",
 		"./biome-plugins/table-entry-has-no-default.grit",
+		"./biome-plugins/awaited-value-has-a-name.grit",
+		"./biome-plugins/one-field-is-read-from-its-object.grit",
 		{
 			"path": "./biome-plugins/ambient-time-and-randomness.grit",
 			"includes": [

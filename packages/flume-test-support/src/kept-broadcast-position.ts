@@ -24,10 +24,10 @@ export async function requireBroadcastPositionKept(
 	destination: LedgerDestination,
 ): Promise<void> {
 	const position = positionOf(app, destination);
-	if (
-		app.lossesReportedHere(destination) > 0 ||
-		!(await positions.has(position))
-	) {
+	if (app.lossesReportedHere(destination) > 0) {
 		throw new LostBroadcastPositionError(position);
 	}
+
+	const kept = await positions.has(position);
+	if (!kept) throw new LostBroadcastPositionError(position);
 }

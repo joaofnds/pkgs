@@ -34,9 +34,7 @@ export async function everythingSettled(
 	wait: SettlementWait,
 	destinations: readonly LedgerDestination[],
 ): Promise<void> {
-	const { settleWithinMs } = wait;
-
-	await ledger.verify({ within: settleWithinMs });
+	await ledger.verify({ within: wait.settleWithinMs });
 	await nothingPending(wait, destinations);
-	await ledger.verify({ within: settleWithinMs, quietFor: QUIET_MS });
+	await ledger.verify({ within: wait.settleWithinMs, quietFor: QUIET_MS });
 }

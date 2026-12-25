@@ -25,7 +25,8 @@ export class LabelledLeftovers {
 
 	private async waitForContainersToGo(): Promise<void> {
 		for (let looks = 1; looks < LOOKS; looks++) {
-			if ((await this.containers()).length === 0) return;
+			const containers = await this.containers();
+			if (containers.length === 0) return;
 
 			await this.sleep(LOOK_AGAIN_AFTER_MS);
 		}

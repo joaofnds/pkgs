@@ -112,16 +112,19 @@ class DeliveryEvidenceRun {
 	}
 
 	private async settleBeforeTheCut(initial: OpenedInstance): Promise<void> {
-		const { app } = initial;
 		const topic = this.controls.topic;
 
-		await app.emit({ topic, key: NORMAL });
-		await app.emit({ topic, key: PARKED });
+		await initial.app.emit({ topic, key: NORMAL });
+		await initial.app.emit({ topic, key: PARKED });
 		await pollUntil(
 			"the normal event takes effect and the poisoned one is parked",
-			async () =>
-				this.journal.records(NORMAL).length > 0 &&
-				(await this.parked(app)).length > 0,
+			async () => {
+				if (this.journal.records(NORMAL).length === 0) return false;
+
+				const parked = await this.parked(initial.app);
+
+				return parked.length > 0;
+			},
 			this.controls.settleWithinMs,
 			this.controls.clock,
 		);
@@ -129,7 +132,7 @@ class DeliveryEvidenceRun {
 
 		if (!this.controls.interruptBeforeAck) return;
 
-		await app.emit({ topic, key: INTERRUPTED });
+		await initial.app.emit({ topic, key: INTERRUPTED });
 		await pollUntil(
 			"the interrupted event's handler runs",
 			() => this.interruptedRunning,

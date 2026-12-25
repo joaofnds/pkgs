@@ -34,9 +34,11 @@ export class AcknowledgementBatch {
 
 			try {
 				await this.send(batch.map(({ id }) => id));
-				for (const { settled } of batch) settled.resolve();
+				for (const acknowledgement of batch) acknowledgement.settled.resolve();
 			} catch (error) {
-				for (const { settled } of batch) settled.reject(error);
+				for (const acknowledgement of batch) {
+					acknowledgement.settled.reject(error);
+				}
 			}
 		}
 

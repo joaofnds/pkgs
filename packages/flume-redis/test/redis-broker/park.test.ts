@@ -86,7 +86,11 @@ describe(RedisBroker, () => {
 				await msg.park(FRAME, unbounded);
 				await pollUntil(
 					"the mark of its park expires",
-					async () => (await server.keysOf(topic)).length === held.length,
+					async () => {
+						const keys = await server.keysOf(topic);
+
+						return keys.length === held.length;
+					},
 					5_000,
 					systemClock,
 				);
@@ -96,12 +100,12 @@ describe(RedisBroker, () => {
 
 			it("leaves no timer behind", async () => {
 				const clock = new FakeClock();
-				const { msg } = await brokers.hold({
+				const held = await brokers.hold({
 					instance: createFlumeInstance({ clock, random }),
 				});
 				const before = clock.pendingTimers;
 
-				await msg.park(FRAME, unbounded);
+				await held.msg.park(FRAME, unbounded);
 
 				expect(clock.pendingTimers).toBe(before);
 			});
@@ -383,9 +387,8 @@ describe(RedisBroker, () => {
 					await server.client.xAdd(parkingStreamKey(sub), "*", {
 						[DEAD_LETTER_FIELD]: "second",
 					});
-					await (
-						await brokers.connect()
-					).parking.redrive(
+					const other = await brokers.connect();
+					await other.parking.redrive(
 						sub,
 						{ limit: 1 },
 						frameMover,
@@ -395,9 +398,12 @@ describe(RedisBroker, () => {
 
 					proxy.resume();
 
+					const hold = await parked;
+					const redriven = await redrive;
+
 					expect({
-						hold: await parked,
-						moved: (await redrive).moved,
+						hold,
+						moved: redriven.moved,
 					}).toEqual({ hold: "held", moved: 2 });
 				});
 			});

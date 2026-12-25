@@ -9,14 +9,14 @@ export class RunsPastItsSlots extends BrokerDecorator {
 		deliver: Deliver,
 		signal: AbortSignal,
 	): Promise<PreparedConsumer> {
-		const { slots } = consumerTerms(
+		const unlimited = consumerTerms(
 			new Subscription({ ...sub, slots: Number.MAX_SAFE_INTEGER }),
 		);
 		const { leaseMs, removesAcknowledged } = terms;
 
 		return this.inner.prepare(
 			sub,
-			{ slots, leaseMs, removesAcknowledged },
+			{ slots: unlimited.slots, leaseMs, removesAcknowledged },
 			deliver,
 			signal,
 		);

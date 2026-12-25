@@ -26,13 +26,18 @@ export function subscribeEffects({
 		...options,
 		handler: {
 			handle: async (event) => {
-				const { ledgerKey: key } = parseLedgerPayload(event.payload);
+				const parsed = parseLedgerPayload(event.payload);
 
-				await beforeEffect?.(key);
-				journal.commit(key);
+				await beforeEffect?.(parsed.ledgerKey);
+				journal.commit(parsed.ledgerKey);
 
-				for (const recordId of journal.records(key)) {
-					ledger.observe({ destination, key, kind: "effect", recordId });
+				for (const recordId of journal.records(parsed.ledgerKey)) {
+					ledger.observe({
+						destination,
+						key: parsed.ledgerKey,
+						kind: "effect",
+						recordId,
+					});
 				}
 			},
 		},

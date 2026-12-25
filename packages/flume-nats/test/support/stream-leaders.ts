@@ -61,12 +61,13 @@ export class StreamLeaders {
 
 	async gather(): Promise<NatsClusterServer> {
 		const leader = await this.streamLeader();
-
-		for (const { name } of await listedConsumers(
+		const consumers = await listedConsumers(
 			this.inspector.connection,
 			this.stream,
-		)) {
-			await this.moveConsumer(name, leader);
+		);
+
+		for (const consumer of consumers) {
+			await this.moveConsumer(consumer.name, leader);
 		}
 
 		return leader;
@@ -83,16 +84,19 @@ export class StreamLeaders {
 	private ledBy(eligible: (server: string) => boolean): Promise<void> {
 		return pollUntil(
 			"the stream and its consumers elect new leaders",
-			async () =>
-				(await this.current()).every(
+			async () => {
+				const leaders = await this.maybeLeaders();
+
+				return leaders.every(
 					(server) => server !== undefined && eligible(server),
-				),
+				);
+			},
 			ELECTED_WITHIN_MS,
 			this.clock,
 		);
 	}
 
-	private async current(): Promise<(string | undefined)[]> {
+	private async maybeLeaders(): Promise<(string | undefined)[]> {
 		const info = await maybeAnswered(() =>
 			this.inspector.manager.streams.info(this.stream),
 		);
@@ -116,21 +120,25 @@ export class StreamLeaders {
 		readonly server: NatsClusterServer;
 		readonly maybeLeader: () => Promise<string | undefined>;
 	}): Promise<void> {
-		if ((await maybeLeader()) === server) return;
+		const leader = await maybeLeader();
+		if (leader === server) return;
 
-		const reply = (
-			await this.inspector.connection.request(
-				`$JS.API.${api}`,
-				JSON.stringify({ placement: { preferred: server } }),
-			)
-		).json<StepDownReply>();
+		const response = await this.inspector.connection.request(
+			`$JS.API.${api}`,
+			JSON.stringify({ placement: { preferred: server } }),
+		);
+		const reply = response.json<StepDownReply>();
 		if (reply.success !== true) {
 			throw new Error(`${api} was refused: ${reply.error?.description}`);
 		}
 
 		await pollUntil(
 			`${server} leads after ${api}`,
-			async () => (await maybeAnswered(maybeLeader)) === server,
+			async () => {
+				const leader = await maybeAnswered(maybeLeader);
+
+				return leader === server;
+			},
 			ELECTED_WITHIN_MS,
 			this.clock,
 		);

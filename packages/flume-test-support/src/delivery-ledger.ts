@@ -370,10 +370,10 @@ export class DeliveryLedger {
 		}
 
 		const { watch, emission } = entitled;
-		const { deliveries } = watch.evidenceOf(key);
+		const evidence = watch.evidenceOf(key);
 
 		if (this.fault) watch.interruptUnsettled(this.fault, key);
-		if (!deliveries.mayRepeat) {
+		if (!evidence.deliveries.mayRepeat) {
 			this.fail({ destination, key, problem: "repeated-delivery" });
 		}
 
@@ -382,7 +382,7 @@ export class DeliveryLedger {
 			void this.settleAgain(emission, destination);
 		}
 
-		return deliveries.add(message);
+		return evidence.deliveries.add(message);
 	}
 
 	private maybeEntitled(

@@ -62,7 +62,8 @@ export const publishDeduplicationCases = {
 				"an emit of the same id after the window is stored",
 				async () => {
 					await producer.emit(fixture.topic, 1, { id: EVENT_ID });
-					return (await fixture.resources.topicLength()) === 2;
+					const length = await fixture.resources.topicLength();
+					return length === 2;
 				},
 				{ afterMs: SHORT_WINDOW_MS },
 			);
@@ -81,7 +82,8 @@ export const publishDeduplicationCases = {
 				"the shorter window ends",
 				async () => {
 					await producer.emit(shorter, 1, { id: EVENT_ID });
-					return (await fixture.resources.topicLength(shorter)) === 2;
+					const length = await fixture.resources.topicLength(shorter);
+					return length === 2;
 				},
 				{ afterMs: SHORT_WINDOW_MS },
 			);

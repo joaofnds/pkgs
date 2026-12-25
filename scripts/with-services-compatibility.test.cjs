@@ -7,9 +7,9 @@ const LIST_TIMEOUT_MS = 5_000;
 
 describe("with-services", { concurrency: true }, () => {
 	test("ends with the status of the command it ran", async () => {
-		const { status } = await besideRedis("exit 3");
+		const exited = await besideRedis("exit 3");
 
-		assert.equal(status, 3);
+		assert.equal(exited.status, 3);
 	});
 
 	for (const { left, command, listing } of [

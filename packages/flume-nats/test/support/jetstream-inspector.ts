@@ -52,7 +52,8 @@ export class JetStreamInspector implements JetStreamSession, AsyncDisposable {
 	}
 
 	async streamConfig(stream: string): Promise<StreamConfig> {
-		return (await this.manager.streams.info(stream)).config;
+		const info = await this.manager.streams.info(stream);
+		return info.config;
 	}
 
 	async consumerConfig({
@@ -62,7 +63,8 @@ export class JetStreamInspector implements JetStreamSession, AsyncDisposable {
 		readonly stream: string;
 		readonly consumer: string;
 	}): Promise<ConsumerConfig> {
-		return (await this.manager.consumers.info(stream, consumer)).config;
+		const info = await this.manager.consumers.info(stream, consumer);
+		return info.config;
 	}
 
 	async consumers(stream: string): Promise<ConsumerInfo[]> {

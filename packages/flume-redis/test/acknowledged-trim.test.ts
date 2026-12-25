@@ -61,7 +61,8 @@ describe(AcknowledgedTrim, () => {
 		const charge = server.groupOf(chargeOf(topic));
 		const audit = server.groupOf(billingSubscription(topic, "audit"));
 		await charge.create();
-		await charge.acknowledge(...(await charge.read(3)));
+		const delivered = await charge.read(3);
+		await charge.acknowledge(...delivered);
 		await audit.create();
 		await audit.read(1);
 
@@ -120,7 +121,11 @@ describe(AcknowledgedTrim, () => {
 			trim.acknowledged();
 			await pollUntil(
 				"the first run empties the stream",
-				async () => (await server.streams.ids(stream)).length === 0,
+				async () => {
+					const ids = await server.streams.ids(stream);
+
+					return ids.length === 0;
+				},
 				5_000,
 				systemClock,
 			);
@@ -131,7 +136,8 @@ describe(AcknowledgedTrim, () => {
 			trim.acknowledged();
 			trim.acknowledged();
 			await claimAndRunReplied(control);
-			const ranWithinTheSecond = (await control.exists(key)) === 1;
+			const existing = await control.exists(key);
+			const ranWithinTheSecond = existing === 1;
 			const scheduled = clock.pendingTimers;
 			clock.advance(1_000);
 			await trim.stop();
@@ -153,7 +159,11 @@ describe(AcknowledgedTrim, () => {
 				trim.acknowledged();
 				await pollUntil(
 					"the first run empties the stream",
-					async () => (await server.streams.ids(stream)).length === 0,
+					async () => {
+						const ids = await server.streams.ids(stream);
+
+						return ids.length === 0;
+					},
 					5_000,
 					systemClock,
 				);
@@ -194,7 +204,11 @@ describe(AcknowledgedTrim, () => {
 			clock.advance(1_000);
 			await pollUntil(
 				"the second run takes the key",
-				async () => (await control.exists(key)) === 1,
+				async () => {
+					const existing = await control.exists(key);
+
+					return existing === 1;
+				},
 				5_000,
 				systemClock,
 			);
@@ -213,9 +227,9 @@ describe(AcknowledgedTrim, () => {
 				expiration: { type: "PX", value: 60_000 },
 			});
 
-			const { clock } = await trims.run({ control, topic, stream });
+			const run = await trims.run({ control, topic, stream });
 
-			expect(clock.pendingTimers).toBe(0);
+			expect(run.clock.pendingTimers).toBe(0);
 		});
 	});
 
@@ -229,11 +243,11 @@ describe(AcknowledgedTrim, () => {
 			});
 			await server.groupOf(chargeOf(topic)).skipToEnd();
 			const held = heldAtGroupsRead(control);
-			const { trim } = trims.open({ control: held.connection, topic, stream });
-			trim.acknowledged();
+			const opened = trims.open({ control: held.connection, topic, stream });
+			opened.trim.acknowledged();
 			await held.reached;
 
-			const stopped = trim.stop();
+			const stopped = opened.trim.stop();
 			held.release();
 			await stopped;
 
@@ -246,9 +260,9 @@ describe(AcknowledgedTrim, () => {
 			const topic = uniqueTopic();
 			const stream = topicStreamKey(topic);
 
-			const { failures } = await trims.run({ control, topic, stream });
+			const run = await trims.run({ control, topic, stream });
 
-			expect(failures).toEqual([]);
+			expect(run.failures).toEqual([]);
 		});
 	});
 
@@ -258,9 +272,9 @@ describe(AcknowledgedTrim, () => {
 			const stream = topicStreamKey(topic);
 			await control.set(stream, "not a stream");
 
-			const { failures } = await trims.run({ control, topic, stream });
+			const run = await trims.run({ control, topic, stream });
 
-			expect(failures).toEqual([errorReply("WRONGTYPE")]);
+			expect(run.failures).toEqual([errorReply("WRONGTYPE")]);
 		});
 	});
 
@@ -290,9 +304,10 @@ describe(AcknowledgedTrim, () => {
 			trim.acknowledged();
 			await trim.stop();
 
+			const existing = await control.exists(key);
 			expect({
 				failures,
-				ranAgain: (await control.exists(key)) === 1,
+				ranAgain: existing === 1,
 			}).toEqual({
 				failures: [
 					expect.objectContaining({
@@ -368,25 +383,27 @@ describe(AcknowledgedTrim, () => {
 			const charge = server.groupOf(chargeOf(topic));
 			const audit = server.groupOf(billingSubscription(topic, "audit"));
 			await charge.create();
-			await charge.acknowledge(...(await charge.read(2)));
+			const delivered = await charge.read(2);
+			await charge.acknowledge(...delivered);
 			await audit.create();
 			await audit.read(1);
 			const connection = afterGroupsRead(control, async () => {
 				await audit.destroy();
 			});
 
-			const { failures } = await trims.run({
+			const run = await trims.run({
 				control: connection,
 				topic,
 				stream,
 			});
 
-			expect({ remaining: await server.streams.ids(stream), failures }).toEqual(
-				{
-					remaining: ids.slice(2),
-					failures: [],
-				},
-			);
+			expect({
+				remaining: await server.streams.ids(stream),
+				failures: run.failures,
+			}).toEqual({
+				remaining: ids.slice(2),
+				failures: [],
+			});
 		});
 	});
 });

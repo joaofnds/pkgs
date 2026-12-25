@@ -89,7 +89,7 @@ export class WorkerSubscription {
 	}
 
 	get acceptsDelivery(): boolean {
-		const { status } = this.state;
+		const status = this.state.status;
 
 		return status === "starting" || status === "running";
 	}

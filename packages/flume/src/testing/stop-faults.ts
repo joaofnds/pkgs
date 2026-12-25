@@ -29,7 +29,7 @@ export class StopFaults {
 	}
 
 	async answered(): Promise<void> {
-		const { untilClosed } = this.connection;
+		const untilClosed = this.connection.untilClosed;
 
 		if (this.holding) await pendingUntil(untilClosed);
 

@@ -65,15 +65,18 @@ export class EmissionRecord implements LedgerEmission {
 		let deliveredBefore: number;
 		do {
 			deliveredBefore = this.delivered;
-			if (
-				(deliveredBefore > 0 && !this.mayBeLost) ||
-				(await stored.has({ topic: this.topic, eventId: this.eventId }))
-			) {
+			if (await this.foundIn(stored)) {
 				this.current = "found";
 				return;
 			}
 		} while (this.delivered > deliveredBefore);
 
 		this.current = "unknown";
+	}
+
+	private async foundIn(stored: StoredEvents): Promise<boolean> {
+		if (this.delivered > 0 && !this.mayBeLost) return true;
+
+		return stored.has({ topic: this.topic, eventId: this.eventId });
 	}
 }

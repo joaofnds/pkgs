@@ -32,7 +32,7 @@ export class BroadcastCopies {
 	}
 
 	async deliverSecondCopy(): Promise<void> {
-		const [{ body }] = this.first.broker.publishedTo(ORDERS);
+		const [published] = this.first.broker.publishedTo(ORDERS);
 
 		await this.second.broker.deliverFresh(
 			route({
@@ -40,7 +40,7 @@ export class BroadcastCopies {
 				name: "audit",
 				delivery: DeliveryMode.Broadcast,
 			}),
-			{ id: "record-0", body },
+			{ id: "record-0", body: published.body },
 		);
 	}
 }

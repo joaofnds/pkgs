@@ -12,10 +12,10 @@ export class DeliveryGate implements Disposable {
 	};
 
 	release(): void {
-		const { resolve } = this.held;
+		const held = this.held;
 
 		this.held = Promise.withResolvers<void>();
-		resolve();
+		held.resolve();
 	}
 
 	open(): void {

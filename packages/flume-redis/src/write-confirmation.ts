@@ -16,7 +16,8 @@ export class WriteConfirmation implements Confirmation {
 
 	async confirmed(eventId: EventId): Promise<void> {
 		this.next ??= this.round();
-		if (!(await this.next)) throw new PublishUnknownError("deadline", eventId);
+		const stored = await this.next;
+		if (!stored) throw new PublishUnknownError("deadline", eventId);
 	}
 
 	private async round(): Promise<boolean> {
@@ -57,9 +58,12 @@ export function confirmationOf(
 		});
 	}
 
-	return new WriteConfirmation(
-		async () =>
-			(await connection.wait(confirm.replicas, CONFIRMATION_TIMEOUT_MS)) >=
+	return new WriteConfirmation(async () => {
+		const replicas = await connection.wait(
 			confirm.replicas,
-	);
+			CONFIRMATION_TIMEOUT_MS,
+		);
+
+		return replicas >= confirm.replicas;
+	});
 }

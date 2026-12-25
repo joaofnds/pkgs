@@ -99,12 +99,14 @@ export class Reconciler {
 		const endedTopics = new Map<string, EndedEntry>();
 		const tally = new DeclarationTally();
 
-		for (const [{ topic }, plan] of topics) {
+		for (const [entry, plan] of topics) {
 			const outcome = await this.execute(plan);
 
-			if (outcome.kind === "ended") endedTopics.set(topic.name, outcome);
+			if (outcome.kind === "ended") {
+				endedTopics.set(entry.topic.name, outcome);
+			}
 
-			tally.topic(topic, outcome);
+			tally.topic(entry.topic, outcome);
 		}
 
 		for (const [subscription, plan] of subscriptions) {
@@ -167,12 +169,15 @@ export class Reconciler {
 		const declared = topics.find(({ topic }) =>
 			topic.equals(subscription.topic),
 		);
-		const settings = declared
-			? TopicEntry.settingsOf(declared)
-			: (await this.record.maybeReadableEntry(topicEntry(subscription.topic)))
-					?.settings;
+		if (declared !== undefined) {
+			requireRetainingTopic(TopicEntry.settingsOf(declared));
+			return;
+		}
 
-		if (settings !== undefined) requireRetainingTopic(settings);
+		const recorded = await this.record.maybeReadableEntry(
+			topicEntry(subscription.topic),
+		);
+		if (recorded !== undefined) requireRetainingTopic(recorded.settings);
 	}
 
 	private async plan<E extends TopologyEntry, Created>(

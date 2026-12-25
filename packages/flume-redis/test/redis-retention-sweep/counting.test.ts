@@ -216,9 +216,8 @@ describe(RedisRetentionSweep, () => {
 				cutoffServerMs: PAST_THE_FIRST_NODE_MS,
 			});
 
-			expect(
-				(await harness.sweeps.maybeTotalsOf(chargeOf(topic)))?.unknown,
-			).toBe(1);
+			const totals = await harness.sweeps.maybeTotalsOf(chargeOf(topic));
+			expect(totals?.unknown).toBe(1);
 		});
 
 		it("counts that gap at the first sweep that sees it, before any sweep removes the deleted entry's place", async () => {
@@ -231,9 +230,8 @@ describe(RedisRetentionSweep, () => {
 				cutoffServerMs: PAST_THE_FIRST_NODE_MS,
 			});
 
-			expect(
-				(await harness.sweeps.maybeTotalsOf(chargeOf(topic)))?.unknown,
-			).toBe(1);
+			const totals = await harness.sweeps.maybeTotalsOf(chargeOf(topic));
+			expect(totals?.unknown).toBe(1);
 		});
 
 		it("counts the gap of two deletions a sweep passes only the first of, though the subscription then reads past both", async () => {
@@ -253,9 +251,8 @@ describe(RedisRetentionSweep, () => {
 
 			await harness.sweeps.run(topic, { periodMs: SHORT_PERIOD_MS });
 
-			expect(
-				(await harness.sweeps.maybeTotalsOf(chargeOf(topic)))?.unknown,
-			).toBe(1);
+			const totals = await harness.sweeps.maybeTotalsOf(chargeOf(topic));
+			expect(totals?.unknown).toBe(1);
 		});
 
 		it("counts no gap of unknown size for a subscription whose position reads no lag though nothing was deleted", async () => {
@@ -269,9 +266,8 @@ describe(RedisRetentionSweep, () => {
 
 			await harness.sweeps.run(topic);
 
-			expect(
-				(await harness.sweeps.maybeTotalsOf(chargeOf(topic)))?.unknown,
-			).toBe(0);
+			const totals = await harness.sweeps.maybeTotalsOf(chargeOf(topic));
+			expect(totals?.unknown).toBe(0);
 		});
 
 		it("counts that gap once over sweeps", async () => {
@@ -284,9 +280,8 @@ describe(RedisRetentionSweep, () => {
 
 			await harness.sweeps.run(topic, { periodMs: SHORT_PERIOD_MS });
 
-			expect(
-				(await harness.sweeps.maybeTotalsOf(chargeOf(topic)))?.unknown,
-			).toBe(1);
+			const totals = await harness.sweeps.maybeTotalsOf(chargeOf(topic));
+			expect(totals?.unknown).toBe(1);
 		});
 	});
 
@@ -327,12 +322,13 @@ describe(RedisRetentionSweep, () => {
 
 			await harness.sweeps.run(topic);
 
+			const ids = await harness.topics.ids(topic);
 			expect({
 				charge: await harness.sweeps.maybeTotalsOf(chargeOf(topic)),
 				audit: await harness.sweeps.maybeTotalsOf(
 					billingSubscription(topic, "audit"),
 				),
-				remaining: (await harness.topics.ids(topic)).length,
+				remaining: ids.length,
 			}).toEqual({
 				charge: { ...NO_GAPS, neverDelivered: exact(1) },
 				audit: { ...NO_GAPS, neverDelivered: exact(3) },

@@ -12,7 +12,11 @@ export async function refusedWithin(
 
 	await pollUntil(
 		`an emit refuses with reason ${reason}`,
-		async () => (await outcomeOf(flume.emit(topic, 1))) === reason,
+		async () => {
+			const outcome = await outcomeOf(flume.emit(topic, 1));
+
+			return outcome === reason;
+		},
 		5_000,
 		clock,
 	);

@@ -13,10 +13,10 @@ export async function runCommand(
 		readonly timeout: number;
 	},
 ): Promise<string> {
-	const { stdout } = await exec(command, args, {
+	const ran = await exec(command, args, {
 		...options,
 		encoding: "utf8",
 	});
 
-	return stdout;
+	return ran.stdout;
 }

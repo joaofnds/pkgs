@@ -19,15 +19,16 @@ export class SharedStreams {
 	}
 
 	async reconcile(stream: string): Promise<void> {
-		const { streams } = this.session().manager;
-		const info = await this.requests.maybeMissing(() => streams.info(stream));
+		const session = this.session();
+		const info = await this.requests.maybeMissing(() =>
+			session.manager.streams.info(stream),
+		);
 		if (info === undefined) return;
 
-		const { config } = info;
-		if (this.fieldsToChange(config).length === 0) return;
+		if (this.fieldsToChange(info.config).length === 0) return;
 
 		await this.requests.maybeMissing(() =>
-			streams.update(stream, this.wanted(config)),
+			session.manager.streams.update(stream, this.wanted(info.config)),
 		);
 	}
 

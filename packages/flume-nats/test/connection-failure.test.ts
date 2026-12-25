@@ -26,6 +26,7 @@ import { ProxiedSubscription } from "./support/proxied-subscription";
 import { publishedEach } from "./support/published-each";
 import { RunningConsumers } from "./support/running-consumers";
 import { uniqueTestTopic } from "./support/unique-test-topic";
+import { uniqueTopic } from "./support/unique-topic";
 
 const random = new SystemRandom();
 
@@ -56,12 +57,14 @@ describe(NatsBroker, () => {
 			});
 
 			it("sends at most one extension per held slot", async () => {
-				const { bytesSentDuringOutage } = await outageUnderLoad(inspector, {
+				const outage = await outageUnderLoad(inspector, {
 					slots: 4,
 					seconds: 60,
 				});
 
-				expect(bytesSentDuringOutage).toBeLessThanOrEqual(4 * "+WPI".length);
+				expect(outage.bytesSentDuringOutage).toBeLessThanOrEqual(
+					4 * "+WPI".length,
+				);
 			});
 		});
 
@@ -78,7 +81,7 @@ describe(NatsBroker, () => {
 						random,
 					});
 					await using consumers = new RunningConsumers();
-					const { topic } = uniqueTestTopic();
+					const topic = uniqueTopic();
 					const declared = declaration(topic);
 					const [subscription] = declared.subscriptions;
 					let dropping = true;
@@ -174,8 +177,12 @@ describe(NatsBroker, () => {
 				await publishedEach(broker, healthy.topic, [1, 2, 3]);
 				await pollUntil(
 					"three deliveries settle on the server",
-					async () =>
-						settled.length === 3 && (await position.ackPending()) === 0,
+					async () => {
+						const everySettled = settled.length === 3;
+						const pending = await position.ackPending();
+
+						return everySettled && pending === 0;
+					},
 					5_000,
 					systemClock,
 				);

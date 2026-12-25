@@ -58,14 +58,17 @@ export class CompetingPositions {
 	) {}
 
 	async inspect(subscription: Subscription): Promise<PositionResource> {
-		const { topic } = subscription;
 		const position = await this.consumers.maybeConsumer(
-			topic,
+			subscription.topic,
 			consumerName(subscription),
 		);
-		const parking = await this.maybeStreamInfo(parkingStreamName(topic));
+		const parking = await this.maybeStreamInfo(
+			parkingStreamName(subscription.topic),
+		);
 		const redrive = await this.maybeRedriveConsumer(subscription);
-		const redriveStream = await this.maybeStreamInfo(redriveStreamName(topic));
+		const redriveStream = await this.maybeStreamInfo(
+			redriveStreamName(subscription.topic),
+		);
 		if (
 			position === undefined ||
 			redrive === undefined ||
@@ -109,12 +112,14 @@ export class CompetingPositions {
 	}
 
 	async reconcile(subscription: Subscription): Promise<void> {
-		const { topic } = subscription;
-		const { consumers } = this.session().manager;
+		const session = this.session();
 
-		for (const stream of [topicStreamName(topic), redriveStreamName(topic)]) {
+		for (const stream of [
+			topicStreamName(subscription.topic),
+			redriveStreamName(subscription.topic),
+		]) {
 			await this.requests.maybeMissing(() =>
-				consumers.update(
+				session.manager.consumers.update(
 					stream,
 					consumerName(subscription),
 					positionConfig(subscription),
@@ -122,8 +127,8 @@ export class CompetingPositions {
 			);
 		}
 
-		await this.shared.reconcile(parkingStreamName(topic));
-		await this.shared.reconcile(redriveStreamName(topic));
+		await this.shared.reconcile(parkingStreamName(subscription.topic));
+		await this.shared.reconcile(redriveStreamName(subscription.topic));
 	}
 
 	async deleteMoved(subscription: SubscriptionAddress): Promise<void> {
@@ -178,36 +183,36 @@ export class CompetingPositions {
 	}
 
 	private createParking(topic: Topic): Promise<StreamInfo> {
-		const { streams } = this.session().manager;
+		const session = this.session();
 		const name = parkingStreamName(topic);
 
 		return this.requests.ensureExists({
 			create: () =>
-				streams.add({
+				session.manager.streams.add({
 					...this.shared.created,
 					name,
 					subjects: [parkingSubjects(topic)],
 					duplicate_window: MOVE_DUPLICATE_WINDOW_NS,
 				}),
-			read: () => streams.info(name),
+			read: () => session.manager.streams.info(name),
 			lost: ["parking"],
 		});
 	}
 
 	private createRedriveStream(topic: Topic): Promise<StreamInfo> {
-		const { streams } = this.session().manager;
+		const session = this.session();
 		const name = redriveStreamName(topic);
 
 		return this.requests.ensureExists({
 			create: () =>
-				streams.add({
+				session.manager.streams.add({
 					...this.shared.created,
 					name,
 					subjects: [redriveSubjects(topic)],
 					retention: RetentionPolicy.Workqueue,
 					duplicate_window: MOVE_DUPLICATE_WINDOW_NS,
 				}),
-			read: () => streams.info(name),
+			read: () => session.manager.streams.info(name),
 			lost: ["messages"],
 		});
 	}
@@ -215,19 +220,19 @@ export class CompetingPositions {
 	private createRedriveConsumer(
 		subscription: Subscription,
 	): Promise<ConsumerInfo> {
-		const { consumers } = this.session().manager;
+		const session = this.session();
 		const stream = redriveStreamName(subscription.topic);
 		const name = consumerName(subscription);
 
 		return this.requests.ensureExists({
 			create: () =>
-				consumers.add(stream, {
+				session.manager.consumers.add(stream, {
 					...positionConfig(subscription),
 					durable_name: name,
 					filter_subject: redriveSubject(subscription),
 					deliver_policy: DeliverPolicy.All,
 				}),
-			read: () => consumers.info(stream, name),
+			read: () => session.manager.consumers.info(stream, name),
 			lost: ["messages"],
 		});
 	}

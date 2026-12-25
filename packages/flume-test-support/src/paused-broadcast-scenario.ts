@@ -109,7 +109,11 @@ class PausedBroadcastRun {
 		await this.pause.begin(() => this.controls.pause(position));
 		await pollUntil(
 			"the paused instance's position is removed",
-			async () => !(await positions.has(position)),
+			async () => {
+				const kept = await positions.has(position);
+
+				return !kept;
+			},
 			removedWithinMs,
 			this.controls.clock,
 		);

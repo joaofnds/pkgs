@@ -61,7 +61,7 @@ describe(ReloadableNats, () => {
 	describe("asyncDispose", () => {
 		it("removes its container and its configuration", async () => {
 			const server = await ReloadableNats.start(systemClock);
-			const { stdout: configuration } = await docker(
+			const inspected = await docker(
 				"inspect",
 				"--format",
 				"{{range .Mounts}}{{.Source}}{{end}}",
@@ -80,7 +80,7 @@ describe(ReloadableNats, () => {
 
 			expect({
 				container: left.stdout,
-				configured: existsSync(configuration),
+				configured: existsSync(inspected.stdout),
 			}).toEqual({ container: "", configured: false });
 		});
 	});
@@ -105,10 +105,8 @@ describe(ReloadableNats, () => {
 
 			const refusal = await rejectionOf(server[Symbol.asyncDispose]());
 
-			expect([refusal, (await readdir(scratch)).length]).toEqual([
-				expect.any(Error),
-				1,
-			]);
+			const entries = await readdir(scratch);
+			expect([refusal, entries.length]).toEqual([expect.any(Error), 1]);
 		});
 	});
 

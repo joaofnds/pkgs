@@ -5,8 +5,8 @@ export async function observedPositions(
 	broker: FakeBroker,
 	topic: Topic,
 ): Promise<unknown[]> {
-	const { positions } = await broker.retention.observePositions(topic);
-	return positions.map(({ subscription, instanceId, activity }) => [
+	const observed = await broker.retention.observePositions(topic);
+	return observed.positions.map(({ subscription, instanceId, activity }) => [
 		subscription.key(),
 		instanceId,
 		activity,

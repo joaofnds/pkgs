@@ -45,12 +45,12 @@ describe(connectionOptions, () => {
 	});
 
 	it("requires TLS of tls: servers", () => {
-		const { tls } = connectionOptions(
+		const overTls = connectionOptions(
 			{ servers: ["tls://127.0.0.1:4222"], authenticators: [] },
 			new FakeRandom(0.5),
 		);
 
-		expect(tls).toEqual({});
+		expect(overTls.tls).toEqual({});
 	});
 
 	it("leaves TLS to the offer of nats: servers", () => {

@@ -24,7 +24,8 @@ export class EchoClient implements Disposable {
 	}
 
 	async echo(text: string): Promise<string> {
-		return (await this.echoBytes(Buffer.from(text))).toString();
+		const echoed = await this.echoBytes(Buffer.from(text));
+		return echoed.toString();
 	}
 
 	async echoBytes(bytes: Buffer): Promise<Buffer> {

@@ -95,7 +95,7 @@ export class FakeRedisClient extends EventEmitter implements LinkedConnection {
 
 	answerAgain(): void {
 		this.answer = "reply";
-		for (const { resolve } of this.unanswered.splice(0)) resolve();
+		for (const command of this.unanswered.splice(0)) command.resolve();
 	}
 
 	demote(options: { readonly writable: boolean } = { writable: false }): void {
@@ -171,6 +171,6 @@ export class FakeRedisClient extends EventEmitter implements LinkedConnection {
 		this.isReady = false;
 		this.socketOpen = false;
 
-		for (const { reject } of this.unanswered.splice(0)) reject(cause);
+		for (const command of this.unanswered.splice(0)) command.reject(cause);
 	}
 }

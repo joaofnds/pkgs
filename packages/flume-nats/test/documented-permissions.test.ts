@@ -102,7 +102,8 @@ describe(NatsBroker, () => {
 
 			await flumes.open(deployer).retire([charge, { topic: topic.name }]);
 
-			expect((await topicLeftovers(inspector, token)).streams).toEqual([]);
+			const leftovers = await topicLeftovers(inspector, token);
+			expect(leftovers.streams).toEqual([]);
 		});
 	});
 

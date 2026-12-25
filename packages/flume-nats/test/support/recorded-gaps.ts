@@ -28,7 +28,8 @@ export class RecordedGaps {
 	}
 
 	async read<T>(): Promise<T> {
-		return (await this.last()).json<T>();
+		const last = await this.last();
+		return last.json<T>();
 	}
 
 	private last(): Promise<StoredMsg> {

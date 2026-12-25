@@ -59,23 +59,23 @@ describe(Flume, () => {
 
 		describe("when the server refuses a broadcast position for memory", () => {
 			it("resolves with the broadcast subscription waiting in starting", async () => {
-				const { refresh } = await startOverMemory({
+				const started = await startOverMemory({
 					server,
 					deployment,
 					flume,
 				});
 
-				expect(refresh.state).toEqual({ status: "starting" });
+				expect(started.refresh.state).toEqual({ status: "starting" });
 			});
 
 			it("runs the other subscriptions", async () => {
-				const { charge } = await startOverMemory({
+				const started = await startOverMemory({
 					server,
 					deployment,
 					flume,
 				});
 
-				expect(charge.state).toEqual({ status: "running" });
+				expect(started.charge.state).toEqual({ status: "running" });
 			});
 
 			it("creates the position and runs the subscription at the first retry after memory falls", async () => {
@@ -134,7 +134,7 @@ describe(Flume, () => {
 			});
 
 			it("keeps the subscription starting while the server refuses", async () => {
-				const { refresh } = await startOverMemory({
+				const started = await startOverMemory({
 					server,
 					deployment,
 					flume,
@@ -142,7 +142,7 @@ describe(Flume, () => {
 
 				await advanceInSteps(clock, { steps: 3, stepMs: 10_000 });
 
-				expect(refresh.state).toEqual({ status: "starting" });
+				expect(started.refresh.state).toEqual({ status: "starting" });
 			});
 
 			it("retries at the reconnect delay a position refused once its waiting topic is declared", async () => {

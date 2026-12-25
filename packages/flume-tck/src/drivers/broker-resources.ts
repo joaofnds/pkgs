@@ -103,7 +103,11 @@ export class BrokerResources {
 			topic === this.names.topic.name
 				? `the topic holds ${length} messages`
 				: `the topic ${topic} holds ${length} messages`,
-			async () => (await this.topicLength(topic)) === length,
+			async () => {
+				const stored = await this.topicLength(topic);
+
+				return stored === length;
+			},
 			options,
 		);
 	}
@@ -128,7 +132,8 @@ export class BrokerResources {
 	}
 
 	async positionPresent(name: string): Promise<boolean> {
-		return (await this.inspectPosition(name)).kind === "present";
+		const position = await this.inspectPosition(name);
+		return position.kind === "present";
 	}
 
 	deleteInstancePosition(name: string, app: Flume): Promise<void> {
@@ -148,9 +153,13 @@ export class BrokerResources {
 	nothingPending(name: string): Promise<void> {
 		return this.wait.poll(
 			`the broker holds no delivery of ${name} pending`,
-			async () =>
-				(await this.server.pendingDeliveries(this.names.subscription(name))) ===
-				0,
+			async () => {
+				const pending = await this.server.pendingDeliveries(
+					this.names.subscription(name),
+				);
+
+				return pending === 0;
+			},
 		);
 	}
 }

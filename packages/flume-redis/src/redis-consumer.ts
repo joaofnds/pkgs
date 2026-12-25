@@ -114,7 +114,7 @@ export class RedisConsumer implements PreparedConsumer {
 
 	private async read(): Promise<void> {
 		while (!this.stopping.signal.aborted) {
-			const { free } = this.slots;
+			const free = this.slots.free;
 
 			if (!this.reading.isOpen) {
 				await this.untilWoken();
@@ -180,7 +180,7 @@ export class RedisConsumer implements PreparedConsumer {
 	}
 
 	private async unblockReader(): Promise<void> {
-		const { readerId } = this;
+		const readerId = this.readerId;
 		if (readerId === undefined || !this.reading.isOpen) return;
 
 		await this.tidyOnServer(() => this.control.clientUnblock(readerId));

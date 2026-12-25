@@ -245,9 +245,8 @@ describe(RedisBroker, () => {
 				(suffix) => `flume:{${topic.name}}:${suffix}`,
 			);
 
-			expect(
-				(await server.keysOf(topic)).filter((key) => deleted.includes(key)),
-			).toEqual([]);
+			const keys = await server.keysOf(topic);
+			expect(keys.filter((key) => deleted.includes(key))).toEqual([]);
 		});
 
 		describe("when the index holds a member no subscription's group name has", () => {

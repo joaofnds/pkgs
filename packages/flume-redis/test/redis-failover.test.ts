@@ -105,8 +105,8 @@ describe(RedisBroker, () => {
 				),
 			]);
 			await emits.emit();
-			const storedWhileRefused =
-				(await servers.storedOnReplica(topic)) - storedBefore;
+			const storedAfter = await servers.storedOnReplica(topic);
+			const storedWhileRefused = storedAfter - storedBefore;
 
 			expect({ outcomes: emits.outcomes, storedWhileRefused }).toEqual({
 				outcomes: new Set(["memory"]),

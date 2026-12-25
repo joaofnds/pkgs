@@ -13,7 +13,8 @@ export async function streamDeleted(
 	connection: StreamCheck,
 	stream: string,
 ): Promise<boolean> {
-	return (await connection.exists(stream)) === 0;
+	const existing = await connection.exists(stream);
+	return existing === 0;
 }
 
 export async function requireDeleted(

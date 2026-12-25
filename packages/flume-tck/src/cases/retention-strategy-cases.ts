@@ -90,12 +90,12 @@ export const retentionStrategyCases = {
 
 	"keeps every message inside its age on a window topic no subscription reads":
 		async (fixture: ContractFixture) => {
-			const { untilSweptAgain } = await emittedUnread(fixture, {
+			const emitted = await emittedUnread(fixture, {
 				retention: SHORTEST_WINDOW,
 				count: EMITTED,
 			});
 
-			await untilSweptAgain();
+			await emitted.untilSweptAgain();
 
 			assertClaim({
 				claim:
@@ -107,13 +107,13 @@ export const retentionStrategyCases = {
 
 	"keeps every message inside its age by the server's clock while the instance's clock runs ten minutes ahead":
 		async (fixture: ContractFixture) => {
-			const { untilSweptAgain } = await emittedUnread(fixture, {
+			const emitted = await emittedUnread(fixture, {
 				retention: SHORTEST_WINDOW,
 				count: EMITTED,
 				clock: new ShiftedClock(fixture.clock, TEN_MINUTES_MS),
 			});
 
-			await untilSweptAgain();
+			await emitted.untilSweptAgain();
 
 			assertClaim({
 				claim:

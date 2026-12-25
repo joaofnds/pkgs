@@ -46,6 +46,7 @@ import { OpenedFlumes } from "./support/opened-flumes";
 import { RecordStream } from "./support/record-stream";
 import { SubscriptionStreams } from "./support/subscription-streams";
 import { uniqueTestTopic } from "./support/unique-test-topic";
+import { uniqueTopic } from "./support/unique-topic";
 
 const random = new SystemRandom();
 const REPLICAS_NOT_SUPPORTED = 10074;
@@ -76,10 +77,10 @@ describe(NatsBroker, () => {
 		beforeEach(async () => {
 			({ topic, token } = uniqueTestTopic());
 
-			const { topology } = await brokers.connect();
+			const broker = await brokers.connect();
 
-			await new Declarer(topology).declare(declaration(topic));
-			retirer = new Retirer(topology);
+			await new Declarer(broker.topology).declare(declaration(topic));
+			retirer = new Retirer(broker.topology);
 			labelPrint = labelPrintStreams(inspector, token);
 			labelVoid = new SubscriptionStreams(inspector, {
 				topic: token,
@@ -93,12 +94,12 @@ describe(NatsBroker, () => {
 
 			await retirer.retire(labelPrintOf(topic));
 
-			const { state } = await inspector.manager.streams.info(
+			const info = await inspector.manager.streams.info(
 				`flume__${token}__park`,
 				{ subjects_filter: ">" },
 			);
 
-			expect(state.subjects).toEqual({
+			expect(info.state.subjects).toEqual({
 				[`flume.p.${token}.shipping.label_void`]: 1,
 			});
 		});
@@ -115,13 +116,13 @@ describe(NatsBroker, () => {
 
 			await retirer.retire(labelPrintOf(topic));
 
-			const { state } = await inspector.manager.streams.info(stream, {
+			const info = await inspector.manager.streams.info(stream, {
 				subjects_filter: ">",
 			});
 			const consumers = await inspector.consumers(stream);
 
 			expect({
-				subjects: state.subjects,
+				subjects: info.state.subjects,
 				consumers: consumers.map(({ name }) => name),
 			}).toEqual({
 				subjects: { [`flume.r.${token}.shipping.label_void`]: 1 },
@@ -215,12 +216,12 @@ describe(NatsBroker, () => {
 
 	describe("topology", () => {
 		it("reports the settings of a topic stream it created as declared", async () => {
-			const { topic } = uniqueTestTopic();
-			const { topics } = declaration(topic);
+			const topic = uniqueTopic();
+			const declared = declaration(topic);
 			const broker = await brokers.connect();
 			await new Declarer(broker.topology).declare(declaration(topic));
 
-			const resource = await broker.topology.inspectTopic(topics[0]);
+			const resource = await broker.topology.inspectTopic(declared.topics[0]);
 
 			expect(resource).toEqual({
 				kind: "present",
@@ -243,15 +244,16 @@ describe(NatsBroker, () => {
 
 		it("reports a MaxAge set outside flume on a topic stream it created", async () => {
 			const { topic, token } = uniqueTestTopic();
-			const { topics } = declaration(topic);
+			const declared = declaration(topic);
 			const broker = await brokers.connect();
 			await new Declarer(broker.topology).declare(declaration(topic));
+			const config = await inspector.streamConfig(`flume__${token}`);
 			await inspector.manager.streams.update(`flume__${token}`, {
-				...(await inspector.streamConfig(`flume__${token}`)),
+				...config,
 				max_age: nanos(HOUR_MS),
 			});
 
-			const resource = await broker.topology.inspectTopic(topics[0]);
+			const resource = await broker.topology.inspectTopic(declared.topics[0]);
 
 			expect(resource).toEqual({
 				kind: "present",
@@ -263,7 +265,7 @@ describe(NatsBroker, () => {
 
 		it("reports the settings a topic stream created elsewhere holds", async () => {
 			const { topic, token } = uniqueTestTopic();
-			const { topics } = declaration(topic);
+			const declared = declaration(topic);
 			const broker = await brokers.connect();
 			await inspector.manager.streams.add({
 				name: `flume__${token}`,
@@ -276,7 +278,7 @@ describe(NatsBroker, () => {
 				max_age: nanos(HOUR_MS),
 			});
 
-			const resource = await broker.topology.inspectTopic(topics[0]);
+			const resource = await broker.topology.inspectTopic(declared.topics[0]);
 
 			expect(resource).toEqual({
 				kind: "present",
@@ -299,7 +301,7 @@ describe(NatsBroker, () => {
 
 		it("reports a topic stream created elsewhere with another replica count as drift", async () => {
 			const { topic, token } = uniqueTestTopic();
-			const { topics } = declaration(topic);
+			const declared = declaration(topic);
 			const broker = await brokers.connect({ replicas: 3 });
 			await inspector.manager.streams.add({
 				name: `flume__${token}`,
@@ -308,7 +310,7 @@ describe(NatsBroker, () => {
 				num_replicas: 1,
 			});
 
-			const resource = await broker.topology.inspectTopic(topics[0]);
+			const resource = await broker.topology.inspectTopic(declared.topics[0]);
 
 			expect(resource).toEqual({
 				kind: "present",
@@ -320,7 +322,7 @@ describe(NatsBroker, () => {
 
 		it("reports the settings a consumer created elsewhere holds, and its ack wait as its lease", async () => {
 			const { topic, token } = uniqueTestTopic();
-			const { subscriptions } = declaration(topic);
+			const declared = declaration(topic);
 			const broker = await brokers.connect();
 			await inspector.manager.streams.add({
 				name: `flume__${token}`,
@@ -348,7 +350,9 @@ describe(NatsBroker, () => {
 				ack_policy: AckPolicy.Explicit,
 			});
 
-			const resource = await broker.topology.inspectPosition(subscriptions[0]);
+			const resource = await broker.topology.inspectPosition(
+				declared.subscriptions[0],
+			);
 
 			expect(resource).toEqual({
 				kind: "present",
@@ -447,13 +451,13 @@ describe(NatsBroker, () => {
 
 		it("reports the ack wait the instance's broadcast consumer holds as its setting and its lease", async () => {
 			const { topic, token } = uniqueTestTopic();
-			const { topics } = declaration(topic);
+			const declared = declaration(topic);
 			const sub = labelPrintSubscription({
 				topic,
 				delivery: DeliveryMode.Broadcast,
 			});
 			const broker = await brokers.connect();
-			await broker.topology.createTopic(topics[0]);
+			await broker.topology.createTopic(declared.topics[0]);
 			await broker.topology.createPosition(sub, "new");
 			const [position] = await inspector.consumers(`flume__${token}`);
 			await inspector.manager.consumers.update(
@@ -497,7 +501,7 @@ describe(NatsBroker, () => {
 		])(
 			"asks the server for its replica count as it creates $stream",
 			async ({ create }) => {
-				const { topic } = uniqueTestTopic();
+				const topic = uniqueTopic();
 				const broker = await brokers.connect({ replicas: 3 });
 
 				const creating = await rejectionOf(create(broker, topic));
@@ -555,7 +559,7 @@ describe(NatsBroker, () => {
 
 		it("creates no record stream on a start that verifies", async () => {
 			await using flumes = new OpenedFlumes();
-			const { topic } = uniqueTestTopic();
+			const topic = uniqueTopic();
 			const flume = flumes.open();
 			flume.topic(topic.name);
 

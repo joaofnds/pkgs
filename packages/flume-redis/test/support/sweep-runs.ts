@@ -71,13 +71,15 @@ export class SweepRuns {
 	async maybeTotalsOf(
 		subscription: SubscriptionAddress,
 	): Promise<GapTotals | undefined> {
-		return (await this.maybeGapsOf(subscription))?.totals;
+		const gaps = await this.maybeGapsOf(subscription);
+		return gaps?.totals;
 	}
 
 	async maybeExpiredOf(
 		subscription: SubscriptionAddress,
 	): Promise<ParkedExpiryTotals | undefined> {
-		return (await this.maybeGapsOf(subscription))?.parked;
+		const gaps = await this.maybeGapsOf(subscription);
+		return gaps?.parked;
 	}
 
 	private async maybeGapsOf(

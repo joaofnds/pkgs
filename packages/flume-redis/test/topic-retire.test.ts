@@ -39,9 +39,11 @@ describe(RedisBroker, () => {
 			expect({
 				record: keys.filter((key) => orders.recordKeys.includes(key)),
 				states: await Promise.all(
-					orders.entryKeys.map(
-						async (key) => (await server.entries.at(key)).state,
-					),
+					orders.entryKeys.map(async (key) => {
+						const entry = await server.entries.at(key);
+
+						return entry.state;
+					}),
 				),
 				others: keys
 					.filter((key) => !orders.recordKeys.includes(key))
