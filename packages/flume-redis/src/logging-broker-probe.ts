@@ -6,7 +6,7 @@ export class LoggingBrokerProbe implements BrokerProbe {
 
 	nodeSizeUnknown(failure: FailureObservation) {
 		return this.logger.warn("flume.broker.node_size_unknown", {
-			failure: summaryOf(failure),
+			error: failure.message,
 		});
 	}
 
@@ -22,7 +22,7 @@ export class LoggingBrokerProbe implements BrokerProbe {
 
 	memoryUnknown(failure: FailureObservation) {
 		return this.logger.warn("flume.broker.memory_unknown", {
-			failure: summaryOf(failure),
+			error: failure.message,
 		});
 	}
 
@@ -32,7 +32,7 @@ export class LoggingBrokerProbe implements BrokerProbe {
 
 	disconnected(failure: FailureObservation): void | PromiseLike<void> {
 		return this.logger.error("flume.broker.disconnected", {
-			failure: summaryOf(failure),
+			error: failure.message,
 		});
 	}
 
@@ -42,14 +42,7 @@ export class LoggingBrokerProbe implements BrokerProbe {
 
 	dialFailed(failure: FailureObservation): void | PromiseLike<void> {
 		return this.logger.warn("flume.broker.dial_failed", {
-			failure: summaryOf(failure),
+			error: failure.message,
 		});
 	}
-}
-
-function summaryOf({
-	name,
-	message,
-}: FailureObservation): Omit<FailureObservation, "stack"> {
-	return { name, message };
 }

@@ -47,7 +47,7 @@ describe(LoggingBrokerProbe, () => {
 				level: "warn",
 				event: "flume.broker.dial_failed",
 				fields: {
-					failure: { name: "Error", message: "connection refused" },
+					error: "connection refused",
 				},
 			},
 		]);
@@ -65,7 +65,7 @@ describe(LoggingBrokerProbe, () => {
 				level: "warn",
 				event: "flume.broker.authenticator_failed",
 				fields: {
-					failure: { name: "Error", message: "secret unreadable" },
+					error: "secret unreadable",
 				},
 			},
 		]);
@@ -83,7 +83,7 @@ describe(LoggingBrokerProbe, () => {
 				level: "error",
 				event: "flume.broker.status_watch_failed",
 				fields: {
-					failure: { name: "TypeError", message: "status stream failed" },
+					error: "status stream failed",
 				},
 			},
 		]);
@@ -101,7 +101,7 @@ describe(LoggingBrokerProbe, () => {
 				level: "warn",
 				event: "flume.broker.abandoned_connection_failed",
 				fields: {
-					failure: { name: "ConnectionError", message: "dial refused" },
+					error: "dial refused",
 				},
 			},
 		]);

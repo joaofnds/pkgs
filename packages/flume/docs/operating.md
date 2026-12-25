@@ -84,15 +84,20 @@ The default probe writes a JSON line to the console when something goes wrong, a
 for an event that was published or handled. Each adapter adds the lines its own guide
 lists.
 
+Every line carries its `level`, its `time` and its `event`. When something threw or was
+refused, `error` holds that message, and `reason` or `cause` holds one of a fixed set of
+words you can filter on.
+
 A line about a delivery names the event by the `eventId` and `producer` it was emitted with,
 and the server's copy of it by `messageId`. An event emitted twice has two copies. A message
 Flume could not read has only a `messageId`.
 
 | Level | `event` | Response |
 | --- | --- | --- |
-| `error` | `flume.publish_failed`, `flume.parked`, `flume.dropped`, `flume.park_failed`, `flume.gap`, `flume.parked_expired`, `flume.subscription_ended`, `flume.topology_drift`, `flume.topology_reread_failed`, `flume.read_failed`, `flume.sweep_failed` | Act now. |
+| `error` | `flume.publish_failed`, `flume.parked`, `flume.dropped`, `flume.park_failed`, `flume.gap`, `flume.parked_expired`, `flume.subscription_ended`, `flume.topology_reread_failed`, `flume.read_failed`, `flume.sweep_failed` | Act now. |
 | `warn` | `flume.failed`, `flume.ack_failed`, `flume.hand_back_failed`, `flume.lease_extension_failed` | Flume is handling it. An `error` follows if it cannot. |
 | `warn` | `flume.subscription_waiting` | The subscription runs by itself once a service owns its topic, or once the server has memory for its position. Check the topic's name if no owner is about to start. |
+| `warn` | `flume.topology_drift` | Your code and the server's record differ, and the record is in force. This is expected on the old instances while a deploy that changes settings rolls out. If it stays, run `declare({ reconcile: true })` to apply your code, or put the recorded value back in the code. |
 
 A worker whose only job is handling events should report itself unready while
 `connected` is false. A web service should not.

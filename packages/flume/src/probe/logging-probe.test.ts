@@ -152,7 +152,7 @@ describe(LoggingProbe, () => {
 		]);
 	});
 
-	it("logs a topology drift at error with the field and both values", () => {
+	it("logs a topology drift at warn with the field and both values", () => {
 		probe.topologyDrift({
 			topic: "orders",
 			field: "max_msgs",
@@ -162,7 +162,7 @@ describe(LoggingProbe, () => {
 
 		expect(logger.lines).toEqual([
 			{
-				level: "error",
+				level: "warn",
 				event: "flume.topology_drift",
 				fields: {
 					topic: "orders",
@@ -174,7 +174,7 @@ describe(LoggingProbe, () => {
 		]);
 	});
 
-	it("logs an ended subscription at error with its reason and the cause's message", () => {
+	it("logs an ended subscription at error with its reason and the error's message", () => {
 		probe.subscriptionEnded({
 			reason: "failed",
 			topic: "orders",
@@ -194,7 +194,7 @@ describe(LoggingProbe, () => {
 					namespace: "billing",
 					subscription: "charge",
 					delivery: DeliveryMode.Competing,
-					cause: "connection reset",
+					error: "connection reset",
 				},
 			},
 		]);
@@ -223,12 +223,12 @@ describe(LoggingProbe, () => {
 			{
 				level: "warn",
 				event: "flume.subscription_waiting",
-				fields: { ...sub, reason: "position-refused", cause: "out of memory" },
+				fields: { ...sub, reason: "position-refused", error: "out of memory" },
 			},
 		]);
 	});
 
-	it("logs a failed topology re-read at error with the entry and the cause's message", () => {
+	it("logs a failed topology re-read at error with the entry and the error's message", () => {
 		probe.topologyRereadFailed({
 			topic: "orders",
 			namespace: "billing",
@@ -244,7 +244,7 @@ describe(LoggingProbe, () => {
 					topic: "orders",
 					namespace: "billing",
 					subscription: "charge",
-					cause: "connection reset",
+					error: "connection reset",
 				},
 			},
 		]);

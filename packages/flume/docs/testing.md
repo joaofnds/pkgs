@@ -60,6 +60,7 @@ reaches your events.
 import {
   ConsoleProbeLogger,
   LoggingProbe,
+  SystemClock,
   type DeliveryObservation,
   type ProcessingTiming,
   type SubscriptionObservation,
@@ -77,5 +78,7 @@ class SlowestHandler extends LoggingProbe {
   }
 }
 
-const probe = new SlowestHandler(new ConsoleProbeLogger(console));
+const probe = new SlowestHandler(
+  new ConsoleProbeLogger(console, new SystemClock()),
+);
 ```

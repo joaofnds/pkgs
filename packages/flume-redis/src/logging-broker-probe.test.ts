@@ -30,7 +30,7 @@ describe(LoggingBrokerProbe, () => {
 			{
 				level: "error",
 				event: "flume.broker.disconnected",
-				fields: { failure: { name: "Error", message: "read ECONNRESET" } },
+				fields: { error: "read ECONNRESET" },
 			},
 		]);
 	});
@@ -46,7 +46,7 @@ describe(LoggingBrokerProbe, () => {
 			{
 				level: "warn",
 				event: "flume.broker.dial_failed",
-				fields: { failure: { name: "Error", message: "connect ECONNREFUSED" } },
+				fields: { error: "connect ECONNREFUSED" },
 			},
 		]);
 	});
@@ -70,7 +70,7 @@ describe(LoggingBrokerProbe, () => {
 			{
 				level: "warn",
 				event: "flume.broker.node_size_unknown",
-				fields: { failure: { name: "Error", message: "NOPERM config" } },
+				fields: { error: "NOPERM config" },
 			},
 		]);
 	});
@@ -98,7 +98,7 @@ describe(LoggingBrokerProbe, () => {
 			{
 				level: "warn",
 				event: "flume.broker.memory_unknown",
-				fields: { failure: { name: "Error", message: "NOPERM info" } },
+				fields: { error: "NOPERM info" },
 			},
 		]);
 	});

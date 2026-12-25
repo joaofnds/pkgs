@@ -14,6 +14,7 @@ import {
 	RetentionSweep,
 	retryUntilAborted,
 	Subscription,
+	SystemClock,
 	Topic,
 } from "@joaofnds/flume";
 import { connect } from "@nats-io/transport-node";
@@ -50,8 +51,11 @@ import { withLastCredentials } from "./with-last-credentials";
 export function natsBroker(options: NatsBrokerOptions): BrokerFactory {
 	const probe =
 		options.probe === undefined
-			? new LoggingBrokerProbe(new ConsoleProbeLogger(console))
+			? new LoggingBrokerProbe(
+					new ConsoleProbeLogger(console, new SystemClock()),
+				)
 			: options.probe;
+
 	return (instance) => new NatsBroker(instance, { ...options, probe }, connect);
 }
 

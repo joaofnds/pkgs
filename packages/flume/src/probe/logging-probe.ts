@@ -27,7 +27,7 @@ export class LoggingProbe implements Probe {
 		const { cause, ...waiting } = event;
 		return this.logger.warn("flume.subscription_waiting", {
 			...waiting,
-			...(cause === undefined ? {} : { cause: cause.message }),
+			...(cause === undefined ? {} : { error: cause.message }),
 		});
 	}
 
@@ -37,20 +37,21 @@ export class LoggingProbe implements Probe {
 		const { cause, ...ended } = event;
 		return this.logger.error("flume.subscription_ended", {
 			...ended,
-			...(cause === undefined ? {} : { cause: cause.message }),
+			...(cause === undefined ? {} : { error: cause.message }),
 		});
 	}
 
 	topologyDrift(drift: TopologyDriftObservation): void | PromiseLike<void> {
-		return this.logger.error("flume.topology_drift", { ...drift });
+		return this.logger.warn("flume.topology_drift", { ...drift });
 	}
 
 	topologyRereadFailed(
 		failure: TopologyRereadFailureObservation,
 	): void | PromiseLike<void> {
+		const { cause, ...entry } = failure;
 		return this.logger.error("flume.topology_reread_failed", {
-			...failure,
-			cause: failure.cause.message,
+			...entry,
+			error: cause.message,
 		});
 	}
 

@@ -18,32 +18,25 @@ export class LoggingBrokerProbe implements BrokerProbe {
 
 	dialFailed(failure: FailureObservation) {
 		return this.logger.warn("flume.broker.dial_failed", {
-			failure: summaryOf(failure),
+			error: failure.message,
 		});
 	}
 
 	authenticatorFailed(failure: FailureObservation) {
 		return this.logger.warn("flume.broker.authenticator_failed", {
-			failure: summaryOf(failure),
+			error: failure.message,
 		});
 	}
 
 	statusWatchFailed(failure: FailureObservation) {
 		return this.logger.error("flume.broker.status_watch_failed", {
-			failure: summaryOf(failure),
+			error: failure.message,
 		});
 	}
 
 	abandonedConnectionFailed(failure: FailureObservation) {
 		return this.logger.warn("flume.broker.abandoned_connection_failed", {
-			failure: summaryOf(failure),
+			error: failure.message,
 		});
 	}
-}
-
-function summaryOf({
-	name,
-	message,
-}: FailureObservation): Omit<FailureObservation, "stack"> {
-	return { name, message };
 }
