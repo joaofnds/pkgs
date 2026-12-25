@@ -33,7 +33,9 @@ await deploy.stop();
   instances apply them within a minute. A topic's strategy and a subscription's
   delivery mode never change, so use a new name for those.
 - `declare({ recreate: [target] })` creates again, empty, something that was deleted
-  from the server by other means. Until then its subscription ends as `lost`.
+  from the server by other means. Until then its subscription ends as `lost`. It also
+  brings back a subscription you retired, for example to roll a deploy back. Plain
+  `declare()` refuses that one with a `DeclarationIncompleteError`.
 - `retire([target])` ends a subscription your code no longer registers and deletes its
   position. Leave `subscription` out to retire a topic you own, once each of its
   subscriptions is retired. A `subscription` that is undefined is refused, and so is a
@@ -95,21 +97,24 @@ const { moved, skipped } = await flume.redrive(target, { limit: 100 });
 console.log(moved, skipped.length);
 ```
 
-The `cause` says why the event was parked, and `payload` is what your codec reads from it.
-The error of each failed attempt is in the `flume.failed` log lines with the same `eventId`.
+`payload` is what your codec reads from the event, and `cause` says why it was parked. The
+error of each failed attempt is in the `flume.failed` log lines with the same `eventId`.
+
+| `cause` | Meaning | Response |
+| --- | --- | --- |
+| `exhausted` | The last attempt failed. | Fix what failed, then redrive it. |
+| `permanent-failure` | The handler threw `PermanentFailure`. | Fix what it names, then redrive it. |
+| `retention-deadline` | An attempt failed, and the topic would remove the event before the next. | Fix what failed, then redrive it. |
+| `delivery-limit` | It was delivered as often as allowed, and the last run never reported, as when its instance crashed. | Look for a crash or a lost connection, then redrive it. |
+| `codec-failure` | Your codec cannot read its payload. It is parked at once, with a `codecError` in place of `payload` and the bytes in `body`. | Deploy a codec that reads it, then redrive it. |
+| `unsupported-envelope-version` | A newer Flume wrote it, so it is listed without its `eventId`. | Upgrade this service, then redrive it. |
+| `invalid-envelope` | Flume did not write it. It has no `eventId`, and `body` holds the bytes as they were stored. | Find what wrote to the topic. `redrive` never moves it. |
 
 `redrive` hands parked events back to the subscription that parked them, with their
 original ids. One call looks at up to `limit` messages, 100 at most, and leaves parked any
 it cannot read. To move the ones behind those, pass the last skipped `position` as
 `after`. `parked` takes the last `position` you saw as `after` to read the next page. Both
 need a started instance.
-
-An event whose payload your codec refuses is parked at once with the cause
-`codec-failure`. It is listed with a `codecError` in place of its `payload`, and its `body`
-holds the bytes. Deploy a codec that reads it, then redrive it.
-
-A message Flume did not write is parked with the cause `invalid-envelope` and no
-`eventId`, and `redrive` never moves it. Its `body` holds the bytes as they were stored.
 
 ## What to watch
 
@@ -118,7 +123,9 @@ subscription, its unread and parked counts, its gaps, and any drift. `on()` retu
 health of one subscription, whose `terminal` promise resolves with the reason it ended.
 
 A broadcast subscription has no unread or parked count. Events that a redrive moved and
-that still wait for a handler are in neither count.
+that still wait for a handler are in neither count. The counts and gaps are read from the
+server once a minute, or ten times within the age of a topic that keeps events for less than
+ten minutes, so they can be that far behind.
 
 The default probe writes a JSON line to the console when something goes wrong, and nothing
 for an event that was published or handled. Each adapter adds the lines its own guide
@@ -141,4 +148,6 @@ Flume could not read has only a `messageId`.
 | `warn` | `flume.topology_drift` | Your code and the server's record differ, and the record is in force. This is expected on the old instances while a deploy that changes settings rolls out. If it stays, run `declare({ reconcile: true })` to apply your code, or put the recorded value back in the code. A drift whose `field` is `owner` means another service owns the topic. Take the `topic()` call out of this one. |
 
 A worker whose only job is handling events should report itself unready while
-`connected` is false. A web service should not.
+`connected` is false. A web service should not. Never wait for every subscription to be
+`running`, since one that was retired, or whose topic has no owner yet, would keep a healthy
+instance out of service.

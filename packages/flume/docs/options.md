@@ -47,6 +47,10 @@ These go in the third argument of `on()`.
 | `delivery` | competing | competing, broadcast | whether instances share events or each see all |
 | `from` | `"new"` | `"new"`, `"retained"` (competing only) | where a new subscription starts |
 
+The wait before each attempt is not an option. It
+[doubles from 1 second up to the lease](../README.md#a-handler-that-fails-runs-again), so
+`retry.maxAttempts` decides how long an event is retried.
+
 A slot is busy for one handler run and about one trip to the server, so `slots` caps how
 fast an instance works. Raise it when events wait while the instance has CPU to spare.
 Do so first on a server that syncs every write to disk, where each trip waits for the

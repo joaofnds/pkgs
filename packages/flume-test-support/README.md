@@ -51,7 +51,7 @@ A paused server keeps its connections and answers nothing until it is unpaused.
 
 ```ts
 import { JsonCodec, SystemClock, SystemRandom } from "@joaofnds/flume";
-import { DeliveryLedger, StoredEvents } from "@joaofnds/flume-test-support";
+import { DeliveryLedger, type StoredEvents } from "@joaofnds/flume-test-support";
 
 async function checkOneCharge(storedEvents: StoredEvents, chargeId: string) {
   const ledger = new DeliveryLedger({

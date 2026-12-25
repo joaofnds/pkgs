@@ -3,6 +3,8 @@
 	"compilerOptions": {
 		"strict": true,
 		"noEmit": true,
+		"verbatimModuleSyntax": true,
+		"erasableSyntaxOnly": true,
 		"target": "esnext",
 		"module": "preserve",
 		"moduleResolution": "bundler",

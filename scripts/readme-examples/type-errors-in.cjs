@@ -24,9 +24,10 @@ exports.typeErrorsIn = function typeErrorsIn(guides) {
 	host.getSourceFile = (file, target) =>
 		ts.createSourceFile(file, host.readFile(file) ?? "", target);
 
-	const examples = ts.createProgram([program], options, host);
+	const compiled = ts.createProgram([program], options, host);
+	const examples = compiled.getSourceFile(program);
 
-	return [...errors, ...ts.getPreEmitDiagnostics(examples)].map(
+	return [...errors, ...ts.getPreEmitDiagnostics(compiled, examples)].map(
 		({ messageText }) => ts.flattenDiagnosticMessageText(messageText, "\n"),
 	);
 };

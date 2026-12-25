@@ -10,8 +10,17 @@ service publishes and others react to. It does not schedule work for later.
 
 ## Install
 
-Packages are published to GitHub Packages under the `@joaofnds` scope. Install the
-core and the adapter for your server.
+Packages are published to GitHub Packages under the `@joaofnds` scope. GitHub asks for a
+token even to install a public package, so create a classic one with the `read:packages`
+scope and keep it in an environment variable. Then put these lines in an `.npmrc` beside
+your `package.json`.
+
+```ini
+@joaofnds:registry=https://npm.pkg.github.com
+//npm.pkg.github.com/:_authToken=${GITHUB_TOKEN}
+```
+
+Install the core and the adapter for your server.
 
 ```sh
 bun add @joaofnds/flume @joaofnds/flume-redis redis
@@ -25,7 +34,12 @@ server settings, permissions and durability it needs:
 ## Send and handle an event
 
 ```ts
-import { Event, EventHandler, Flume, HandlerContext } from "@joaofnds/flume";
+import {
+  type Event,
+  type EventHandler,
+  Flume,
+  type HandlerContext,
+} from "@joaofnds/flume";
 import { redisBroker } from "@joaofnds/flume-redis";
 
 class ChargeCard implements EventHandler {
@@ -157,7 +171,7 @@ instance runs once, so build another to start again.
 - [Options and their defaults](docs/options.md)
 - [Changing settings, parked events and what to watch](docs/operating.md)
 - [Testing, and replacing the codec, probe or clock](docs/testing.md)
-- [Why Flume is built this way](PRD.md)
+- [Why Flume is built this way](https://github.com/joaofnds/pkgs/blob/main/packages/flume/PRD.md)
 
 ## License
 

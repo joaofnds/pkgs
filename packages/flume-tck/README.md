@@ -13,7 +13,7 @@ Call `brokerContractTests` from a test file with a `BrokerProfile` of the adapte
 [`src/profile.ts`](src/profile.ts) states what each member must do:
 
 ```ts
-import { BrokerProfile, brokerContractTests } from "@joaofnds/flume-tck";
+import { type BrokerProfile, brokerContractTests } from "@joaofnds/flume-tck";
 
 export function redisContractTests(server: BrokerProfile["server"]): void {
   brokerContractTests({

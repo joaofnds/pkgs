@@ -7,6 +7,7 @@ time. The same seams take your own codec, probe, clock and random source in prod
 
 ```ts
 import assert from "node:assert/strict";
+import { Flume } from "@joaofnds/flume";
 import {
   FakeClock,
   FakeProbe,
@@ -17,10 +18,11 @@ import {
 
 const server = new FakeServer();
 const handler = new RecordingHandler();
+const clock = new FakeClock();
 const testing = new Flume({
   namespace: "test",
   broker: server.connect,
-  clock: new FakeClock(),
+  clock,
   random: new FakeRandom(),
   probe: new FakeProbe(),
 });
@@ -49,7 +51,19 @@ assert.deepEqual(
 `new FakeServer({ codec })`.
 
 `FakeClock` moves only when a test calls `advance`, so a retry or a deadline is a call
-away.
+away. The first retry comes within a second, the next within 2, then 4.
+
+```ts
+const recover = handler.fail();
+await testing.emit("order.placed", { cents: 100 });
+await server.broker(testing.instanceId).idle();
+
+recover();
+clock.advance(1_000);
+await server.broker(testing.instanceId).idle();
+
+assert.deepEqual(handler.payloads.slice(1), [{ cents: 100 }, { cents: 100 }]);
+```
 
 `FakeProbe` keeps what the library reports in one list for each method of `Probe`, named
 after it, such as `parkedCalls` for `parked`.
@@ -66,8 +80,8 @@ accept();
 await testing.emit("order.placed", { cents: 4200 });
 ```
 
-A `RecordingHandler` fails the same way. `handler.fail()` makes it throw until its undo
-is called, and `handler.fail(new PermanentFailure("card declined"))` chooses the error.
+`handler.fail(new PermanentFailure("card declined"))` chooses the error a
+`RecordingHandler` throws.
 
 Instances that share a `FakeServer` share one `FakeRandom` too, because it hands out
 their ids. Each of these fakes has a `reset()`, which makes it as new for the next test.
