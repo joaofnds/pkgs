@@ -61,10 +61,11 @@ export class RedisSettlement implements Settlement {
 	}
 
 	async park(entry: HeldEntry, frame: Bytes): Promise<Hold> {
-		const { instance, transactions, terms } = this.options;
+		const { instance, transactions } = this.options;
+		const leaseMs = this.options.terms.leaseMs;
 		const waitLimit = new AbortController();
-		const cancelWaitLimit = instance.clock.after(terms.leaseMs, () =>
-			waitLimit.abort(new ParkWaitExceededError(terms.leaseMs)),
+		const cancelWaitLimit = instance.clock.after(leaseMs, () =>
+			waitLimit.abort(new ParkWaitExceededError(leaseMs)),
 		);
 
 		try {

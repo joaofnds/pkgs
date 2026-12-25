@@ -46,8 +46,10 @@ export class UserConnections {
 		return pollUntil(
 			`the one connection of ${this.user} closes`,
 			async () => {
-				const counts = await this.counts();
-				return counts.closed === 1 && counts.open === 0;
+				const closed = await this.closed();
+				const open = await this.open();
+
+				return closed === 1 && open === 0;
 			},
 			5_000,
 			systemClock,

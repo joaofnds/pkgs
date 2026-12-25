@@ -1,4 +1,5 @@
 import { Broker, EventId, Subscription, Topic } from "@joaofnds/flume";
+import { consumerTerms } from "@joaofnds/flume/testing";
 import { topicStreamKey } from "../../src/redis-keys";
 import { InspectedServer } from "./inspected-server";
 import { OpenedBrokers } from "./opened-brokers";
@@ -30,7 +31,7 @@ export class TrimmingFleet {
 					async (msg) => {
 						await msg.ack();
 					},
-					{ removesAcknowledged: true },
+					consumerTerms(subscription, { removesAcknowledged: true }),
 				);
 			}
 		}

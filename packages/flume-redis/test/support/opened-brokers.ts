@@ -1,6 +1,7 @@
 import {
 	Broker,
 	Clock,
+	ConsumerTerms,
 	DeliveredMessage,
 	EventId,
 	FlumeInstance,
@@ -98,13 +99,11 @@ export class OpenedBrokers implements AsyncDisposable {
 		broker: Broker,
 		sub: Subscription,
 		deliver: (msg: DeliveredMessage) => Promise<void>,
-		{
-			removesAcknowledged = false,
-		}: Pick<HoldSetup, "removesAcknowledged"> = {},
+		terms: ConsumerTerms = consumerTerms(sub),
 	): Promise<RunningConsumer> {
 		const consumer = await broker.prepare(
 			sub,
-			consumerTerms(sub, { removesAcknowledged }),
+			terms,
 			deliver,
 			new AbortController().signal,
 		);
@@ -124,13 +123,15 @@ export class OpenedBrokers implements AsyncDisposable {
 	}
 
 	async hold({
-		removesAcknowledged,
+		removesAcknowledged = false,
 		...setup
 	}: HoldSetup = {}): Promise<HeldMessage> {
 		const { topic, broker, sub } = await this.declare(setup);
-		const { consumer, delivered } = await this.awaitDelivery(broker, sub, {
-			removesAcknowledged,
-		});
+		const { consumer, delivered } = await this.awaitDelivery(
+			broker,
+			sub,
+			consumerTerms(sub, { removesAcknowledged }),
+		);
 
 		await broker.publish(
 			topic,
@@ -155,14 +156,14 @@ export class OpenedBrokers implements AsyncDisposable {
 	private async awaitDelivery(
 		broker: Broker,
 		sub: Subscription,
-		options: Pick<HoldSetup, "removesAcknowledged"> = {},
+		terms?: ConsumerTerms,
 	): Promise<AwaitedDelivery> {
 		const delivered = Promise.withResolvers<DeliveredMessage>();
 		const consumer = await this.consume(
 			broker,
 			sub,
 			async (msg) => delivered.resolve(msg),
-			options,
+			terms,
 		);
 
 		return { consumer, delivered: delivered.promise };

@@ -1,12 +1,14 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
 import {
 	DeliveredMessage,
+	EventId,
 	Subscription,
 	SystemClock,
 	SystemRandom,
 	TopologyLostError,
 } from "@joaofnds/flume";
 import {
+	consumerTerms,
 	createFlumeInstance,
 	DEFAULT_LEASE_MS,
 	FakeClock,
@@ -26,7 +28,6 @@ import {
 	parkingStreamKey,
 	redriveStreamKey,
 	subscriptionEntryKey,
-	topicEntryKey,
 	topicStreamKey,
 } from "../../src/redis-keys";
 import { brokerUrl } from "../broker-url";
@@ -34,12 +35,15 @@ import { BillingInstances } from "../support/billing-instances";
 import { chargeOf } from "../support/charge-of";
 import { GatedParkingHandler } from "../support/gated-parking-handler";
 import { InspectedServer } from "../support/inspected-server";
+import { OccupiedTransactions } from "../support/occupied-transactions";
 import { OpenedBrokers } from "../support/opened-brokers";
+import { RecordingDeliveries } from "../support/recording-deliveries";
 import { uniqueTopic } from "../support/unique-topic";
 
 const random = new SystemRandom();
 const unbounded = new AbortController().signal;
 const systemClock = new SystemClock();
+const EVENT_ID = new EventId({ producer: "billing", value: "e-1" });
 const ENDED_AS_LOST = expect.objectContaining({
 	status: "terminal",
 	reason: "lost",
@@ -340,23 +344,12 @@ describe(RedisBroker, () => {
 						instance: createFlumeInstance({ clock, random }),
 						url: proxy.url,
 					});
-					const occupied = { kind: "topic", topic: uniqueTopic() } as const;
-					const occupying = proxy.stallOn(topicEntryKey(occupied.topic));
-					const released = broker.topology.replaceEntry(occupied, {
-						current: FRAME,
-						next: FRAME,
-					});
-					await occupying;
+					const occupied = await OccupiedTransactions.start(proxy, broker);
 					const parked = rejectionOf(msg.park(FRAME, unbounded));
 
 					clock.advance(DEFAULT_LEASE_MS);
 					const outcome = await parked;
-					proxy.resume();
-					await released;
-					await broker.topology.replaceEntry(occupied, {
-						current: FRAME,
-						next: FRAME,
-					});
+					await occupied.release();
 
 					expect({
 						outcome,
@@ -367,6 +360,31 @@ describe(RedisBroker, () => {
 						parked: [],
 						deliveryCounts: [1],
 					});
+				});
+
+				it("reports the lease it waited, not a longer one recorded meanwhile", async () => {
+					using proxy = await FaultProxy.start(brokerUrl());
+					const clock = new FakeClock();
+					const { topic, broker, sub } = await brokers.declare({
+						instance: createFlumeInstance({ clock, random }),
+						url: proxy.url,
+					});
+					const terms = { ...consumerTerms(sub) };
+					const deliveries = new RecordingDeliveries();
+					await brokers.consume(broker, sub, deliveries.deliver, terms);
+					await broker.publish(topic, FRAME, EVENT_ID);
+					await deliveries.untilCount(1);
+					const occupied = await OccupiedTransactions.start(proxy, broker);
+					const parked = rejectionOf(
+						deliveries.messages[0].park(FRAME, unbounded),
+					);
+
+					terms.leaseMs = 2 * DEFAULT_LEASE_MS;
+					clock.advance(DEFAULT_LEASE_MS);
+					const outcome = await parked;
+					await occupied.release();
+
+					expect(outcome).toEqual(new ParkWaitExceededError(DEFAULT_LEASE_MS));
 				});
 
 				it("goes before the retry of a redrive whose transaction another redrive voided", async () => {
