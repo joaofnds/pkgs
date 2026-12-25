@@ -462,13 +462,13 @@ describe(Worker, () => {
 
 		afterEach(() => held.release());
 
-		it("drops the delivery as stopped, acknowledges it and counts it", () => {
+		it("reports the delivery dropped as stopped and counts it, leaving it to end with its position", () => {
 			expect({
 				settlement: settlementOf(delivery),
 				dropped: probe.droppedCalls.map((call) => call.cause),
 				counted: w.status().subscriptions.map((s) => s.dropped),
 			}).toEqual({
-				settlement: { acked: true, nacked: false, parked: false },
+				settlement: { acked: false, nacked: false, parked: false },
 				dropped: ["stopped"],
 				counted: [1],
 			});

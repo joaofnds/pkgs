@@ -73,3 +73,7 @@ Each instance starts at the events sent once its subscription runs, so one that 
 its topic's owner misses those sent before it noticed the owner. A failing event waits for its
 retries in its slot, so with one slot it holds up the events behind it. After the last
 attempt it is dropped and reported, never parked.
+
+An instance that stops leaves the events it has not started. One whose handler is still
+running when `stop()` runs out of time, or that waits for its next attempt, is dropped and
+reported.

@@ -1,11 +1,6 @@
-import { DeliveryMode } from "@joaofnds/flume";
-import { FakeProbe } from "@joaofnds/flume/testing";
 import { assertClaim } from "../assert-claim";
 import { ContractFixture } from "../contract-fixture";
-import {
-	STOP_DEADLINE_MS,
-	stoppingWhileHandling,
-} from "../setups/stopping-while-handling";
+import { stoppingWhileHandling } from "../setups/stopping-while-handling";
 
 export const stopCases = {
 	"acknowledges a handler that finishes while its instance stops, so no instance runs its event again":
@@ -85,35 +80,6 @@ export const stopCases = {
 					ackFailed: ["SettlementUnconfirmedError"],
 					survivor: [2],
 				},
-			});
-		},
-
-	"drops a broadcast delivery whose handler still runs at the stop cutoff, and reports it dropped as stopped":
-		async (fixture: ContractFixture) => {
-			const probe = new FakeProbe();
-			const running = fixture.holds.gate();
-			const handler = fixture.handler(() => running.passed);
-			const app = fixture.instance({
-				probe,
-				stopDeadlineMs: STOP_DEADLINE_MS,
-			});
-			app.topic(fixture.topic);
-			app.on(fixture.subscription("refresh-cache"), handler, {
-				delivery: DeliveryMode.Broadcast,
-			});
-			await app.start();
-			await app.emit(fixture.topic, 1);
-			await fixture.until(
-				"the instance runs the event",
-				() => handler.events.items.length === 1,
-			);
-
-			await app.stop();
-
-			assertClaim({
-				claim: "the stop drops the running broadcast delivery as stopped",
-				actual: probe.droppedCalls.map((call) => call.cause),
-				expected: ["stopped"],
 			});
 		},
 };

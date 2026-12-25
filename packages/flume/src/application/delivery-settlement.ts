@@ -1,4 +1,4 @@
-import { DeadLetter, ParkingSource } from "../domain/dead-letter";
+import { DeadLetter, ParkingCause, ParkingSource } from "../domain/dead-letter";
 import { DropCause } from "../domain/drop-cause";
 import { SettlementUnconfirmedError } from "../ports/settlement-unconfirmed-error";
 import { acknowledge } from "./acknowledge";
@@ -48,13 +48,13 @@ export class DeliverySettlement {
 		}
 	}
 
-	async drop(cause: DropCause): Promise<void> {
+	async drop(cause: ParkingCause): Promise<void> {
 		const acknowledged = await this.acknowledge();
-		if (!acknowledged) return;
+		if (acknowledged) this.reportDropped(cause);
+	}
 
-		this.delivery.dropped();
-
-		this.probe.dropped(cause);
+	dropWithPosition(): void {
+		this.reportDropped("stopped");
 	}
 
 	async park(source: ParkingSource): Promise<void> {
@@ -81,6 +81,11 @@ export class DeliverySettlement {
 			this.probe.parkFailed(cause);
 			throw cause;
 		}
+	}
+
+	private reportDropped(cause: DropCause): void {
+		this.delivery.dropped();
+		this.probe.dropped(cause);
 	}
 
 	private requireRunning(): void {

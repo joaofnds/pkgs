@@ -31,7 +31,7 @@ export class BroadcastEnding implements DeliveryEnding {
 
 		if (!signal.aborted && !cutoff.aborted) return "run-again";
 
-		await settlement.drop("stopped");
+		settlement.dropWithPosition();
 
 		return "ended";
 	}
@@ -40,11 +40,10 @@ export class BroadcastEnding implements DeliveryEnding {
 		return this.options.settlement.drop(cause);
 	}
 
-	release({ cause }: HandlerCut): Promise<void> {
+	async release({ cause }: HandlerCut): Promise<void> {
 		const { settlement, probe } = this.options;
 
 		probe.failed(cause, "handler");
-
-		return settlement.drop("stopped");
+		settlement.dropWithPosition();
 	}
 }

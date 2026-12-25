@@ -1,11 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { PermanentFailure } from "../domain/permanent-failure";
-import {
-	DeliveryMode,
-	SettlementUnconfirmedError,
-	Subscription,
-	TopologyReadRefusedError,
-} from "../index";
+import { DeliveryMode, Subscription, TopologyReadRefusedError } from "../index";
 import { advanceInSteps } from "../test-support/clock-steps";
 import { connectedBroker } from "../test-support/connected-broker";
 import { DeliveringOnActivation } from "../test-support/delivering-on-activation";
@@ -276,7 +271,7 @@ describe(Worker, () => {
 				counted: w.status().subscriptions.map((s) => s.dropped),
 			}).toEqual({
 				attempts: 1,
-				settlement: { acked: true, nacked: false, parked: false },
+				settlement: { acked: false, nacked: false, parked: false },
 				dropped: ["stopped"],
 				counted: [1],
 			});
@@ -312,7 +307,7 @@ describe(Worker, () => {
 			});
 		});
 
-		it("holds on to it until the broker confirms its drop", async () => {
+		it("reports the drop at a stop without waiting for a broker that does not answer", async () => {
 			const delivery = heldOrdersDelivery();
 			const consumer = new DeliveringOnActivation(delivery);
 			const sub = ordersSubscription("charge", {
@@ -323,15 +318,13 @@ describe(Worker, () => {
 			handler.fail();
 			const w = await workers.running(sub, { consumer });
 			await nextTurn();
-			void w.stop(AbortSignal.abort());
-			const unconfirmed = await settlesWithinATurn(consumer.delivered);
 
-			delivery.confirm();
+			void w.stop(AbortSignal.abort());
 
 			expect({
-				unconfirmed,
-				confirmed: await settlesWithinATurn(consumer.delivered),
-			}).toEqual({ unconfirmed: false, confirmed: true });
+				released: await settlesWithinATurn(consumer.delivered),
+				dropped: probe.droppedCalls.map((call) => call.cause),
+			}).toEqual({ released: true, dropped: ["stopped"] });
 		});
 
 		describe("when its handler overran the deadline and a third of the lease", () => {
@@ -356,7 +349,7 @@ describe(Worker, () => {
 		});
 
 		describe("when its subscription ends during the retry delay", () => {
-			it("lets go of it at once, reporting that it could not settle it", async () => {
+			it("lets go of it at once and reports it dropped", async () => {
 				const sub = sendEmail({
 					handler,
 					maxAttempts: 3,
@@ -375,12 +368,8 @@ describe(Worker, () => {
 				expect({
 					released: await settlesWithinATurn(delivering),
 					attempts: handler.events.length,
-					unsettled: probe.ackFailedCalls.map(({ error }) => error.name),
-				}).toEqual({
-					released: true,
-					attempts: 1,
-					unsettled: [SettlementUnconfirmedError.name],
-				});
+					dropped: probe.droppedCalls.map((call) => call.cause),
+				}).toEqual({ released: true, attempts: 1, dropped: ["stopped"] });
 			});
 		});
 	});
