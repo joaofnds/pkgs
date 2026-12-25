@@ -11,6 +11,7 @@ import {
 import { anError } from "../test-support/an-error";
 import { chargeEntry } from "../test-support/charge-entry";
 import { Deployment } from "../test-support/deployment";
+import { entryState } from "../test-support/entry-state";
 import { ordersSubscription } from "../test-support/orders-subscription";
 import { ordersWith } from "../test-support/orders-with";
 import { registerCharge } from "../test-support/register-charge";
@@ -18,6 +19,7 @@ import { rejectionOf } from "../test-support/rejection-of";
 import { retireSubscription } from "../test-support/retire-subscription";
 import { retireTopic } from "../test-support/retire-topic";
 import { rewrittenEntry } from "../test-support/rewritten-entry";
+import { subscribeToOrders } from "../test-support/subscribe-to-orders";
 import { topicAddress } from "../test-support/topic-address";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeServer } from "../testing/fake-server";
@@ -170,6 +172,37 @@ describe(Flume, () => {
 					await server.broker(later.instanceId).idle();
 
 					expect(handler.payloads).toEqual(["held"]);
+				});
+			});
+
+			describe("when nobody owns the subscription's topic yet", () => {
+				const target = { topic: "orders", subscription: "charge" };
+
+				beforeEach(() =>
+					deployment.declared((instance) =>
+						subscribeToOrders(instance, "charge"),
+					),
+				);
+
+				it("brings a retired subscription back", async () => {
+					await deployment.instance().retire([target]);
+					subscribeToOrders(flume, "charge");
+
+					await flume.declare({ recreate: [target] });
+
+					expect({
+						entry: entryState(chargeEntry(server)),
+						position: server.state.inspectPosition(charge).kind,
+					}).toEqual({ entry: "active", position: "present" });
+				});
+
+				it("creates a subscription's lost position", async () => {
+					server.state.deletePosition(charge);
+					subscribeToOrders(flume, "charge");
+
+					await flume.declare({ recreate: [target] });
+
+					expect(server.state.inspectPosition(charge).kind).toBe("present");
 				});
 			});
 

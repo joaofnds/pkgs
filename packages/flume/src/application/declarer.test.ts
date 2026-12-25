@@ -9,6 +9,8 @@ import { agedSettings } from "../test-support/aged-settings";
 import { agedTopic } from "../test-support/aged-topic";
 import { fakeInstance } from "../test-support/fake-instance";
 import { GatedTopologyStore } from "../test-support/gated-topology-store";
+import { InterruptedTopologyStore } from "../test-support/interrupted-topology-store";
+import { jsonBytes } from "../test-support/json-bytes";
 import { ordersSubscription } from "../test-support/orders-subscription";
 import { RacedTopologyStore } from "../test-support/raced-topology-store";
 import { recordTopic } from "../test-support/record-topic";
@@ -192,6 +194,32 @@ describe(Declarer, () => {
 					declared: 30_000,
 					actual: 5_000,
 				},
+			]);
+		});
+	});
+
+	describe("when the owner declares the topic and emits before a subscription's position exists", () => {
+		it("starts the position at what the owner sent", async () => {
+			const server = new FakeServer();
+			const store = new InterruptedTopologyStore(
+				server.state,
+				fakeInstance(new FakeClock()),
+			);
+			store.interruptPositionCreate(() => {
+				server.state.reconcileTopic(
+					topic,
+					Retention.window({ maxAgeMs: 60_000 }),
+				);
+				server.state.append(topic, jsonBytes("early"), 0);
+			});
+
+			await new Declarer(store).declare({
+				topics: [],
+				subscriptions: [charge],
+			});
+
+			expect(server.state.backlog(topic)).toEqual([
+				expect.objectContaining({ lag: 1 }),
 			]);
 		});
 	});

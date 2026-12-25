@@ -6,6 +6,7 @@ import {
 	Retention,
 	type SubscriptionHealth,
 	type SubscriptionState,
+	Topic,
 	TopologyReadRefusedError,
 } from "../index";
 import { anError } from "../test-support/an-error";
@@ -104,6 +105,22 @@ describe(Flume, () => {
 				expect(
 					server.state.inspectPosition(refresh, flume.instanceId).kind,
 				).toBe("absent");
+			});
+
+			it("creates no topic for a retired subscription", async () => {
+				const orders = new Topic("orders");
+				await deployment.declared((instance) =>
+					subscribeToOrders(instance, "charge"),
+				);
+				await deployment
+					.instance()
+					.retire([{ topic: "orders", subscription: "charge" }]);
+				server.state.deleteTopic(orders);
+				subscribeToOrders(flume, "charge");
+
+				await flume.start();
+
+				expect(server.state.inspectTopic(orders).kind).toBe("absent");
 			});
 
 			it("handles what the owner sent before the re-read", async () => {

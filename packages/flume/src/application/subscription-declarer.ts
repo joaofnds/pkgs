@@ -17,6 +17,9 @@ import { requireRetainingTopic } from "./retained-start";
 import { driftFrom } from "./topology-drift";
 import { TopologyRecord } from "./topology-record";
 
+/** A `new` start would skip what an owner that declares meanwhile has sent. */
+const AHEAD_OF_OWNER: SubscriptionStart = "retained";
+
 export class SubscriptionDeclarer {
 	constructor(
 		private readonly record: TopologyRecord,
@@ -35,13 +38,12 @@ export class SubscriptionDeclarer {
 		return this.verified(subscription, recorded);
 	}
 
-	/** The topic has no owner yet, so whatever it holds was sent after this. */
 	async declareAhead(subscription: Subscription): Promise<PositionOutcome> {
 		const recorded = await this.record.maybeEntry(
 			subscriptionEntry(subscription),
 		);
 		if (recorded === undefined) {
-			return this.foundOrCreated(subscription, "retained");
+			return this.foundOrCreated(subscription, AHEAD_OF_OWNER);
 		}
 
 		return this.verified(subscription, recorded);
@@ -60,18 +62,16 @@ export class SubscriptionDeclarer {
 		subscription: Subscription,
 		topic: TopicSettings,
 	): Promise<PositionOutcome> {
-		const ref = subscriptionEntry(subscription);
-		const entry = await this.record.maybeEntry(ref);
-		if (entry === undefined) {
-			return this.first(subscription, topic);
-		}
-
-		const reactivated = await this.record.reactivate(ref, (declaredAt) =>
-			SubscriptionEntry.of(subscription, declaredAt),
+		const recorded = await this.record.maybeEntry(
+			subscriptionEntry(subscription),
 		);
-		if (!reactivated) return RETIRED;
+		if (recorded === undefined) return this.first(subscription, topic);
 
-		return this.foundOrCreated(subscription, "new");
+		return this.recreated(subscription, "new");
+	}
+
+	recreateAhead(subscription: Subscription): Promise<PositionOutcome> {
+		return this.recreated(subscription, AHEAD_OF_OWNER);
 	}
 
 	private async verified(
@@ -87,6 +87,19 @@ export class SubscriptionDeclarer {
 		if (position.kind !== "present") return position;
 
 		return declaredPosition(subscription, position, recorded);
+	}
+
+	private async recreated(
+		subscription: Subscription,
+		start: SubscriptionStart,
+	): Promise<PositionOutcome> {
+		const reactivated = await this.record.reactivate(
+			subscriptionEntry(subscription),
+			(declaredAt) => SubscriptionEntry.of(subscription, declaredAt),
+		);
+		if (!reactivated) return RETIRED;
+
+		return this.foundOrCreated(subscription, start);
 	}
 
 	private async first(

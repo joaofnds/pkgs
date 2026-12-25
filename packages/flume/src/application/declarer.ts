@@ -1,16 +1,10 @@
 import { DeliveryMode } from "../domain/delivery-mode";
-import { Subscription } from "../domain/subscription";
 import { TopologyStore } from "../ports/topology-store";
 import { Declaration } from "./declaration";
 import { DeclarationMode } from "./declaration-mode";
 import { DeclarationOutcome } from "./declaration-outcome";
 import { DeclarationRules } from "./declaration-rules";
-import {
-	EndedEntry,
-	NOT_DECLARED,
-	WaitingEntry,
-	waiting,
-} from "./entry-outcome";
+import { NOT_DECLARED, waiting } from "./entry-outcome";
 import { InstancePositionSource } from "./instance-position-source";
 import { Recreation } from "./recreation";
 import { SharedPositionSource } from "./shared-position-source";
@@ -18,6 +12,7 @@ import { SubscriptionDeclarer } from "./subscription-declarer";
 import { TOPIC_NOT_DECLARED } from "./subscription-wait";
 import { TopicDeclarer } from "./topic-declarer";
 import { TopologyRecord } from "./topology-record";
+import { UnownedTopicPositionSource } from "./unowned-topic-position-source";
 import { UnreadPositionSource } from "./unread-position-source";
 
 const NOTHING_RECREATED: Recreation = { topics: [], subscriptions: [] };
@@ -27,9 +22,11 @@ export class Declarer {
 	private readonly topics: TopicDeclarer;
 	private readonly starting: SubscriptionDeclarer;
 	private readonly deploying: SubscriptionDeclarer;
+	private readonly ahead: SubscriptionDeclarer;
 
 	constructor(store: TopologyStore) {
 		const shared = new SharedPositionSource(store);
+		const unread = new UnreadPositionSource();
 
 		this.record = new TopologyRecord(store);
 		this.topics = new TopicDeclarer(store, this.record);
@@ -39,7 +36,14 @@ export class Declarer {
 		});
 		this.deploying = new SubscriptionDeclarer(this.record, {
 			[DeliveryMode.Competing]: shared,
-			[DeliveryMode.Broadcast]: new UnreadPositionSource(),
+			[DeliveryMode.Broadcast]: unread,
+		});
+		this.ahead = new SubscriptionDeclarer(this.record, {
+			[DeliveryMode.Competing]: new UnownedTopicPositionSource(
+				this.topics,
+				shared,
+			),
+			[DeliveryMode.Broadcast]: unread,
 		});
 	}
 
@@ -80,20 +84,14 @@ export class Declarer {
 				recreation.subscriptions.includes(subscription)
 					? subscriptions.recreate(subscription, topic)
 					: subscriptions.declare(subscription, topic),
-			undeclaredTopic: (subscription) => this.declareAhead(subscription),
+			undeclaredTopic: async (subscription) => {
+				const position = recreation.subscriptions.includes(subscription)
+					? await this.ahead.recreateAhead(subscription)
+					: await this.ahead.declareAhead(subscription);
+				if (position.kind === "ended") return position;
+
+				return waiting(TOPIC_NOT_DECLARED);
+			},
 		});
-	}
-
-	private async declareAhead(
-		subscription: Subscription,
-	): Promise<EndedEntry | WaitingEntry> {
-		if (subscription.delivery === DeliveryMode.Competing) {
-			await this.topics.createAhead(subscription);
-		}
-
-		const position = await this.deploying.declareAhead(subscription);
-		if (position.kind === "ended") return position;
-
-		return waiting(TOPIC_NOT_DECLARED);
 	}
 }
