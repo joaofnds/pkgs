@@ -13,6 +13,7 @@ import { CallbackConsumer } from "../test-support/callback-consumer";
 import { connectedBroker } from "../test-support/connected-broker";
 import { consumerStopFailure } from "../test-support/consumer-stop-failure";
 import { DeclaredWorker } from "../test-support/declared-worker";
+import { DecodingCodec } from "../test-support/decoding-codec";
 import { HeldHandler } from "../test-support/held-handler";
 import { jsonEnvelope } from "../test-support/json-envelope";
 import { nextTurn } from "../test-support/next-turn";
@@ -96,6 +97,49 @@ describe(Worker, () => {
 			false,
 			true,
 		]);
+	});
+
+	describe("when its payload is being decoded", () => {
+		let consumer: CallbackConsumer;
+		let running: HeldHandler;
+		let decoding: () => void;
+		let sub: Subscription;
+		let w: DeclaredWorker;
+
+		beforeEach(async () => {
+			consumer = new CallbackConsumer();
+			running = new HeldHandler();
+			sub = sendEmail({ handler: running });
+			w = await workers.running(sub, {
+				consumer,
+				codec: new DecodingCodec(() => decoding()),
+			});
+		});
+
+		it("hands the handler an aborted signal if the subscription ends", async () => {
+			decoding = () =>
+				w.refuse(sub, new TopologyReadRefusedError("permission"));
+
+			const handled = consumer.receive(userCreatedDelivery(clock));
+			const signal = await running.entered;
+			running.release();
+			await handled;
+
+			expect(signal.aborted).toBe(true);
+		});
+
+		it("hands the delivery back without waiting for the handler if the stop is out of time", async () => {
+			const delivery = userCreatedDelivery(clock);
+			decoding = () => void w.stop(AbortSignal.abort());
+
+			await consumer.receive(delivery);
+
+			expect(settlementOf(delivery)).toEqual({
+				acked: false,
+				nacked: true,
+				parked: false,
+			});
+		});
 	});
 
 	describe("when a delivery arrives as the stop begins", () => {

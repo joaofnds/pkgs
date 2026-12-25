@@ -32,6 +32,10 @@ export class HandlerRun {
 		cutoff.addEventListener("abort", this.onCut);
 
 		extension.hold();
+
+		if (signal.aborted) this.onStop();
+
+		if (cutoff.aborted) this.onCut();
 	}
 
 	async ended(
