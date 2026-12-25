@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "bun:test";
-import { Broker, Topic } from "@joaofnds/flume";
+import { Topic } from "@joaofnds/flume";
+import { Broker } from "@joaofnds/flume/adapter";
 import { FakeClock, FakeServer } from "@joaofnds/flume/testing";
 import { nextTurn } from "@joaofnds/flume-test-support";
 import { Collector } from "../src/collector";

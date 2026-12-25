@@ -1,10 +1,6 @@
 import { describe, expect, it } from "bun:test";
-import {
-	InvalidNameError,
-	NameKind,
-	SubscriptionAddress,
-	Topic,
-} from "../index";
+import { SubscriptionAddress } from "../adapter";
+import { InvalidNameError, NameKind, Topic } from "../index";
 import { anError } from "../test-support/an-error";
 import { ordersSubscription } from "../test-support/orders-subscription";
 

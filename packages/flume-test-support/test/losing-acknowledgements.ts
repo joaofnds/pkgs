@@ -1,4 +1,5 @@
-import { BrokerFactory, SettlementUnconfirmedError } from "@joaofnds/flume";
+import { BrokerFactory } from "@joaofnds/flume";
+import { SettlementUnconfirmedError } from "@joaofnds/flume/adapter";
 import { altered } from "../src/altered";
 import { TappedBroker } from "../src/tapped-broker";
 

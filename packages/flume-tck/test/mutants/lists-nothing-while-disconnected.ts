@@ -1,4 +1,4 @@
-import { ParkingStore } from "@joaofnds/flume";
+import { ParkingStore } from "@joaofnds/flume/adapter";
 import { BrokerDecorator } from "@joaofnds/flume-test-support";
 
 export class ListsNothingWhileDisconnected extends BrokerDecorator {

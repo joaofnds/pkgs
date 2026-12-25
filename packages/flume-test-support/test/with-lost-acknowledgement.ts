@@ -1,4 +1,4 @@
-import { DeliveredMessage } from "@joaofnds/flume";
+import { DeliveredMessage } from "@joaofnds/flume/adapter";
 import { altered } from "../src/altered";
 
 export function withLostAcknowledgement(

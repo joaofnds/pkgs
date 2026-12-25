@@ -3,7 +3,7 @@ import {
 	ConsumerTerms,
 	PreparedConsumer,
 	Subscription,
-} from "@joaofnds/flume";
+} from "@joaofnds/flume/adapter";
 import { BrokerDecorator, Deliver } from "@joaofnds/flume-test-support";
 
 export class EnforcesItsOwnLease extends BrokerDecorator {

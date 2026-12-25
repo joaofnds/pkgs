@@ -8,20 +8,24 @@ import {
 	it,
 } from "bun:test";
 import {
-	Broker,
-	DeliveredMessage,
-	Subscription,
 	SystemClock,
 	SystemRandom,
 	Topic,
 	TopologyLostError,
 } from "@joaofnds/flume";
 import {
+	Broker,
+	DeliveredMessage,
+	Subscription,
+} from "@joaofnds/flume/adapter";
+import {
 	consumerTerms,
 	Declarer,
+	MIN_LEASE_MS,
+} from "@joaofnds/flume/adapter/testing";
+import {
 	FakeClock,
 	FakeProbe,
-	MIN_LEASE_MS,
 	RecordingHandler,
 } from "@joaofnds/flume/testing";
 import {

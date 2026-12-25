@@ -1,16 +1,18 @@
 import {
 	ConsumerFailureReason,
+	DeliveryMode,
+	TopologyLostError,
+} from "@joaofnds/flume";
+import {
 	ConsumerLifetime,
 	ConsumerTerms,
 	DeliveredMessage,
-	DeliveryMode,
 	DeliverySlots,
 	FlumeInstance,
 	PreparedConsumer,
 	reconnectDelayMs,
 	Subscription,
-	TopologyLostError,
-} from "@joaofnds/flume";
+} from "@joaofnds/flume/adapter";
 import { RedeliveryCheck } from "./redelivery-check";
 import { RedisConnection, RedisReadingConnection } from "./redis-connection";
 import { RedisDeliveredMessage } from "./redis-delivered-message";

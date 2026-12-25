@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "bun:test";
+import { type DeliveredMessage, SettlementUnconfirmedError } from "../adapter";
 import { DEFAULT_LEASE_MS, MIN_LEASE_MS } from "../domain/subscription";
-import { type DeliveredMessage, SettlementUnconfirmedError } from "../index";
 import { acks } from "../test-support/acks";
 import { anError } from "../test-support/an-error";
 import { connectedBroker } from "../test-support/connected-broker";

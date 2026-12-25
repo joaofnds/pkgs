@@ -1,4 +1,4 @@
-import { type PreparedConsumer } from "../index";
+import { type PreparedConsumer } from "../adapter";
 import { preparedHandle } from "./prepared-handle";
 
 export class LateCleanup {

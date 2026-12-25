@@ -9,8 +9,8 @@ import {
 import {
 	consumerTerms,
 	createFlumeInstance,
-	FakeClock,
-} from "@joaofnds/flume/testing";
+} from "@joaofnds/flume/adapter/testing";
+import { FakeClock } from "@joaofnds/flume/testing";
 import {
 	FaultProxy,
 	pollUntil,

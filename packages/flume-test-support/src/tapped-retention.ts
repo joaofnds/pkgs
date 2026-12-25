@@ -1,10 +1,9 @@
+import { LostResource, Topic } from "@joaofnds/flume";
 import {
-	LostResource,
 	PositionObservation,
 	RetentionSweep,
 	SubscriptionAddress,
-	Topic,
-} from "@joaofnds/flume";
+} from "@joaofnds/flume/adapter";
 import { RetentionSweepDecorator } from "./retention-sweep-decorator";
 
 export interface RetentionTaps {

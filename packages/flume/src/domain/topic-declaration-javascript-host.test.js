@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
-import { InvalidDeclarationError, Topic, TopicDeclaration } from "../index";
+import { TopicDeclaration } from "../adapter";
+import { InvalidDeclarationError, Topic } from "../index";
 import { anError } from "../test-support/an-error";
 import { ordersCreatedDeclaration } from "../test-support/orders-created-declaration";
 

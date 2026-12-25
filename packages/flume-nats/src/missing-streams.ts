@@ -1,4 +1,5 @@
-import { Clock, untilAborted } from "@joaofnds/flume";
+import { Clock } from "@joaofnds/flume";
+import { untilAborted } from "@joaofnds/flume/adapter";
 import { isMissingStream } from "./request-failures";
 
 const LOOKUP_LIMIT_MS = 1_000;

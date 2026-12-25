@@ -1,4 +1,5 @@
-import { SweptGap, Topic, TopicSweep } from "@joaofnds/flume";
+import { Topic } from "@joaofnds/flume";
+import { SweptGap, TopicSweep } from "@joaofnds/flume/adapter";
 import { MultiErrorReply } from "redis";
 import { chunkGaps, GroupPosition } from "./chunk-gaps";
 import { gapIncrement } from "./gap-totals-store";

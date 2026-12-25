@@ -1,17 +1,19 @@
 import {
 	BrokerFactory,
-	broadcastThresholdMs,
 	Clock,
-	DeliveredMessage,
 	DeliveryMode,
-	extensionIntervalMs,
-	Hold,
 	JsonCodec,
-	PositionObservation,
 	Random,
 	Retention,
 } from "@joaofnds/flume";
-import { sweepPeriodMs } from "@joaofnds/flume/testing";
+import {
+	broadcastThresholdMs,
+	DeliveredMessage,
+	extensionIntervalMs,
+	Hold,
+	PositionObservation,
+} from "@joaofnds/flume/adapter";
+import { sweepPeriodMs } from "@joaofnds/flume/adapter/testing";
 import { BroadcastPositions } from "./broadcast-positions";
 import { DeliveryLedger } from "./delivery-ledger";
 import { MemoryEffectJournal } from "./effect-journal";

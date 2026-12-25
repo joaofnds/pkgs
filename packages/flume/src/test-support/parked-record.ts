@@ -1,5 +1,5 @@
+import { Subscription } from "../adapter";
 import { DeadLetter } from "../domain/dead-letter";
-import { Subscription } from "../index";
 import { FakeBroker } from "../testing/fake-broker";
 
 export function parkedRecord(

@@ -1,17 +1,19 @@
 import {
 	Bytes,
 	InvalidDeadLetterError,
-	ParkedEntry,
 	ParkingLostError,
+	TopologyLostError,
+} from "@joaofnds/flume";
+import {
+	ParkedEntry,
 	ParkingPage,
 	ParkingStore,
 	RedriveOutcome,
 	RedriveRules,
 	SubscriptionAddress,
-	TopologyLostError,
 	UnlistedPositionError,
 	untilAborted,
-} from "@joaofnds/flume";
+} from "@joaofnds/flume/adapter";
 import { asBuffer } from "./as-buffer";
 import { readStoredEntry } from "./read-stored-entry";
 import { BINARY_REPLIES, RedisConnection } from "./redis-connection";

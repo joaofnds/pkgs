@@ -1,4 +1,4 @@
-import { type DeliveredMessage } from "../index";
+import { type DeliveredMessage } from "../adapter";
 
 export function crashesAtAttempt(
 	attempt: number,

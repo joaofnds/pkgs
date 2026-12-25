@@ -3,7 +3,7 @@ import {
 	DEFAULT_MAX_ATTEMPTS,
 	DEFAULT_PARKING_AGE_MS,
 	MIN_LEASE_MS,
-} from "@joaofnds/flume/testing";
+} from "@joaofnds/flume/adapter/testing";
 import { assertClaim } from "../assert-claim";
 import { ContractFixture } from "../contract-fixture";
 import { DeadlineHandler, DeadlineRun } from "../handlers/deadline-handler";

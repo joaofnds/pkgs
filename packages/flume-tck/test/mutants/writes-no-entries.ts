@@ -1,4 +1,5 @@
-import { Bytes, EntryAt, TopologyEntryAddress } from "@joaofnds/flume";
+import { Bytes } from "@joaofnds/flume";
+import { EntryAt, TopologyEntryAddress } from "@joaofnds/flume/adapter";
 import { TopologyStoreDecorator } from "../../src/topology-store-decorator";
 
 export class WritesNoEntries extends TopologyStoreDecorator {

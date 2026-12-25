@@ -1,4 +1,4 @@
-import { MIN_RETENTION_AGE_MS } from "@joaofnds/flume/testing";
+import { MIN_RETENTION_AGE_MS } from "@joaofnds/flume/adapter/testing";
 import { assertClaim } from "../assert-claim";
 import { endsOnlyTheSubscriptionOf } from "../case-templates/ends-only-the-subscription-of";
 import { refusesParkingCallsOnASubscriptionWhoseEntry } from "../case-templates/refuses-parking-calls-on-a-subscription-whose-entry";

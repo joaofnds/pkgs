@@ -1,4 +1,5 @@
-import { EventId, Subscription } from "@joaofnds/flume";
+import { EventId } from "@joaofnds/flume";
+import { Subscription } from "@joaofnds/flume/adapter";
 import { OpenedBrokers } from "./opened-brokers";
 
 export async function deliverOnFreshInstances(

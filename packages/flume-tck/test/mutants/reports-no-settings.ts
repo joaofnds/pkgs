@@ -1,4 +1,4 @@
-import { BrokerResource, TopicDeclaration } from "@joaofnds/flume";
+import { BrokerResource, TopicDeclaration } from "@joaofnds/flume/adapter";
 import { TopologyStoreDecorator } from "../../src/topology-store-decorator";
 
 export class ReportsNoSettings extends TopologyStoreDecorator {

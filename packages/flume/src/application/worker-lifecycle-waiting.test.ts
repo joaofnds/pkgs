@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { type PreparedConsumer } from "../adapter";
 import {
-	type PreparedConsumer,
 	type SubscriptionHealth,
 	TopologyLostError,
 	TopologyReadRefusedError,

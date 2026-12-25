@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
-import { Retention, TopicEntry, TopologyEntry } from "../index";
+import { TopicEntry, TopologyEntry } from "../adapter";
+import { Retention } from "../index";
 import { anError } from "../test-support/an-error";
 import { decodedEntry } from "../test-support/decoded-entry";
 import { jsonBytes } from "../test-support/json-bytes";

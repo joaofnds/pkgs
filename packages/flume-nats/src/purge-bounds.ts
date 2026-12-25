@@ -1,4 +1,4 @@
-import { TopicSweep } from "@joaofnds/flume";
+import { TopicSweep } from "@joaofnds/flume/adapter";
 import { JetStreamManager, StreamInfo } from "@nats-io/jetstream";
 import { maybeMissing } from "./jetstream-answers";
 import { consumerName, parkingStreamName, parkingSubject } from "./nats-names";

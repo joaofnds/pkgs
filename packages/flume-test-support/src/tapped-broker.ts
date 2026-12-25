@@ -1,14 +1,12 @@
+import { Bytes, EventId, Topic } from "@joaofnds/flume";
 import {
 	Broker,
-	Bytes,
 	ConsumerTerms,
 	DeliveredMessage,
-	EventId,
 	PreparedConsumer,
 	RetentionSweep,
 	Subscription,
-	Topic,
-} from "@joaofnds/flume";
+} from "@joaofnds/flume/adapter";
 import { BrokerDecorator, Deliver } from "./broker-decorator";
 import { RetentionTaps, TappedRetention } from "./tapped-retention";
 

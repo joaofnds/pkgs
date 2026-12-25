@@ -1,4 +1,7 @@
-import { MIN_LEASE_MS, MIN_RETENTION_AGE_MS } from "@joaofnds/flume/testing";
+import {
+	MIN_LEASE_MS,
+	MIN_RETENTION_AGE_MS,
+} from "@joaofnds/flume/adapter/testing";
 import { assertClaim } from "../assert-claim";
 import { ContractFixture } from "../contract-fixture";
 import { fails } from "../handlers/fails";

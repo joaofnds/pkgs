@@ -1,4 +1,4 @@
-import { InstancePosition, PositionObservation } from "@joaofnds/flume";
+import { InstancePosition, PositionObservation } from "@joaofnds/flume/adapter";
 
 export function observationOf(
 	positions: readonly InstancePosition[],

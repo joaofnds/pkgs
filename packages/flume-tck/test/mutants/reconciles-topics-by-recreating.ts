@@ -1,4 +1,4 @@
-import { TopicDeclaration } from "@joaofnds/flume";
+import { TopicDeclaration } from "@joaofnds/flume/adapter";
 import { TopologyStoreDecorator } from "../../src/topology-store-decorator";
 
 export class ReconcilesTopicsByRecreating extends TopologyStoreDecorator {

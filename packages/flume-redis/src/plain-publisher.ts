@@ -2,11 +2,11 @@ import {
 	Bytes,
 	EmittedEvent,
 	EventId,
-	Publisher,
 	PublishRefusedError,
 	PublishRejectedError,
 	Topic,
 } from "@joaofnds/flume";
+import { Publisher } from "@joaofnds/flume/adapter";
 import { asBuffer } from "./as-buffer";
 import { publishFailureOf } from "./publish-failure";
 import { RedisConnection } from "./redis-connection";

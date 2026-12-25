@@ -1,10 +1,9 @@
+import { Clock, Topic } from "@joaofnds/flume";
 import {
 	BrokerSetting,
-	Clock,
 	FlumeInstance,
 	Subscription,
-	Topic,
-} from "@joaofnds/flume";
+} from "@joaofnds/flume/adapter";
 import { FakeBroker, FakeRandom, FakeServer } from "@joaofnds/flume/testing";
 import { BrokerServer } from "../src";
 import { Decorate } from "./mutant";

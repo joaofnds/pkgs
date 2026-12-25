@@ -1,6 +1,6 @@
+import { Bytes, SubscriptionStart, Topic } from "@joaofnds/flume";
 import {
 	BrokerResource,
-	Bytes,
 	EntryAt,
 	EntryReplacement,
 	PositionResource,
@@ -9,12 +9,10 @@ import {
 	StoredEntry,
 	Subscription,
 	SubscriptionAddress,
-	SubscriptionStart,
-	Topic,
 	TopicDeclaration,
 	TopologyEntryAddress,
 	TopologyStore,
-} from "@joaofnds/flume";
+} from "@joaofnds/flume/adapter";
 
 export class TopologyStoreDecorator implements TopologyStore {
 	constructor(protected readonly inner: TopologyStore) {}

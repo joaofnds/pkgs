@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
-import { SweepRefusedError, SystemClock } from "@joaofnds/flume";
+import { SystemClock } from "@joaofnds/flume";
+import { SweepRefusedError } from "@joaofnds/flume/adapter";
 import { pollUntil } from "@joaofnds/flume-test-support";
 import { AcknowledgedTrim } from "../src/acknowledged-trim";
 import { RedisConnection } from "../src/redis-connection";

@@ -1,4 +1,4 @@
-import { DeliveredMessage } from "@joaofnds/flume";
+import { DeliveredMessage } from "@joaofnds/flume/adapter";
 import { FaultProxy } from "@joaofnds/flume-test-support";
 import { abandonDelivery } from "./abandon-delivery";
 import { ConsumerGroup } from "./consumer-group";

@@ -1,11 +1,10 @@
+import { DeliveryMode, Topic } from "@joaofnds/flume";
 import {
-	DeliveryMode,
 	InstancePosition,
 	isInstanceId,
 	Subscription,
 	SubscriptionAddress,
-	Topic,
-} from "@joaofnds/flume";
+} from "@joaofnds/flume/adapter";
 import { groupName, maybeSubscriptionOfGroup } from "./redis-keys";
 
 const COMPETING_CONSUMER = "competing";

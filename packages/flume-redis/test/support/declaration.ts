@@ -1,11 +1,9 @@
+import { DeliveryMode, Retention, Topic } from "@joaofnds/flume";
 import {
-	DeliveryMode,
-	Retention,
 	RetryPolicy,
 	Subscription,
-	Topic,
 	TopicDeclaration,
-} from "@joaofnds/flume";
+} from "@joaofnds/flume/adapter";
 import { RecordingHandler } from "@joaofnds/flume/testing";
 
 const HOUR_MS = 60 * 60 * 1000;

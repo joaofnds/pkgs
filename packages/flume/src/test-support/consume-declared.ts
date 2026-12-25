@@ -3,7 +3,7 @@ import {
 	type DeliveredMessage,
 	type RunningConsumer,
 	Subscription,
-} from "../index";
+} from "../adapter";
 import { consume } from "../testing/consume";
 import { FakeBroker } from "../testing/fake-broker";
 

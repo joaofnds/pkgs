@@ -1,5 +1,5 @@
-import { Broker } from "@joaofnds/flume";
-import { createFlumeInstance } from "@joaofnds/flume/testing";
+import { Broker } from "@joaofnds/flume/adapter";
+import { createFlumeInstance } from "@joaofnds/flume/adapter/testing";
 import { BrokerServer } from "../profile";
 import { ConditionWait } from "../wait";
 

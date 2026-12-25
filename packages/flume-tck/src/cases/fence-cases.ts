@@ -1,4 +1,4 @@
-import { MIN_LEASE_MS } from "@joaofnds/flume/testing";
+import { MIN_LEASE_MS } from "@joaofnds/flume/adapter/testing";
 import { assertClaim } from "../assert-claim";
 import { ContractFixture } from "../contract-fixture";
 import { EVERY_PARKED } from "../every-parked";

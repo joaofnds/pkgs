@@ -1,14 +1,16 @@
 import {
-	Broker,
 	Clock,
 	CountBound,
-	DeliveredMessage,
 	Event,
 	Flume,
-	RunningConsumer,
 	SubscriptionTarget,
 } from "@joaofnds/flume";
-import { consume } from "@joaofnds/flume/testing";
+import {
+	Broker,
+	DeliveredMessage,
+	RunningConsumer,
+} from "@joaofnds/flume/adapter";
+import { consume } from "@joaofnds/flume/adapter/testing";
 import { CollectingHandler } from "./collecting-handler";
 import { Collector } from "./collector";
 import { BrokerResources } from "./drivers/broker-resources";

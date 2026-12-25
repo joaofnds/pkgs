@@ -1,4 +1,4 @@
-import { DeliveredMessage } from "@joaofnds/flume";
+import { DeliveredMessage } from "@joaofnds/flume/adapter";
 
 export async function handBackRedriven(
 	msg: DeliveredMessage,

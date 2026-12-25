@@ -1,4 +1,5 @@
-import { SubscriptionAddress, Topic } from "@joaofnds/flume";
+import { Topic } from "@joaofnds/flume";
+import { SubscriptionAddress } from "@joaofnds/flume/adapter";
 import { LedgerDestination } from "@joaofnds/flume-test-support";
 import { groupName, topicStreamKey } from "../../src/redis-keys";
 import { instancePositionGroup } from "../../src/redis-position";

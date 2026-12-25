@@ -1,4 +1,4 @@
-import { BrokerSetting } from "@joaofnds/flume";
+import { BrokerSetting } from "@joaofnds/flume/adapter";
 import { StorageType, StreamConfig, StreamInfo } from "@nats-io/jetstream";
 import { AnsweredRequests } from "./answered-requests";
 import { JetStreamSession } from "./jetstream-session";

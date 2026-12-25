@@ -1,4 +1,4 @@
-import { RedriveRules } from "@joaofnds/flume";
+import { RedriveRules } from "@joaofnds/flume/adapter";
 
 export const frameMover: RedriveRules = {
 	admit: () => {},

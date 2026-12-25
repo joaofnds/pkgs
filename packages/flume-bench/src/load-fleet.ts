@@ -1,11 +1,11 @@
 import {
 	BrokerFactory,
 	Clock,
-	Deadline,
 	DeliveryMode,
 	JsonCodec,
 	Random,
 } from "@joaofnds/flume";
+import { Deadline } from "@joaofnds/flume/adapter";
 import {
 	DeliveryLedger,
 	elapsed,

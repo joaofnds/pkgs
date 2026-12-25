@@ -1,4 +1,4 @@
-import { SettlementUnconfirmedError } from "@joaofnds/flume";
+import { SettlementUnconfirmedError } from "@joaofnds/flume/adapter";
 import { Msg, NatsConnection, nanos } from "@nats-io/transport-node";
 import { maybeAckSubject } from "./ack-subject";
 import { JetStreamDelivery } from "./nats-delivered-message";

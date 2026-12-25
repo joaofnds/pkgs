@@ -1,9 +1,5 @@
-import {
-	DeliveryMode,
-	RetryPolicy,
-	Subscription,
-	Topic,
-} from "@joaofnds/flume";
+import { DeliveryMode, Topic } from "@joaofnds/flume";
+import { RetryPolicy, Subscription } from "@joaofnds/flume/adapter";
 import { IdleHandler } from "../src/idle-handler";
 
 export function route({

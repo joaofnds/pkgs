@@ -1,14 +1,13 @@
+import { RetentionStrategy, Topic } from "@joaofnds/flume";
 import {
 	GapTotals,
 	ParkedExpiry,
 	ParkedExpiryTotals,
 	ParkingSweep,
-	RetentionStrategy,
 	SubscriptionAddress,
 	SubscriptionGaps,
 	SweptGap,
-	Topic,
-} from "@joaofnds/flume";
+} from "@joaofnds/flume/adapter";
 import { RedisRetentionSweep } from "../../src/redis-retention-sweep";
 
 export const CUTOFF_MS = 4_000;

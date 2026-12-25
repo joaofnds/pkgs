@@ -1,4 +1,4 @@
-import { observeFailure, observeSafely } from "@joaofnds/flume";
+import { observeFailure, observeSafely } from "@joaofnds/flume/adapter";
 import { BrokerProbe, RedisUnreachableConfirmation } from "./broker-probe";
 
 export class GuardedBrokerProbe implements BrokerProbe<unknown> {

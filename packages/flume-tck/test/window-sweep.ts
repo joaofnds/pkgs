@@ -1,4 +1,5 @@
-import { Topic, TopicSweep } from "@joaofnds/flume";
+import { Topic } from "@joaofnds/flume";
+import { TopicSweep } from "@joaofnds/flume/adapter";
 
 export function windowSweep(
 	topic: Topic,

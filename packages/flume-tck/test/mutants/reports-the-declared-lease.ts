@@ -1,4 +1,4 @@
-import { PositionResource, Subscription } from "@joaofnds/flume";
+import { PositionResource, Subscription } from "@joaofnds/flume/adapter";
 import { TopologyStoreDecorator } from "../../src/topology-store-decorator";
 
 export class ReportsTheDeclaredLease extends TopologyStoreDecorator {

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { Subscription } from "../adapter";
 import { PermanentFailure } from "../domain/permanent-failure";
-import { DeliveryMode, Subscription, TopologyReadRefusedError } from "../index";
+import { DeliveryMode, TopologyReadRefusedError } from "../index";
 import { advanceInSteps } from "../test-support/clock-steps";
 import { connectedBroker } from "../test-support/connected-broker";
 import { DeliveringOnActivation } from "../test-support/delivering-on-activation";

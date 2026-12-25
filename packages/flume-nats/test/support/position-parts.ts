@@ -1,4 +1,4 @@
-import { Subscription } from "@joaofnds/flume";
+import { Subscription } from "@joaofnds/flume/adapter";
 import { JetStreamManager } from "@nats-io/jetstream";
 import { maybeMissing } from "../../src/jetstream-answers";
 import {

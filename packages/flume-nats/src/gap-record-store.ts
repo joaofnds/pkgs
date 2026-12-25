@@ -1,11 +1,10 @@
+import { LostResource, Topic } from "@joaofnds/flume";
 import {
 	FlumeInstance,
-	LostResource,
 	pause,
 	SubscriptionAddress,
 	SubscriptionGaps,
-	Topic,
-} from "@joaofnds/flume";
+} from "@joaofnds/flume/adapter";
 import { StoredMsg } from "@nats-io/jetstream";
 import { GapRecord, gapRecordOf, Losses, lossRecordOf } from "./gap-record";
 import { lossesOf, subscriptionGaps } from "./gap-totals";

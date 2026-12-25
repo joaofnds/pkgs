@@ -9,10 +9,9 @@ import {
 import {
 	createFlumeInstance,
 	Declarer,
-	FakeRandom,
-	RecordingHandler,
 	ThrowingProbe,
-} from "@joaofnds/flume/testing";
+} from "@joaofnds/flume/adapter/testing";
+import { FakeRandom, RecordingHandler } from "@joaofnds/flume/testing";
 import {
 	cutOff,
 	disposeInTurn,

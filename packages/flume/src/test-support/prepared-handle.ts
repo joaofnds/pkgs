@@ -1,4 +1,4 @@
-import { ConsumerLifetime, type PreparedConsumer } from "../index";
+import { ConsumerLifetime, type PreparedConsumer } from "../adapter";
 
 export function preparedHandle({
 	activate,

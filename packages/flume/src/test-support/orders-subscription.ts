@@ -1,4 +1,4 @@
-import { Subscription } from "../index";
+import { Subscription } from "../adapter";
 import {
 	BillingSubscriptionProps,
 	billingSubscription,

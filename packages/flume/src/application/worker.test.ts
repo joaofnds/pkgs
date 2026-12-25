@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { Subscription } from "../adapter";
 import { MAX_PAYLOAD_BYTES } from "../domain/frame-limits";
-import { DuplicateSubscriptionError, Subscription, Topic } from "../index";
+import { DuplicateSubscriptionError, Topic } from "../index";
 import { anError } from "../test-support/an-error";
 import { connectedBroker } from "../test-support/connected-broker";
 import { dispatcherOptions } from "../test-support/dispatcher-options";

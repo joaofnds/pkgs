@@ -1,6 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { SystemClock, SystemRandom } from "@joaofnds/flume";
-import { Declarer, PUBLISH_WINDOW_MAX_COUNT } from "@joaofnds/flume/testing";
+import {
+	Declarer,
+	PUBLISH_WINDOW_MAX_COUNT,
+} from "@joaofnds/flume/adapter/testing";
 import {
 	dropNatsPublishes,
 	FaultProxy,

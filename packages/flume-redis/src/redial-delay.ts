@@ -1,4 +1,5 @@
-import { Clock, Deadline, Random, reconnectDelayMs } from "@joaofnds/flume";
+import { Clock, Random } from "@joaofnds/flume";
+import { Deadline, reconnectDelayMs } from "@joaofnds/flume/adapter";
 
 export const LASTING_MS = 10_000;
 

@@ -5,7 +5,6 @@ import {
 	InvalidEnvelopeError,
 	InvalidEventIdError,
 	InvalidNameError,
-	UnsupportedEnvelopeVersionError,
 } from "../index";
 import { anError } from "../test-support/an-error";
 import { envelopeBytes } from "../test-support/envelope-bytes";
@@ -13,6 +12,7 @@ import { frameWithIdentity } from "../test-support/frame-with-identity";
 import { Envelope } from "./envelope";
 import { TIMESTAMP_OFFSET } from "./envelope-format";
 import { MAX_LIVE_FRAME_BYTES, MAX_PAYLOAD_BYTES } from "./frame-limits";
+import { UnsupportedEnvelopeVersionError } from "./unsupported-envelope-version-error";
 
 describe(Envelope, () => {
 	const id = new EventId({ producer: "billing", value: "evt" });

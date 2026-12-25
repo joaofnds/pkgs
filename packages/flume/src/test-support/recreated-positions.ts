@@ -1,6 +1,6 @@
+import { Subscription } from "../adapter";
 import { PositionRecreatingConsumer } from "../application/position-recreating-consumer";
 import { TopologyEndReason } from "../application/topology-end";
-import { Subscription } from "../index";
 import { Consumer, DeliveredMessage, RunningConsumer } from "../ports/consumer";
 import { TopologyStore } from "../ports/topology-store";
 import { consume } from "../testing/consume";

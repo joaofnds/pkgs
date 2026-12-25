@@ -3,7 +3,7 @@ import {
 	ParkedEntry,
 	ParkingPage,
 	SubscriptionAddress,
-} from "@joaofnds/flume";
+} from "@joaofnds/flume/adapter";
 
 export function parkingListed(
 	broker: Broker,

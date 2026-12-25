@@ -1,12 +1,11 @@
+import { LostResource, Topic } from "@joaofnds/flume";
 import {
 	GapTotals,
-	LostResource,
 	ParkedExpiry,
 	SubscriptionAddress,
 	SubscriptionGaps,
 	SweptGap,
-	Topic,
-} from "@joaofnds/flume";
+} from "@joaofnds/flume/adapter";
 import { RedisConnection } from "./redis-connection";
 import { gapsKey, groupName, maybeSubscriptionOfGroup } from "./redis-keys";
 

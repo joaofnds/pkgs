@@ -8,17 +8,20 @@ import {
 	it,
 } from "bun:test";
 import {
-	Broker,
-	RedrivenEntries,
 	SystemClock,
 	SystemRandom,
 	Topic,
 	TopologyLostError,
 	TopologyReadRefusedError,
 	TopologyWriteRefusedError,
-	UnlistedPositionError,
 } from "@joaofnds/flume";
-import { Declarer, FakeClock } from "@joaofnds/flume/testing";
+import {
+	Broker,
+	RedrivenEntries,
+	UnlistedPositionError,
+} from "@joaofnds/flume/adapter";
+import { Declarer } from "@joaofnds/flume/adapter/testing";
+import { FakeClock } from "@joaofnds/flume/testing";
 import {
 	cutOff,
 	FaultProxy,

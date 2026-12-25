@@ -1,10 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { SettlementUnconfirmedError, Subscription } from "../adapter";
 import { PermanentFailure } from "../domain/permanent-failure";
 import { DEFAULT_LEASE_MS } from "../domain/subscription";
 import {
 	DeliveryMode,
-	SettlementUnconfirmedError,
-	Subscription,
 	SubscriptionEndedError,
 	TopologyReadRefusedError,
 	WorkerAlreadyStartedError,

@@ -1,5 +1,6 @@
+import { Subscription, SubscriptionAddress } from "../adapter";
 import { RetentionSweeper } from "../application/retention-sweeper";
-import { Subscription, SubscriptionAddress, Topic } from "../index";
+import { Topic } from "../index";
 import { InstancePosition, PositionActivity } from "../ports/retention-sweep";
 import { FakeServer } from "../testing/fake-server";
 import { recordSubscription } from "./record-subscription";

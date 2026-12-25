@@ -1,9 +1,5 @@
-import {
-	ConsumerObservation,
-	ConsumerOutcome,
-	ConsumerState,
-	PreparedConsumer,
-} from "@joaofnds/flume";
+import { ConsumerOutcome, ConsumerState } from "@joaofnds/flume";
+import { ConsumerObservation, PreparedConsumer } from "@joaofnds/flume/adapter";
 
 export function withEndingsRelabelled(
 	prepared: PreparedConsumer,

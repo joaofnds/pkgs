@@ -1,13 +1,13 @@
 import {
 	DeliveryMode,
 	Flume,
-	RetryPolicy,
-	Subscription,
 	SystemClock,
 	SystemRandom,
 	Topic,
 } from "@joaofnds/flume";
-import { MIN_LEASE_MS, RecordingHandler } from "@joaofnds/flume/testing";
+import { RetryPolicy, Subscription } from "@joaofnds/flume/adapter";
+import { MIN_LEASE_MS } from "@joaofnds/flume/adapter/testing";
+import { RecordingHandler } from "@joaofnds/flume/testing";
 import { ConsumerInfo } from "@nats-io/jetstream";
 import { instancePositionName, topicStreamName } from "../../src/nats-names";
 import { NatsTopologyStore } from "../../src/nats-topology-store";

@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import {
-	SubscriptionAddress,
 	SystemClock,
 	SystemRandom,
 	TopologyWriteRefusedError,
 } from "@joaofnds/flume";
-import { Declarer, FakeClock } from "@joaofnds/flume/testing";
+import { SubscriptionAddress } from "@joaofnds/flume/adapter";
+import { Declarer } from "@joaofnds/flume/adapter/testing";
+import { FakeClock } from "@joaofnds/flume/testing";
 import {
 	disposeInTurn,
 	FaultProxy,

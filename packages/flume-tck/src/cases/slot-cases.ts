@@ -1,4 +1,4 @@
-import { DEFAULT_SLOTS } from "@joaofnds/flume/testing";
+import { DEFAULT_SLOTS } from "@joaofnds/flume/adapter/testing";
 import { assertClaim } from "../assert-claim";
 import { ContractFixture } from "../contract-fixture";
 import { emitNumbered } from "../setups/emit-numbered";

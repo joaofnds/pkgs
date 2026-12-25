@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import { ParkedExpiry } from "@joaofnds/flume";
+import { ParkedExpiry } from "@joaofnds/flume/adapter";
 import { runThenCleanUp } from "@joaofnds/flume-test-support";
 import { parkingStreamKey } from "../../src/redis-keys";
 import { RedisRetentionSweep } from "../../src/redis-retention-sweep";

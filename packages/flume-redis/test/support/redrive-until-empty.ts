@@ -1,4 +1,8 @@
-import { Broker, RedriveOutcome, SubscriptionAddress } from "@joaofnds/flume";
+import {
+	Broker,
+	RedriveOutcome,
+	SubscriptionAddress,
+} from "@joaofnds/flume/adapter";
 import { frameMover } from "@joaofnds/flume-test-support";
 
 export async function redriveUntilEmpty(

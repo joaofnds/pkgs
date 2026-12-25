@@ -5,7 +5,7 @@ import {
 	type DeliveredMessage,
 	type PreparedConsumer,
 	Subscription,
-} from "../index";
+} from "../adapter";
 
 export class CallbackConsumer implements Consumer {
 	private deliver?: (msg: DeliveredMessage) => Promise<void>;

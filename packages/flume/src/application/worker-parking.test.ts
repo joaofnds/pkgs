@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { SettlementUnconfirmedError, Subscription } from "../adapter";
 import { MAX_PARKING_FRAME_BYTES } from "../domain/frame-limits";
 import { PermanentFailure } from "../domain/permanent-failure";
 import { SubscriptionAddress } from "../domain/subscription-address";
@@ -6,8 +7,6 @@ import {
 	type Bytes,
 	type EventHandler,
 	JsonCodec,
-	SettlementUnconfirmedError,
-	Subscription,
 	TopologyReadRefusedError,
 } from "../index";
 import { agedSettings } from "../test-support/aged-settings";

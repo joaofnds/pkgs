@@ -1,23 +1,25 @@
 import {
-	Broker,
 	BrokerClosedError,
 	BrokerFactory,
 	Bytes,
 	ConsoleProbeLogger,
-	ConsumerTerms,
-	DeliveredMessage,
 	DeliveryMode,
 	EventId,
+	SystemClock,
+	Topic,
+	TopologyReadRefusedError,
+} from "@joaofnds/flume";
+import {
+	Broker,
+	ConsumerTerms,
+	DeliveredMessage,
 	FlumeInstance,
 	ParkingStore,
 	PreparedConsumer,
 	RetentionSweep,
 	retryUntilAborted,
 	Subscription,
-	SystemClock,
-	Topic,
-	TopologyReadRefusedError,
-} from "@joaofnds/flume";
+} from "@joaofnds/flume/adapter";
 import { Authenticator, connect } from "@nats-io/transport-node";
 import { AnsweredRequests } from "./answered-requests";
 import { ConsumerPulls, PullKind } from "./consumer-pulls";

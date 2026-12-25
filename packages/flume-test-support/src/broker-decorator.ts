@@ -1,17 +1,14 @@
+import { Bytes, EventId, MemoryUse, Topic } from "@joaofnds/flume";
 import {
 	Broker,
-	Bytes,
 	ConsumerTerms,
 	DeliveredMessage,
-	EventId,
-	MemoryUse,
 	ParkingStore,
 	PreparedConsumer,
 	RetentionSweep,
 	Subscription,
-	Topic,
 	TopologyStore,
-} from "@joaofnds/flume";
+} from "@joaofnds/flume/adapter";
 
 export type Deliver = (msg: DeliveredMessage) => Promise<void>;
 

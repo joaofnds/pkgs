@@ -11,7 +11,7 @@ import {
 	createFlumeInstance,
 	Declarer,
 	MAX_PAYLOAD_BYTES,
-} from "@joaofnds/flume/testing";
+} from "@joaofnds/flume/adapter/testing";
 import {
 	cutOff,
 	disposeInTurn,

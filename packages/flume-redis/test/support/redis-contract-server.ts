@@ -1,9 +1,5 @@
-import {
-	Subscription,
-	SystemClock,
-	SystemRandom,
-	Topic,
-} from "@joaofnds/flume";
+import { SystemClock, SystemRandom, Topic } from "@joaofnds/flume";
+import { Subscription } from "@joaofnds/flume/adapter";
 import { BrokerServer } from "@joaofnds/flume-tck";
 import { FaultProxy, holdRedisRepliesFrom } from "@joaofnds/flume-test-support";
 import { createClient } from "redis";

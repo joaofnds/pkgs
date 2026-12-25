@@ -1,5 +1,6 @@
-import { Broker, Topic } from "@joaofnds/flume";
-import { Declarer, Retirer } from "@joaofnds/flume/testing";
+import { Topic } from "@joaofnds/flume";
+import { Broker } from "@joaofnds/flume/adapter";
+import { Declarer, Retirer } from "@joaofnds/flume/adapter/testing";
 import { declaration } from "./declaration";
 
 export async function retiredLabel(

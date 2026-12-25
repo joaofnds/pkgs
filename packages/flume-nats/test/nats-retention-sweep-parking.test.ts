@@ -6,7 +6,8 @@ import {
 	expect,
 	it,
 } from "bun:test";
-import { ParkedExpiry, SystemClock, Topic } from "@joaofnds/flume";
+import { SystemClock, Topic } from "@joaofnds/flume";
+import { ParkedExpiry } from "@joaofnds/flume/adapter";
 import { atMost, rejectionOf } from "@joaofnds/flume-test-support";
 import { PurgeOpts } from "@nats-io/jetstream";
 import { parkingStreamName, topicStreamName } from "../src/nats-names";

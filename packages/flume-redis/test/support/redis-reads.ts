@@ -1,5 +1,5 @@
 import { Topic } from "@joaofnds/flume";
-import { Envelope } from "@joaofnds/flume/testing";
+import { Envelope } from "@joaofnds/flume/adapter/testing";
 import {
 	BroadcastPositions,
 	PendingDeliveries,

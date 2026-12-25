@@ -1,4 +1,4 @@
-import { Broker, DeliveredMessage, Hold } from "@joaofnds/flume";
+import { Broker, DeliveredMessage, Hold } from "@joaofnds/flume/adapter";
 import { altered, TappedBroker } from "@joaofnds/flume-test-support";
 import { Collector } from "./collector";
 

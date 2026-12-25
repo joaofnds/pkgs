@@ -1,4 +1,4 @@
-import { TopologyStore } from "@joaofnds/flume";
+import { TopologyStore } from "@joaofnds/flume/adapter";
 import { FakeBroker } from "@joaofnds/flume/testing";
 import { TopologyAlteredBroker } from "../src/topology-altered-broker";
 import { Decorate } from "./mutant";

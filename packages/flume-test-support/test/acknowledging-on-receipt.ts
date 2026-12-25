@@ -1,4 +1,4 @@
-import { Broker } from "@joaofnds/flume";
+import { Broker } from "@joaofnds/flume/adapter";
 import { TappedBroker } from "../src/tapped-broker";
 
 export function acknowledgingOnReceipt(inner: Broker): Broker {

@@ -1,4 +1,4 @@
-import { InstancePosition } from "@joaofnds/flume";
+import { InstancePosition } from "@joaofnds/flume/adapter";
 
 export class LostBroadcastPositionError extends Error {
 	constructor(readonly position: InstancePosition) {

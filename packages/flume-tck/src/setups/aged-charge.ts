@@ -1,9 +1,9 @@
 import { Event, Flume, Retention } from "@joaofnds/flume";
 import {
-	FakeProbe,
 	MIN_LEASE_MS,
 	MIN_RETENTION_AGE_MS,
-} from "@joaofnds/flume/testing";
+} from "@joaofnds/flume/adapter/testing";
+import { FakeProbe } from "@joaofnds/flume/testing";
 import { CollectingHandler } from "../collecting-handler";
 import { ContractFixture } from "../contract-fixture";
 import { InstanceOptions } from "../drivers/case-instances";

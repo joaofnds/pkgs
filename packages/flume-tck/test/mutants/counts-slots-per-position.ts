@@ -1,5 +1,9 @@
-import { ConsumerTerms, PreparedConsumer, Subscription } from "@joaofnds/flume";
-import { consumerTerms } from "@joaofnds/flume/testing";
+import {
+	ConsumerTerms,
+	PreparedConsumer,
+	Subscription,
+} from "@joaofnds/flume/adapter";
+import { consumerTerms } from "@joaofnds/flume/adapter/testing";
 import { BrokerDecorator, Deliver } from "@joaofnds/flume-test-support";
 
 export class CountsSlotsPerPosition extends BrokerDecorator {

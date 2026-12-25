@@ -6,7 +6,8 @@ import {
 	SystemClock,
 	SystemRandom,
 } from "@joaofnds/flume";
-import { Declarer, FakeClock } from "@joaofnds/flume/testing";
+import { Declarer } from "@joaofnds/flume/adapter/testing";
+import { FakeClock } from "@joaofnds/flume/testing";
 import {
 	cutOff,
 	elapsed,

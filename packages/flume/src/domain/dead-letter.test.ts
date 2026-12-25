@@ -1,11 +1,11 @@
 import { describe, expect, it } from "bun:test";
+import { SubscriptionAddress } from "../adapter";
 import {
 	EventId,
 	FrameTooLargeError,
 	InvalidDeadLetterError,
 	InvalidEnvelopeError,
 	InvalidNameError,
-	SubscriptionAddress,
 	Topic,
 	TruncatedDeadLetterError,
 	UnsupportedDeadLetterVersionError,

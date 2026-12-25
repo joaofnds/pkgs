@@ -1,4 +1,5 @@
-import { Retention, Topic, TopicDeclaration } from "@joaofnds/flume";
+import { Retention, Topic } from "@joaofnds/flume";
+import { TopicDeclaration } from "@joaofnds/flume/adapter";
 import { labelPrintSubscription } from "../../src/test-support/label-print-subscription";
 
 const HOUR_MS = 60 * 60 * 1000;

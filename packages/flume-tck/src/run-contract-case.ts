@@ -1,4 +1,4 @@
-import { Broker } from "@joaofnds/flume";
+import { Broker } from "@joaofnds/flume/adapter";
 import { runThenCleanUp } from "@joaofnds/flume-test-support";
 import { ContractCase } from "./contract-case";
 import { ContractFixture } from "./contract-fixture";

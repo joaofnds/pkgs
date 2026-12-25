@@ -1,4 +1,4 @@
-import { Broker } from "@joaofnds/flume";
+import { Broker } from "@joaofnds/flume/adapter";
 import { Collector } from "./collector";
 import { RecordedBacklogReads } from "./recorded-backlog-reads";
 import { RetentionAlteredBroker } from "./retention-altered-broker";

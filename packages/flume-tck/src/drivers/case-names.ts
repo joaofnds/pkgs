@@ -1,16 +1,12 @@
+import { DeliveryMode, Retention, Topic } from "@joaofnds/flume";
 import {
-	DeliveryMode,
-	Retention,
 	RetryPolicy,
 	Subscription,
-	Topic,
 	TopicDeclaration,
 	TopologyEntryAddress,
-} from "@joaofnds/flume";
-import {
-	DEFAULT_MAX_ATTEMPTS,
-	RecordingHandler,
-} from "@joaofnds/flume/testing";
+} from "@joaofnds/flume/adapter";
+import { DEFAULT_MAX_ATTEMPTS } from "@joaofnds/flume/adapter/testing";
+import { RecordingHandler } from "@joaofnds/flume/testing";
 
 export const NAMESPACE = "tck";
 

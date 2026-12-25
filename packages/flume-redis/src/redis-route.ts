@@ -1,11 +1,10 @@
+import { DeliveryMode, TopologyLostError } from "@joaofnds/flume";
 import {
 	ConsumerTerms,
-	DeliveryMode,
 	DeliveryRoute,
 	FlumeInstance,
 	Subscription,
-	TopologyLostError,
-} from "@joaofnds/flume";
+} from "@joaofnds/flume/adapter";
 import { RedisArgument } from "redis";
 import { AcknowledgedTrim } from "./acknowledged-trim";
 import { RedisConnection, RedisReadingConnection } from "./redis-connection";

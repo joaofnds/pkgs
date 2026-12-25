@@ -1,11 +1,11 @@
+import { Topic } from "@joaofnds/flume";
 import {
 	Broker,
 	RetentionSweep,
 	SubscriptionGaps,
 	SweptGap,
-	Topic,
 	TopicSweep,
-} from "@joaofnds/flume";
+} from "@joaofnds/flume/adapter";
 import { RetentionSweepDecorator } from "@joaofnds/flume-test-support";
 
 export interface LastCount {

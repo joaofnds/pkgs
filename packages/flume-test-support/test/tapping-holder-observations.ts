@@ -1,4 +1,4 @@
-import { PositionObservation } from "@joaofnds/flume";
+import { PositionObservation } from "@joaofnds/flume/adapter";
 import { FailoverControls } from "../src/failover-scenario";
 import { TappedBroker } from "../src/tapped-broker";
 import { FailoverDrill } from "./failover-drill";

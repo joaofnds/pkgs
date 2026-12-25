@@ -1,10 +1,5 @@
-import {
-	BrokerClosedError,
-	Clock,
-	pause,
-	Random,
-	retryUntilAborted,
-} from "@joaofnds/flume";
+import { BrokerClosedError, Clock, Random } from "@joaofnds/flume";
+import { pause, retryUntilAborted } from "@joaofnds/flume/adapter";
 import { RedialDelay } from "./redial-delay";
 import { RedisLiveness } from "./redis-liveness";
 import { requireServingWithin } from "./require-serving";

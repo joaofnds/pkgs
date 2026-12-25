@@ -1,9 +1,9 @@
 import { describe, expect, it } from "bun:test";
 import {
-	SweepRefusedError,
 	TopologyReadRefusedError,
 	TopologyWriteRefusedError,
 } from "@joaofnds/flume";
+import { SweepRefusedError } from "@joaofnds/flume/adapter";
 import { rejectionOf } from "@joaofnds/flume-test-support";
 import { JetStreamApiCodes } from "@nats-io/jetstream";
 import {

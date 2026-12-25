@@ -1,9 +1,9 @@
+import { Bytes } from "@joaofnds/flume";
 import {
-	Bytes,
 	EntryAt,
 	StoredEntry,
 	TopologyEntryAddress,
-} from "@joaofnds/flume";
+} from "@joaofnds/flume/adapter";
 import { NAMESPACE } from "../../src/drivers/case-names";
 import { changedRecordEntry } from "../../src/record-entry";
 import { ReplacesEntriesBlindly } from "./replaces-entries-blindly";

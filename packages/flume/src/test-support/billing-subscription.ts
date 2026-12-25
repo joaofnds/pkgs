@@ -1,4 +1,5 @@
-import { DeliveryMode, RetryPolicy, Subscription, Topic } from "../index";
+import { RetryPolicy, Subscription } from "../adapter";
+import { DeliveryMode, Topic } from "../index";
 import { RecordingHandler } from "../testing/recording-handler";
 
 type SubscriptionProps = ConstructorParameters<typeof Subscription>[0];

@@ -1,10 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { InvalidFlumeConfigurationError } from "@joaofnds/flume";
-import {
-	createFlumeInstance,
-	FakeClock,
-	FakeRandom,
-} from "@joaofnds/flume/testing";
+import { createFlumeInstance } from "@joaofnds/flume/adapter/testing";
+import { FakeClock, FakeRandom } from "@joaofnds/flume/testing";
 import { redisBroker } from "./redis-broker";
 import { probeWith } from "./test-support/probe-with";
 

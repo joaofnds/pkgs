@@ -1,5 +1,6 @@
-import { SubscriptionAddress, Topic } from "@joaofnds/flume";
-import { Envelope } from "@joaofnds/flume/testing";
+import { Topic } from "@joaofnds/flume";
+import { SubscriptionAddress } from "@joaofnds/flume/adapter";
+import { Envelope } from "@joaofnds/flume/adapter/testing";
 import {
 	BroadcastPositions,
 	LedgerDestination,

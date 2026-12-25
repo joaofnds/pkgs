@@ -1,5 +1,7 @@
-import { JsonCodec, Subscription } from "@joaofnds/flume";
-import { DeadLetter, Envelope, FakeServer } from "@joaofnds/flume/testing";
+import { JsonCodec } from "@joaofnds/flume";
+import { Subscription } from "@joaofnds/flume/adapter";
+import { DeadLetter, Envelope } from "@joaofnds/flume/adapter/testing";
+import { FakeServer } from "@joaofnds/flume/testing";
 
 const codec = new JsonCodec();
 

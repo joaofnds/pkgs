@@ -1,4 +1,5 @@
-import { InstancePosition, SubscriptionAddress, Topic } from "@joaofnds/flume";
+import { Topic } from "@joaofnds/flume";
+import { InstancePosition, SubscriptionAddress } from "@joaofnds/flume/adapter";
 import { BroadcastPositions } from "./broadcast-positions";
 import { LedgerDestination } from "./ledger-destination";
 import { LedgerInstance } from "./ledger-instance";

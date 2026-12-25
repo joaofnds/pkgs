@@ -1,4 +1,5 @@
-import { Bytes, ParkingLostError, SubscriptionAddress } from "@joaofnds/flume";
+import { Bytes, ParkingLostError } from "@joaofnds/flume";
+import { SubscriptionAddress } from "@joaofnds/flume/adapter";
 import { ParkingPublisher } from "./nats-delivered-message";
 import { parkingStreamName, parkingSubject } from "./nats-names";
 import { StreamPublisher } from "./stream-publisher";

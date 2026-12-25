@@ -27,6 +27,12 @@ in-memory server, so they cannot drift apart. `src/layering.test.ts` lists what 
 folder of the core may import. The core has no dependencies and imports nothing from
 Node.
 
+A service and an adapter import different names. `@joaofnds/flume` holds what a service
+passes in, gets back or can meet as an error, so its editor offers nothing else.
+`@joaofnds/flume/adapter` holds what an adapter is built from, and changes in any
+release, since the adapters pin the core's exact version. Each has a `testing` entry
+beside it.
+
 ## Settings live on the server, because two versions run at once
 
 The first instance to declare a topic or subscription records its settings, and every

@@ -1,4 +1,5 @@
-import { SubscriptionAddress, SystemClock, Topic } from "@joaofnds/flume";
+import { SystemClock, Topic } from "@joaofnds/flume";
+import { SubscriptionAddress } from "@joaofnds/flume/adapter";
 import { createClient } from "redis";
 import { brokerUrl } from "../broker-url";
 import { ServerFaults } from "../server-faults";

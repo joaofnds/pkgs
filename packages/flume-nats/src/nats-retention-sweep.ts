@@ -1,7 +1,7 @@
+import { LostResource, Topic } from "@joaofnds/flume";
 import {
 	FlumeInstance,
 	InstancePosition,
-	LostResource,
 	PermittedSteps,
 	PositionObservation,
 	RetentionSweep,
@@ -9,9 +9,8 @@ import {
 	SubscriptionBacklog,
 	SubscriptionGaps,
 	SweepPermissions,
-	Topic,
 	TopicSweep,
-} from "@joaofnds/flume";
+} from "@joaofnds/flume/adapter";
 import { GapRecordStore } from "./gap-record-store";
 import { maybeMissing } from "./jetstream-answers";
 import { JetStreamSession } from "./jetstream-session";

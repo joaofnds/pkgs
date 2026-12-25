@@ -1,11 +1,7 @@
 import { beforeEach, describe, expect, it } from "bun:test";
+import { SettlementUnconfirmedError, UnlistedPositionError } from "../adapter";
 import { DEFAULT_LEASE_MS } from "../domain/subscription";
-import {
-	SettlementUnconfirmedError,
-	Topic,
-	TopologyLostError,
-	UnlistedPositionError,
-} from "../index";
+import { Topic, TopologyLostError } from "../index";
 import { RunningConsumer } from "../ports/consumer";
 import { anError } from "../test-support/an-error";
 import { connectedBroker } from "../test-support/connected-broker";

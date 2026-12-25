@@ -1,4 +1,4 @@
-import { Broker, TopologyStore } from "@joaofnds/flume";
+import { Broker, TopologyStore } from "@joaofnds/flume/adapter";
 import { BrokerDecorator } from "@joaofnds/flume-test-support";
 
 export class TopologyAlteredBroker extends BrokerDecorator {

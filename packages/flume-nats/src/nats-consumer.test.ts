@@ -1,17 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import {
-	DeliveredMessage,
 	DeliveryMode,
-	extensionIntervalMs,
-	MAX_LEASE_MS,
 	ParkingLostError,
 	TopologyLostError,
 } from "@joaofnds/flume";
 import {
-	consumerTerms,
-	FakeClock,
-	MIN_LEASE_MS,
-} from "@joaofnds/flume/testing";
+	DeliveredMessage,
+	extensionIntervalMs,
+	MAX_LEASE_MS,
+} from "@joaofnds/flume/adapter";
+import { consumerTerms, MIN_LEASE_MS } from "@joaofnds/flume/adapter/testing";
+import { FakeClock } from "@joaofnds/flume/testing";
 import { nextTurn, rejectionOf } from "@joaofnds/flume-test-support";
 import { JetStreamApiCodes, JetStreamApiError } from "@nats-io/jetstream";
 import {

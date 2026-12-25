@@ -1,12 +1,11 @@
+import { Bytes, Topic } from "@joaofnds/flume";
 import {
-	Bytes,
 	EntryAt,
 	EntryReplacement,
 	StoredEntry,
 	SubscriptionAddress,
-	Topic,
 	TopologyEntryAddress,
-} from "@joaofnds/flume";
+} from "@joaofnds/flume/adapter";
 import { WatchError } from "redis";
 import { asBuffer } from "./as-buffer";
 import { readStoredEntry } from "./read-stored-entry";

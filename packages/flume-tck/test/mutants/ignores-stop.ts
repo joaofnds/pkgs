@@ -1,4 +1,8 @@
-import { ConsumerTerms, PreparedConsumer, Subscription } from "@joaofnds/flume";
+import {
+	ConsumerTerms,
+	PreparedConsumer,
+	Subscription,
+} from "@joaofnds/flume/adapter";
 import { BrokerDecorator, Deliver } from "@joaofnds/flume-test-support";
 
 export class IgnoresStop extends BrokerDecorator {

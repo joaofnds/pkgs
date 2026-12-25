@@ -1,13 +1,10 @@
+import { Clock, CountBound, Random, Topic } from "@joaofnds/flume";
 import {
 	Broker,
 	BrokerSetting,
-	Clock,
-	CountBound,
 	FlumeInstance,
-	Random,
 	Subscription,
-	Topic,
-} from "@joaofnds/flume";
+} from "@joaofnds/flume/adapter";
 
 export interface LosingADelivery<B extends Broker = Broker> {
 	/** Returns brokers through which the server counts the subscription's next delivery but never hands it to the consumer, as a reply lost in transit would. */

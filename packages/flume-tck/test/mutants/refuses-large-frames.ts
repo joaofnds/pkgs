@@ -1,11 +1,6 @@
-import {
-	Broker,
-	Bytes,
-	EventId,
-	PublishRejectedError,
-	Topic,
-} from "@joaofnds/flume";
-import { MAX_PAYLOAD_BYTES } from "@joaofnds/flume/testing";
+import { Bytes, EventId, PublishRejectedError, Topic } from "@joaofnds/flume";
+import { Broker } from "@joaofnds/flume/adapter";
+import { MAX_PAYLOAD_BYTES } from "@joaofnds/flume/adapter/testing";
 import { BrokerDecorator } from "@joaofnds/flume-test-support";
 
 export class RefusesLargeFrames extends BrokerDecorator {

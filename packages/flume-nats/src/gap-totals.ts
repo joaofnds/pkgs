@@ -1,12 +1,11 @@
+import { GapCount, Topic } from "@joaofnds/flume";
 import {
-	GapCount,
 	GapTotals,
 	ParkedExpiry,
 	ParkedExpiryTotals,
 	SubscriptionGaps,
 	SweptGap,
-	Topic,
-} from "@joaofnds/flume";
+} from "@joaofnds/flume/adapter";
 import { GapRecord, Losses, LossRecord, Totals } from "./gap-record";
 import { consumerName, maybeSubscriptionOfConsumer } from "./nats-names";
 

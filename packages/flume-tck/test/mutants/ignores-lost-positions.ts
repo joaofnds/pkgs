@@ -1,11 +1,10 @@
+import { ConsumerOutcome, ConsumerState } from "@joaofnds/flume";
 import {
 	ConsumerObservation,
-	ConsumerOutcome,
-	ConsumerState,
 	ConsumerTerms,
 	PreparedConsumer,
 	Subscription,
-} from "@joaofnds/flume";
+} from "@joaofnds/flume/adapter";
 import { BrokerDecorator, Deliver } from "@joaofnds/flume-test-support";
 import { isLoss } from "../is-loss";
 

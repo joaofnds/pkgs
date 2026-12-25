@@ -1,4 +1,4 @@
-import { DeliveredMessage } from "@joaofnds/flume";
+import { DeliveredMessage } from "@joaofnds/flume/adapter";
 
 export class SettlingDelivery {
 	private readonly begun = Promise.withResolvers<void>();

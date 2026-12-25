@@ -1,5 +1,5 @@
+import { type DeliveredMessage } from "../adapter";
 import { DEFAULT_LEASE_MS } from "../domain/subscription";
-import { type DeliveredMessage } from "../index";
 import { FakeBroker } from "../testing/fake-broker";
 import { FakeClock } from "../testing/fake-clock";
 import { holds } from "./holds";

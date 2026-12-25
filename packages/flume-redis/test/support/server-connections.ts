@@ -1,4 +1,5 @@
-import { Clock, FlumeInstance } from "@joaofnds/flume";
+import { Clock } from "@joaofnds/flume";
+import { FlumeInstance } from "@joaofnds/flume/adapter";
 import { pollUntil } from "@joaofnds/flume-test-support";
 import { RedisClient } from "./redis-client";
 

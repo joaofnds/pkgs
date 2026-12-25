@@ -1,7 +1,6 @@
+import { Bytes, DeliveryMode, SubscriptionStart, Topic } from "@joaofnds/flume";
 import {
 	BrokerResource,
-	Bytes,
-	DeliveryMode,
 	EntryAt,
 	EntryReplacement,
 	FlumeInstance,
@@ -11,12 +10,10 @@ import {
 	StoredEntry,
 	Subscription,
 	SubscriptionAddress,
-	SubscriptionStart,
-	Topic,
 	TopicDeclaration,
 	TopologyEntryAddress,
 	TopologyStore,
-} from "@joaofnds/flume";
+} from "@joaofnds/flume/adapter";
 import { AnsweredRequests } from "./answered-requests";
 import { BroadcastPositions } from "./broadcast-positions";
 import { CompetingPositions } from "./competing-positions";

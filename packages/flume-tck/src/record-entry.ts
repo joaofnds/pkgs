@@ -1,4 +1,5 @@
-import { Bytes, StoredEntry } from "@joaofnds/flume";
+import { Bytes } from "@joaofnds/flume";
+import { StoredEntry } from "@joaofnds/flume/adapter";
 import { ContractViolationError } from "./contract-violation-error";
 
 export interface PresentRecordEntry {

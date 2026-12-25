@@ -4,7 +4,7 @@ import {
 	type DeliveredMessage,
 	type PreparedConsumer,
 	Subscription,
-} from "../index";
+} from "../adapter";
 
 export class RefusingConsumer implements Consumer {
 	readonly prepared: PreparedConsumer[] = [];

@@ -1,12 +1,11 @@
+import { Clock, Topic } from "@joaofnds/flume";
 import {
-	Clock,
 	InstancePosition,
 	ObservedPosition,
 	PositionActivity,
 	PositionObservation,
 	SweepPermissions,
-	Topic,
-} from "@joaofnds/flume";
+} from "@joaofnds/flume/adapter";
 import { RedisConnection } from "./redis-connection";
 import { topicStreamKey } from "./redis-keys";
 import {

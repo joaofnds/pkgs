@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { TopicEntry } from "../index";
+import { TopicEntry } from "../adapter";
 import { anError } from "../test-support/an-error";
 import { decodedEntry } from "../test-support/decoded-entry";
 import { limitedTopic } from "../test-support/limited-topic";

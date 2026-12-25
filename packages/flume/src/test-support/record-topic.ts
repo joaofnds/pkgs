@@ -1,4 +1,5 @@
-import { Topic, TopicEntry } from "../index";
+import { TopicEntry } from "../adapter";
+import { Topic } from "../index";
 import { FakeServer } from "../testing/fake-server";
 import { agedTopic } from "./aged-topic";
 

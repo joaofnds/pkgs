@@ -3,10 +3,10 @@ import {
 	SystemClock,
 	SystemRandom,
 	Topic,
-	TopicDeclaration,
 	TopologyReadRefusedError,
 	TopologyWriteRefusedError,
 } from "@joaofnds/flume";
+import { TopicDeclaration } from "@joaofnds/flume/adapter";
 import { FakeClock } from "@joaofnds/flume/testing";
 import { FaultProxy, rejectionOf } from "@joaofnds/flume-test-support";
 import { jetstreamManager, StorageType } from "@nats-io/jetstream";

@@ -1,4 +1,8 @@
-import { PresentTopic, TopicDeclaration, TopologyStore } from "@joaofnds/flume";
+import {
+	PresentTopic,
+	TopicDeclaration,
+	TopologyStore,
+} from "@joaofnds/flume/adapter";
 import { TopologyStoreDecorator } from "../../src/topology-store-decorator";
 
 export class CreatesTopicsOnce extends TopologyStoreDecorator {

@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 import {
-	broadcastThresholdMs,
 	PublishRefusedError,
 	PublishUnknownError,
 	TopologyReadRefusedError,
 } from "@joaofnds/flume";
+import { broadcastThresholdMs } from "@joaofnds/flume/adapter";
 import { FakeClock, FakeRandom, FakeServer } from "@joaofnds/flume/testing";
 import { ConditionUnmetError } from "../src/condition-unmet-error";
 import { elapsed } from "../src/elapsed";

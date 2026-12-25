@@ -1,4 +1,5 @@
-import { SystemClock, Topic, TopicSweep } from "@joaofnds/flume";
+import { SystemClock, Topic } from "@joaofnds/flume";
+import { TopicSweep } from "@joaofnds/flume/adapter";
 import { topicSweep } from "./topic-sweep";
 
 const systemClock = new SystemClock();

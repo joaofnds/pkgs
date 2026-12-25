@@ -1,12 +1,10 @@
+import { DeliveryMode, InvalidNameError, Topic } from "@joaofnds/flume";
 import {
-	DeliveryMode,
 	InstancePosition,
-	InvalidNameError,
 	isInstanceId,
 	Subscription,
 	SubscriptionAddress,
-	Topic,
-} from "@joaofnds/flume";
+} from "@joaofnds/flume/adapter";
 
 export const TOPOLOGY_STREAM = "flume_topology";
 const BROADCAST_MARKER = "b";

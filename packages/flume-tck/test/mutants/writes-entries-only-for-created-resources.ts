@@ -1,13 +1,12 @@
+import { Bytes, SubscriptionStart } from "@joaofnds/flume";
 import {
-	Bytes,
 	EntryAt,
 	PresentPosition,
 	PresentTopic,
 	Subscription,
-	SubscriptionStart,
 	TopicDeclaration,
 	TopologyEntryAddress,
-} from "@joaofnds/flume";
+} from "@joaofnds/flume/adapter";
 import { TopologyStoreDecorator } from "../../src/topology-store-decorator";
 
 export class WritesEntriesOnlyForCreatedResources extends TopologyStoreDecorator {

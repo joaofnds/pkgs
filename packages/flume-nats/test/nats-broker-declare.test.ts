@@ -9,21 +9,23 @@ import {
 } from "bun:test";
 import {
 	DeliveryMode,
-	MAX_LEASE_MS,
 	Retention,
-	Subscription,
 	SystemClock,
 	SystemRandom,
+} from "@joaofnds/flume";
+import {
+	MAX_LEASE_MS,
+	Subscription,
 	TopicDeclaration,
 	TopologyStore,
-} from "@joaofnds/flume";
+} from "@joaofnds/flume/adapter";
 import {
 	DEFAULT_DEDUPLICATION_WINDOW_MS,
 	DEFAULT_PARKING_AGE_MS,
 	Declarer,
-	FakeClock,
 	Reconciler,
-} from "@joaofnds/flume/testing";
+} from "@joaofnds/flume/adapter/testing";
+import { FakeClock } from "@joaofnds/flume/testing";
 import { rejectionOf } from "@joaofnds/flume-test-support";
 import {
 	AckPolicy,

@@ -1,4 +1,4 @@
-import { DeliveredMessage } from "@joaofnds/flume";
+import { DeliveredMessage } from "@joaofnds/flume/adapter";
 import { RecordingDeliveries } from "./recording-deliveries";
 
 export class DeliveryGate implements Disposable {

@@ -1,4 +1,4 @@
-import { Subscription } from "../index";
+import { Subscription } from "../adapter";
 import { billingSubscription } from "./billing-subscription";
 
 export function jobsSubscription(name: string): Subscription {

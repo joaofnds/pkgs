@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { Subscription } from "../adapter";
 import { DEFAULT_LEASE_MS } from "../domain/subscription";
-import { type Bytes, DeliveryMode, Subscription } from "../index";
+import { type Bytes, DeliveryMode } from "../index";
 import { advanceInSteps } from "../test-support/clock-steps";
 import { connectedBroker } from "../test-support/connected-broker";
 import { consumerBySubscription } from "../test-support/consumer-by-subscription";

@@ -1,4 +1,5 @@
-import { Clock, InstancePosition, PositionObservation } from "@joaofnds/flume";
+import { Clock } from "@joaofnds/flume";
+import { InstancePosition, PositionObservation } from "@joaofnds/flume/adapter";
 
 export interface PositionWatchOptions {
 	readonly position: InstancePosition;

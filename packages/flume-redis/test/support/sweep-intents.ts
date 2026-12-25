@@ -1,4 +1,5 @@
-import { SubscriptionAddress, SystemClock, Topic } from "@joaofnds/flume";
+import { SystemClock, Topic } from "@joaofnds/flume";
+import { SubscriptionAddress } from "@joaofnds/flume/adapter";
 import { pollUntil } from "@joaofnds/flume-test-support";
 import { groupName, sweepIntentKey } from "../../src/redis-keys";
 import { InspectedServer } from "./inspected-server";

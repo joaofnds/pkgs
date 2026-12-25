@@ -1,5 +1,8 @@
 import { beforeEach, describe, expect, it } from "bun:test";
-import { broadcastThresholdMs, InstancePosition } from "@joaofnds/flume";
+import {
+	broadcastThresholdMs,
+	InstancePosition,
+} from "@joaofnds/flume/adapter";
 import { FakeClock, FakeServer } from "@joaofnds/flume/testing";
 import { LostBroadcastPositionError } from "../src/lost-broadcast-position-error";
 import { pausedBroadcastScenario } from "../src/paused-broadcast-scenario";

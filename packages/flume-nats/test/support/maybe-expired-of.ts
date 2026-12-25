@@ -2,7 +2,7 @@ import {
 	ParkedExpiryTotals,
 	RetentionSweep,
 	SubscriptionAddress,
-} from "@joaofnds/flume";
+} from "@joaofnds/flume/adapter";
 import { maybeGapsOf } from "./maybe-gaps-of";
 
 export async function maybeExpiredOf(

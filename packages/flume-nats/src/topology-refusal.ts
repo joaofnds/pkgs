@@ -1,9 +1,9 @@
 import {
 	InvalidFlumeConfigurationError,
-	SweepRefusedError,
 	TopologyReadRefusedError,
 	TopologyWriteRefusedError,
 } from "@joaofnds/flume";
+import { SweepRefusedError } from "@joaofnds/flume/adapter";
 import { ClosedConnectionError, RequestError } from "@nats-io/transport-node";
 import { ConsumerListIncompleteError } from "./consumer-list-incomplete-error";
 import { PublishUndecidedError } from "./publish-undecided-error";

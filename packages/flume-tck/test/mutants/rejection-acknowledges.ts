@@ -1,4 +1,4 @@
-import { Broker } from "@joaofnds/flume";
+import { Broker } from "@joaofnds/flume/adapter";
 import { TappedBroker } from "@joaofnds/flume-test-support";
 
 export function rejectionAcknowledges(healthy: Broker): Broker {

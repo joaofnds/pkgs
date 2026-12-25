@@ -1,4 +1,5 @@
-import { Clock, Deadline } from "@joaofnds/flume";
+import { Clock } from "@joaofnds/flume";
+import { Deadline } from "@joaofnds/flume/adapter";
 import { ConditionUnmetError } from "./condition-unmet-error";
 import { elapsed } from "./elapsed";
 import { withinDeadline } from "./within-deadline";

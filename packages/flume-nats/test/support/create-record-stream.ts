@@ -1,5 +1,5 @@
 import { SystemClock, SystemRandom } from "@joaofnds/flume";
-import { createFlumeInstance, Declarer } from "@joaofnds/flume/testing";
+import { createFlumeInstance, Declarer } from "@joaofnds/flume/adapter/testing";
 import { JetStreamSession } from "../../src/jetstream-session";
 import { NatsTopologyStore } from "../../src/nats-topology-store";
 import { declaration } from "./declaration";

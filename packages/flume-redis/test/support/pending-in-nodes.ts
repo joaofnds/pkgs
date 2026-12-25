@@ -1,4 +1,4 @@
-import { SubscriptionAddress } from "@joaofnds/flume";
+import { SubscriptionAddress } from "@joaofnds/flume/adapter";
 import { topicStreamKey } from "../../src/redis-keys";
 import { chargeOf } from "./charge-of";
 import { InspectedServer } from "./inspected-server";

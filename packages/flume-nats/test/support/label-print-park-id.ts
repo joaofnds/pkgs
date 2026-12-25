@@ -1,4 +1,4 @@
-import { DeliveredMessage } from "@joaofnds/flume";
+import { DeliveredMessage } from "@joaofnds/flume/adapter";
 import { JetStreamManager } from "@nats-io/jetstream";
 import { storedAtServerMs } from "./stored-at-server-ms";
 

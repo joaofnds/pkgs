@@ -1,12 +1,12 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import {
-	broadcastThresholdMs,
 	SystemClock,
 	SystemRandom,
 	Topic,
 	TopologyLostError,
 } from "@joaofnds/flume";
-import { sweepPeriodMs } from "@joaofnds/flume/testing";
+import { broadcastThresholdMs } from "@joaofnds/flume/adapter";
+import { sweepPeriodMs } from "@joaofnds/flume/adapter/testing";
 import {
 	deletedTopologyScenario,
 	deliveryEvidenceScenario,

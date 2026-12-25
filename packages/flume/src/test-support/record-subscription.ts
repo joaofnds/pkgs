@@ -1,4 +1,8 @@
-import { Subscription, SubscriptionAddress, SubscriptionEntry } from "../index";
+import {
+	Subscription,
+	SubscriptionAddress,
+	SubscriptionEntry,
+} from "../adapter";
 import { FakeServer } from "../testing/fake-server";
 
 export function recordSubscription(

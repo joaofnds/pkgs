@@ -1,10 +1,10 @@
+import { Bytes } from "@joaofnds/flume";
 import {
-	Bytes,
 	EntryAt,
 	EntryReplacement,
 	TopologyEntryAddress,
 	TopologyStore,
-} from "@joaofnds/flume";
+} from "@joaofnds/flume/adapter";
 import { TopologyStoreDecorator } from "../../src/topology-store-decorator";
 import { entryKey } from "../entry-key";
 

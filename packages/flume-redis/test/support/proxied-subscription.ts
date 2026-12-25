@@ -1,11 +1,9 @@
+import { EventId, SystemClock, Topic } from "@joaofnds/flume";
 import {
 	Broker,
 	DeliveredMessage,
-	EventId,
 	RunningConsumer,
-	SystemClock,
-	Topic,
-} from "@joaofnds/flume";
+} from "@joaofnds/flume/adapter";
 import { pollUntil } from "@joaofnds/flume-test-support";
 import { RecordingBrokerProbe } from "../../src/test-support/recording-broker-probe";
 import { OpenedBrokers } from "./opened-brokers";

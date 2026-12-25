@@ -1,4 +1,4 @@
-import { broadcastThresholdMs } from "@joaofnds/flume";
+import { broadcastThresholdMs } from "@joaofnds/flume/adapter";
 import {
 	FakeBroker,
 	FakeClock,

@@ -1,4 +1,5 @@
-import { SubscriptionAddress, Topic, TopologyStore } from "@joaofnds/flume";
+import { Topic } from "@joaofnds/flume";
+import { SubscriptionAddress, TopologyStore } from "@joaofnds/flume/adapter";
 import { TopologyStoreDecorator } from "./topology-store-decorator";
 
 export class HeldDeletes extends TopologyStoreDecorator {

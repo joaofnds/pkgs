@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { SystemClock, SystemRandom } from "@joaofnds/flume";
-import { PUBLISH_WINDOW_MAX_COUNT } from "@joaofnds/flume/testing";
+import { PUBLISH_WINDOW_MAX_COUNT } from "@joaofnds/flume/adapter/testing";
 import {
 	EVENT_ID_BYTES,
 	FaultProxy,

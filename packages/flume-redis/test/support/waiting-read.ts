@@ -1,11 +1,10 @@
+import { SystemClock, SystemRandom } from "@joaofnds/flume";
 import {
 	FlumeInstance,
 	RunningConsumer,
 	Subscription,
-	SystemClock,
-	SystemRandom,
-} from "@joaofnds/flume";
-import { createFlumeInstance } from "@joaofnds/flume/testing";
+} from "@joaofnds/flume/adapter";
+import { createFlumeInstance } from "@joaofnds/flume/adapter/testing";
 import { RecordingBrokerProbe } from "../../src/test-support/recording-broker-probe";
 import { InspectedServer } from "./inspected-server";
 import { OpenedBrokers } from "./opened-brokers";

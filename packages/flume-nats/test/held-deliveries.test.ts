@@ -7,16 +7,14 @@ import {
 	expect,
 	it,
 } from "bun:test";
+import { Retention, SystemClock, SystemRandom } from "@joaofnds/flume";
 import {
 	Broker,
 	DeliveredMessage,
-	Retention,
 	Subscription,
-	SystemClock,
-	SystemRandom,
 	TopicDeclaration,
-} from "@joaofnds/flume";
-import { Declarer } from "@joaofnds/flume/testing";
+} from "@joaofnds/flume/adapter";
+import { Declarer } from "@joaofnds/flume/adapter/testing";
 import {
 	disposeInTurn,
 	FaultProxy,

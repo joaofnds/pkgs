@@ -1,4 +1,4 @@
-import { Broker } from "@joaofnds/flume";
+import { Broker } from "@joaofnds/flume/adapter";
 import { altered, TappedBroker } from "@joaofnds/flume-test-support";
 import { HOUR_MS } from "../../src/hour";
 

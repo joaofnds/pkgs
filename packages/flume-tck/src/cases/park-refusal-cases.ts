@@ -1,5 +1,6 @@
-import { RetryPolicy } from "@joaofnds/flume";
-import { FakeProbe, MIN_LEASE_MS } from "@joaofnds/flume/testing";
+import { RetryPolicy } from "@joaofnds/flume/adapter";
+import { MIN_LEASE_MS } from "@joaofnds/flume/adapter/testing";
+import { FakeProbe } from "@joaofnds/flume/testing";
 import { assertClaim } from "../assert-claim";
 import { ContractFixture } from "../contract-fixture";
 import { declinesAfter } from "../handlers/declines-after";

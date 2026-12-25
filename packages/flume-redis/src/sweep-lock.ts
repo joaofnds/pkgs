@@ -1,4 +1,5 @@
-import { SHORTEST_PERIOD_SHARE, Topic } from "@joaofnds/flume";
+import { Topic } from "@joaofnds/flume";
+import { SHORTEST_PERIOD_SHARE } from "@joaofnds/flume/adapter";
 import { claimKey, KeyClaim } from "./key-claim";
 import { RedisConnection } from "./redis-connection";
 import { sweepLockKey } from "./redis-keys";

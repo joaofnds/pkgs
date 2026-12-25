@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { SystemClock, SystemRandom } from "@joaofnds/flume";
-import { createFlumeInstance, FakeProbe } from "@joaofnds/flume/testing";
+import { createFlumeInstance } from "@joaofnds/flume/adapter/testing";
+import { FakeProbe } from "@joaofnds/flume/testing";
 import {
 	FaultProxy,
 	holdRedisRepliesAfter,

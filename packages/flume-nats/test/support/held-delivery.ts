@@ -1,10 +1,10 @@
+import { EventId } from "@joaofnds/flume";
 import {
 	Broker,
 	DeliveredMessage,
-	EventId,
 	RunningConsumer,
-} from "@joaofnds/flume";
-import { consume, Declarer } from "@joaofnds/flume/testing";
+} from "@joaofnds/flume/adapter";
+import { consume, Declarer } from "@joaofnds/flume/adapter/testing";
 import { ReceivedDelivery } from "../../src/test-support/received-delivery";
 import { declaration } from "./declaration";
 import { uniqueTestTopic } from "./unique-test-topic";

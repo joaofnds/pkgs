@@ -1,11 +1,9 @@
+import { Bytes, EventId, Topic } from "@joaofnds/flume";
 import {
-	Bytes,
 	ConsumerTerms,
-	EventId,
 	PreparedConsumer,
 	Subscription,
-	Topic,
-} from "@joaofnds/flume";
+} from "@joaofnds/flume/adapter";
 import { BrokerDecorator, Deliver } from "@joaofnds/flume-test-support";
 
 interface Published {

@@ -1,20 +1,17 @@
+import { Clock, EventId, Random, Topic } from "@joaofnds/flume";
 import {
 	Broker,
-	Clock,
 	ConsumerTerms,
 	DeliveredMessage,
-	EventId,
 	FlumeInstance,
-	Random,
 	RunningConsumer,
 	Subscription,
-	Topic,
-} from "@joaofnds/flume";
+} from "@joaofnds/flume/adapter";
 import {
 	consumerTerms,
 	createFlumeInstance,
 	Declarer,
-} from "@joaofnds/flume/testing";
+} from "@joaofnds/flume/adapter/testing";
 import { runThenCleanUp } from "@joaofnds/flume-test-support";
 import { redisBroker } from "../../src/redis-broker";
 import { RedisBrokerOptions } from "../../src/redis-broker-options";

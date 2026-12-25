@@ -1,4 +1,5 @@
-import { SubscriptionAddress, Topic } from "@joaofnds/flume";
+import { Topic } from "@joaofnds/flume";
+import { SubscriptionAddress } from "@joaofnds/flume/adapter";
 import { ConsumerConfig, ConsumerInfo } from "@nats-io/jetstream";
 import { AnsweredRequests } from "./answered-requests";
 import { JetStreamSession } from "./jetstream-session";

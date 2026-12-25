@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { type PreparedConsumer } from "../adapter";
 import { Envelope } from "../domain/envelope";
 import {
 	EventId,
-	type PreparedConsumer,
 	RollbackFailedError,
 	type SubscriptionHealth,
 	Topic,
@@ -24,13 +24,10 @@ import { RecordingReader } from "../test-support/recording-reader";
 import { rejectionOf } from "../test-support/rejection-of";
 import { RunningWorkers } from "../test-support/running-workers";
 import { ScriptedConsumer } from "../test-support/scripted-consumer";
-import {
-	FakeClock,
-	FakeDeliveredMessage,
-	FakeProbe,
-	SettlementFaults,
-} from "../testing";
+import { FakeClock, FakeProbe } from "../testing";
+import { FakeDeliveredMessage } from "../testing/fake-delivered-message";
 import { FakeServer } from "../testing/fake-server";
+import { SettlementFaults } from "../testing/settlement-faults";
 import { ConsumerStopFailedError } from "./consumer-stop-failed-error";
 import { Worker } from "./worker";
 

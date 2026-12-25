@@ -1,7 +1,12 @@
 import {
-	BrokerResource,
 	Bytes,
 	DeliveryMode,
+	SubscriptionStart,
+	Topic,
+	TopologyLostError,
+} from "@joaofnds/flume";
+import {
+	BrokerResource,
 	EntryAt,
 	EntryReplacement,
 	PositionResource,
@@ -10,13 +15,10 @@ import {
 	StoredEntry,
 	Subscription,
 	SubscriptionAddress,
-	SubscriptionStart,
-	Topic,
 	TopicDeclaration,
 	TopologyEntryAddress,
-	TopologyLostError,
 	TopologyStore,
-} from "@joaofnds/flume";
+} from "@joaofnds/flume/adapter";
 import { DeclaredStreams } from "./declared-streams";
 import { RecordEntries } from "./record-entries";
 import { RedisConnection } from "./redis-connection";

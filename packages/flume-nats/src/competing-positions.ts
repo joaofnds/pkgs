@@ -1,12 +1,11 @@
+import { SubscriptionStart, Topic } from "@joaofnds/flume";
 import {
 	MAX_LEASE_MS,
 	PositionResource,
 	PresentPosition,
 	Subscription,
 	SubscriptionAddress,
-	SubscriptionStart,
-	Topic,
-} from "@joaofnds/flume";
+} from "@joaofnds/flume/adapter";
 import {
 	ConsumerInfo,
 	DeliverPolicy,

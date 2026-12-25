@@ -1,14 +1,10 @@
+import { BrokerFactory, Clock, Codec, Flume, Random } from "@joaofnds/flume";
 import {
 	Broker,
-	BrokerFactory,
-	Clock,
-	Codec,
 	DeliveredMessage,
-	Flume,
-	Random,
 	Subscription,
-} from "@joaofnds/flume";
-import { wholeTimerDelay } from "@joaofnds/flume/testing";
+} from "@joaofnds/flume/adapter";
+import { wholeTimerDelay } from "@joaofnds/flume/adapter/testing";
 import { IdleHandler } from "./idle-handler";
 import {
 	destinationId,

@@ -1,10 +1,9 @@
+import { ConsumerOutcome, ConsumerState } from "@joaofnds/flume";
 import {
-	ConsumerOutcome,
-	ConsumerState,
 	ConsumerTerms,
 	PreparedConsumer,
 	Subscription,
-} from "@joaofnds/flume";
+} from "@joaofnds/flume/adapter";
 import { BrokerDecorator, Deliver } from "@joaofnds/flume-test-support";
 import { withEndingsRelabelled } from "./with-endings-relabelled";
 

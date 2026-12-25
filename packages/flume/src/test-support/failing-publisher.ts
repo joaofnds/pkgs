@@ -1,4 +1,5 @@
-import { type Bytes, EventId, type Publisher, Topic } from "../index";
+import { type Publisher } from "../adapter";
+import { type Bytes, EventId, Topic } from "../index";
 
 export class FailingPublisher implements Publisher {
 	constructor(private readonly error: Error) {}

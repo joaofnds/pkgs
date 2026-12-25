@@ -1,4 +1,4 @@
-import { type Consumer, type PreparedConsumer, Subscription } from "../index";
+import { type Consumer, type PreparedConsumer, Subscription } from "../adapter";
 
 export class HeldPreparation implements Consumer {
 	readonly opened: string[] = [];

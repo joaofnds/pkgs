@@ -1,11 +1,11 @@
+import { SubscriptionStart } from "@joaofnds/flume";
 import {
 	PositionResource,
 	PresentPosition,
 	Subscription,
 	SubscriptionAddress,
-	SubscriptionStart,
 	TopologyStore,
-} from "@joaofnds/flume";
+} from "@joaofnds/flume/adapter";
 import { TopologyStoreDecorator } from "../../src/topology-store-decorator";
 
 export class ClaimsDeletedPositions extends TopologyStoreDecorator {

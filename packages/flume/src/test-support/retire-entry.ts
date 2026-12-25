@@ -1,5 +1,5 @@
+import { TopologyEntry } from "../adapter";
 import { EntryRef } from "../application/entry-ref";
-import { TopologyEntry } from "../index";
 import { FakeServer } from "../testing/fake-server";
 
 export function retireEntry(

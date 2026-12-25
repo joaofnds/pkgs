@@ -1,26 +1,28 @@
 import {
-	Broker,
 	BrokerClosedError,
 	BrokerFactory,
 	Bytes,
 	Clock,
 	CloseIncompleteError,
 	ConsoleProbeLogger,
+	EventId,
+	MemoryUse,
+	SystemClock,
+	Topic,
+} from "@joaofnds/flume";
+import {
+	Broker,
 	ConsumerTerms,
 	DeliveredMessage,
-	EventId,
 	FlumeInstance,
-	MemoryUse,
 	ParkingStore,
 	PreparedConsumer,
 	Publisher,
 	RetentionSweep,
 	Subscription,
-	SystemClock,
-	Topic,
 	TopologyStore,
 	untilAborted,
-} from "@joaofnds/flume";
+} from "@joaofnds/flume/adapter";
 import { ErrorReply } from "redis";
 import { checkConfirmation } from "./confirmation-start-check";
 import { DeduplicatedPublisher } from "./deduplicated-publisher";

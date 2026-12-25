@@ -1,4 +1,5 @@
-import { PresentTopic, Retention, TopicDeclaration } from "@joaofnds/flume";
+import { Retention } from "@joaofnds/flume";
+import { PresentTopic, TopicDeclaration } from "@joaofnds/flume/adapter";
 import { TopologyStoreDecorator } from "../../src/topology-store-decorator";
 
 export class HoldsTopicsWithoutLimits extends TopologyStoreDecorator {

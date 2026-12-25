@@ -1,5 +1,6 @@
-import { Broker, Clock, FlumeInstance, Random } from "@joaofnds/flume";
-import { createFlumeInstance } from "@joaofnds/flume/testing";
+import { Clock, Random } from "@joaofnds/flume";
+import { Broker, FlumeInstance } from "@joaofnds/flume/adapter";
+import { createFlumeInstance } from "@joaofnds/flume/adapter/testing";
 import { natsBroker } from "../../src/index";
 import { NatsBrokerOptions } from "../../src/nats-broker-options";
 import { brokerUrl } from "../broker-url";

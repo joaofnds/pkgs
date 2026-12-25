@@ -1,4 +1,5 @@
-import { ConsumerTerms, Random, reconnectDelayMs } from "@joaofnds/flume";
+import { Random } from "@joaofnds/flume";
+import { ConsumerTerms, reconnectDelayMs } from "@joaofnds/flume/adapter";
 
 export class PullBackoff {
 	private failures = 0;

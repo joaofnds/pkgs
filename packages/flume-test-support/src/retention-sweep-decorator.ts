@@ -1,14 +1,13 @@
+import { LostResource, Topic } from "@joaofnds/flume";
 import {
 	InstancePosition,
-	LostResource,
 	PositionObservation,
 	RetentionSweep,
 	SubscriptionAddress,
 	SubscriptionBacklog,
 	SubscriptionGaps,
-	Topic,
 	TopicSweep,
-} from "@joaofnds/flume";
+} from "@joaofnds/flume/adapter";
 
 export class RetentionSweepDecorator implements RetentionSweep {
 	constructor(protected readonly inner: RetentionSweep) {}

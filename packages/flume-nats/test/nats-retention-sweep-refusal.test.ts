@@ -1,11 +1,13 @@
 import { beforeAll, describe, expect, it } from "bun:test";
 import {
-	SubscriptionAddress,
-	SweepRefusedError,
 	SystemClock,
 	TopologyReadRefusedError,
 	TopologyWriteRefusedError,
 } from "@joaofnds/flume";
+import {
+	SubscriptionAddress,
+	SweepRefusedError,
+} from "@joaofnds/flume/adapter";
 import { rejectionOf } from "@joaofnds/flume-test-support";
 import { ClosedConnectionError } from "@nats-io/transport-node";
 import { NatsRetentionSweep } from "../src/nats-retention-sweep";

@@ -1,6 +1,7 @@
+import { Subscription, TopicDeclaration } from "../adapter";
 import { Worker, WorkerOptions } from "../application/worker";
 import { SubscriptionHealth } from "../application/worker-subscription";
-import { Retention, Subscription, TopicDeclaration } from "../index";
+import { Retention } from "../index";
 import { TopologyStore } from "../ports/topology-store";
 import { declaredSettings } from "./declared-settings";
 import { unboundedStart } from "./unbounded-start";

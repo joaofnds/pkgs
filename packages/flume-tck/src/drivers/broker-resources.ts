@@ -1,14 +1,11 @@
+import { DeliveryMode, EventId, Flume, Topic } from "@joaofnds/flume";
 import {
 	Broker,
 	BrokerSetting,
-	DeliveryMode,
-	EventId,
-	Flume,
 	PositionResource,
 	PresentPosition,
 	PresentTopic,
-	Topic,
-} from "@joaofnds/flume";
+} from "@joaofnds/flume/adapter";
 import { BrokerServer } from "../profile";
 import { ConditionWait } from "../wait";
 import { CaseNames, NAMESPACE, SubscriptionOptions } from "./case-names";

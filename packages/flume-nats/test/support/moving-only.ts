@@ -1,4 +1,4 @@
-import { RedriveRules } from "@joaofnds/flume";
+import { RedriveRules } from "@joaofnds/flume/adapter";
 
 export function movingOnly(frame: string): RedriveRules {
 	return {

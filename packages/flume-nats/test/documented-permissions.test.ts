@@ -11,10 +11,10 @@ import {
 	DeliveryMode,
 	Flume,
 	Retention,
-	SubscriptionAddress,
 	SystemClock,
 	Topic,
 } from "@joaofnds/flume";
+import { SubscriptionAddress } from "@joaofnds/flume/adapter";
 import { FakeProbe, RecordingHandler } from "@joaofnds/flume/testing";
 import { pollUntil } from "@joaofnds/flume-test-support";
 import { NatsBroker } from "../src/nats-broker";

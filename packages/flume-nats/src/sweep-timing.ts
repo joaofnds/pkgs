@@ -1,4 +1,4 @@
-import { SHORTEST_PERIOD_SHARE } from "@joaofnds/flume";
+import { SHORTEST_PERIOD_SHARE } from "@joaofnds/flume/adapter";
 
 export const LIVE_INTENT_PERIODS = 2;
 

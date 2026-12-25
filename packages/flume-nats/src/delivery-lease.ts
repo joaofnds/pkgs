@@ -1,12 +1,11 @@
+import { Clock, Random } from "@joaofnds/flume";
 import {
-	Clock,
 	ConsumerTerms,
 	Deadline,
 	extensionIntervalMs,
 	pause,
-	Random,
 	SettlementUnconfirmedError,
-} from "@joaofnds/flume";
+} from "@joaofnds/flume/adapter";
 import { jittered } from "./jittered";
 import { NatsConnectionState } from "./nats-connection-state";
 import { Lease } from "./nats-delivered-message";

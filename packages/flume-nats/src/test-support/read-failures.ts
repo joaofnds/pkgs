@@ -1,4 +1,5 @@
-import { RunningConsumer, SystemClock } from "@joaofnds/flume";
+import { SystemClock } from "@joaofnds/flume";
+import { RunningConsumer } from "@joaofnds/flume/adapter";
 import { pollUntil } from "@joaofnds/flume-test-support";
 
 const systemClock = new SystemClock();

@@ -1,4 +1,5 @@
-import { Bytes, DeliveredMessage } from "@joaofnds/flume";
+import { Bytes } from "@joaofnds/flume";
+import { DeliveredMessage } from "@joaofnds/flume/adapter";
 
 export function altered(
 	msg: DeliveredMessage,

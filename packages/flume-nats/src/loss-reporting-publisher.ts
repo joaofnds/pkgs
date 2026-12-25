@@ -1,4 +1,5 @@
-import { Bytes, SubscriptionAddress, TopologyLostError } from "@joaofnds/flume";
+import { Bytes, TopologyLostError } from "@joaofnds/flume";
+import { SubscriptionAddress } from "@joaofnds/flume/adapter";
 import { ParkingPublisher } from "./nats-delivered-message";
 
 export class LossReportingPublisher implements ParkingPublisher {

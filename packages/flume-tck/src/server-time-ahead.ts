@@ -1,4 +1,4 @@
-import { Broker } from "@joaofnds/flume";
+import { Broker } from "@joaofnds/flume/adapter";
 import { StoreWithServerTimeAhead } from "./store-with-server-time-ahead";
 import { TopologyAlteredBroker } from "./topology-altered-broker";
 

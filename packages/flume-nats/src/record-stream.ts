@@ -1,11 +1,10 @@
+import { Bytes, TopologyLostError } from "@joaofnds/flume";
 import {
-	Bytes,
 	EntryAt,
 	EntryReplacement,
 	StoredEntry,
 	TopologyEntryAddress,
-	TopologyLostError,
-} from "@joaofnds/flume";
+} from "@joaofnds/flume/adapter";
 import { DiscardPolicy, StreamInfo } from "@nats-io/jetstream";
 import { AnsweredRequests } from "./answered-requests";
 import { JetStreamSession } from "./jetstream-session";

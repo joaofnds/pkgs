@@ -1,13 +1,12 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 import { runInNewContext } from "node:vm";
+import { SubscriptionAddress, SweepRefusedError } from "../adapter";
 import {
 	type ConsumerFailure,
 	DeliveryMode,
 	EventId,
 	type Probe,
 	PublishRefusedError,
-	SubscriptionAddress,
-	SweepRefusedError,
 	Topic,
 	TopologyReadRefusedError,
 	TopologyWriteRefusedError,

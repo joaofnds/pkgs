@@ -1,4 +1,4 @@
-import { MIN_LEASE_MS } from "@joaofnds/flume/testing";
+import { MIN_LEASE_MS } from "@joaofnds/flume/adapter/testing";
 import { CollectingHandler } from "../collecting-handler";
 import { ContractFixture } from "../contract-fixture";
 import { fails } from "../handlers/fails";

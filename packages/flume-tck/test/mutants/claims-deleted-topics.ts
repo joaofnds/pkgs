@@ -1,10 +1,10 @@
+import { Topic } from "@joaofnds/flume";
 import {
 	BrokerResource,
 	PresentTopic,
-	Topic,
 	TopicDeclaration,
 	TopologyStore,
-} from "@joaofnds/flume";
+} from "@joaofnds/flume/adapter";
 import { TopologyStoreDecorator } from "../../src/topology-store-decorator";
 
 export class ClaimsDeletedTopics extends TopologyStoreDecorator {

@@ -1,10 +1,10 @@
+import { Subscription } from "../adapter";
 import {
 	DeclarationWaitOptions,
 	SubscriptionRules,
 } from "../application/declaration-wait";
 import { SubscriptionWait } from "../application/subscription-wait";
 import { TopologyEnd } from "../application/topology-end";
-import { Subscription } from "../index";
 import { TopologyDriftObservation } from "../ports/probe";
 
 interface FailedReread {

@@ -1,14 +1,16 @@
 import {
-	Broker,
 	Bytes,
-	ConsumerTerms,
 	DeliveryMode,
 	EventId,
-	PreparedConsumer,
 	PublishUnknownError,
-	Subscription,
 	Topic,
 } from "@joaofnds/flume";
+import {
+	Broker,
+	ConsumerTerms,
+	PreparedConsumer,
+	Subscription,
+} from "@joaofnds/flume/adapter";
 import { FakeBroker } from "@joaofnds/flume/testing";
 import { BrokerDecorator, Deliver } from "../src/broker-decorator";
 

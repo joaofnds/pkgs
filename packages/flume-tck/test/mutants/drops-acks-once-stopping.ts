@@ -1,4 +1,8 @@
-import { ConsumerTerms, PreparedConsumer, Subscription } from "@joaofnds/flume";
+import {
+	ConsumerTerms,
+	PreparedConsumer,
+	Subscription,
+} from "@joaofnds/flume/adapter";
 import {
 	altered,
 	BrokerDecorator,

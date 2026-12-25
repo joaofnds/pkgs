@@ -1,9 +1,9 @@
+import { SubscriptionStart } from "@joaofnds/flume";
 import {
 	PresentPosition,
 	Subscription,
-	SubscriptionStart,
 	TopologyStore,
-} from "@joaofnds/flume";
+} from "@joaofnds/flume/adapter";
 import { TopologyStoreDecorator } from "../../src/topology-store-decorator";
 
 export class RefusesExistingPositions extends TopologyStoreDecorator {

@@ -1,4 +1,4 @@
-import { StoredEntry } from "@joaofnds/flume";
+import { StoredEntry } from "@joaofnds/flume/adapter";
 import { TopologyStoreDecorator } from "../../src/topology-store-decorator";
 
 export class ReadsEveryEntryAsAbsent extends TopologyStoreDecorator {

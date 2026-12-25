@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
-import { DeliveryMode, SubscriptionAddress, Topic } from "@joaofnds/flume";
+import { DeliveryMode, Topic } from "@joaofnds/flume";
+import { SubscriptionAddress } from "@joaofnds/flume/adapter";
 import {
 	consumerName,
 	instancePositionName,

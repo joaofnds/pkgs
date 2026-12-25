@@ -1,9 +1,5 @@
-import {
-	EventId,
-	InvalidNameError,
-	SubscriptionAddress,
-	Topic,
-} from "@joaofnds/flume";
+import { EventId, InvalidNameError, Topic } from "@joaofnds/flume";
+import { SubscriptionAddress } from "@joaofnds/flume/adapter";
 
 export const ENVELOPE_FIELD = "envelope";
 export const DEAD_LETTER_FIELD = "dead-letter";

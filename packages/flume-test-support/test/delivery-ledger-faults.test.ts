@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { RetryPolicy } from "@joaofnds/flume";
+import { RetryPolicy } from "@joaofnds/flume/adapter";
+import { DEFAULT_LEASE_MS } from "@joaofnds/flume/adapter/testing";
 import {
-	DEFAULT_LEASE_MS,
 	FakeClock,
 	FakeServer,
 	RecordingHandler,

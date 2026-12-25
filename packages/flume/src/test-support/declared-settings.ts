@@ -1,5 +1,5 @@
+import { Subscription } from "../adapter";
 import { GoverningSettings } from "../application/recorded-settings";
-import { Subscription } from "../index";
 import { agedSettings } from "./aged-settings";
 
 const DAY_MS = 86_400_000;

@@ -1,18 +1,17 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
 import {
-	DeliveredMessage,
 	EventId,
-	Subscription,
 	SystemClock,
 	SystemRandom,
 	TopologyLostError,
 } from "@joaofnds/flume";
+import { DeliveredMessage, Subscription } from "@joaofnds/flume/adapter";
 import {
 	consumerTerms,
 	createFlumeInstance,
 	DEFAULT_LEASE_MS,
-	FakeClock,
-} from "@joaofnds/flume/testing";
+} from "@joaofnds/flume/adapter/testing";
+import { FakeClock } from "@joaofnds/flume/testing";
 import {
 	disposeInTurn,
 	FaultProxy,

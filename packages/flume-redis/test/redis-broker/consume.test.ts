@@ -1,21 +1,21 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
+import { DeliveryMode, SystemClock, SystemRandom } from "@joaofnds/flume";
 import {
-	DeliveryMode,
 	MAX_LIVE_FRAME_BYTES,
 	RetryPolicy,
 	Subscription,
 	SweepRefusedError,
-	SystemClock,
-	SystemRandom,
-} from "@joaofnds/flume";
+} from "@joaofnds/flume/adapter";
 import {
 	consumerTerms,
 	createFlumeInstance,
 	DEFAULT_LEASE_MS,
 	Declarer,
+	MIN_LEASE_MS,
+} from "@joaofnds/flume/adapter/testing";
+import {
 	FakeClock,
 	FakeProbe,
-	MIN_LEASE_MS,
 	RecordingHandler,
 } from "@joaofnds/flume/testing";
 import {

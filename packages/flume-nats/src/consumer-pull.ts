@@ -1,4 +1,5 @@
-import { CancelTimer, Clock, Deadline } from "@joaofnds/flume";
+import { CancelTimer, Clock } from "@joaofnds/flume";
+import { Deadline } from "@joaofnds/flume/adapter";
 import {
 	Msg,
 	NatsConnection,

@@ -1,5 +1,7 @@
-import { Flume, RetryPolicy } from "@joaofnds/flume";
-import { FakeProbe, MIN_LEASE_MS } from "@joaofnds/flume/testing";
+import { Flume } from "@joaofnds/flume";
+import { RetryPolicy } from "@joaofnds/flume/adapter";
+import { MIN_LEASE_MS } from "@joaofnds/flume/adapter/testing";
+import { FakeProbe } from "@joaofnds/flume/testing";
 import { CollectingHandler } from "../collecting-handler";
 import { ContractFixture } from "../contract-fixture";
 

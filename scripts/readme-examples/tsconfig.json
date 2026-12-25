@@ -16,6 +16,10 @@
 		"paths": {
 			"@joaofnds/flume": ["../../packages/flume/dist/index.d.ts"],
 			"@joaofnds/flume/testing": ["../../packages/flume/dist/testing.d.ts"],
+			"@joaofnds/flume/adapter": ["../../packages/flume/dist/adapter.d.ts"],
+			"@joaofnds/flume/adapter/testing": [
+				"../../packages/flume/dist/adapter-testing.d.ts"
+			],
 			"@joaofnds/flume-redis": ["../../packages/flume-redis/dist/index.d.ts"],
 			"@joaofnds/flume-nats": ["../../packages/flume-nats/dist/index.d.ts"],
 			"@joaofnds/flume-tck": ["../../packages/flume-tck/src/index.ts"],

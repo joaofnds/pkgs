@@ -1,7 +1,8 @@
+import { Subscription } from "../adapter";
 import { GuardedProbe } from "../application/guarded-probe";
 import { ServerClock } from "../application/server-clock";
 import { WorkerOptions } from "../application/worker";
-import { JsonCodec, type Probe, Subscription } from "../index";
+import { JsonCodec, type Probe } from "../index";
 import { TopologyStore } from "../ports/topology-store";
 import { FakeBroker } from "../testing/fake-broker";
 import { FakeClock } from "../testing/fake-clock";

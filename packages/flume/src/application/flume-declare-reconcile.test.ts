@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { RetryPolicy } from "../adapter";
 import { DEFAULT_PARKING_AGE_MS } from "../domain/subscription";
 import {
 	DeclarationIncompleteError,
@@ -6,7 +7,6 @@ import {
 	Flume,
 	InvalidDeclarationError,
 	Retention,
-	RetryPolicy,
 	Topic,
 	TopologyMismatchError,
 } from "../index";

@@ -1,11 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
-import {
-	Subscription,
-	SystemClock,
-	SystemRandom,
-	TopologyLostError,
-} from "@joaofnds/flume";
-import { createFlumeInstance } from "@joaofnds/flume/testing";
+import { SystemClock, SystemRandom, TopologyLostError } from "@joaofnds/flume";
+import { Subscription } from "@joaofnds/flume/adapter";
+import { createFlumeInstance } from "@joaofnds/flume/adapter/testing";
 import { rejectionOf } from "@joaofnds/flume-test-support";
 import { RedisBroker } from "../../src/redis-broker";
 import { RedisConnection } from "../../src/redis-connection";

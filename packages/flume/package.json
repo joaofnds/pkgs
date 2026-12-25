@@ -19,6 +19,14 @@
     "./testing": {
       "types": "./dist/testing.d.ts",
       "default": "./dist/testing.js"
+    },
+    "./adapter": {
+      "types": "./dist/adapter.d.ts",
+      "default": "./dist/adapter.js"
+    },
+    "./adapter/testing": {
+      "types": "./dist/adapter-testing.d.ts",
+      "default": "./dist/adapter-testing.js"
     }
   },
   "author": "joaofnds <joaofnds@joaofnds.com>",

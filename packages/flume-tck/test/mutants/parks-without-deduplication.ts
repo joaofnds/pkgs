@@ -1,4 +1,5 @@
-import { Bytes, SubscriptionAddress } from "@joaofnds/flume";
+import { Bytes } from "@joaofnds/flume";
+import { SubscriptionAddress } from "@joaofnds/flume/adapter";
 import { FakeServer } from "@joaofnds/flume/testing";
 
 export class ParksWithoutDeduplication extends FakeServer {

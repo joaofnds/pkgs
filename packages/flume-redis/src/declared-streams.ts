@@ -1,4 +1,4 @@
-import { Subscription } from "@joaofnds/flume";
+import { Subscription } from "@joaofnds/flume/adapter";
 import { MultiErrorReply } from "redis";
 import { RedisConnection } from "./redis-connection";
 import { groupName, retainedStartsKey, topicStreamKey } from "./redis-keys";

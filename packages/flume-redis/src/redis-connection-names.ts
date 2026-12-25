@@ -1,4 +1,4 @@
-import { FlumeInstance, Subscription } from "@joaofnds/flume";
+import { FlumeInstance, Subscription } from "@joaofnds/flume/adapter";
 import { groupName } from "./redis-keys";
 
 export type ConnectionRole = "control" | "publish" | "transaction";

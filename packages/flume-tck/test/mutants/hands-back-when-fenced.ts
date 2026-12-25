@@ -1,4 +1,4 @@
-import { Broker, DeliveredMessage } from "@joaofnds/flume";
+import { Broker, DeliveredMessage } from "@joaofnds/flume/adapter";
 import { altered, TappedBroker } from "@joaofnds/flume-test-support";
 
 export function handsBackWhenFenced(

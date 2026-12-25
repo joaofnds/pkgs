@@ -1,5 +1,6 @@
 import { Flume } from "@joaofnds/flume";
-import { FakeProbe, MIN_LEASE_MS } from "@joaofnds/flume/testing";
+import { MIN_LEASE_MS } from "@joaofnds/flume/adapter/testing";
+import { FakeProbe } from "@joaofnds/flume/testing";
 import { Collector } from "../collector";
 import { ContractFixture } from "../contract-fixture";
 import { GatedHolder, HolderRun } from "../handlers/gated-holder";

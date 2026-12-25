@@ -1,4 +1,5 @@
-import { EventId, ParkingStore } from "@joaofnds/flume";
+import { EventId } from "@joaofnds/flume";
+import { ParkingStore } from "@joaofnds/flume/adapter";
 import { BrokerDecorator } from "@joaofnds/flume-test-support";
 
 export class RedrivesToTheTopic extends BrokerDecorator {

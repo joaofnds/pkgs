@@ -1,4 +1,4 @@
-import { Subscription } from "../index";
+import { Subscription } from "../adapter";
 import { FakeBroker } from "../testing/fake-broker";
 
 export function endAsLost(broker: FakeBroker, sub: Subscription): void {

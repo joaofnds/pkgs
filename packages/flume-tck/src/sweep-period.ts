@@ -1,4 +1,4 @@
-import { MIN_RETENTION_AGE_MS } from "@joaofnds/flume/testing";
+import { MIN_RETENTION_AGE_MS } from "@joaofnds/flume/adapter/testing";
 
 export const SHORTEST_WINDOW_SWEEP_PERIOD_MS = MIN_RETENTION_AGE_MS / 10;
 

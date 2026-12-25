@@ -8,7 +8,6 @@ import {
 	it,
 } from "bun:test";
 import {
-	Broker,
 	DeliveryMode,
 	InvalidFlumeConfigurationError,
 	SystemClock,
@@ -17,7 +16,8 @@ import {
 	TopologyLostError,
 	TopologyReadRefusedError,
 } from "@joaofnds/flume";
-import { Declarer, Retirer } from "@joaofnds/flume/testing";
+import { Broker } from "@joaofnds/flume/adapter";
+import { Declarer, Retirer } from "@joaofnds/flume/adapter/testing";
 import { cutOff, FaultProxy, rejectionOf } from "@joaofnds/flume-test-support";
 import {
 	AckPolicy,

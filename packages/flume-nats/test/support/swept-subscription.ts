@@ -1,4 +1,4 @@
-import { SubscriptionAddress } from "@joaofnds/flume";
+import { SubscriptionAddress } from "@joaofnds/flume/adapter";
 import {
 	consumerName,
 	instancePositionName,

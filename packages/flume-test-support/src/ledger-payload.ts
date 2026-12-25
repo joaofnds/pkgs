@@ -1,5 +1,5 @@
 import { Bytes, Codec } from "@joaofnds/flume";
-import { Envelope } from "@joaofnds/flume/testing";
+import { Envelope } from "@joaofnds/flume/adapter/testing";
 
 export interface LedgerPayload {
 	readonly ledgerTopic: string;

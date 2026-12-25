@@ -3,9 +3,9 @@ import { EventId, SystemClock, SystemRandom } from "@joaofnds/flume";
 import {
 	createFlumeInstance,
 	Declarer,
-	RecordingHandler,
 	ThrowingProbe,
-} from "@joaofnds/flume/testing";
+} from "@joaofnds/flume/adapter/testing";
+import { RecordingHandler } from "@joaofnds/flume/testing";
 import { disposeInTurn, pollUntil } from "@joaofnds/flume-test-support";
 import { RedisBroker } from "../../src/redis-broker";
 import { monitored } from "../monitored-commands";

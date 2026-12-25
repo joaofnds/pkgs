@@ -1,4 +1,4 @@
-import { FlumeInstance, reconnectDelayMs } from "@joaofnds/flume";
+import { FlumeInstance, reconnectDelayMs } from "@joaofnds/flume/adapter";
 import {
 	Authenticator,
 	AuthorizationError,

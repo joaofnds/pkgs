@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from "bun:test";
 import {
 	extensionIntervalMs,
 	SettlementUnconfirmedError,
-} from "@joaofnds/flume";
+} from "@joaofnds/flume/adapter";
 import { FakeClock, FakeRandom } from "@joaofnds/flume/testing";
 import { nextTurn, rejectionOf } from "@joaofnds/flume-test-support";
 import {

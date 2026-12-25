@@ -1,4 +1,5 @@
-import { Broker, Topic } from "@joaofnds/flume";
+import { Topic } from "@joaofnds/flume";
+import { Broker } from "@joaofnds/flume/adapter";
 import { FaultProxy } from "@joaofnds/flume-test-support";
 import { topicEntryKey } from "../../src/redis-keys";
 import { uniqueTopic } from "./unique-topic";

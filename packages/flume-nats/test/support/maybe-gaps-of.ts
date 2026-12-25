@@ -2,7 +2,7 @@ import {
 	RetentionSweep,
 	SubscriptionAddress,
 	SubscriptionGaps,
-} from "@joaofnds/flume";
+} from "@joaofnds/flume/adapter";
 
 export async function maybeGapsOf(
 	retention: RetentionSweep,

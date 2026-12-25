@@ -1,10 +1,9 @@
+import { CancelTimer, Topic } from "@joaofnds/flume";
 import {
-	CancelTimer,
 	Deadline,
 	FlumeInstance,
 	SweepPermissions,
-	Topic,
-} from "@joaofnds/flume";
+} from "@joaofnds/flume/adapter";
 import { claimKey } from "./key-claim";
 import { RedisConnection } from "./redis-connection";
 import { acknowledgedTrimKey } from "./redis-keys";

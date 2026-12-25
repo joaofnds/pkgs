@@ -1,13 +1,15 @@
 import {
 	Bytes,
-	ConsumerTerms,
 	DeliveryMode,
-	FlumeInstance,
-	Hold,
 	ParkingLostError,
-	Subscription,
 	TopologyLostError,
 } from "@joaofnds/flume";
+import {
+	ConsumerTerms,
+	FlumeInstance,
+	Hold,
+	Subscription,
+} from "@joaofnds/flume/adapter";
 import { WatchError } from "redis";
 import { AcknowledgementBatch } from "./acknowledgement-batch";
 import { asBuffer } from "./as-buffer";

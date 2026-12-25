@@ -3,7 +3,7 @@ import {
 	type DeliveredMessage,
 	type RunningConsumer,
 	Subscription,
-} from "../index";
+} from "../adapter";
 import { FakeBroker } from "../testing/fake-broker";
 import { acks } from "./acks";
 import { consumeDeclared } from "./consume-declared";

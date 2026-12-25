@@ -3,7 +3,7 @@ import {
 	PositionResource,
 	PresentPosition,
 	Subscription,
-} from "@joaofnds/flume";
+} from "@joaofnds/flume/adapter";
 import { ConsumerInfo, DeliverPolicy } from "@nats-io/jetstream";
 import { nanos } from "@nats-io/transport-node";
 import { maybeMissing } from "./jetstream-answers";

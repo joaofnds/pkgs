@@ -1,4 +1,5 @@
-import { Broker, EventId, Topic } from "@joaofnds/flume";
+import { EventId, Topic } from "@joaofnds/flume";
+import { Broker } from "@joaofnds/flume/adapter";
 
 export async function publishEach(
 	broker: Pick<Broker, "publish">,

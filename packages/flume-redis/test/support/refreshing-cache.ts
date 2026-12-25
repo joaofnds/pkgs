@@ -5,11 +5,8 @@ import {
 	Retention,
 	Topic,
 } from "@joaofnds/flume";
-import {
-	FakeProbe,
-	MIN_LEASE_MS,
-	RecordingHandler,
-} from "@joaofnds/flume/testing";
+import { MIN_LEASE_MS } from "@joaofnds/flume/adapter/testing";
+import { FakeProbe, RecordingHandler } from "@joaofnds/flume/testing";
 import { redisBroker } from "../../src/index";
 import { brokerUrl } from "../broker-url";
 

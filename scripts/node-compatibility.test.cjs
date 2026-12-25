@@ -79,20 +79,14 @@ describe("published packages under Node", () => {
 });
 
 describe("flume consumer", () => {
-	test("shares exported class identities with the testing subpath", async () => {
+	test("shares class identities between its entry points", async () => {
 		const consumerRequire = createRequire(
 			join(packagesRoot, "flume/package.json"),
 		);
 		const { Flume, JsonCodec, Topic } = consumerRequire("@joaofnds/flume");
-		const {
-			Envelope,
-			FakeBroker,
-			FakeClock,
-			FakeServer,
-			FakeProbe,
-			PublishedMessage,
-			RecordingHandler,
-		} = consumerRequire("@joaofnds/flume/testing");
+		const { FakeClock, FakeProbe, FakeServer, RecordingHandler } =
+			consumerRequire("@joaofnds/flume/testing");
+		const { Envelope } = consumerRequire("@joaofnds/flume/adapter/testing");
 		const server = new FakeServer();
 		const codec = new JsonCodec();
 		const flume = new Flume({
@@ -115,12 +109,10 @@ describe("flume consumer", () => {
 			sendReceipt,
 		);
 		const broker = server.broker(flume.instanceId);
-		assert.ok(broker instanceof FakeBroker);
 		await flume.start();
 		await flume.emit("order.placed", { orderId: "ord_123", cents: 4200 });
 		await broker.idle();
 
-		assert.ok(broker.published[0] instanceof PublishedMessage);
 		assert.ok(broker.published[0].topic instanceof Topic);
 		assert.deepEqual(
 			codec.decode(Envelope.parse(broker.published[0].body).payload),
@@ -199,7 +191,7 @@ describe("flume adapter consumers", () => {
 			const adapter = consumerRequire(`@joaofnds/${library}`);
 			const { SystemClock, SystemRandom } = consumerRequire("@joaofnds/flume");
 			const { createFlumeInstance } = consumerRequire(
-				"@joaofnds/flume/testing",
+				"@joaofnds/flume/adapter/testing",
 			);
 
 			const constructed = adapter[factory](options)(

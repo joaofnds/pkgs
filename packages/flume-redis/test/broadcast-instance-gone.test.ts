@@ -1,10 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { Flume, SystemClock } from "@joaofnds/flume";
-import {
-	FakeProbe,
-	MIN_LEASE_MS,
-	sweepPeriodMs,
-} from "@joaofnds/flume/testing";
+import { MIN_LEASE_MS, sweepPeriodMs } from "@joaofnds/flume/adapter/testing";
+import { FakeProbe } from "@joaofnds/flume/testing";
 import {
 	cutOff,
 	FaultProxy,

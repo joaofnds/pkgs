@@ -1,4 +1,5 @@
-import { Clock, pause, Random } from "@joaofnds/flume";
+import { Clock, Random } from "@joaofnds/flume";
+import { pause } from "@joaofnds/flume/adapter";
 import { WatchError } from "redis";
 import { TransactionContendedError } from "./transaction-contended-error";
 

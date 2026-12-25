@@ -1,7 +1,8 @@
 import { cpus } from "node:os";
 import process, { argv, exit, stdout, version } from "node:process";
 import { inspect } from "node:util";
-import { SystemClock, SystemRandom, untilAborted } from "@joaofnds/flume";
+import { SystemClock, SystemRandom } from "@joaofnds/flume";
+import { untilAborted } from "@joaofnds/flume/adapter";
 import { backlogDrain } from "./backlog-drain";
 import { startServers } from "./replicated-servers";
 import { speed } from "./speed";

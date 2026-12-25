@@ -1,9 +1,9 @@
+import { InvalidFlumeConfigurationError } from "@joaofnds/flume";
 import {
-	InvalidFlumeConfigurationError,
 	PortContract,
 	refuseUnsupportedOptions,
 	validatePort,
-} from "@joaofnds/flume";
+} from "@joaofnds/flume/adapter";
 import { Authenticator } from "@nats-io/transport-node";
 import { BrokerProbe } from "./broker-probe";
 

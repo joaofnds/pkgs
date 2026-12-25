@@ -3,8 +3,8 @@ import {
 	DeliveredMessage,
 	RunningConsumer,
 	Subscription,
-} from "@joaofnds/flume";
-import { consume } from "@joaofnds/flume/testing";
+} from "@joaofnds/flume/adapter";
+import { consume } from "@joaofnds/flume/adapter/testing";
 
 export class RunningConsumers implements AsyncDisposable {
 	private readonly running: RunningConsumer[] = [];

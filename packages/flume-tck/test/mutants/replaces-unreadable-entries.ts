@@ -1,12 +1,11 @@
+import { Bytes, UnreadableRecordEntryError } from "@joaofnds/flume";
 import {
-	Bytes,
 	EntryAt,
 	StoredEntry,
 	SubscriptionEntry,
 	TopicEntry,
 	TopologyEntryAddress,
-	UnreadableRecordEntryError,
-} from "@joaofnds/flume";
+} from "@joaofnds/flume/adapter";
 import { TopologyStoreDecorator } from "../../src/topology-store-decorator";
 
 export class ReplacesUnreadableEntries extends TopologyStoreDecorator {

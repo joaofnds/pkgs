@@ -1,4 +1,4 @@
-import { Subscription } from "@joaofnds/flume";
+import { Subscription } from "@joaofnds/flume/adapter";
 import { FakeBroker } from "@joaofnds/flume/testing";
 import { route } from "./route";
 

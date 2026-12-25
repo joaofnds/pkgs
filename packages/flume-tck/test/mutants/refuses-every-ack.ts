@@ -1,4 +1,4 @@
-import { Broker, SettlementUnconfirmedError } from "@joaofnds/flume";
+import { Broker, SettlementUnconfirmedError } from "@joaofnds/flume/adapter";
 import { altered, TappedBroker } from "@joaofnds/flume-test-support";
 
 export function refusesEveryAck(healthy: Broker): Broker {

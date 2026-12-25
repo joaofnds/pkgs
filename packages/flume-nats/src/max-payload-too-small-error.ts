@@ -1,4 +1,4 @@
-import { MAX_PARKING_FRAME_BYTES } from "@joaofnds/flume";
+import { MAX_PARKING_FRAME_BYTES } from "@joaofnds/flume/adapter";
 
 const HEADER_ALLOWANCE_BYTES = 1024;
 

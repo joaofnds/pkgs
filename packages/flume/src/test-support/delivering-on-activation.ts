@@ -4,7 +4,7 @@ import {
 	type DeliveredMessage,
 	type PreparedConsumer,
 	Subscription,
-} from "../index";
+} from "../adapter";
 import { preparedHandle } from "./prepared-handle";
 
 export class DeliveringOnActivation implements Consumer {

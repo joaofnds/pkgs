@@ -15,10 +15,9 @@ import {
 } from "@joaofnds/flume";
 import {
 	createFlumeInstance,
-	FakeClock,
-	FakeRandom,
 	PUBLISH_WINDOW_MAX_COUNT,
-} from "@joaofnds/flume/testing";
+} from "@joaofnds/flume/adapter/testing";
+import { FakeClock, FakeRandom } from "@joaofnds/flume/testing";
 import {
 	cutOff,
 	disposeInTurn,

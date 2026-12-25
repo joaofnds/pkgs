@@ -1,9 +1,9 @@
+import { Bytes } from "@joaofnds/flume";
 import {
-	Bytes,
 	SubscriptionEntry,
 	TopicEntry,
 	TopologyEntryAddress,
-} from "@joaofnds/flume";
+} from "@joaofnds/flume/adapter";
 import { ContractViolationError } from "../contract-violation-error";
 import {
 	changedRecordEntry,

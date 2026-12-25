@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { TopicDeclaration } from "../adapter";
 import {
 	BrokerClosedError,
 	CloseIncompleteError,
@@ -6,7 +7,6 @@ import {
 	EventId,
 	Retention,
 	Topic,
-	TopicDeclaration,
 	TopologyReadRefusedError,
 	TopologyWriteRefusedError,
 } from "../index";

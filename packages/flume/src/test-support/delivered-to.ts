@@ -1,6 +1,6 @@
+import { Subscription } from "../adapter";
 import { ObservedDelivery } from "../application/delivery-probe";
 import { observeSubscription } from "../application/observe-subscription";
-import { Subscription } from "../index";
 import { FakeClock } from "../testing/fake-clock";
 import { FakeServer } from "../testing/fake-server";
 import { connectedBroker } from "./connected-broker";

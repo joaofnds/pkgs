@@ -1,4 +1,5 @@
-import { DeliveredMessage, SystemClock } from "@joaofnds/flume";
+import { SystemClock } from "@joaofnds/flume";
+import { DeliveredMessage } from "@joaofnds/flume/adapter";
 import { pollUntil } from "@joaofnds/flume-test-support";
 
 export class RecordingDeliveries {

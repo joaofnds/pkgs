@@ -1,4 +1,4 @@
-import { Broker } from "@joaofnds/flume";
+import { Broker } from "@joaofnds/flume/adapter";
 import { EVERY_PARKED } from "../every-parked";
 import { BrokerServer } from "../profile";
 import { ConditionWait } from "../wait";

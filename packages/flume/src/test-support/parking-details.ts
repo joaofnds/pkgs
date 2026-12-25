@@ -1,5 +1,5 @@
+import { SubscriptionAddress } from "../adapter";
 import { ParkingDetails } from "../domain/dead-letter";
-import { SubscriptionAddress } from "../index";
 
 export function parkingDetails(
 	destination: SubscriptionAddress,

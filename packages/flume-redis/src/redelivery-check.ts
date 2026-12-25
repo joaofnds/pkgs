@@ -1,4 +1,5 @@
-import { Clock, Deadline } from "@joaofnds/flume";
+import { Clock } from "@joaofnds/flume";
+import { Deadline } from "@joaofnds/flume/adapter";
 
 export const REDELIVERY_CHECK_PERIOD_MS = 1_000;
 

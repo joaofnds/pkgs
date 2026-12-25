@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
-import { InvalidDeclarationError, RetryPolicy } from "../index";
+import { RetryPolicy } from "../adapter";
+import { InvalidDeclarationError } from "../index";
 import { anError } from "../test-support/an-error";
 import { retryDelayMs } from "./retry-policy";
 

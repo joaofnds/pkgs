@@ -1,4 +1,4 @@
-import { type Consumer, type PreparedConsumer } from "../index";
+import { type Consumer, type PreparedConsumer } from "../adapter";
 
 export function consumerBySubscription(
 	handles: Record<string, () => PreparedConsumer | Promise<PreparedConsumer>>,

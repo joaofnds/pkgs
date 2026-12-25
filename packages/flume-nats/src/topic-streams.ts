@@ -1,12 +1,11 @@
+import { RetentionStrategy, Topic } from "@joaofnds/flume";
 import {
 	BrokerResource,
 	BrokerSetting,
 	PresentTopic,
-	RetentionStrategy,
 	SubscriptionAddress,
-	Topic,
 	TopicDeclaration,
-} from "@joaofnds/flume";
+} from "@joaofnds/flume/adapter";
 import {
 	DiscardPolicy,
 	RetentionPolicy,

@@ -1,13 +1,10 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
+import { EventId, Retention, SystemClock, SystemRandom } from "@joaofnds/flume";
 import {
-	EventId,
 	MAX_LIVE_FRAME_BYTES,
 	MAX_PARKING_FRAME_BYTES,
-	Retention,
-	SystemClock,
-	SystemRandom,
 	TopicDeclaration,
-} from "@joaofnds/flume";
+} from "@joaofnds/flume/adapter";
 import { disposeInTurn, rejectionOf } from "@joaofnds/flume-test-support";
 import {
 	MaxPayloadTooSmallError,

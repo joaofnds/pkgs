@@ -1,5 +1,6 @@
+import { Subscription } from "../adapter";
 import { Worker } from "../application/worker";
-import { DeliveryMode, type EventHandler, Subscription } from "../index";
+import { DeliveryMode, type EventHandler } from "../index";
 import { FakeBroker } from "../testing/fake-broker";
 import { FakeDeliveredMessage } from "../testing/fake-delivered-message";
 import { jsonEnvelope } from "./json-envelope";

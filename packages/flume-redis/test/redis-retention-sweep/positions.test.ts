@@ -7,7 +7,7 @@ import {
 	expect,
 	it,
 } from "bun:test";
-import { SweepRefusedError } from "@joaofnds/flume";
+import { SweepRefusedError } from "@joaofnds/flume/adapter";
 import { rejectionOf } from "@joaofnds/flume-test-support";
 import { ClientClosedError } from "redis";
 import { topicStreamKey } from "../../src/redis-keys";

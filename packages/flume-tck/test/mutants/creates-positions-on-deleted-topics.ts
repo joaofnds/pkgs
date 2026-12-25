@@ -1,4 +1,8 @@
-import { PresentPosition, Subscription, TopologyStore } from "@joaofnds/flume";
+import {
+	PresentPosition,
+	Subscription,
+	TopologyStore,
+} from "@joaofnds/flume/adapter";
 import { FakeServer } from "@joaofnds/flume/testing";
 import { TopologyStoreDecorator } from "../../src/topology-store-decorator";
 

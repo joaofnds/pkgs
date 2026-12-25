@@ -1,11 +1,10 @@
 import { describe, expect, it } from "bun:test";
+import { RetryPolicy, Subscription } from "../adapter";
 import {
 	DeliveryMode,
 	InvalidDeclarationError,
 	InvalidNameError,
 	NameKind,
-	RetryPolicy,
-	Subscription,
 	Topic,
 } from "../index";
 import { anError } from "../test-support/an-error";

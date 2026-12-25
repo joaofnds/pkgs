@@ -1,17 +1,20 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
 import {
 	InvalidDeadLetterError,
-	ParkedExpiry,
 	ParkingLostError,
-	RedrivenEntries,
 	SystemClock,
 	SystemRandom,
 	TopologyLostError,
 	TopologyReadRefusedError,
 	TopologyWriteRefusedError,
-	UnlistedPositionError,
 } from "@joaofnds/flume";
-import { createFlumeInstance, FakeRandom } from "@joaofnds/flume/testing";
+import {
+	ParkedExpiry,
+	RedrivenEntries,
+	UnlistedPositionError,
+} from "@joaofnds/flume/adapter";
+import { createFlumeInstance } from "@joaofnds/flume/adapter/testing";
+import { FakeRandom } from "@joaofnds/flume/testing";
 import {
 	cutOff,
 	FaultProxy,

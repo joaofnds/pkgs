@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { RetryPolicy } from "../adapter";
 import {
 	DeliveryMode,
 	Flume,
 	PublishRejectedError,
-	RetryPolicy,
 	type SubscriptionHealth,
 	Topic,
 	TopologyLostError,

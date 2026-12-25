@@ -1,5 +1,5 @@
-import { SubscriptionAddress } from "@joaofnds/flume";
-import { DEFAULT_LEASE_MS } from "@joaofnds/flume/testing";
+import { SubscriptionAddress } from "@joaofnds/flume/adapter";
+import { DEFAULT_LEASE_MS } from "@joaofnds/flume/adapter/testing";
 import {
 	groupName,
 	redriveStreamKey,

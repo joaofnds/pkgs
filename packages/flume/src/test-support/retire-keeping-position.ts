@@ -1,4 +1,4 @@
-import { Subscription, SubscriptionEntry } from "../index";
+import { Subscription, SubscriptionEntry } from "../adapter";
 import { FakeServer } from "../testing/fake-server";
 import { recordSubscription } from "./record-subscription";
 

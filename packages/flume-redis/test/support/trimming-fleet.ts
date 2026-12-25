@@ -1,5 +1,6 @@
-import { Broker, EventId, Subscription, Topic } from "@joaofnds/flume";
-import { consumerTerms } from "@joaofnds/flume/testing";
+import { EventId, Topic } from "@joaofnds/flume";
+import { Broker, Subscription } from "@joaofnds/flume/adapter";
+import { consumerTerms } from "@joaofnds/flume/adapter/testing";
 import { topicStreamKey } from "../../src/redis-keys";
 import { InspectedServer } from "./inspected-server";
 import { OpenedBrokers } from "./opened-brokers";

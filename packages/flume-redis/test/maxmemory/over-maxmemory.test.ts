@@ -4,17 +4,14 @@ import {
 	EventId,
 	PublishRefusedError,
 	Retention,
-	SweepRefusedError,
 	SystemClock,
 	SystemRandom,
 	Topic,
 	TopologyWriteRefusedError,
 } from "@joaofnds/flume";
-import {
-	createFlumeInstance,
-	FakeClock,
-	RecordingHandler,
-} from "@joaofnds/flume/testing";
+import { SweepRefusedError } from "@joaofnds/flume/adapter";
+import { createFlumeInstance } from "@joaofnds/flume/adapter/testing";
+import { FakeClock, RecordingHandler } from "@joaofnds/flume/testing";
 import {
 	disposeInTurn,
 	pollUntil,

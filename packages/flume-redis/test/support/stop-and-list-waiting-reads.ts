@@ -1,4 +1,4 @@
-import { FlumeInstance, RunningConsumer } from "@joaofnds/flume";
+import { FlumeInstance, RunningConsumer } from "@joaofnds/flume/adapter";
 import { FaultProxy } from "@joaofnds/flume-test-support";
 import { InspectedServer } from "./inspected-server";
 

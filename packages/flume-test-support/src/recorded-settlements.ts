@@ -1,4 +1,4 @@
-import { DeliveredMessage, Hold } from "@joaofnds/flume";
+import { DeliveredMessage, Hold } from "@joaofnds/flume/adapter";
 import { altered } from "./altered";
 
 export class RecordedSettlements {

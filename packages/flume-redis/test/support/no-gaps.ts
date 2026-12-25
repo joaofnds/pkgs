@@ -1,4 +1,4 @@
-import { GapTotals } from "@joaofnds/flume";
+import { GapTotals } from "@joaofnds/flume/adapter";
 import { exact } from "./exact";
 
 export const NO_GAPS: GapTotals = {

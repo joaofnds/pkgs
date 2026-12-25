@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
-import { DeliveryMode, SubscriptionEntry } from "../index";
+import { SubscriptionEntry } from "../adapter";
+import { DeliveryMode } from "../index";
 import { anError } from "../test-support/an-error";
 import { decodedEntry } from "../test-support/decoded-entry";
 import { ordersSubscription } from "../test-support/orders-subscription";

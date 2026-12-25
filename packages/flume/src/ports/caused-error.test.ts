@@ -1,8 +1,8 @@
 import { describe, expect, it } from "bun:test";
+import { SettlementUnconfirmedError } from "../adapter";
 import {
 	JsonEncodingError,
 	ParkingLostError,
-	SettlementUnconfirmedError,
 	TopologyLostError,
 } from "../index";
 import { CausedError } from "./caused-error";

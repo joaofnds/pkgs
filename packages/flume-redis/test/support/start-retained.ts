@@ -1,4 +1,5 @@
-import { Broker, Topic } from "@joaofnds/flume";
+import { Topic } from "@joaofnds/flume";
+import { Broker } from "@joaofnds/flume/adapter";
 import { declaration } from "./declaration";
 
 export async function startRetained(

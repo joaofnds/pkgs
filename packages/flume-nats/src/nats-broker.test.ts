@@ -1,9 +1,6 @@
 import { describe, expect, it } from "bun:test";
-import {
-	createFlumeInstance,
-	FakeClock,
-	FakeRandom,
-} from "@joaofnds/flume/testing";
+import { createFlumeInstance } from "@joaofnds/flume/adapter/testing";
+import { FakeClock, FakeRandom } from "@joaofnds/flume/testing";
 import { NatsBroker } from "./nats-broker";
 import { RecordingBrokerProbe } from "./test-support/recording-broker-probe";
 import { UnansweredDials } from "./test-support/unanswered-dials";

@@ -1,4 +1,7 @@
-import { DeliveredMessage, SettlementUnconfirmedError } from "@joaofnds/flume";
+import {
+	DeliveredMessage,
+	SettlementUnconfirmedError,
+} from "@joaofnds/flume/adapter";
 import {
 	FakeBroker,
 	FakeClock,

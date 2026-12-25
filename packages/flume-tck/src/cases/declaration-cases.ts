@@ -1,15 +1,11 @@
-import {
-	DeliveryMode,
-	PositionResource,
-	Retention,
-	RetryPolicy,
-} from "@joaofnds/flume";
+import { DeliveryMode, Retention } from "@joaofnds/flume";
+import { PositionResource, RetryPolicy } from "@joaofnds/flume/adapter";
 import {
 	DECLARATION_REREAD_PERIOD_MS,
 	DEFAULT_MAX_ATTEMPTS,
 	DEFAULT_RETENTION_AGE_MS,
-	FakeClock,
-} from "@joaofnds/flume/testing";
+} from "@joaofnds/flume/adapter/testing";
+import { FakeClock } from "@joaofnds/flume/testing";
 import { assertClaim } from "../assert-claim";
 import { ContractFixture } from "../contract-fixture";
 import { NAMESPACE } from "../drivers/case-names";

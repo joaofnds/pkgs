@@ -1,9 +1,9 @@
+import { Topic } from "@joaofnds/flume";
 import {
 	ParkedExpiry,
 	PermittedSteps,
-	Topic,
 	TopicSweep,
-} from "@joaofnds/flume";
+} from "@joaofnds/flume/adapter";
 import { StreamInfo } from "@nats-io/jetstream";
 import {
 	ParkingPurge,

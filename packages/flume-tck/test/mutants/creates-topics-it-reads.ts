@@ -1,10 +1,10 @@
+import { Retention } from "@joaofnds/flume";
 import {
-	Retention,
 	StoredEntry,
 	TopicDeclaration,
 	TopicEntry,
 	TopologyEntryAddress,
-} from "@joaofnds/flume";
+} from "@joaofnds/flume/adapter";
 import { TopologyStoreDecorator } from "../../src/topology-store-decorator";
 
 export class CreatesTopicsItReads extends TopologyStoreDecorator {

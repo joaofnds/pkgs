@@ -1,4 +1,4 @@
-import { observeFailure } from "@joaofnds/flume";
+import { observeFailure } from "@joaofnds/flume/adapter";
 import { GuardedBrokerProbe } from "./guarded-broker-probe";
 import { RedisLink } from "./redis-link";
 

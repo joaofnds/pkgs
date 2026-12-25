@@ -1,4 +1,4 @@
-import { extensionIntervalMs } from "@joaofnds/flume";
+import { extensionIntervalMs } from "@joaofnds/flume/adapter";
 
 export const MAX_PULL_EXPIRY_MS = 5_000;
 export const MIN_PULL_EXPIRY_MS = 1_000;

@@ -1,7 +1,7 @@
+import { LostResource, Topic } from "@joaofnds/flume";
 import {
 	FlumeInstance,
 	InstancePosition,
-	LostResource,
 	PermittedSteps,
 	PositionObservation,
 	RetentionSweep,
@@ -9,9 +9,8 @@ import {
 	SubscriptionBacklog,
 	SubscriptionGaps,
 	SweepPermissions,
-	Topic,
 	TopicSweep,
-} from "@joaofnds/flume";
+} from "@joaofnds/flume/adapter";
 import { GapTotalsStore } from "./gap-totals-store";
 import { InstancePositions } from "./instance-positions";
 import { ParkingTrim } from "./parking-trim";

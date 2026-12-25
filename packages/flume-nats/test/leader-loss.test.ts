@@ -7,8 +7,9 @@ import {
 	expect,
 	it,
 } from "bun:test";
-import { broadcastThresholdMs, SystemClock } from "@joaofnds/flume";
-import { MIN_LEASE_MS } from "@joaofnds/flume/testing";
+import { SystemClock } from "@joaofnds/flume";
+import { broadcastThresholdMs } from "@joaofnds/flume/adapter";
+import { MIN_LEASE_MS } from "@joaofnds/flume/adapter/testing";
 import {
 	elapsed,
 	NatsCluster,

@@ -1,11 +1,10 @@
+import { DeliveryMode, TopologyLostError } from "@joaofnds/flume";
 import {
 	ConsumerTerms,
-	DeliveryMode,
 	DeliveryRoute,
 	FlumeInstance,
 	Subscription,
-	TopologyLostError,
-} from "@joaofnds/flume";
+} from "@joaofnds/flume/adapter";
 import { DeliveryLease } from "./delivery-lease";
 import { NatsConnectionState } from "./nats-connection-state";
 import {

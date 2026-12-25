@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "bun:test";
+import { type DeliveredMessage } from "../adapter";
 import {
-	type DeliveredMessage,
 	EventId,
 	PublishRefusedError,
 	PublishRejectedError,

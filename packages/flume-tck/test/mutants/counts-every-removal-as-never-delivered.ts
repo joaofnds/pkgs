@@ -1,4 +1,5 @@
-import { SubscriptionGaps, Topic } from "@joaofnds/flume";
+import { Topic } from "@joaofnds/flume";
+import { SubscriptionGaps } from "@joaofnds/flume/adapter";
 import { RetentionSweepDecorator } from "@joaofnds/flume-test-support";
 
 export class CountsEveryRemovalAsNeverDelivered extends RetentionSweepDecorator {

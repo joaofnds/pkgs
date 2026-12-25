@@ -1,9 +1,9 @@
+import { Retention } from "@joaofnds/flume";
 import {
 	PresentTopic,
-	Retention,
 	TopicDeclaration,
 	TopologyStore,
-} from "@joaofnds/flume";
+} from "@joaofnds/flume/adapter";
 import { TopologyStoreDecorator } from "../../src/topology-store-decorator";
 
 type Strategy = Retention["strategy"];

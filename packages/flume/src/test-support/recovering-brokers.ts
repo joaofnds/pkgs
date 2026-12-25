@@ -1,4 +1,4 @@
-import { FlumeInstance } from "../index";
+import { FlumeInstance } from "../adapter";
 import { FakeServer } from "../testing/fake-server";
 import { RecoveringBroker } from "./recovering-broker";
 

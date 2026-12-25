@@ -1,12 +1,14 @@
 import {
 	ConsumerOutcome,
 	ConsumerState,
-	ConsumerTerms,
 	ParkingLostError,
-	PreparedConsumer,
-	Subscription,
 	TopologyLostError,
 } from "@joaofnds/flume";
+import {
+	ConsumerTerms,
+	PreparedConsumer,
+	Subscription,
+} from "@joaofnds/flume/adapter";
 import { BrokerDecorator, Deliver } from "@joaofnds/flume-test-support";
 import { withEndingsRelabelled } from "./with-endings-relabelled";
 

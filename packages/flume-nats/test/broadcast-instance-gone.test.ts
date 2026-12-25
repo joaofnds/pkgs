@@ -1,6 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import { broadcastThresholdMs, Retention, SystemClock } from "@joaofnds/flume";
-import { FakeProbe, MIN_LEASE_MS } from "@joaofnds/flume/testing";
+import { Retention, SystemClock } from "@joaofnds/flume";
+import { broadcastThresholdMs } from "@joaofnds/flume/adapter";
+import { MIN_LEASE_MS } from "@joaofnds/flume/adapter/testing";
+import { FakeProbe } from "@joaofnds/flume/testing";
 import { HeldHandler, pollUntil } from "@joaofnds/flume-test-support";
 import { NatsBroker } from "../src/nats-broker";
 import { BroadcastConsumers } from "./support/broadcast-consumers";

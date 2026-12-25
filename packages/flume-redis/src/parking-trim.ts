@@ -3,7 +3,7 @@ import {
 	ParkingSweep,
 	SubscriptionAddress,
 	TopicSweep,
-} from "@joaofnds/flume";
+} from "@joaofnds/flume/adapter";
 import { expiryIncrement } from "./gap-totals-store";
 import { RedisConnection } from "./redis-connection";
 import {

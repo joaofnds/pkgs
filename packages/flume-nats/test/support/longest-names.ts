@@ -1,10 +1,5 @@
-import {
-	DeliveryMode,
-	RetryPolicy,
-	Subscription,
-	SystemRandom,
-	Topic,
-} from "@joaofnds/flume";
+import { DeliveryMode, SystemRandom, Topic } from "@joaofnds/flume";
+import { RetryPolicy, Subscription } from "@joaofnds/flume/adapter";
 import { RecordingHandler } from "@joaofnds/flume/testing";
 
 const MAX_TOPIC_NAME_LENGTH = 128;

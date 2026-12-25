@@ -1,4 +1,7 @@
-import { EntryReplacement, TopologyEntryAddress } from "@joaofnds/flume";
+import {
+	EntryReplacement,
+	TopologyEntryAddress,
+} from "@joaofnds/flume/adapter";
 import { TopologyStoreDecorator } from "../../src/topology-store-decorator";
 
 export class ReplacesEntriesBlindly extends TopologyStoreDecorator {

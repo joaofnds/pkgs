@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it } from "bun:test";
+import { Topic } from "@joaofnds/flume";
 import {
 	SettlementUnconfirmedError,
 	SubscriptionAddress,
-	Topic,
-} from "@joaofnds/flume";
+} from "@joaofnds/flume/adapter";
 import { FakeClock, FakeRandom } from "@joaofnds/flume/testing";
 import { nextTurn, rejectionOf } from "@joaofnds/flume-test-support";
 import { TimeoutError } from "@nats-io/transport-node";

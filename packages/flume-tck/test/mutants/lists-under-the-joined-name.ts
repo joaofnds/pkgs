@@ -1,4 +1,4 @@
-import { ParkingStore, SubscriptionAddress } from "@joaofnds/flume";
+import { ParkingStore, SubscriptionAddress } from "@joaofnds/flume/adapter";
 import { BrokerDecorator } from "@joaofnds/flume-test-support";
 
 function joined(subscription: SubscriptionAddress): SubscriptionAddress {

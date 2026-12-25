@@ -1,4 +1,4 @@
-import { observeFailure } from "@joaofnds/flume";
+import { observeFailure } from "@joaofnds/flume/adapter";
 
 export class DialFailedError extends Error {
 	constructor(

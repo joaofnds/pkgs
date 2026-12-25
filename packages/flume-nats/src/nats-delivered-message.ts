@@ -1,11 +1,10 @@
+import { Bytes, Topic } from "@joaofnds/flume";
 import {
-	Bytes,
 	DeliveredMessage,
 	DeliveryRoute,
 	Hold,
 	SubscriptionAddress,
-	Topic,
-} from "@joaofnds/flume";
+} from "@joaofnds/flume/adapter";
 import { parkMessageId } from "./nats-names";
 
 const NANOS_PER_MS = 1_000_000n;

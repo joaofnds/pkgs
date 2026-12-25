@@ -6,12 +6,8 @@ import {
 	expect,
 	it,
 } from "bun:test";
-import {
-	SweepRefusedError,
-	SystemClock,
-	SystemRandom,
-	Topic,
-} from "@joaofnds/flume";
+import { SystemClock, SystemRandom, Topic } from "@joaofnds/flume";
+import { SweepRefusedError } from "@joaofnds/flume/adapter";
 import { FakeClock } from "@joaofnds/flume/testing";
 import { atMost, rejectionOf } from "@joaofnds/flume-test-support";
 import {

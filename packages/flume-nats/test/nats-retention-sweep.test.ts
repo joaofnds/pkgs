@@ -6,12 +6,8 @@ import {
 	expect,
 	it,
 } from "bun:test";
-import {
-	SweepRefusedError,
-	SweptGap,
-	SystemClock,
-	Topic,
-} from "@joaofnds/flume";
+import { SystemClock, Topic } from "@joaofnds/flume";
+import { SweepRefusedError, SweptGap } from "@joaofnds/flume/adapter";
 import { atMost, rejectionOf } from "@joaofnds/flume-test-support";
 import { PurgeOpts } from "@nats-io/jetstream";
 import { ConsumerListIncompleteError } from "../src/consumer-list-incomplete-error";

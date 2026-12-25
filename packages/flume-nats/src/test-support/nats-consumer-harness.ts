@@ -1,15 +1,14 @@
+import { DeliveryMode } from "@joaofnds/flume";
 import {
 	ConsumerTerms,
 	DeliveredMessage,
-	DeliveryMode,
 	Subscription,
-} from "@joaofnds/flume";
+} from "@joaofnds/flume/adapter";
 import {
 	consumerTerms,
 	createFlumeInstance,
-	FakeClock,
-	FakeRandom,
-} from "@joaofnds/flume/testing";
+} from "@joaofnds/flume/adapter/testing";
+import { FakeClock, FakeRandom } from "@joaofnds/flume/testing";
 import { nextTurn } from "@joaofnds/flume-test-support";
 import { GuardedBrokerProbe } from "../guarded-broker-probe";
 import { NatsConnectionState } from "../nats-connection-state";

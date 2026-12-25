@@ -4,7 +4,7 @@ import {
 	RedriveOutcome,
 	RedriveRules,
 	SubscriptionAddress,
-} from "@joaofnds/flume";
+} from "@joaofnds/flume/adapter";
 import { frameMover } from "@joaofnds/flume-test-support";
 
 export function redriving(

@@ -1,16 +1,18 @@
 import {
 	Clock,
 	ConsumerFailureReason,
+	DeliveryMode,
+	TopologyLostError,
+} from "@joaofnds/flume";
+import {
 	ConsumerLifetime,
 	ConsumerTerms,
 	DeliveredMessage,
-	DeliveryMode,
 	DeliverySlots,
 	FlumeInstance,
 	PreparedConsumer,
 	Subscription,
-	TopologyLostError,
-} from "@joaofnds/flume";
+} from "@joaofnds/flume/adapter";
 import { LossReportingPublisher } from "./loss-reporting-publisher";
 import { NatsConnectionState } from "./nats-connection-state";
 import { ParkingPublisher } from "./nats-delivered-message";

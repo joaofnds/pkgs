@@ -1,10 +1,10 @@
+import { Topic } from "@joaofnds/flume";
 import {
 	ParkedExpiry,
 	SubscriptionAddress,
 	SweptGap,
-	Topic,
 	TopicSweep,
-} from "@joaofnds/flume";
+} from "@joaofnds/flume/adapter";
 import {
 	expiryIncrement,
 	GapIncrement,

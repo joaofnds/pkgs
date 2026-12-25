@@ -1,10 +1,6 @@
 import { describe, expect, it } from "bun:test";
-import {
-	RetireRejectedError,
-	type RetireRejection,
-	SubscriptionAddress,
-	Topic,
-} from "../index";
+import { SubscriptionAddress } from "../adapter";
+import { RetireRejectedError, type RetireRejection, Topic } from "../index";
 
 const orders = new Topic("orders");
 

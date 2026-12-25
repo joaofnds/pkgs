@@ -16,7 +16,7 @@ import {
 	Topic,
 	TopologyWriteRefusedError,
 } from "@joaofnds/flume";
-import { createFlumeInstance } from "@joaofnds/flume/testing";
+import { createFlumeInstance } from "@joaofnds/flume/adapter/testing";
 import {
 	NatsCluster,
 	outcomeOf,

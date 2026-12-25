@@ -1,8 +1,8 @@
+import { Topic } from "@joaofnds/flume";
 import {
 	SubscriptionAddress,
 	SubscriptionBacklog,
-	Topic,
-} from "@joaofnds/flume";
+} from "@joaofnds/flume/adapter";
 import { ConsumerInfo, JetStreamManager } from "@nats-io/jetstream";
 import { declaredSubscriptions } from "./declared-subscriptions";
 import { maybeMissing } from "./jetstream-answers";

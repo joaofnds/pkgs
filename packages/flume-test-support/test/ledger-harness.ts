@@ -1,4 +1,5 @@
-import { Broker, Codec, Flume, JsonCodec } from "@joaofnds/flume";
+import { Codec, Flume, JsonCodec } from "@joaofnds/flume";
+import { Broker } from "@joaofnds/flume/adapter";
 import {
 	FakeBroker,
 	FakeClock,

@@ -2,15 +2,13 @@ import {
 	Bytes,
 	EmittedEvent,
 	EventId,
-	FlumeInstance,
 	MAX_PUBLISH_DEADLINE_MS,
-	Publisher,
 	PublishRefusedError,
 	PublishRejectedError,
 	Topic,
-	TopicEntry,
 	UnreadableRecordEntryError,
 } from "@joaofnds/flume";
+import { FlumeInstance, Publisher, TopicEntry } from "@joaofnds/flume/adapter";
 import { MultiErrorReply } from "redis";
 import { asBuffer } from "./as-buffer";
 import { DeduplicationWaitExceededError } from "./deduplication-wait-exceeded-error";
