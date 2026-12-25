@@ -81,19 +81,23 @@ export function wentUnanswered(cause: unknown): boolean {
 	);
 }
 
-export function foundNoResponder(cause: unknown): boolean {
-	return (
-		cause instanceof Error &&
-		cause.cause instanceof RequestError &&
-		cause.cause.isNoResponders()
-	);
+/** The driver reports every request no server answers as "jetstream is not enabled", and holds the request's own failure as the cause. */
+export function maybeNoResponders(cause: unknown): RequestError | undefined {
+	const failure =
+		cause instanceof Error && cause.cause instanceof RequestError
+			? cause.cause
+			: cause;
+	if (failure instanceof RequestError && failure.isNoResponders()) {
+		return failure;
+	}
+
+	return undefined;
 }
 
 function foundNoLeader(cause: unknown): boolean {
 	return (
 		isApiError(cause, SYSTEM_TEMPORARILY_UNAVAILABLE) ||
-		foundNoResponder(cause) ||
-		(cause instanceof RequestError && cause.isNoResponders())
+		maybeNoResponders(cause) !== undefined
 	);
 }
 

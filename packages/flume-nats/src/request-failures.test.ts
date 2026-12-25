@@ -1,31 +1,32 @@
 import { describe, expect, it } from "bun:test";
 import { JetStreamApiCodes, JetStreamApiError } from "@nats-io/jetstream";
 import {
-	NoRespondersError,
 	PermissionViolationError,
 	RequestError,
 	TimeoutError,
 } from "@nats-io/transport-node";
+import { PublishUndecidedError } from "./publish-undecided-error";
 import {
 	deniedPermission,
-	foundNoResponder,
 	isLostWrite,
+	maybeNoResponders,
 	meetsAnotherWrite,
 	reachedStreamLimit,
 } from "./request-failures";
 import { apiError } from "./test-support/api-error";
+import { asJetStreamOff, noResponders } from "./test-support/no-responders";
 
 const STORE_FAILED = 10077;
 
-const unanswered = new Error("jetstream is not enabled", {
-	cause: new RequestError("request failed", {
-		cause: new NoRespondersError("flume.orders"),
-	}),
-});
+describe(maybeNoResponders, () => {
+	const unanswered = noResponders("flume.orders");
 
-describe(foundNoResponder, () => {
-	it("reads a publish no stream answered as having found no responder", () => {
-		expect(foundNoResponder(unanswered)).toBe(true);
+	it("gives a request no server answered", () => {
+		expect(maybeNoResponders(unanswered)).toBe(unanswered);
+	});
+
+	it("gives it out of the driver's report that JetStream is off", () => {
+		expect(maybeNoResponders(asJetStreamOff(unanswered))).toBe(unanswered);
 	});
 
 	it.each([
@@ -37,9 +38,13 @@ describe(foundNoResponder, () => {
 				}),
 			}),
 		},
+		{
+			failure: "a repeat that found none while an earlier copy was undecided",
+			cause: new PublishUndecidedError(asJetStreamOff(unanswered)),
+		},
 		{ failure: "an unrecognised error", cause: new Error("unexpected") },
-	])("reads $failure as having found one", ({ cause }) => {
-		expect(foundNoResponder(cause)).toBe(false);
+	])("gives none for $failure", ({ cause }) => {
+		expect(maybeNoResponders(cause)).toBeUndefined();
 	});
 });
 
@@ -88,9 +93,7 @@ describe(deniedPermission, () => {
 	it.each([
 		{
 			failure: "a request no one answered",
-			cause: new RequestError("request failed", {
-				cause: new NoRespondersError("flume.t.orders"),
-			}),
+			cause: noResponders("flume.t.orders"),
 		},
 		{ failure: "a timeout", cause: new TimeoutError() },
 	])("reads $failure as not denied", ({ cause }) => {

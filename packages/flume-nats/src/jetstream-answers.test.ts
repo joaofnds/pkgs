@@ -2,11 +2,7 @@ import { describe, expect, it } from "bun:test";
 import { FakeClock, FakeRandom } from "@joaofnds/flume/testing";
 import { nextTurn, rejectionOf } from "@joaofnds/flume-test-support";
 import { JetStreamApiCodes } from "@nats-io/jetstream";
-import {
-	NoRespondersError,
-	RequestError,
-	TimeoutError,
-} from "@nats-io/transport-node";
+import { TimeoutError } from "@nats-io/transport-node";
 import {
 	FIRST_RESEND_DELAY_MS,
 	maybeMissing,
@@ -14,6 +10,7 @@ import {
 } from "./jetstream-answers";
 import { apiError } from "./test-support/api-error";
 import { FailingRequests } from "./test-support/failing-requests";
+import { asJetStreamOff, noResponders } from "./test-support/no-responders";
 import { sentAgainAfter } from "./test-support/sent-again-after";
 
 const SYSTEM_TEMPORARILY_UNAVAILABLE = 10008;
@@ -35,11 +32,7 @@ describe(untilAnswered, () => {
 		},
 		{
 			failed: "refused for want of a server that leads its stream",
-			failure: new Error("jetstream is not enabled", {
-				cause: new RequestError("request failed", {
-					cause: new NoRespondersError("flume_topology.topic.orders"),
-				}),
-			}),
+			failure: asJetStreamOff(noResponders("flume_topology.topic.orders")),
 		},
 	])(
 		"waits a random share longer than the shortest delay before it sends a request $failed again",

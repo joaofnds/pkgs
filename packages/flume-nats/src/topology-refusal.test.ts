@@ -14,6 +14,7 @@ import {
 import { ConsumerListIncompleteError } from "./consumer-list-incomplete-error";
 import { PublishUndecidedError } from "./publish-undecided-error";
 import { apiError } from "./test-support/api-error";
+import { asJetStreamOff, noResponders } from "./test-support/no-responders";
 import { topologyRead, topologyWrite } from "./topology-refusal";
 
 const UP = { connected: true };
@@ -121,6 +122,24 @@ describe(topologyRead, () => {
 		});
 	});
 
+	describe("when no server leads what is read", () => {
+		it("gives the unanswered request as the cause, not that JetStream is off", async () => {
+			const unanswered = noResponders("$JS.API.STREAM.INFO.flume__orders");
+
+			const refusal = await rejectionOf(
+				topologyRead(UP, () => Promise.reject(asJetStreamOff(unanswered))),
+			);
+
+			expect(refusal).toEqual(
+				expect.objectContaining({
+					constructor: TopologyReadRefusedError,
+					reason: "unavailable",
+					cause: unanswered,
+				}),
+			);
+		});
+	});
+
 	describe("when the read fails for another reason", () => {
 		it.each([
 			{
@@ -166,6 +185,24 @@ describe(topologyWrite, () => {
 					constructor: TopologyWriteRefusedError,
 					reason,
 					cause: failure,
+				}),
+			);
+		});
+	});
+
+	describe("when no server leads what is written", () => {
+		it("gives the unanswered request as the cause, not that JetStream is off", async () => {
+			const unanswered = noResponders("$JS.API.STREAM.CREATE.flume__orders");
+
+			const refusal = await rejectionOf(
+				topologyWrite(() => Promise.reject(asJetStreamOff(unanswered))),
+			);
+
+			expect(refusal).toEqual(
+				expect.objectContaining({
+					constructor: TopologyWriteRefusedError,
+					reason: "unavailable",
+					cause: unanswered,
 				}),
 			);
 		});

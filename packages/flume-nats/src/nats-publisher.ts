@@ -12,7 +12,7 @@ import { NatsSession } from "./jetstream-session";
 import { topicStreamName, topicSubject } from "./nats-names";
 import {
 	deniedPermission,
-	foundNoResponder,
+	maybeNoResponders,
 	reachedServerLimit,
 	reachedStreamLimit,
 } from "./request-failures";
@@ -76,7 +76,7 @@ async function publishFailure(
 		return new PublishRefusedError("full", event, cause);
 	}
 
-	if (foundNoResponder(cause)) {
+	if (maybeNoResponders(cause) !== undefined) {
 		return new PublishRefusedError("unavailable", event, cause);
 	}
 

@@ -8,6 +8,7 @@ import { PublishUndecidedError } from "./publish-undecided-error";
 import {
 	deniedPermission,
 	lacksMemory,
+	maybeNoResponders,
 	reachedConsumerLimit,
 	reachedServerLimit,
 	wentUnanswered,
@@ -26,7 +27,7 @@ export async function topologyRead<T>(
 	try {
 		return await read();
 	} catch (cause) {
-		throw readRefusalOf(cause, connection);
+		throw readRefusalOf(maybeNoResponders(cause) ?? cause, connection);
 	}
 }
 
@@ -34,7 +35,7 @@ export async function topologyWrite<T>(write: () => Promise<T>): Promise<T> {
 	try {
 		return await write();
 	} catch (cause) {
-		throw writeRefusalOf(cause);
+		throw writeRefusalOf(maybeNoResponders(cause) ?? cause);
 	}
 }
 

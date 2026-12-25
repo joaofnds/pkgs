@@ -2,7 +2,7 @@ import { Bytes, FlumeInstance } from "@joaofnds/flume";
 import { JetStreamClient, PubAck } from "@nats-io/jetstream";
 import { MissingStreams } from "./missing-streams";
 import { repeatedWhileInProcess } from "./repeated-while-in-process";
-import { foundNoResponder } from "./request-failures";
+import { maybeNoResponders } from "./request-failures";
 
 export interface StreamMessage {
 	readonly stream: string;
@@ -56,11 +56,12 @@ export class StreamPublisher {
 				{ clock, random, connection: state, signals },
 			);
 		} catch (cause) {
-			if (!foundNoResponder(cause)) throw cause;
+			const unanswered = maybeNoResponders(cause);
+			if (unanswered === undefined) throw cause;
 
-			if (await this.missing.has(stream)) throw lost(cause);
+			if (await this.missing.has(stream)) throw lost(unanswered);
 
-			throw cause;
+			throw unanswered;
 		}
 	}
 }
