@@ -28,6 +28,7 @@ const broker = redisBroker({ url: proxy.url });
 | `resume()` | sends on what was held |
 | `silence()` | drops traffic on the open connections, as a dead network path does |
 | `stopReadingAfter(pattern)` | forwards the matching request and leaves unread what its connection sends next, so the client's socket fills up |
+| `endAfter(pattern)` | does the same and closes its own side of the connection, which stays half open while the client cannot send the rest |
 | `dropRepliesAfter(pattern)` | forwards the matching request and drops every reply on its connection from then on |
 | `sever()` | closes the open connections |
 | `refuseNew()`, `holdNew()`, `acceptNew()` | what a new connection gets |

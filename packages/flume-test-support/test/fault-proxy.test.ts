@@ -319,6 +319,21 @@ describe(FaultProxy, () => {
 		});
 	});
 
+	describe("endAfter", () => {
+		it("keeps a connection that still has something to send, even when a reply comes late", async () => {
+			const ending = await clients.connect(proxy.url);
+			const other = await clients.connect(proxy.url);
+			const ended = proxy.endAfter("last");
+
+			ending.send("last".padEnd(8_000_000));
+			await ended;
+			await ending.ended;
+			await other.echo("ping");
+
+			expect(proxy.activeConnections).toBe(2);
+		});
+	});
+
 	describe("refuseNew", () => {
 		it("closes a new connection while the port stays bound", async () => {
 			proxy.refuseNew();

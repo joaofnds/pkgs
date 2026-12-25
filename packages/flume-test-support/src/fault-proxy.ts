@@ -26,7 +26,10 @@ export class FaultProxy implements Disposable {
 		readonly intercept: (write: () => void) => void;
 		connection?: ConnectionPair;
 	};
-	private readStop?: { readonly marker: RequestMarker; stopped(): void };
+	private readStop?: {
+		readonly marker: RequestMarker;
+		stop(client: net.Socket): void;
+	};
 	private stalled = false;
 	private arrival: Arrival = "forward";
 	private lingering = false;
@@ -125,14 +128,14 @@ export class FaultProxy implements Disposable {
 	}
 
 	stopReadingAfter(pattern: string): Promise<void> {
-		const stopped = Promise.withResolvers<void>();
+		return this.stopAfter(pattern, (client) => client.pause());
+	}
 
-		this.readStop = {
-			marker: new RequestMarker(pattern),
-			stopped: stopped.resolve,
-		};
-
-		return stopped.promise;
+	endAfter(pattern: string): Promise<void> {
+		return this.stopAfter(pattern, (client) => {
+			client.pause();
+			client.end();
+		});
 	}
 
 	refuseNew(): void {
@@ -187,6 +190,23 @@ export class FaultProxy implements Disposable {
 		};
 
 		return intercepted.promise;
+	}
+
+	private stopAfter(
+		pattern: string,
+		stop: (client: net.Socket) => void,
+	): Promise<void> {
+		const stopped = Promise.withResolvers<void>();
+
+		this.readStop = {
+			marker: new RequestMarker(pattern),
+			stop: (client) => {
+				stop(client);
+				stopped.resolve();
+			},
+		};
+
+		return stopped.promise;
 	}
 
 	private accept(client: net.Socket): void {
@@ -257,8 +277,7 @@ export class FaultProxy implements Disposable {
 		}
 
 		if (this.readStop?.marker.completedBy(pair, chunk)) {
-			pair.client.pause();
-			this.readStop.stopped();
+			this.readStop.stop(pair.client);
 			this.readStop = undefined;
 		}
 	}
@@ -275,7 +294,7 @@ export class FaultProxy implements Disposable {
 
 function writeTo(destination: net.Socket, chunk: Buffer): () => void {
 	return () => {
-		if (!destination.destroyed) destination.write(chunk);
+		if (destination.writable) destination.write(chunk);
 	};
 }
 

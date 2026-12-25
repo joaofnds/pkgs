@@ -2,6 +2,7 @@ import { once } from "node:events";
 import net from "node:net";
 
 export class EchoClient implements Disposable {
+	readonly ended: Promise<void>;
 	readonly closed: Promise<void>;
 	private failure?: Error;
 
@@ -9,6 +10,7 @@ export class EchoClient implements Disposable {
 		socket.on("error", (failure) => {
 			this.failure = failure;
 		});
+		this.ended = new Promise((resolve) => socket.on("end", () => resolve()));
 		this.closed = new Promise((resolve) => socket.on("close", () => resolve()));
 	}
 
