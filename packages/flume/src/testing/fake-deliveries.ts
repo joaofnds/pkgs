@@ -82,7 +82,7 @@ export class FakeDeliveries {
 					? this.options.instance.id
 					: undefined,
 			binding: this.binding(sub, entry, session),
-			faults: this.options.settlements.copy(),
+			faults: this.options.settlements,
 		});
 
 		this.delivered.push(message);

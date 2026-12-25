@@ -39,6 +39,7 @@ import { FakeParkings, Park } from "./fake-parkings";
 import { FakePositions, PositionAddress } from "./fake-positions";
 import { FakeRecord, SubscriptionNames } from "./fake-record";
 import { FakeTopics } from "./fake-topics";
+import { InjectedError } from "./injected-error";
 import { PublishedMessage } from "./published-message";
 
 export interface FakeServerOptions {
@@ -64,9 +65,9 @@ export class FakeServerState {
 	private lossListeners: ((lost: LostPositions) => void)[] = [];
 	private clock?: Clock;
 	private sequence = 0;
-	private positionCreateError: unknown;
-	private positionDeleteError: unknown;
-	private topicDeleteError: unknown;
+	private positionCreateErrors = new InjectedError();
+	private positionDeleteErrors = new InjectedError();
+	private topicDeleteErrors = new InjectedError();
 
 	constructor(private readonly options: FakeServerOptions = {}) {
 		this.clock = options.clock;
@@ -89,9 +90,9 @@ export class FakeServerState {
 		this.lossListeners = [];
 		this.clock = this.options.clock;
 		this.sequence = 0;
-		this.positionCreateError = undefined;
-		this.positionDeleteError = undefined;
-		this.topicDeleteError = undefined;
+		this.positionCreateErrors = new InjectedError();
+		this.positionDeleteErrors = new InjectedError();
+		this.topicDeleteErrors = new InjectedError();
 	}
 
 	adoptClock(instanceClock: Clock): Clock {
@@ -212,14 +213,11 @@ export class FakeServerState {
 	}
 
 	failTopicDeletesWith(error: unknown): () => void {
-		this.topicDeleteError = error;
-		return () => {
-			this.topicDeleteError = undefined;
-		};
+		return this.topicDeleteErrors.inject(error);
 	}
 
 	deleteTopicByFlume(topic: Topic): void {
-		if (this.topicDeleteError !== undefined) throw this.topicDeleteError;
+		this.topicDeleteErrors.throwIfInjected();
 
 		this.gapTotals.forget(topic);
 		this.deleteTopic(topic);
@@ -313,10 +311,7 @@ export class FakeServerState {
 	}
 
 	failPositionCreatesWith(error: unknown): () => void {
-		this.positionCreateError = error;
-		return () => {
-			this.positionCreateError = undefined;
-		};
+		return this.positionCreateErrors.inject(error);
 	}
 
 	createPosition(
@@ -327,7 +322,7 @@ export class FakeServerState {
 		const { topic, delivery } = subscription;
 		const position = { subscription, instanceId };
 
-		if (this.positionCreateError !== undefined) throw this.positionCreateError;
+		this.positionCreateErrors.throwIfInjected();
 
 		if (!this.hasTopic(topic)) {
 			throw new TopologyLostError({ lost: ["messages"] });
@@ -364,14 +359,11 @@ export class FakeServerState {
 	}
 
 	failPositionDeletesWith(error: unknown): () => void {
-		this.positionDeleteError = error;
-		return () => {
-			this.positionDeleteError = undefined;
-		};
+		return this.positionDeleteErrors.inject(error);
 	}
 
 	deletePositionByFlume(subscription: SubscriptionAddress): void {
-		if (this.positionDeleteError !== undefined) throw this.positionDeleteError;
+		this.positionDeleteErrors.throwIfInjected();
 
 		this.parkings.empty(subscription);
 		this.positions.forgetRedriven(subscription);

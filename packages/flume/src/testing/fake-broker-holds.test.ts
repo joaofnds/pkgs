@@ -513,8 +513,8 @@ describe(FakeBroker, () => {
 
 		it("rejects a held topology call at its close though the connection dropped and came back", async () => {
 			const reading = rejectionOf(held.topology.serverTime());
-			held.dropConnection();
-			held.restoreConnection();
+			const restore = held.dropConnection();
+			restore();
 
 			await held.close(new AbortController().signal);
 

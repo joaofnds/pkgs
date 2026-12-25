@@ -1,6 +1,8 @@
 import { Topic } from "../domain/topic";
 import { Bytes } from "../ports/codec";
 import { DeliveredMessage, DeliveryRoute, Hold } from "../ports/consumer";
+import { InjectedError } from "./injected-error";
+import { InjectedHold } from "./injected-hold";
 import { SettlementFaults } from "./settlement-faults";
 
 export interface DeliverySession {
@@ -44,8 +46,9 @@ export class FakeDeliveredMessage implements DeliveredMessage {
 	retryDelayMs?: number;
 	parked?: Bytes;
 	private readonly faults: SettlementFaults;
-	private extensionError: unknown;
-	private extensionRelease: Promise<void> = Promise.resolve();
+	private readonly ackErrors = new InjectedError();
+	private readonly extensionErrors = new InjectedError();
+	private readonly extensionHold = new InjectedHold();
 	private claimedElsewhere = false;
 
 	constructor(delivery: FakeDelivery) {
@@ -66,11 +69,11 @@ export class FakeDeliveredMessage implements DeliveredMessage {
 	}
 
 	async park(frame: Bytes, signal: AbortSignal): Promise<Hold> {
-		await this.faults.parksReleased();
+		await this.faults.parkHold.untilReleased();
 
 		if (this.fenced()) return "fenced";
 
-		this.faults.throwIfParkFails();
+		this.faults.parks.throwIfInjected();
 
 		await this.binding?.park(frame);
 		await this.faults.parkAcknowledged(signal);
@@ -82,30 +85,27 @@ export class FakeDeliveredMessage implements DeliveredMessage {
 	}
 
 	holdExtensions(): () => void {
-		const released = Promise.withResolvers<void>();
-
-		this.extensionRelease = released.promise;
-
-		return () => released.resolve();
+		return this.extensionHold.inject();
 	}
 
-	failExtensionsWith(error: unknown): void {
-		this.extensionError = error;
+	failExtensionsWith(error: unknown): () => void {
+		return this.extensionErrors.inject(error);
 	}
 
-	restoreAck(): void {
-		this.faults.restoreAcks();
+	failAcksWith(error: unknown): () => void {
+		return this.ackErrors.inject(error);
 	}
 
 	async ack(): Promise<void> {
-		this.faults.throwIfAckFails();
+		this.ackErrors.throwIfInjected();
+		this.faults.acks.throwIfInjected();
 
 		this.binding?.settle();
 		this.acked = true;
 	}
 
 	async nack(delayMs: number): Promise<Hold> {
-		this.faults.throwIfHandBackFails();
+		this.faults.handBacks.throwIfInjected();
 
 		if (this.fenced()) return "fenced";
 
@@ -119,15 +119,14 @@ export class FakeDeliveredMessage implements DeliveredMessage {
 	async extend(): Promise<Hold> {
 		this.extensions += 1;
 
-		await this.extensionRelease;
+		await this.extensionHold.untilReleased();
 
 		if (this.fenced()) {
 			this.fencedExtensions += 1;
 			return "fenced";
 		}
 
-		if (this.extensionError !== undefined) throw this.extensionError;
-
+		this.extensionErrors.throwIfInjected();
 		this.binding?.extend();
 
 		return "held";

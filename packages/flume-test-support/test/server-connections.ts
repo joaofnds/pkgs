@@ -3,6 +3,7 @@ import { FakeBroker, FakeServer } from "@joaofnds/flume/testing";
 
 export class ServerConnections {
 	private readonly connected: FakeBroker[] = [];
+	private readonly restores: (() => void)[] = [];
 
 	constructor(private readonly server: FakeServer) {}
 
@@ -15,10 +16,12 @@ export class ServerConnections {
 	};
 
 	drop(): void {
-		for (const broker of this.connected) broker.dropConnection();
+		for (const broker of this.connected) {
+			this.restores.push(broker.dropConnection());
+		}
 	}
 
 	restore(): void {
-		for (const broker of this.connected) broker.restoreConnection();
+		for (const restore of this.restores.splice(0)) restore();
 	}
 }

@@ -77,7 +77,7 @@ export class FakeConsumer implements PreparedConsumer {
 			this.lifetime.stop();
 		}
 
-		stops.throwIfFailed();
+		stops.stops.throwIfInjected();
 	}
 
 	disconnect(): void {

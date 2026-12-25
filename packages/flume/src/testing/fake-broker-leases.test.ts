@@ -343,6 +343,7 @@ describe(FakeBroker, () => {
 		describe("when a holder settles while its broker is disconnected", () => {
 			const asked = [["ack", acks], ...settlements] as const;
 			let charge: RecordingMember;
+			let restoreConnection: () => void;
 
 			beforeEach(async () => {
 				charge = await RecordingMember.join(
@@ -353,7 +354,7 @@ describe(FakeBroker, () => {
 				await publishOrders(broker, 1);
 				await broker.idle();
 				clock.advance(DEFAULT_LEASE_MS - 1);
-				broker.dropConnection();
+				restoreConnection = broker.dropConnection();
 			});
 
 			it.each(asked)(
@@ -385,7 +386,7 @@ describe(FakeBroker, () => {
 				"leaves the delivery the lease it had after a failed %s",
 				async (_, settle) => {
 					await Promise.allSettled([settle(charge.seen[0])]);
-					broker.restoreConnection();
+					restoreConnection();
 					await broker.idle();
 					const held = charge.attempts();
 

@@ -227,12 +227,15 @@ describe(Flume, () => {
 
 			describe("when the server's time cannot be read once the topic is declared", () => {
 				let health: SubscriptionHealth;
+				let restoreTimeReads: () => void;
 
 				beforeEach(async () => {
 					health = subscribeToOrders(flume, "charge");
 					await flume.start();
 					await deployment.startedOwnerOf("orders");
-					broker.failTimeReadsWith(new Error("connection reset"));
+					restoreTimeReads = broker.failTimeReadsWith(
+						new Error("connection reset"),
+					);
 
 					await elapse(clock, SHORTEST_REREAD_MS);
 				});
@@ -252,7 +255,7 @@ describe(Flume, () => {
 				});
 
 				it("starts the subscription at the next re-read", async () => {
-					broker.restoreTimeReads();
+					restoreTimeReads();
 
 					await elapse(clock, SHORTEST_REREAD_MS);
 

@@ -13,6 +13,7 @@ export interface UnconfirmedDelivery {
 	readonly worker: Worker;
 	readonly pending: Promise<FakeDeliveredMessage>;
 	readonly msg: FakeDeliveredMessage;
+	readonly restoreAcks: () => void;
 }
 
 export class UnconfirmedDeliveries {
@@ -35,7 +36,7 @@ export class UnconfirmedDeliveries {
 		const sub = sendEmail({ handler, delivery });
 		const worker = await workers.running(sub, options);
 
-		broker.failAcksWith(refusal);
+		const restoreAcks = broker.failAcksWith(refusal);
 
 		const pending = broker.deliverFresh(sub, {
 			id: "1",
@@ -44,6 +45,6 @@ export class UnconfirmedDeliveries {
 
 		await nextTurn();
 
-		return { sub, worker, pending, msg: broker.deliveries[0] };
+		return { sub, worker, pending, msg: broker.deliveries[0], restoreAcks };
 	}
 }

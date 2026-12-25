@@ -80,9 +80,9 @@ describe(Worker, () => {
 		});
 
 		it("sends the acknowledgement again until the broker confirms it, and runs the handler once", async () => {
-			const { pending, msg } = await unconfirmed.deliver();
+			const { pending, msg, restoreAcks } = await unconfirmed.deliver();
 			await elapse(clock, LONGEST_RETRY_DELAY_MS);
-			msg.restoreAck();
+			restoreAcks();
 
 			clock.advance(LONGEST_RETRY_DELAY_MS);
 			await pending;
@@ -106,10 +106,10 @@ describe(Worker, () => {
 		])(
 			"waits $delayMs ms before it sends the acknowledgement again on a draw of $fraction",
 			async ({ fraction, delayMs }) => {
-				const { pending, msg } = await unconfirmed.deliver({
+				const { pending, msg, restoreAcks } = await unconfirmed.deliver({
 					random: new FakeRandom(fraction),
 				});
-				msg.restoreAck();
+				restoreAcks();
 
 				await elapse(clock, delayMs - 1);
 				const early = msg.acked;
@@ -135,10 +135,11 @@ describe(Worker, () => {
 		});
 
 		it("acknowledges the broadcast redelivery it set aside once a lease has passed", async () => {
-			const { sub, pending } = await unconfirmed.deliver({
+			const { sub, pending, msg, restoreAcks } = await unconfirmed.deliver({
 				delivery: DeliveryMode.Broadcast,
 			});
-			broker.restoreAcks();
+			msg.failAcksWith(ackError);
+			restoreAcks();
 			const redelivery = await broker.redeliver(sub, {
 				id: "1",
 				body: jsonEnvelope({ x: 1 }),

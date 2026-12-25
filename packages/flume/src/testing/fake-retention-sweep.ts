@@ -12,10 +12,12 @@ import {
 } from "../ports/retention-sweep";
 import { FakeConnection } from "./fake-connection";
 import { FakeServerState } from "./fake-server-state";
+import { InjectedError } from "./injected-error";
+import { InjectedHold } from "./injected-hold";
 
 export class FakeRetentionSweep implements RetentionSweep {
-	private sweepError: unknown;
-	private released: Promise<void> = Promise.resolve();
+	private readonly sweepHold = new InjectedHold();
+	private readonly sweepErrors = new InjectedError();
 
 	constructor(
 		private readonly server: FakeServerState,
@@ -23,16 +25,12 @@ export class FakeRetentionSweep implements RetentionSweep {
 		private readonly clock: Clock,
 	) {}
 
-	failSweepsWith(error: unknown): void {
-		this.sweepError = error;
+	failSweepsWith(error: unknown): () => void {
+		return this.sweepErrors.inject(error);
 	}
 
 	holdSweeps(): () => void {
-		const released = Promise.withResolvers<void>();
-
-		this.released = released.promise;
-
-		return () => released.resolve();
+		return this.sweepHold.inject();
 	}
 
 	async sweep({
@@ -43,11 +41,10 @@ export class FakeRetentionSweep implements RetentionSweep {
 		parkings,
 		expired,
 	}: TopicSweep): Promise<void> {
-		await this.released;
+		await this.sweepHold.untilReleased();
 
 		this.connection.requireReadable();
-
-		if (this.sweepError !== undefined) throw this.sweepError;
+		this.sweepErrors.throwIfInjected();
 
 		if (signal.aborted) return;
 

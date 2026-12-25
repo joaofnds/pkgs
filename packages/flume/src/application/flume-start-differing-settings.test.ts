@@ -642,12 +642,12 @@ describe(Flume, () => {
 			it("does not consume for it once its topic is declared", async () => {
 				subscribeToOrders(flume, "charge");
 				await flume.start();
-				broker.failEntryReadsWith(new TopologyReadRefusedError("permission"), {
-					topic: "orders",
-					subscription: "charge",
-				});
+				const restore = broker.failEntryReadsWith(
+					new TopologyReadRefusedError("permission"),
+					{ topic: "orders", subscription: "charge" },
+				);
 				await elapse(clock, DECLARATION_REREAD_PERIOD_MS);
-				broker.restoreEntryReads();
+				restore();
 				await deployment.startedOwnerOf("orders");
 
 				await elapse(clock, DECLARATION_REREAD_PERIOD_MS);

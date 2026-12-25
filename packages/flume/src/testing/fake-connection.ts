@@ -4,19 +4,21 @@ import { CloseIncompleteError } from "../ports/close-incomplete-error";
 import { SettlementUnconfirmedError } from "../ports/settlement-unconfirmed-error";
 import { TopologyReadRefusedError } from "../ports/topology-read-refused-error";
 import { TopologyWriteRefusedError } from "../ports/topology-write-refused-error";
-import { pendingUntil } from "./pending-until";
+import { Injected } from "./injected";
+import { InjectedError } from "./injected-error";
+import { InjectedHold } from "./injected-hold";
 
 export class FakeConnection {
 	private isConnected = false;
 	private connections = 0;
 	private closed = new AbortController();
-	private holdingDials = false;
-	private dialError: unknown;
+	private readonly dialHold = new InjectedHold();
+	private readonly dialErrors = new InjectedError();
 	private dial?: AbortController;
-	private holdingCloses = false;
+	private readonly closeHold = new Injected<true>();
 	private readonly closeHeld = Promise.withResolvers<void>();
 	private closeInProgress?: PromiseWithResolvers<void>;
-	private closeError: unknown;
+	private readonly closeErrors = new InjectedError();
 
 	constructor(private readonly instanceId: string) {}
 
@@ -25,7 +27,7 @@ export class FakeConnection {
 	}
 
 	get dialFailure(): unknown {
-		return this.dialling ? this.dialError : undefined;
+		return this.dialling ? this.dialErrors.maybeError() : undefined;
 	}
 
 	get dialling(): boolean {
@@ -44,29 +46,35 @@ export class FakeConnection {
 		return this.closed.signal;
 	}
 
-	holdDials(): void {
-		this.holdingDials = true;
+	holdDials(): () => void {
+		return this.dialHold.inject();
 	}
 
-	failDialsWith(error: unknown): void {
-		this.holdingDials = true;
-		this.dialError = error;
+	failDialsWith(error: unknown): () => void {
+		const release = this.dialHold.inject();
+		const undo = this.dialErrors.inject(error);
+
+		return () => {
+			undo();
+			release();
+		};
 	}
 
-	holdCloses(): void {
-		this.holdingCloses = true;
+	holdCloses(): () => void {
+		const undo = this.closeHold.inject(true);
+
+		return () => {
+			undo();
+			this.endHeldClose();
+		};
 	}
 
 	untilCloseHeld(): Promise<void> {
 		return this.closeHeld.promise;
 	}
 
-	failClosesWith(error: unknown): void {
-		this.closeError = error;
-	}
-
-	restoreCloses(): void {
-		this.closeError = undefined;
+	failClosesWith(error: unknown): () => void {
+		return this.closeErrors.inject(error);
 	}
 
 	async dialled(signal: AbortSignal): Promise<void> {
@@ -77,7 +85,7 @@ export class FakeConnection {
 
 		this.dial = dial;
 
-		await this.dialAnswered(cut);
+		await untilAborted(this.dialHold.untilReleased(), cut);
 
 		cut.throwIfAborted();
 
@@ -92,14 +100,20 @@ export class FakeConnection {
 		this.connections += 1;
 	}
 
-	drop(): void {
+	drop(): () => void {
+		const untilClosed = this.untilClosed;
+
 		this.isConnected = false;
+
+		return () => {
+			if (!untilClosed.aborted) this.establish();
+		};
 	}
 
 	async close(signal: AbortSignal): Promise<void> {
-		if (this.closeError !== undefined) throw this.closeError;
+		this.closeErrors.throwIfInjected();
 
-		if (this.holdingCloses && this.isConnected) {
+		if (this.closeHold.maybeValue() && this.isConnected) {
 			this.closeInProgress = Promise.withResolvers<void>();
 		}
 
@@ -125,10 +139,6 @@ export class FakeConnection {
 		if (!this.isConnected) throw new SettlementUnconfirmedError();
 	}
 
-	private async dialAnswered(cut: AbortSignal): Promise<void> {
-		if (this.holdingDials) await pendingUntil(cut);
-	}
-
 	private async closeAnswered(
 		closing: PromiseWithResolvers<void>,
 		signal: AbortSignal,
@@ -137,13 +147,17 @@ export class FakeConnection {
 		try {
 			await untilAborted(closing.promise, signal);
 		} catch (cause) {
-			closing.resolve();
-			this.closeInProgress = undefined;
+			this.endHeldClose();
 
 			throw new CloseIncompleteError({
 				outstanding: ["fake connection"],
 				cause,
 			});
 		}
+	}
+
+	private endHeldClose(): void {
+		this.closeInProgress?.resolve();
+		this.closeInProgress = undefined;
 	}
 }

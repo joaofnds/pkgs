@@ -135,9 +135,9 @@ describe(TopicCapacity, () => {
 		it("reads the length again at the next emit", async () => {
 			appendCopies(server, topic, 2);
 			const capacity = ordersCapacity({ maxEntries: 2, broker, clock });
-			broker.failLengthReadsWith(failure);
+			const restore = broker.failLengthReadsWith(failure);
 			await rejectionOf(capacity.admit(event));
-			broker.restoreLengthReads();
+			restore();
 
 			const refusal = await rejectionOf(capacity.admit(event));
 

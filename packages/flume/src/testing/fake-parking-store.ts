@@ -1,4 +1,5 @@
 import { SubscriptionAddress } from "../domain/subscription-address";
+import { untilAborted } from "../mechanism/until-aborted";
 import { Clock } from "../ports/clock";
 import {
 	ParkedEntry,
@@ -9,10 +10,10 @@ import {
 } from "../ports/parking-store";
 import { FakeConnection } from "./fake-connection";
 import { FakeServerState } from "./fake-server-state";
-import { pendingUntil } from "./pending-until";
+import { InjectedHold } from "./injected-hold";
 
 export class FakeParkingStore implements ParkingStore {
-	private holding = false;
+	private readonly calls = new InjectedHold();
 
 	constructor(
 		private readonly server: FakeServerState,
@@ -20,8 +21,8 @@ export class FakeParkingStore implements ParkingStore {
 		private readonly clock: Clock,
 	) {}
 
-	hold(): void {
-		this.holding = true;
+	hold(): () => void {
+		return this.calls.inject();
 	}
 
 	async list(
@@ -52,10 +53,9 @@ export class FakeParkingStore implements ParkingStore {
 		signal.throwIfAborted();
 		this.connection.requireReadable();
 
-		if (this.holding) {
-			await pendingUntil(
-				AbortSignal.any([this.connection.untilClosed, signal]),
-			);
-		}
+		await untilAborted(
+			this.calls.untilReleased(),
+			AbortSignal.any([this.connection.untilClosed, signal]),
+		);
 	}
 }

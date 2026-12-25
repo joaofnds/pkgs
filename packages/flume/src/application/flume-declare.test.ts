@@ -103,9 +103,11 @@ describe(Flume, () => {
 
 		it("runs again after a declare that failed", async () => {
 			flume.topic("orders");
-			broker.failTopologyCallsWith(new Error("declaration refused"));
+			const restore = broker.failTopologyCallsWith(
+				new Error("declaration refused"),
+			);
 			await rejectionOf(flume.declare());
-			broker.restoreTopologyCalls();
+			restore();
 
 			await flume.declare();
 
@@ -493,12 +495,16 @@ describe(Flume, () => {
 		});
 
 		describe("when closing the broker fails after the declaration", () => {
-			afterEach(() => broker.restoreCloses());
+			const closing = new Error("close failed");
+			let restoreCloses: () => void;
+
+			beforeEach(() => {
+				restoreCloses = broker.failClosesWith(closing);
+			});
+
+			afterEach(() => restoreCloses());
 
 			it("rejects with that failure", async () => {
-				const closing = new Error("close failed");
-				broker.failClosesWith(closing);
-
 				expect(await rejectionOf(flume.declare())).toBe(closing);
 			});
 		});
@@ -506,13 +512,17 @@ describe(Flume, () => {
 		describe("when the declaration fails and closing the broker fails too", () => {
 			const refused = new Error("declaration refused");
 			const closing = new Error("close failed");
+			let restoreCloses: () => void;
 
-			afterEach(() => broker.restoreCloses());
+			beforeEach(() => {
+				restoreCloses = broker.failClosesWith(closing);
+			});
+
+			afterEach(() => restoreCloses());
 
 			it("rejects naming both errors", async () => {
 				flume.topic("orders");
 				broker.failTopologyCallsWith(refused);
-				broker.failClosesWith(closing);
 
 				expect(await rejectionOf(flume.declare())).toEqual(
 					anError(RollbackFailedError, { failure: refused, rollback: closing }),

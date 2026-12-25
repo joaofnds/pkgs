@@ -331,11 +331,11 @@ describe(FakeBroker, () => {
 
 		describe("when the connection is down", () => {
 			it("ends the consumer once the connection is restored", async () => {
-				broker.dropConnection();
+				const restore = broker.dropConnection();
 				const consumer = await consume(broker, charge, async () => {});
 				const whileDropped = consumer.lifetime.state;
 
-				broker.restoreConnection();
+				restore();
 
 				expect([whileDropped, consumer.lifetime.state]).toEqual([
 					{ status: "running" },

@@ -15,6 +15,8 @@ export function serverPausedBroadcastControls(
 	clock: FakeClock,
 ): PausedBroadcastControls {
 	const paused: FakeBroker[] = [];
+	const restores: (() => void)[] = [];
+
 	return {
 		clock,
 		random: new FakeRandom(),
@@ -32,11 +34,12 @@ export function serverPausedBroadcastControls(
 			return broker;
 		},
 		pause: async (position) => {
-			for (const broker of paused) broker.dropConnection();
+			for (const broker of paused) restores.push(broker.dropConnection());
+
 			server.deleteInstancePosition(position);
 		},
 		resume: async () => {
-			for (const broker of paused) broker.restoreConnection();
+			for (const restore of restores.splice(0)) restore();
 		},
 	};
 }

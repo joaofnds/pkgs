@@ -2,6 +2,7 @@ import { EventId } from "../domain/event-id";
 import { Subscription } from "../domain/subscription";
 import { SubscriptionAddress } from "../domain/subscription-address";
 import { Topic } from "../domain/topic";
+import { untilAborted } from "../mechanism/until-aborted";
 import { Clock } from "../ports/clock";
 import { Bytes } from "../ports/codec";
 import {
@@ -38,7 +39,7 @@ import { FakeServerState } from "./fake-server-state";
 import { FakeTopologyStore } from "./fake-topology-store";
 import { HeldPublish } from "./held-publish";
 import { HeldPublishes } from "./held-publishes";
-import { pendingUntil } from "./pending-until";
+import { Injected } from "./injected";
 import { PublishedMessage } from "./published-message";
 import { SettlementFaults } from "./settlement-faults";
 import { StopFaults } from "./stop-faults";
@@ -53,6 +54,11 @@ export interface FreshMessage {
 
 export interface RepeatedMessage extends FreshMessage {
 	readonly count: number;
+}
+
+interface PrepareHold {
+	readonly affected: (sub: Subscription) => boolean;
+	readonly released: Promise<void>;
 }
 
 interface PrepareFailure {
@@ -73,11 +79,13 @@ export class FakeBroker implements Broker {
 	private readonly outgoing: FakeDeliveries;
 	private readonly held = new HeldPublishes();
 	private memoryUse?: MemoryUse;
-	private holdingPublishes = false;
+	private readonly publishHold = new Injected<true>();
+	private readonly publishFailure = new Injected<
+		(event: EmittedEvent) => Error
+	>();
+	private readonly prepareHold = new Injected<PrepareHold>();
+	private readonly prepareFailure = new Injected<PrepareFailure>();
 	private deduplicating = false;
-	private publishFailure?: (event: EmittedEvent) => Error;
-	private prepareHold?: (sub: Subscription) => boolean;
-	private prepareFailure?: PrepareFailure;
 
 	constructor(
 		readonly instance: FlumeInstance,
@@ -180,133 +188,116 @@ export class FakeBroker implements Broker {
 		await this.connection.close(signal);
 	}
 
-	dropConnection(): void {
-		this.connection.drop();
+	dropConnection(): () => void {
+		const restore = this.connection.drop();
+
 		this.consumers.disconnect();
+
+		return () => {
+			restore();
+			if (this.connected) this.consumers.reconnect();
+		};
 	}
 
-	restoreConnection(): void {
-		this.connection.establish();
-		this.consumers.reconnect();
+	holdConnects(): () => void {
+		return this.connection.holdDials();
 	}
 
-	holdConnects(): void {
-		this.connection.holdDials();
+	failDialsWith(error: unknown): () => void {
+		return this.connection.failDialsWith(error);
 	}
 
-	failDialsWith(error: unknown): void {
-		this.connection.failDialsWith(error);
-	}
-
-	holdCloses(): void {
-		this.connection.holdCloses();
+	holdCloses(): () => void {
+		return this.connection.holdCloses();
 	}
 
 	untilCloseHeld(): Promise<void> {
 		return this.connection.untilCloseHeld();
 	}
 
-	failClosesWith(error: unknown): void {
-		this.connection.failClosesWith(error);
-	}
-
-	restoreCloses(): void {
-		this.connection.restoreCloses();
+	failClosesWith(error: unknown): () => void {
+		return this.connection.failClosesWith(error);
 	}
 
 	reportMemory(use: MemoryUse): void {
 		this.memoryUse = use;
 	}
 
-	holdTopologyCalls(): void {
-		this.topologyFaults.hold();
+	holdTopologyCalls(): () => void {
+		return this.topologyFaults.hold.inject();
 	}
 
-	failTopologyCallsWith(error: unknown): void {
-		this.topologyFaults.failCallsWith(error);
-	}
-
-	restoreTopologyCalls(): void {
-		this.topologyFaults.restoreCalls();
+	failTopologyCallsWith(error: unknown): () => void {
+		return this.topologyFaults.calls.inject(error);
 	}
 
 	failEntryReadsWith(
 		error: unknown,
 		entry: { readonly topic: string; readonly subscription?: string },
-	): void {
-		this.topologyFaults.failEntryReads(new EntryReadFailure(error, entry));
+	): () => void {
+		return this.topologyFaults.entryReads.inject(
+			new EntryReadFailure(error, entry),
+		);
 	}
 
-	restoreEntryReads(): void {
-		this.topologyFaults.restoreEntryReads();
+	failLengthReadsWith(error: unknown): () => void {
+		return this.topologyFaults.lengthReads.inject(error);
 	}
 
-	failLengthReadsWith(error: unknown): void {
-		this.topologyFaults.failLengthReadsWith(error);
+	failTimeReadsWith(error: unknown): () => void {
+		return this.topologyFaults.timeReads.inject(error);
 	}
 
-	restoreLengthReads(): void {
-		this.topologyFaults.restoreLengthReads();
-	}
-
-	failTimeReadsWith(error: unknown): void {
-		this.topologyFaults.failTimeReadsWith(error);
-	}
-
-	restoreTimeReads(): void {
-		this.topologyFaults.restoreTimeReads();
-	}
-
-	holdParkingCalls(): void {
-		this.parkingStore.hold();
+	holdParkingCalls(): () => void {
+		return this.parkingStore.hold();
 	}
 
 	holdSweeps(): () => void {
 		return this.retentionSweep.holdSweeps();
 	}
 
-	failSweepsWith(error: unknown): void {
-		this.retentionSweep.failSweepsWith(error);
+	failSweepsWith(error: unknown): () => void {
+		return this.retentionSweep.failSweepsWith(error);
 	}
 
-	failAcksWith(error: unknown): void {
-		this.settlements.failAcksWith(error);
+	failAcksWith(error: unknown): () => void {
+		return this.settlements.acks.inject(error);
 	}
 
-	restoreAcks(): void {
-		this.settlements.restoreAcks();
+	failHandBacksWith(error: unknown): () => void {
+		return this.settlements.handBacks.inject(error);
 	}
 
-	failHandBacksWith(error: unknown): void {
-		this.settlements.failHandBacksWith(error);
+	failParksWith(error: unknown): () => void {
+		return this.settlements.parks.inject(error);
 	}
 
-	failParksWith(error: unknown): void {
-		this.settlements.failParksWith(error);
+	failParkAcknowledgementsWith(error: unknown): () => void {
+		return this.settlements.parkAcknowledgements.inject(error);
 	}
 
-	failParkAcknowledgementsWith(error: unknown): void {
-		this.settlements.failParkAcknowledgementsWith(error);
-	}
-
-	loseParkAcknowledgements(): void {
-		this.settlements.loseParkAcknowledgements();
+	loseParkAcknowledgements(): () => void {
+		return this.settlements.lostParkAcknowledgements.inject(true);
 	}
 
 	holdParks(): () => void {
-		return this.settlements.holdParks();
+		return this.settlements.parkHold.inject();
 	}
 
-	refusePublishes(cause: PublishRefusedReason): void {
-		this.publishFailure = (event) => new PublishRefusedError(cause, event);
+	refusePublishes(cause: PublishRefusedReason): () => void {
+		return this.publishFailure.inject(
+			(event) => new PublishRefusedError(cause, event),
+		);
 	}
 
-	rejectPublishes(cause: PublishRejectedReason): void {
-		this.publishFailure = (event) => new PublishRejectedError(cause, event);
+	rejectPublishes(cause: PublishRejectedReason): () => void {
+		return this.publishFailure.inject(
+			(event) => new PublishRejectedError(cause, event),
+		);
 	}
 
-	holdPublishes(): void {
-		this.holdingPublishes = true;
+	holdPublishes(): () => void {
+		return this.publishHold.inject(true);
 	}
 
 	publishesHeld(count: number): Promise<void> {
@@ -322,9 +313,10 @@ export class FakeBroker implements Broker {
 
 		if (!this.connected) throw new PublishRefusedError("disconnected", event);
 
-		if (this.publishFailure) throw this.publishFailure(event);
+		const failure = this.publishFailure.maybeValue();
+		if (failure !== undefined) throw failure(event);
 
-		if (this.holdingPublishes) {
+		if (this.publishHold.maybeValue()) {
 			await this.held.hold(new HeldPublish(topic, body));
 		}
 
@@ -349,24 +341,36 @@ export class FakeBroker implements Broker {
 		this.server.markStored(topic, eventId, nowMs);
 	}
 
-	holdPrepares(affected: (sub: Subscription) => boolean): void {
-		this.prepareHold = affected;
+	holdPrepares(affected: (sub: Subscription) => boolean): () => void {
+		const released = Promise.withResolvers<void>();
+		const undo = this.prepareHold.inject({
+			affected,
+			released: released.promise,
+		});
+
+		return () => {
+			undo();
+			released.resolve();
+		};
 	}
 
-	failPrepares(affected: (sub: Subscription) => boolean, cause: unknown): void {
-		this.prepareFailure = { affected, cause };
+	failPrepares(
+		affected: (sub: Subscription) => boolean,
+		cause: unknown,
+	): () => void {
+		return this.prepareFailure.inject({ affected, cause });
 	}
 
-	holdConsumerStops(): void {
-		this.stops.hold();
+	holdConsumerStops(): () => void {
+		return this.stops.hold.inject();
 	}
 
-	failConsumerStopsWith(error: unknown): void {
-		this.stops.failWith(error);
+	failConsumerStopsWith(error: unknown): () => void {
+		return this.stops.stops.inject(error);
 	}
 
-	refuseReadEndsWith(cause: unknown): void {
-		this.stops.refuseReadEndsWith(cause);
+	refuseReadEndsWith(cause: unknown): () => void {
+		return this.stops.readEnds.inject(cause);
 	}
 
 	async prepare(
@@ -377,9 +381,10 @@ export class FakeBroker implements Broker {
 	): Promise<PreparedConsumer> {
 		signal.throwIfAborted();
 
-		if (this.prepareHold?.(sub)) await this.closedOrAborted(signal);
+		await this.prepareReleased(sub, signal);
 
-		if (this.prepareFailure?.affected(sub)) throw this.prepareFailure.cause;
+		const failure = this.prepareFailure.maybeValue();
+		if (failure?.affected(sub)) throw failure.cause;
 
 		const consumer = new FakeConsumer({
 			sub,
@@ -474,7 +479,16 @@ export class FakeBroker implements Broker {
 		return delivered;
 	}
 
-	private closedOrAborted(signal: AbortSignal): Promise<never> {
-		return pendingUntil(AbortSignal.any([this.connection.untilClosed, signal]));
+	private async prepareReleased(
+		sub: Subscription,
+		signal: AbortSignal,
+	): Promise<void> {
+		const hold = this.prepareHold.maybeValue();
+		if (!hold?.affected(sub)) return;
+
+		await untilAborted(
+			hold.released,
+			AbortSignal.any([this.connection.untilClosed, signal]),
+		);
 	}
 }

@@ -38,6 +38,18 @@ assert.deepEqual(handler.payloads(), [{ cents: 4200 }]);
 `FakeClock` moves only when a test calls `advance`, so a retry or a deadline is a call
 away.
 
+`server.broker(testing.instanceId)` also makes the broker misbehave. Every method that
+makes calls fail or wait, such as `refusePublishes("full")`, `dropConnection()` or
+`holdTopologyCalls()`, returns the function that undoes it.
+
+```ts
+const accept = server.broker(testing.instanceId).refusePublishes("full");
+await assert.rejects(testing.emit("order.placed", { cents: 4200 }));
+
+accept();
+await testing.emit("order.placed", { cents: 4200 });
+```
+
 Instances that share a `FakeServer` share one `FakeRandom` too, because it hands out
 their ids. `handler.fail()` makes a handler throw until `handler.succeed()`. Each of
 these fakes has a `reset()`, which makes it as new for the next test.

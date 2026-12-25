@@ -414,13 +414,17 @@ describe(Flume, () => {
 		describe("when the retire fails and closing the broker fails too", () => {
 			const refused = new Error("retire refused");
 			const closing = new Error("close failed");
+			let restoreCloses: () => void;
 
-			afterEach(() => broker.restoreCloses());
+			beforeEach(async () => {
+				await deployment.declared(ordersWith(["charge"]));
+				restoreCloses = broker.failClosesWith(closing);
+			});
+
+			afterEach(() => restoreCloses());
 
 			it("rejects naming both errors", async () => {
-				await deployment.declared(ordersWith(["charge"]));
 				broker.failTopologyCallsWith(refused);
-				broker.failClosesWith(closing);
 
 				expect(await rejectionOf(flume.retire([charge]))).toEqual(
 					anError(RollbackFailedError, { failure: refused, rollback: closing }),

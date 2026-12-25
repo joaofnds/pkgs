@@ -234,14 +234,14 @@ describe(Flume, () => {
 				});
 				await flume.start();
 				retireSubscription(server, "notify");
-				broker.failEntryReadsWith(new Error("connection reset"), {
-					topic: "orders",
-					subscription: "notify",
-				});
+				const restore = broker.failEntryReadsWith(
+					new Error("connection reset"),
+					{ topic: "orders", subscription: "notify" },
+				);
 
 				server.deletePosition(ordersSubscription("notify"));
 				await nextTurn();
-				broker.restoreEntryReads();
+				restore();
 				await elapse(clock, MAX_RECONNECT_DELAY_MS);
 
 				expect({
@@ -279,9 +279,9 @@ describe(Flume, () => {
 
 		it("reports the broker connected again once its connection returns", async () => {
 			await flume.start();
-			broker.dropConnection();
+			const restore = broker.dropConnection();
 
-			broker.restoreConnection();
+			restore();
 
 			expect(flume.status().connected).toBe(true);
 		});

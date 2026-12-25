@@ -227,12 +227,12 @@ describe(FakeBroker, () => {
 					broker,
 					ordersSubscription("charge", { delivery: DeliveryMode.Broadcast }),
 				);
-				broker.dropConnection();
+				const restore = broker.dropConnection();
 				await publishOrders(second, 1);
 				await broker.idle();
 				const whileDropped = atFirst.seen.length;
 
-				broker.restoreConnection();
+				restore();
 				await broker.idle();
 
 				expect(whileDropped).toBe(0);
@@ -261,7 +261,7 @@ describe(FakeBroker, () => {
 				const charge = ordersSubscription("charge");
 				const delivered: number[] = [];
 				await broker.topology.createPosition(charge, "new");
-				broker.dropConnection();
+				const restore = broker.dropConnection();
 				await consume(broker, charge, async (msg) => {
 					delivered.push(msg.body[0]);
 					await msg.ack();
@@ -270,7 +270,7 @@ describe(FakeBroker, () => {
 				await broker.idle();
 				const whileDropped = Array.from(delivered);
 
-				broker.restoreConnection();
+				restore();
 				await broker.idle();
 
 				expect([whileDropped, delivered]).toEqual([[], [1]]);
@@ -279,11 +279,11 @@ describe(FakeBroker, () => {
 			it("ends its consumer of a deleted position as lost only once the connection is restored", async () => {
 				const charge = ordersSubscription("charge");
 				const consuming = await consumeDeclared(broker, charge, async () => {});
-				broker.dropConnection();
+				const restore = broker.dropConnection();
 				second.server.deletePosition(charge);
 				const whileDropped = consuming.lifetime.state;
 
-				broker.restoreConnection();
+				restore();
 
 				expect([whileDropped, consuming.lifetime.state]).toEqual([
 					{ status: "running" },
@@ -441,10 +441,10 @@ describe(FakeBroker, () => {
 
 			it("shows a position with a free slot as reading once its connection is restored", async () => {
 				await RecordingMember.join(broker, broadcast);
-				broker.dropConnection();
+				const restore = broker.dropConnection();
 				clock.advance(2_000);
 
-				broker.restoreConnection();
+				restore();
 
 				expect(await observedPositions(second, orders)).toEqual([
 					[broadcast.key(), INSTANCE, { kind: "idle", idleMs: 0 }],
@@ -461,8 +461,8 @@ describe(FakeBroker, () => {
 
 			it("names another connection once its connection is restored", async () => {
 				const first = await second.retention.observePositions(orders);
-				second.dropConnection();
-				second.restoreConnection();
+				const restore = second.dropConnection();
+				restore();
 
 				const next = await second.retention.observePositions(orders);
 
