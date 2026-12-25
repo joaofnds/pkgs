@@ -51,7 +51,6 @@ export interface PublishFailureObservation extends FailureObservation {
 	readonly reason:
 		PublishRefusedReason | PublishRejectedReason | PublishUnknownReason;
 	readonly eventId: string;
-	readonly cause?: FailureObservation;
 }
 
 export interface SweepFailureObservation extends FailureObservation {

@@ -115,7 +115,7 @@ export class LoggingProbe implements Probe {
 		return this.logger.warn("flume.failed", {
 			...this.context(sub, msg),
 			error: error.message,
-			stack: error.stack,
+			stack: stackOf(error),
 			handlerDurationMs: error.handlerDurationMs,
 		});
 	}
@@ -203,4 +203,11 @@ export class LoggingProbe implements Probe {
 			handlerInvoked: msg.handlerInvoked,
 		};
 	}
+}
+
+function stackOf({ name, message, stack, cause }: FailureObservation): string {
+	const thrown = stack ?? `${name}: ${message}`;
+	if (cause === undefined) return thrown;
+
+	return `${thrown}\ncaused by: ${stackOf(cause)}`;
 }

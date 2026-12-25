@@ -92,6 +92,30 @@ describe(LoggingProbe, () => {
 		]);
 	});
 
+	it("logs a failure with the stack of each of its causes", () => {
+		probe.failed(sub, deliveryObservation(), {
+			name: "Error",
+			message: "charge failed",
+			stack: "Error: charge failed\n    at charge (charge.ts:12:9)",
+			cause: {
+				name: "Error",
+				message: "card service unavailable",
+				stack: "Error: card service unavailable\n    at post (http.ts:4:2)",
+				cause: { name: "ThrownValue", message: "socket closed" },
+			},
+		});
+
+		expect(logger.lines[0].fields.stack).toBe(
+			[
+				"Error: charge failed",
+				"    at charge (charge.ts:12:9)",
+				"caused by: Error: card service unavailable",
+				"    at post (http.ts:4:2)",
+				"caused by: ThrownValue: socket closed",
+			].join("\n"),
+		);
+	});
+
 	it("logs the event of a delivery whose envelope was read", () => {
 		const event = { eventId: "order-42", producer: "sales" };
 
@@ -120,6 +144,7 @@ describe(LoggingProbe, () => {
 					stage: "envelope",
 					handlerInvoked: false,
 					error: "malformed frame",
+					stack: "InvalidEnvelopeError: malformed frame",
 				},
 			},
 		]);
@@ -130,11 +155,10 @@ describe(LoggingProbe, () => {
 		["hand_back_failed", "handBackFailed"],
 		["lease_extension_failed", "leaseExtensionFailed"],
 	] as const)("logs %s at warn with the error message", (event, report) => {
-		probe[report](
-			sub,
-			deliveryObservation(2),
-			new Error("write client is closed"),
-		);
+		probe[report](sub, deliveryObservation(2), {
+			name: "Error",
+			message: "write client is closed",
+		});
 
 		expect(logger.lines).toEqual([
 			{
@@ -395,11 +419,10 @@ describe(LoggingProbe, () => {
 	});
 
 	it("logs a failed parking at error with its error", () => {
-		probe.parkFailed(
-			sub,
-			deliveryObservation(4),
-			new Error("parking stream is full"),
-		);
+		probe.parkFailed(sub, deliveryObservation(4), {
+			name: "Error",
+			message: "parking stream is full",
+		});
 
 		expect(logger.lines).toEqual([
 			{

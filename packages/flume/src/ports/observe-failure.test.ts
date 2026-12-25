@@ -23,6 +23,31 @@ describe(observeFailure, () => {
 		});
 	});
 
+	it("observes what caused an error, down to the first cause", () => {
+		const refused = new Error("connect ECONNREFUSED");
+		const outage = new Error("card service unavailable", { cause: refused });
+
+		expect(
+			observeFailure(new Error("charge failed", { cause: outage })),
+		).toMatchObject({
+			message: "charge failed",
+			cause: {
+				message: "card service unavailable",
+				cause: { message: "connect ECONNREFUSED", stack: refused.stack },
+			},
+		});
+	});
+
+	it("stops at the fourth cause of an error that is its own cause", () => {
+		const circular = new Error("retried");
+		circular.cause = circular;
+
+		const observed = observeFailure(circular);
+
+		expect(observed.cause?.cause?.cause?.cause?.message).toBe("retried");
+		expect(observed.cause?.cause?.cause?.cause?.cause).toBeUndefined();
+	});
+
 	it("names every cause of an aggregate that has no message of its own", () => {
 		const refusedEverywhere = new AggregateError([
 			new Error("connect ECONNREFUSED ::1:6379"),

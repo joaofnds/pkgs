@@ -417,6 +417,10 @@ describe(GuardedProbe, () => {
 				/trim orders, trim parking.*NOPERM 1, NOPERM 2/,
 			),
 			stack: expect.any(String),
+			cause: observedFailure({
+				name: "AggregateError",
+				message: "NOPERM 1, NOPERM 2",
+			}),
 			reason: "permission",
 		});
 	});
