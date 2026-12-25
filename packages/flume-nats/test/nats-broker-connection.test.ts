@@ -26,6 +26,7 @@ import {
 	Authenticator,
 	AuthorizationError,
 	RequestError,
+	tokenAuthenticator,
 	usernamePasswordAuthenticator,
 } from "@nats-io/transport-node";
 import { DialFailedError } from "../src/dial-failed-error";
@@ -79,12 +80,9 @@ describe(NatsBroker, () => {
 			expect(await billing.open()).toBe(1);
 		});
 
-		it("authenticates with what every authenticator of its list gives", async () => {
+		it("authenticates with every authenticator of the list it is given", async () => {
 			const broker = brokers.create({
-				authenticator: [
-					() => ({ user: "billing" }),
-					() => ({ pass: "billing" }),
-				],
+				authenticator: [tokenAuthenticator("unused"), asUser("billing")],
 			});
 			const billing = await UserConnections.watch("billing");
 
