@@ -2,6 +2,7 @@
 	"files": ["src/index.ts"],
 	"compilerOptions": {
 		"declaration": true,
+		"inlineSources": true,
 		"lib": ["esnext"],
 		"module": "commonjs",
 		"outDir": "./dist",
