@@ -10,6 +10,10 @@ import { BrokerProbe } from "./broker-probe";
 export interface RedisBrokerOptions {
 	/** With the user and password in it, percent-encoded. */
 	readonly url: string;
+	/**
+	 * Hears what happens to the connections and the server. By default it logs that
+	 * to the console.
+	 */
 	readonly probe?: BrokerProbe;
 	/**
 	 * Stores an event emitted twice with the same id once, within its topic's

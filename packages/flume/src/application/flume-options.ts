@@ -24,7 +24,9 @@ export interface FlumeOptions {
 	readonly broker: BrokerFactory;
 	/** JSON by default. */
 	readonly codec?: Codec;
+	/** The machine's time by default. A test can pass a `FakeClock`. */
 	readonly clock?: Clock;
+	/** Makes event ids and spreads out retries. A test can pass a `FakeRandom`. */
 	readonly random?: Random;
 	/** Hears what Flume does. By default it logs what goes wrong to the console. */
 	readonly probe?: Probe;

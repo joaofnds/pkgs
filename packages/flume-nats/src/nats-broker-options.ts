@@ -17,6 +17,7 @@ export interface NatsBrokerOptions {
 	readonly replicas: number;
 	/** Called for every connection, so it can return a new token each time. */
 	readonly authenticator?: Authenticator | readonly Authenticator[];
+	/** Hears what happens to the connections. By default it logs that to the console. */
 	readonly probe?: BrokerProbe;
 	/**
 	 * Stores an event emitted twice with the same id once, within its topic's
