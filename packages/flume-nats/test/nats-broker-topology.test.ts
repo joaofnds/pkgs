@@ -10,6 +10,7 @@ import {
 import {
 	Broker,
 	DeliveryMode,
+	InvalidFlumeConfigurationError,
 	SystemClock,
 	SystemRandom,
 	Topic,
@@ -22,7 +23,6 @@ import {
 	AckPolicy,
 	DeliverPolicy,
 	DiscardPolicy,
-	JetStreamApiError,
 	RetentionPolicy,
 	StorageType,
 } from "@nats-io/jetstream";
@@ -49,7 +49,6 @@ import { uniqueTestTopic } from "./support/unique-test-topic";
 import { uniqueTopic } from "./support/unique-topic";
 
 const random = new SystemRandom();
-const REPLICAS_NOT_SUPPORTED = 10074;
 const HOUR_MS = 60 * 60 * 1000;
 const systemClock = new SystemClock();
 
@@ -499,7 +498,7 @@ describe(NatsBroker, () => {
 					broker.topology.createTopic(declaration(topic).topics[0]),
 			},
 		])(
-			"asks the server for its replica count as it creates $stream",
+			"names the replicas option when a server outside a cluster refuses it for $stream",
 			async ({ create }) => {
 				const topic = uniqueTopic();
 				const broker = await brokers.connect({ replicas: 3 });
@@ -507,9 +506,9 @@ describe(NatsBroker, () => {
 				const creating = await rejectionOf(create(broker, topic));
 
 				expect(creating).toEqual(
-					expect.objectContaining({
-						constructor: JetStreamApiError,
-						code: REPLICAS_NOT_SUPPORTED,
+					new InvalidFlumeConfigurationError({
+						field: "replicas",
+						requirement: "1, since the server is not part of a cluster",
 					}),
 				);
 			},

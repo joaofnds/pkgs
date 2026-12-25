@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import {
-	InvalidFlumeConfigurationError,
 	SystemClock,
 	SystemRandom,
 	Topic,
@@ -66,31 +65,6 @@ describe(NatsTopologyStore, () => {
 				cause: deniedByServer(),
 			}),
 		);
-	});
-
-	describe("when it keeps several replicas on a server outside a cluster", () => {
-		const oneReplica = {
-			field: "replicas",
-			requirement: "1, since the server is not part of a cluster",
-		};
-
-		it("names the option when it creates a topic", async () => {
-			const broker = await brokers.connect({ replicas: 3 });
-
-			expect(await rejectionOf(broker.topology.createTopic(declared))).toEqual(
-				new InvalidFlumeConfigurationError(oneReplica),
-			);
-		});
-
-		it("names the option when it reconciles a topic that has one", async () => {
-			const single = await brokers.connect({ replicas: 1 });
-			await single.topology.createTopic(declared);
-			const broker = await brokers.connect({ replicas: 3 });
-
-			expect(
-				await rejectionOf(broker.topology.reconcileTopic(declared)),
-			).toEqual(new InvalidFlumeConfigurationError(oneReplica));
-		});
 	});
 
 	describe("when a stream is deleted while it is reconciled", () => {
