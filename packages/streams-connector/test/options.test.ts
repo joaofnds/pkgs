@@ -146,6 +146,16 @@ describe(StreamsConnectorOptions, () => {
 		});
 	});
 
+	describe("when an event is of a stream that the app does not receive", () => {
+		it("rejects the event", () => {
+			const options = new StreamsConnectorOptions(
+				FakeApp.withOwnStreams().options,
+			);
+
+			expect(() => options.deserialize("unknown", "A")).toThrow(Error);
+		});
+	});
+
 	describe.each([
 		{
 			setting: "redis.commandOptions.typeMapping",

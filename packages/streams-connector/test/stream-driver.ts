@@ -62,9 +62,9 @@ export class StreamDriver {
 	}
 
 	async deliveries(id: string) {
-		const [{ deliveriesCounter }] = await this.pending(id);
+		const [entry] = await this.pending(id);
 
-		return deliveriesCounter;
+		return entry.deliveriesCounter;
 	}
 
 	async isPending(id: string) {

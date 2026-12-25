@@ -149,7 +149,8 @@ export class StreamsService
 			if (!entry) continue;
 
 			if (isLastDelivery) {
-				isRefused = !(await this.moveToDeadLetters(stream, entry));
+				const isStored = await this.moveToDeadLetters(stream, entry);
+				isRefused = !isStored;
 				if (isRefused) continue;
 			} else {
 				this.handle(stream, entry);
@@ -255,7 +256,7 @@ export class StreamsService
 		const { messageID, message } = this.parseMessage(entry);
 
 		try {
-			const event = this.options.eventFor(stream)?.deserialize(message);
+			const event = this.options.deserialize(stream, message);
 			await this.options.eventEmitter.emitAsync(stream, event);
 			await this.acknowledge(stream, messageID);
 		} catch (error) {

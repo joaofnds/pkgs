@@ -25,7 +25,8 @@ export class DeadLetters {
 			if (!this.isIdTaken(error)) throw error;
 			if (await this.isKept(deadStream, entry.id)) return;
 
-			await this.add(deadStream, await this.nextId(deadStream), entry);
+			const nextId = await this.nextId(deadStream);
+			await this.add(deadStream, nextId, entry);
 		}
 	}
 

@@ -83,8 +83,11 @@ export class StreamsConnectorOptions {
 		return this.receiveEvents.map((e) => e.name);
 	}
 
-	eventFor(stream: string) {
-		return this.receiveEvents.find((e) => e.name === stream);
+	deserialize(stream: string, message: string) {
+		const event = this.receiveEvents.find((e) => e.name === stream);
+		if (!event) throw new Error(`${stream} is not in receiveEvents`);
+
+		return event.deserialize(message);
 	}
 
 	private requireUnset(settings: Record<string, unknown>) {
