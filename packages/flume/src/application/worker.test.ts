@@ -1,8 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { Subscription } from "../adapter";
 import { MAX_PAYLOAD_BYTES } from "../domain/frame-limits";
-import { DuplicateSubscriptionError, Topic } from "../index";
-import { anError } from "../test-support/an-error";
+import { Topic } from "../index";
 import { connectedBroker } from "../test-support/connected-broker";
 import { dispatcherOptions } from "../test-support/dispatcher-options";
 import { envelopeBytes } from "../test-support/envelope-bytes";
@@ -96,23 +95,6 @@ describe(Worker, () => {
 			const health = w.register(sendEmail({ handler, name: "two" }));
 
 			expect(health.identity).toMatchObject({ subscription: "two" });
-		});
-
-		describe("when a subscription with its topic and name is registered", () => {
-			it("rejects a second one", () => {
-				const w = workers.create();
-				w.register(sendEmail({ handler, name: "send-email" }));
-
-				expect(() =>
-					w.register(sendEmail({ handler, name: "send-email" })),
-				).toThrow(
-					anError(DuplicateSubscriptionError, {
-						topic: "user.created",
-						namespace: "billing",
-						subscription: "send-email",
-					}),
-				);
-			});
 		});
 	});
 

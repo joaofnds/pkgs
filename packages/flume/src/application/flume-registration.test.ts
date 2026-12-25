@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import {
 	DeliveryMode,
-	DuplicateSubscriptionError,
 	Flume,
 	InvalidDeclarationError,
 	InvalidFlumeConfigurationError,
@@ -204,10 +203,10 @@ describe(Flume, () => {
 						new RecordingHandler(),
 					),
 				).toThrow(
-					anError(DuplicateSubscriptionError, {
-						topic: "user.created",
-						namespace: "billing",
-						subscription: "send-welcome",
+					anError(InvalidDeclarationError, {
+						field: "on.target",
+						requirement:
+							'registered once per instance, and subscription "send-welcome" on topic "user.created" already is',
 					}),
 				);
 			});
@@ -227,10 +226,10 @@ describe(Flume, () => {
 						},
 					),
 				).toThrow(
-					anError(DuplicateSubscriptionError, {
-						topic: "user.created",
-						namespace: "billing",
-						subscription: "send-welcome",
+					anError(InvalidDeclarationError, {
+						field: "on.target",
+						requirement:
+							'registered once per instance, and subscription "send-welcome" on topic "user.created" already is',
 					}),
 				);
 			});

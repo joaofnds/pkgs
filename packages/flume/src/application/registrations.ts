@@ -37,6 +37,13 @@ export class Registrations {
 	}
 
 	addSubscription(subscription: Subscription): void {
+		if (this.subscriptions.has(subscription.key())) {
+			throw new InvalidDeclarationError({
+				field: "on.target",
+				requirement: `registered once per instance, and ${describeSubscription(subscription)} already is`,
+			});
+		}
+
 		this.subscriptions.set(subscription.key(), subscription);
 	}
 

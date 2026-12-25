@@ -5,7 +5,6 @@ export type { UndeclaredTarget } from "./application/declaration-incomplete-erro
 export { DeclarationIncompleteError } from "./application/declaration-incomplete-error";
 export type { DeclarationMode } from "./application/declaration-mode";
 export type { DeclareOptions } from "./application/declare-options";
-export { DuplicateSubscriptionError } from "./application/duplicate-subscription-error";
 export type { RedriveResult } from "./application/flume";
 export { Flume } from "./application/flume";
 export { FlumeAlreadyStartedError } from "./application/flume-already-started-error";

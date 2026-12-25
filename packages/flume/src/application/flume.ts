@@ -240,11 +240,9 @@ export class Flume {
 			name,
 			handler,
 		});
-		const health = this.worker.register(subscription);
-
 		this.registrations.addSubscription(subscription);
 
-		return health;
+		return this.worker.register(subscription);
 	}
 
 	status(): FlumeStatus {

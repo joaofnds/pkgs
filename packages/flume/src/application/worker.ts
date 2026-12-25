@@ -11,8 +11,6 @@ import { PermissionRefusal } from "../ports/refused-permission";
 import { LostResource } from "../ports/retention-sweep";
 import { RollbackFailedError } from "../ports/rollback-failed-error";
 import { AttemptServices } from "./attempt-services";
-import { DuplicateSubscriptionError } from "./duplicate-subscription-error";
-import { subscriptionSource } from "./entry-source";
 import { GoverningTerms } from "./governing-terms";
 import { GuardedProbe } from "./guarded-probe";
 import { GoverningSettings, RecordedSettings } from "./recorded-settings";
@@ -69,10 +67,6 @@ export class Worker {
 	}
 
 	register(sub: Subscription): SubscriptionHealth {
-		if (this.subscriptions.has(sub.key())) {
-			throw new DuplicateSubscriptionError(subscriptionSource(sub));
-		}
-
 		const workerSub = new WorkerSubscription(sub, {
 			failed: (failure) => this.failed(workerSub, failure),
 			readFailed: (cause) => this.probe.readFailed(sub, cause),
