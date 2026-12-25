@@ -71,7 +71,7 @@ interface ParkingRequest {
 	readonly options: ParkedOptions;
 }
 
-interface ConnectedOperation {
+interface DeployStep {
 	readonly operation: "declare" | "retire";
 	readonly deadlineMs: number;
 	readonly signal?: AbortSignal;
@@ -101,79 +101,75 @@ export class Flume {
 	private readonly work = new InstanceWork();
 
 	constructor(options: FlumeOptions) {
-		const {
-			namespace,
-			broker: brokerFor,
-			codec,
-			clock,
-			random,
-			probe,
-			publishDeadlineMs,
-			stopDeadlineMs,
-		} = parseFlumeOptions(options);
+		const parsed = parseFlumeOptions(options);
+		const { namespace, codec, clock, random } = parsed;
 		const instance = createFlumeInstance({ clock, random });
-		const broker = brokerFor(instance);
-		const guarded = new GuardedProbe(probe);
-		const services = {
-			codec,
-			clock,
-			random,
-			probe: guarded,
-			serverClock: new ServerClock(broker.topology, clock),
-		};
+		const broker = parsed.broker(instance);
+		const topology = broker.topology;
+		const probe = new GuardedProbe(parsed.probe);
+		const serverClock = new ServerClock(topology, clock);
 
 		this.namespace = namespace;
 		this.instanceId = instance.id;
 		this.broker = broker;
 		this.codec = codec;
 		this.clock = clock;
-		this.probe = guarded;
-		this.stopDeadline = new ReservedDeadline("stop", stopDeadlineMs);
-		this.drift = new DriftRecord((drift) => guarded.topologyDrift(drift));
+		this.probe = probe;
+		this.stopDeadline = new ReservedDeadline("stop", parsed.stopDeadlineMs);
+		this.drift = new DriftRecord((drift) => probe.topologyDrift(drift));
 		this.sweeper = new RetentionSweeper({
-			...services,
+			clock,
+			random,
+			serverClock,
 			instanceId: instance.id,
 			store: broker.retention,
-			topology: broker.topology,
-			failed: (topic, cause) => guarded.sweepFailed(topic, cause),
-			counted: (gap) => guarded.gap(gap),
-			expired: (expiry) => guarded.parkedExpired(expiry),
+			topology,
+			failed: (topic, cause) => probe.sweepFailed(topic, cause),
+			counted: (gap) => probe.gap(gap),
+			expired: (expiry) => probe.parkedExpired(expiry),
 		});
-		this.declaredTopics = new DeclaredTopics(
-			broker.topology,
-			clock,
-			this.sweeper,
-		);
+		this.declaredTopics = new DeclaredTopics(topology, clock, this.sweeper);
 		this.dispatcher = new Dispatcher({
-			...services,
+			codec,
+			clock,
+			random,
+			probe,
 			publisher: broker,
 			topics: this.declaredTopics,
 			producer: namespace,
-			publishDeadlineMs,
+			publishDeadlineMs: parsed.publishDeadlineMs,
 		});
-		this.declarer = new Declarer(broker.topology);
-		this.reconciler = new Reconciler(broker.topology, this.declarer);
-		this.retirer = new Retirer(broker.topology);
-		this.worker = this.consumingWorker(services);
-		this.parking = new SubscriptionParking(broker.parking, broker.topology);
-
-		const running = {
-			...services,
-			declarer: this.declarer,
-			registrations: this.registrations,
-			topics: this.declaredTopics,
-			worker: this.worker,
-			drift: this.drift,
-		};
-
+		this.declarer = new Declarer(topology);
+		this.reconciler = new Reconciler(topology, this.declarer);
+		this.retirer = new Retirer(topology);
+		this.worker = this.consumingWorker({
+			codec,
+			clock,
+			random,
+			serverClock,
+			probe,
+		});
+		this.parking = new SubscriptionParking(broker.parking, topology);
 		this.lifecycle = new InstanceLifecycle({
-			...running,
 			broker,
 			work: this.work,
+			registrations: this.registrations,
+			serverClock,
+			declarer: this.declarer,
+			drift: this.drift,
+			topics: this.declaredTopics,
+			worker: this.worker,
 			sweeper: this.sweeper,
 			upkeep: new TopologyUpkeep({
-				...running,
-				observer: new TopologyObserver(broker.topology),
+				clock,
+				random,
+				serverClock,
+				probe,
+				observer: new TopologyObserver(topology),
+				registrations: this.registrations,
+				topics: this.declaredTopics,
+				worker: this.worker,
+				drift: this.drift,
 			}),
 		});
 	}
@@ -284,7 +280,7 @@ export class Flume {
 			? () => this.reconciler.reconcile(declaration)
 			: () => this.declarer.declare(declaration, { recreate: recreation });
 
-		return this.whileConnected(
+		return this.deployStep(
 			{ operation: "declare", deadlineMs, signal },
 			async () => this.requireDeclared(await carryOut()),
 		);
@@ -299,9 +295,8 @@ export class Flume {
 		const { signal, deadlineMs } = parseRetireOptions(options);
 		const addresses = this.addressesOf(targets, "retire.targets");
 
-		return this.whileConnected(
-			{ operation: "retire", deadlineMs, signal },
-			() => this.retireEach(addresses),
+		return this.deployStep({ operation: "retire", deadlineMs, signal }, () =>
+			this.retireEach(addresses),
 		);
 	}
 
@@ -419,8 +414,8 @@ export class Flume {
 		}
 	}
 
-	private whileConnected(
-		{ operation, deadlineMs, signal }: ConnectedOperation,
+	private deployStep(
+		{ operation, deadlineMs, signal }: DeployStep,
 		work: () => Promise<void>,
 	): Promise<void> {
 		this.registrations.close();
