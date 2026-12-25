@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import {
+	SweepRefusedError,
 	TopologyReadRefusedError,
 	TopologyWriteRefusedError,
 } from "@joaofnds/flume";
@@ -15,7 +16,7 @@ import { ConsumerListIncompleteError } from "./consumer-list-incomplete-error";
 import { PublishUndecidedError } from "./publish-undecided-error";
 import { apiError } from "./test-support/api-error";
 import { asJetStreamOff, noResponders } from "./test-support/no-responders";
-import { topologyRead, topologyWrite } from "./topology-refusal";
+import { topicSweep, topologyRead, topologyWrite } from "./topology-refusal";
 
 const UP = { connected: true };
 const DOWN = { connected: false };
@@ -214,6 +215,96 @@ describe(topologyWrite, () => {
 
 			expect(
 				await rejectionOf(topologyWrite(() => Promise.reject(failure))),
+			).toBe(failure);
+		});
+	});
+});
+
+describe(topicSweep, () => {
+	it("resolves once the sweep ends", async () => {
+		expect(await topicSweep(UP, async () => {})).toBeUndefined();
+	});
+
+	describe("when the connection is down", () => {
+		it("refuses the sweep as unavailable without asking", async () => {
+			let asked = false;
+
+			const refusal = await rejectionOf(
+				topicSweep(DOWN, async () => {
+					asked = true;
+				}),
+			);
+
+			expect({ refusal, asked }).toEqual({
+				refusal: expect.objectContaining({
+					constructor: SweepRefusedError,
+					reason: "unavailable",
+				}),
+				asked: false,
+			});
+		});
+	});
+
+	describe("when the server cannot answer the sweep", () => {
+		it.each([
+			...[...CLEARS_BY_ITSELF, ...CUT_OFF].map((row) => ({
+				...row,
+				reason: "unavailable",
+			})),
+			{
+				cause: "a server short of memory",
+				failure: apiError(10028),
+				reason: "memory",
+			},
+		])("refuses it as $reason for $cause", async ({ failure, reason }) => {
+			const refusal = await rejectionOf(
+				topicSweep(UP, () => Promise.reject(failure)),
+			);
+
+			expect(refusal).toEqual(
+				expect.objectContaining({
+					constructor: SweepRefusedError,
+					reason,
+					cause: failure,
+				}),
+			);
+		});
+	});
+
+	describe("when no server leads what is swept", () => {
+		it("gives the unanswered request as the cause, not that JetStream is off", async () => {
+			const unanswered = noResponders("$JS.API.STREAM.PURGE.flume__orders");
+
+			const refusal = await rejectionOf(
+				topicSweep(UP, () => Promise.reject(asJetStreamOff(unanswered))),
+			);
+
+			expect(refusal).toEqual(
+				expect.objectContaining({
+					constructor: SweepRefusedError,
+					reason: "unavailable",
+					cause: unanswered,
+				}),
+			);
+		});
+	});
+
+	describe("when the sweep fails for another reason", () => {
+		it.each([
+			{
+				failed: "a refusal that already names the steps the server refused",
+				failure: new SweepRefusedError({
+					reason: "permission",
+					steps: ["purge flume__orders"],
+				}),
+			},
+			{
+				failed: "an answer no code it knows names",
+				failure: apiError(JetStreamApiCodes.StreamNotFound),
+			},
+		])("passes on $failed", async ({ failure }) => {
+			expect(
+				await rejectionOf(topicSweep(UP, () => Promise.reject(failure))),
 			).toBe(failure);
 		});
 	});

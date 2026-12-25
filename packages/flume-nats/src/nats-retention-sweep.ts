@@ -23,7 +23,7 @@ import {
 import { RecordedPurge } from "./recorded-purge";
 import { deniedPermission, meetsAnotherWrite } from "./request-failures";
 import { topicBacklog } from "./topic-backlog";
-import { topologyRead } from "./topology-refusal";
+import { topicSweep, topologyRead, topologyWrite } from "./topology-refusal";
 
 const SERVER_JUDGED = "server-judged";
 
@@ -49,17 +49,22 @@ export class NatsRetentionSweep implements RetentionSweep {
 	}
 
 	async deleteInstancePosition(position: InstancePosition): Promise<void> {
-		await maybeMissing(() =>
-			this.session().manager.consumers.delete(
-				topicStreamName(position.subscription.topic),
-				instancePositionName(position),
-			),
-		);
+		const { manager, state } = this.session();
+		await topicSweep(state, async () => {
+			await maybeMissing(() =>
+				manager.consumers.delete(
+					topicStreamName(position.subscription.topic),
+					instancePositionName(position),
+				),
+			);
+		});
 	}
 
-	sweep(sweep: TopicSweep): Promise<void> {
-		return this.permissions.attempt(sweep.topic, (steps) =>
-			this.sweepPermitted(steps, sweep),
+	async sweep(sweep: TopicSweep): Promise<void> {
+		await topicSweep(this.session().state, () =>
+			this.permissions.attempt(sweep.topic, (steps) =>
+				this.sweepPermitted(steps, sweep),
+			),
 		);
 	}
 
@@ -67,14 +72,14 @@ export class NatsRetentionSweep implements RetentionSweep {
 		subscription: SubscriptionAddress,
 		resource: LostResource,
 	): Promise<void> {
-		return this.records.lost(subscription, resource);
+		return topologyWrite(() => this.records.lost(subscription, resource));
 	}
 
-	gaps(topic: Topic): Promise<readonly SubscriptionGaps[]> {
-		return this.records.gaps(topic);
+	async gaps(topic: Topic): Promise<readonly SubscriptionGaps[]> {
+		return topologyRead(this.session().state, () => this.records.gaps(topic));
 	}
 
-	backlog(topic: Topic): Promise<readonly SubscriptionBacklog[]> {
+	async backlog(topic: Topic): Promise<readonly SubscriptionBacklog[]> {
 		const { manager, state } = this.session();
 		return topologyRead(state, () => topicBacklog(manager, topic));
 	}

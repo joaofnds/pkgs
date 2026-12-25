@@ -5,7 +5,6 @@ import {
 	SubscriptionAddress,
 	SubscriptionGaps,
 	Topic,
-	TopologyReadRefusedError,
 } from "@joaofnds/flume";
 import { StoredMsg } from "@nats-io/jetstream";
 import { GapRecord, gapRecordOf, Losses, lossRecordOf } from "./gap-record";
@@ -127,11 +126,11 @@ export class GapRecordStore {
 		}
 	}
 
-	private async maybeLatest(subject: string): Promise<StoredMsg | undefined> {
-		const { manager, state } = this.session();
-		if (!state.connected) throw new TopologyReadRefusedError("disconnected");
-
-		return maybeLastOnSubject(manager, { stream: TOPOLOGY_STREAM, subject });
+	private maybeLatest(subject: string): Promise<StoredMsg | undefined> {
+		return maybeLastOnSubject(this.session().manager, {
+			stream: TOPOLOGY_STREAM,
+			subject,
+		});
 	}
 }
 

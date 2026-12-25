@@ -6,7 +6,12 @@ import {
 	expect,
 	it,
 } from "bun:test";
-import { SweptGap, SystemClock, Topic } from "@joaofnds/flume";
+import {
+	SweepRefusedError,
+	SweptGap,
+	SystemClock,
+	Topic,
+} from "@joaofnds/flume";
 import { atMost, rejectionOf } from "@joaofnds/flume-test-support";
 import { PurgeOpts } from "@nats-io/jetstream";
 import { ConsumerListIncompleteError } from "../src/consumer-list-incomplete-error";
@@ -295,7 +300,11 @@ describe(NatsRetentionSweep, () => {
 				remaining: await orders.remaining(),
 				gaps: await retention.gaps(topic),
 			}).toEqual({
-				failure: expect.any(ConsumerListIncompleteError),
+				failure: expect.objectContaining({
+					constructor: SweepRefusedError,
+					reason: "unavailable",
+					cause: expect.any(ConsumerListIncompleteError),
+				}),
 				remaining: [1, 2, 3, 4, 5],
 				gaps: [],
 			});
