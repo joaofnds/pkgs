@@ -75,14 +75,16 @@ export const deliveryCases = {
 			() => consumer.received.items.length === 1,
 		);
 
+		const storedAtMs = consumer.received.items.map(
+			({ storedAtServerMs }) => storedAtServerMs,
+		);
 		assertClaim({
 			claim:
 				"the message's stored time falls between the server times read before and after its publish",
-			actual: consumer.received.items.map(
-				({ storedAtServerMs }) =>
-					beforeMs <= storedAtServerMs && storedAtServerMs <= afterMs,
+			actual: storedAtMs,
+			expected: storedAtMs.map((atMs) =>
+				Math.min(Math.max(atMs, beforeMs), afterMs),
 			),
-			expected: [true],
 		});
 	},
 
@@ -115,8 +117,9 @@ export const deliveryCases = {
 		await fixture.resources.publish(new Uint8Array([2]));
 		const survivor = await acknowledgingConsumer(fixture);
 		await fixture.until(
-			"the survivor receives both events",
-			() => survivor.received.items.length === 2,
+			"both events are delivered",
+			() =>
+				survivor.received.items.length + stopped.received.items.length === 2,
 		);
 
 		assertClaim({

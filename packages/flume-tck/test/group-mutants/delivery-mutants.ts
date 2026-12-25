@@ -31,7 +31,7 @@ export const deliveryMutants: Record<keyof typeof deliveryCases, Mutant> = {
 	},
 	"delivers nothing to a consumer once it is stopped": {
 		decorator: () => (healthy) => new IgnoresStop(healthy),
-		failsOn: "the survivor receives both events",
+		failsOn: "the stopped consumer receives nothing",
 	},
 	"starts a new subscription at messages published after it": {
 		decorator: () => (healthy) => new ReplaysHistoryToNewSubscription(healthy),

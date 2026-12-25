@@ -6,9 +6,9 @@ import { EVERY_PARKED } from "../every-parked";
 import { declines } from "../handlers/declines";
 import { declinesEvent } from "../handlers/declines-event";
 import { ending } from "../readings/ending";
+import { idOrRefusal } from "../readings/id-or-refusal";
 import { listed } from "../readings/listed";
 import { lostParkingsOf } from "../readings/lost-parkings-of";
-import { maybeParkedId } from "../readings/maybe-parked-id";
 import { outcomeOf } from "../readings/outcome-of";
 import { parkedCause } from "../readings/parked-cause";
 import { parkedExpiriesOf } from "../readings/parked-expiries-of";
@@ -292,6 +292,7 @@ export const parkingCases = {
 		async (fixture: ContractFixture) => {
 			const { app, other, charge, refund } =
 				await twoInstancesParkingEveryCharge(fixture);
+			const runsBefore = charge.events.items.length;
 
 			const first = await app.redrive(fixture.subscription("charge"), {
 				limit: 2,
@@ -301,9 +302,15 @@ export const parkingCases = {
 					instance.redrive(fixture.subscription("charge"), EVERY_PARKED),
 				),
 			);
+			const moved = {
+				first: first.moved,
+				overlapping: overlapping[0].moved + overlapping[1].moved,
+			};
 			await fixture.poll(
 				"every redriven charge runs",
-				() => charge.events.items.length >= 9,
+				() =>
+					charge.events.items.length >=
+					runsBefore + moved.first + moved.overlapping,
 			);
 			await emitUnderOwnIds(app, fixture.topic, ["later"]);
 			await fixture.until(
@@ -319,10 +326,7 @@ export const parkingCases = {
 				claim:
 					"each parked charge runs once more as its first attempt, no refund runs again, and the parking is left empty",
 				actual: {
-					moved: {
-						first: first.moved,
-						overlapping: overlapping[0].moved + overlapping[1].moved,
-					},
+					moved,
 					skipped: [first, ...overlapping].flatMap((result) => result.skipped),
 					charges: charge.events.items
 						.map((event) => `${event.id}@${event.deliveryCount}`)
@@ -363,7 +367,7 @@ export const parkingCases = {
 			"the delivery is parked",
 			() => probe.parkedCalls.length > 0,
 		);
-		const [before] = await app.parked(
+		const before = await app.parked(
 			fixture.subscription("charge"),
 			EVERY_PARKED,
 		);
@@ -387,7 +391,7 @@ export const parkingCases = {
 		assertClaim({
 			claim: "the message stays parked at its position",
 			actual: parked.map(({ position }) => position),
-			expected: [before.position],
+			expected: before.map(({ position }) => position),
 		});
 	},
 
@@ -461,8 +465,12 @@ export const parkingCases = {
 			assertClaim({
 				claim:
 					"the listing holds the undecodable record between the two parked messages, with the error that refused it",
-				actual: parked.map(maybeParkedId),
-				expected: ["first", "UnsupportedDeadLetterVersionError", "second"],
+				actual: parked.map(idOrRefusal),
+				expected: [
+					{ id: "first" },
+					{ refusedBy: "UnsupportedDeadLetterVersionError" },
+					{ id: "second" },
+				],
 			});
 		},
 };
