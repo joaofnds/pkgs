@@ -485,10 +485,11 @@ describe("connection to Redis", () => {
 		});
 	});
 
-	describe("when Redis moves to an address that does not answer yet", () => {
+	describe("when the app asks for maintenance notices and Redis moves to an address that does not answer yet", () => {
 		it("sends later events", async () => {
 			const moved = apps.withOwnStreams();
 			moved.options.redis.url = proxy.url;
+			moved.options.redis.maintNotifications = "auto";
 			proxy.filterConnections(() => new MoveAnnouncer(new URL(proxy.url).host));
 			await moved.start();
 			proxy.holdNew();
