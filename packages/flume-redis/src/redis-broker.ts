@@ -9,6 +9,7 @@ import {
 	MemoryUse,
 	SystemClock,
 	Topic,
+	TopologyReadRefusedError,
 } from "@joaofnds/flume";
 import {
 	Broker,
@@ -57,6 +58,7 @@ import { RedisRetentionSweep } from "./redis-retention-sweep";
 import { requireSupportedServer } from "./redis-server-version";
 import { RedisTopologyStore } from "./redis-topology-store";
 import { RedisTransactions } from "./redis-transactions";
+import { isErrorCode } from "./reply-codes";
 import { NODE_SIZE_SETTINGS, requireBoundedNodeSize } from "./stream-node-size";
 import { confirmationOf } from "./write-confirmation";
 
@@ -229,7 +231,19 @@ export class RedisBroker implements Broker {
 		this.readings.add(reading);
 		this.state.reportDials(reading);
 
-		await reading.connect(signal);
+		try {
+			await reading.connect(signal);
+		} catch (cause) {
+			if (signal.aborted) throw cause;
+
+			this.readings.delete(reading);
+
+			if (isErrorCode(cause, "NOPERM")) {
+				throw new TopologyReadRefusedError("permission", cause);
+			}
+
+			throw cause;
+		}
 
 		const consumer = new RedisConsumer({
 			sub,

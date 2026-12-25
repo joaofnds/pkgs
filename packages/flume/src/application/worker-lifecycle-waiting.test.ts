@@ -4,7 +4,6 @@ import {
 	type SubscriptionHealth,
 	TopologyLostError,
 	TopologyReadRefusedError,
-	TopologyWriteRefusedError,
 } from "../index";
 import { connectedBroker } from "../test-support/connected-broker";
 import { consumerBySubscription } from "../test-support/consumer-by-subscription";
@@ -78,7 +77,7 @@ describe(Worker, () => {
 		});
 
 		it("ends an admitted subscription with reason permission when the server denies its prepare", async () => {
-			const denial = new TopologyWriteRefusedError("permission");
+			const denial = new TopologyReadRefusedError("permission");
 			const waiting = jobsSubscription("waiting");
 			const run = workers.create({
 				consumer: consumerBySubscription({

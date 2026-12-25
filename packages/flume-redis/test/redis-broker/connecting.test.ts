@@ -1,5 +1,9 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
-import { SystemClock, SystemRandom } from "@joaofnds/flume";
+import {
+	SystemClock,
+	SystemRandom,
+	TopologyReadRefusedError,
+} from "@joaofnds/flume";
 import { consumerTerms } from "@joaofnds/flume/adapter/testing";
 import {
 	cutOff,
@@ -10,6 +14,7 @@ import {
 } from "@joaofnds/flume-test-support";
 import { RedisBroker } from "../../src/redis-broker";
 import { brokerUrl } from "../broker-url";
+import { asUser } from "../support/as-user";
 import { errorReply } from "../support/error-reply";
 import { InspectedServer } from "../support/inspected-server";
 import { OpenedBrokers } from "../support/opened-brokers";
@@ -110,6 +115,60 @@ describe(RedisBroker, () => {
 			await preparing;
 
 			expect(broker.dialFailure).toEqual(expect.any(Error));
+		});
+	});
+
+	describe("when the server denies a reading connection the info command", () => {
+		it("rejects the preparation as one that lacks a permission", async () => {
+			await using user = await server.unrestrictedUser();
+			const { broker, sub } = await brokers.declare({ url: user.url });
+			await user.grant(["-info"]);
+
+			const refusal = await rejectionOf(
+				broker.prepare(
+					sub,
+					consumerTerms(sub),
+					async () => {},
+					new AbortController().signal,
+				),
+			);
+
+			expect(refusal).toEqual(
+				expect.objectContaining({
+					constructor: TopologyReadRefusedError,
+					reason: "permission",
+					cause: errorReply("NOPERM"),
+				}),
+			);
+		});
+
+		it("forgets why an earlier dial of it failed", async () => {
+			await using user = await server.unrestrictedUser();
+			using proxy = await FaultProxy.start(brokerUrl());
+			const { broker, sub } = await brokers.declare({
+				url: asUser({ name: user.name, server: proxy.url }),
+			});
+			await user.grant(["-info"]);
+			proxy.refuseNew();
+			const preparing = rejectionOf(
+				broker.prepare(
+					sub,
+					consumerTerms(sub),
+					async () => {},
+					new AbortController().signal,
+				),
+			);
+			await pollUntil(
+				"a dial fails",
+				() => broker.dialFailure !== undefined,
+				5_000,
+				systemClock,
+			);
+
+			proxy.acceptNew();
+			await preparing;
+
+			expect(broker.dialFailure).toBeUndefined();
 		});
 	});
 

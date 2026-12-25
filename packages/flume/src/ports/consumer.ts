@@ -101,8 +101,10 @@ export interface ConsumerTerms {
 
 export interface Consumer {
 	/**
-	 * Rejects with the signal's reason once it aborts, with nothing left open.
-	 * A delivery whose `deliver` rejects stays unsettled, so the broker
+	 * Rejects with the signal's reason once it aborts, and with
+	 * TopologyReadRefusedError with reason permission when the broker denies
+	 * these credentials what the consumer needs, with nothing left open either
+	 * way. A delivery whose `deliver` rejects stays unsettled, so the broker
 	 * delivers it again once its lease ends, and the consumer keeps reading.
 	 */
 	prepare(
