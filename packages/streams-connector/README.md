@@ -72,16 +72,16 @@ If you want to now more about what each param means, please read the [redis stre
 The reclaim will only happen when the throughput is below the provided threshold
 
 `readTimeout`, `interval` and the `timeout` in `redis.commandOptions` must be whole numbers
-above zero, and `pingInterval` in `redis` can also be zero. The app does not start with
-another value, nor with a time longer than 2^30 - 1 milliseconds, which is about 12 days.
-`count`, `maxLen` and `deadMaxLen` must be whole numbers above zero too, because Redis would
-drop each event at once with a `maxLen` of zero.
+above zero, and `minIdleTime` and the `pingInterval` in `redis` can also be zero. The app does
+not start with another value, nor with a time longer than 2^30 - 1 milliseconds, which is
+about 12 days. `count`, `maxLen` and `deadMaxLen` must be whole numbers above zero too,
+because Redis would drop each event at once with a `maxLen` of zero.
 
-`maxDeliveries` and `throughputThreshold` can be any number, `Infinity` included. With a
-`throughputThreshold` of zero no failed event is delivered again. The app does not start when
-one is missing, nor when it is `NaN`, which is what `Number` makes of an environment variable
-that is not set, nor when it is text, which is what Nest's `ConfigService` returns for a
-variable.
+`maxDeliveries` and `throughputThreshold` can be any number above zero, `Infinity` included.
+With a `throughputThreshold` of zero no failed event would be delivered again. The app does
+not start when one is missing, nor when it is `NaN`, which is what `Number` makes of an
+environment variable that is not set, nor when it is text, which is what Nest's
+`ConfigService` returns for a variable.
 
 An app cannot list one event under both `sendEvents` and `receiveEvents`. It emits each event it
 receives, so it would send that event again without end, and it does not start.

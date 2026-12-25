@@ -26,12 +26,20 @@ describe(StreamsConnectorOptions, () => {
 			},
 		},
 	];
-	const pingInterval = {
-		setting: "redis.pingInterval",
-		configure: (options: Options, value: number) => {
-			options.redis.pingInterval = value;
+	const durationsFromZero = [
+		{
+			setting: "redis.pingInterval",
+			configure: (options: Options, value: number) => {
+				options.redis.pingInterval = value;
+			},
 		},
-	};
+		{
+			setting: "reclaim.minIdleTime",
+			configure: (options: Options, value: number) => {
+				options.reclaim.minIdleTime = value;
+			},
+		},
+	];
 	const durations = [
 		{
 			setting: "stream.readTimeout",
@@ -67,7 +75,7 @@ describe(StreamsConnectorOptions, () => {
 		},
 	];
 
-	describe.each([...counts, pingInterval, ...durations])(
+	describe.each([...counts, ...durationsFromZero, ...durations])(
 		"$setting",
 		({ configure }) => {
 			it("accepts 1", () => {
@@ -95,21 +103,24 @@ describe(StreamsConnectorOptions, () => {
 		});
 	});
 
-	describe.each([pingInterval, ...durations])("$setting", ({ configure }) => {
-		it("accepts the longest time", () => {
-			const options = FakeApp.withOwnStreams().options;
-			configure(options, LONGEST_MS);
+	describe.each([...durationsFromZero, ...durations])(
+		"$setting",
+		({ configure }) => {
+			it("accepts the longest time", () => {
+				const options = FakeApp.withOwnStreams().options;
+				configure(options, LONGEST_MS);
 
-			expect(() => new StreamsConnectorOptions(options)).not.toThrow();
-		});
+				expect(() => new StreamsConnectorOptions(options)).not.toThrow();
+			});
 
-		it("rejects a longer time", () => {
-			const options = FakeApp.withOwnStreams().options;
-			configure(options, LONGEST_MS + 1);
+			it("rejects a longer time", () => {
+				const options = FakeApp.withOwnStreams().options;
+				configure(options, LONGEST_MS + 1);
 
-			expect(() => new StreamsConnectorOptions(options)).toThrow(RangeError);
-		});
-	});
+				expect(() => new StreamsConnectorOptions(options)).toThrow(RangeError);
+			});
+		},
+	);
 
 	describe.each(limits)("$setting", ({ configure }) => {
 		it("accepts Infinity", () => {
@@ -119,7 +130,7 @@ describe(StreamsConnectorOptions, () => {
 			expect(() => new StreamsConnectorOptions(options)).not.toThrow();
 		});
 
-		it.each([Number.NaN, "5", undefined])("rejects %p", (value) => {
+		it.each([0, -1, Number.NaN, "5", undefined])("rejects %p", (value) => {
 			const options = FakeApp.withOwnStreams().options;
 			configure(options, value);
 

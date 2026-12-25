@@ -46,7 +46,10 @@ export class StreamsConnectorOptions {
 		);
 		this.requireWholeNumbers(
 			{ from: 0, to: this.LONGEST_DURATION_MS },
-			{ "redis.pingInterval": this.pingInterval },
+			{
+				"redis.pingInterval": this.pingInterval,
+				"reclaim.minIdleTime": reclaim.minIdleTime,
+			},
 		);
 		this.requireWholeNumbers(
 			{ from: 1, to: Number.MAX_SAFE_INTEGER },
@@ -56,7 +59,7 @@ export class StreamsConnectorOptions {
 				"reclaim.count": reclaim.count,
 			},
 		);
-		this.requireNumbers({
+		this.requireNumbersAboveZero({
 			"reclaim.maxDeliveries": reclaim.maxDeliveries,
 			"reclaim.throughputThreshold": reclaim.throughputThreshold,
 		});
@@ -104,11 +107,13 @@ export class StreamsConnectorOptions {
 		}
 	}
 
-	private requireNumbers(settings: Record<string, unknown>) {
+	private requireNumbersAboveZero(settings: Record<string, unknown>) {
 		for (const [name, value] of Object.entries(settings)) {
-			if (typeof value === "number" && !Number.isNaN(value)) continue;
+			if (typeof value === "number" && value > 0) continue;
 
-			throw new RangeError(`${name} must be a number, got ${inspect(value)}`);
+			throw new RangeError(
+				`${name} must be a number above zero, got ${inspect(value)}`,
+			);
 		}
 	}
 
