@@ -1,4 +1,4 @@
-export const REQUIRED_VERSION = "2.12.3";
+export const REQUIRED_VERSION = "2.12.15";
 
 export type UnsupportedVersionProblem =
 	"older" | "unreadable" | "loses-streams";

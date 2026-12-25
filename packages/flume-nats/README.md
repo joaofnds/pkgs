@@ -1,6 +1,6 @@
 # @joaofnds/flume-nats
 
-The NATS JetStream adapter for [Flume](../flume/README.md). It works on NATS 2.12.3 and
+The NATS JetStream adapter for [Flume](../flume/README.md). It works on NATS 2.12.15 and
 later, on one server or a cluster, with JetStream on.
 
 ```sh
@@ -65,7 +65,7 @@ trying to connect after any other failure.
 
 | Error | What to change |
 | --- | --- |
-| `UnsupportedNatsServerError` | The server is older than 2.12.3, or runs 2.12.14 or 2.14.4 in a cluster, where those releases can lose a topic. Upgrade every server. |
+| `UnsupportedNatsServerError` | The server is older than 2.12.15, or runs 2.14.4 in a cluster, where that release can lose a topic. Upgrade every server. |
 | `MaxPayloadTooSmallError` | Raise the server's `max_payload` to the `required` bytes it names. |
 | `DialFailedError` | The server refused the credentials, or their user may not use JetStream. Its `cause` is the server's answer. |
 

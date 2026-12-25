@@ -8,7 +8,7 @@ const RELEASE = /^(\d+)\.(\d+)\.(\d+)/;
 
 const REQUIRED = REQUIRED_VERSION.split(".").map(Number);
 
-const LOSING_STREAMS: readonly string[] = ["2.12.14", "2.14.4"];
+const STREAM_LOSING_VERSION = "2.14.4";
 
 export function requireSupportedVersion({
 	version,
@@ -23,7 +23,7 @@ export function requireSupportedVersion({
 		throw new UnsupportedNatsServerError({ version, problem: "older" });
 	}
 
-	if (cluster !== undefined && LOSING_STREAMS.includes(version)) {
+	if (cluster !== undefined && version === STREAM_LOSING_VERSION) {
 		throw new UnsupportedNatsServerError({ version, problem: "loses-streams" });
 	}
 }
