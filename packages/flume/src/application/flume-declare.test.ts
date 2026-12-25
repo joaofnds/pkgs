@@ -143,26 +143,29 @@ describe(Flume, () => {
 		describe.each([
 			["declares", {}],
 			["reconciles", { reconcile: true }],
-		])("when it %s a subscription whose topic has no owner yet", (_, options) => {
-			beforeEach(async () => {
-				subscribeToOrders(flume, "charge");
-				await flume.declare(options);
-			});
+		])(
+			"when it %s a subscription whose topic has no owner yet",
+			(_, options) => {
+				beforeEach(async () => {
+					subscribeToOrders(flume, "charge");
+					await flume.declare(options);
+				});
 
-			it("creates the subscription's position", () => {
-				expect(server.inspectPosition(ordersSubscription("charge")).kind).toBe(
-					"present",
-				);
-			});
+				it("creates the subscription's position", () => {
+					expect(
+						server.inspectPosition(ordersSubscription("charge")).kind,
+					).toBe("present");
+				});
 
-			it("writes the subscription's entry", () => {
-				expect(entryState(chargeEntry(server))).toBe("active");
-			});
+				it("writes the subscription's entry", () => {
+					expect(entryState(chargeEntry(server))).toBe("active");
+				});
 
-			it("leaves the topic's entry to its owner", () => {
-				expect(server.topicEntry("orders")).toBeUndefined();
-			});
-		});
+				it("leaves the topic's entry to its owner", () => {
+					expect(server.topicEntry("orders")).toBeUndefined();
+				});
+			},
+		);
 
 		describe("while a declare runs", () => {
 			let declaring: Promise<unknown>;

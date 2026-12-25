@@ -44,8 +44,7 @@ export const declarationMutants: Record<keyof typeof declarationCases, Mutant> =
 			failsOn: "the create resolves with the position the broker holds",
 		},
 		"gives a topic found with no entry the settings its owner declares": {
-			decorator: () =>
-				topologyMutant((store) => new ReconcilesNoTopics(store)),
+			decorator: () => topologyMutant((store) => new ReconcilesNoTopics(store)),
 			failsOn:
 				"a start after the first declaration finds no broker setting that differs from it",
 		},

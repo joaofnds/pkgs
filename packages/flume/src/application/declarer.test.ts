@@ -137,7 +137,10 @@ describe(Declarer, () => {
 		});
 
 		it("gives the other writer's topic the declared settings on a declare", async () => {
-			await new Declarer(store).declare({ topics: [orders], subscriptions: [] });
+			await new Declarer(store).declare({
+				topics: [orders],
+				subscriptions: [],
+			});
 
 			expect(await store.inspectTopic(orders)).toEqual({
 				kind: "present",
