@@ -60,7 +60,11 @@ export class RedisSettlement implements Settlement {
 		return this.reclaimIfHeld(entry, leaseMs - Math.min(delayMs, leaseMs));
 	}
 
-	async park(entry: HeldEntry, frame: Bytes): Promise<Hold> {
+	async park(
+		entry: HeldEntry,
+		frame: Bytes,
+		signal: AbortSignal,
+	): Promise<Hold> {
 		const { instance, transactions } = this.options;
 		const leaseMs = this.options.terms.leaseMs;
 		const waitLimit = new AbortController();
@@ -71,7 +75,7 @@ export class RedisSettlement implements Settlement {
 		try {
 			return await transactions.run(
 				(connection) => this.parkHeld(connection, entry, frame),
-				waitLimit.signal,
+				AbortSignal.any([signal, waitLimit.signal]),
 			);
 		} finally {
 			cancelWaitLimit();

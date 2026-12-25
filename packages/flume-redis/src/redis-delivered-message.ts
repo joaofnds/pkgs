@@ -21,7 +21,7 @@ export interface Settlement {
 	acknowledge(id: string): Promise<void>;
 	extend(entry: HeldEntry): Promise<Hold>;
 	handBack(entry: HeldEntry, delayMs: number): Promise<Hold>;
-	park(entry: HeldEntry, frame: Bytes): Promise<Hold>;
+	park(entry: HeldEntry, frame: Bytes, signal: AbortSignal): Promise<Hold>;
 }
 
 export class RedisDeliveredMessage implements DeliveredMessage {
@@ -90,8 +90,8 @@ export class RedisDeliveredMessage implements DeliveredMessage {
 		return this.settlement.handBack(this, delayMs);
 	}
 
-	park(frame: Bytes): Promise<Hold> {
-		return this.settlement.park(this, frame);
+	park(frame: Bytes, signal: AbortSignal): Promise<Hold> {
+		return this.settlement.park(this, frame, signal);
 	}
 }
 

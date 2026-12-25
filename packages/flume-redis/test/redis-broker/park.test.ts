@@ -362,6 +362,25 @@ describe(RedisBroker, () => {
 					});
 				});
 
+				it("fails once its caller gives it up, and never runs its transaction", async () => {
+					using proxy = await FaultProxy.start(brokerUrl());
+					const { broker, sub, msg } = await brokers.hold({ url: proxy.url });
+					const occupied = await OccupiedTransactions.start(proxy, broker);
+					const stopping = new AbortController();
+					const parked = rejectionOf(msg.park(FRAME, stopping.signal));
+					const reason = new Error("the stop's deadline passed");
+
+					stopping.abort(reason);
+					const outcome = await parked;
+					await occupied.release();
+
+					expect({
+						outcome,
+						parked: await server.parking.parkedFrames(sub),
+						deliveryCounts: await server.groupOf(sub).deliveryCounts(msg.id),
+					}).toEqual({ outcome: reason, parked: [], deliveryCounts: [1] });
+				});
+
 				it("reports the lease it waited, not a longer one recorded meanwhile", async () => {
 					using proxy = await FaultProxy.start(brokerUrl());
 					const clock = new FakeClock();
