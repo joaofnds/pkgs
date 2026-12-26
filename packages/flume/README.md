@@ -120,7 +120,8 @@ await flume.emit(orderPlaced, { orderId: "ord_123" });
 ```
 
 `parse` returns the payload or throws, as the `parse` of a [Zod](https://zod.dev) schema
-does, so `{ name: "order.placed", parse: schema.parse }` is a typed topic too.
+does, so `{ name: "order.placed", parse: (payload) => schema.parse(payload) }` is a typed
+topic too.
 
 The handler gets what `parse` returns, and `emit` compiles only with a payload of that
 type. When `parse` throws, the event is parked at once without a handler run, and you can
