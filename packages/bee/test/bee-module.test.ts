@@ -1,4 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { setImmediate } from "node:timers/promises";
+
+import { EventEmitter2 } from "@nestjs/event-emitter";
 
 import { BeeModule } from "../src";
 import { BeeApp } from "./support/bee-app";
@@ -96,6 +99,35 @@ describe(BeeModule, () => {
 			await app.drain(IMAGE_UPLOADED);
 
 			expect(await app.queue(IMAGE_UPLOADED).getCompletedCount()).toBe(2);
+		});
+	});
+
+	describe("when an event can't be stored", () => {
+		const unserializable = { cents: 1n };
+
+		beforeEach(async () => {
+			app = await BeeApp.start([SendReceipt]);
+		});
+
+		it("rejects emitAsync", async () => {
+			const emitted = app.emit(ORDER_PLACED, unserializable);
+
+			await expect(emitted).rejects.toBeInstanceOf(TypeError);
+		});
+
+		it("only logs why for a plain emit", async () => {
+			const logged = app.logger.untilError();
+
+			app.get(EventEmitter2).emit(ORDER_PLACED, unserializable);
+			await logged;
+			await setImmediate();
+
+			expect(app.logger.errors).toEqual([
+				{
+					message: "failed to store the jobs of order.placed",
+					cause: expect.any(TypeError),
+				},
+			]);
 		});
 	});
 

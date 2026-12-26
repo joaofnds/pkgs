@@ -79,15 +79,21 @@ export class BeeService
 
 		const enqueuer = this.eventEmitter.on(
 			event,
-			(payload) =>
-				queue.addBulk(
+			(payload) => {
+				const stored = queue.addBulk(
 					listeners.map((listener) => ({
 						name: listener.target,
 						data: { targetedEvent: listener.targetedEvent, payload },
 						opts: { ...this.config.defaultJobOptions, ...listener.options.job },
 					})),
-				),
-			{ async: false, promisify: true, objectify: true },
+				);
+				stored.catch((error) =>
+					this.logger.error(`failed to store the jobs of ${event}`, error),
+				);
+
+				return stored;
+			},
+			{ objectify: true },
 		) as Listener;
 
 		this.listeners.push(enqueuer);
