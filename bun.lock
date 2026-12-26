@@ -13,7 +13,7 @@
     },
     "packages/bee": {
       "name": "@joaofnds/bee",
-      "version": "0.4.0",
+      "version": "0.4.1",
       "dependencies": {
         "bullmq": "^6.7.6",
         "ioredis": "^6.0.0",
@@ -32,7 +32,7 @@
     },
     "packages/flume": {
       "name": "@joaofnds/flume",
-      "version": "0.7.1",
+      "version": "0.7.2",
     },
     "packages/flume-bench": {
       "name": "@joaofnds/flume-bench",
@@ -46,7 +46,7 @@
     },
     "packages/flume-nats": {
       "name": "@joaofnds/flume-nats",
-      "version": "0.7.1",
+      "version": "0.7.2",
       "devDependencies": {
         "@joaofnds/flume": "workspace:*",
         "@joaofnds/flume-tck": "workspace:^",
@@ -62,7 +62,7 @@
     },
     "packages/flume-redis": {
       "name": "@joaofnds/flume-redis",
-      "version": "0.7.1",
+      "version": "0.7.2",
       "devDependencies": {
         "@joaofnds/flume": "workspace:*",
         "@joaofnds/flume-tck": "workspace:^",
@@ -91,11 +91,11 @@
     },
     "packages/state-markov": {
       "name": "@joaofnds/state-markov",
-      "version": "2.0.0",
+      "version": "2.1.0",
     },
     "packages/streams-connector": {
       "name": "@joaofnds/streams-connector",
-      "version": "0.8.1",
+      "version": "0.8.2",
       "dependencies": {
         "@joaofnds/throughput": "workspace:^",
         "redis": "^6.4.0",
@@ -114,7 +114,7 @@
     },
     "packages/throughput": {
       "name": "@joaofnds/throughput",
-      "version": "0.7.0",
+      "version": "0.7.1",
     },
   },
   "trustedDependencies": [],
