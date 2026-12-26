@@ -1,4 +1,5 @@
 import { FlumeInstance } from "@joaofnds/flume/adapter";
+
 import { RedisConnection } from "./redis-connection";
 import { untilCommitted } from "./until-committed";
 import { WatchingConnection } from "./watching-connection";

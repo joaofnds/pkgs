@@ -10,6 +10,7 @@ import {
 	createFlumeInstance,
 } from "@joaofnds/flume/adapter/testing";
 import { FakeClock, FakeRandom } from "@joaofnds/flume/testing";
+
 import { GuardedBrokerProbe } from "../guarded-broker-probe";
 import { NatsConnectionState } from "../nats-connection-state";
 import { NatsConsumer } from "../nats-consumer";

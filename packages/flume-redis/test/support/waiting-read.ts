@@ -5,6 +5,7 @@ import {
 	Subscription,
 } from "@joaofnds/flume/adapter";
 import { createFlumeInstance } from "@joaofnds/flume/adapter/testing";
+
 import { RecordingBrokerProbe } from "../../src/test-support/recording-broker-probe";
 import { InspectedServer } from "./inspected-server";
 import { OpenedBrokers } from "./opened-brokers";

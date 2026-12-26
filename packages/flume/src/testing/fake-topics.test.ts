@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "bun:test";
+
 import { EventId, Retention, Topic } from "../index";
 import { connectedBroker } from "../test-support/connected-broker";
 import { ordersOwnedBy } from "../test-support/orders-owned-by";

@@ -1,4 +1,5 @@
 import { memoryUsage } from "node:process";
+
 import { gc } from "bun";
 
 export function heapAfterCollection(): number {

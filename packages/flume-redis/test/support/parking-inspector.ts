@@ -1,4 +1,5 @@
 import { SubscriptionAddress } from "@joaofnds/flume/adapter";
+
 import {
 	DEAD_LETTER_FIELD,
 	ENVELOPE_FIELD,

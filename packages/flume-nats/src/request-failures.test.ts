@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+
 import { TopologyLostError } from "@joaofnds/flume";
 import { JetStreamApiCodes, JetStreamApiError } from "@nats-io/jetstream";
 import {
@@ -6,6 +7,7 @@ import {
 	RequestError,
 	TimeoutError,
 } from "@nats-io/transport-node";
+
 import { PublishUndecidedError } from "./publish-undecided-error";
 import {
 	deniedPermission,

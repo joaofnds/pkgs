@@ -7,6 +7,7 @@ import {
 } from "@joaofnds/flume";
 import { MIN_LEASE_MS } from "@joaofnds/flume/adapter/testing";
 import { FakeProbe, RecordingHandler } from "@joaofnds/flume/testing";
+
 import { redisBroker } from "../../src/index";
 import { brokerUrl } from "../broker-url";
 

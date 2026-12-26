@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+
 import { SystemClock } from "@joaofnds/flume";
 import { FakeClock } from "@joaofnds/flume/testing";
+
 import { ConditionUnmetError } from "../src/condition-unmet-error";
 import { elapsed } from "../src/elapsed";
 import { FaultProxy } from "../src/fault-proxy";

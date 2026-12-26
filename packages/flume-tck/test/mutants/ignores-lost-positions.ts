@@ -6,6 +6,7 @@ import {
 	PreparedConsumer,
 	Subscription,
 } from "@joaofnds/flume/adapter";
+
 import { isLoss } from "../is-loss";
 
 export class IgnoresLostPositions extends BrokerDecorator {

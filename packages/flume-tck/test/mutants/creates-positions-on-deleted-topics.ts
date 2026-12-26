@@ -4,6 +4,7 @@ import {
 	TopologyStore,
 } from "@joaofnds/flume/adapter";
 import { FakeServerState } from "@joaofnds/flume/adapter/testing";
+
 import { TopologyStoreDecorator } from "../../src/topology-store-decorator";
 
 export class CreatesPositionsOnDeletedTopics extends TopologyStoreDecorator {

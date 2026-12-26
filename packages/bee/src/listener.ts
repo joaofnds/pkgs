@@ -1,5 +1,7 @@
 import * as assert from "node:assert";
+
 import { OnEvent } from "@nestjs/event-emitter";
+
 import { OnBackgroundEventOptions } from "./types";
 
 export class BeeListener {

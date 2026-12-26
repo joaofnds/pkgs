@@ -7,6 +7,7 @@ import {
 	expect,
 	it,
 } from "bun:test";
+
 import { SystemClock } from "@joaofnds/flume";
 import {
 	elapsed,
@@ -15,6 +16,7 @@ import {
 } from "@joaofnds/flume-test-support";
 import { broadcastThresholdMs } from "@joaofnds/flume/adapter";
 import { MIN_LEASE_MS } from "@joaofnds/flume/adapter/testing";
+
 import { NatsBroker } from "../src/nats-broker";
 import { clusterInspector } from "./support/cluster-inspector";
 import { clusterUrls } from "./support/cluster-urls";

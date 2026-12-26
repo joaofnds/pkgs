@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
+
 import {
 	PublishUnknownError,
 	Retention,
@@ -12,6 +13,7 @@ import {
 	untilStored,
 } from "@joaofnds/flume-test-support";
 import { FakeClock } from "@joaofnds/flume/testing";
+
 import { RedisBroker } from "../src/redis-broker";
 import { topicStreamKey } from "../src/redis-keys";
 import { brokerUrl } from "./broker-url";

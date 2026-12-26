@@ -1,4 +1,5 @@
 import { Bytes, EventId, Topic } from "@joaofnds/flume";
+
 import { BrokerDecorator } from "../src/broker-decorator";
 
 export class HeldBroker extends BrokerDecorator {

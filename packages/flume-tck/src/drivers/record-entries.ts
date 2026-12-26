@@ -4,6 +4,7 @@ import {
 	TopicEntry,
 	TopologyEntryAddress,
 } from "@joaofnds/flume/adapter";
+
 import { ContractViolationError } from "../contract-violation-error";
 import {
 	changedRecordEntry,

@@ -1,5 +1,6 @@
 import { CancelTimer, Clock } from "@joaofnds/flume";
 import { ErrorReply } from "redis";
+
 import { ReadOnlyServerError } from "./read-only-server-error";
 import { CheckedConnection, requireWritable } from "./require-writable";
 import { ServerUnresponsiveError } from "./server-unresponsive-error";

@@ -4,6 +4,7 @@ import {
 	faultUnderLoadScenario,
 	RequestsInFlight,
 } from "@joaofnds/flume-test-support";
+
 import { natsBroker } from "../../src/index";
 import { topicStreamName } from "../../src/nats-names";
 import { JetStreamInspector } from "./jetstream-inspector";

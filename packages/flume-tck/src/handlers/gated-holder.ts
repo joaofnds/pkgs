@@ -1,4 +1,5 @@
 import { Event, EventHandler } from "@joaofnds/flume";
+
 import { Collector } from "../collector";
 import { Gate } from "../gate";
 import { declines } from "./declines";

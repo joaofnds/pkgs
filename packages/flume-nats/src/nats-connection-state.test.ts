@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "bun:test";
+
 import { observedFailure } from "@joaofnds/flume-test-support";
 import {
 	AuthorizationError,
@@ -7,6 +8,7 @@ import {
 	Status,
 	UserAuthenticationExpiredError,
 } from "@nats-io/transport-node";
+
 import { GuardedBrokerProbe } from "./guarded-broker-probe";
 import { NatsConnectionState } from "./nats-connection-state";
 import { FakeStatusFeed } from "./test-support/fake-status-feed";

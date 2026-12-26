@@ -1,5 +1,6 @@
 import { Retention } from "@joaofnds/flume";
 import { MIN_RETENTION_AGE_MS } from "@joaofnds/flume/adapter/testing";
+
 import { assertClaim } from "../assert-claim";
 import { ContractFixture } from "../contract-fixture";
 import { HOUR_MS } from "../hour";

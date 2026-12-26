@@ -7,6 +7,7 @@ import {
 	expect,
 	it,
 } from "bun:test";
+
 import { Retention, SystemClock, SystemRandom } from "@joaofnds/flume";
 import {
 	disposeInTurn,
@@ -24,6 +25,7 @@ import {
 	PermissionViolationError,
 	RequestError,
 } from "@nats-io/transport-node";
+
 import { NatsBroker } from "../src/nats-broker";
 import { consumerName, topicStreamName } from "../src/nats-names";
 import { labelPrintSubscription } from "../src/test-support/label-print-subscription";

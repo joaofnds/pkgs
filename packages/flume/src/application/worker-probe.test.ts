@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+
 import { Subscription } from "../adapter";
 import { DEFAULT_LEASE_MS } from "../domain/subscription";
 import { type Bytes, DeliveryMode } from "../index";

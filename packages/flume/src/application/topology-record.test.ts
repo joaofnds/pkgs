@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+
 import { Topic } from "../domain/topic";
 import { fakeInstance } from "../test-support/fake-instance";
 import { jsonBytes } from "../test-support/json-bytes";

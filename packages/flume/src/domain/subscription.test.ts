@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+
 import { RetryPolicy, Subscription } from "../adapter";
 import {
 	DeliveryMode,

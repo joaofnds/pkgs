@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it } from "bun:test";
+
 import { Topic, TopologyReadRefusedError } from "@joaofnds/flume";
 import { InstancePosition, SubscriptionAddress } from "@joaofnds/flume/adapter";
 import { FakeClock } from "@joaofnds/flume/testing";
+
 import { PositionWatch } from "../src/position-watch";
 import { rejectionOf } from "../src/rejection-of";
 import { observationOf } from "./observation-of";

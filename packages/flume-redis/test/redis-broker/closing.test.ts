@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from "bun:test";
+
 import {
 	BrokerClosedError,
 	CloseIncompleteError,
@@ -17,6 +18,7 @@ import {
 } from "@joaofnds/flume/adapter/testing";
 import { FakeClock } from "@joaofnds/flume/testing";
 import { DisconnectsClientError, SocketClosedUnexpectedlyError } from "redis";
+
 import { RedisBroker } from "../../src/redis-broker";
 import { brokerUrl } from "../broker-url";
 import { holdPublishReplies } from "../support/hold-publish-replies";

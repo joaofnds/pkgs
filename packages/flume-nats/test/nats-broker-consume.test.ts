@@ -7,6 +7,7 @@ import {
 	expect,
 	it,
 } from "bun:test";
+
 import {
 	SystemClock,
 	SystemRandom,
@@ -36,6 +37,7 @@ import {
 } from "@joaofnds/flume/testing";
 import { JetStreamApiError, JetStreamManager } from "@nats-io/jetstream";
 import { PermissionViolationError } from "@nats-io/transport-node";
+
 import { NatsBroker } from "../src/nats-broker";
 import { consumerName, pullSubject, topicStreamName } from "../src/nats-names";
 import { labelPrintSubscription } from "../src/test-support/label-print-subscription";

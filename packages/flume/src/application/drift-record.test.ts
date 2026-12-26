@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "bun:test";
+
 import { TopologyDriftObservation } from "../ports/probe";
 import { DriftRecord } from "./drift-record";
 

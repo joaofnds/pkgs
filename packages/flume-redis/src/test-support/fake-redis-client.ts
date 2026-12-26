@@ -1,5 +1,7 @@
 import { EventEmitter } from "node:events";
+
 import { ErrorReply } from "redis";
+
 import { LinkedConnection } from "../redis-link";
 
 const PRIMARY = "# Replication\r\nrole:master\r\n";

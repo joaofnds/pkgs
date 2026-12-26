@@ -6,10 +6,12 @@ import {
 	expect,
 	it,
 } from "bun:test";
+
 import { INestApplication, Injectable } from "@nestjs/common";
 import { EventEmitter2, EventEmitterModule } from "@nestjs/event-emitter";
 import { Test } from "@nestjs/testing";
 import { Queue } from "bullmq";
+
 import { BeeModule, BeeService, OnBackgroundEvent } from "../src";
 import { BeeTesting } from "../src/testing";
 

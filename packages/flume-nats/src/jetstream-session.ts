@@ -1,5 +1,6 @@
 import { JetStreamClient, JetStreamManager } from "@nats-io/jetstream";
 import { NatsConnection } from "@nats-io/transport-node";
+
 import { NatsConnectionState } from "./nats-connection-state";
 
 export interface JetStreamSession {

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+
 import { checkConfirmation } from "./confirmation-start-check";
 import { replicationInfo } from "./test-support/replication-info";
 import { unreachableReported } from "./test-support/unreachable-reported";

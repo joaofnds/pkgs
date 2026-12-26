@@ -13,6 +13,7 @@ import {
 	createFlumeInstance,
 	Declarer,
 } from "@joaofnds/flume/adapter/testing";
+
 import { redisBroker } from "../../src/redis-broker";
 import { RedisBrokerOptions } from "../../src/redis-broker-options";
 import { brokerUrl } from "../broker-url";

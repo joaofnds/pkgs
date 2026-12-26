@@ -1,4 +1,5 @@
 import { TopologyStore } from "@joaofnds/flume/adapter";
+
 import { TopologyStoreDecorator } from "./topology-store-decorator";
 
 export class StoreWithServerTimeAhead extends TopologyStoreDecorator {

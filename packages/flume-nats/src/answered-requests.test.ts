@@ -1,8 +1,10 @@
 import { describe, expect, it } from "bun:test";
+
 import { TopologyLostError } from "@joaofnds/flume";
 import { rejectionOf } from "@joaofnds/flume-test-support";
 import { FakeClock, FakeRandom } from "@joaofnds/flume/testing";
 import { JetStreamApiCodes } from "@nats-io/jetstream";
+
 import { AnsweredRequests } from "./answered-requests";
 import { FIRST_RESEND_DELAY_MS } from "./jetstream-answers";
 import { apiError } from "./test-support/api-error";

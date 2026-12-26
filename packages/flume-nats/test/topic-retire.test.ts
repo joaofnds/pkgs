@@ -7,6 +7,7 @@ import {
 	expect,
 	it,
 } from "bun:test";
+
 import {
 	DeliveryMode,
 	Retention,
@@ -14,6 +15,7 @@ import {
 	Topic,
 } from "@joaofnds/flume";
 import { FakeClock, RecordingHandler } from "@joaofnds/flume/testing";
+
 import { NatsBroker } from "../src/nats-broker";
 import { JetStreamInspector } from "./support/jetstream-inspector";
 import { OpenedFlumes } from "./support/opened-flumes";

@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+
 import { monitoredLines } from "../monitored-commands";
 import { InspectedServer } from "../support/inspected-server";
 import { connectionKindsSeen, misplacedCommands } from "./connection-kinds";

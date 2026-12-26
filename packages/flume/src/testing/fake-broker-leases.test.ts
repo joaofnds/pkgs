@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "bun:test";
+
 import { type DeliveredMessage, SettlementUnconfirmedError } from "../adapter";
 import { DEFAULT_LEASE_MS, MIN_LEASE_MS } from "../domain/subscription";
 import { acks } from "../test-support/acks";

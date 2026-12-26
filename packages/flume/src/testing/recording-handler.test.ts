@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "bun:test";
+
 import { PermanentFailure } from "../domain/permanent-failure";
 import { orderEvent } from "../test-support/order-event";
 import { rejectionOf } from "../test-support/rejection-of";

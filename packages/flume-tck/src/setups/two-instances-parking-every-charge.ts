@@ -1,6 +1,7 @@
 import { Event, Flume } from "@joaofnds/flume";
 import { MIN_LEASE_MS } from "@joaofnds/flume/adapter/testing";
 import { FakeProbe } from "@joaofnds/flume/testing";
+
 import { CollectingHandler } from "../collecting-handler";
 import { ContractFixture } from "../contract-fixture";
 import { declines } from "../handlers/declines";

@@ -1,4 +1,5 @@
 import { FakeClock, FakeRandom, FakeServer } from "@joaofnds/flume/testing";
+
 import { LongOutageControls } from "../src/long-outage-scenario";
 import { serverBroadcastPositions } from "./server-broadcast-positions";
 import { ServerConnections } from "./server-connections";

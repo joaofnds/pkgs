@@ -19,6 +19,7 @@ import {
 	TopologyEntryAddress,
 	TopologyStore,
 } from "@joaofnds/flume/adapter";
+
 import { DeclaredStreams } from "./declared-streams";
 import { RecordEntries } from "./record-entries";
 import { RedisConnection } from "./redis-connection";

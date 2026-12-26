@@ -1,5 +1,6 @@
 import { DeliveryMode } from "@joaofnds/flume";
 import { FakeProbe } from "@joaofnds/flume/testing";
+
 import { assertClaim } from "../assert-claim";
 import { ContractFixture } from "../contract-fixture";
 import { stoppingWhileHandling } from "../setups/stopping-while-handling";

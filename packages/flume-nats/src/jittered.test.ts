@@ -1,5 +1,7 @@
 import { describe, expect, it } from "bun:test";
+
 import { FakeRandom } from "@joaofnds/flume/testing";
+
 import { jittered } from "./jittered";
 
 describe(jittered, () => {

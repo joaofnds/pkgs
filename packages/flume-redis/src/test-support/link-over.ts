@@ -1,4 +1,5 @@
 import { FakeClock, FakeRandom } from "@joaofnds/flume/testing";
+
 import { RedisLink } from "../redis-link";
 import { FakeRedisClient } from "./fake-redis-client";
 

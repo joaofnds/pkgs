@@ -12,6 +12,7 @@ import {
 	ConnectionOptions,
 	NatsConnection,
 } from "@nats-io/transport-node";
+
 import { JetStreamSession } from "../../src/jetstream-session";
 import { brokerUrl } from "../broker-url";
 

@@ -5,6 +5,7 @@ import {
 	PreparedConsumer,
 	Subscription,
 } from "@joaofnds/flume/adapter";
+
 import { isLoss } from "../is-loss";
 
 export class StarvesRestoredPositions extends BrokerDecorator {

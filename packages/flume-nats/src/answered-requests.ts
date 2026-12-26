@@ -1,6 +1,7 @@
 import { LostResources, TopologyLostError } from "@joaofnds/flume";
 import { FlumeInstance } from "@joaofnds/flume/adapter";
 import { ServerInfo } from "@nats-io/transport-node";
+
 import { maybeMissing, untilAnswered, untilFound } from "./jetstream-answers";
 import { existsWithOtherSettings, isMissing } from "./request-failures";
 

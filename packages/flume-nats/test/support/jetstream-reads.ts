@@ -8,6 +8,7 @@ import {
 import { SubscriptionAddress } from "@joaofnds/flume/adapter";
 import { Envelope } from "@joaofnds/flume/adapter/testing";
 import { JetStreamManager } from "@nats-io/jetstream";
+
 import {
 	consumerName,
 	instancePositionName,

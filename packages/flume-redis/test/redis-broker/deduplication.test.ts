@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
+
 import {
 	EventId,
 	PublishRefusedError,
@@ -13,6 +14,7 @@ import {
 } from "@joaofnds/flume-test-support";
 import { createFlumeInstance, Declarer } from "@joaofnds/flume/adapter/testing";
 import { FakeClock, FakeRandom } from "@joaofnds/flume/testing";
+
 import { RedisBroker } from "../../src/redis-broker";
 import { deduplicationConnectionName } from "../../src/redis-connection-names";
 import {

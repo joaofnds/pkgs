@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "bun:test";
+
 import { nextTurn, rejectionOf } from "@joaofnds/flume-test-support";
 import {
 	extensionIntervalMs,
@@ -9,6 +10,7 @@ import {
 	PermissionViolationError,
 	RequestError,
 } from "@nats-io/transport-node";
+
 import { DeliveryLease } from "./delivery-lease";
 import { FailingRequests } from "./test-support/failing-requests";
 import { UnfencedLease } from "./unfenced-lease";

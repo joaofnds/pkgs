@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { getEventListeners } from "node:events";
+
 import { settlesWithinATurn } from "../test-support/settles-within-a-turn";
 import { FakeClock } from "../testing/fake-clock";
 import { pause } from "./pause";

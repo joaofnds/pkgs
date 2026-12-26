@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+
 import { NodeTimers } from "../src/node-timers";
 import { StubRandom } from "./stub-random";
 

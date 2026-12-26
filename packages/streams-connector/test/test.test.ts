@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { randomUUID } from "node:crypto";
+
 import { StreamsConnectorModule } from "../src";
 import { FakeApp } from "./fake-app";
 import { StreamDriver } from "./stream-driver";

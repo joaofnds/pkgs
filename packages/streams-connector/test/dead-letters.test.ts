@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+
 import { FaultProxy } from "@joaofnds/flume-test-support";
 import { ErrorReply } from "redis";
+
 import { FakeApp } from "./fake-app";
 import { StreamDriver } from "./stream-driver";
 

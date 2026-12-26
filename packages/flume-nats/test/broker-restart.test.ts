@@ -1,10 +1,12 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+
 import { SystemClock, SystemRandom } from "@joaofnds/flume";
 import {
 	FaultProxy,
 	faultUnderLoadScenario,
 	untilInFlight,
 } from "@joaofnds/flume-test-support";
+
 import { natsBroker } from "../src/index";
 import { NatsBroker } from "../src/nats-broker";
 import {

@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 import { runInNewContext } from "node:vm";
+
 import { SweepRefusedError } from "../adapter";
 import {
 	type ConsumerFailure,

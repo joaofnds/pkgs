@@ -5,6 +5,7 @@ import {
 	DeliveredMessage,
 	RunningConsumer,
 } from "@joaofnds/flume/adapter";
+
 import { RecordingBrokerProbe } from "../../src/test-support/recording-broker-probe";
 import { OpenedBrokers } from "./opened-brokers";
 import { RecordingDeliveries } from "./recording-deliveries";

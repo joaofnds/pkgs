@@ -1,6 +1,8 @@
 import { setTimeout } from "node:timers/promises";
+
 import { SetIntervalTicker } from "@joaofnds/throughput";
 import { Inject, Injectable } from "@nestjs/common";
+
 import type { Random } from "./random";
 import { SystemRandom } from "./system-random";
 import { Timers } from "./timers";

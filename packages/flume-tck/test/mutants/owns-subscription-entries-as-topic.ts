@@ -1,5 +1,6 @@
 import { Bytes } from "@joaofnds/flume";
 import { EntryAt, TopologyEntryAddress } from "@joaofnds/flume/adapter";
+
 import {
 	changedRecordEntry,
 	readPresentRecordEntry,

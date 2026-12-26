@@ -1,4 +1,5 @@
 import { Module } from "@nestjs/common";
+
 import { BeeConfig } from "./config";
 import { BeeService } from "./service";
 

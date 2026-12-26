@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from "bun:test";
+
 import { CloseIncompleteError } from "@joaofnds/flume";
 import {
 	ConditionUnmetError,
@@ -6,6 +7,7 @@ import {
 	rejectionOf,
 } from "@joaofnds/flume-test-support";
 import { FakeBroker, FakeClock } from "@joaofnds/flume/testing";
+
 import { ContractFixture } from "../src/contract-fixture";
 import { failingClosesWith } from "./failing-closes-with";
 import { failingFromSecondRead } from "./failing-from-second-read";

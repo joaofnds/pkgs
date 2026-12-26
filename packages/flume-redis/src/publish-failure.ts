@@ -3,6 +3,7 @@ import {
 	PublishRefusedError,
 	PublishRejectedError,
 } from "@joaofnds/flume";
+
 import { clearsByItself, isErrorCode } from "./reply-codes";
 
 export function publishFailureOf(cause: unknown, event: EmittedEvent): unknown {

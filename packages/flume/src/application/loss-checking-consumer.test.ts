@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "bun:test";
+
 import { RunningConsumer } from "../ports/consumer";
 import { TopologyLostError } from "../ports/topology-lost-error";
 import { TopologyReadRefusedError } from "../ports/topology-read-refused-error";

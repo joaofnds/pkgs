@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+
 import {
 	SystemClock,
 	SystemRandom,
@@ -20,6 +21,7 @@ import {
 } from "@joaofnds/flume-test-support";
 import { broadcastThresholdMs } from "@joaofnds/flume/adapter";
 import { PermissionViolationError } from "@nats-io/transport-node";
+
 import { natsBroker } from "../src/index";
 import { NatsBroker } from "../src/nats-broker";
 import { topicStreamName } from "../src/nats-names";

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+
 import {
 	SystemClock,
 	SystemRandom,
@@ -11,6 +12,7 @@ import { TopicDeclaration } from "@joaofnds/flume/adapter";
 import { FakeClock } from "@joaofnds/flume/testing";
 import { jetstreamManager, StorageType } from "@nats-io/jetstream";
 import { connect, TimeoutError } from "@nats-io/transport-node";
+
 import { UNANSWERED_FOR_MS } from "../src/jetstream-answers";
 import { parkingStreamName, parkingSubjects } from "../src/nats-names";
 import { NatsTopologyStore } from "../src/nats-topology-store";

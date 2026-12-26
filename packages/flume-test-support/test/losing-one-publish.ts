@@ -12,6 +12,7 @@ import {
 	Subscription,
 } from "@joaofnds/flume/adapter";
 import { FakeBroker } from "@joaofnds/flume/testing";
+
 import { BrokerDecorator, Deliver } from "../src/broker-decorator";
 
 export class LosingOnePublish extends BrokerDecorator {

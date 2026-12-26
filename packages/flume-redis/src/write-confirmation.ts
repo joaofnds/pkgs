@@ -1,4 +1,5 @@
 import { EmittedEvent, PublishUnknownError } from "@joaofnds/flume";
+
 import { RedisConfirmation } from "./redis-broker-options";
 import { RedisConnection, SOCKET_TIMEOUT_MS } from "./redis-connection";
 

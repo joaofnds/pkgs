@@ -1,6 +1,8 @@
 import { describe, expect, it } from "bun:test";
+
 import { extensionIntervalMs, MAX_LEASE_MS } from "@joaofnds/flume/adapter";
 import { MIN_LEASE_MS } from "@joaofnds/flume/adapter/testing";
+
 import {
 	MAX_PULL_EXPIRY_MS,
 	MIN_PULL_EXPIRY_MS,

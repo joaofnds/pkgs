@@ -7,6 +7,7 @@ import {
 	expect,
 	it,
 } from "bun:test";
+
 import {
 	PublishRefusedError,
 	PublishUnknownError,
@@ -22,6 +23,7 @@ import {
 	rejectionOf,
 } from "@joaofnds/flume-test-support";
 import { createFlumeInstance } from "@joaofnds/flume/adapter/testing";
+
 import { NatsBroker } from "../src/nats-broker";
 import { NatsBrokerOptions } from "../src/nats-broker-options";
 import {

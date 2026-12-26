@@ -1,6 +1,7 @@
 import { Topic } from "@joaofnds/flume";
 import { TopologyStore } from "@joaofnds/flume/adapter";
 import { FakeBroker } from "@joaofnds/flume/testing";
+
 import { TopologyStoreDecorator } from "../../src/topology-store-decorator";
 
 export class KeepsLengthsOfDeletedTopics extends TopologyStoreDecorator {

@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
+
 import { ParkedMessage } from "@joaofnds/flume";
 
 export function parkedWithBody(

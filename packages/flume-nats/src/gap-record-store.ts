@@ -6,6 +6,7 @@ import {
 	SubscriptionGaps,
 } from "@joaofnds/flume/adapter";
 import { StoredMsg } from "@nats-io/jetstream";
+
 import { GapRecord, gapRecordOf, Losses, lossRecordOf } from "./gap-record";
 import { lossesOf, subscriptionGaps } from "./gap-totals";
 import { JetStreamSession } from "./jetstream-session";

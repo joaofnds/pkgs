@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+
 import { SystemClock, SystemRandom } from "@joaofnds/flume";
 import {
 	FaultProxy,
@@ -9,6 +10,7 @@ import {
 import { createFlumeInstance } from "@joaofnds/flume/adapter/testing";
 import { FakeProbe } from "@joaofnds/flume/testing";
 import { ClientOfflineError, SocketClosedUnexpectedlyError } from "redis";
+
 import { RedisBroker } from "../src/redis-broker";
 import { READ_SOCKET_TIMEOUT_MS } from "../src/redis-connection";
 import { readingConnectionName } from "../src/redis-connection-names";

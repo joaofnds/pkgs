@@ -1,5 +1,6 @@
 import { Clock, Flume, Probe, Random } from "@joaofnds/flume";
 import { FakeProbe, RecordingHandler } from "@joaofnds/flume/testing";
+
 import { redisBroker } from "../../src/redis-broker";
 import { RedisBrokerOptions } from "../../src/redis-broker-options";
 import { RecordingBrokerProbe } from "../../src/test-support/recording-broker-probe";

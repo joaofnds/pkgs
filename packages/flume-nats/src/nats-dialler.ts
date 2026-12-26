@@ -2,6 +2,7 @@ import { CloseIncompleteError } from "@joaofnds/flume";
 import { FlumeInstance, untilAborted } from "@joaofnds/flume/adapter";
 import { jetstream, jetstreamManager } from "@nats-io/jetstream";
 import { connect } from "@nats-io/transport-node";
+
 import { DialFailedError } from "./dial-failed-error";
 import { GuardedBrokerProbe } from "./guarded-broker-probe";
 import { NatsSession } from "./jetstream-session";

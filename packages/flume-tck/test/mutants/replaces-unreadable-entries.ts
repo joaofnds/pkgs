@@ -6,6 +6,7 @@ import {
 	TopicEntry,
 	TopologyEntryAddress,
 } from "@joaofnds/flume/adapter";
+
 import { TopologyStoreDecorator } from "../../src/topology-store-decorator";
 
 export class ReplacesUnreadableEntries extends TopologyStoreDecorator {

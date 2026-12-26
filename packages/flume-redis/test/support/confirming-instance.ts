@@ -1,4 +1,5 @@
 import { Flume, Retention } from "@joaofnds/flume";
+
 import { RedisConfirmation } from "../../src/index";
 import { CONFIRMATION_TIMEOUT_MS } from "../../src/write-confirmation";
 import { BillingInstances } from "./billing-instances";

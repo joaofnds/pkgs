@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+
 import { anError } from "../test-support/an-error";
 import { Event } from "./event";
 import { EventId } from "./event-id";

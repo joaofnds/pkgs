@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+
 import * as adapter from "./adapter";
 import * as adapterTesting from "./adapter-testing";
 import * as service from "./index";

@@ -1,4 +1,5 @@
 import { connect } from "@nats-io/transport-node";
+
 import { brokerUrl } from "../broker-url";
 
 const IN_PROCESS = JSON.stringify({

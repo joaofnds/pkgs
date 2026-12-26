@@ -6,8 +6,10 @@ import {
 	expect,
 	it,
 } from "bun:test";
+
 import { SystemClock, Topic, TopologyReadRefusedError } from "@joaofnds/flume";
 import { rejectionOf } from "@joaofnds/flume-test-support";
+
 import { parkingStreamName, topicStreamName } from "../src/nats-names";
 import { NatsRetentionSweep } from "../src/nats-retention-sweep";
 import { ApiRequests } from "./support/api-requests";

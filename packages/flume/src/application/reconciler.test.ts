@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "bun:test";
+
 import { Topic } from "../domain/topic";
 import { TopologyWriteRefusedError } from "../ports/topology-write-refused-error";
 import { agedTopic } from "../test-support/aged-topic";

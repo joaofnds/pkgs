@@ -1,4 +1,5 @@
 import { FailureObservation } from "@joaofnds/flume";
+
 import { BrokerProbe } from "../broker-probe";
 
 type ConnectionEvent = "connected" | "disconnected" | "reconnected";

@@ -1,4 +1,5 @@
 import { Topic } from "@joaofnds/flume";
+
 import { TotalsByConsumer, totalsWith } from "./gap-totals";
 import { JetStreamSession } from "./jetstream-session";
 import { listedConsumers } from "./listed-consumers";

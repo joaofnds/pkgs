@@ -7,6 +7,7 @@ import {
 	TopicDeclaration,
 	TopologyEntryAddress,
 } from "@joaofnds/flume/adapter";
+
 import { TopologyStoreDecorator } from "../../src/topology-store-decorator";
 
 export class WritesEntriesOnlyForCreatedResources extends TopologyStoreDecorator {

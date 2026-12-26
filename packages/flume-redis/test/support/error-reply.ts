@@ -1,4 +1,5 @@
 import { expect } from "bun:test";
+
 import { SimpleError } from "redis";
 
 export function errorReply(code: string): unknown {

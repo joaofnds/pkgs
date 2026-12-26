@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+
 import {
 	SystemClock,
 	SystemRandom,
@@ -21,6 +22,7 @@ import {
 } from "@joaofnds/flume-test-support";
 import { broadcastThresholdMs } from "@joaofnds/flume/adapter";
 import { sweepPeriodMs } from "@joaofnds/flume/adapter/testing";
+
 import { RedisBroker, redisBroker } from "../src/redis-broker";
 import {
 	READ_SOCKET_TIMEOUT_MS,

@@ -6,6 +6,7 @@ import {
 	PresentPosition,
 	PresentTopic,
 } from "@joaofnds/flume/adapter";
+
 import { BrokerServer } from "../profile";
 import { ConditionWait } from "../wait";
 import { CaseNames, NAMESPACE, SubscriptionOptions } from "./case-names";

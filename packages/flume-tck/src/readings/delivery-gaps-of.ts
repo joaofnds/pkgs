@@ -1,4 +1,5 @@
 import { Flume } from "@joaofnds/flume";
+
 import { DeliveryGaps, NO_GAP } from "./delivery-gaps";
 
 export function deliveryGapsOf(app: Flume, subscription: string): DeliveryGaps {

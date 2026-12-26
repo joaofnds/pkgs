@@ -1,7 +1,9 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
+
 import { Bytes, EventId, SystemClock, SystemRandom } from "@joaofnds/flume";
 import { pollUntil } from "@joaofnds/flume-test-support";
 import { DEFAULT_LEASE_MS } from "@joaofnds/flume/adapter/testing";
+
 import { RedisBroker } from "../../src/redis-broker";
 import { parkingStreamKey, redriveStreamKey } from "../../src/redis-keys";
 import { DeliveryGate } from "../support/delivery-gate";

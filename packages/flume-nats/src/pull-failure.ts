@@ -3,6 +3,7 @@ import {
 	InvalidArgumentError,
 	PermissionViolationError,
 } from "@nats-io/transport-node";
+
 import { isMissing } from "./request-failures";
 
 export type PullFailure = "lost" | "permission" | "permanent" | "transient";

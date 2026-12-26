@@ -5,6 +5,7 @@ import {
 	SubscriptionHealth,
 } from "@joaofnds/flume";
 import { MIN_LEASE_MS } from "@joaofnds/flume/adapter/testing";
+
 import { ContractFixture } from "../contract-fixture";
 import { SHORTEST_WINDOW } from "../shortest-retention";
 

@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+
 import { SystemClock, SystemRandom } from "@joaofnds/flume";
 import {
 	EVENT_ID_BYTES,
@@ -9,6 +10,7 @@ import {
 } from "@joaofnds/flume-test-support";
 import { PUBLISH_WINDOW_MAX_COUNT } from "@joaofnds/flume/adapter/testing";
 import { createClient } from "redis";
+
 import { redisBroker } from "../../src/index";
 import { RedisBroker } from "../../src/redis-broker";
 import { brokerUrl } from "../broker-url";

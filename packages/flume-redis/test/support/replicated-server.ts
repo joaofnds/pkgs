@@ -1,6 +1,8 @@
 import { join } from "node:path";
+
 import { SystemRandom } from "@joaofnds/flume";
 import { RedisReplication } from "@joaofnds/flume-test-support";
+
 import { InspectedServer } from "./inspected-server";
 
 const REPLICATION_FILE = join(

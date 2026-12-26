@@ -4,6 +4,7 @@ import {
 } from "@joaofnds/flume";
 import { SweepRefusedError } from "@joaofnds/flume/adapter";
 import { ErrorReply } from "redis";
+
 import { clearsByItself, isErrorCode } from "./reply-codes";
 
 interface AskedConnection {

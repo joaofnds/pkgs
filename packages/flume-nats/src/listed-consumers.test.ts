@@ -1,5 +1,7 @@
 import { describe, expect, it } from "bun:test";
+
 import { rejectionOf } from "@joaofnds/flume-test-support";
+
 import { ConsumerListIncompleteError } from "./consumer-list-incomplete-error";
 import { listedConsumers } from "./listed-consumers";
 import { FakeConsumerList } from "./test-support/fake-consumer-list";

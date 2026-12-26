@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it } from "bun:test";
+
 import { rejectionOf } from "@joaofnds/flume-test-support";
 import { FakeClock, FakeRandom } from "@joaofnds/flume/testing";
 import { WatchError } from "redis";
+
 import { RedisTransactions } from "./redis-transactions";
 import { ContendedCommits } from "./test-support/contended-commits";
 import { RecordingConnection } from "./test-support/recording-connection";

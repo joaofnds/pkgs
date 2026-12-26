@@ -1,4 +1,5 @@
 import { Clock } from "@joaofnds/flume";
+
 import { DeduplicationWaitExceededError } from "./deduplication-wait-exceeded-error";
 import { WatchingConnection } from "./watching-connection";
 

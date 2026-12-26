@@ -3,6 +3,7 @@ import {
 	TopologyEntryAddress,
 	TopologyStore,
 } from "@joaofnds/flume/adapter";
+
 import { TopologyStoreDecorator } from "../src/topology-store-decorator";
 
 export class RefusedReplacements extends TopologyStoreDecorator {

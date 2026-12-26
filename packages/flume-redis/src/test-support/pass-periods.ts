@@ -1,4 +1,5 @@
 import { FakeClock } from "@joaofnds/flume/testing";
+
 import { CHECK_INTERVAL_MS } from "../redis-liveness";
 import { passOn } from "./pass-on";
 

@@ -6,6 +6,7 @@ import {
 	expect,
 	it,
 } from "bun:test";
+
 import { SystemClock } from "@joaofnds/flume";
 import {
 	ConditionUnmetError,
@@ -17,6 +18,7 @@ import {
 	ConnectionError,
 	TimeoutError,
 } from "@nats-io/transport-node";
+
 import { clusterInspector } from "./support/cluster-inspector";
 import { startedCluster } from "./support/started-cluster";
 import { StreamLeaders } from "./support/stream-leaders";

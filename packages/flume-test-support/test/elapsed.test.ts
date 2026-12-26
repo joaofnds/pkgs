@@ -1,5 +1,7 @@
 import { describe, expect, it } from "bun:test";
+
 import { FakeClock } from "@joaofnds/flume/testing";
+
 import { elapsed } from "../src/elapsed";
 
 describe(elapsed, () => {

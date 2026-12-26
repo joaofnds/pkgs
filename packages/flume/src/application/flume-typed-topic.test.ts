@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { runInNewContext } from "node:vm";
+
 import { DeliveryMode, Event, EventId, Flume, Topic } from "../index";
 import { chargeEntry } from "../test-support/charge-entry";
 import { Deployment } from "../test-support/deployment";

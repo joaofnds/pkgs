@@ -1,4 +1,5 @@
 import { Event } from "@joaofnds/flume";
+
 import { fails } from "./fails";
 
 export async function failsFirstAttempt({

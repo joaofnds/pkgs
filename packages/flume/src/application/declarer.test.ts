@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "bun:test";
+
 import { DeliveryMode } from "../domain/delivery-mode";
 import { Retention } from "../domain/retention";
 import { Topic } from "../domain/topic";

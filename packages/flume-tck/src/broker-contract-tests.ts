@@ -1,5 +1,7 @@
 import { describe, it } from "bun:test";
+
 import { Broker } from "@joaofnds/flume/adapter";
+
 import { CaseGroups, casesFor } from "./contract-cases";
 import { BrokerProfile } from "./profile";
 import { runContractCase } from "./run-contract-case";

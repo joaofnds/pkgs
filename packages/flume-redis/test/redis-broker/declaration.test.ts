@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
+
 import { EventId, SystemClock, SystemRandom } from "@joaofnds/flume";
 import { rejectionOf } from "@joaofnds/flume-test-support";
 import {
@@ -8,6 +9,7 @@ import {
 	DEFAULT_PARKING_AGE_MS,
 } from "@joaofnds/flume/adapter/testing";
 import { FakeClock } from "@joaofnds/flume/testing";
+
 import { RedisBroker } from "../../src/redis-broker";
 import { UnexpectedRedisTypeError } from "../../src/unexpected-redis-type-error";
 import { declaration } from "../support/declaration";

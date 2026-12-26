@@ -1,5 +1,6 @@
 import { SubscriptionHealth } from "@joaofnds/flume";
 import { FakeProbe } from "@joaofnds/flume/testing";
+
 import { ContractFixture } from "../contract-fixture";
 import { SHORTEST_WINDOW_SWEEP_PERIOD_MS } from "../sweep-period";
 import { recreateCharge } from "./recreate-charge";

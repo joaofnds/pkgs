@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+
 import {
 	SystemClock,
 	TopologyReadRefusedError,
@@ -7,6 +8,7 @@ import {
 import { rejectionOf } from "@joaofnds/flume-test-support";
 import { SweepRefusedError } from "@joaofnds/flume/adapter";
 import { FakeClock } from "@joaofnds/flume/testing";
+
 import {
 	parkingStreamKey,
 	sweepLockKey,

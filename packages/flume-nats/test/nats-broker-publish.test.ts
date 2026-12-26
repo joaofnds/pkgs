@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
+
 import {
 	EventId,
 	PublishRefusedError,
@@ -17,6 +18,7 @@ import { Declarer } from "@joaofnds/flume/adapter/testing";
 import { FakeClock } from "@joaofnds/flume/testing";
 import { JetStreamApiError } from "@nats-io/jetstream";
 import { RequestError, TimeoutError } from "@nats-io/transport-node";
+
 import { NatsBroker } from "../src/nats-broker";
 import { topicSubject } from "../src/nats-names";
 import { IN_PROCESS_RETRY_DELAY_MS } from "../src/repeated-while-in-process";

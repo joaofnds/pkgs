@@ -1,6 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+
 import { rejectionOf } from "@joaofnds/flume-test-support";
 import { ParkedExpiry, SweepRefusedError } from "@joaofnds/flume/adapter";
+
 import { sweepIntentKey, topicStreamKey } from "../../src/redis-keys";
 import { RedisRetentionSweep } from "../../src/redis-retention-sweep";
 import { TransactionContendedError } from "../../src/transaction-contended-error";

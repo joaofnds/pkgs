@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+
 import {
 	EmittedEvent,
 	EventId,
@@ -7,6 +8,7 @@ import {
 	Topic,
 } from "@joaofnds/flume";
 import { ErrorReply } from "redis";
+
 import { publishFailureOf } from "./publish-failure";
 
 const event: EmittedEvent = {

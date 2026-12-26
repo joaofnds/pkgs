@@ -1,4 +1,5 @@
 import { expect } from "bun:test";
+
 import { EmittedEvent, PublishRefusedError } from "@joaofnds/flume";
 
 export function refusedEmit(reason: string, event: EmittedEvent): unknown {

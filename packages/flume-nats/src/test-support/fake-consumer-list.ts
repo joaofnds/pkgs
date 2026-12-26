@@ -1,5 +1,6 @@
 import { ConsumerInfo } from "@nats-io/jetstream";
 import { Msg, NatsConnection } from "@nats-io/transport-node";
+
 import { StubJsonReply } from "./stub-json-reply";
 
 interface ListingRequest {

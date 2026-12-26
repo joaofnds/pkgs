@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
+
 import {
 	BrokerClosedError,
 	CloseIncompleteError,
@@ -28,6 +29,7 @@ import {
 	tokenAuthenticator,
 	usernamePasswordAuthenticator,
 } from "@nats-io/transport-node";
+
 import { DialFailedError } from "../src/dial-failed-error";
 import { NatsBroker } from "../src/nats-broker";
 import { NatsBrokerAlreadyConnectedError } from "../src/nats-broker-already-connected-error";

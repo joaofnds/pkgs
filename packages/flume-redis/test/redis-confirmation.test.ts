@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
+
 import {
 	PublishUnknownError,
 	SystemClock,
@@ -6,6 +7,7 @@ import {
 	Topic,
 } from "@joaofnds/flume";
 import { rejectionOf } from "@joaofnds/flume-test-support";
+
 import { AppendOnlyFileRequiredError } from "../src/append-only-file-required-error";
 import { RedisBroker } from "../src/redis-broker";
 import { RedisConfirmation } from "../src/redis-broker-options";

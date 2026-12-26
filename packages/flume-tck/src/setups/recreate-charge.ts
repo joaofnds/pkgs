@@ -1,4 +1,5 @@
 import { Flume, SubscriptionHealth } from "@joaofnds/flume";
+
 import { ContractFixture } from "../contract-fixture";
 import { InstanceOptions } from "../drivers/case-instances";
 import { SHORTEST_WINDOW } from "../shortest-retention";

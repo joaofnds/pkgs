@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "bun:test";
+
 import { SetIntervalTicker } from "./set-interval-ticker";
 
 describe(SetIntervalTicker, () => {

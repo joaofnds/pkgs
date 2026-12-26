@@ -3,6 +3,7 @@ import { BrokerServer } from "@joaofnds/flume-tck";
 import { FaultProxy, holdRedisRepliesFrom } from "@joaofnds/flume-test-support";
 import { Subscription } from "@joaofnds/flume/adapter";
 import { createClient } from "redis";
+
 import { redisBroker } from "../../src/index";
 import { READ_SOCKET_TIMEOUT_MS } from "../../src/redis-connection";
 import {

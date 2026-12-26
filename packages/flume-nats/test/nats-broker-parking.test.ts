@@ -7,6 +7,7 @@ import {
 	expect,
 	it,
 } from "bun:test";
+
 import {
 	SystemClock,
 	SystemRandom,
@@ -28,6 +29,7 @@ import {
 } from "@joaofnds/flume/adapter";
 import { Declarer } from "@joaofnds/flume/adapter/testing";
 import { FakeClock } from "@joaofnds/flume/testing";
+
 import { NatsBroker } from "../src/nats-broker";
 import { TOPOLOGY_STREAM } from "../src/nats-names";
 import {

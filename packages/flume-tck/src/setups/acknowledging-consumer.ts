@@ -1,4 +1,5 @@
 import { DeliveredMessage, RunningConsumer } from "@joaofnds/flume/adapter";
+
 import { Collector } from "../collector";
 import { ContractFixture } from "../contract-fixture";
 import { SubscriptionOptions } from "../drivers/case-names";

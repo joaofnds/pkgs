@@ -1,5 +1,6 @@
 import { Topic } from "@joaofnds/flume";
 import { SHORTEST_PERIOD_SHARE, TopicSweep } from "@joaofnds/flume/adapter";
+
 import { LIVE_INTENT_PERIODS } from "../../src/sweep-timing";
 
 export const PERIOD_MS = 60_000;

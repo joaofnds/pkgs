@@ -4,6 +4,7 @@ import {
 	RetentionSweep,
 	SubscriptionAddress,
 } from "@joaofnds/flume/adapter";
+
 import { RetentionSweepDecorator } from "./retention-sweep-decorator";
 
 export interface RetentionTaps {

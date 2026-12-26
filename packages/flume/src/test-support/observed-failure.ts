@@ -1,4 +1,5 @@
 import { expect } from "bun:test";
+
 import { FailureObservation } from "../ports/failure-observation";
 
 export function observedFailure({

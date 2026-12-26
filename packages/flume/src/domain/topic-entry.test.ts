@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+
 import { TopicDeclaration, TopicEntry } from "../adapter";
 import { Retention, Topic } from "../index";
 import { anError } from "../test-support/an-error";

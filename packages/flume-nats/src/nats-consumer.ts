@@ -13,6 +13,7 @@ import {
 	PreparedConsumer,
 	Subscription,
 } from "@joaofnds/flume/adapter";
+
 import { LossReportingPublisher } from "./loss-reporting-publisher";
 import { NatsConnectionState } from "./nats-connection-state";
 import { ParkingPublisher } from "./nats-delivered-message";

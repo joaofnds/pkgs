@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+
 import { FakeClock } from "../testing/fake-clock";
 import { Deadline } from "./deadline";
 

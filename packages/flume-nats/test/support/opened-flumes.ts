@@ -1,5 +1,6 @@
 import { Clock, Flume, Probe, Random } from "@joaofnds/flume";
 import { FakeProbe } from "@joaofnds/flume/testing";
+
 import { natsBroker } from "../../src/index";
 import { NatsBrokerOptions } from "../../src/nats-broker-options";
 import { brokerUrl } from "../broker-url";

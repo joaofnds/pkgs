@@ -7,6 +7,7 @@ import {
 	Topic,
 } from "@joaofnds/flume";
 import { Publisher } from "@joaofnds/flume/adapter";
+
 import { NatsSession } from "./jetstream-session";
 import { topicStreamName, topicSubject } from "./nats-names";
 import {

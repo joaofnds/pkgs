@@ -5,6 +5,7 @@ import {
 	SubscriptionHealth,
 } from "@joaofnds/flume";
 import { FakeProbe } from "@joaofnds/flume/testing";
+
 import { CollectingHandler } from "../collecting-handler";
 import { ContractFixture } from "../contract-fixture";
 

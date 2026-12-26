@@ -1,5 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+
 import { SystemRandom } from "@joaofnds/flume";
+
 import { RedisConnection } from "../../src/redis-connection";
 import { trimAcknowledged } from "../../src/trim-acknowledged";
 import { InspectedServer } from "../support/inspected-server";

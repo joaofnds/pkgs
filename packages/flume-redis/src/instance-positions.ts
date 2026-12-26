@@ -6,6 +6,7 @@ import {
 	PositionObservation,
 	SweepPermissions,
 } from "@joaofnds/flume/adapter";
+
 import { RedisConnection } from "./redis-connection";
 import { topicStreamKey } from "./redis-keys";
 import {

@@ -4,6 +4,7 @@ import {
 	SubscriptionBacklog,
 } from "@joaofnds/flume/adapter";
 import { ConsumerInfo, JetStreamManager } from "@nats-io/jetstream";
+
 import { declaredSubscriptions } from "./declared-subscriptions";
 import { maybeMissing } from "./jetstream-answers";
 import {

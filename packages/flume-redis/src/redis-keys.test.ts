@@ -1,6 +1,8 @@
 import { describe, expect, it } from "bun:test";
+
 import { EventId, Topic } from "@joaofnds/flume";
 import { SubscriptionAddress } from "@joaofnds/flume/adapter";
+
 import {
 	acknowledgedTrimKey,
 	groupName,

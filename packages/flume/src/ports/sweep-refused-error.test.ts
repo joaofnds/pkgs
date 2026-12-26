@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+
 import { SweepRefusedError } from "./sweep-refused-error";
 
 describe(SweepRefusedError, () => {

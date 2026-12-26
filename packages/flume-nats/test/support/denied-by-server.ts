@@ -1,4 +1,5 @@
 import { expect } from "bun:test";
+
 import {
 	PermissionViolationError,
 	RequestError,

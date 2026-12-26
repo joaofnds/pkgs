@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+
 import { sweepPeriodMs } from "@joaofnds/flume/adapter/testing";
 import { FakeClock, FakeRandom, FakeServer } from "@joaofnds/flume/testing";
+
 import { DeliveryLedger } from "../src/delivery-ledger";
 import {
 	positionOf,

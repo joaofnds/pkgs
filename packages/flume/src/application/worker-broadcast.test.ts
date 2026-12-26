@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+
 import { Subscription } from "../adapter";
 import { PermanentFailure } from "../domain/permanent-failure";
 import { DeliveryMode, TopologyReadRefusedError } from "../index";

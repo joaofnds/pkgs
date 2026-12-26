@@ -3,6 +3,7 @@ import {
 	RetentionSweep,
 	SubscriptionAddress,
 } from "@joaofnds/flume/adapter";
+
 import { maybeGapsOf } from "./maybe-gaps-of";
 
 export async function maybeTotalsOf(

@@ -4,6 +4,7 @@ import {
 	Payload,
 	RequestOptions,
 } from "@nats-io/transport-node";
+
 import { StubReply } from "./stub-reply";
 
 export class SpyRequests implements Pick<NatsConnection, "request"> {

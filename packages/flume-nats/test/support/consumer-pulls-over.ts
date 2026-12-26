@@ -1,5 +1,6 @@
 import { Clock } from "@joaofnds/flume";
 import { NatsConnection } from "@nats-io/transport-node";
+
 import { ConsumerPulls, PullKind } from "../../src/consumer-pulls";
 
 export function consumerPullsOver(

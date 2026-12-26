@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "bun:test";
+
 import {
 	EmittedEvent,
 	EventId,
@@ -6,6 +7,7 @@ import {
 	Topic,
 } from "@joaofnds/flume";
 import { nextTurn, rejectionOf } from "@joaofnds/flume-test-support";
+
 import { WriteConfirmation } from "./write-confirmation";
 
 const event: EmittedEvent = {

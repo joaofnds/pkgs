@@ -6,6 +6,7 @@ import {
 	expect,
 	it,
 } from "bun:test";
+
 import { SystemClock, SystemRandom, Topic } from "@joaofnds/flume";
 import { atMost, rejectionOf } from "@joaofnds/flume-test-support";
 import { SweepRefusedError } from "@joaofnds/flume/adapter";
@@ -14,6 +15,7 @@ import {
 	PermissionViolationError,
 	RequestError,
 } from "@nats-io/transport-node";
+
 import { topicStreamName } from "../src/nats-names";
 import { NatsRetentionSweep } from "../src/nats-retention-sweep";
 import { asUser } from "./support/as-user";

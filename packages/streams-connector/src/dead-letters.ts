@@ -1,4 +1,5 @@
 import { Injectable } from "@nestjs/common";
+
 import { RedisConnection } from "./connection";
 import { StreamsConnectorOptions } from "./options";
 import { Message } from "./types";

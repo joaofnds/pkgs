@@ -1,6 +1,7 @@
 import { Topic } from "@joaofnds/flume";
 import { ParkedExpiry } from "@joaofnds/flume/adapter";
 import { StreamAPI } from "@nats-io/jetstream";
+
 import {
 	maybeSubscriptionOfConsumer,
 	parkingStreamName,

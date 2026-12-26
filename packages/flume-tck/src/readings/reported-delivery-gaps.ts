@@ -1,5 +1,6 @@
 import { GapCount, GapObservation } from "@joaofnds/flume";
 import { FakeProbe } from "@joaofnds/flume/testing";
+
 import { DeliveryGaps } from "./delivery-gaps";
 
 export function reportedDeliveryGaps(

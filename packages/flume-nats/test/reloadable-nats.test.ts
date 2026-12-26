@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
 import { SystemClock } from "@joaofnds/flume";
 import { ConditionUnmetError, rejectionOf } from "@joaofnds/flume-test-support";
 import {
@@ -10,6 +11,7 @@ import {
 	NatsConnection,
 	PermissionViolationError,
 } from "@nats-io/transport-node";
+
 import { docker } from "./support/docker";
 import { ReloadableNats } from "./support/reloadable-nats";
 import { subscriptionOutcome } from "./support/subscription-outcome";

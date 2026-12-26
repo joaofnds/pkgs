@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+
 import { StopFailedError } from "../index";
 
 describe(StopFailedError, () => {

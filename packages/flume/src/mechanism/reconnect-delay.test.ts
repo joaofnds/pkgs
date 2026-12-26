@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+
 import { reconnectDelayMs } from "../adapter";
 import { FakeRandom } from "../testing/fake-random";
 

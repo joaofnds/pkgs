@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+
 import { Subscription } from "../adapter";
 import { MAX_PAYLOAD_BYTES } from "../domain/frame-limits";
 import { Topic } from "../index";

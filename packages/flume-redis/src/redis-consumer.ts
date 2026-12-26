@@ -13,6 +13,7 @@ import {
 	reconnectDelayMs,
 	Subscription,
 } from "@joaofnds/flume/adapter";
+
 import { RedeliveryCheck } from "./redelivery-check";
 import { RedisConnection, RedisReadingConnection } from "./redis-connection";
 import { RedisDeliveredMessage } from "./redis-delivered-message";

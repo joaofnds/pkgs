@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+
 import { GuardedBrokerProbe } from "./guarded-broker-probe";
 import { RecordingBrokerProbe } from "./test-support/recording-broker-probe";
 import { withLastCredentials } from "./with-last-credentials";

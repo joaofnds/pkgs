@@ -5,6 +5,7 @@ import {
 	Subscription,
 	SubscriptionAddress,
 } from "@joaofnds/flume/adapter";
+
 import { groupName, maybeSubscriptionOfGroup } from "./redis-keys";
 
 const COMPETING_CONSUMER = "competing";

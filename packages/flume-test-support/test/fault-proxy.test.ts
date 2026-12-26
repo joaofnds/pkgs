@@ -7,7 +7,9 @@ import {
 	expect,
 	it,
 } from "bun:test";
+
 import { SystemClock } from "@joaofnds/flume";
+
 import { FaultProxy } from "../src/fault-proxy";
 import { pollUntil } from "../src/poll-until";
 import { EchoClient } from "./echo-client";

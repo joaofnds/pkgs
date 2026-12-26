@@ -1,5 +1,6 @@
 import { Clock } from "@joaofnds/flume";
 import { FakeClock } from "@joaofnds/flume/testing";
+
 import { RedisDeduplicationPool } from "../redis-deduplication-pool";
 import { SpyLink } from "./spy-link";
 

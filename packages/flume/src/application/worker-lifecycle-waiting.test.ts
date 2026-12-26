@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+
 import { PreparedConsumer } from "../adapter";
 import {
 	type SubscriptionHealth,

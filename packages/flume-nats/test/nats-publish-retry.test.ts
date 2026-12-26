@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+
 import {
 	PublishUnknownError,
 	Retention,
@@ -11,6 +12,7 @@ import {
 	rejectionOf,
 	untilStored,
 } from "@joaofnds/flume-test-support";
+
 import { NatsBroker } from "../src/nats-broker";
 import { topicStreamName, topicSubject } from "../src/nats-names";
 import { brokerUrl } from "./broker-url";

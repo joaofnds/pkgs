@@ -5,6 +5,7 @@ import {
 	RunningConsumer,
 } from "@joaofnds/flume/adapter";
 import { consume, Declarer } from "@joaofnds/flume/adapter/testing";
+
 import { ReceivedDelivery } from "../../src/test-support/received-delivery";
 import { declaration } from "./declaration";
 import { uniqueTestTopic } from "./unique-test-topic";

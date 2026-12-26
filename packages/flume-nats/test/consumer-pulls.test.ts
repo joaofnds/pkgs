@@ -7,11 +7,13 @@ import {
 	expect,
 	it,
 } from "bun:test";
+
 import { SystemRandom } from "@joaofnds/flume";
 import { rejectionOf } from "@joaofnds/flume-test-support";
 import { FakeClock } from "@joaofnds/flume/testing";
 import { AckPolicy } from "@nats-io/jetstream";
 import { headers, nanos, TimeoutError } from "@nats-io/transport-node";
+
 import { ConsumerPulls } from "../src/consumer-pulls";
 import { pullSubject } from "../src/nats-names";
 import { Pull } from "../src/pull-source";

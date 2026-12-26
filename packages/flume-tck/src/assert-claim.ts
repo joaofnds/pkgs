@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
+
 import { ContractViolationError } from "./contract-violation-error";
 
 export function assertClaim<T>(props: {

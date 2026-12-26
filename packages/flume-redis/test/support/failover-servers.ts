@@ -1,4 +1,5 @@
 import { join } from "node:path";
+
 import { Clock, Random, Topic } from "@joaofnds/flume";
 import {
 	elapsed,
@@ -7,6 +8,7 @@ import {
 	RedisReplication,
 } from "@joaofnds/flume-test-support";
 import { createClient } from "redis";
+
 import { parkingStreamKey, topicStreamKey } from "../../src/redis-keys";
 import { billingSubscription } from "./billing-subscription";
 import { maxmemoryNear } from "./maxmemory-near";

@@ -6,9 +6,11 @@ import {
 	expect,
 	it,
 } from "bun:test";
+
 import { SystemClock, Topic } from "@joaofnds/flume";
 import { atMost, pollUntil, rejectionOf } from "@joaofnds/flume-test-support";
 import { FakeClock } from "@joaofnds/flume/testing";
+
 import { LOSS_RETRY_DELAY_MS } from "../src/gap-record-store";
 import { LossRecordContendedError } from "../src/loss-record-contended-error";
 import { lossRecordSubject } from "../src/nats-names";

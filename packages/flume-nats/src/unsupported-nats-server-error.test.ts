@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+
 import { UnsupportedNatsServerError } from "./unsupported-nats-server-error";
 
 describe(UnsupportedNatsServerError, () => {

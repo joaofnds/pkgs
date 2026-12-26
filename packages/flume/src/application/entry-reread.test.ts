@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "bun:test";
+
 import { DEFAULT_RETENTION_AGE_MS } from "../domain/retention";
 import { elapse } from "../test-support/elapse";
 import { fakeInstance } from "../test-support/fake-instance";

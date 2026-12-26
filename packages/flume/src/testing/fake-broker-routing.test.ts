@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+
 import { DeliveredMessage } from "../adapter";
 import { DEFAULT_LEASE_MS } from "../domain/subscription";
 import { DeliveryMode, EventId, Retention, Topic } from "../index";

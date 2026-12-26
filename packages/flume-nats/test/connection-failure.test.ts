@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+
 import { SystemClock, SystemRandom } from "@joaofnds/flume";
 import {
 	dropNatsPublishes,
@@ -11,6 +12,7 @@ import {
 	PUBLISH_WINDOW_MAX_COUNT,
 } from "@joaofnds/flume/adapter/testing";
 import { TimeoutError } from "@nats-io/transport-node";
+
 import { NatsBroker } from "../src/nats-broker";
 import {
 	consumerName,

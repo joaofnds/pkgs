@@ -5,6 +5,7 @@ import {
 } from "@joaofnds/flume/adapter";
 import { AckPolicy, ConsumerConfig, ConsumerInfo } from "@nats-io/jetstream";
 import { millis, nanos } from "@nats-io/transport-node";
+
 import { UNLIMITED } from "./unlimited";
 
 const UNSET = "unset";

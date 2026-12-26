@@ -1,4 +1,5 @@
 import { StringDecoder } from "node:string_decoder";
+
 import { ConnectionPair } from "./connection-pair";
 
 interface RequestStream {

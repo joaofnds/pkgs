@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
+
 import {
 	PublishRefusedError,
 	PublishUnknownError,
@@ -6,6 +7,7 @@ import {
 	Topic,
 } from "@joaofnds/flume";
 import { rejectionOf, runThenCleanUp } from "@joaofnds/flume-test-support";
+
 import { RedisBroker } from "../../src/redis-broker";
 import { topicStreamKey } from "../../src/redis-keys";
 import { BillingInstances } from "../support/billing-instances";

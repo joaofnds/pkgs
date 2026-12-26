@@ -1,5 +1,6 @@
 import { GapCount, Topic } from "@joaofnds/flume";
 import { SubscriptionAddress, SweptGap } from "@joaofnds/flume/adapter";
+
 import { maybeSubscriptionOfPosition } from "./redis-position";
 import { StreamId } from "./stream-id";
 import { PENDING_LISTED } from "./sweep-chunk";

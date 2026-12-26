@@ -7,6 +7,7 @@ import {
 	expect,
 	it,
 } from "bun:test";
+
 import {
 	DeliveryMode,
 	Flume,
@@ -17,6 +18,7 @@ import {
 import { pollUntil } from "@joaofnds/flume-test-support";
 import { SubscriptionAddress } from "@joaofnds/flume/adapter";
 import { FakeProbe, RecordingHandler } from "@joaofnds/flume/testing";
+
 import { NatsBroker } from "../src/nats-broker";
 import {
 	parkingStreamName,

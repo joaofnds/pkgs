@@ -6,6 +6,7 @@ import {
 	pollUntil,
 } from "@joaofnds/flume-test-support";
 import { FakeClock, FakeProbe } from "@joaofnds/flume/testing";
+
 import { NatsBroker } from "../../src/nats-broker";
 import { topicStreamName } from "../../src/nats-names";
 import { RecordingBrokerProbe } from "../../src/test-support/recording-broker-probe";

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+
 import { SubscriptionEntry } from "../domain/subscription-entry";
 import { ordersSubscription } from "../test-support/orders-subscription";
 import { recordedTerms } from "./recorded-terms";

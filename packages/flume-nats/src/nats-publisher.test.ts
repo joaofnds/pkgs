@@ -1,7 +1,9 @@
 import { describe, expect, it } from "bun:test";
+
 import { EventId, PublishRefusedError, Topic } from "@joaofnds/flume";
 import { nextTurn, rejectionOf } from "@joaofnds/flume-test-support";
 import { TimeoutError } from "@nats-io/transport-node";
+
 import { GuardedBrokerProbe } from "./guarded-broker-probe";
 import { NatsConnectionState } from "./nats-connection-state";
 import { NatsPublisher } from "./nats-publisher";

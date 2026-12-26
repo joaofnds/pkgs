@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+
 import { latencySummary } from "../src/latency-summary";
 
 describe(latencySummary, () => {

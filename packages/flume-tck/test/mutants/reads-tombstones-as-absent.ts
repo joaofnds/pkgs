@@ -1,4 +1,5 @@
 import { StoredEntry, TopologyEntryAddress } from "@joaofnds/flume/adapter";
+
 import { readRecordEntry } from "../../src/record-entry";
 import { TopologyStoreDecorator } from "../../src/topology-store-decorator";
 

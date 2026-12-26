@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it } from "bun:test";
+
 import { FakeClock } from "@joaofnds/flume/testing";
+
 import { ReadOnlyServerError } from "./read-only-server-error";
 import { CHECK_INTERVAL_MS, RedisLiveness } from "./redis-liveness";
 import { ServerUnresponsiveError } from "./server-unresponsive-error";

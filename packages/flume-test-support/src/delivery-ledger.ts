@@ -5,6 +5,7 @@ import {
 	Subscription,
 } from "@joaofnds/flume/adapter";
 import { wholeTimerDelay } from "@joaofnds/flume/adapter/testing";
+
 import { IdleHandler } from "./idle-handler";
 import {
 	destinationId,

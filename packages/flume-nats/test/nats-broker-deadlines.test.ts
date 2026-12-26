@@ -7,6 +7,7 @@ import {
 	expect,
 	it,
 } from "bun:test";
+
 import {
 	DeadlineExceededError,
 	Flume,
@@ -22,6 +23,7 @@ import {
 	rejectionOf,
 } from "@joaofnds/flume-test-support";
 import { FakeClock, RecordingHandler } from "@joaofnds/flume/testing";
+
 import { NatsBroker } from "../src/nats-broker";
 import { brokerUrl } from "./broker-url";
 import { declaredCharge } from "./support/declared-charge";

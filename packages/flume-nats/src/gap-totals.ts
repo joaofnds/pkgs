@@ -6,6 +6,7 @@ import {
 	SubscriptionGaps,
 	SweptGap,
 } from "@joaofnds/flume/adapter";
+
 import { GapRecord, Losses, LossRecord, Totals } from "./gap-record";
 import { consumerName, maybeSubscriptionOfConsumer } from "./nats-names";
 

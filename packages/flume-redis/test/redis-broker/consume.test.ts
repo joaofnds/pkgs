@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
+
 import { DeliveryMode, SystemClock, SystemRandom } from "@joaofnds/flume";
 import {
 	disposeInTurn,
@@ -25,6 +26,7 @@ import {
 	FakeProbe,
 	RecordingHandler,
 } from "@joaofnds/flume/testing";
+
 import { InvalidRedisEntryError } from "../../src/invalid-redis-entry-error";
 import { RedisBroker } from "../../src/redis-broker";
 import {

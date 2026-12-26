@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "bun:test";
+
 import { Topic } from "../domain/topic";
 import { UnsupportedRecordVersionError } from "../domain/unsupported-record-version-error";
 import { SweepRefusedError } from "../ports/sweep-refused-error";

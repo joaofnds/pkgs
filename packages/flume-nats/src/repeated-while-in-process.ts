@@ -1,5 +1,6 @@
 import { Clock, MAX_PUBLISH_DEADLINE_MS, Random } from "@joaofnds/flume";
 import { Deadline, pause } from "@joaofnds/flume/adapter";
+
 import { jittered } from "./jittered";
 import { PublishUndecidedError } from "./publish-undecided-error";
 import { duplicateInProcess } from "./request-failures";

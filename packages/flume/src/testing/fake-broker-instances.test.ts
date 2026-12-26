@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "bun:test";
+
 import { Declarer } from "../application/declarer";
 import { DEFAULT_LEASE_MS } from "../domain/subscription";
 import { DeliveryMode, Topic, TopologyLostError } from "../index";

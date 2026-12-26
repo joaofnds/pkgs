@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+
 import { connectionKindsSeen, misplacedCommands } from "./connection-kinds";
 
 describe(misplacedCommands, () => {

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+
 import { gapRecordOf, lossRecordOf } from "./gap-record";
 import { GapRecordInvalidError } from "./gap-record-invalid-error";
 import { StubRecordMessage } from "./test-support/stub-record-message";

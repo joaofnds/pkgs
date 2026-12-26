@@ -4,6 +4,7 @@ import {
 	FakeRandom,
 	FakeServer,
 } from "@joaofnds/flume/testing";
+
 import { RevokedSubscriptionControls } from "../src/revoked-subscription-scenario";
 import { serverPendingDeliveries } from "./server-pending-deliveries";
 

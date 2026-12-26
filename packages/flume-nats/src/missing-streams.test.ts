@@ -1,7 +1,9 @@
 import { describe, expect, it } from "bun:test";
+
 import { FakeClock } from "@joaofnds/flume/testing";
 import { JetStreamApiCodes } from "@nats-io/jetstream";
 import { TimeoutError } from "@nats-io/transport-node";
+
 import { MissingStreams } from "./missing-streams";
 import { apiError } from "./test-support/api-error";
 import { HeldLookups } from "./test-support/held-lookups";

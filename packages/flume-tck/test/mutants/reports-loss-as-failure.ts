@@ -5,6 +5,7 @@ import {
 	PreparedConsumer,
 	Subscription,
 } from "@joaofnds/flume/adapter";
+
 import { withEndingsRelabelled } from "./with-endings-relabelled";
 
 function relabel<T extends ConsumerState | ConsumerOutcome>(state: T): T {

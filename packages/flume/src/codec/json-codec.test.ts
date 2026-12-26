@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+
 import { MAX_PAYLOAD_BYTES } from "../domain/frame-limits";
 import {
 	JsonCodec,

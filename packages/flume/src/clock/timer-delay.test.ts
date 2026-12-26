@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+
 import { InvalidTimerDelayError } from "../ports/invalid-timer-delay-error";
 import { anError } from "../test-support/an-error";
 import { wholeTimerDelay } from "./timer-delay";

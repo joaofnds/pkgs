@@ -1,4 +1,5 @@
 import { Clock, Event, EventHandler } from "@joaofnds/flume";
+
 import { Collector } from "../collector";
 import { TimedRun } from "./timed-run";
 

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+
 import { rejectionOf } from "../test-support/rejection-of";
 import { settlesWithinATurn } from "../test-support/settles-within-a-turn";
 import { InFlightWork } from "./in-flight-work";

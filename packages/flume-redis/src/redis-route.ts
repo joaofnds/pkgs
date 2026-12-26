@@ -6,6 +6,7 @@ import {
 	Subscription,
 } from "@joaofnds/flume/adapter";
 import { RedisArgument } from "redis";
+
 import { AcknowledgedTrim } from "./acknowledged-trim";
 import { RedisConnection, RedisReadingConnection } from "./redis-connection";
 import { RedisDeliveredMessage } from "./redis-delivered-message";

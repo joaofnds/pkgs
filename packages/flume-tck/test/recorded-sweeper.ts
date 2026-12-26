@@ -1,6 +1,7 @@
 import { Clock } from "@joaofnds/flume";
 import { Broker } from "@joaofnds/flume/adapter";
 import { FakeRandom, FakeServer } from "@joaofnds/flume/testing";
+
 import { AlteredSweep } from "../src/altered-sweep";
 import { RetentionAlteredBroker } from "../src/retention-altered-broker";
 

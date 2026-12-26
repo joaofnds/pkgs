@@ -1,4 +1,5 @@
 import { Topic } from "@joaofnds/flume";
+
 import { topicStreamKey } from "../../src/redis-keys";
 import { RedisClient } from "./redis-client";
 

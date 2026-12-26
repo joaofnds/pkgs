@@ -1,4 +1,5 @@
 import { Flume, Retention } from "@joaofnds/flume";
+
 import { CollectingHandler } from "../collecting-handler";
 import { ContractFixture } from "../contract-fixture";
 

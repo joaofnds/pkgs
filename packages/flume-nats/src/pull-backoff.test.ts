@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it } from "bun:test";
+
 import { FakeRandom } from "@joaofnds/flume/testing";
+
 import { PullBackoff } from "./pull-backoff";
 
 const FIRST_DELAY_MS = 125;

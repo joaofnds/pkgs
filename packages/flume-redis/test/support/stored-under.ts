@@ -1,4 +1,5 @@
 import { Topic } from "@joaofnds/flume";
+
 import { InspectedServer } from "./inspected-server";
 import { RedisClient } from "./redis-client";
 

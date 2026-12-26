@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+
 import { quotedSubjects } from "./quoted-subjects";
 import { PermissionsByUser } from "./user-permissions";
 

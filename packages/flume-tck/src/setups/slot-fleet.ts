@@ -1,4 +1,5 @@
 import { Flume } from "@joaofnds/flume";
+
 import { Collector } from "../collector";
 import { ContractFixture } from "../contract-fixture";
 import { Gate } from "../gate";

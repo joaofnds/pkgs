@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it } from "bun:test";
+
 import { FakeClock } from "@joaofnds/flume/testing";
+
 import { ConditionUnmetError } from "../src/condition-unmet-error";
 import { elapsed } from "../src/elapsed";
 import { pollUntil } from "../src/poll-until";

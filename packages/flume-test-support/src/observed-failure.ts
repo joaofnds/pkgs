@@ -1,4 +1,5 @@
 import { expect } from "bun:test";
+
 import { FailureObservation } from "@joaofnds/flume";
 
 export function observedFailure({

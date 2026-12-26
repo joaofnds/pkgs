@@ -1,5 +1,6 @@
 import { Clock } from "@joaofnds/flume";
 import { createInbox, nanos, NatsConnection } from "@nats-io/transport-node";
+
 import { ConsumerPull } from "./consumer-pull";
 import { Pull, PullRequest, PullSource } from "./pull-source";
 

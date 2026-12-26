@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
+
 import { EventEmitter2 } from "@nestjs/event-emitter";
 import { Test, TestingModule } from "@nestjs/testing";
+
 import { StreamsConnectorModule, StreamsConnectorOptions } from "../src";
 import { NodeTimers } from "../src/node-timers";
 import { Options } from "../src/types";

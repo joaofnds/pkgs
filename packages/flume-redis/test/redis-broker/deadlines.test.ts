@@ -7,6 +7,7 @@ import {
 	expect,
 	it,
 } from "bun:test";
+
 import {
 	DeadlineExceededError,
 	Flume,
@@ -25,6 +26,7 @@ import {
 	rejectionOf,
 } from "@joaofnds/flume-test-support";
 import { FakeClock } from "@joaofnds/flume/testing";
+
 import { RedisBroker } from "../../src/redis-broker";
 import { parkingStreamKey } from "../../src/redis-keys";
 import { brokerUrl } from "../broker-url";

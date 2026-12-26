@@ -1,6 +1,7 @@
 import { SystemRandom, Topic } from "@joaofnds/flume";
 import { createFlumeInstance } from "@joaofnds/flume/adapter/testing";
 import { FakeClock } from "@joaofnds/flume/testing";
+
 import { AcknowledgedTrim } from "../../src/acknowledged-trim";
 import { RedisConnection } from "../../src/redis-connection";
 

@@ -1,4 +1,5 @@
 import { BrokerProfile } from "@joaofnds/flume-tck";
+
 import { REDELIVERY_CHECK_PERIOD_MS } from "../src/redelivery-check";
 import { RedisContractServer } from "./support/redis-contract-server";
 

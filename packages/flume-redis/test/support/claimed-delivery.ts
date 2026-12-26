@@ -1,5 +1,6 @@
 import { FaultProxy } from "@joaofnds/flume-test-support";
 import { DeliveredMessage } from "@joaofnds/flume/adapter";
+
 import { abandonDelivery } from "./abandon-delivery";
 import { ConsumerGroup } from "./consumer-group";
 import { InspectedServer } from "./inspected-server";

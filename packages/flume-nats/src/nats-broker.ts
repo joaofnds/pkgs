@@ -21,6 +21,7 @@ import {
 	Subscription,
 } from "@joaofnds/flume/adapter";
 import { Authenticator, connect } from "@nats-io/transport-node";
+
 import { AnsweredRequests } from "./answered-requests";
 import { ConsumerPulls, PullKind } from "./consumer-pulls";
 import { GuardedBrokerProbe } from "./guarded-broker-probe";

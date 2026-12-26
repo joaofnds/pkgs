@@ -1,5 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+
 import { SystemClock } from "@joaofnds/flume";
+
 import { sweepLockKey } from "../../src/redis-keys";
 import { RedisRetentionSweep } from "../../src/redis-retention-sweep";
 import { chargeOf } from "../support/charge-of";

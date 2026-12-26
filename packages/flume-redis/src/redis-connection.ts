@@ -1,5 +1,6 @@
 import { Clock, Random } from "@joaofnds/flume";
 import { createClient, RedisClientType, RESP_TYPES } from "redis";
+
 import { REDELIVERY_CHECK_PERIOD_MS } from "./redelivery-check";
 import { LinkedConnection, RedisLink } from "./redis-link";
 import { isCredentialRefusal } from "./reply-codes";

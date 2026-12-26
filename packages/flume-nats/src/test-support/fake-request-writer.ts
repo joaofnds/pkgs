@@ -1,4 +1,5 @@
 import { Msg, NatsConnection } from "@nats-io/transport-node";
+
 import { StubReply } from "./stub-reply";
 
 export class FakeRequestWriter implements Pick<NatsConnection, "request"> {

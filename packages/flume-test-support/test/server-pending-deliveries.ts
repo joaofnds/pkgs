@@ -1,6 +1,7 @@
 import { Topic } from "@joaofnds/flume";
 import { SubscriptionAddress } from "@joaofnds/flume/adapter";
 import { FakeServer } from "@joaofnds/flume/testing";
+
 import { PendingDeliveries } from "../src/pending-deliveries";
 
 export function serverPendingDeliveries(server: FakeServer): PendingDeliveries {

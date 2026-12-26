@@ -1,5 +1,6 @@
 import { Bytes } from "@joaofnds/flume";
 import { EntryAt, TopologyEntryAddress } from "@joaofnds/flume/adapter";
+
 import { changedRecordEntry } from "../../src/record-entry";
 import { TopologyStoreDecorator } from "../../src/topology-store-decorator";
 

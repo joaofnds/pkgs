@@ -1,8 +1,10 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
 import { Clock } from "@joaofnds/flume";
 import { pollUntil } from "@joaofnds/flume-test-support";
+
 import { docker } from "./docker";
 import { UnlabelledContainerError } from "./unlabelled-container-error";
 

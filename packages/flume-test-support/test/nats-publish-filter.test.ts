@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+
 import { MalformedFrameError } from "../src/malformed-frame-error";
 import { dropNatsPublishes } from "../src/nats-publish-filter";
 import { publishesPast } from "./publishes-past";

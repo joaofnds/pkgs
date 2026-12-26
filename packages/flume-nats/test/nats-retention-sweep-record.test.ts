@@ -6,10 +6,12 @@ import {
 	expect,
 	it,
 } from "bun:test";
+
 import { SystemClock, Topic } from "@joaofnds/flume";
 import { atMost, rejectionOf } from "@joaofnds/flume-test-support";
 import { SweptGap } from "@joaofnds/flume/adapter";
 import { PurgeOpts } from "@nats-io/jetstream";
+
 import { GapRecordInvalidError } from "../src/gap-record-invalid-error";
 import { gapRecordSubject } from "../src/nats-names";
 import { NatsRetentionSweep } from "../src/nats-retention-sweep";

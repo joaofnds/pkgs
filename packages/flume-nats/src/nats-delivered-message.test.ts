@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "bun:test";
+
 import { Topic } from "@joaofnds/flume";
 import { nextTurn, rejectionOf } from "@joaofnds/flume-test-support";
 import {
@@ -7,6 +8,7 @@ import {
 } from "@joaofnds/flume/adapter";
 import { FakeClock, FakeRandom } from "@joaofnds/flume/testing";
 import { TimeoutError } from "@nats-io/transport-node";
+
 import { DeliveryLease } from "./delivery-lease";
 import { NatsDeliveredMessage } from "./nats-delivered-message";
 import { SpyJetStreamDelivery } from "./test-support/spy-jet-stream-delivery";

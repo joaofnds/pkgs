@@ -1,5 +1,6 @@
 import { BrokerFactory, Clock, Flume, Random } from "@joaofnds/flume";
 import { pollUntil, runThenCleanUp } from "@joaofnds/flume-test-support";
+
 import { RepeatedEventsError } from "./repeated-events-error";
 
 const EMITS_IN_FLIGHT = 1_000;

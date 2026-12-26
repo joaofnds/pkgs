@@ -1,5 +1,6 @@
 import { Clock, Flume, Retention } from "@joaofnds/flume";
 import { RetryPolicy } from "@joaofnds/flume/adapter";
+
 import { ContractFixture } from "../contract-fixture";
 
 export function allowingAttempts(

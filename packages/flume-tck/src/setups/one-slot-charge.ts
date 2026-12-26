@@ -1,4 +1,5 @@
 import { EventHandler, Flume } from "@joaofnds/flume";
+
 import { ContractFixture } from "../contract-fixture";
 
 export function oneSlotCharge(

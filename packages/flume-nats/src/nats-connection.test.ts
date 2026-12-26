@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+
 import { FakeRandom } from "@joaofnds/flume/testing";
 import {
 	AuthorizationError,
@@ -11,6 +12,7 @@ import {
 	TimeoutError,
 	UserAuthenticationExpiredError,
 } from "@nats-io/transport-node";
+
 import { DialFailedError } from "./dial-failed-error";
 import { MaxPayloadTooSmallError } from "./max-payload-too-small-error";
 import { connectionOptions, isPermanentDialError } from "./nats-connection";

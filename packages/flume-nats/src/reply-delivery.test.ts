@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+
 import { rejectionOf } from "@joaofnds/flume-test-support";
 import { SettlementUnconfirmedError } from "@joaofnds/flume/adapter";
 import {
@@ -6,6 +7,7 @@ import {
 	RequestError,
 	TimeoutError,
 } from "@nats-io/transport-node";
+
 import { NotAJetStreamDeliveryError } from "./not-a-jetstream-delivery-error";
 import { ReplyDelivery, settlesDeliveryOf } from "./reply-delivery";
 import { SpyRequests } from "./test-support/spy-requests";

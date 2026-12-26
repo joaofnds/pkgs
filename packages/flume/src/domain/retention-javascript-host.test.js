@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+
 import { InvalidDeclarationError, Retention } from "../index";
 import { anError } from "../test-support/an-error";
 

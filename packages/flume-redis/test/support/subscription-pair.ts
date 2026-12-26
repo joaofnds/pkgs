@@ -6,6 +6,7 @@ import {
 	Subscription,
 } from "@joaofnds/flume/adapter";
 import { Declarer } from "@joaofnds/flume/adapter/testing";
+
 import { redriveStreamKey, topicStreamKey } from "../../src/redis-keys";
 import { declaration } from "./declaration";
 import { OpenedBrokers, SubscriptionSetup } from "./opened-brokers";

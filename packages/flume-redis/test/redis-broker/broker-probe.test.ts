@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
+
 import { SystemClock, SystemRandom } from "@joaofnds/flume";
 import {
 	FaultProxy,
@@ -6,6 +7,7 @@ import {
 	reconnected,
 	rejectionOf,
 } from "@joaofnds/flume-test-support";
+
 import { RedisBroker } from "../../src/redis-broker";
 import { RecordingBrokerProbe } from "../../src/test-support/recording-broker-probe";
 import { brokerUrl } from "../broker-url";

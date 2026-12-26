@@ -1,4 +1,5 @@
 import { EmittedEvent } from "@joaofnds/flume";
+
 import { FailoverControls } from "../src/failover-scenario";
 
 export function publishingAfterFailover(

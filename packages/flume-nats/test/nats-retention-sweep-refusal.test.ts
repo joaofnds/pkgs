@@ -1,4 +1,5 @@
 import { beforeAll, describe, expect, it } from "bun:test";
+
 import {
 	SystemClock,
 	TopologyReadRefusedError,
@@ -10,6 +11,7 @@ import {
 	SweepRefusedError,
 } from "@joaofnds/flume/adapter";
 import { ClosedConnectionError } from "@nats-io/transport-node";
+
 import { NatsRetentionSweep } from "../src/nats-retention-sweep";
 import { JetStreamInspector } from "./support/jetstream-inspector";
 import { labelPrintOf } from "./support/label-print-of";

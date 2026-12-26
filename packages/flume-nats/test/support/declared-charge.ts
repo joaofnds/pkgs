@@ -1,5 +1,6 @@
 import { Topic } from "@joaofnds/flume";
 import { RecordingHandler } from "@joaofnds/flume/testing";
+
 import { OpenedFlumes } from "./opened-flumes";
 
 export async function declaredCharge(topic: Topic): Promise<void> {

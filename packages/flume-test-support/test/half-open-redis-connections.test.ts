@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+
 import { HalfOpenRedisConnections } from "../src/half-open-redis-connections";
 import { UnnamedConnectionError } from "../src/unnamed-connection-error";
 import { namedConnection } from "./named-connection";

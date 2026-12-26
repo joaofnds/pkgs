@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it } from "bun:test";
+
 import { FakeServer } from "@joaofnds/flume/testing";
+
 import { LedgerInstance } from "../src/ledger-instance";
 import { rejectionOf } from "../src/rejection-of";
 import { RunningInstances } from "../src/running-instances";

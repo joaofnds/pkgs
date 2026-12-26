@@ -1,5 +1,6 @@
 import { Flume } from "@joaofnds/flume";
 import { outcomeOf } from "@joaofnds/flume-test-support";
+
 import { RedisClient } from "./redis-client";
 
 export class EmitOutcomes {

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+
 import { MalformedFrameError } from "../src/malformed-frame-error";
 import { maybeCommandAt } from "../src/redis-command";
 

@@ -11,6 +11,7 @@ import {
 	Subscription,
 } from "@joaofnds/flume/adapter";
 import { WatchError } from "redis";
+
 import { AcknowledgementBatch } from "./acknowledgement-batch";
 import { asBuffer } from "./as-buffer";
 import { ParkWaitExceededError } from "./park-wait-exceeded-error";

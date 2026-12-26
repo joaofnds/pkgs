@@ -5,6 +5,7 @@ import {
 	TopicDeclaration,
 	TopologyStore,
 } from "@joaofnds/flume/adapter";
+
 import { TopologyStoreDecorator } from "../../src/topology-store-decorator";
 
 export class ClaimsDeletedTopics extends TopologyStoreDecorator {

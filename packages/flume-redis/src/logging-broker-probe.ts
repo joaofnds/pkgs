@@ -1,4 +1,5 @@
 import { FailureObservation, ProbeLogger } from "@joaofnds/flume";
+
 import { BrokerProbe, RedisUnreachableConfirmation } from "./broker-probe";
 
 export class LoggingBrokerProbe implements BrokerProbe {

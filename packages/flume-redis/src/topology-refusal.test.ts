@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+
 import {
 	TopologyReadRefusedError,
 	TopologyWriteRefusedError,
@@ -6,6 +7,7 @@ import {
 import { rejectionOf } from "@joaofnds/flume-test-support";
 import { SweepRefusedError } from "@joaofnds/flume/adapter";
 import { ErrorReply, SocketClosedUnexpectedlyError } from "redis";
+
 import { topicSweep, topologyRead, topologyWrite } from "./topology-refusal";
 
 const READY = { isReady: true };

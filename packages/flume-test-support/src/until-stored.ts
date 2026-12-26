@@ -1,4 +1,5 @@
 import { Clock } from "@joaofnds/flume";
+
 import { outcomeOf } from "./emit-outcomes";
 import { pollUntil } from "./poll-until";
 

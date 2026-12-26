@@ -1,5 +1,6 @@
 import { Bytes, Topic } from "@joaofnds/flume";
 import { DeliveredMessage, DeliveryRoute, Hold } from "@joaofnds/flume/adapter";
+
 import { InvalidRedisEntryError } from "./invalid-redis-entry-error";
 import { ENVELOPE_FIELD } from "./redis-keys";
 import { respArray } from "./resp-array";

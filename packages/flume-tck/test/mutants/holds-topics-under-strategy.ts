@@ -4,6 +4,7 @@ import {
 	TopicDeclaration,
 	TopologyStore,
 } from "@joaofnds/flume/adapter";
+
 import { TopologyStoreDecorator } from "../../src/topology-store-decorator";
 
 type Strategy = Retention["strategy"];

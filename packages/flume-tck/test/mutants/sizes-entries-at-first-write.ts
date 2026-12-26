@@ -5,6 +5,7 @@ import {
 	TopologyEntryAddress,
 	TopologyStore,
 } from "@joaofnds/flume/adapter";
+
 import { TopologyStoreDecorator } from "../../src/topology-store-decorator";
 import { entryKey } from "../entry-key";
 

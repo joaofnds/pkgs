@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+
 import { InvalidFlumeConfigurationError } from "../domain/invalid-flume-configuration-error";
 import { anError } from "../test-support/an-error";
 import { publishDeadline } from "./publish-deadline";

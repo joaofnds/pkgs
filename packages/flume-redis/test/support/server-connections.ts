@@ -1,6 +1,7 @@
 import { Clock } from "@joaofnds/flume";
 import { pollUntil } from "@joaofnds/flume-test-support";
 import { FlumeInstance } from "@joaofnds/flume/adapter";
+
 import { RedisClient } from "./redis-client";
 
 export interface NamedConnection {

@@ -1,5 +1,6 @@
 import { Topic } from "@joaofnds/flume";
 import { Broker } from "@joaofnds/flume/adapter";
+
 import { ConsumerGroup } from "./consumer-group";
 import { publishEach } from "./publish-each";
 

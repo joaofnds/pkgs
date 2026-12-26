@@ -7,6 +7,7 @@ import {
 	TopologyEntryAddress,
 } from "@joaofnds/flume/adapter";
 import { WatchError } from "redis";
+
 import { asBuffer } from "./as-buffer";
 import { readStoredEntry } from "./read-stored-entry";
 import { BINARY_REPLIES, RedisConnection } from "./redis-connection";

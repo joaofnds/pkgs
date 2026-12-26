@@ -6,6 +6,7 @@ import {
 	Logger,
 	OnApplicationBootstrap,
 } from "@nestjs/common";
+
 import { RedisConnection } from "./connection";
 import { DeadLetters } from "./dead-letters";
 import { NodeTimers } from "./node-timers";

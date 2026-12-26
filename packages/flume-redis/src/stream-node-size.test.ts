@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+
 import { requireBoundedNodeSize } from "./stream-node-size";
 import { nodeSizeSettings } from "./test-support/node-size-settings";
 import { UnsupportedNodeSizeError } from "./unsupported-node-size-error";

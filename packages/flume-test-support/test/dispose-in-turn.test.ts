@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+
 import { disposeInTurn, rejectionOf } from "../src/index";
 
 describe(disposeInTurn, () => {

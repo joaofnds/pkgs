@@ -1,5 +1,6 @@
 import { BrokerFactory } from "@joaofnds/flume";
 import { FakeClock, FakeRandom } from "@joaofnds/flume/testing";
+
 import { SpeedControls } from "../src/speed";
 
 export function speedControls(

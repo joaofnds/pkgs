@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it } from "bun:test";
+
 import { FakeClock, FakeRandom } from "@joaofnds/flume/testing";
+
 import { PullBackoff } from "./pull-backoff";
 import { RedriveLooks } from "./redrive-looks";
 

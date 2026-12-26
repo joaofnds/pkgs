@@ -3,6 +3,7 @@ import {
 	PermissionViolationError,
 	Status,
 } from "@nats-io/transport-node";
+
 import { GuardedBrokerProbe } from "./guarded-broker-probe";
 
 type ConnectionStatus = "connected" | "reconnecting" | "closed";

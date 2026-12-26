@@ -1,6 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+
 import { SystemClock, SystemRandom, Topic } from "@joaofnds/flume";
 import { FaultProxy, outcomeOf, pollUntil } from "@joaofnds/flume-test-support";
+
 import { RedisBroker } from "../src/redis-broker";
 import { topicStreamKey } from "../src/redis-keys";
 import { RecordingBrokerProbe } from "../src/test-support/recording-broker-probe";

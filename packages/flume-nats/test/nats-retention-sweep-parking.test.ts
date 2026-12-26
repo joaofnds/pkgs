@@ -6,10 +6,12 @@ import {
 	expect,
 	it,
 } from "bun:test";
+
 import { SystemClock, Topic } from "@joaofnds/flume";
 import { atMost, rejectionOf } from "@joaofnds/flume-test-support";
 import { ParkedExpiry } from "@joaofnds/flume/adapter";
 import { PurgeOpts } from "@nats-io/jetstream";
+
 import { parkingStreamName, topicStreamName } from "../src/nats-names";
 import { NatsRetentionSweep } from "../src/nats-retention-sweep";
 import { createRecordStream } from "./support/create-record-stream";

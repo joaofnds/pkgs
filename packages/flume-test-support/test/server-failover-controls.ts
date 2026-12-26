@@ -8,6 +8,7 @@ import {
 	FakeRandom,
 	FakeServer,
 } from "@joaofnds/flume/testing";
+
 import { FailoverControls } from "../src/failover-scenario";
 import { TappedBroker } from "../src/tapped-broker";
 import { keyOfMessage } from "./key-of-message";

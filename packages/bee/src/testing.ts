@@ -1,4 +1,5 @@
 import { Queue } from "bullmq";
+
 import { BeeService } from "./service";
 
 export class BeeTesting {

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "bun:test";
+
 import { DeliveredMessage } from "../adapter";
 import {
 	EventId,

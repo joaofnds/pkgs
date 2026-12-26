@@ -1,4 +1,5 @@
 import { StoredEntry } from "@joaofnds/flume/adapter";
+
 import { BINARY_REPLIES, RedisConnection } from "./redis-connection";
 import { isErrorCode } from "./reply-codes";
 

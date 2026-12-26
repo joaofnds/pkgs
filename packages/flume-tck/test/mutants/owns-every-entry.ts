@@ -4,6 +4,7 @@ import {
 	StoredEntry,
 	TopologyEntryAddress,
 } from "@joaofnds/flume/adapter";
+
 import { NAMESPACE } from "../../src/drivers/case-names";
 import { changedRecordEntry } from "../../src/record-entry";
 import { ReplacesEntriesBlindly } from "./replaces-entries-blindly";

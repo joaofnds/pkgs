@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+
 import { Retention, SystemClock, SystemRandom, Topic } from "@joaofnds/flume";
 import {
 	FaultProxy,
@@ -7,6 +8,7 @@ import {
 	untilStored,
 } from "@joaofnds/flume-test-support";
 import { TimeoutError } from "@nats-io/transport-node";
+
 import { NatsBroker } from "../src/nats-broker";
 import { topicSubject } from "../src/nats-names";
 import { PUBLISH_REQUEST_TIMEOUT_MS } from "../src/repeated-while-in-process";

@@ -5,6 +5,7 @@ import {
 	NatsConnection,
 	Subscription,
 } from "@nats-io/transport-node";
+
 import { brokerUrl } from "../broker-url";
 
 export class HandAnsweredServer implements AsyncDisposable {

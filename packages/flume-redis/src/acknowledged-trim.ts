@@ -4,6 +4,7 @@ import {
 	FlumeInstance,
 	SweepPermissions,
 } from "@joaofnds/flume/adapter";
+
 import { claimKey } from "./key-claim";
 import { RedisConnection } from "./redis-connection";
 import { acknowledgedTrimKey } from "./redis-keys";

@@ -14,6 +14,7 @@ import {
 	UnlistedPositionError,
 	untilAborted,
 } from "@joaofnds/flume/adapter";
+
 import { asBuffer } from "./as-buffer";
 import { readStoredEntry } from "./read-stored-entry";
 import { BINARY_REPLIES, RedisConnection } from "./redis-connection";

@@ -1,5 +1,6 @@
 import { Bytes, EventId, Topic } from "@joaofnds/flume";
 import { FakeBroker } from "@joaofnds/flume/testing";
+
 import { BrokerDecorator } from "../src/broker-decorator";
 
 export class ReplyLosingBroker extends BrokerDecorator {

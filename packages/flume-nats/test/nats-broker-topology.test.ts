@@ -7,6 +7,7 @@ import {
 	expect,
 	it,
 } from "bun:test";
+
 import {
 	DeliveryMode,
 	InvalidFlumeConfigurationError,
@@ -27,6 +28,7 @@ import {
 	StorageType,
 } from "@nats-io/jetstream";
 import { nanos } from "@nats-io/transport-node";
+
 import { NatsBroker } from "../src/nats-broker";
 import {
 	gapRecordSubject,

@@ -1,10 +1,12 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 import { runInNewContext } from "node:vm";
+
 import { observedFailure, rejectionOf } from "@joaofnds/flume-test-support";
 import {
 	Authenticator,
 	usernamePasswordAuthenticator,
 } from "@nats-io/transport-node";
+
 import { GuardedBrokerProbe } from "./guarded-broker-probe";
 import { FakeSecret } from "./test-support/fake-secret";
 import { RecordingBrokerProbe } from "./test-support/recording-broker-probe";

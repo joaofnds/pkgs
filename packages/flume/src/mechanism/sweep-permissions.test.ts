@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "bun:test";
+
 import { Topic } from "../domain/topic";
 import { SweepRefusedError } from "../ports/sweep-refused-error";
 import { DeniedError } from "../test-support/denied-error";

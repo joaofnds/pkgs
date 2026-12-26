@@ -17,6 +17,7 @@ import {
 	FakeRandom,
 	RecordingHandler,
 } from "@joaofnds/flume/testing";
+
 import { gapRecordSubject } from "../../src/nats-names";
 import { MAX_PULL_EXPIRY_MS } from "../../src/pull-expiry";
 import { JetStreamInspector } from "./jetstream-inspector";

@@ -1,8 +1,10 @@
 import { describe, expect, it } from "bun:test";
+
 import { nextTurn, rejectionOf } from "@joaofnds/flume-test-support";
 import { FakeClock, FakeRandom } from "@joaofnds/flume/testing";
 import { JetStreamApiCodes } from "@nats-io/jetstream";
 import { TimeoutError } from "@nats-io/transport-node";
+
 import {
 	FIRST_RESEND_DELAY_MS,
 	maybeMissing,

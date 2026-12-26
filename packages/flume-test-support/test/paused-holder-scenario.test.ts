@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it } from "bun:test";
+
 import { FakeClock, FakeServer } from "@joaofnds/flume/testing";
+
 import { ConditionUnmetError } from "../src/condition-unmet-error";
 import { LedgerEvidenceError } from "../src/ledger-evidence-error";
 import { pausedHolderScenario } from "../src/paused-holder-scenario";

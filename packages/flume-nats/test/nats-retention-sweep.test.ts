@@ -6,10 +6,12 @@ import {
 	expect,
 	it,
 } from "bun:test";
+
 import { SystemClock, Topic } from "@joaofnds/flume";
 import { atMost, rejectionOf } from "@joaofnds/flume-test-support";
 import { SweepRefusedError, SweptGap } from "@joaofnds/flume/adapter";
 import { PurgeOpts } from "@nats-io/jetstream";
+
 import { ConsumerListIncompleteError } from "../src/consumer-list-incomplete-error";
 import { parkingStreamName, topicStreamName } from "../src/nats-names";
 import { NatsRetentionSweep } from "../src/nats-retention-sweep";

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+
 import { DEFAULT_LEASE_MS } from "../domain/subscription";
 import { DeliveryMode, Topic, TopologyReadRefusedError } from "../index";
 import { CallbackConsumer } from "../test-support/callback-consumer";

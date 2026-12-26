@@ -1,5 +1,6 @@
 import { Topic } from "@joaofnds/flume";
 import { StoredMsg } from "@nats-io/jetstream";
+
 import { gapRecordSubject } from "../../src/nats-names";
 import { JetStreamInspector } from "./jetstream-inspector";
 import { RecordStream } from "./record-stream";

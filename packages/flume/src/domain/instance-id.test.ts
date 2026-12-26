@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+
 import { anError } from "../test-support/an-error";
 import { instanceIdFrom, isInstanceId } from "./instance-id";
 import { InvalidFlumeConfigurationError } from "./invalid-flume-configuration-error";

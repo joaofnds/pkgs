@@ -8,6 +8,7 @@ import {
 	SubscriptionGaps,
 	SweptGap,
 } from "@joaofnds/flume/adapter";
+
 import { RedisRetentionSweep } from "../../src/redis-retention-sweep";
 
 export const CUTOFF_MS = 4_000;

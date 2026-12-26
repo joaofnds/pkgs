@@ -1,5 +1,6 @@
 import { Envelope } from "@joaofnds/flume/adapter/testing";
 import { FakeServer } from "@joaofnds/flume/testing";
+
 import { StoredEvent, StoredEvents } from "../src/stored-events";
 
 export class ServerStoredEvents implements StoredEvents {

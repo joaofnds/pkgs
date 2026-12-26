@@ -5,6 +5,7 @@ import {
 	pollUntil,
 } from "@joaofnds/flume-test-support";
 import { ApiError, JetStreamApiError } from "@nats-io/jetstream";
+
 import { ConsumerListIncompleteError } from "../../src/consumer-list-incomplete-error";
 import { listedConsumers } from "../../src/listed-consumers";
 import { wentUnanswered } from "../../src/request-failures";

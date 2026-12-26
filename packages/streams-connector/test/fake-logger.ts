@@ -1,4 +1,5 @@
 import { EventEmitter, once } from "node:events";
+
 import { LoggerService } from "@nestjs/common";
 
 export class FakeLogger implements LoggerService {

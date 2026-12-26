@@ -1,4 +1,5 @@
 import { SubscriptionAddress } from "@joaofnds/flume/adapter";
+
 import {
 	consumerName,
 	instancePositionName,

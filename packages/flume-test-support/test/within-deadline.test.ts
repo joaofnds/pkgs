@@ -1,5 +1,7 @@
 import { describe, expect, it } from "bun:test";
+
 import { FakeClock } from "@joaofnds/flume/testing";
+
 import { ConditionUnmetError, withinDeadline } from "../src/index";
 import { rejectionOf } from "../src/rejection-of";
 

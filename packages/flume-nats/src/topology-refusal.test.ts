@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+
 import {
 	TopologyReadRefusedError,
 	TopologyWriteRefusedError,
@@ -12,6 +13,7 @@ import {
 	RequestError,
 	TimeoutError,
 } from "@nats-io/transport-node";
+
 import { ConsumerListIncompleteError } from "./consumer-list-incomplete-error";
 import { PublishUndecidedError } from "./publish-undecided-error";
 import { apiError } from "./test-support/api-error";

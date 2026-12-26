@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+
 import { Flume } from "@joaofnds/flume";
 import { natsBroker } from "@joaofnds/flume-nats";
 import { redisBroker } from "@joaofnds/flume-redis";

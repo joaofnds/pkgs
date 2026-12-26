@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+
 import { ComposeProject } from "../src/compose-project";
 import { rejectionOf } from "../src/rejection-of";
 

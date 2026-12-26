@@ -1,5 +1,6 @@
 import { Topic } from "@joaofnds/flume";
 import { FakeClock, FakeRandom, FakeServer } from "@joaofnds/flume/testing";
+
 import { DeletedTopologyControls } from "../src/deleted-topology-scenario";
 
 export function serverDeletedTopologyControls(

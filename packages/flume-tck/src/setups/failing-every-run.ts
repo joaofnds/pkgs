@@ -1,4 +1,5 @@
 import { FakeProbe } from "@joaofnds/flume/testing";
+
 import { Collector } from "../collector";
 import { ContractFixture } from "../contract-fixture";
 import { fails } from "../handlers/fails";

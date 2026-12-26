@@ -7,9 +7,11 @@ import {
 	expect,
 	it,
 } from "bun:test";
+
 import { rejectionOf } from "@joaofnds/flume-test-support";
 import { SweepRefusedError } from "@joaofnds/flume/adapter";
 import { ClientClosedError } from "redis";
+
 import { topicStreamKey } from "../../src/redis-keys";
 import { RedisRetentionSweep } from "../../src/redis-retention-sweep";
 import { beforeFirst } from "../support/before-first";

@@ -1,5 +1,7 @@
 import { describe, expect, it } from "bun:test";
+
 import { ErrorReply } from "redis";
+
 import { isPermanentReply } from "./reply-codes";
 
 describe(isPermanentReply, () => {

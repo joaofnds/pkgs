@@ -1,4 +1,5 @@
 import { StoredMsg } from "@nats-io/jetstream";
+
 import { JetStreamInspector } from "./jetstream-inspector";
 import { PositionInspector } from "./position-inspector";
 import { storedMessages } from "./stored-messages";

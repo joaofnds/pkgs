@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "bun:test";
+
 import { DeliveryMode } from "../domain/delivery-mode";
 import { DEFAULT_RETENTION_AGE_MS } from "../domain/retention";
 import { TopologyReadRefusedError } from "../ports/topology-read-refused-error";

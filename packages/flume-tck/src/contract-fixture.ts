@@ -11,6 +11,7 @@ import {
 	RunningConsumer,
 } from "@joaofnds/flume/adapter";
 import { consume } from "@joaofnds/flume/adapter/testing";
+
 import { CollectingHandler } from "./collecting-handler";
 import { Collector } from "./collector";
 import { BrokerResources } from "./drivers/broker-resources";

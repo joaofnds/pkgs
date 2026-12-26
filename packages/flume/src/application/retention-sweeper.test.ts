@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "bun:test";
+
 import { DeliveryMode } from "../domain/delivery-mode";
 import { SubscriptionAddress } from "../domain/subscription-address";
 import { SubscriptionEntry } from "../domain/subscription-entry";

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+
 import { UnsupportedRedisServerError } from "./unsupported-redis-server-error";
 
 describe(UnsupportedRedisServerError, () => {

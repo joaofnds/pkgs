@@ -1,8 +1,10 @@
 import assert from "node:assert";
+
 import { Injectable, OnModuleDestroy, OnModuleInit } from "@nestjs/common";
 import { EventEmitter2 } from "@nestjs/event-emitter";
 import { Queue, Worker } from "bullmq";
 import { Listener } from "eventemitter2";
+
 import { BeeConfig } from "./config";
 import { registry } from "./decorator";
 

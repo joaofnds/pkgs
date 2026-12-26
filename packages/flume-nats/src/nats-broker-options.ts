@@ -5,6 +5,7 @@ import {
 	validatePort,
 } from "@joaofnds/flume/adapter";
 import { Authenticator } from "@nats-io/transport-node";
+
 import { BrokerProbe } from "./broker-probe";
 
 export interface NatsBrokerOptions {

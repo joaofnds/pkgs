@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+
 import { RetireRejectedError, type RetireRejection } from "../index";
 
 const REJECTIONS: readonly [RetireRejection, string][] = [

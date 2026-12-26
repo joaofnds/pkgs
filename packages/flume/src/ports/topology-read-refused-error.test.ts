@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+
 import { TopologyReadRefusedError } from "./topology-read-refused-error";
 
 describe(TopologyReadRefusedError, () => {

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+
 import { Topic } from "../domain/topic";
 import { SettlementUnconfirmedError } from "../ports/settlement-unconfirmed-error";
 import { anError } from "../test-support/an-error";

@@ -1,5 +1,6 @@
 import { ApiError, ConsumerInfo, JetStreamApiError } from "@nats-io/jetstream";
 import { NatsConnection } from "@nats-io/transport-node";
+
 import { ConsumerListIncompleteError } from "./consumer-list-incomplete-error";
 
 /** At 4 s or less, a list that lacks a slow server's consumers goes unanswered, since the server waits that long for them. */

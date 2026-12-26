@@ -1,7 +1,9 @@
 import { join } from "node:path";
+
 import { Random } from "@joaofnds/flume";
 import { ComposeProject } from "@joaofnds/flume-test-support";
 import { createClient } from "redis";
+
 import { RedisClient } from "./redis-client";
 
 const RESTART_FILE = join(import.meta.dirname, "..", "..", "restart.yaml");

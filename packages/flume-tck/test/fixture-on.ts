@@ -1,4 +1,5 @@
 import { FakeClock, FakeServer } from "@joaofnds/flume/testing";
+
 import { ContractFixture } from "../src/contract-fixture";
 import { fakeBrokerServer } from "./fake-broker-server";
 import { SetUp } from "./set-up";

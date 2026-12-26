@@ -1,5 +1,7 @@
 import { describe, expect, it } from "bun:test";
+
 import { rejectionOf } from "@joaofnds/flume-test-support";
+
 import { requireDeleted } from "./stream-groups";
 import { StubStreamCheck } from "./test-support/stub-stream-check";
 

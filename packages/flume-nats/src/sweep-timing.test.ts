@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+
 import { finishedRecently, intentMayStillRun } from "./sweep-timing";
 
 describe(intentMayStillRun, () => {

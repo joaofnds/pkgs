@@ -1,8 +1,10 @@
 import { describe, expect, it } from "bun:test";
+
 import { InvalidFlumeConfigurationError } from "@joaofnds/flume";
 import { createFlumeInstance } from "@joaofnds/flume/adapter/testing";
 import { FakeClock, FakeRandom } from "@joaofnds/flume/testing";
 import { tokenAuthenticator } from "@nats-io/transport-node";
+
 import { natsBroker } from "./index";
 import { NatsBrokerOptions } from "./nats-broker-options";
 import { RecordingBrokerProbe } from "./test-support/recording-broker-probe";

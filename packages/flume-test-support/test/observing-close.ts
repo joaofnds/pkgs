@@ -1,5 +1,6 @@
 import { BrokerFactory } from "@joaofnds/flume";
 import { Broker } from "@joaofnds/flume/adapter";
+
 import { BrokerDecorator } from "../src/broker-decorator";
 
 export function observingClose(

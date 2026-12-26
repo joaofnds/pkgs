@@ -1,5 +1,6 @@
 import { Clock, Event } from "@joaofnds/flume";
 import { elapsed } from "@joaofnds/flume-test-support";
+
 import { Collector } from "../collector";
 
 export function runPast(

@@ -4,6 +4,7 @@ import {
 	Subscription,
 	TopologyStore,
 } from "@joaofnds/flume/adapter";
+
 import { TopologyStoreDecorator } from "../../src/topology-store-decorator";
 
 export class CreatesPositionsOnce extends TopologyStoreDecorator {

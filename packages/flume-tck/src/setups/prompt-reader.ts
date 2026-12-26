@@ -1,5 +1,6 @@
 import { Flume, Retention } from "@joaofnds/flume";
 import { FakeProbe } from "@joaofnds/flume/testing";
+
 import { ContractFixture } from "../contract-fixture";
 import { HOUR_MS } from "../hour";
 

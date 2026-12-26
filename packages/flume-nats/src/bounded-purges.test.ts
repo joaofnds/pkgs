@@ -1,5 +1,7 @@
 import { describe, expect, it } from "bun:test";
+
 import { Topic } from "@joaofnds/flume";
+
 import { purgeParkings, purgeTopic } from "./bounded-purges";
 import { SpyPurges } from "./test-support/spy-purges";
 

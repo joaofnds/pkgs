@@ -6,6 +6,7 @@ import {
 	TopologyEntryAddress,
 } from "@joaofnds/flume/adapter";
 import { DiscardPolicy, StreamInfo } from "@nats-io/jetstream";
+
 import { AnsweredRequests } from "./answered-requests";
 import { JetStreamSession } from "./jetstream-session";
 import {

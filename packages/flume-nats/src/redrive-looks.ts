@@ -1,5 +1,6 @@
 import { Clock } from "@joaofnds/flume";
 import { Deadline } from "@joaofnds/flume/adapter";
+
 import { PullBackoff } from "./pull-backoff";
 
 const REST_AFTER_EMPTY_MS = 1_000;

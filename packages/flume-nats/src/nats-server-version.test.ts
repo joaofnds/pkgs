@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+
 import { requireSupportedVersion } from "./nats-server-version";
 import { UnsupportedNatsServerError } from "./unsupported-nats-server-error";
 

@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
+
 import {
 	EventId,
 	SystemClock,
@@ -19,6 +20,7 @@ import {
 	DEFAULT_LEASE_MS,
 } from "@joaofnds/flume/adapter/testing";
 import { FakeClock } from "@joaofnds/flume/testing";
+
 import { ParkWaitExceededError } from "../../src/park-wait-exceeded-error";
 import { RedisBroker } from "../../src/redis-broker";
 import {

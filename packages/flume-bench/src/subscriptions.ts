@@ -1,4 +1,5 @@
 import { DeliveryMode } from "@joaofnds/flume";
+
 import { LoadSubscription } from "./load-fleet";
 
 export const SHARED_SUBSCRIPTIONS: readonly LoadSubscription[] = [

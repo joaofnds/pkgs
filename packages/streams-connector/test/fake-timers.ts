@@ -1,5 +1,6 @@
 import { EventEmitter, once } from "node:events";
 import { setImmediate } from "node:timers/promises";
+
 import { Timers } from "../src/timers";
 import { FakeTicker } from "./fake-ticker";
 

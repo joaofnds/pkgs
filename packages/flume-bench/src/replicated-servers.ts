@@ -1,4 +1,5 @@
 import { resolve } from "node:path";
+
 import { BrokerFactory, Random } from "@joaofnds/flume";
 import { natsBroker } from "@joaofnds/flume-nats";
 import { redisBroker } from "@joaofnds/flume-redis";

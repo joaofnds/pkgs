@@ -1,6 +1,8 @@
 import { inspect } from "node:util";
+
 import { EventEmitter2 } from "@nestjs/event-emitter";
 import { RedisClientOptions } from "redis";
+
 import {
 	Options,
 	ReceivableEvent,

@@ -4,6 +4,7 @@ import {
 	SubscriptionAddress,
 	TopicSweep,
 } from "@joaofnds/flume/adapter";
+
 import { expiryIncrement } from "./gap-totals-store";
 import { RedisConnection } from "./redis-connection";
 import {

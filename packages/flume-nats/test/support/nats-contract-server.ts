@@ -16,6 +16,7 @@ import {
 	NatsConnection,
 	usernamePasswordAuthenticator,
 } from "@nats-io/transport-node";
+
 import { natsBroker } from "../../src/index";
 import { maybeMissing } from "../../src/jetstream-answers";
 import {

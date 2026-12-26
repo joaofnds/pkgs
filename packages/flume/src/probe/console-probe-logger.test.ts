@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+
 import { RecordingConsole } from "../test-support/recording-console";
 import { FakeClock } from "../testing/fake-clock";
 import { ConsoleProbeLogger } from "./console-probe-logger";

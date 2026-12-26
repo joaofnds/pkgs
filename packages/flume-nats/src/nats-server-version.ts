@@ -1,4 +1,5 @@
 import { ServerInfo } from "@nats-io/transport-node";
+
 import {
 	REQUIRED_VERSION,
 	UnsupportedNatsServerError,

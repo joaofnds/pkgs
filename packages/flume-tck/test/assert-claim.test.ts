@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+
 import { assertClaim } from "../src/assert-claim";
 import { ContractViolationError } from "../src/contract-violation-error";
 

@@ -1,6 +1,8 @@
 import { expect } from "bun:test";
+
 import { rejectionOf } from "@joaofnds/flume-test-support";
 import { FakeServer } from "@joaofnds/flume/testing";
+
 import { ContractCase } from "../src/contract-case";
 import { runContractCase } from "../src/run-contract-case";
 import { failedOn } from "./failed-on";

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+
 import {
 	SystemClock,
 	SystemRandom,
@@ -15,6 +16,7 @@ import { Declarer } from "@joaofnds/flume/adapter/testing";
 import { FakeClock } from "@joaofnds/flume/testing";
 import { jetstreamManager } from "@nats-io/jetstream";
 import { connect, TimeoutError } from "@nats-io/transport-node";
+
 import { parkingStreamName, parkingSubject } from "../src/nats-names";
 import { NatsParkingStore } from "../src/nats-parking-store";
 import { StreamPublisher } from "../src/stream-publisher";

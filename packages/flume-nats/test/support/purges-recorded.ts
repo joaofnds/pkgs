@@ -1,4 +1,5 @@
 import { JetStreamManager, PurgeOpts } from "@nats-io/jetstream";
+
 import { withStreamCalls } from "./with-stream-calls";
 
 export function purgesRecorded(

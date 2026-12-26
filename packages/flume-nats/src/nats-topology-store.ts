@@ -14,6 +14,7 @@ import {
 	TopologyEntryAddress,
 	TopologyStore,
 } from "@joaofnds/flume/adapter";
+
 import { AnsweredRequests } from "./answered-requests";
 import { BroadcastPositions } from "./broadcast-positions";
 import { CompetingPositions } from "./competing-positions";

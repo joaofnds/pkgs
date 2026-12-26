@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+
 import { PermanentFailure } from "../domain/permanent-failure";
 import { AbortObeyingHandler } from "../test-support/abort-obeying-handler";
 import { anError } from "../test-support/an-error";

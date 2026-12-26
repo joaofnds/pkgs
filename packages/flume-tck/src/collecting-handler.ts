@@ -1,4 +1,5 @@
 import { Event, EventHandler } from "@joaofnds/flume";
+
 import { Collector } from "./collector";
 
 export class CollectingHandler implements EventHandler {

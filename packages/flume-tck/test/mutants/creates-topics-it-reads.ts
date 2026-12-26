@@ -5,6 +5,7 @@ import {
 	TopicEntry,
 	TopologyEntryAddress,
 } from "@joaofnds/flume/adapter";
+
 import { TopologyStoreDecorator } from "../../src/topology-store-decorator";
 
 export class CreatesTopicsItReads extends TopologyStoreDecorator {

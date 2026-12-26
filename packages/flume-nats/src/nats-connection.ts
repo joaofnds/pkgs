@@ -8,6 +8,7 @@ import {
 	ServerInfo,
 	UserAuthenticationExpiredError,
 } from "@nats-io/transport-node";
+
 import { DialFailedError } from "./dial-failed-error";
 import {
 	MaxPayloadTooSmallError,

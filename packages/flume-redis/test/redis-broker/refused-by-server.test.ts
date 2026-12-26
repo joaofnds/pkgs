@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
+
 import {
 	Retention,
 	SystemClock,
@@ -11,6 +12,7 @@ import {
 	shortestSweepDelayMs,
 } from "@joaofnds/flume-test-support";
 import { FakeClock, FakeProbe, FakeRandom } from "@joaofnds/flume/testing";
+
 import { RedisBroker } from "../../src/redis-broker";
 import { redriveStreamKey, topicStreamKey } from "../../src/redis-keys";
 import { BillingInstances } from "../support/billing-instances";

@@ -1,4 +1,5 @@
 import { PurgeOpts } from "@nats-io/jetstream";
+
 import { PurgingManager } from "../bounded-purges";
 
 export class SpyPurges implements PurgingManager {

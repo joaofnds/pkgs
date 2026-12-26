@@ -6,6 +6,7 @@ import {
 } from "@joaofnds/flume-test-support";
 import { Envelope } from "@joaofnds/flume/adapter/testing";
 import { RESP_TYPES } from "redis";
+
 import { ENVELOPE_FIELD, topicStreamKey } from "../../src/redis-keys";
 import { instancePositionGroup } from "../../src/redis-position";
 import { groupOf } from "./group-of";

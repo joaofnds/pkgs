@@ -1,4 +1,5 @@
 import { FakeServer } from "@joaofnds/flume/testing";
+
 import { BroadcastPositions } from "../src/broadcast-positions";
 
 export function serverBroadcastPositions(

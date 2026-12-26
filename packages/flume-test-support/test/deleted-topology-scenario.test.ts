@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it } from "bun:test";
+
 import { TopologyLostError } from "@joaofnds/flume";
 import { FakeClock, FakeServer } from "@joaofnds/flume/testing";
+
 import { deletedTopologyScenario } from "../src/deleted-topology-scenario";
 import { runOnClock } from "../src/run-on-clock";
 import { serverDeletedTopologyControls } from "./server-deleted-topology-controls";

@@ -6,6 +6,7 @@ import {
 	SubscriptionGaps,
 	SweptGap,
 } from "@joaofnds/flume/adapter";
+
 import { RedisConnection } from "./redis-connection";
 import { gapsKey, groupName, maybeSubscriptionOfGroup } from "./redis-keys";
 

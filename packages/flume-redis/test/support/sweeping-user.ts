@@ -1,4 +1,5 @@
 import { Clock, SystemRandom } from "@joaofnds/flume";
+
 import { RedisRetentionSweep } from "../../src/redis-retention-sweep";
 import { RedisTransactions } from "../../src/redis-transactions";
 import { InspectedServer } from "./inspected-server";

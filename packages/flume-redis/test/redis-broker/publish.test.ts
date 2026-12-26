@@ -1,4 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
+
 import {
 	EventId,
 	PublishRefusedError,
@@ -18,6 +19,7 @@ import {
 	Declarer,
 	MAX_PAYLOAD_BYTES,
 } from "@joaofnds/flume/adapter/testing";
+
 import { RedisBroker } from "../../src/redis-broker";
 import { connectionName } from "../../src/redis-connection-names";
 import { topicStreamKey } from "../../src/redis-keys";

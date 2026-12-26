@@ -1,4 +1,5 @@
 import { BrokerProfile } from "@joaofnds/flume-tck";
+
 import { NatsContractServer } from "./support/nats-contract-server";
 
 export const nats: BrokerProfile = {

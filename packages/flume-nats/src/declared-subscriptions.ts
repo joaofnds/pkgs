@@ -1,6 +1,7 @@
 import { Topic } from "@joaofnds/flume";
 import { SubscriptionAddress } from "@joaofnds/flume/adapter";
 import { JetStreamManager } from "@nats-io/jetstream";
+
 import {
 	maybeSubscriptionOfEntrySubject,
 	subscriptionEntriesFilter,

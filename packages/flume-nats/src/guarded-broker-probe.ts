@@ -1,4 +1,5 @@
 import { observeFailure, observeSafely } from "@joaofnds/flume/adapter";
+
 import { BrokerProbe } from "./broker-probe";
 
 export class GuardedBrokerProbe implements BrokerProbe {

@@ -1,4 +1,5 @@
 import { Clock, Retention } from "@joaofnds/flume";
+
 import { ContractFixture } from "../contract-fixture";
 import { SHORTEST_WINDOW_SWEEP_PERIOD_MS } from "../sweep-period";
 import { emitNumbered } from "./emit-numbered";

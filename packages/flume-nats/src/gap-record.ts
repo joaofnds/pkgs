@@ -1,5 +1,6 @@
 import { ParkedExpiryTotals } from "@joaofnds/flume/adapter";
 import { StoredMsg } from "@nats-io/jetstream";
+
 import { GapRecordInvalidError } from "./gap-record-invalid-error";
 
 export interface Totals {

@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it } from "bun:test";
+
 import { FakeClock, FakeRandom } from "@joaofnds/flume/testing";
+
 import { LASTING_MS, RedialDelay } from "./redial-delay";
 import { LosingConnections } from "./test-support/losing-connections";
 

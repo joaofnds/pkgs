@@ -1,5 +1,6 @@
 import { SubscriptionStart } from "@joaofnds/flume";
 import { PresentPosition, Subscription } from "@joaofnds/flume/adapter";
+
 import { TopologyStoreDecorator } from "../../src/topology-store-decorator";
 
 export class ReportsCreatedPositionsAsDeclared extends TopologyStoreDecorator {

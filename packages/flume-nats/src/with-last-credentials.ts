@@ -1,4 +1,5 @@
 import { Auth, Authenticator } from "@nats-io/transport-node";
+
 import { GuardedBrokerProbe } from "./guarded-broker-probe";
 
 export function withLastCredentials(

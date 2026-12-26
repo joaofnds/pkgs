@@ -1,4 +1,5 @@
 import { MIN_LEASE_MS } from "@joaofnds/flume/adapter/testing";
+
 import { ContractFixture } from "../contract-fixture";
 
 export async function consumerLifetime(

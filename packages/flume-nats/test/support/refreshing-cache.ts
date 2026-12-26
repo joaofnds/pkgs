@@ -8,6 +8,7 @@ import {
 } from "@joaofnds/flume";
 import { MIN_LEASE_MS } from "@joaofnds/flume/adapter/testing";
 import { FakeProbe, RecordingHandler } from "@joaofnds/flume/testing";
+
 import { asUser } from "./as-user";
 import { OpenedFlumes } from "./opened-flumes";
 

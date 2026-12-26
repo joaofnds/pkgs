@@ -1,5 +1,6 @@
 import { DeliveredMessage } from "@joaofnds/flume/adapter";
 import { MIN_LEASE_MS } from "@joaofnds/flume/adapter/testing";
+
 import { assertClaim } from "../assert-claim";
 import { ContractFixture } from "../contract-fixture";
 import { fails } from "../handlers/fails";

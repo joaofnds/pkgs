@@ -1,5 +1,6 @@
 import { Clock } from "@joaofnds/flume";
 import { elapsed } from "@joaofnds/flume-test-support";
+
 import { LatencySummary, latencySummary } from "./latency-summary";
 import { FleetControls, LoadFleet, WORKERS } from "./load-fleet";
 import { BROADCAST_SUBSCRIPTION, SHARED_SUBSCRIPTIONS } from "./subscriptions";

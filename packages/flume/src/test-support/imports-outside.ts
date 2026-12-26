@@ -1,4 +1,5 @@
 import { dirname, join, normalize, relative } from "node:path";
+
 import { coreSources, SourceFile } from "./core-sources";
 
 const IMPORT = /(?:from |import |import\()"(\.[^"]+)"/g;

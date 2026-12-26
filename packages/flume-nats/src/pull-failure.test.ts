@@ -1,10 +1,12 @@
 import { describe, expect, it } from "bun:test";
+
 import { JetStreamApiCodes, JetStreamApiError } from "@nats-io/jetstream";
 import {
 	ClosedConnectionError,
 	InvalidArgumentError,
 	PermissionViolationError,
 } from "@nats-io/transport-node";
+
 import { classifyPullError } from "./pull-failure";
 import { PullStatusError } from "./pull-status-error";
 

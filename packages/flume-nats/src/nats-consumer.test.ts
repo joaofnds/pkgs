@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+
 import {
 	DeliveryMode,
 	ParkingLostError,
@@ -20,6 +21,7 @@ import {
 	Status,
 	TimeoutError,
 } from "@nats-io/transport-node";
+
 import { NatsConsumer } from "./nats-consumer";
 import { JetStreamDelivery } from "./nats-delivered-message";
 import { parkMessageId } from "./nats-names";

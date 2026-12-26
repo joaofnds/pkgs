@@ -1,4 +1,5 @@
 import { SettlementUnconfirmedError } from "@joaofnds/flume/adapter";
+
 import { SpyJetStreamDelivery } from "./spy-jet-stream-delivery";
 
 export function unconfirmedDelivery(): SpyJetStreamDelivery {

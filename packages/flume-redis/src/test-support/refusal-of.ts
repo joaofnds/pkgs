@@ -1,4 +1,5 @@
 import { EmittedEvent } from "@joaofnds/flume";
+
 import { RedisMemoryGuard } from "../redis-memory-guard";
 
 export function refusalOf(

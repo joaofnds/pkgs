@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "bun:test";
+
 import { EventId } from "../domain/event-id";
 import { Topic } from "../domain/topic";
 import { EmittedEvent } from "../ports/emitted-event";

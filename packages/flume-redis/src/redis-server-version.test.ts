@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+
 import { requireSupportedServer } from "./redis-server-version";
 import { infoServer } from "./test-support/info-server";
 import { UnsupportedRedisServerError } from "./unsupported-redis-server-error";

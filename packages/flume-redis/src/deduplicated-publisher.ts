@@ -10,6 +10,7 @@ import {
 } from "@joaofnds/flume";
 import { FlumeInstance, Publisher, TopicEntry } from "@joaofnds/flume/adapter";
 import { MultiErrorReply } from "redis";
+
 import { asBuffer } from "./as-buffer";
 import { DeduplicationWaitExceededError } from "./deduplication-wait-exceeded-error";
 import { publishFailureOf } from "./publish-failure";

@@ -2,8 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, jest } from "bun:test";
 import { ChildProcess, fork } from "node:child_process";
 import { once } from "node:events";
 import { join } from "node:path";
+
 import { FaultProxy, rejectionOf } from "@joaofnds/flume-test-support";
 import { DisconnectsClientError, ErrorReply, TimeoutReadError } from "redis";
+
 import { FakeApp } from "./fake-app";
 import { FakeApps } from "./fake-apps";
 import { MoveAnnouncer } from "./move-announcer";

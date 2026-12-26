@@ -5,6 +5,7 @@ import {
 	validatePort,
 } from "@joaofnds/flume/adapter";
 import { RedisClient } from "redis";
+
 import { BrokerProbe } from "./broker-probe";
 
 export interface RedisBrokerOptions {

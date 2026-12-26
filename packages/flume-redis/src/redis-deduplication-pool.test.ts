@@ -1,6 +1,8 @@
 import { describe, expect, it } from "bun:test";
+
 import { rejectionOf } from "@joaofnds/flume-test-support";
 import { FakeClock } from "@joaofnds/flume/testing";
+
 import { DeduplicationWaitExceededError } from "./deduplication-wait-exceeded-error";
 import { RedisDeduplicationPool } from "./redis-deduplication-pool";
 import { poolOf, WAIT_LIMIT_MS } from "./test-support/pool-of";

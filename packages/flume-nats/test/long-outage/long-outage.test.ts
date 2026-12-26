@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
+
 import { SystemClock, SystemRandom } from "@joaofnds/flume";
 import {
 	EVENT_ID_BYTES,
@@ -8,6 +9,7 @@ import {
 	longOutageScenario,
 } from "@joaofnds/flume-test-support";
 import { PUBLISH_WINDOW_MAX_COUNT } from "@joaofnds/flume/adapter/testing";
+
 import { natsBroker } from "../../src/index";
 import { NatsBroker } from "../../src/nats-broker";
 import { brokerUrl } from "../broker-url";

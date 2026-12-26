@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+
 import { expiresBeforeRetry } from "./retention-deadline";
 
 describe(expiresBeforeRetry, () => {

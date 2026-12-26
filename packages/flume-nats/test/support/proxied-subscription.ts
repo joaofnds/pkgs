@@ -2,6 +2,7 @@ import { EventId, SystemClock, SystemRandom, Topic } from "@joaofnds/flume";
 import { FaultProxy, pollUntil } from "@joaofnds/flume-test-support";
 import { Broker, RunningConsumer } from "@joaofnds/flume/adapter";
 import { consume, Declarer } from "@joaofnds/flume/adapter/testing";
+
 import { ReceivedDelivery } from "../../src/test-support/received-delivery";
 import { RecordingBrokerProbe } from "../../src/test-support/recording-broker-probe";
 import { declaration } from "./declaration";

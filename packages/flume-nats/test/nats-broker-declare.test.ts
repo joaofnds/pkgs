@@ -7,6 +7,7 @@ import {
 	expect,
 	it,
 } from "bun:test";
+
 import {
 	DeliveryMode,
 	Retention,
@@ -35,6 +36,7 @@ import {
 	StorageType,
 } from "@nats-io/jetstream";
 import { nanos } from "@nats-io/transport-node";
+
 import { NatsBroker } from "../src/nats-broker";
 import { labelPrintSubscription } from "../src/test-support/label-print-subscription";
 import { declaration } from "./support/declaration";

@@ -1,5 +1,7 @@
 import { describe, expect, it } from "bun:test";
+
 import { RESP_TYPES } from "redis";
+
 import { StreamsConnectorOptions } from "../src";
 import { Options } from "../src/types";
 import { FakeApp } from "./fake-app";

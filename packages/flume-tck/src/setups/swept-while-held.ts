@@ -1,5 +1,6 @@
 import { Flume } from "@joaofnds/flume";
 import { FakeProbe } from "@joaofnds/flume/testing";
+
 import { ContractFixture } from "../contract-fixture";
 import { Gate } from "../gate";
 import { deliveryGapsOf } from "../readings/delivery-gaps-of";

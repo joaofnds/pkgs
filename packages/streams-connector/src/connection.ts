@@ -6,6 +6,7 @@ import {
 	OnApplicationShutdown,
 } from "@nestjs/common";
 import { createClient } from "redis";
+
 import { NodeTimers } from "./node-timers";
 import { StreamsConnectorOptions } from "./options";
 import type { Timers } from "./timers";

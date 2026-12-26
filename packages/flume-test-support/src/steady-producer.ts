@@ -1,4 +1,5 @@
 import { Clock, isPublishFailure } from "@joaofnds/flume";
+
 import { LedgerInstance } from "./ledger-instance";
 
 const EMIT_INTERVAL_MS = 20;

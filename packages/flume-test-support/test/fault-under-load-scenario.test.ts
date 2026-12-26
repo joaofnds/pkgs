@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it } from "bun:test";
+
 import { Topic } from "@joaofnds/flume";
 import { FakeClock, FakeServer } from "@joaofnds/flume/testing";
+
 import { ConditionUnmetError } from "../src/condition-unmet-error";
 import { elapsed } from "../src/elapsed";
 import { faultUnderLoadScenario } from "../src/fault-under-load-scenario";

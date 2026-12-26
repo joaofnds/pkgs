@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "bun:test";
+
 import { SettlementUnconfirmedError, UnlistedPositionError } from "../adapter";
 import { DEFAULT_LEASE_MS } from "../domain/subscription";
 import { Topic, TopologyLostError } from "../index";

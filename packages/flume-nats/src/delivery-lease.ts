@@ -6,6 +6,7 @@ import {
 	pause,
 	SettlementUnconfirmedError,
 } from "@joaofnds/flume/adapter";
+
 import { jittered } from "./jittered";
 import { NatsConnectionState } from "./nats-connection-state";
 import { Lease } from "./nats-delivered-message";
