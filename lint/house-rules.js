@@ -38,6 +38,11 @@ function returnsNothingOrValue(declaration) {
 export default {
 	meta: { name: "house" },
 	rules: {
+		"ambient-module": refuses(
+			"Reach time and randomness through an injected port.",
+			`ImportExpression[source.value=${AMBIENT_MODULE}]`,
+			`CallExpression[callee.name="require"][arguments.0.value=${AMBIENT_MODULE}]`,
+		),
 		"ambient-time-and-randomness": refuses(
 			"Reach time and randomness through an injected port.",
 			'MemberExpression[object.name="Date"][property.name="now"]',
@@ -45,8 +50,6 @@ export default {
 			'CallExpression[callee.name="Date"]',
 			'MemberExpression[object.name="AbortSignal"][property.name="timeout"]',
 			'MemberExpression[object.name="Math"][property.name="random"]',
-			`ImportExpression[source.value=${AMBIENT_MODULE}]`,
-			`CallExpression[callee.name="require"][arguments.0.value=${AMBIENT_MODULE}]`,
 		),
 		"awaited-value-has-a-name": refuses(
 			"Name the awaited value first, so the wait and the use are read one at a time.",
@@ -71,6 +74,11 @@ export default {
 			"VariableDeclaration:not(.left):not([declare=true]) > VariableDeclarator[init=null]:not([id.typeAnnotation])",
 			'VariableDeclarator[init.type="ArrayExpression"][init.elements.length=0]:not([id.typeAnnotation])',
 			'VariableDeclarator[init.type="Literal"][init.raw="null"]:not([id.typeAnnotation])',
+		),
+		"if-with-an-else-has-braces": refuses(
+			"Put braces on both branches, since a statement added below one without them looks conditional and always runs.",
+			"IfStatement[alternate] > :not(BlockStatement).consequent",
+			"IfStatement > :not(BlockStatement, IfStatement).alternate",
 		),
 		"import-shows-its-cycle": refuses(
 			"Import the type without the type keyword, since import/no-cycle doesn't follow an import that holds only types.",
