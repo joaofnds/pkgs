@@ -1,4 +1,4 @@
-import { Abstract, DynamicModule, Type } from "@nestjs/common";
+import { DynamicModule, FactoryProvider } from "@nestjs/common";
 
 import { RedisConnection } from "./connection";
 import { DeadLetters } from "./dead-letters";
@@ -7,12 +7,10 @@ import { StreamsConnectorOptions } from "./options";
 import { StreamsService } from "./service";
 import { SystemRandom } from "./system-random";
 
-export interface StreamsConnectorModuleAsyncOptions {
-	useFactory: (
-		...args: unknown[]
-	) => StreamsConnectorOptions | Promise<StreamsConnectorOptions>;
-	inject?: Array<Type<unknown> | Abstract<unknown>>;
-}
+export type StreamsConnectorModuleAsyncOptions = Pick<
+	FactoryProvider<StreamsConnectorOptions>,
+	"useFactory" | "inject"
+>;
 
 export class StreamsConnectorModule {
 	static registerAsync(
