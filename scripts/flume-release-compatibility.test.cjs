@@ -64,6 +64,14 @@ describe("flume-release", () => {
 			assert.deepEqual(registry.published, []);
 		});
 
+		test("sends nothing when Nx reaches it from another package's dry run", async () => {
+			await released(
+				...publication({ directory, registry, env: { NX_DRY_RUN: "true" } }),
+			);
+
+			assert.deepEqual(registry.published, []);
+		});
+
 		test("sends nothing when the registry already holds the version", async () => {
 			registry.holds("@joaofnds/flume", versionOf("flume"));
 

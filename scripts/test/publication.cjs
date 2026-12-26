@@ -2,7 +2,13 @@ const { scoped } = require("./workspace.cjs");
 
 const TOKEN = "a-registry-token";
 
-function publication({ directory, registry, library = "flume", args = [] }) {
+function publication({
+	directory,
+	registry,
+	library = "flume",
+	args = [],
+	env = {},
+}) {
 	return [
 		["publish", `--registry=${registry.url}`, "--tag=latest", ...args],
 		{
@@ -10,6 +16,7 @@ function publication({ directory, registry, library = "flume", args = [] }) {
 			...registry.env,
 			NX_TASK_TARGET_PROJECT: scoped(library),
 			NODE_AUTH_TOKEN: TOKEN,
+			...env,
 		},
 	];
 }
