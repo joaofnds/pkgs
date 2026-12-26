@@ -1,35 +1,42 @@
 import { Injectable } from "@nestjs/common";
 import { JobsOptions, RedisOptions, WorkerOptions } from "bullmq";
 
-type BeeConfigConstructorParams = Partial<
-	Pick<
-		BeeConfig,
-		| "enableListeners"
-		| "enableWorkers"
-		| "defaultJobOptions"
-		| "eventWorkerOptions"
-	>
-> &
-	Pick<BeeConfig, "redisOptions">;
+export interface BeeOptions {
+	readonly redisOptions: RedisOptions;
+	/** Whether this process turns the events it emits into jobs. True by default. */
+	readonly enableListeners?: boolean;
+	/** Whether this process runs jobs. True by default. */
+	readonly enableWorkers?: boolean;
+	/**
+	 * Applies to every job, below what its listener sets. By default a job is tried
+	 * 5 times, waits from 2 seconds with each wait twice the last, and is removed 7
+	 * days after it completes. One that fails for good stays.
+	 */
+	readonly defaultJobOptions?: JobsOptions;
+	/** How to work on one event's jobs, such as how many at once, by event name. */
+	readonly eventWorkerOptions?: ReadonlyMap<string, EventWorkerOptions>;
+}
+
+export type EventWorkerOptions = Omit<WorkerOptions, "connection">;
 
 @Injectable()
 export class BeeConfig {
 	readonly enableListeners: boolean;
 	readonly enableWorkers: boolean;
 	readonly defaultJobOptions: JobsOptions;
-	readonly eventWorkerOptions: Map<string, WorkerOptions>;
+	readonly eventWorkerOptions: ReadonlyMap<string, EventWorkerOptions>;
 	readonly redisOptions: RedisOptions;
 
-	constructor(config: BeeConfigConstructorParams) {
-		this.enableListeners = config.enableListeners ?? true;
-		this.enableWorkers = config.enableWorkers ?? true;
+	constructor(options: BeeOptions) {
+		this.enableListeners = options.enableListeners ?? true;
+		this.enableWorkers = options.enableWorkers ?? true;
 		this.defaultJobOptions = {
 			attempts: 5,
 			backoff: { type: "exponential", delay: 2 * 1000 },
 			removeOnComplete: { age: 7 * 24 * 60 * 60 },
-			...config.defaultJobOptions,
+			...options.defaultJobOptions,
 		};
-		this.eventWorkerOptions = new Map(config.eventWorkerOptions);
-		this.redisOptions = config.redisOptions;
+		this.eventWorkerOptions = new Map(options.eventWorkerOptions);
+		this.redisOptions = options.redisOptions;
 	}
 }

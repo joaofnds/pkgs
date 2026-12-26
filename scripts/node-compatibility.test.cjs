@@ -281,17 +281,23 @@ describe("throughput consumer", () => {
 });
 
 describe("Nest consumer", () => {
-	test("preserves bee constructor injection tokens", () => {
+	test("resolves the bee module under Node", async (context) => {
 		const consumerRequire = createRequire(
 			join(packagesRoot, "bee/package.json"),
 		);
-		const { BeeService, BeeConfig } = consumerRequire("@joaofnds/bee");
-		const { EventEmitter2 } = consumerRequire("@nestjs/event-emitter");
+		const { BeeModule, BeeService } = consumerRequire("@joaofnds/bee");
+		const { Test } = consumerRequire("@nestjs/testing");
+		const { EventEmitterModule } = consumerRequire("@nestjs/event-emitter");
 
-		assert.deepEqual(Reflect.getMetadata("design:paramtypes", BeeService), [
-			BeeConfig,
-			EventEmitter2,
-		]);
+		const module = await Test.createTestingModule({
+			imports: [
+				BeeModule.forRoot({ redisOptions: {} }),
+				EventEmitterModule.forRoot(),
+			],
+		}).compile();
+		context.after(() => module.close());
+
+		assert.ok(module.get(BeeService) instanceof BeeService);
 	});
 
 	test("resolves the streams connector module under Node", async (context) => {

@@ -1,43 +1,59 @@
-import assert from "node:assert";
-
-import { Injectable, OnModuleDestroy, OnModuleInit } from "@nestjs/common";
-import { EventEmitter2 } from "@nestjs/event-emitter";
-import { Queue, Worker } from "bullmq";
+import {
+	BeforeApplicationShutdown,
+	Injectable,
+	Logger,
+	OnApplicationShutdown,
+	OnModuleInit,
+} from "@nestjs/common";
+import {
+	EventEmitter2,
+	EventEmitterReadinessWatcher,
+} from "@nestjs/event-emitter";
+import { Job, Queue, Worker } from "bullmq";
 import { Listener } from "eventemitter2";
 
 import { BeeConfig } from "./config";
 import { registry } from "./decorator";
+import { BackgroundJob } from "./types";
 
 @Injectable()
-export class BeeService implements OnModuleInit, OnModuleDestroy {
-	private readonly queues = new Map<string, Queue>();
-	private readonly workers = new Map<string, Worker>();
+export class BeeService
+	implements OnModuleInit, BeforeApplicationShutdown, OnApplicationShutdown
+{
+	private readonly logger = new Logger(BeeService.name);
+	private readonly queues = new Map<string, Queue<BackgroundJob>>();
+	private readonly workers: Worker<BackgroundJob>[] = [];
 	private readonly listeners: Listener[] = [];
 
 	constructor(
 		private readonly config: BeeConfig,
 		private readonly eventEmitter: EventEmitter2,
+		private readonly handlers: EventEmitterReadinessWatcher,
 	) {}
 
-	async onModuleInit() {
-		this.setupQueues();
+	onModuleInit() {
+		for (const event of registry.events()) {
+			const queue = this.openQueue(event);
 
-		if (this.config.enableListeners) this.setupListeners();
-		if (this.config.enableWorkers) this.setupWorkers();
+			if (this.config.enableListeners) this.enqueueOn(event, queue);
+			if (this.config.enableWorkers) this.startWorker(event);
+		}
 	}
 
-	async onModuleDestroy() {
-		await this.teardownQueues();
+	async beforeApplicationShutdown() {
+		await Promise.all(this.workers.map((worker) => worker.close()));
+	}
 
-		if (this.config.enableListeners) this.teardownListeners();
-		if (this.config.enableWorkers) await this.teardownWorkers();
+	async onApplicationShutdown() {
+		for (const listener of this.listeners) listener.off();
+
+		await Promise.all(this.getQueues().map((queue) => queue.close()));
 	}
 
 	getQueue(event: string) {
 		const queue = this.queues.get(event);
-		if (!queue) {
-			throw new Error(`Queue for event ${event} not found`);
-		}
+		if (!queue) throw new Error(`Queue for event ${event} not found`);
+
 		return queue;
 	}
 
@@ -45,70 +61,65 @@ export class BeeService implements OnModuleInit, OnModuleDestroy {
 		return this.queues.values().toArray();
 	}
 
-	private setupQueues() {
-		for (const event of registry.events()) {
-			const queue = new Queue(event, { connection: this.config.redisOptions });
-			this.queues.set(event, queue);
-		}
+	private openQueue(event: string) {
+		const queue = new Queue<BackgroundJob>(event, {
+			connection: this.config.redisOptions,
+		});
+
+		queue.on("error", (error) =>
+			this.logger.error(`the queue of ${event} failed`, error),
+		);
+		this.queues.set(event, queue);
+
+		return queue;
 	}
 
-	private async teardownQueues() {
-		for (const queue of this.queues.values()) {
-			await queue.close();
-		}
+	private enqueueOn(event: string, queue: Queue<BackgroundJob>) {
+		const listeners = registry.eventListeners(event);
+
+		const enqueuer = this.eventEmitter.on(
+			event,
+			(payload) =>
+				queue.addBulk(
+					listeners.map((listener) => ({
+						name: listener.target,
+						data: { targetedEvent: listener.targetedEvent, payload },
+						opts: { ...this.config.defaultJobOptions, ...listener.options.job },
+					})),
+				),
+			{ async: false, promisify: true, objectify: true },
+		) as Listener;
+
+		this.listeners.push(enqueuer);
 	}
 
-	private setupListeners() {
-		for (const event of registry.events()) {
-			const queue = this.getQueue(event);
-			const listeners = registry.eventListeners(event);
+	private startWorker(event: string) {
+		const worker = new Worker<BackgroundJob>(event, (job) => this.run(job), {
+			...this.config.eventWorkerOptions.get(event),
+			connection: this.config.redisOptions,
+		});
 
-			const eventListener = this.eventEmitter.on(
-				event,
-				async (payload) => {
-					await queue.addBulk(
-						listeners.map((listener) => ({
-							name: listener.target,
-							data: { targetedEvent: listener.targetedEvent, payload },
-							opts: Object.assign(
-								{},
-								this.config.defaultJobOptions,
-								listener.options?.job,
-							),
-						})),
-					);
-				},
-				{ async: false, promisify: true, objectify: true },
-			) as Listener;
-
-			this.listeners.push(eventListener);
-		}
+		worker.on("error", (error) =>
+			this.logger.error(`the worker of ${event} failed`, error),
+		);
+		worker.on("failed", (job, error) =>
+			this.logger.error(
+				`${job?.name} failed on attempt ${job?.attemptsMade}`,
+				error,
+			),
+		);
+		this.workers.push(worker);
 	}
 
-	private teardownListeners() {
-		for (const listener of this.listeners) {
-			listener.off();
-		}
-	}
+	private async run({ name, data }: Job<BackgroundJob>) {
+		await this.handlers.waitUntilReady();
 
-	private setupWorkers() {
-		for (const event of registry.events()) {
-			const worker = new Worker(
-				event,
-				async ({ data: { targetedEvent, payload } }) => {
-					assert(this.eventEmitter.listenerCount(targetedEvent) > 0);
-
-					return await this.eventEmitter.emitAsync(targetedEvent, payload);
-				},
-				{ connection: this.config.redisOptions },
+		if (this.eventEmitter.listenerCount(data.targetedEvent) === 0) {
+			throw new Error(
+				`${name} listens to no event here, so add its class to the providers of a module`,
 			);
-			this.workers.set(event, worker);
 		}
-	}
 
-	private async teardownWorkers() {
-		for (const worker of this.workers.values()) {
-			await worker.close();
-		}
+		return this.eventEmitter.emitAsync(data.targetedEvent, data.payload);
 	}
 }

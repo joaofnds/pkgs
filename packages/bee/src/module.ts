@@ -1,22 +1,18 @@
-import { Module } from "@nestjs/common";
+import { DynamicModule, Module } from "@nestjs/common";
 
-import { BeeConfig } from "./config";
+import { BeeConfig, BeeOptions } from "./config";
 import { BeeService } from "./service";
 
-@Module({
-	providers: [BeeConfig, BeeService],
-	exports: [BeeService],
-})
+@Module({})
 export class BeeModule {
-	static forRoot(config: ConstructorParameters<typeof BeeConfig>[0]) {
+	static forRoot(options: BeeOptions): DynamicModule {
 		return {
 			module: BeeModule,
 			providers: [
-				{
-					provide: BeeConfig,
-					useFactory: () => new BeeConfig(config),
-				},
+				{ provide: BeeConfig, useValue: new BeeConfig(options) },
+				BeeService,
 			],
+			exports: [BeeService],
 		};
 	}
 }
