@@ -113,7 +113,7 @@ describe(StreamsConnectorModule, () => {
 		describe("and the app is busy", () => {
 			it("does not retry it", async () => {
 				appB.options.reclaim.throughputThreshold = 1 / 60;
-				appB.timers.tick();
+				await appB.timers.advance(1000);
 
 				await appB.reclaim();
 

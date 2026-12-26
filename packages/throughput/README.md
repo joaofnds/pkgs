@@ -1,28 +1,34 @@
-# Throughput
+# @joaofnds/throughput
 
-measure the throughput of anything
+Measure the throughput of anything, over a window that moves with time.
 
-```javascript
-import { createServer } from "http";
+```ts
+import { createServer } from "node:http";
+
 import { Throughput } from "@joaofnds/throughput";
 
-const throughput = new Throughput(60, 1000);
+const throughput = new Throughput({ probeSize: 60, probeInterval: 1000 });
 
-function listener(req, res) {
-	throughput.hit();
-	console.log(`${throughput.perSecond()} requests/s`);
-	res.end();
-}
-
-createServer(listener)
-	.listen(8080, () => throughput.start())
-	.on("close", () => throughput.stop());
+createServer((_request, response) => {
+  throughput.hit();
+  console.log(`${throughput.perSecond()} requests/s`);
+  response.end();
+}).listen(8080);
 ```
 
-If you run this server and test it with [vegeta](https://github.com/tsenart/vegeta):
+It counts hits in probes, here of 1000 ms each, and reports the rate of the last 60 that
+ended. Run this server and test it with [vegeta](https://github.com/tsenart/vegeta):
 
 ```sh
 vegeta attack -duration=5m -rate=1000/1s <<< "GET http://localhost:8080/" > /dev/null
 ```
 
-You will see that the RPS will start to ramp up and stabilize at 1000 requests/s after a minute (60 probes with a 1000ms interval between each)
+The rate climbs for a minute, until the window is full, and settles at 1000 requests/s.
+A minute after the last request it is 0 again.
+
+`perProbe()`, `perMillisecond()`, `perMinute()` and `perHour()` report the same rate for
+other periods.
+
+There is no timer behind it, so nothing has to be started or stopped. It reads
+`performance.now()`, and in a test you can pass a `clock` of your own, with a `now()` in
+milliseconds.

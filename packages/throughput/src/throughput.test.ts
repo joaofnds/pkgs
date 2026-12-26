@@ -1,93 +1,92 @@
-import { describe, expect, it, test, vi } from "bun:test";
+import { beforeEach, describe, expect, it } from "bun:test";
 
-import { FakeTicker } from "../test/faker.ticker";
+import { FakeClock } from "./test-support/fake-clock";
+import { hitTimes } from "./test-support/hit-times";
 import { Throughput } from "./throughput";
 
 describe(Throughput, () => {
-	test.each([
-		{
-			probeSize: 10,
-			probeInterval: 1000,
+	let clock: FakeClock;
+	let throughput: Throughput;
 
-			ticks: 10,
-			hitsPerTick: 10,
-			tickInterval: 1000,
+	beforeEach(() => {
+		clock = new FakeClock();
+		throughput = new Throughput({ probeSize: 10, probeInterval: 100, clock });
+	});
 
-			expectedTPS: 10,
-		},
-		{
-			probeSize: 10,
-			probeInterval: 100,
+	it("starts at 0", () => {
+		expect(throughput.perSecond()).toBe(0);
+	});
 
-			ticks: 100,
-			hitsPerTick: 100,
-			tickInterval: 100,
+	it("reports the hits of its window for each period", () => {
+		hitTimes(throughput, 30);
+		clock.advance(100);
 
-			expectedTPS: 1000,
-		},
-		{
-			probeSize: 60,
-			probeInterval: 1000,
+		expect({
+			probe: throughput.perProbe(),
+			millisecond: throughput.perMillisecond(),
+			second: throughput.perSecond(),
+			minute: throughput.perMinute(),
+			hour: throughput.perHour(),
+		}).toEqual({
+			probe: 3,
+			millisecond: 0.03,
+			second: 30,
+			minute: 1800,
+			hour: 108_000,
+		});
+	});
 
-			ticks: 600,
-			hitsPerTick: 150,
-			tickInterval: 100,
+	it("leaves out the hits of a probe that still runs", () => {
+		hitTimes(throughput, 2);
+		clock.advance(1000);
+		hitTimes(throughput, 5);
+		clock.advance(99);
 
-			expectedTPS: 150,
-		},
-	])(
-		"%p",
-		async ({
-			probeSize,
-			probeInterval,
-			tickInterval,
-			hitsPerTick,
-			ticks,
-			expectedTPS,
-		}) => {
-			let now = Date.now();
-			const nowfn = () => {
-				now += tickInterval;
-				return now;
-			};
-			const fakeTicker = new FakeTicker();
-			const throughput = new Throughput(
-				probeSize,
-				probeInterval,
-				fakeTicker,
-				nowfn,
-			);
-			throughput.start();
+		expect(throughput.perSecond()).toBe(2);
+	});
 
-			for (let i = 0; i < ticks; i++) {
-				for (let j = 0; j < hitsPerTick; j++) {
-					throughput.hit();
-				}
-				fakeTicker.tick();
-			}
+	it("adds up the probes of its window", () => {
+		hitTimes(throughput, 2);
+		clock.advance(100);
+		hitTimes(throughput, 3);
+		clock.advance(900);
 
-			expect(throughput.perSecond()).toBe(expectedTPS);
-			throughput.stop();
-		},
-	);
+		expect(throughput.perSecond()).toBe(5);
+	});
 
-	it("reports other time periods", () => {
-		vi.useFakeTimers();
-		const throughput = new Throughput(10, 100); // 10 probes, 100ms interval between probes
-		throughput.start();
+	it("drops a probe once a whole window has passed since it ended", () => {
+		hitTimes(throughput, 2);
+		clock.advance(100);
+		hitTimes(throughput, 3);
+		clock.advance(1000);
 
-		for (let i = 0; i < 10; i++) {
-			throughput.hit();
-			vi.advanceTimersByTime(100);
-		}
+		expect(throughput.perSecond()).toBe(3);
+	});
 
-		expect(throughput.perWindow()).toBe(1);
-		expect(throughput.perMillisecond()).toBe(1 / 100);
-		expect(throughput.perSecond()).toBe(10);
-		expect(throughput.perMinute()).toBe(600);
-		expect(throughput.perHour()).toBe(36000);
+	it("falls to 0 after a window without a hit", () => {
+		hitTimes(throughput, 2);
+		clock.advance(1100);
 
-		throughput.stop();
-		vi.useRealTimers();
+		expect(throughput.perSecond()).toBe(0);
+	});
+
+	it("starts over when a hit follows a window without one", () => {
+		hitTimes(throughput, 2);
+		clock.advance(1100);
+		hitTimes(throughput, 1);
+		clock.advance(100);
+
+		expect(throughput.perSecond()).toBe(1);
+	});
+
+	it.each([
+		{ probeSize: 0, probeInterval: 1000 },
+		{ probeSize: 1.5, probeInterval: 1000 },
+		{ probeSize: Number.NaN, probeInterval: 1000 },
+		{ probeSize: 60, probeInterval: 0 },
+		{ probeSize: 60, probeInterval: Number.NaN },
+		{ probeSize: 60, probeInterval: Number.POSITIVE_INFINITY },
+	])("refuses $probeSize probes of $probeInterval ms", (options) => {
+		expect(() => new Throughput(options)).toThrow(RangeError);
 	});
 });

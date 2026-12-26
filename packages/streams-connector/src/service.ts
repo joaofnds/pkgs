@@ -35,21 +35,21 @@ export class StreamsService
 		private readonly deadLetters: DeadLetters,
 		@Inject(NodeTimers) private readonly timers: Timers,
 	) {
-		this.throughput = new Throughput(60, 1000, timers.ticker(), () =>
-			timers.now(),
-		);
+		this.throughput = new Throughput({
+			probeSize: 60,
+			probeInterval: 1000,
+			clock: timers,
+		});
 	}
 
 	async onApplicationBootstrap() {
 		await this.createGroups(this.LATEST_ID);
-		this.throughput.start();
 		this.writeEmittedEvents();
 		if (this.options.streams.length > 0) this.track(this.receiveEvents());
 	}
 
 	async beforeApplicationShutdown() {
 		this.stopping.abort();
-		this.throughput.stop();
 
 		await waitAtMost(
 			this.options.stream.readTimeout + this.HANDLER_TIMEOUT_MS,

@@ -1,60 +1,98 @@
-import { SetIntervalTicker } from "./set-interval-ticker";
-import { Ticker } from "./ticker";
+import { Clock } from "./clock";
+import { MonotonicClock } from "./monotonic-clock";
 
+export interface ThroughputOptions {
+	/** How many probes the window holds. */
+	readonly probeSize: number;
+	/** How long a probe counts hits, in milliseconds. */
+	readonly probeInterval: number;
+	readonly clock?: Clock;
+}
+
+interface Probe {
+	readonly index: number;
+	hits: number;
+}
+
+/**
+ * Counts hits in probes of one length and reports the rate of the last
+ * `probeSize` that ended. A probe that still runs is left out, so a rate climbs for
+ * one window before it settles.
+ */
 export class Throughput {
-	private hits = 0;
-	private readonly probes: number[];
-	private readonly windowDuration: number;
+	private readonly probeSize: number;
+	private readonly probeInterval: number;
+	private readonly clock: Clock;
+	private readonly probes: Probe[];
 
-	constructor(
-		private readonly probeSize: number,
-		private readonly probeInterval: number,
-		private readonly ticker: Ticker = new SetIntervalTicker(),
-		private readonly now = Date.now,
-	) {
-		this.probes = new Array(this.probeSize).fill(0);
-		this.windowDuration = this.probeSize * this.probeInterval;
-	}
+	constructor(options: ThroughputOptions) {
+		if (!Number.isInteger(options.probeSize) || options.probeSize < 1) {
+			throw new RangeError(
+				`probeSize must be a whole number above 0, got ${options.probeSize}`,
+			);
+		}
 
-	start() {
-		this.ticker.start(() => {
-			const i = Math.floor(this.now() / this.probeInterval) % this.probeSize;
-			this.probes[i] = this.hits;
-			this.hits = 0;
-		}, this.probeInterval);
-	}
+		if (!Number.isFinite(options.probeInterval) || options.probeInterval <= 0) {
+			throw new RangeError(
+				`probeInterval must be a finite number above 0, got ${options.probeInterval}`,
+			);
+		}
 
-	stop() {
-		this.ticker.stop();
+		this.probeSize = options.probeSize;
+		this.probeInterval = options.probeInterval;
+		this.clock = options.clock ?? new MonotonicClock();
+		this.probes = Array.from({ length: options.probeSize + 1 }, () => ({
+			index: Number.NEGATIVE_INFINITY,
+			hits: 0,
+		}));
 	}
 
 	hit() {
-		this.hits++;
+		const running = this.runningProbe();
+		const slot = running % this.probes.length;
+
+		if (this.probes[slot].index === running) {
+			this.probes[slot].hits++;
+		} else {
+			this.probes[slot] = { index: running, hits: 1 };
+		}
 	}
 
-	perWindow() {
-		return this.total() / this.probeSize;
+	perProbe() {
+		return this.per(this.probeInterval);
 	}
 
 	perMillisecond() {
-		return this.total() / this.windowDuration;
+		return this.per(1);
 	}
 
 	perSecond() {
-		return this.total() / (this.windowDuration / 1000);
+		return this.per(1000);
 	}
 
 	perMinute() {
-		return this.total() / (this.windowDuration / 1000 / 60);
+		return this.per(60 * 1000);
 	}
 
 	perHour() {
-		return this.total() / (this.windowDuration / 1000 / 60 / 60);
+		return this.per(60 * 60 * 1000);
 	}
 
-	private total() {
-		let total = 0;
-		for (const count of this.probes) total += count;
-		return total;
+	private per(ms: number) {
+		return (this.hitsInWindow() * ms) / (this.probeSize * this.probeInterval);
+	}
+
+	private hitsInWindow() {
+		const running = this.runningProbe();
+
+		return this.probes
+			.filter(
+				({ index }) => index >= running - this.probeSize && index < running,
+			)
+			.reduce((sum, { hits }) => sum + hits, 0);
+	}
+
+	private runningProbe() {
+		return Math.floor(this.clock.now() / this.probeInterval);
 	}
 }

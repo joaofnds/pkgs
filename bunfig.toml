@@ -147,6 +147,7 @@ files = ["packages/flume*/src/**", "packages/streams-connector/src/**"]
 excludeFiles = [
 	"packages/flume/src/clock/system-clock.ts",
 	"packages/flume/src/random/system-random.ts",
+	"packages/streams-connector/src/node-timers.ts",
 ]
 
 [lint.overrides.rules]

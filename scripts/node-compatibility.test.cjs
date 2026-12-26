@@ -4,6 +4,7 @@ const { readdirSync, readFileSync } = require("node:fs");
 const { createRequire } = require("node:module");
 const { join, resolve } = require("node:path");
 const { describe, test } = require("node:test");
+const { setTimeout } = require("node:timers/promises");
 const { pathToFileURL } = require("node:url");
 const { promisify } = require("node:util");
 const { typeErrorsOf } = require("./test/type-errors-of.cjs");
@@ -260,23 +261,17 @@ describe("state-markov consumer", () => {
 });
 
 describe("throughput consumer", () => {
-	test("ticks on the Node interval timer until stopped", (context) => {
-		context.mock.timers.enable({ apis: ["setInterval"] });
+	test("counts a hit by Node's own clock", async () => {
 		const consumerRequire = createRequire(
 			join(packagesRoot, "throughput/package.json"),
 		);
-		const { SetIntervalTicker } = consumerRequire("@joaofnds/throughput");
-		const ticker = new SetIntervalTicker();
-		let calls = 0;
+		const { Throughput } = consumerRequire("@joaofnds/throughput");
+		const throughput = new Throughput({ probeSize: 60_000, probeInterval: 1 });
 
-		ticker.start(() => {
-			calls += 1;
-		}, 1);
-		context.mock.timers.tick(1);
-		ticker.stop();
-		context.mock.timers.tick(10);
+		throughput.hit();
+		await setTimeout(2);
 
-		assert.equal(calls, 1);
+		assert.equal(throughput.perMinute(), 1);
 	});
 });
 

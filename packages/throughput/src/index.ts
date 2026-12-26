@@ -1,3 +1,2 @@
-export * from "./set-interval-ticker";
+export * from "./clock";
 export * from "./throughput";
-export * from "./ticker";

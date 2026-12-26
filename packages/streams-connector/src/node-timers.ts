@@ -1,6 +1,5 @@
 import { setTimeout } from "node:timers/promises";
 
-import { SetIntervalTicker } from "@joaofnds/throughput";
 import { Inject, Injectable } from "@nestjs/common";
 
 import type { Random } from "./random";
@@ -23,11 +22,7 @@ export class NodeTimers implements Timers {
 		await this.pause(ms * (1 + this.random.fraction()), signal);
 	}
 
-	ticker() {
-		return new SetIntervalTicker();
-	}
-
 	now() {
-		return Date.now();
+		return performance.now();
 	}
 }

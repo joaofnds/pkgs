@@ -2,7 +2,6 @@ import { EventEmitter, once } from "node:events";
 import { setImmediate } from "node:timers/promises";
 
 import { Timers } from "../src/timers";
-import { FakeTicker } from "./fake-ticker";
 
 interface Pause {
 	readonly ms: number;
@@ -13,7 +12,6 @@ interface Pause {
 export class FakeTimers implements Timers {
 	private readonly RETRY_JITTER = 1.5;
 	private readonly pauses = new Set<Pause>();
-	private readonly tickers: FakeTicker[] = [];
 	private readonly events = new EventEmitter();
 	private time = 0;
 
@@ -37,26 +35,12 @@ export class FakeTimers implements Timers {
 		await this.pause(ms * this.RETRY_JITTER, signal);
 	}
 
-	ticker() {
-		const ticker = new FakeTicker();
-		this.tickers.push(ticker);
-
-		return ticker;
-	}
-
 	now() {
 		return this.time;
 	}
 
 	get running() {
-		return [
-			...Array.from(this.pauses, (pause) => pause.ms),
-			...this.tickers.filter((ticker) => ticker.isRunning),
-		];
-	}
-
-	tick() {
-		for (const ticker of this.tickers) ticker.tick();
+		return Array.from(this.pauses, (pause) => pause.ms);
 	}
 
 	async untilPausedBeforeRetry(ms: number) {
