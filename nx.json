@@ -49,6 +49,7 @@
 	"plugins": [],
 	"pluginsConfig": {
 		"@nx/js": {
+			"analyzeSourceFiles": false,
 			"projectsAffectedByDependencyUpdates": []
 		}
 	},

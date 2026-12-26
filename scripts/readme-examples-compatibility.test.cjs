@@ -1,7 +1,8 @@
 const assert = require("node:assert/strict");
 const { join, resolve } = require("node:path");
 const { describe, test } = require("node:test");
-const { typeErrorsIn } = require("./readme-examples/type-errors-in.cjs");
+const { examplesIn } = require("./readme-examples/examples-in.cjs");
+const { typeErrorsOf } = require("./test/type-errors-of.cjs");
 
 const packagesRoot = resolve(__dirname, "../packages");
 
@@ -17,10 +18,20 @@ const programs = [
 describe("guide examples", () => {
 	for (const guides of programs) {
 		test(`of ${guides.join(", ")} compile as one program`, () => {
-			assert.deepEqual(
-				typeErrorsIn(guides.map((guide) => join(packagesRoot, guide))),
-				[],
-			);
+			const program = guides
+				.flatMap((guide) => examplesIn(join(packagesRoot, guide)))
+				.join("\n");
+
+			const errors = typeErrorsOf({
+				tsconfig: {
+					extends: join(__dirname, "readme-examples/tsconfig.json"),
+					files: ["program.ts"],
+				},
+				sources: { "program.ts": program },
+				args: ["--no-follow-imports", "program.ts"],
+			});
+
+			assert.equal(errors, "");
 		});
 	}
 });

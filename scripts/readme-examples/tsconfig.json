@@ -1,20 +1,9 @@
 {
-	"files": ["program.ts"],
+	"extends": "../../tsconfig.json",
 	"compilerOptions": {
-		"strict": true,
-		"noEmit": true,
 		"verbatimModuleSyntax": true,
 		"erasableSyntaxOnly": true,
-		"target": "esnext",
-		"module": "preserve",
-		"moduleResolution": "bundler",
-		"moduleDetection": "force",
-		"skipLibCheck": true,
-		"typeRoots": [
-			"../../packages/flume/node_modules/@types",
-			"../../node_modules/@types"
-		],
-		"types": ["node", "bun"],
+		"typeRoots": ["../../node_modules/@types"],
 		"paths": {
 			"@joaofnds/flume": ["../../packages/flume/dist/index.d.ts"],
 			"@joaofnds/flume/testing": ["../../packages/flume/dist/testing.d.ts"],

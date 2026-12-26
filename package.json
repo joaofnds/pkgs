@@ -22,8 +22,7 @@
 		"@nx/js": "24.1.0",
 		"@types/bun": "^1.5.0",
 		"@types/node": "^26.6.6",
-		"nx": "24.1.0",
-		"typescript": "6.0.3"
+		"nx": "24.1.0"
 	},
 	"workspaces": [
 		"packages/*"
