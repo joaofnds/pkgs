@@ -210,6 +210,7 @@ export class FaultProxy implements Disposable {
 		return stopped.promise;
 	}
 
+	// eslint-disable-next-line @typescript-eslint/no-unused-private-class-members -- The rule misses the call in start().
 	private accept(client: net.Socket): void {
 		outliveErrors(client);
 		if (this.arrival === "refuse") {

@@ -1,4 +1,4 @@
-import { type ParkedMessage } from "../index";
+import { ParkedMessage } from "../index";
 
 export function parkedSummary(listed: readonly ParkedMessage[]): unknown[] {
 	return listed.map((message) =>

@@ -1,4 +1,4 @@
-import { type Event, type EventHandler, type HandlerContext } from "../index";
+import { Event, EventHandler, HandlerContext } from "../index";
 
 export class HeldHandler implements EventHandler {
 	private readonly entering = Promise.withResolvers<AbortSignal>();

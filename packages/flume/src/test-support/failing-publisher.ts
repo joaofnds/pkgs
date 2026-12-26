@@ -1,4 +1,4 @@
-import { type Publisher } from "../adapter";
+import { Publisher } from "../adapter";
 import { type Bytes, EventId, Topic } from "../index";
 
 export class FailingPublisher implements Publisher {

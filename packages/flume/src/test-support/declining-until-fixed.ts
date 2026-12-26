@@ -1,4 +1,4 @@
-import { type Event, type EventHandler } from "../index";
+import { Event, EventHandler } from "../index";
 
 export class DecliningUntilFixed implements EventHandler {
 	readonly runs: [string, number][] = [];

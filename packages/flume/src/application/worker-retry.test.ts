@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { Subscription } from "../adapter";
-import { type Bytes } from "../index";
+import { Bytes } from "../index";
 import { connectedBroker } from "../test-support/connected-broker";
 import { JSON_EVENT_ID, jsonEnvelope } from "../test-support/json-envelope";
 import { parkedRecord } from "../test-support/parked-record";

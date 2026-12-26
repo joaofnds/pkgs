@@ -9,3 +9,197 @@ ignorePatterns = ["backlog/**", ".boris/**", "**/*.md"]
 [[fmt.overrides]]
 files = ["packages/*/package.json"]
 options = { useTabs = false, tabWidth = 2 }
+
+[lint]
+plugins = ["./lint/house-rules.js"]
+ignorePatterns = ["backlog/**", ".boris/**"]
+maxWarnings = 0
+
+[lint.rules]
+"@typescript-eslint/adjacent-overload-signatures" = "error"
+"@typescript-eslint/no-empty-object-type" = [
+	"error",
+	{ allowInterfaces = "with-single-extends" },
+]
+"@typescript-eslint/no-non-null-assertion" = "error"
+"@typescript-eslint/no-this-alias" = ["error", { allowedNames = ["owner"] }]
+"@typescript-eslint/no-use-before-define" = [
+	"error",
+	{ functions = false, classes = false, variables = false },
+]
+"@typescript-eslint/no-unused-private-class-members" = "error"
+"@typescript-eslint/no-unused-vars" = ["error", { args = "all" }]
+"@typescript-eslint/no-useless-empty-export" = "error"
+"@typescript-eslint/prefer-function-type" = "error"
+"@typescript-eslint/prefer-literal-enum-member" = "error"
+"@typescript-eslint/prefer-optional-chain" = "error"
+"array-callback-return" = ["error", { checkForEach = true }]
+"bun:test/no-duplicate-hooks" = "error"
+"bun:test/no-identical-title" = "error"
+"curly" = ["error", "multi-line"]
+"default-case-last" = "error"
+"dot-notation" = "error"
+"eqeqeq" = ["error", "always", { null = "ignore" }]
+"no-cond-assign" = ["error", "always"]
+"no-constructor-return" = "error"
+"no-empty" = ["error", { allowEmptyCatch = true }]
+"no-eval" = "error"
+"no-extra-label" = "error"
+"no-inner-declarations" = "error"
+"no-label-var" = "error"
+"no-labels" = "error"
+"no-lone-blocks" = "error"
+"no-octal-escape" = "error"
+"no-proto" = "error"
+"no-script-url" = "error"
+"no-self-compare" = "error"
+"no-sequences" = "error"
+"no-template-curly-in-string" = "error"
+"no-undef-init" = "error"
+"no-unreachable" = "error"
+"no-unneeded-ternary" = "error"
+"no-useless-computed-key" = "error"
+"no-useless-rename" = "error"
+"oxc/bad-min-max-func" = "error"
+"oxc/approx-constant" = "error"
+"oxc/misrefactored-assign-op" = "error"
+"oxc/no-const-enum" = "error"
+"oxc/no-accumulating-spread" = "error"
+"preserve-caught-error" = "off"
+"prefer-arrow-callback" = "error"
+"prefer-exponentiation-operator" = "error"
+"prefer-numeric-literals" = "error"
+"prefer-regex-literals" = "error"
+"prefer-template" = "error"
+"radix" = "error"
+"unicorn/no-instanceof-array" = "error"
+"unicorn/no-thenable" = "error"
+"unicorn/no-useless-switch-case" = "error"
+"unicorn/prefer-array-flat-map" = "error"
+"unicorn/prefer-array-index-of" = "error"
+"unicorn/prefer-date-now" = "error"
+"unicorn/prefer-math-min-max" = "error"
+"unicorn/prefer-number-properties" = "error"
+"unicorn/prefer-node-protocol" = "error"
+
+"house/awaited-value-has-a-name" = "error"
+"house/copy-with-array-from" = "error"
+"house/one-field-is-read-from-its-object" = "error"
+"house/table-entry-has-no-default" = "error"
+"house/void-is-only-returned" = "error"
+
+[[lint.overrides]]
+files = ["packages/**", "scripts/**"]
+excludeFiles = ["**/*.test.*"]
+
+[lint.overrides.rules]
+"max-lines-per-function" = ["error", 73]
+
+[[lint.overrides]]
+files = ["packages/flume*/**", "packages/streams-connector/**"]
+
+[lint.overrides.rules]
+"@typescript-eslint/prefer-readonly" = "error"
+"complexity" = ["error", 11]
+"import/no-cycle" = "error"
+"max-classes-per-file" = ["error", 1]
+"max-params" = ["error", 4]
+"no-nested-ternary" = "error"
+"no-param-reassign" = "error"
+"house/boolean-parameter" = "error"
+"house/maybe-names-what-may-be-missing" = "error"
+"house/throw-is-an-error" = "error"
+
+[[lint.overrides]]
+files = ["packages/flume*/**/*.ts", "packages/streams-connector/**/*.ts"]
+
+[lint.overrides.rules]
+"house/evolving-type" = "error"
+
+[[lint.overrides]]
+files = ["packages/flume*/**/*.ts"]
+
+[lint.overrides.rules]
+"house/import-shows-its-cycle" = "error"
+
+
+[[lint.overrides]]
+files = ["packages/flume*/src/**", "packages/streams-connector/src/**"]
+excludeFiles = ["**/*.test.*"]
+
+[lint.overrides.rules]
+"@typescript-eslint/no-shadow" = "error"
+"no-console" = "error"
+"unicorn/error-message" = "error"
+
+[[lint.overrides]]
+files = ["packages/flume*/src/**", "packages/streams-connector/src/**"]
+excludeFiles = [
+	"packages/flume/src/clock/system-clock.ts",
+	"packages/flume/src/random/system-random.ts",
+	"packages/streams-connector/src/node-timers.ts",
+	"packages/streams-connector/src/system-random.ts",
+]
+
+[lint.overrides.rules]
+"house/ambient-time-and-randomness" = "error"
+"no-restricted-globals" = [
+	"error",
+	{ name = "setTimeout", message = "Schedule and read time through an injected port." },
+	{ name = "setInterval", message = "Schedule and read time through an injected port." },
+	{ name = "setImmediate", message = "Schedule and read time through an injected port." },
+	{ name = "performance", message = "Schedule and read time through an injected port." },
+	{ name = "clearTimeout", message = "Cancel through the injected port that scheduled." },
+	{ name = "clearInterval", message = "Cancel through the injected port that scheduled." },
+	{ name = "clearImmediate", message = "Cancel through the injected port that scheduled." },
+	{ name = "crypto", message = "Draw randomness through an injected port." },
+	{ name = "Bun", message = "Reach time and randomness through injected ports." },
+	{ name = "globalThis", message = "Reach time and randomness through injected ports." },
+	{ name = "global", message = "Reach time and randomness through injected ports." },
+	{ name = "process", message = "Reach time and randomness through injected ports." },
+	{ name = "self", message = "Reach time and randomness through injected ports." },
+	{ name = "window", message = "Reach time and randomness through injected ports." },
+]
+"no-restricted-imports" = [
+	"error",
+	{ paths = [
+		{ name = "node:timers", message = "Schedule and read time through an injected port." },
+		{ name = "node:timers/promises", message = "Schedule and read time through an injected port." },
+		{ name = "timers", message = "Schedule and read time through an injected port." },
+		{ name = "timers/promises", message = "Schedule and read time through an injected port." },
+		{ name = "node:perf_hooks", message = "Schedule and read time through an injected port." },
+		{ name = "perf_hooks", message = "Schedule and read time through an injected port." },
+		{ name = "node:crypto", message = "Draw randomness through an injected port." },
+		{ name = "crypto", message = "Draw randomness through an injected port." },
+	] },
+]
+
+[[lint.overrides]]
+files = ["packages/flume/src/domain/**"]
+excludeFiles = ["**/*.test.*"]
+
+[lint.overrides.rules]
+"no-restricted-imports" = [
+	"error",
+	{ patterns = [
+		{ regex = '^(?!\./)|\.\./', message = "The domain depends on nothing outside it, so import only files in packages/flume/src/domain." },
+	] },
+]
+
+[[lint.overrides]]
+files = [
+	"packages/flume*/**/*.test.{ts,js}",
+	"packages/streams-connector/**/*.test.ts",
+	"packages/flume-tck/src/cases/**",
+	"scripts/**/*.test.cjs",
+]
+
+[lint.overrides.rules]
+"house/test-body-has-one-path" = "error"
+"house/test-file-holds-only-tests" = "error"
+
+[[lint.overrides]]
+files = ["packages/flume-tck/src/cases/**"]
+
+[lint.overrides.rules]
+"house/case-has-one-path" = "error"

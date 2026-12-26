@@ -62,7 +62,7 @@ export class RecordEntries {
 				const stored = await connection
 					.withTypeMapping(BINARY_REPLIES)
 					.get(key);
-				if (stored === null || !stored.equals(current)) return false;
+				if (!stored?.equals(current)) return false;
 
 				return setUnlessChanged(connection, key, next);
 			}),

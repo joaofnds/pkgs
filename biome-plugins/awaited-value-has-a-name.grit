@@ -1,5 +1,0 @@
-language js
-
-JsParenthesizedExpression(expression=JsAwaitExpression()) as $wait where {
-	register_diagnostic(span=$wait, message="Name the awaited value first, so the wait and the use are read one at a time.")
-}

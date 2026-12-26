@@ -1,4 +1,4 @@
-import { type FlumeInstance } from "../adapter";
+import { FlumeInstance } from "../adapter";
 import { FakeBroker } from "../testing/fake-broker";
 import { FakeServer } from "../testing/fake-server";
 

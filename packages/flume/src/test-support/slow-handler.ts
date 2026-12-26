@@ -1,4 +1,4 @@
-import { type EventHandler } from "../index";
+import { EventHandler } from "../index";
 import { FakeClock } from "../testing/fake-clock";
 
 export class SlowHandler implements EventHandler {

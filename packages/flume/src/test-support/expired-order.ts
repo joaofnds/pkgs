@@ -1,4 +1,4 @@
-import { type DeliveredMessage } from "../adapter";
+import { DeliveredMessage } from "../adapter";
 import { DEFAULT_LEASE_MS } from "../domain/subscription";
 import { FakeBroker } from "../testing/fake-broker";
 import { FakeClock } from "../testing/fake-clock";

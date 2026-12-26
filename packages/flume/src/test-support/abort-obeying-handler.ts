@@ -1,4 +1,4 @@
-import { type Event, type EventHandler, type HandlerContext } from "../index";
+import { Event, EventHandler, HandlerContext } from "../index";
 import { pendingUntil } from "../testing/pending-until";
 
 export class AbortObeyingHandler implements EventHandler {

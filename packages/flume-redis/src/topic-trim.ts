@@ -109,7 +109,7 @@ async function planChunk(
 
 	const info = await connection.xInfoStream(stream);
 	const first = maybeFirstEntry(info);
-	if (first === undefined || !first.isBefore(ageCutoff)) return "nothing-aged";
+	if (!first?.isBefore(ageCutoff)) return "nothing-aged";
 
 	const positions = groupPositions(await connection.xInfoGroups(stream));
 	const cutoff = chunkCutoff(positions, { first, ageCutoff });

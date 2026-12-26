@@ -9,8 +9,8 @@
 	},
 	"scripts": {
 		"build": "bun run nx run-many --target=build",
-		"check": "bun fmt --check && bun --bun biome check --error-on-warnings .",
-		"lint": "bun --bun biome check --write --unsafe . && bun fmt",
+		"check": "bun fmt --check && bun lint --no-script .",
+		"lint": "bun lint --no-script --fix . && bun fmt",
 		"test": "bun run nx run-many --target=test",
 		"typecheck": "bun check --no-script && bun run nx run-many --target=typecheck",
 		"version": "bun run nx release --skip-publish",
@@ -19,7 +19,6 @@
 		"check:node": "node --test scripts/*compatibility.test.cjs"
 	},
 	"devDependencies": {
-		"@biomejs/biome": "^2.6.8",
 		"@nx/js": "24.1.0",
 		"@types/bun": "^1.5.0",
 		"@types/node": "^26.6.6",

@@ -1,4 +1,4 @@
-import { type EventHandler } from "../index";
+import { EventHandler } from "../index";
 
 export class ThrowingHandler implements EventHandler {
 	constructor(private readonly failure: Error) {}
