@@ -30,6 +30,7 @@ import { GuardedProbe } from "./guarded-probe";
 import { InstanceLifecycle } from "./instance-lifecycle";
 import { InstanceWork } from "./instance-work";
 import { LossCheckingConsumer } from "./loss-checking-consumer";
+import { OutageBuffer } from "./outage-buffer";
 import { ParkedMessage, parkedMessage } from "./parked-message";
 import {
 	ParkedOptions,
@@ -115,6 +116,11 @@ export class Flume {
 		const topology = broker.topology;
 		const probe = new GuardedProbe(parsed.probe);
 		const serverClock = new ServerClock(topology, clock);
+		const outageBuffer = new OutageBuffer({
+			holdMs: parsed.outageBufferMs,
+			clock,
+			random,
+		});
 
 		this.namespace = namespace;
 		this.instanceId = instance.id;
@@ -145,6 +151,7 @@ export class Flume {
 			topics: this.declaredTopics,
 			producer: namespace,
 			publishDeadlineMs: parsed.publishDeadlineMs,
+			outageBuffer,
 		});
 		this.declarer = new Declarer(topology);
 		this.reconciler = new Reconciler(topology, this.declarer);
@@ -165,6 +172,7 @@ export class Flume {
 			declarer: this.declarer,
 			drift: this.drift,
 			topics: this.declaredTopics,
+			outageBuffer,
 			worker: this.worker,
 			sweeper: this.sweeper,
 			upkeep: this.topologyUpkeep({ clock, random, serverClock, probe }),
@@ -176,7 +184,8 @@ export class Flume {
 	 * a `PublishRefusedError` when nothing was stored and you can emit again, a
 	 * `PublishRejectedError` when nothing was stored and the cause needs a fix,
 	 * and a `PublishUnknownError` when the event may be stored, so emit it again
-	 * with the same id.
+	 * with the same id. With `outageBufferMs` set, it waits out an outage before it
+	 * rejects.
 	 */
 	async emit<T>(
 		topic: string | TypedTopic<T>,

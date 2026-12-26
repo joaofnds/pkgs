@@ -113,14 +113,33 @@ hold.
 
 ## An emit waits no longer than its deadline
 
-While the connection is down an emit refuses at once, so an outage fills no memory. While
-it is up, at most 1,024 emits or 2 MiB are on their way, and later ones wait for room
+While the connection is down an emit refuses at once, so an outage fills no memory unless
+the service asked for that. While it is up, at most 1,024 emits or 2 MiB are on their way, and later ones wait for room
 until their deadline. Their number has no limit of its own, because one would refuse
 events that still had time to go out. An emit whose outcome nobody knows gets an error of its own,
 since a retry may then store the event twice.
 
 Dropping repeated ids is off by default, since on Redis it makes every emit take about
 three times as long, on a connection of its own.
+
+## Waiting out an outage is a choice, and the promise stays the same
+
+The outage buffer is off by default. It turns an emit that fails at once into one that waits,
+and only the service knows whether its caller can. The emit stays pending while the event is
+in memory, because a resolved one is stored. Time, number and bytes bound the buffer. A full
+one refuses the new emit, since dropping the oldest would fail the callers that already
+waited longest.
+
+Each topic is sent again apart from the others, so one the server does not answer for holds up
+no other. A round starts with one event and doubles while all of them are stored, because a
+server that just came back should not get the whole buffer at once.
+
+A full topic, a server out of memory and a wrong eviction policy are not waited out. The
+server works, and someone has to act before it takes the event.
+
+An event stays in the buffer after an attempt that may have stored it. Giving it up would lose
+events in every outage that starts while emits are on their way, and a duplicate is something
+handlers already expect.
 
 ## One layer reconnects
 
@@ -153,4 +172,5 @@ version ships in two releases, the first to read it and the second to write it.
 | Watching a Redis stream inside a transaction | servers disagree on which reads break the watch |
 | Interest retention for redriven events on NATS | the server drops one whose consumer is missing |
 | Direct reads from NATS replicas | a replica that lags answers with an old record |
+| A file for the events an outage holds back | a container loses its disk with the process, and the service's own database can already hold them |
 | A local database for pending redrives | each server can move an event safely by itself |

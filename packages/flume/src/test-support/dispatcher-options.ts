@@ -1,6 +1,7 @@
 import { DeclaredTopics } from "../application/declared-topics";
 import { DispatcherOptions } from "../application/dispatcher";
 import { GuardedProbe } from "../application/guarded-probe";
+import { OutageBuffer } from "../application/outage-buffer";
 import { JsonCodec, type Probe, Topic } from "../index";
 import { FakeBroker } from "../testing/fake-broker";
 import { FakeClock } from "../testing/fake-clock";
@@ -20,6 +21,7 @@ export function dispatcherOptions(
 	},
 ): DispatcherOptions {
 	const topics = new DeclaredTopics(broker.topology, clock, UNSWEPT_TOPICS);
+	const random = new FakeRandom();
 
 	topics.add(topic);
 
@@ -28,9 +30,10 @@ export function dispatcherOptions(
 		topics,
 		codec: new JsonCodec(),
 		clock,
-		random: new FakeRandom(),
+		random,
 		probe: new GuardedProbe(probe),
 		producer: "test",
 		publishDeadlineMs: 5_000,
+		outageBuffer: new OutageBuffer({ holdMs: 0, clock, random }),
 	};
 }

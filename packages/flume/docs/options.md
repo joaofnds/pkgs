@@ -11,6 +11,7 @@ the server. A value outside its range is refused when you pass it.
 | Option | Default | Range | What it sets |
 | --- | --- | --- | --- |
 | `publishDeadlineMs` | 5 s | 100 ms to 10 s | how long `emit` waits for its outcome |
+| `outageBufferMs` | off | 0, which is off, to 24 days | how much longer `emit` [waits out an outage](../README.md#an-emit-can-wait-out-an-outage) |
 | `stopDeadlineMs` | 30 s | 1 ms to 24 days | how long `stop()` may take |
 | `codec`, `probe`, `clock`, `random` | built in | | see [Replacing a part](testing.md#replacing-a-part) |
 

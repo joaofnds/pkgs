@@ -18,6 +18,7 @@ import { Publisher } from "../ports/publisher";
 import { Random } from "../ports/random";
 import { DeclaredTopics } from "./declared-topics";
 import { GuardedProbe } from "./guarded-probe";
+import { OutageBuffer } from "./outage-buffer";
 import { publishId, PublishOptions } from "./publish-options";
 import { PublishWindow } from "./publish-window";
 
@@ -30,6 +31,7 @@ export interface DispatcherOptions {
 	readonly probe: GuardedProbe;
 	readonly producer: string;
 	readonly publishDeadlineMs: number;
+	readonly outageBuffer: OutageBuffer;
 }
 
 interface Sending {
@@ -47,6 +49,7 @@ export class Dispatcher {
 	private readonly producer: string;
 	private readonly codec: Codec;
 	private readonly publishDeadlineMs: number;
+	private readonly outageBuffer: OutageBuffer;
 	private readonly window = new PublishWindow();
 	private readonly payloadBuffer = new Uint8Array(MAX_PAYLOAD_BYTES);
 
@@ -58,6 +61,7 @@ export class Dispatcher {
 		this.producer = props.producer;
 		this.probe = props.probe;
 		this.publishDeadlineMs = props.publishDeadlineMs;
+		this.outageBuffer = props.outageBuffer;
 		this.codec = props.codec;
 	}
 
@@ -100,25 +104,10 @@ export class Dispatcher {
 
 		try {
 			const frame = this.frame(event, encodePayload);
-			const unread = () => {
-				throw new PublishRefusedError("record-unavailable", event);
-			};
 
-			if (!this.topics.has(topic)) {
-				await this.within(this.topics.confirm(event), deadline, unread);
-			}
-
-			if (this.topics.caps(topic)) {
-				await this.within(this.topics.admit(event), deadline, unread);
-			}
-
-			await this.send({ event, frame, deadline });
-		} catch (cause) {
-			if (!isPublishFailure(cause)) throw cause;
-
-			const failure = await this.explained(event, cause, deadline);
-
-			this.probe.publishFailed(topic, failure);
+			await this.store({ event, frame, deadline });
+		} catch (failure) {
+			if (isPublishFailure(failure)) this.probe.publishFailed(topic, failure);
 
 			throw failure;
 		}
@@ -126,6 +115,51 @@ export class Dispatcher {
 		this.probe.published(topic);
 
 		return event.eventId.value;
+	}
+
+	private async store(sending: Sending): Promise<void> {
+		try {
+			await this.attempt(sending);
+		} catch (failure) {
+			if (!isPublishFailure(failure)) throw failure;
+
+			await this.outageBuffer.hold({
+				event: sending.event,
+				bytes: sending.frame.byteLength,
+				failure,
+				resend: (hold) =>
+					this.attempt({
+						...sending,
+						deadline: new Deadline(
+							this.clock,
+							Math.min(this.publishDeadlineMs, hold.remainingMs),
+						),
+					}),
+			});
+		}
+	}
+
+	private async attempt(sending: Sending): Promise<void> {
+		const { event, deadline } = sending;
+		const unread = () => {
+			throw new PublishRefusedError("record-unavailable", event);
+		};
+
+		try {
+			if (!this.topics.has(event.topic)) {
+				await this.within(this.topics.confirm(event), deadline, unread);
+			}
+
+			if (this.topics.caps(event.topic)) {
+				await this.within(this.topics.admit(event), deadline, unread);
+			}
+
+			await this.send(sending);
+		} catch (cause) {
+			if (!isPublishFailure(cause)) throw cause;
+
+			throw await this.explained(event, cause, deadline);
+		}
 	}
 
 	private frame(event: EmittedEvent, encodePayload: () => Bytes): Bytes {

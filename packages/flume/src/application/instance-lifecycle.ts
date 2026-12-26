@@ -9,6 +9,7 @@ import { DeclaredTopics } from "./declared-topics";
 import { Declarer } from "./declarer";
 import { DriftRecord } from "./drift-record";
 import { InstanceWork } from "./instance-work";
+import { OutageBuffer } from "./outage-buffer";
 import { Registrations } from "./registrations";
 import { ReservedTimers } from "./reserved-deadline";
 import { RetentionSweeper } from "./retention-sweeper";
@@ -26,6 +27,7 @@ export interface InstanceLifecycleOptions {
 	readonly declarer: Declarer;
 	readonly drift: DriftRecord;
 	readonly topics: DeclaredTopics;
+	readonly outageBuffer: OutageBuffer;
 	readonly worker: Worker;
 	readonly upkeep: TopologyUpkeep;
 	readonly sweeper: RetentionSweeper;
@@ -49,11 +51,12 @@ export class InstanceLifecycle {
 	}
 
 	async stop(timers: ReservedTimers): Promise<void> {
-		const { broker, work } = this.options;
+		const { broker, work, outageBuffer } = this.options;
 		try {
 			await work.stop(timers.deadline);
 
 			const windingDown = await this.windDown(timers);
+			await outageBuffer.close(timers.cutoff);
 			const closing = await Promise.allSettled([broker.close(timers.deadline)]);
 
 			refuseFailed([...windingDown, ...closing]);
@@ -68,7 +71,7 @@ export class InstanceLifecycle {
 		timers: ReservedTimers,
 		signal: AbortSignal,
 	): Promise<void> {
-		const { broker, work, declarer } = this.options;
+		const { broker, work, declarer, outageBuffer } = this.options;
 		const rules = declarer.rulesToStart(mode);
 
 		try {
@@ -83,6 +86,7 @@ export class InstanceLifecycle {
 
 			work.end();
 
+			await outageBuffer.close(AbortSignal.abort());
 			await throwAfterClosing(failure, broker, signal);
 		}
 	}

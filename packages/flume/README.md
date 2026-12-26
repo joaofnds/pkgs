@@ -144,8 +144,9 @@ check can still send anything.
 - **Nothing is lost quietly.** An event that leaves a topic before its subscription
   confirmed it is counted and reported as a gap. Removing data from the server by
   other means voids that count.
-- **An outage never ends the process.** Flume reconnects for as long as it takes,
-  and `emit` refuses at once while the connection is down.
+- **An outage never ends the process.** Flume reconnects for as long as it takes.
+  `emit` refuses at once while the connection is down, unless you let it
+  [wait out the outage](#an-emit-can-wait-out-an-outage).
 
 A [broadcast subscription](docs/options.md#broadcast-gives-every-instance-every-event)
 trades some of this away. An instance misses the events sent while it is not running. One
@@ -203,6 +204,40 @@ codec wrote it goes out with `emitEncoded(topic, bytes, { id })`.
 Up to 1,024 emits or 2 MiB can be sent and unanswered at once. Later ones wait for room
 until their deadline. Nothing limits how many wait, so await your emits when a producer
 can outpace the server.
+
+## An emit can wait out an outage
+
+Set `outageBufferMs`, and an event the server cannot store right now stays in memory.
+Flume sends it again until it is stored or that time is up.
+
+```ts
+const buffered = new Flume({
+  namespace: "billing",
+  broker: redisBroker({ url: "redis://localhost:6379" }),
+  outageBufferMs: 60_000,
+});
+```
+
+`emit` still resolves only once the event is stored, so code that awaits it waits as long.
+To answer a request without that wait, handle the failure and do not await.
+
+```ts
+const orderId = "ord_125";
+
+buffered
+  .emit("order.placed", { orderId }, { id: orderId })
+  .catch((error: unknown) => console.error("emit failed", orderId, error));
+```
+
+- **It keeps some events, not all of them.** An instance holds up to 10,000 events or
+  16 MiB. Once it is full, a new emit fails at once and those already held stay.
+- **A process that crashes or is killed loses what it held.** An event that must never be
+  lost still belongs in a table first.
+- **An event can be stored twice**, when an attempt that looked failed had reached the
+  server.
+
+`stop()` waits for the held events too. One second before its deadline it gives up on those
+that are left, and their emits fail.
 
 ## Starting and stopping
 

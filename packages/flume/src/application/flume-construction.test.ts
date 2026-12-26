@@ -163,6 +163,22 @@ describe(Flume, () => {
 		});
 	});
 
+	describe("when the outage buffer's time is out of range", () => {
+		it("refuses construction naming the outage buffer", () => {
+			expect(
+				() =>
+					new Flume({
+						namespace: "billing",
+						broker: server.connect,
+						probe: new FakeProbe(),
+						outageBufferMs: -1,
+					}),
+			).toThrow(
+				anError(InvalidFlumeConfigurationError, { field: "outageBufferMs" }),
+			);
+		});
+	});
+
 	describe("without a clock or random source", () => {
 		let own: FakeBroker;
 		let defaulted: Flume;

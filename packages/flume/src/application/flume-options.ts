@@ -11,6 +11,7 @@ import { Random } from "../ports/random";
 import { ConsoleProbeLogger } from "../probe/console-probe-logger";
 import { LoggingProbe } from "../probe/logging-probe";
 import { SystemRandom } from "../random/system-random";
+import { outageBufferHold } from "./outage-buffer-hold";
 import { publishDeadline } from "./publish-deadline";
 import { requireTimerDelay } from "./require-timer-delay";
 import { PortContract, validatePort } from "./validate-port";
@@ -35,6 +36,12 @@ export interface FlumeOptions {
 	 * default.
 	 */
 	readonly publishDeadlineMs?: number;
+	/**
+	 * How long an event that an outage keeps from being stored stays in memory and
+	 * is sent again, while its emit waits. It is lost if the process ends. Off by
+	 * default.
+	 */
+	readonly outageBufferMs?: number;
 	/** Covers the running handlers too. 30 seconds by default. */
 	readonly stopDeadlineMs?: number;
 }
@@ -98,6 +105,7 @@ export function parseFlumeOptions({
 	random = new SystemRandom(),
 	probe = new LoggingProbe(new ConsoleProbeLogger(console, clock)),
 	publishDeadlineMs,
+	outageBufferMs,
 	stopDeadlineMs = DEFAULT_STOP_DEADLINE_MS,
 	...unsupported
 }: FlumeOptions): Required<FlumeOptions> {
@@ -125,6 +133,7 @@ export function parseFlumeOptions({
 		random,
 		probe,
 		publishDeadlineMs: publishDeadline(publishDeadlineMs),
+		outageBufferMs: outageBufferHold(outageBufferMs),
 		stopDeadlineMs,
 	};
 }

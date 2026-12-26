@@ -83,6 +83,9 @@ choice.
   deduplication on, which is off by default. The topic's owner declares it, from 1 second to 1 day and
   at most the topic's age. It defaults to 2 minutes, or to the age when that is
   shorter.
+- **outage buffer** is where an instance keeps, in memory, the events an outage stops it
+  from storing, until the server takes them or their time is up. They are lost when the
+  process ends. It is off unless the service turns it on.
 - **topology** is every topic and subscription that services have declared on a server.
 - **record entry** is what the server holds about one topic or subscription: its
   settings, a topic's owner, and whether it is active or retired. Where it differs from
