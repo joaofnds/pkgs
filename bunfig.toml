@@ -31,13 +31,18 @@ maxWarnings = 0
 "@typescript-eslint/prefer-function-type" = "error"
 "@typescript-eslint/prefer-literal-enum-member" = "error"
 "@typescript-eslint/prefer-optional-chain" = "error"
+"@typescript-eslint/prefer-readonly" = "error"
 "array-callback-return" = ["error", { checkForEach = true }]
 "bun:test/no-duplicate-hooks" = "error"
 "bun:test/no-identical-title" = "error"
+"complexity" = ["error", 11]
 "curly" = ["error", "multi-line"]
 "default-case-last" = "error"
 "dot-notation" = "error"
 "eqeqeq" = ["error", "always", { null = "ignore" }]
+"import/no-cycle" = "error"
+"max-classes-per-file" = ["error", 1]
+"max-params" = ["error", 4]
 "no-cond-assign" = ["error", "always"]
 "no-constructor-return" = "error"
 "no-empty" = "error"
@@ -47,7 +52,9 @@ maxWarnings = 0
 "no-label-var" = "error"
 "no-labels" = "error"
 "no-lone-blocks" = "error"
+"no-nested-ternary" = "error"
 "no-octal-escape" = "error"
+"no-param-reassign" = "error"
 "no-proto" = "error"
 "no-script-url" = "error"
 "no-self-compare" = "error"
@@ -81,10 +88,13 @@ maxWarnings = 0
 "unicorn/prefer-node-protocol" = "error"
 
 "house/awaited-value-has-a-name" = "error"
+"house/boolean-parameter" = "error"
 "house/copy-with-array-from" = "error"
 "house/if-with-an-else-has-braces" = "error"
+"house/maybe-names-what-may-be-missing" = "error"
 "house/one-field-is-read-from-its-object" = "error"
 "house/table-entry-has-no-default" = "error"
+"house/throw-is-an-error" = "error"
 "house/void-is-only-returned" = "error"
 
 [[lint.overrides]]
@@ -95,34 +105,20 @@ excludeFiles = ["**/*.test.*"]
 "max-lines-per-function" = ["error", 70]
 
 [[lint.overrides]]
-files = ["packages/flume*/**", "packages/streams-connector/**"]
-
-[lint.overrides.rules]
-"@typescript-eslint/prefer-readonly" = "error"
-"complexity" = ["error", 11]
-"import/no-cycle" = "error"
-"max-classes-per-file" = ["error", 1]
-"max-params" = ["error", 4]
-"no-nested-ternary" = "error"
-"no-param-reassign" = "error"
-"house/boolean-parameter" = "error"
-"house/maybe-names-what-may-be-missing" = "error"
-"house/throw-is-an-error" = "error"
-
-[[lint.overrides]]
-files = ["packages/flume*/**/*.ts", "packages/streams-connector/**/*.ts"]
+files = ["**/*.ts"]
 
 [lint.overrides.rules]
 "house/evolving-type" = "error"
 
 [[lint.overrides]]
-files = ["packages/flume*/**/*.ts"]
+files = ["packages/**/*.ts"]
+excludeFiles = ["packages/streams-connector/src/**"]
 
 [lint.overrides.rules]
 "house/import-shows-its-cycle" = "error"
 
 [[lint.overrides]]
-files = ["packages/flume*/src/**", "packages/streams-connector/src/**"]
+files = ["packages/*/src/**"]
 excludeFiles = ["**/*.test.*"]
 
 [lint.overrides.rules]
@@ -131,26 +127,19 @@ excludeFiles = ["**/*.test.*"]
 "unicorn/error-message" = "error"
 
 [[lint.overrides]]
-files = ["packages/flume*/src/**", "packages/streams-connector/src/**"]
+files = ["packages/*/src/**"]
 excludeFiles = [
 	"packages/flume/src/clock/system-clock.ts",
 	"packages/flume/src/random/system-random.ts",
+	"packages/state-markov/src/system-random.ts",
 	"packages/streams-connector/src/node-timers.ts",
 	"packages/streams-connector/src/system-random.ts",
+	"packages/throughput/src/monotonic-clock.ts",
 ]
 
 [lint.overrides.rules]
+"house/ambient-module" = "error"
 "house/ambient-time-and-randomness" = "error"
-
-[[lint.overrides]]
-files = ["packages/flume*/src/**", "packages/streams-connector/src/**"]
-excludeFiles = [
-	"packages/flume/src/clock/system-clock.ts",
-	"packages/flume/src/random/system-random.ts",
-	"packages/streams-connector/src/node-timers.ts",
-]
-
-[lint.overrides.rules]
 "no-restricted-globals" = [
 	"error",
 	{ name = "setTimeout", message = "Schedule and read time through an injected port." },
@@ -168,13 +157,6 @@ excludeFiles = [
 	{ name = "self", message = "Reach time and randomness through injected ports." },
 	{ name = "window", message = "Reach time and randomness through injected ports." },
 ]
-
-[[lint.overrides]]
-files = ["packages/flume*/src/**", "packages/streams-connector/src/**"]
-excludeFiles = ["packages/streams-connector/src/node-timers.ts"]
-
-[lint.overrides.rules]
-"house/ambient-module" = "error"
 "no-restricted-imports" = [
 	"error",
 	{ paths = [
@@ -203,8 +185,7 @@ excludeFiles = ["**/*.test.*"]
 
 [[lint.overrides]]
 files = [
-	"packages/flume*/**/*.test.{ts,js}",
-	"packages/streams-connector/**/*.test.ts",
+	"packages/**/*.test.{ts,js}",
 	"packages/flume-tck/src/cases/**",
 	"scripts/**/*.test.cjs",
 ]
