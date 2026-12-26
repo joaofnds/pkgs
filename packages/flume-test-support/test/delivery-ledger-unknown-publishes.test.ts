@@ -83,7 +83,7 @@ describe(DeliveryLedger, () => {
 
 			expect(failure).toBeInstanceOf(AggregateError);
 			expect(failure).toMatchObject({
-				cause: anError(PublishUnknownError, { reason: "deadline" }),
+				cause: unread,
 				errors: [anError(PublishUnknownError, { reason: "deadline" }), unread],
 			});
 		});

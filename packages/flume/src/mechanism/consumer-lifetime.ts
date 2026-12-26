@@ -22,11 +22,11 @@ export class ConsumerLifetime implements ConsumerObservation {
 	constructor(initial: "starting" | "running") {
 		this.current = Object.freeze({ status: initial });
 
-		const owner = this;
+		const currentState = () => this.state;
 
 		this.observation = Object.freeze({
 			get state() {
-				return owner.state;
+				return currentState();
 			},
 			ended: this.ended,
 			observeEnd: this.observeEnd.bind(this),

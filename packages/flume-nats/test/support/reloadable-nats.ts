@@ -180,7 +180,7 @@ async function undoStart(
 		throw new AggregateError(
 			[error, cleanupError],
 			"the reloadable NATS server failed to start, and its cleanup failed too",
-			{ cause: error },
+			{ cause: cleanupError },
 		);
 	}
 	throw error;

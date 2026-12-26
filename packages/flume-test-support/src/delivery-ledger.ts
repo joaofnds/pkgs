@@ -256,7 +256,7 @@ export class DeliveryLedger {
 			throw new AggregateError(
 				[error, resolutionError],
 				"publish outcome could not be resolved",
-				{ cause: error },
+				{ cause: resolutionError },
 			);
 		}
 	}

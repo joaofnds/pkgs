@@ -39,19 +39,21 @@ export class FaultProxy implements Disposable {
 	private constructor(
 		private readonly server: net.Server,
 		private upstream: Upstream,
-	) {}
+		onDial?: () => void,
+	) {
+		server.on("connection", (client) => {
+			onDial?.();
+			this.accept(client);
+		});
+	}
 
 	static async start(
 		upstreamUrl: string,
 		onDial?: () => void,
 	): Promise<FaultProxy> {
 		const server = net.createServer();
-		const proxy = new FaultProxy(server, upstreamOf(upstreamUrl));
+		const proxy = new FaultProxy(server, upstreamOf(upstreamUrl), onDial);
 
-		server.on("connection", (client) => {
-			onDial?.();
-			proxy.accept(client);
-		});
 		await new Promise<void>((resolve) =>
 			server.listen(0, "127.0.0.1", resolve),
 		);
@@ -211,7 +213,6 @@ export class FaultProxy implements Disposable {
 		return stopped.promise;
 	}
 
-	// eslint-disable-next-line @typescript-eslint/no-unused-private-class-members -- The rule misses the call in start().
 	private accept(client: net.Socket): void {
 		outliveErrors(client);
 		if (this.arrival === "refuse") {

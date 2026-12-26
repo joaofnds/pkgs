@@ -1,8 +1,3 @@
 export function observeSafely(call: () => unknown): void {
-	try {
-		const result = call();
-		if (result !== undefined) {
-			void Promise.resolve(result).catch(() => {});
-		}
-	} catch {}
+	void Promise.try(call).catch(() => {});
 }

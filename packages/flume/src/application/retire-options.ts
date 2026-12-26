@@ -1,7 +1,7 @@
 import { refuseUnsupportedOptions } from "../domain/refuse-unsupported-options";
 import { CallBounds, parseCallBounds } from "./call-bounds";
 
-export interface RetireOptions extends CallBounds {}
+export type RetireOptions = CallBounds;
 
 export function parseRetireOptions({
 	signal,

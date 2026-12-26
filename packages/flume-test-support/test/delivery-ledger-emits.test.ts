@@ -244,7 +244,7 @@ describe(DeliveryLedger, () => {
 
 			expect(failure).toBeInstanceOf(AggregateError);
 			expect(failure).toMatchObject({
-				cause: classifier.classified[0],
+				cause: classification,
 				errors: [classifier.classified[0], classification],
 			});
 		});
