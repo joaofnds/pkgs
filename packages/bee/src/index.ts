@@ -1,7 +1,5 @@
-export * from "./config";
-export * from "./decorator";
-export * from "./listener";
-export * from "./module";
-export * from "./registry";
-export * from "./service";
-export * from "./types";
+export type { BeeOptions, EventWorkerOptions } from "./config";
+export { OnBackgroundEvent } from "./decorator";
+export { BeeModule } from "./module";
+export { BeeService } from "./service";
+export type { BackgroundJob, OnBackgroundEventOptions } from "./types";

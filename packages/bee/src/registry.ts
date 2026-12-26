@@ -23,8 +23,4 @@ export class EventRegistry {
 
 		return listeners;
 	}
-
-	listeners() {
-		return this.#events.values().toArray().flat();
-	}
 }
