@@ -4,6 +4,7 @@ const { createServer } = require("node:http");
 const { tmpdir } = require("node:os");
 const { join } = require("node:path");
 const { buffer } = require("node:stream/consumers");
+const { checksumOf } = require("./checksum-of.cjs");
 
 class FakeRegistry {
 	published = [];
@@ -96,7 +97,7 @@ async function publicationIn(request) {
 		name,
 		versions: Object.keys(versions),
 		tags,
-		archive: Buffer.from(attachment.data, "base64"),
+		checksum: checksumOf(Buffer.from(attachment.data, "base64")),
 		authorization: request.headers.authorization,
 	};
 }

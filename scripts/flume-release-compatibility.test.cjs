@@ -1,6 +1,6 @@
 const assert = require("node:assert/strict");
-const { createHash } = require("node:crypto");
 const { after, before, beforeEach, describe, test } = require("node:test");
+const { checksumOf } = require("./test/checksum-of.cjs");
 const { FakeRegistry } = require("./test/fake-registry.cjs");
 const { publication, TOKEN } = require("./test/publication.cjs");
 const { publishRoutes } = require("./test/publish-routes.cjs");
@@ -20,10 +20,9 @@ describe("flume-release", () => {
 	describe("pack", () => {
 		test("writes one archive per library at its version, and their checksums", () => {
 			const archives = libraries.map(archiveOf);
-			const checksums = archives.map((archive) => {
-				const digest = createHash("sha256").update(directory.read(archive));
-				return `${digest.digest("hex")}  ${archive}\n`;
-			});
+			const checksums = archives.map(
+				(archive) => `${checksumOf(directory.read(archive))}  ${archive}\n`,
+			);
 
 			assert.deepEqual(directory.files, ["SHA256SUMS", ...archives].sort());
 			assert.equal(String(directory.read("SHA256SUMS")), checksums.join(""));
@@ -50,7 +49,7 @@ describe("flume-release", () => {
 						name: `@joaofnds/${library}`,
 						versions: [versionOf(library)],
 						tags: { latest: versionOf(library) },
-						archive: directory.read(archiveOf(library)),
+						checksum: checksumOf(directory.read(archiveOf(library))),
 						authorization: `Bearer ${TOKEN}`,
 					},
 				]);
