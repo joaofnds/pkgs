@@ -14,6 +14,7 @@ import { brokerUrl } from "../broker-url";
 import { JetStreamInspector } from "./jetstream-inspector";
 import { OpenedFlumes } from "./opened-flumes";
 import { outBytesAcrossOutage } from "./out-bytes-across-outage";
+import { PassingTime } from "./passing-time";
 import { RecordedDials } from "./recorded-dials";
 import { uniqueTopic } from "./unique-topic";
 
@@ -29,10 +30,11 @@ export async function outageUnderLoad(
 	inspector: JetStreamInspector,
 	{ slots, seconds }: { readonly slots: number; readonly seconds: number },
 ): Promise<OutageUnderLoad> {
+	const clock = new FakeClock();
+	using _time = new PassingTime(clock, systemClock);
 	using proxy = await FaultProxy.start(brokerUrl());
 	await using flumes = new OpenedFlumes();
 	using handler = new HeldHandler();
-	const clock = new FakeClock();
 	const dials = new RecordedDials();
 	const topic = uniqueTopic();
 	const flume = flumes.adopt(
