@@ -1,8 +1,8 @@
 import { Injectable } from "@nestjs/common";
 
 import { RedisConnection } from "./connection";
+import { Message } from "./message";
 import { StreamsConnectorOptions } from "./options";
-import { Message } from "./types";
 
 @Injectable()
 export class DeadLetters {

@@ -3,27 +3,27 @@ import { describe, expect, it } from "bun:test";
 import { RESP_TYPES } from "redis";
 
 import { StreamsConnectorOptions } from "../src";
-import { Options } from "../src/types";
 import { FakeApp } from "./fake-app";
+import { FakeSettings } from "./fake-settings";
 
 describe(StreamsConnectorOptions, () => {
 	const LONGEST_MS = 2 ** 30 - 1;
 	const counts = [
 		{
 			setting: "reclaim.count",
-			configure: (options: Options, value: number) => {
+			configure: (options: FakeSettings, value: number) => {
 				options.reclaim.count = value;
 			},
 		},
 		{
 			setting: "stream.maxLen",
-			configure: (options: Options, value: number) => {
+			configure: (options: FakeSettings, value: number) => {
 				options.stream.maxLen = value;
 			},
 		},
 		{
 			setting: "stream.deadMaxLen",
-			configure: (options: Options, value: number) => {
+			configure: (options: FakeSettings, value: number) => {
 				options.stream.deadMaxLen = value;
 			},
 		},
@@ -31,13 +31,13 @@ describe(StreamsConnectorOptions, () => {
 	const durationsFromZero = [
 		{
 			setting: "redis.pingInterval",
-			configure: (options: Options, value: number) => {
+			configure: (options: FakeSettings, value: number) => {
 				options.redis.pingInterval = value;
 			},
 		},
 		{
 			setting: "reclaim.minIdleTime",
-			configure: (options: Options, value: number) => {
+			configure: (options: FakeSettings, value: number) => {
 				options.reclaim.minIdleTime = value;
 			},
 		},
@@ -45,19 +45,19 @@ describe(StreamsConnectorOptions, () => {
 	const durations = [
 		{
 			setting: "stream.readTimeout",
-			configure: (options: Options, value: number) => {
+			configure: (options: FakeSettings, value: number) => {
 				options.stream.readTimeout = value;
 			},
 		},
 		{
 			setting: "reclaim.interval",
-			configure: (options: Options, value: number) => {
+			configure: (options: FakeSettings, value: number) => {
 				options.reclaim.interval = value;
 			},
 		},
 		{
 			setting: "redis.commandOptions.timeout",
-			configure: (options: Options, value: number) => {
+			configure: (options: FakeSettings, value: number) => {
 				options.redis.commandOptions = { timeout: value };
 			},
 		},
@@ -65,13 +65,13 @@ describe(StreamsConnectorOptions, () => {
 	const limits = [
 		{
 			setting: "reclaim.maxDeliveries",
-			configure: (options: Options, value: unknown) => {
+			configure: (options: FakeSettings, value: unknown) => {
 				Object.assign(options.reclaim, { maxDeliveries: value });
 			},
 		},
 		{
 			setting: "reclaim.throughputThreshold",
-			configure: (options: Options, value: unknown) => {
+			configure: (options: FakeSettings, value: unknown) => {
 				Object.assign(options.reclaim, { throughputThreshold: value });
 			},
 		},

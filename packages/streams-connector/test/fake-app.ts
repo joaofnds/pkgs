@@ -5,8 +5,8 @@ import { Test, TestingModule } from "@nestjs/testing";
 
 import { StreamsConnectorModule, StreamsConnectorOptions } from "../src";
 import { NodeTimers } from "../src/node-timers";
-import { Options } from "../src/types";
 import { FakeLogger } from "./fake-logger";
+import { FakeSettings, fakeSettings } from "./fake-settings";
 import { FakeTimers } from "./fake-timers";
 
 export class FakeApp {
@@ -27,7 +27,7 @@ export class FakeApp {
 	readonly name: string;
 	readonly send: string;
 	readonly receive: string;
-	readonly options: Options;
+	readonly options: FakeSettings;
 
 	constructor({
 		name,
@@ -42,32 +42,13 @@ export class FakeApp {
 		this.send = send;
 		this.receive = receive;
 
-		this.options = {
+		this.options = fakeSettings({
+			name,
+			send,
+			receive,
 			eventEmitter: this.eventEmitter,
-			redis: {
-				name,
-				url: process.env.WORKSPACE_TEST_BROKER_URLS,
-				socket: {
-					reconnectStrategy: (retries) => this.countFailedRedial(retries),
-				},
-			},
-			stream: {
-				group: `fake-app-${name}`,
-				consumer: `fake-app-consumer-${name}`,
-				readTimeout: 100,
-				maxLen: 1,
-				deadMaxLen: 1,
-			},
-			reclaim: {
-				interval: 60_000,
-				count: 10,
-				throughputThreshold: 10,
-				minIdleTime: 0,
-				maxDeliveries: 10,
-			},
-			sendEvents: [{ name: this.send, serialize: (a) => String(a) }],
-			receiveEvents: [{ name: this.receive, deserialize: (a) => a }],
-		};
+			reconnectStrategy: (retries) => this.countFailedRedial(retries),
+		});
 	}
 
 	static withOwnStreams() {

@@ -4,12 +4,12 @@ import { EventEmitter2 } from "@nestjs/event-emitter";
 import { RedisClientOptions } from "redis";
 
 import {
-	Options,
 	ReceivableEvent,
 	ReclaimOptions,
 	SendableEvent,
 	StreamOptions,
-} from "./types";
+	StreamsConnectorSettings,
+} from "./settings";
 
 export class StreamsConnectorOptions {
 	private readonly COMMAND_TIMEOUT_MS = 5000;
@@ -19,8 +19,8 @@ export class StreamsConnectorOptions {
 	readonly redis: RedisClientOptions;
 	readonly stream: StreamOptions;
 	readonly reclaim: ReclaimOptions;
-	private readonly receiveEvents: ReceivableEvent[];
-	readonly sendEvents: SendableEvent[];
+	private readonly receiveEvents: readonly ReceivableEvent[];
+	readonly sendEvents: readonly SendableEvent[];
 	readonly eventEmitter: EventEmitter2;
 
 	constructor({
@@ -30,7 +30,7 @@ export class StreamsConnectorOptions {
 		receiveEvents,
 		sendEvents,
 		eventEmitter,
-	}: Options) {
+	}: StreamsConnectorSettings) {
 		this.redis = redis;
 		this.stream = stream;
 		this.reclaim = reclaim;

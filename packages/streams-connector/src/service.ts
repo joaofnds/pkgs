@@ -9,10 +9,10 @@ import {
 
 import { RedisConnection } from "./connection";
 import { DeadLetters } from "./dead-letters";
+import { Message } from "./message";
 import { NodeTimers } from "./node-timers";
 import { StreamsConnectorOptions } from "./options";
 import type { Timers } from "./timers";
-import { Message } from "./types";
 import { waitAtMost } from "./wait-at-most";
 
 @Injectable()
