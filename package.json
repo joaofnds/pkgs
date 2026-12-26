@@ -19,10 +19,10 @@
 		"check:node": "node --test scripts/*compatibility.test.cjs"
 	},
 	"devDependencies": {
-		"@nx/js": "24.1.0",
+		"@nx/js": "24.2.1",
 		"@types/bun": "^1.5.0",
-		"@types/node": "^26.6.6",
-		"nx": "24.1.0"
+		"@types/node": "^26.6.12",
+		"nx": "24.2.1"
 	},
 	"workspaces": [
 		"packages/*"
