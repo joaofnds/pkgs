@@ -6,6 +6,7 @@ import { EarlyWakingClock } from "../test-support/early-waking-clock";
 import { elapse } from "../test-support/elapse";
 import { failedEmit } from "../test-support/failed-emit";
 import { microtasks } from "../test-support/microtasks";
+import { neverReturns } from "../test-support/never-returns";
 import { outcomeOf } from "../test-support/outcome-of";
 import { rejectionOf } from "../test-support/rejection-of";
 import { settlesWithinATurn } from "../test-support/settles-within-a-turn";
@@ -174,6 +175,17 @@ describe(OutageBuffer, () => {
 			expect(await settlesWithinATurn(closing)).toBe(false);
 		});
 
+		it("waits for no first attempt that began after it did", async () => {
+			const underway = Promise.withResolvers<void>();
+			void buffer.track(underway.promise);
+			const closing = buffer.close(new AbortController().signal);
+			void buffer.track(neverReturns());
+
+			underway.resolve();
+
+			expect(await settlesWithinATurn(closing)).toBe(true);
+		});
+
 		it("gives up at its cutoff on what waits behind an unanswered emit", async () => {
 			const cutoff = new AbortController();
 			void buffer.hold(failedEmit());
@@ -198,6 +210,21 @@ describe(OutageBuffer, () => {
 			expect(refusal).toEqual(
 				anError(PublishRefusedError, { reason: "disconnected" }),
 			);
+		});
+
+		describe("when the buffer is off", () => {
+			it("waits for no first attempt", async () => {
+				const off = new OutageBuffer({
+					holdMs: 0,
+					clock,
+					random: new FakeRandom(),
+				});
+				void off.track(neverReturns());
+
+				const closing = off.close(new AbortController().signal);
+
+				expect(await settlesWithinATurn(closing)).toBe(true);
+			});
 		});
 	});
 });

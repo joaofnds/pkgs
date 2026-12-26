@@ -1,5 +1,6 @@
 import { Topic } from "../domain/topic";
 import { Deadline } from "../mechanism/deadline";
+import { InFlightWork } from "../mechanism/in-flight-work";
 import { Room } from "../mechanism/room";
 import { untilAborted } from "../mechanism/until-aborted";
 import { Clock } from "../ports/clock";
@@ -22,11 +23,16 @@ export class OutageBuffer {
 		count: OUTAGE_BUFFER_MAX_COUNT,
 		bytes: OUTAGE_BUFFER_MAX_BYTES,
 	});
+	private readonly firstAttempts = new InFlightWork();
 	private readonly held = new Set<HeldEmit>();
 	private readonly waiting = new Map<string, WaitingEmits>();
 	private readonly closed = new AbortController();
 
 	constructor(private readonly options: OutageBufferOptions) {}
+
+	track(firstAttempt: Promise<void>): Promise<void> {
+		return this.isOn ? this.firstAttempts.track(firstAttempt) : firstAttempt;
+	}
 
 	async hold(failed: FailedEmit): Promise<void> {
 		if (!this.takes(failed)) throw failed.failure;
@@ -51,12 +57,20 @@ export class OutageBuffer {
 
 	async close(cutoff: AbortSignal): Promise<void> {
 		await Promise.allSettled([untilAborted(this.emptied(), cutoff)]);
+		this.giveUp();
+	}
 
+	giveUp(): void {
 		this.closed.abort();
 		for (const waiting of this.waiting.values()) waiting.giveUpAll();
 	}
 
+	private get isOn(): boolean {
+		return this.options.holdMs > 0;
+	}
+
 	private async emptied(): Promise<void> {
+		await this.firstAttempts.settled();
 		while (this.held.size > 0) {
 			await Promise.allSettled(Array.from(this.held, (emit) => emit.stored));
 		}
@@ -64,7 +78,7 @@ export class OutageBuffer {
 
 	private takes({ failure, bytes }: FailedEmit): boolean {
 		return (
-			this.options.holdMs > 0 &&
+			this.isOn &&
 			!this.closed.signal.aborted &&
 			isOutage(failure) &&
 			this.room.fits(bytes)

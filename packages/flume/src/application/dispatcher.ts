@@ -119,7 +119,7 @@ export class Dispatcher {
 
 	private async store(sending: Sending): Promise<void> {
 		try {
-			await this.attempt(sending);
+			await this.outageBuffer.track(this.attempt(sending));
 		} catch (failure) {
 			if (!isPublishFailure(failure)) throw failure;
 

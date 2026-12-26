@@ -398,6 +398,21 @@ describe(Flume, () => {
 			});
 		});
 
+		it("waits for an emit the server has yet to answer, and holds it once it fails", async () => {
+			const release = broker.holdPublishes();
+			const emitted = outcomeOf(flume.emit("orders", "one", { id: "order-1" }));
+			await broker.publishesHeld(1);
+			const stopping = flume.stop();
+			await nextTurn();
+			await elapse(clock, 5_000);
+
+			release();
+			await elapse(clock, 1_000);
+			await stopping;
+
+			expect(await emitted).toBe("order-1");
+		});
+
 		it("holds what a handler emits before that handler has ended", async () => {
 			const handler = new EmittingHandler(() =>
 				consuming.emit("payments", "one", { id: "payment-1" }),
@@ -476,9 +491,43 @@ describe(Flume, () => {
 
 			expect(clock.pendingTimers).toBe(0);
 		});
+
+		describe("when start has not ended", () => {
+			it("rejects at once what it held while starting", async () => {
+				const starting = deployment.instance({ outageBufferMs });
+				server
+					.broker(starting.instanceId)
+					.failDialsWith(new Error("ECONNREFUSED"));
+				void outcomeOf(starting.start());
+				const emitted = outcomeOf(starting.emit("orders", "one"));
+				await nextTurn();
+
+				void starting.stop();
+
+				expect(await settlesWithinATurn(emitted)).toBe(true);
+			});
+		});
 	});
 
-	describe("when start fails", () => {
+	describe("when start fails before its deadline", () => {
+		it("rejects at once what it held while starting", async () => {
+			const starting = deployment.instance({ outageBufferMs });
+			const refused = server.broker(starting.instanceId);
+			const answer = refused.holdTopologyCalls();
+			starting.topic("refunds");
+			void outcomeOf(starting.start());
+			refused.refusePublishes("unavailable");
+			const emitted = outcomeOf(starting.emit("refunds", "one"));
+			await nextTurn();
+
+			refused.failTopologyCallsWith(new Error("declaration refused"));
+			answer();
+
+			expect(await settlesWithinATurn(emitted)).toBe(true);
+		});
+	});
+
+	describe("when start fails at its deadline", () => {
 		it("rejects at once what it held while starting", async () => {
 			const starting = deployment.instance({ outageBufferMs });
 			server

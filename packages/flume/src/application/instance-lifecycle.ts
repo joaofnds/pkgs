@@ -82,11 +82,11 @@ export class InstanceLifecycle {
 				deadline: timers.deadline,
 			});
 		} catch (failure) {
+			outageBuffer.giveUp();
+
 			if (work.stopped) throw failure;
 
 			work.end();
-
-			await outageBuffer.close(AbortSignal.abort());
 			await throwAfterClosing(failure, broker, signal);
 		}
 	}
