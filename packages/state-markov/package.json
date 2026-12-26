@@ -1,6 +1,6 @@
 {
   "name": "@joaofnds/state-markov",
-  "version": "1.5.12",
+  "version": "2.0.0",
   "engines": {
     "node": ">=24"
   },
