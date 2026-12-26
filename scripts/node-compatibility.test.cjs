@@ -6,16 +6,22 @@ const { join, resolve } = require("node:path");
 const { describe, test } = require("node:test");
 const { pathToFileURL } = require("node:url");
 const { promisify } = require("node:util");
+const { typeErrorsOf } = require("./test/type-errors-of.cjs");
 
-const packagesRoot = resolve(__dirname, "../packages");
+const root = resolve(__dirname, "..");
+const packagesRoot = join(root, "packages");
 const packages = readdirSync(packagesRoot)
 	.map((directory) => {
-		const root = join(packagesRoot, directory);
+		const folder = join(packagesRoot, directory);
 		const manifest = JSON.parse(
-			readFileSync(join(root, "package.json"), "utf8"),
+			readFileSync(join(folder, "package.json"), "utf8"),
 		);
+		const entrypoints =
+			typeof manifest.exports === "string"
+				? { ".": manifest.exports }
+				: manifest.exports;
 
-		return { root, manifest };
+		return { folder, manifest, entrypoints };
 	})
 	.filter(({ manifest }) => !manifest.private);
 
@@ -25,38 +31,64 @@ describe("published packages under Node", () => {
 		assert.ok(Number(process.versions.node.split(".")[0]) >= 24);
 	});
 
-	for (const { root, manifest } of packages) {
-		const entrypoints = manifest.exports ?? { ".": { default: manifest.main } };
+	for (const { folder, manifest, entrypoints } of packages) {
+		for (const [subpath, file] of Object.entries(entrypoints)) {
+			const specifier = manifest.name + subpath.slice(1);
 
-		for (const [subpath, entry] of Object.entries(entrypoints)) {
-			const specifier = manifest.exports
-				? manifest.name + subpath.slice(1)
-				: root;
-			test(`loads ${manifest.name}${subpath.slice(1)} through CommonJS and ESM`, async () => {
-				const consumerRequire = createRequire(join(root, "package.json"));
+			test(`loads ${specifier} once, whether it is required or imported`, async () => {
+				const consumerRequire = createRequire(join(folder, "package.json"));
 
-				const commonjs = consumerRequire(specifier);
-				const esm = await import(
+				const required = consumerRequire(specifier);
+				const imported = await import(
 					pathToFileURL(consumerRequire.resolve(specifier))
 				);
 
-				assert.ok(Object.keys(commonjs).length > 0);
-				assert.strictEqual(esm.default, commonjs);
+				assert.ok(Object.keys(required).length > 0);
+				assert.strictEqual(required, imported);
+			});
+
+			test(`keeps the names of what ${specifier} exports`, () => {
+				const consumerRequire = createRequire(join(folder, "package.json"));
+
+				const functions = Object.entries(consumerRequire(specifier)).filter(
+					([, exported]) => typeof exported === "function",
+				);
+
 				assert.deepEqual(
-					Object.fromEntries(
-						Object.keys(commonjs).map((name) => [name, esm[name]]),
-					),
-					commonjs,
+					functions.map(([, exported]) => exported.name),
+					functions.map(([name]) => name),
 				);
-				assert.ok(
-					readFileSync(join(root, entry.types ?? manifest.types), "utf8")
-						.length > 0,
-				);
+			});
+
+			test(`ships the types of ${specifier}`, () => {
+				const types = join(folder, file.replace(/\.js$/, ".d.ts"));
+
+				assert.ok(readFileSync(types, "utf8").length > 0);
 			});
 		}
 
+		test(`compiles the sources of ${manifest.name} without Bun's types`, () => {
+			const files = Object.values(entrypoints).map((file) =>
+				join(folder, file.replace("dist", "src").replace(/\.js$/, ".ts")),
+			);
+
+			const errors = typeErrorsOf({
+				tsconfig: {
+					extends: join(folder, "tsconfig.json"),
+					files,
+					include: [],
+					compilerOptions: {
+						types: ["node"],
+						typeRoots: [join(root, "node_modules/@types")],
+					},
+				},
+			});
+
+			assert.equal(errors, "");
+		});
+
 		test(`keeps ${manifest.name} artifacts independent of Bun and test runners`, () => {
-			const dist = join(root, "dist");
+			const dist = join(folder, "dist");
 			const sources = readdirSync(dist, { recursive: true })
 				.filter((file) => /\.(?:js|d\.ts)$/.test(file))
 				.map((file) => [file, readFileSync(join(dist, file), "utf8")]);
@@ -211,7 +243,10 @@ describe("flume adapter consumers", () => {
 
 describe("state-markov consumer", () => {
 	test("returns states with the exported class identity", () => {
-		const { State, StateMarkov } = require("../packages/state-markov");
+		const consumerRequire = createRequire(
+			join(packagesRoot, "state-markov/package.json"),
+		);
+		const { State, StateMarkov } = consumerRequire("@joaofnds/state-markov");
 		const chain = new StateMarkov({
 			queued: { delivered: 1 },
 			delivered: { delivered: 1 },
@@ -227,7 +262,10 @@ describe("state-markov consumer", () => {
 describe("throughput consumer", () => {
 	test("ticks on the Node interval timer until stopped", (context) => {
 		context.mock.timers.enable({ apis: ["setInterval"] });
-		const { SetIntervalTicker } = require("../packages/throughput");
+		const consumerRequire = createRequire(
+			join(packagesRoot, "throughput/package.json"),
+		);
+		const { SetIntervalTicker } = consumerRequire("@joaofnds/throughput");
 		const ticker = new SetIntervalTicker();
 		let calls = 0;
 
@@ -247,7 +285,7 @@ describe("Nest consumer", () => {
 		const consumerRequire = createRequire(
 			join(packagesRoot, "bee/package.json"),
 		);
-		const { BeeService, BeeConfig } = consumerRequire("./");
+		const { BeeService, BeeConfig } = consumerRequire("@joaofnds/bee");
 		const { EventEmitter2 } = consumerRequire("@nestjs/event-emitter");
 
 		assert.deepEqual(Reflect.getMetadata("design:paramtypes", BeeService), [
@@ -260,8 +298,9 @@ describe("Nest consumer", () => {
 		const consumerRequire = createRequire(
 			join(packagesRoot, "streams-connector/package.json"),
 		);
-		const { StreamsConnectorModule, StreamsConnectorOptions } =
-			consumerRequire("./");
+		const { StreamsConnectorModule, StreamsConnectorOptions } = consumerRequire(
+			"@joaofnds/streams-connector",
+		);
 		const { Test } = consumerRequire("@nestjs/testing");
 		const { EventEmitter2 } = consumerRequire("@nestjs/event-emitter");
 		const options = new StreamsConnectorOptions({

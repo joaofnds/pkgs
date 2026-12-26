@@ -7,22 +7,27 @@
 		"build": {
 			"dependsOn": ["^build"],
 			"outputs": ["{projectRoot}/dist"],
+			"inputs": ["self", "^default"],
 			"cache": true
 		},
 		"test": {
-			"dependsOn": ["^build"],
+			"dependsOn": ["^build", "typecheck"],
+			"inputs": ["self", "^default"],
 			"cache": true
 		},
 		"test:maxmemory": {
 			"dependsOn": ["^build"],
+			"inputs": ["self", "^default"],
 			"cache": true
 		},
 		"test:node-size": {
 			"dependsOn": ["^build"],
+			"inputs": ["self", "^default"],
 			"cache": true
 		},
 		"test:command-placement": {
 			"dependsOn": ["^build"],
+			"inputs": ["self", "^default"],
 			"cache": true
 		},
 		"nx-release-publish": {
@@ -34,6 +39,7 @@
 		},
 		"typecheck": {
 			"dependsOn": ["^build"],
+			"inputs": ["self", "^default"],
 			"cache": true
 		},
 		"test:long-outage": { "dependsOn": ["^build"] },
@@ -80,7 +86,12 @@
 	},
 	"analytics": false,
 	"namedInputs": {
-		"default": ["{projectRoot}/**/*", "sharedGlobals"],
+		"default": ["self", "sharedGlobals"],
+		"self": [
+			"{projectRoot}/**/*",
+			"{workspaceRoot}/tsconfig.json",
+			{ "runtime": "bun --version" }
+		],
 		"sharedGlobals": [
 			"{workspaceRoot}/scripts/**/*",
 			"{workspaceRoot}/bunfig.toml"

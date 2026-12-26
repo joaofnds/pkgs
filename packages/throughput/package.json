@@ -5,10 +5,11 @@
     "node": ">=24"
   },
   "license": "Apache-2.0",
-  "main": "dist/index.js",
-  "types": "dist/index.d.ts",
+  "type": "module",
+  "exports": "./dist/index.js",
   "files": [
-    "dist"
+    "dist",
+    "!**/*.aot.ts"
   ],
   "author": "joaofnds <joaofnds@joaofnds.com>",
   "repository": {
@@ -18,13 +19,8 @@
   },
   "scripts": {
     "prebuild": "rm -rf dist",
-    "build": "bun --bun tsc --build",
+    "build": "bun build src/index.ts --outdir=dist --dts --target=node --packages=external --keep-names --sourcemap=linked",
     "test": "bun test --parallel=4",
-    "typecheck": "bun check --no-script -p tsconfig.test.json",
-    "pretest": "bun run typecheck"
-  },
-  "devDependencies": {
-    "@types/node": "^26.6.6",
-    "typescript": "^7.0.2"
+    "typecheck": "bun check"
   }
 }

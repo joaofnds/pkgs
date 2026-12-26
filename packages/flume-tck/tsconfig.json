@@ -1,12 +1,3 @@
 {
-	"include": ["src/**/*.ts", "test/**/*.ts"],
-	"compilerOptions": {
-		"noEmit": true,
-		"lib": ["esnext"],
-		"module": "commonjs",
-		"skipLibCheck": true,
-		"strict": true,
-		"target": "esnext",
-		"types": ["node", "bun"]
-	}
+	"extends": "../../tsconfig.json"
 }

@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 
 const run = promisify(execFile);
-const PACKAGE_ROOT = join(__dirname, "../..");
+const PACKAGE_ROOT = join(import.meta.dirname, "../..");
 const DEADLINE_MS = 30_000;
 
 export async function docker(

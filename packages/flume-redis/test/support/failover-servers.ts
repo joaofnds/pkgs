@@ -13,7 +13,12 @@ import { maxmemoryNear } from "./maxmemory-near";
 import { RedisClient } from "./redis-client";
 import { usedMemory } from "./used-memory";
 
-const REPLICATION_FILE = join(__dirname, "..", "..", "replication.yaml");
+const REPLICATION_FILE = join(
+	import.meta.dirname,
+	"..",
+	"..",
+	"replication.yaml",
+);
 const GUARD_THRESHOLD = 0.9;
 /** Any smaller, and what one server holds alone could put the other under the share its guard refuses at. */
 const FILLER_BYTES = 32 * 1024 * 1024;

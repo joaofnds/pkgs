@@ -213,7 +213,7 @@ describe(BeeModule.name, () => {
 	@Injectable()
 	class TestListenerOne extends TestListener {
 		@OnBackgroundEvent(testEventName, { job: { attempts: 2, backoff: 0 } })
-		handler(event: unknown) {
+		override handler(event: unknown) {
 			super.handler(event);
 		}
 	}
@@ -221,7 +221,7 @@ describe(BeeModule.name, () => {
 	@Injectable()
 	class TestListenerTwo extends TestListener {
 		@OnBackgroundEvent(testEventName, { job: { attempts: 2, backoff: 0 } })
-		handler(event: unknown) {
+		override handler(event: unknown) {
 			super.handler(event);
 		}
 	}

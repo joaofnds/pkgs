@@ -1,14 +1,19 @@
 {
-	"include": ["scripts/**/*.ts"],
+	"include": ["${configDir}/scripts", "${configDir}/src", "${configDir}/test"],
 	"compilerOptions": {
-		"strict": true,
-		"noEmit": true,
-		"allowImportingTsExtensions": true,
+		"lib": ["esnext"],
 		"target": "esnext",
 		"module": "preserve",
-		"moduleResolution": "bundler",
+		"moduleDetection": "force",
 		"types": ["bun"],
-		"skipLibCheck": true,
-		"moduleDetection": "force"
+
+		"allowImportingTsExtensions": true,
+		"isolatedModules": true,
+		"noEmit": true,
+
+		"strict": true,
+		"noFallthroughCasesInSwitch": true,
+		"noImplicitOverride": true,
+		"skipLibCheck": true
 	}
 }

@@ -4,7 +4,7 @@ import { ComposeProject } from "@joaofnds/flume-test-support";
 import { JetStreamManager, jetstreamManager } from "@nats-io/jetstream";
 import { connect } from "@nats-io/transport-node";
 
-const RESTART_FILE = join(__dirname, "..", "restart.yaml");
+const RESTART_FILE = join(import.meta.dirname, "..", "restart.yaml");
 const SERVICE = "nats";
 
 export class RestartableNats implements AsyncDisposable {

@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-const README = join(__dirname, "..", "..", "README.md");
+const README = join(import.meta.dirname, "..", "..", "README.md");
 const EXAMPLE = /ACL SETUSER \S+ on >\S+ ([^`]+)/;
 
 export function documentedPermissions(): string[] {

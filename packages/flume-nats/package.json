@@ -5,17 +5,12 @@
     "node": ">=24"
   },
   "license": "Apache-2.0",
-  "main": "dist/index.js",
-  "types": "dist/index.d.ts",
+  "type": "module",
+  "exports": "./dist/index.js",
   "files": [
-    "dist"
+    "dist",
+    "!**/*.aot.ts"
   ],
-  "exports": {
-    ".": {
-      "types": "./dist/index.d.ts",
-      "default": "./dist/index.js"
-    }
-  },
   "author": "joaofnds <joaofnds@joaofnds.com>",
   "repository": {
     "url": "https://github.com/joaofnds/pkgs.git",
@@ -24,9 +19,8 @@
   },
   "scripts": {
     "prebuild": "rm -rf dist",
-    "build": "bun --bun tsc --build",
-    "typecheck": "bun check --no-script -p tsconfig.test.json",
-    "pretest": "bun run typecheck",
+    "build": "bun build src/index.ts --outdir=dist --dts --target=node --packages=external --keep-names --sourcemap=linked",
+    "typecheck": "bun check",
     "test": "bun ../../scripts/with-services.ts --isolated nats --servers 6 bun test --parallel=6 --timeout=20000 --path-ignore-patterns='test/long-outage/**'",
     "test:long-outage": "bun ../../scripts/with-services.ts --isolated nats bun test --timeout=20000 test/long-outage"
   },
@@ -73,8 +67,6 @@
     "@joaofnds/flume-tck": "workspace:^",
     "@joaofnds/flume-test-support": "workspace:^",
     "@nats-io/jetstream": "3.5.0",
-    "@nats-io/transport-node": "3.5.0",
-    "@types/node": "^26.6.6",
-    "typescript": "^7.0.2"
+    "@nats-io/transport-node": "3.5.0"
   }
 }

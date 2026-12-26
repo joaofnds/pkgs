@@ -3,7 +3,12 @@ import { SystemRandom } from "@joaofnds/flume";
 import { RedisReplication } from "@joaofnds/flume-test-support";
 import { InspectedServer } from "./inspected-server";
 
-const REPLICATION_FILE = join(__dirname, "..", "..", "replication.yaml");
+const REPLICATION_FILE = join(
+	import.meta.dirname,
+	"..",
+	"..",
+	"replication.yaml",
+);
 
 export class ReplicatedServer implements AsyncDisposable {
 	private constructor(

@@ -5,30 +5,18 @@
     "node": ">=24"
   },
   "license": "Apache-2.0",
-  "main": "dist/index.js",
-  "types": "dist/index.d.ts",
+  "type": "module",
+  "exports": {
+    ".": "./dist/index.js",
+    "./testing": "./dist/testing.js",
+    "./adapter": "./dist/adapter.js",
+    "./adapter/testing": "./dist/adapter-testing.js"
+  },
   "files": [
     "dist",
-    "docs"
+    "docs",
+    "!**/*.aot.ts"
   ],
-  "exports": {
-    ".": {
-      "types": "./dist/index.d.ts",
-      "default": "./dist/index.js"
-    },
-    "./testing": {
-      "types": "./dist/testing.d.ts",
-      "default": "./dist/testing.js"
-    },
-    "./adapter": {
-      "types": "./dist/adapter.d.ts",
-      "default": "./dist/adapter.js"
-    },
-    "./adapter/testing": {
-      "types": "./dist/adapter-testing.d.ts",
-      "default": "./dist/adapter-testing.js"
-    }
-  },
   "author": "joaofnds <joaofnds@joaofnds.com>",
   "repository": {
     "url": "https://github.com/joaofnds/pkgs.git",
@@ -37,14 +25,9 @@
   },
   "scripts": {
     "prebuild": "rm -rf dist",
-    "build": "bun --bun tsc --build",
-    "typecheck": "bun check --no-script -p tsconfig.test.json",
-    "pretest": "bun run typecheck",
+    "build": "bun build src/index.ts src/testing.ts src/adapter.ts src/adapter-testing.ts --outdir=dist --dts --target=node --packages=external --keep-names --sourcemap=linked --splitting",
+    "typecheck": "bun check",
     "test": "bun test --parallel=4"
-  },
-  "devDependencies": {
-    "@types/node": "^26.6.6",
-    "typescript": "^7.0.2"
   },
   "nx": {
     "targets": {

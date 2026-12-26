@@ -5,17 +5,12 @@
     "node": ">=24"
   },
   "license": "Apache-2.0",
-  "main": "dist/index.js",
-  "types": "dist/index.d.ts",
+  "type": "module",
+  "exports": "./dist/index.js",
   "files": [
-    "dist"
+    "dist",
+    "!**/*.aot.ts"
   ],
-  "exports": {
-    ".": {
-      "types": "./dist/index.d.ts",
-      "default": "./dist/index.js"
-    }
-  },
   "author": "joaofnds <joaofnds@joaofnds.com>",
   "repository": {
     "url": "https://github.com/joaofnds/pkgs.git",
@@ -24,9 +19,8 @@
   },
   "scripts": {
     "prebuild": "rm -rf dist",
-    "build": "bun --bun tsc --build",
-    "typecheck": "bun check --no-script -p tsconfig.test.json",
-    "pretest": "bun run typecheck",
+    "build": "bun build src/index.ts --outdir=dist --dts --target=node --packages=external --keep-names --sourcemap=linked",
+    "typecheck": "bun check",
     "test": "bun ../../scripts/with-services.ts --isolated redis --servers 4 bun test --parallel=4 --timeout=20000 --path-ignore-patterns='test/maxmemory/**' --path-ignore-patterns='test/node-size/**' --path-ignore-patterns='test/command-placement/command-placement.test.ts' --path-ignore-patterns='test/long-outage/**'",
     "test:maxmemory": "bun ../../scripts/with-services.ts --isolated redis bun test --timeout=20000 test/maxmemory",
     "test:node-size": "bun ../../scripts/with-services.ts --isolated redis bun test --timeout=20000 test/node-size",
@@ -41,9 +35,7 @@
     "@joaofnds/flume": "workspace:*",
     "@joaofnds/flume-tck": "workspace:^",
     "@joaofnds/flume-test-support": "workspace:^",
-    "@types/node": "^26.6.6",
-    "redis": "6.4.0",
-    "typescript": "^7.0.2"
+    "redis": "6.4.0"
   },
   "nx": {
     "targets": {

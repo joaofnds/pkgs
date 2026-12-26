@@ -3,8 +3,8 @@
   "version": "0.0.0",
   "private": true,
   "license": "Apache-2.0",
-  "main": "src/index.ts",
-  "types": "src/index.ts",
+  "type": "module",
+  "exports": "./src/index.ts",
   "author": "joaofnds <joaofnds@joaofnds.com>",
   "repository": {
     "url": "https://github.com/joaofnds/pkgs.git",
@@ -12,15 +12,11 @@
     "directory": "packages/flume-tck"
   },
   "scripts": {
-    "typecheck": "bun check --no-script -p tsconfig.json",
-    "pretest": "bun run typecheck",
+    "typecheck": "bun check",
     "test": "bun test --parallel=4"
   },
   "dependencies": {
     "@joaofnds/flume": "workspace:^",
     "@joaofnds/flume-test-support": "workspace:^"
-  },
-  "devDependencies": {
-    "@types/node": "^26.6.6"
   }
 }

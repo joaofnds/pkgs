@@ -11,8 +11,7 @@
     "directory": "packages/flume-bench"
   },
   "scripts": {
-    "typecheck": "bun check --no-script -p tsconfig.json",
-    "pretest": "bun run typecheck",
+    "typecheck": "bun check",
     "test": "bun test",
     "load": "bun build src/main.ts --target=node --outdir=dist && node dist/main.js",
     "load:redis": "bun run load redis",
@@ -22,7 +21,6 @@
     "@joaofnds/flume": "workspace:^",
     "@joaofnds/flume-nats": "workspace:^",
     "@joaofnds/flume-redis": "workspace:^",
-    "@joaofnds/flume-test-support": "workspace:^",
-    "@types/node": "^26.6.6"
+    "@joaofnds/flume-test-support": "workspace:^"
   }
 }

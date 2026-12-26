@@ -4,7 +4,7 @@ import { ComposeProject } from "@joaofnds/flume-test-support";
 import { createClient } from "redis";
 import { RedisClient } from "./redis-client";
 
-const RESTART_FILE = join(__dirname, "..", "..", "restart.yaml");
+const RESTART_FILE = join(import.meta.dirname, "..", "..", "restart.yaml");
 const SERVICE = "redis";
 
 export class RestartableRedis implements AsyncDisposable {

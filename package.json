@@ -12,7 +12,7 @@
 		"check": "bun fmt --check && bun --bun biome check --error-on-warnings .",
 		"lint": "bun --bun biome check --write --unsafe . && bun fmt",
 		"test": "bun run nx run-many --target=test",
-		"typecheck": "bun check --no-script -p tsconfig.json && bun run nx run-many --target=typecheck",
+		"typecheck": "bun check --no-script && bun run nx run-many --target=typecheck",
 		"version": "bun run nx release --skip-publish",
 		"publish": "bun run nx release publish",
 		"format": "bun fmt",
@@ -22,6 +22,7 @@
 		"@biomejs/biome": "^2.6.8",
 		"@nx/js": "24.1.0",
 		"@types/bun": "^1.5.0",
+		"@types/node": "^26.6.6",
 		"nx": "24.1.0",
 		"typescript": "6.0.3"
 	},

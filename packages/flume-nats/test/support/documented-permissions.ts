@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { quotedSubjects } from "./quoted-subjects";
 import { PermissionsByUser } from "./user-permissions";
 
-const README = join(__dirname, "../../README.md");
+const README = join(import.meta.dirname, "../../README.md");
 
 export async function documentedPermissions(): Promise<PermissionsByUser> {
 	const readme = await readFile(README, "utf8");

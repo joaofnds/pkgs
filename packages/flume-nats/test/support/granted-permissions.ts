@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { quotedSubjects } from "./quoted-subjects";
 import { PermissionsByUser } from "./user-permissions";
 
-const CONFIGURATION = join(__dirname, "../nats.conf");
+const CONFIGURATION = join(import.meta.dirname, "../nats.conf");
 
 export async function grantedPermissions(): Promise<PermissionsByUser> {
 	const configuration = await readFile(CONFIGURATION, "utf8");

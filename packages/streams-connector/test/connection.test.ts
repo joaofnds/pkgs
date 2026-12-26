@@ -260,7 +260,7 @@ describe("connection to Redis", () => {
 			"ends the process after %d more attempts",
 			async (attempts) => {
 				child = fork(
-					join(__dirname, "app-that-gives-up.ts"),
+					join(import.meta.dirname, "app-that-gives-up.ts"),
 					[proxy.url, String(attempts)],
 					{ stdio: ["ignore", "ignore", "ignore", "ipc"] },
 				);
