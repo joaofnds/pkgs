@@ -17,6 +17,7 @@ export type ResendOutcome = "settled" | "still-failing";
 export class HeldEmit {
 	private readonly outcome = Promise.withResolvers<void>();
 	private failure: PublishFailure;
+	private isExpired = false;
 
 	constructor(
 		private readonly emit: FailedEmit,
@@ -30,11 +31,14 @@ export class HeldEmit {
 	}
 
 	get expired(): boolean {
-		return this.hold.passed;
+		return this.isExpired;
 	}
 
 	onExpiry(wake: () => void): CancelTimer {
-		return this.hold.onExpiry(wake);
+		return this.hold.onExpiry(() => {
+			this.isExpired = true;
+			wake();
+		});
 	}
 
 	giveUp(): void {

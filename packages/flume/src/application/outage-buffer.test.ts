@@ -2,9 +2,11 @@ import { beforeEach, describe, expect, it } from "bun:test";
 
 import { PublishRefusedError } from "../ports/publish-refused-error";
 import { anError } from "../test-support/an-error";
+import { EarlyWakingClock } from "../test-support/early-waking-clock";
 import { elapse } from "../test-support/elapse";
 import { failedEmit } from "../test-support/failed-emit";
 import { microtasks } from "../test-support/microtasks";
+import { outcomeOf } from "../test-support/outcome-of";
 import { rejectionOf } from "../test-support/rejection-of";
 import { settlesWithinATurn } from "../test-support/settles-within-a-turn";
 import { FakeClock } from "../testing/fake-clock";
@@ -115,6 +117,26 @@ describe(OutageBuffer, () => {
 			const next = buffer.hold(failedEmit({ bytes: 16 * MIB }));
 
 			expect(await settlesWithinATurn(next)).toBe(false);
+		});
+	});
+
+	describe("when its time runs out a moment early while an emit is being sent again", () => {
+		it("rejects that emit once the attempt fails", async () => {
+			const early = new EarlyWakingClock();
+			const buffered = new OutageBuffer({
+				holdMs,
+				clock: early,
+				random: new FakeRandom(0),
+			});
+			const attempt = Promise.withResolvers<void>();
+			const unsent = failedEmit({ resend: () => attempt.promise });
+			const held = outcomeOf(buffered.hold(unsent));
+			await elapse(early, 1_000);
+			await elapse(early, holdMs - 1_001);
+
+			attempt.reject(unsent.failure);
+
+			expect(await settlesWithinATurn(held)).toBe(true);
 		});
 	});
 
