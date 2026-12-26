@@ -284,6 +284,20 @@ describe(Flume, () => {
 	});
 
 	describe("emits held together", () => {
+		it("fill the buffer once their frames are 16 MiB", async () => {
+			broker.dropConnection();
+			const settling = Array.from({ length: 280 }, () =>
+				settlesWithinATurn(flume.emit("orders", "x".repeat(60_000))),
+			);
+
+			const settled = await Promise.all(settling);
+
+			expect({ last: settled[278], next: settled[279] }).toEqual({
+				last: false,
+				next: true,
+			});
+		});
+
 		it("are sent one at first, then twice as many each round up to 256", async () => {
 			const reconnect = broker.dropConnection();
 			const emitted = Array.from({ length: 1_000 }, () =>

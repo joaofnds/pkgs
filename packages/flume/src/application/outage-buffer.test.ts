@@ -48,18 +48,29 @@ describe(OutageBuffer, () => {
 		expect({ filling, next }).toEqual({ filling: false, next: true });
 	});
 
-	it("sends an emit again no sooner than 800 ms after it failed", async () => {
-		const held = buffer.hold(failedEmit({ resend: () => Promise.resolve() }));
+	it.each([
+		{ fraction: 0, delayMs: 800 },
+		{ fraction: 0.5, delayMs: 900 },
+	])(
+		"sends an emit again $delayMs ms after it failed for a random fraction of $fraction",
+		async ({ fraction, delayMs }) => {
+			const spread = new OutageBuffer({
+				holdMs,
+				clock,
+				random: new FakeRandom(fraction),
+			});
+			const held = spread.hold(failedEmit({ resend: () => Promise.resolve() }));
 
-		await elapse(clock, 799);
-		const early = await settlesWithinATurn(held);
-		await elapse(clock, 1);
+			await elapse(clock, delayMs - 1);
+			const early = await settlesWithinATurn(held);
+			await elapse(clock, 1);
 
-		expect({ early, inTime: await settlesWithinATurn(held) }).toEqual({
-			early: false,
-			inTime: true,
-		});
-	});
+			expect({ early, inTime: await settlesWithinATurn(held) }).toEqual({
+				early: false,
+				inTime: true,
+			});
+		},
+	);
 
 	it("leaves no timer behind once each emit it held is stored", async () => {
 		const held = buffer.hold(failedEmit({ resend: () => Promise.resolve() }));
