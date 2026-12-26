@@ -1,6 +1,6 @@
 import { Bytes, EventId, Topic } from "@joaofnds/flume";
-import { Broker } from "@joaofnds/flume/adapter";
 import { BrokerDecorator } from "@joaofnds/flume-test-support";
+import { Broker } from "@joaofnds/flume/adapter";
 
 export class DropsRepeatedIds extends BrokerDecorator {
 	constructor(

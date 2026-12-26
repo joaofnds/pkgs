@@ -4,6 +4,7 @@ linker = "isolated"
 [fmt]
 useTabs = true
 printWidth = 80
+sortImports = { newlinesBetween = false }
 ignorePatterns = ["backlog/**", ".boris/**", "**/*.md"]
 
 [[fmt.overrides]]

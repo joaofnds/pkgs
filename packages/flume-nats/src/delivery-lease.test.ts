@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it } from "bun:test";
+import { nextTurn, rejectionOf } from "@joaofnds/flume-test-support";
 import {
 	extensionIntervalMs,
 	SettlementUnconfirmedError,
 } from "@joaofnds/flume/adapter";
 import { FakeClock, FakeRandom } from "@joaofnds/flume/testing";
-import { nextTurn, rejectionOf } from "@joaofnds/flume-test-support";
 import {
 	PermissionViolationError,
 	RequestError,

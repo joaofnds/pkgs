@@ -16,9 +16,9 @@ import {
 	TopologyLostError,
 	TopologyReadRefusedError,
 } from "@joaofnds/flume";
+import { cutOff, FaultProxy, rejectionOf } from "@joaofnds/flume-test-support";
 import { Broker } from "@joaofnds/flume/adapter";
 import { Declarer, Retirer } from "@joaofnds/flume/adapter/testing";
-import { cutOff, FaultProxy, rejectionOf } from "@joaofnds/flume-test-support";
 import {
 	AckPolicy,
 	DeliverPolicy,

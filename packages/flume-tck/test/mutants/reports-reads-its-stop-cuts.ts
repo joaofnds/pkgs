@@ -1,10 +1,10 @@
+import { BrokerDecorator, Deliver } from "@joaofnds/flume-test-support";
 import {
 	ConsumerObservation,
 	ConsumerTerms,
 	PreparedConsumer,
 	Subscription,
 } from "@joaofnds/flume/adapter";
-import { BrokerDecorator, Deliver } from "@joaofnds/flume-test-support";
 
 export class ReportsReadsItsStopCuts extends BrokerDecorator {
 	override async prepare(

@@ -14,6 +14,12 @@ import {
 	TopologyLostError,
 } from "@joaofnds/flume";
 import {
+	disposeInTurn,
+	FaultProxy,
+	pollUntil,
+	rejectionOf,
+} from "@joaofnds/flume-test-support";
+import {
 	Broker,
 	DeliveredMessage,
 	Subscription,
@@ -28,12 +34,6 @@ import {
 	FakeProbe,
 	RecordingHandler,
 } from "@joaofnds/flume/testing";
-import {
-	disposeInTurn,
-	FaultProxy,
-	pollUntil,
-	rejectionOf,
-} from "@joaofnds/flume-test-support";
 import { JetStreamApiError, JetStreamManager } from "@nats-io/jetstream";
 import { PermissionViolationError } from "@nats-io/transport-node";
 import { NatsBroker } from "../src/nats-broker";

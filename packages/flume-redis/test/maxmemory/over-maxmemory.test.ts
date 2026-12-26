@@ -9,15 +9,15 @@ import {
 	Topic,
 	TopologyWriteRefusedError,
 } from "@joaofnds/flume";
-import { SweepRefusedError } from "@joaofnds/flume/adapter";
-import { createFlumeInstance } from "@joaofnds/flume/adapter/testing";
-import { FakeClock, RecordingHandler } from "@joaofnds/flume/testing";
 import {
 	disposeInTurn,
 	pollUntil,
 	rejectionOf,
 	untilStored,
 } from "@joaofnds/flume-test-support";
+import { SweepRefusedError } from "@joaofnds/flume/adapter";
+import { createFlumeInstance } from "@joaofnds/flume/adapter/testing";
+import { FakeClock, RecordingHandler } from "@joaofnds/flume/testing";
 import { RedisBroker } from "../../src/redis-broker";
 import { sweepIntentKey, topicStreamKey } from "../../src/redis-keys";
 import { BillingInstances } from "../support/billing-instances";

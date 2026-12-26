@@ -11,7 +11,7 @@ import {
 	topicStreamKey,
 } from "./redis-keys";
 import { isErrorCode } from "./reply-codes";
-import { requireDeleted, StreamGroups, streamDeleted } from "./stream-groups";
+import { requireDeleted, streamDeleted, StreamGroups } from "./stream-groups";
 import { StreamId } from "./stream-id";
 import { PENDING_LISTED, TRIM_OPTIONS, TrimPrecision } from "./sweep-chunk";
 import { SweepIntents } from "./sweep-intents";

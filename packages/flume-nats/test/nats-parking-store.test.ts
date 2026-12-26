@@ -4,15 +4,15 @@ import {
 	SystemRandom,
 	TopologyWriteRefusedError,
 } from "@joaofnds/flume";
-import { SubscriptionAddress } from "@joaofnds/flume/adapter";
-import { Declarer } from "@joaofnds/flume/adapter/testing";
-import { FakeClock } from "@joaofnds/flume/testing";
 import {
 	disposeInTurn,
 	FaultProxy,
 	frameMover,
 	rejectionOf,
 } from "@joaofnds/flume-test-support";
+import { SubscriptionAddress } from "@joaofnds/flume/adapter";
+import { Declarer } from "@joaofnds/flume/adapter/testing";
+import { FakeClock } from "@joaofnds/flume/testing";
 import { jetstreamManager } from "@nats-io/jetstream";
 import { connect, TimeoutError } from "@nats-io/transport-node";
 import { parkingStreamName, parkingSubject } from "../src/nats-names";

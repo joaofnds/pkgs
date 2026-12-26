@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 import { EmittedEvent, EventId, Topic } from "@joaofnds/flume";
-import { FakeClock } from "@joaofnds/flume/testing";
 import { nextTurn, rejectionOf } from "@joaofnds/flume-test-support";
+import { FakeClock } from "@joaofnds/flume/testing";
 import { GuardedBrokerProbe } from "./guarded-broker-probe";
 import { RedisMemoryGuard } from "./redis-memory-guard";
 import { infoMemory } from "./test-support/info-memory";

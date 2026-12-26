@@ -3,8 +3,8 @@ import {
 	TopologyReadRefusedError,
 	TopologyWriteRefusedError,
 } from "@joaofnds/flume";
-import { SweepRefusedError } from "@joaofnds/flume/adapter";
 import { rejectionOf } from "@joaofnds/flume-test-support";
+import { SweepRefusedError } from "@joaofnds/flume/adapter";
 import { ErrorReply, SocketClosedUnexpectedlyError } from "redis";
 import { topicSweep, topologyRead, topologyWrite } from "./topology-refusal";
 

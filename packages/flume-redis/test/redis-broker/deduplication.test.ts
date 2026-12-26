@@ -6,13 +6,13 @@ import {
 	SystemClock,
 	SystemRandom,
 } from "@joaofnds/flume";
-import { createFlumeInstance, Declarer } from "@joaofnds/flume/adapter/testing";
-import { FakeClock, FakeRandom } from "@joaofnds/flume/testing";
 import {
 	FaultProxy,
 	nextTurn,
 	rejectionOf,
 } from "@joaofnds/flume-test-support";
+import { createFlumeInstance, Declarer } from "@joaofnds/flume/adapter/testing";
+import { FakeClock, FakeRandom } from "@joaofnds/flume/testing";
 import { RedisBroker } from "../../src/redis-broker";
 import { deduplicationConnectionName } from "../../src/redis-connection-names";
 import {

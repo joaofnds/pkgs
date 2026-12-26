@@ -7,7 +7,7 @@ import { SubscriptionAddress } from "../domain/subscription-address";
 import { SubscriptionStart } from "../domain/subscription-start";
 import { Topic } from "../domain/topic";
 import { TopicEntry } from "../domain/topic-entry";
-import { TypedTopic, topicOf } from "../domain/typed-topic";
+import { topicOf, TypedTopic } from "../domain/typed-topic";
 import { Clock } from "../ports/clock";
 import { Bytes, Codec } from "../ports/codec";
 import {

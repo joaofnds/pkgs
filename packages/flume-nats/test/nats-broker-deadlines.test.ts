@@ -15,13 +15,13 @@ import {
 	SystemClock,
 	Topic,
 } from "@joaofnds/flume";
-import { FakeClock, RecordingHandler } from "@joaofnds/flume/testing";
 import {
 	cutOff,
 	FaultProxy,
 	reconnected,
 	rejectionOf,
 } from "@joaofnds/flume-test-support";
+import { FakeClock, RecordingHandler } from "@joaofnds/flume/testing";
 import { NatsBroker } from "../src/nats-broker";
 import { brokerUrl } from "./broker-url";
 import { declaredCharge } from "./support/declared-charge";

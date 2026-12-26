@@ -5,7 +5,6 @@ import {
 	JsonCodec,
 	Random,
 } from "@joaofnds/flume";
-import { Deadline } from "@joaofnds/flume/adapter";
 import {
 	DeliveryLedger,
 	elapsed,
@@ -13,6 +12,7 @@ import {
 	parseLedgerPayload,
 	runThenCleanUp,
 } from "@joaofnds/flume-test-support";
+import { Deadline } from "@joaofnds/flume/adapter";
 import { handlerMsOf, payloadOf } from "./traffic-mix";
 import { UnconfirmedEmitsError } from "./unconfirmed-emits-error";
 

@@ -5,12 +5,12 @@ import {
 	SystemRandom,
 	TopologyLostError,
 } from "@joaofnds/flume";
-import { FakeClock, FakeProbe, FakeRandom } from "@joaofnds/flume/testing";
 import {
 	disposeInTurn,
 	pollUntil,
 	shortestSweepDelayMs,
 } from "@joaofnds/flume-test-support";
+import { FakeClock, FakeProbe, FakeRandom } from "@joaofnds/flume/testing";
 import { RedisBroker } from "../../src/redis-broker";
 import { redriveStreamKey, topicStreamKey } from "../../src/redis-keys";
 import { BillingInstances } from "../support/billing-instances";

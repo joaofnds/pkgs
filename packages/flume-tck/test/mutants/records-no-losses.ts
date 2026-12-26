@@ -1,6 +1,6 @@
 import { LostResource } from "@joaofnds/flume";
-import { SubscriptionAddress } from "@joaofnds/flume/adapter";
 import { RetentionSweepDecorator } from "@joaofnds/flume-test-support";
+import { SubscriptionAddress } from "@joaofnds/flume/adapter";
 
 export class RecordsNoLosses extends RetentionSweepDecorator {
 	override async recordLoss(

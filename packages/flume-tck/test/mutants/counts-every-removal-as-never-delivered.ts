@@ -1,6 +1,6 @@
 import { Topic } from "@joaofnds/flume";
-import { SubscriptionGaps } from "@joaofnds/flume/adapter";
 import { RetentionSweepDecorator } from "@joaofnds/flume-test-support";
+import { SubscriptionGaps } from "@joaofnds/flume/adapter";
 
 export class CountsEveryRemovalAsNeverDelivered extends RetentionSweepDecorator {
 	override async gaps(topic: Topic): Promise<readonly SubscriptionGaps[]> {

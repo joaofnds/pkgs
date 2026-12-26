@@ -1,11 +1,11 @@
 import { beforeEach, describe, expect, it } from "bun:test";
 import { BrokerFactory } from "@joaofnds/flume";
-import { FakeClock, FakeServer } from "@joaofnds/flume/testing";
 import {
 	ConditionUnmetError,
 	rejectionOf,
 	runOnClock,
 } from "@joaofnds/flume-test-support";
+import { FakeClock, FakeServer } from "@joaofnds/flume/testing";
 import { RepeatedEventsError } from "../src/repeated-events-error";
 import { speed } from "../src/speed";
 import { handingBackOnce } from "./handing-back-once";

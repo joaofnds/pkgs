@@ -4,12 +4,12 @@ import {
 	ParkingLostError,
 	TopologyLostError,
 } from "@joaofnds/flume";
+import { BrokerDecorator, Deliver } from "@joaofnds/flume-test-support";
 import {
 	ConsumerTerms,
 	PreparedConsumer,
 	Subscription,
 } from "@joaofnds/flume/adapter";
-import { BrokerDecorator, Deliver } from "@joaofnds/flume-test-support";
 import { withEndingsRelabelled } from "./with-endings-relabelled";
 
 function relabel<T extends ConsumerState | ConsumerOutcome>(state: T): T {

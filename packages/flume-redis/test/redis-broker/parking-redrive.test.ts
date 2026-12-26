@@ -9,19 +9,19 @@ import {
 	TopologyWriteRefusedError,
 } from "@joaofnds/flume";
 import {
-	ParkedExpiry,
-	RedrivenEntries,
-	UnlistedPositionError,
-} from "@joaofnds/flume/adapter";
-import { createFlumeInstance } from "@joaofnds/flume/adapter/testing";
-import { FakeRandom } from "@joaofnds/flume/testing";
-import {
 	cutOff,
 	FaultProxy,
 	frameMover,
 	pollUntil,
 	rejectionOf,
 } from "@joaofnds/flume-test-support";
+import {
+	ParkedExpiry,
+	RedrivenEntries,
+	UnlistedPositionError,
+} from "@joaofnds/flume/adapter";
+import { createFlumeInstance } from "@joaofnds/flume/adapter/testing";
+import { FakeRandom } from "@joaofnds/flume/testing";
 import { RedisBroker } from "../../src/redis-broker";
 import { connectionName } from "../../src/redis-connection-names";
 import {

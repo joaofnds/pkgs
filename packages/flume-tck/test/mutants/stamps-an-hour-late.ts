@@ -1,5 +1,5 @@
-import { Broker } from "@joaofnds/flume/adapter";
 import { altered, TappedBroker } from "@joaofnds/flume-test-support";
+import { Broker } from "@joaofnds/flume/adapter";
 import { HOUR_MS } from "../../src/hour";
 
 export function stampsAnHourLate(healthy: Broker): Broker {

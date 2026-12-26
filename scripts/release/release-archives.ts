@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { folderOf, Library, libraries } from "./libraries.ts";
+import { folderOf, libraries, Library } from "./libraries.ts";
 import { ReleaseRefusedError } from "./release-refused-error.ts";
 import { runCommand } from "./run-command.ts";
 

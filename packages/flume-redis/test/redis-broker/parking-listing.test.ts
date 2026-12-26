@@ -6,8 +6,8 @@ import {
 	SystemRandom,
 	TopologyReadRefusedError,
 } from "@joaofnds/flume";
-import { UnlistedPositionError } from "@joaofnds/flume/adapter";
 import { cutOff, FaultProxy, rejectionOf } from "@joaofnds/flume-test-support";
+import { UnlistedPositionError } from "@joaofnds/flume/adapter";
 import { RedisBroker } from "../../src/redis-broker";
 import { DEAD_LETTER_FIELD, parkingStreamKey } from "../../src/redis-keys";
 import { brokerUrl } from "../broker-url";

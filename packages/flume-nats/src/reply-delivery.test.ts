@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
-import { SettlementUnconfirmedError } from "@joaofnds/flume/adapter";
 import { rejectionOf } from "@joaofnds/flume-test-support";
+import { SettlementUnconfirmedError } from "@joaofnds/flume/adapter";
 import {
 	NoRespondersError,
 	RequestError,

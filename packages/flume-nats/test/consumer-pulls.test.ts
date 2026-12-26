@@ -8,8 +8,8 @@ import {
 	it,
 } from "bun:test";
 import { SystemRandom } from "@joaofnds/flume";
-import { FakeClock } from "@joaofnds/flume/testing";
 import { rejectionOf } from "@joaofnds/flume-test-support";
+import { FakeClock } from "@joaofnds/flume/testing";
 import { AckPolicy } from "@nats-io/jetstream";
 import { headers, nanos, TimeoutError } from "@nats-io/transport-node";
 import { ConsumerPulls } from "../src/consumer-pulls";

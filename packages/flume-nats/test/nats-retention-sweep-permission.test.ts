@@ -7,9 +7,9 @@ import {
 	it,
 } from "bun:test";
 import { SystemClock, SystemRandom, Topic } from "@joaofnds/flume";
+import { atMost, rejectionOf } from "@joaofnds/flume-test-support";
 import { SweepRefusedError } from "@joaofnds/flume/adapter";
 import { FakeClock } from "@joaofnds/flume/testing";
-import { atMost, rejectionOf } from "@joaofnds/flume-test-support";
 import {
 	PermissionViolationError,
 	RequestError,

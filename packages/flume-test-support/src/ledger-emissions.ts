@@ -1,5 +1,5 @@
 import { Random } from "@joaofnds/flume";
-import { EmissionRecord, emissionId, LedgerEmission } from "./ledger-emission";
+import { emissionId, EmissionRecord, LedgerEmission } from "./ledger-emission";
 import { ReusedKeyError } from "./reused-key-error";
 import { StoredEvent } from "./stored-events";
 

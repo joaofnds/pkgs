@@ -1,11 +1,11 @@
 import { beforeEach, describe, expect, it } from "bun:test";
-import { FakeClock, FakeServer } from "@joaofnds/flume/testing";
 import {
 	LedgerEvidenceError,
 	LostEventsError,
 	rejectionOf,
 	runOnClock,
 } from "@joaofnds/flume-test-support";
+import { FakeClock, FakeServer } from "@joaofnds/flume/testing";
 import { backlogDrain } from "../src/backlog-drain";
 import { fleetControls } from "./fleet-controls";
 import { handingBackOnce } from "./handing-back-once";

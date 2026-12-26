@@ -5,7 +5,6 @@ import {
 	TopologyReadRefusedError,
 	TopologyWriteRefusedError,
 } from "@joaofnds/flume";
-import { RecordingHandler } from "@joaofnds/flume/testing";
 import {
 	cutOff,
 	disposeInTurn,
@@ -13,6 +12,7 @@ import {
 	pollUntil,
 	rejectionOf,
 } from "@joaofnds/flume-test-support";
+import { RecordingHandler } from "@joaofnds/flume/testing";
 import { RedisBroker } from "../../src/redis-broker";
 import { brokerUrl } from "../broker-url";
 import { BillingInstances } from "../support/billing-instances";

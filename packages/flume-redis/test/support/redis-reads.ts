@@ -1,10 +1,10 @@
 import { Topic } from "@joaofnds/flume";
-import { Envelope } from "@joaofnds/flume/adapter/testing";
 import {
 	BroadcastPositions,
 	PendingDeliveries,
 	StoredEvents,
 } from "@joaofnds/flume-test-support";
+import { Envelope } from "@joaofnds/flume/adapter/testing";
 import { RESP_TYPES } from "redis";
 import { ENVELOPE_FIELD, topicStreamKey } from "../../src/redis-keys";
 import { instancePositionGroup } from "../../src/redis-position";

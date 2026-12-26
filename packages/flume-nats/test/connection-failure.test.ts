@@ -1,15 +1,15 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { SystemClock, SystemRandom } from "@joaofnds/flume";
 import {
-	Declarer,
-	PUBLISH_WINDOW_MAX_COUNT,
-} from "@joaofnds/flume/adapter/testing";
-import {
 	dropNatsPublishes,
 	FaultProxy,
 	pollUntil,
 	tally,
 } from "@joaofnds/flume-test-support";
+import {
+	Declarer,
+	PUBLISH_WINDOW_MAX_COUNT,
+} from "@joaofnds/flume/adapter/testing";
 import { TimeoutError } from "@nats-io/transport-node";
 import { NatsBroker } from "../src/nats-broker";
 import {

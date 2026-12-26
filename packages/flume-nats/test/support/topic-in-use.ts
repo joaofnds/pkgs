@@ -7,16 +7,16 @@ import {
 	Topic,
 } from "@joaofnds/flume";
 import {
+	ParkingHandler,
+	pollUntil,
+	shortestSweepDelayMs,
+} from "@joaofnds/flume-test-support";
+import {
 	FakeClock,
 	FakeProbe,
 	FakeRandom,
 	RecordingHandler,
 } from "@joaofnds/flume/testing";
-import {
-	ParkingHandler,
-	pollUntil,
-	shortestSweepDelayMs,
-} from "@joaofnds/flume-test-support";
 import { gapRecordSubject } from "../../src/nats-names";
 import { MAX_PULL_EXPIRY_MS } from "../../src/pull-expiry";
 import { JetStreamInspector } from "./jetstream-inspector";

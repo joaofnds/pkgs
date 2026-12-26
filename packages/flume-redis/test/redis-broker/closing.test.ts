@@ -7,15 +7,15 @@ import {
 	SystemRandom,
 } from "@joaofnds/flume";
 import {
-	consumerTerms,
-	createFlumeInstance,
-} from "@joaofnds/flume/adapter/testing";
-import { FakeClock } from "@joaofnds/flume/testing";
-import {
 	FaultProxy,
 	pollUntil,
 	rejectionOf,
 } from "@joaofnds/flume-test-support";
+import {
+	consumerTerms,
+	createFlumeInstance,
+} from "@joaofnds/flume/adapter/testing";
+import { FakeClock } from "@joaofnds/flume/testing";
 import { DisconnectsClientError, SocketClosedUnexpectedlyError } from "redis";
 import { RedisBroker } from "../../src/redis-broker";
 import { brokerUrl } from "../broker-url";

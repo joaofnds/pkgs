@@ -7,12 +7,6 @@ import {
 	SystemRandom,
 } from "@joaofnds/flume";
 import {
-	createFlumeInstance,
-	Declarer,
-	ThrowingProbe,
-} from "@joaofnds/flume/adapter/testing";
-import { FakeRandom, RecordingHandler } from "@joaofnds/flume/testing";
-import {
 	cutOff,
 	disposeInTurn,
 	FaultProxy,
@@ -21,6 +15,12 @@ import {
 	reconnected,
 	rejectionOf,
 } from "@joaofnds/flume-test-support";
+import {
+	createFlumeInstance,
+	Declarer,
+	ThrowingProbe,
+} from "@joaofnds/flume/adapter/testing";
+import { FakeRandom, RecordingHandler } from "@joaofnds/flume/testing";
 import {
 	Authenticator,
 	AuthorizationError,

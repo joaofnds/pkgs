@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
-import { FakeClock, FakeRandom } from "@joaofnds/flume/testing";
 import { rejectionOf } from "@joaofnds/flume-test-support";
+import { FakeClock, FakeRandom } from "@joaofnds/flume/testing";
 import { JetStreamApiCodes } from "@nats-io/jetstream";
 import { TimeoutError } from "@nats-io/transport-node";
 import { StreamPublisher } from "./stream-publisher";

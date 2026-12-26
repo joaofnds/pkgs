@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
-import { SweepRefusedError } from "@joaofnds/flume/adapter";
 import { atMost } from "@joaofnds/flume-test-support";
+import { SweepRefusedError } from "@joaofnds/flume/adapter";
 import { MultiErrorReply } from "redis";
 import { retainedStartsKey, topicStreamKey } from "../../src/redis-keys";
 import { RedisRetentionSweep } from "../../src/redis-retention-sweep";

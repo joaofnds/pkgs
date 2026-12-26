@@ -1,7 +1,7 @@
 import { Subscription } from "../adapter";
 import {
-	BillingSubscriptionProps,
 	billingSubscription,
+	BillingSubscriptionProps,
 } from "./billing-subscription";
 
 export function sendEmail(

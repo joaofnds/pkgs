@@ -5,13 +5,6 @@ import {
 	SystemRandom,
 	TopologyLostError,
 } from "@joaofnds/flume";
-import { DeliveredMessage, Subscription } from "@joaofnds/flume/adapter";
-import {
-	consumerTerms,
-	createFlumeInstance,
-	DEFAULT_LEASE_MS,
-} from "@joaofnds/flume/adapter/testing";
-import { FakeClock } from "@joaofnds/flume/testing";
 import {
 	disposeInTurn,
 	FaultProxy,
@@ -19,6 +12,13 @@ import {
 	pollUntil,
 	rejectionOf,
 } from "@joaofnds/flume-test-support";
+import { DeliveredMessage, Subscription } from "@joaofnds/flume/adapter";
+import {
+	consumerTerms,
+	createFlumeInstance,
+	DEFAULT_LEASE_MS,
+} from "@joaofnds/flume/adapter/testing";
+import { FakeClock } from "@joaofnds/flume/testing";
 import { ParkWaitExceededError } from "../../src/park-wait-exceeded-error";
 import { RedisBroker } from "../../src/redis-broker";
 import {

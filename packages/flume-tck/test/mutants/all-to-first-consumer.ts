@@ -1,10 +1,10 @@
+import { BrokerDecorator, Deliver } from "@joaofnds/flume-test-support";
 import {
 	Broker,
 	ConsumerTerms,
 	PreparedConsumer,
 	Subscription,
 } from "@joaofnds/flume/adapter";
-import { BrokerDecorator, Deliver } from "@joaofnds/flume-test-support";
 
 export class AllToFirstConsumer extends BrokerDecorator {
 	constructor(

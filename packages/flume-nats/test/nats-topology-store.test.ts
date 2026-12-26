@@ -6,9 +6,9 @@ import {
 	TopologyReadRefusedError,
 	TopologyWriteRefusedError,
 } from "@joaofnds/flume";
+import { FaultProxy, rejectionOf } from "@joaofnds/flume-test-support";
 import { TopicDeclaration } from "@joaofnds/flume/adapter";
 import { FakeClock } from "@joaofnds/flume/testing";
-import { FaultProxy, rejectionOf } from "@joaofnds/flume-test-support";
 import { jetstreamManager, StorageType } from "@nats-io/jetstream";
 import { connect, TimeoutError } from "@nats-io/transport-node";
 import { UNANSWERED_FOR_MS } from "../src/jetstream-answers";

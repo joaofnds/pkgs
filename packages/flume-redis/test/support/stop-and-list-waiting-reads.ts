@@ -1,5 +1,5 @@
-import { FlumeInstance, RunningConsumer } from "@joaofnds/flume/adapter";
 import { FaultProxy } from "@joaofnds/flume-test-support";
+import { FlumeInstance, RunningConsumer } from "@joaofnds/flume/adapter";
 import { InspectedServer } from "./inspected-server";
 
 export async function stopAndListWaitingReads({

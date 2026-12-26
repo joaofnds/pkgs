@@ -1,7 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { Flume, SystemClock } from "@joaofnds/flume";
-import { MIN_LEASE_MS, sweepPeriodMs } from "@joaofnds/flume/adapter/testing";
-import { FakeProbe } from "@joaofnds/flume/testing";
 import {
 	cutOff,
 	FaultProxy,
@@ -9,6 +7,8 @@ import {
 	pollUntil,
 	reconnected,
 } from "@joaofnds/flume-test-support";
+import { MIN_LEASE_MS, sweepPeriodMs } from "@joaofnds/flume/adapter/testing";
+import { FakeProbe } from "@joaofnds/flume/testing";
 import { RedisBroker, redisBroker } from "../src/redis-broker";
 import { brokerUrl } from "./broker-url";
 import { CacheGroups } from "./support/cache-groups";

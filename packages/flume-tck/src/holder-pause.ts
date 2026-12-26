@@ -1,5 +1,5 @@
-import { Broker, DeliveredMessage, Hold } from "@joaofnds/flume/adapter";
 import { altered, TappedBroker } from "@joaofnds/flume-test-support";
+import { Broker, DeliveredMessage, Hold } from "@joaofnds/flume/adapter";
 import { Collector } from "./collector";
 
 export class HolderPause {

@@ -1,6 +1,6 @@
 import {
-	ExecFileOptionsWithStringEncoding,
 	execFile,
+	ExecFileOptionsWithStringEncoding,
 } from "node:child_process";
 import { promisify } from "node:util";
 

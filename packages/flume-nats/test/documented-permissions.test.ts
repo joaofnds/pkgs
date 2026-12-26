@@ -14,15 +14,15 @@ import {
 	SystemClock,
 	Topic,
 } from "@joaofnds/flume";
+import { pollUntil } from "@joaofnds/flume-test-support";
 import { SubscriptionAddress } from "@joaofnds/flume/adapter";
 import { FakeProbe, RecordingHandler } from "@joaofnds/flume/testing";
-import { pollUntil } from "@joaofnds/flume-test-support";
 import { NatsBroker } from "../src/nats-broker";
 import {
 	parkingStreamName,
 	parkingSubject,
-	TOPOLOGY_STREAM,
 	topicStreamName,
+	TOPOLOGY_STREAM,
 } from "../src/nats-names";
 import { MAX_PULL_EXPIRY_MS } from "../src/pull-expiry";
 import { asUser } from "./support/as-user";

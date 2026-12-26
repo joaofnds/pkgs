@@ -4,11 +4,11 @@ import {
 	TopologyReadRefusedError,
 	TopologyWriteRefusedError,
 } from "@joaofnds/flume";
+import { rejectionOf } from "@joaofnds/flume-test-support";
 import {
 	SubscriptionAddress,
 	SweepRefusedError,
 } from "@joaofnds/flume/adapter";
-import { rejectionOf } from "@joaofnds/flume-test-support";
 import { ClosedConnectionError } from "@nats-io/transport-node";
 import { NatsRetentionSweep } from "../src/nats-retention-sweep";
 import { JetStreamInspector } from "./support/jetstream-inspector";

@@ -1,11 +1,11 @@
 import { ConsumerOutcome, ConsumerState } from "@joaofnds/flume";
+import { BrokerDecorator, Deliver } from "@joaofnds/flume-test-support";
 import {
 	ConsumerObservation,
 	ConsumerTerms,
 	PreparedConsumer,
 	Subscription,
 } from "@joaofnds/flume/adapter";
-import { BrokerDecorator, Deliver } from "@joaofnds/flume-test-support";
 import { isLoss } from "../is-loss";
 
 export class IgnoresLostPositions extends BrokerDecorator {

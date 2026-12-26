@@ -10,8 +10,8 @@ import { AnsweredRequests } from "./answered-requests";
 import { JetStreamSession } from "./jetstream-session";
 import {
 	subscriptionEntrySubject,
-	TOPOLOGY_STREAM,
 	topicEntrySubject,
+	TOPOLOGY_STREAM,
 } from "./nats-names";
 import { readStoredEntry } from "./read-stored-entry";
 import { isLostWrite } from "./request-failures";

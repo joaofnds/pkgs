@@ -1,5 +1,5 @@
-import { Broker, RetentionSweep } from "@joaofnds/flume/adapter";
 import { BrokerDecorator } from "@joaofnds/flume-test-support";
+import { Broker, RetentionSweep } from "@joaofnds/flume/adapter";
 
 export class RetentionAlteredBroker extends BrokerDecorator {
 	private readonly altered: RetentionSweep;

@@ -8,16 +8,16 @@ import {
 	SystemRandom,
 } from "@joaofnds/flume";
 import {
-	createFlumeInstance,
-	Declarer,
-	MAX_PAYLOAD_BYTES,
-} from "@joaofnds/flume/adapter/testing";
-import {
 	cutOff,
 	disposeInTurn,
 	FaultProxy,
 	rejectionOf,
 } from "@joaofnds/flume-test-support";
+import {
+	createFlumeInstance,
+	Declarer,
+	MAX_PAYLOAD_BYTES,
+} from "@joaofnds/flume/adapter/testing";
 import { RedisBroker } from "../../src/redis-broker";
 import { connectionName } from "../../src/redis-connection-names";
 import { topicStreamKey } from "../../src/redis-keys";

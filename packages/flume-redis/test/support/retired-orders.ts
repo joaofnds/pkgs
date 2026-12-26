@@ -7,16 +7,16 @@ import {
 	Topic,
 } from "@joaofnds/flume";
 import {
+	ParkingHandler,
+	pollUntil,
+	shortestSweepDelayMs,
+} from "@joaofnds/flume-test-support";
+import {
 	FakeClock,
 	FakeProbe,
 	FakeRandom,
 	RecordingHandler,
 } from "@joaofnds/flume/testing";
-import {
-	ParkingHandler,
-	pollUntil,
-	shortestSweepDelayMs,
-} from "@joaofnds/flume-test-support";
 import {
 	subscriptionEntryKey,
 	subscriptionIndexKey,

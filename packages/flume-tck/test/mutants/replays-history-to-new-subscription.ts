@@ -1,10 +1,10 @@
 import { Bytes, EventId, Topic } from "@joaofnds/flume";
+import { BrokerDecorator, Deliver } from "@joaofnds/flume-test-support";
 import {
 	ConsumerTerms,
 	PreparedConsumer,
 	Subscription,
 } from "@joaofnds/flume/adapter";
-import { BrokerDecorator, Deliver } from "@joaofnds/flume-test-support";
 
 interface Published {
 	readonly topic: Topic;

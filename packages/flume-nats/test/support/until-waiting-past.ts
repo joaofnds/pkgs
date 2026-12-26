@@ -1,6 +1,6 @@
 import { SystemClock } from "@joaofnds/flume";
-import { FakeClock } from "@joaofnds/flume/testing";
 import { pollUntil } from "@joaofnds/flume-test-support";
+import { FakeClock } from "@joaofnds/flume/testing";
 
 const systemClock = new SystemClock();
 

@@ -1,5 +1,5 @@
-import { Broker, DeliveredMessage } from "@joaofnds/flume/adapter";
 import { altered, TappedBroker } from "@joaofnds/flume-test-support";
+import { Broker, DeliveredMessage } from "@joaofnds/flume/adapter";
 
 export function dropsAcknowledgementOnceFenced(healthy: Broker): Broker {
 	return new TappedBroker(healthy, {

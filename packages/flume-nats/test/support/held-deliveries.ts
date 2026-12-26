@@ -1,6 +1,6 @@
 import { SystemClock } from "@joaofnds/flume";
-import { DeliveredMessage } from "@joaofnds/flume/adapter";
 import { pollUntil } from "@joaofnds/flume-test-support";
+import { DeliveredMessage } from "@joaofnds/flume/adapter";
 
 const systemClock = new SystemClock();
 

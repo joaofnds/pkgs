@@ -25,8 +25,8 @@ import { JetStreamSession } from "./jetstream-session";
 import { parkingStreamName, topicStreamName } from "./nats-names";
 import {
 	ParkingBounds,
-	PurgeBounds,
 	parkingsWithin,
+	PurgeBounds,
 	purgeBounds,
 } from "./purge-bounds";
 import { purgeGaps } from "./purge-gaps";

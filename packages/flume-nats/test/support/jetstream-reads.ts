@@ -1,12 +1,12 @@
 import { Topic } from "@joaofnds/flume";
-import { SubscriptionAddress } from "@joaofnds/flume/adapter";
-import { Envelope } from "@joaofnds/flume/adapter/testing";
 import {
 	BroadcastPositions,
 	LedgerDestination,
 	PendingDeliveries,
 	StoredEvents,
 } from "@joaofnds/flume-test-support";
+import { SubscriptionAddress } from "@joaofnds/flume/adapter";
+import { Envelope } from "@joaofnds/flume/adapter/testing";
 import { JetStreamManager } from "@nats-io/jetstream";
 import {
 	consumerName,

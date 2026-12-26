@@ -1,8 +1,8 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
 import { SystemClock, SystemRandom, TopologyLostError } from "@joaofnds/flume";
+import { rejectionOf } from "@joaofnds/flume-test-support";
 import { Subscription } from "@joaofnds/flume/adapter";
 import { createFlumeInstance } from "@joaofnds/flume/adapter/testing";
-import { rejectionOf } from "@joaofnds/flume-test-support";
 import { RedisBroker } from "../../src/redis-broker";
 import { RedisConnection } from "../../src/redis-connection";
 import {

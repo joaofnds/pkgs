@@ -2,7 +2,7 @@ import { Subscription } from "../domain/subscription";
 import { SubscriptionStart } from "../domain/subscription-start";
 import { TopologyLostError } from "../ports/topology-lost-error";
 import { PresentPosition, TopologyStore } from "../ports/topology-store";
-import { EndedEntry, ended } from "./entry-outcome";
+import { ended, EndedEntry } from "./entry-outcome";
 
 export async function foundOrCreated(
 	store: TopologyStore,

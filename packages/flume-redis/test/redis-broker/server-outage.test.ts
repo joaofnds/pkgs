@@ -14,11 +14,6 @@ import {
 	SystemRandom,
 } from "@joaofnds/flume";
 import {
-	createFlumeInstance,
-	PUBLISH_WINDOW_MAX_COUNT,
-} from "@joaofnds/flume/adapter/testing";
-import { FakeClock, FakeRandom } from "@joaofnds/flume/testing";
-import {
 	cutOff,
 	disposeInTurn,
 	emitEachSecond,
@@ -29,6 +24,11 @@ import {
 	rejectionOf,
 	tally,
 } from "@joaofnds/flume-test-support";
+import {
+	createFlumeInstance,
+	PUBLISH_WINDOW_MAX_COUNT,
+} from "@joaofnds/flume/adapter/testing";
+import { FakeClock, FakeRandom } from "@joaofnds/flume/testing";
 import { LoadingServerError } from "../../src/loading-server-error";
 import { RedisBroker } from "../../src/redis-broker";
 import { topicStreamKey } from "../../src/redis-keys";

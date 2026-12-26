@@ -1,11 +1,11 @@
 import { describe, expect, it } from "bun:test";
 import { SystemClock, SystemRandom } from "@joaofnds/flume";
-import { FakeProbe, RecordingHandler } from "@joaofnds/flume/testing";
 import {
 	failoverScenario,
 	pollUntil,
 	untilStored,
 } from "@joaofnds/flume-test-support";
+import { FakeProbe, RecordingHandler } from "@joaofnds/flume/testing";
 import { RedisBroker, redisBroker } from "../src/redis-broker";
 import { CHECK_INTERVAL_MS } from "../src/redis-liveness";
 import { BillingInstances } from "./support/billing-instances";

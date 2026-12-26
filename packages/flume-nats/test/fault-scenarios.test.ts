@@ -5,7 +5,6 @@ import {
 	Topic,
 	TopologyLostError,
 } from "@joaofnds/flume";
-import { broadcastThresholdMs } from "@joaofnds/flume/adapter";
 import {
 	deletedTopologyScenario,
 	deliveryEvidenceScenario,
@@ -19,6 +18,7 @@ import {
 	severInFlight,
 	untilInFlight,
 } from "@joaofnds/flume-test-support";
+import { broadcastThresholdMs } from "@joaofnds/flume/adapter";
 import { PermissionViolationError } from "@nats-io/transport-node";
 import { natsBroker } from "../src/index";
 import { NatsBroker } from "../src/nats-broker";

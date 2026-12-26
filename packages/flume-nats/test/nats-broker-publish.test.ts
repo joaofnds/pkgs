@@ -6,8 +6,6 @@ import {
 	SystemClock,
 	SystemRandom,
 } from "@joaofnds/flume";
-import { Declarer } from "@joaofnds/flume/adapter/testing";
-import { FakeClock } from "@joaofnds/flume/testing";
 import {
 	cutOff,
 	elapsed,
@@ -15,6 +13,8 @@ import {
 	pollUntil,
 	rejectionOf,
 } from "@joaofnds/flume-test-support";
+import { Declarer } from "@joaofnds/flume/adapter/testing";
+import { FakeClock } from "@joaofnds/flume/testing";
 import { JetStreamApiError } from "@nats-io/jetstream";
 import { RequestError, TimeoutError } from "@nats-io/transport-node";
 import { NatsBroker } from "../src/nats-broker";

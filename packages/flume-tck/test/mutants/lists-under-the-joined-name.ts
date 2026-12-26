@@ -1,5 +1,5 @@
-import { ParkingStore, SubscriptionAddress } from "@joaofnds/flume/adapter";
 import { BrokerDecorator } from "@joaofnds/flume-test-support";
+import { ParkingStore, SubscriptionAddress } from "@joaofnds/flume/adapter";
 
 function joined(subscription: SubscriptionAddress): SubscriptionAddress {
 	const path = `${subscription.namespace}.${subscription.name}`;

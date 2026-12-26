@@ -1,6 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "bun:test";
 import { SystemClock, SystemRandom } from "@joaofnds/flume";
-import { PUBLISH_WINDOW_MAX_COUNT } from "@joaofnds/flume/adapter/testing";
 import {
 	EVENT_ID_BYTES,
 	FaultProxy,
@@ -8,6 +7,7 @@ import {
 	LONG_OUTAGE,
 	longOutageScenario,
 } from "@joaofnds/flume-test-support";
+import { PUBLISH_WINDOW_MAX_COUNT } from "@joaofnds/flume/adapter/testing";
 import { createClient } from "redis";
 import { redisBroker } from "../../src/index";
 import { RedisBroker } from "../../src/redis-broker";

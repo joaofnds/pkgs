@@ -1,7 +1,6 @@
 import { Clock } from "@joaofnds/flume";
 import { pollUntil, rejectionOf } from "@joaofnds/flume-test-support";
 import { isErrorCode } from "../src/reply-codes";
-
 import { RedisClient } from "./support/redis-client";
 import { serverConfig } from "./support/server-config";
 

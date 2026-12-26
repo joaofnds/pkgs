@@ -16,18 +16,18 @@ import {
 	TopologyWriteRefusedError,
 } from "@joaofnds/flume";
 import {
+	cutOff,
+	FaultProxy,
+	frameMover,
+	rejectionOf,
+} from "@joaofnds/flume-test-support";
+import {
 	Broker,
 	RedrivenEntries,
 	UnlistedPositionError,
 } from "@joaofnds/flume/adapter";
 import { Declarer } from "@joaofnds/flume/adapter/testing";
 import { FakeClock } from "@joaofnds/flume/testing";
-import {
-	cutOff,
-	FaultProxy,
-	frameMover,
-	rejectionOf,
-} from "@joaofnds/flume-test-support";
 import { NatsBroker } from "../src/nats-broker";
 import { TOPOLOGY_STREAM } from "../src/nats-names";
 import {

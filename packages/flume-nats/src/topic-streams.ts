@@ -21,9 +21,9 @@ import {
 	lossRecordSubject,
 	parkingStreamName,
 	redriveStreamName,
-	TOPOLOGY_STREAM,
 	topicStreamName,
 	topicSubject,
+	TOPOLOGY_STREAM,
 } from "./nats-names";
 import { RecordStream } from "./record-stream";
 import { SharedStreams } from "./shared-streams";

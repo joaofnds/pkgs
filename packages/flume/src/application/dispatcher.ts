@@ -18,7 +18,7 @@ import { Publisher } from "../ports/publisher";
 import { Random } from "../ports/random";
 import { DeclaredTopics } from "./declared-topics";
 import { GuardedProbe } from "./guarded-probe";
-import { PublishOptions, publishId } from "./publish-options";
+import { publishId, PublishOptions } from "./publish-options";
 import { PublishWindow } from "./publish-window";
 
 export interface DispatcherOptions {

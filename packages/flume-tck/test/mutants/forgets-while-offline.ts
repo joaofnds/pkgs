@@ -1,11 +1,11 @@
 import { Bytes, EventId, Topic } from "@joaofnds/flume";
+import { BrokerDecorator, Deliver } from "@joaofnds/flume-test-support";
 import {
 	Broker,
 	ConsumerTerms,
 	PreparedConsumer,
 	Subscription,
 } from "@joaofnds/flume/adapter";
-import { BrokerDecorator, Deliver } from "@joaofnds/flume-test-support";
 
 export class ForgetsWhileOffline extends BrokerDecorator {
 	constructor(

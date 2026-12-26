@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
-import { FakeClock } from "@joaofnds/flume/testing";
 import { FakeTurns, nextTurn, rejectionOf } from "@joaofnds/flume-test-support";
+import { FakeClock } from "@joaofnds/flume/testing";
 import { RequestError } from "@nats-io/transport-node";
 import { RequestsPerTurn } from "./requests-per-turn";
 import { FakeRequestWriter } from "./test-support/fake-request-writer";

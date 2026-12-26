@@ -1,6 +1,6 @@
 import { SystemClock } from "@joaofnds/flume";
 import { pollUntil } from "@joaofnds/flume-test-support";
-import { RESP_TYPES, RedisArgument } from "redis";
+import { RedisArgument, RESP_TYPES } from "redis";
 import { RedisClient } from "./redis-client";
 
 export class StreamInspector {

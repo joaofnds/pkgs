@@ -1,6 +1,6 @@
 import { EventId, SystemClock, Topic } from "@joaofnds/flume";
-import { Broker, RunningConsumer } from "@joaofnds/flume/adapter";
 import { pollUntil } from "@joaofnds/flume-test-support";
+import { Broker, RunningConsumer } from "@joaofnds/flume/adapter";
 import { ServerFault, ServerFaults } from "../server-faults";
 import { DeliveryGate } from "./delivery-gate";
 import { BrokerSetup, OpenedBrokers } from "./opened-brokers";

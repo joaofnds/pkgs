@@ -16,20 +16,20 @@ import {
 	Topic,
 	TopologyWriteRefusedError,
 } from "@joaofnds/flume";
-import { createFlumeInstance } from "@joaofnds/flume/adapter/testing";
 import {
 	NatsCluster,
 	outcomeOf,
 	rejectionOf,
 } from "@joaofnds/flume-test-support";
+import { createFlumeInstance } from "@joaofnds/flume/adapter/testing";
 import { NatsBroker } from "../src/nats-broker";
 import { NatsBrokerOptions } from "../src/nats-broker-options";
 import {
 	parkingStreamName,
 	redriveStreamName,
-	TOPOLOGY_STREAM,
 	topicStreamName,
 	topicSubject,
+	TOPOLOGY_STREAM,
 } from "../src/nats-names";
 import { NatsTopologyStore } from "../src/nats-topology-store";
 import { ApiRequests } from "./support/api-requests";

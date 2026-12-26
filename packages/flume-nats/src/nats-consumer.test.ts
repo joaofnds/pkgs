@@ -4,6 +4,7 @@ import {
 	ParkingLostError,
 	TopologyLostError,
 } from "@joaofnds/flume";
+import { nextTurn, rejectionOf } from "@joaofnds/flume-test-support";
 import {
 	DeliveredMessage,
 	extensionIntervalMs,
@@ -11,7 +12,6 @@ import {
 } from "@joaofnds/flume/adapter";
 import { consumerTerms, MIN_LEASE_MS } from "@joaofnds/flume/adapter/testing";
 import { FakeClock } from "@joaofnds/flume/testing";
-import { nextTurn, rejectionOf } from "@joaofnds/flume-test-support";
 import { JetStreamApiCodes, JetStreamApiError } from "@nats-io/jetstream";
 import {
 	ClosedConnectionError,

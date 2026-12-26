@@ -1,8 +1,8 @@
 import { Retention, SystemClock, Topic } from "@joaofnds/flume";
+import { pollUntil } from "@joaofnds/flume-test-support";
 import { RetryPolicy } from "@joaofnds/flume/adapter";
 import { MIN_LEASE_MS } from "@joaofnds/flume/adapter/testing";
 import { FakeProbe } from "@joaofnds/flume/testing";
-import { pollUntil } from "@joaofnds/flume-test-support";
 import { topicStreamKey } from "../../src/redis-keys";
 import { ServerFaults } from "../server-faults";
 import { BillingInstances } from "./billing-instances";

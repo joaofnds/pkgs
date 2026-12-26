@@ -1,5 +1,5 @@
-import { RetentionSweep, TopicSweep } from "@joaofnds/flume/adapter";
 import { RetentionSweepDecorator } from "@joaofnds/flume-test-support";
+import { RetentionSweep, TopicSweep } from "@joaofnds/flume/adapter";
 
 export class AlteredSweep extends RetentionSweepDecorator {
 	constructor(

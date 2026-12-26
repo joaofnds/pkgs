@@ -5,8 +5,6 @@ import {
 	Topic,
 	TopologyLostError,
 } from "@joaofnds/flume";
-import { broadcastThresholdMs } from "@joaofnds/flume/adapter";
-import { sweepPeriodMs } from "@joaofnds/flume/adapter/testing";
 import {
 	deletedTopologyScenario,
 	deliveryEvidenceScenario,
@@ -21,6 +19,8 @@ import {
 	revokedSubscriptionScenario,
 	severInFlight,
 } from "@joaofnds/flume-test-support";
+import { broadcastThresholdMs } from "@joaofnds/flume/adapter";
+import { sweepPeriodMs } from "@joaofnds/flume/adapter/testing";
 import { RedisBroker, redisBroker } from "../src/redis-broker";
 import {
 	READ_SOCKET_TIMEOUT_MS,

@@ -13,8 +13,8 @@ import {
 	rejectionOf,
 } from "@joaofnds/flume-test-support";
 import {
-	ConnectionError,
 	connect,
+	ConnectionError,
 	TimeoutError,
 } from "@nats-io/transport-node";
 import { clusterInspector } from "./support/cluster-inspector";

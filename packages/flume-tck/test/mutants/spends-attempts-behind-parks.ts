@@ -1,5 +1,5 @@
-import { Broker } from "@joaofnds/flume/adapter";
 import { altered, TappedBroker } from "@joaofnds/flume-test-support";
+import { Broker } from "@joaofnds/flume/adapter";
 
 export function spendsAttemptsBehindParks(healthy: Broker): Broker {
 	let parkedSinceLastDelivery = false;

@@ -9,17 +9,17 @@ import {
 } from "bun:test";
 import { Retention, SystemClock, SystemRandom } from "@joaofnds/flume";
 import {
+	disposeInTurn,
+	FaultProxy,
+	rejectionOf,
+} from "@joaofnds/flume-test-support";
+import {
 	Broker,
 	DeliveredMessage,
 	Subscription,
 	TopicDeclaration,
 } from "@joaofnds/flume/adapter";
 import { Declarer } from "@joaofnds/flume/adapter/testing";
-import {
-	disposeInTurn,
-	FaultProxy,
-	rejectionOf,
-} from "@joaofnds/flume-test-support";
 import {
 	PermissionViolationError,
 	RequestError,

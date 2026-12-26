@@ -1,11 +1,11 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
 import { SystemClock, SystemRandom, Topic } from "@joaofnds/flume";
-import { FakeProbe } from "@joaofnds/flume/testing";
 import {
 	outcomeOf,
 	pollUntil,
 	rejectionOf,
 } from "@joaofnds/flume-test-support";
+import { FakeProbe } from "@joaofnds/flume/testing";
 import { RedisBroker } from "../src/redis-broker";
 import { RecordingBrokerProbe } from "../src/test-support/recording-broker-probe";
 import { UnsupportedEvictionPolicyError } from "../src/unsupported-eviction-policy-error";

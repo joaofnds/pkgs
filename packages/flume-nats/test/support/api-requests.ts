@@ -1,6 +1,6 @@
 import {
-	ConnectionOptions,
 	connect,
+	ConnectionOptions,
 	NatsConnection,
 } from "@nats-io/transport-node";
 import { brokerUrl } from "../broker-url";

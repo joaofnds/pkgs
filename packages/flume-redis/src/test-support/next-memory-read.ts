@@ -1,5 +1,5 @@
-import { FakeClock } from "@joaofnds/flume/testing";
 import { nextTurn } from "@joaofnds/flume-test-support";
+import { FakeClock } from "@joaofnds/flume/testing";
 
 const SECOND_MS = 1_000;
 

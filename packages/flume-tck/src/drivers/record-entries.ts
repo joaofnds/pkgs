@@ -9,9 +9,9 @@ import {
 	changedRecordEntry,
 	EntryChange,
 	PresentRecordEntry,
-	RecordEntry,
 	readPresentRecordEntry,
 	readRecordEntry,
+	RecordEntry,
 } from "../record-entry";
 import { CaseNames, SubscriptionOptions } from "./case-names";
 import { DirectBrokers } from "./direct-brokers";

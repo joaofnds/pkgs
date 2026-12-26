@@ -4,9 +4,9 @@ import {
 	TopologyReadRefusedError,
 	TopologyWriteRefusedError,
 } from "@joaofnds/flume";
+import { rejectionOf } from "@joaofnds/flume-test-support";
 import { SweepRefusedError } from "@joaofnds/flume/adapter";
 import { FakeClock } from "@joaofnds/flume/testing";
-import { rejectionOf } from "@joaofnds/flume-test-support";
 import {
 	parkingStreamKey,
 	sweepLockKey,

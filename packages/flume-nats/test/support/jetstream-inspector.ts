@@ -1,15 +1,15 @@
 import {
 	ConsumerConfig,
 	ConsumerInfo,
+	jetstream,
 	JetStreamClient,
 	JetStreamManager,
-	jetstream,
 	jetstreamManager,
 	StreamConfig,
 } from "@nats-io/jetstream";
 import {
-	ConnectionOptions,
 	connect,
+	ConnectionOptions,
 	NatsConnection,
 } from "@nats-io/transport-node";
 import { JetStreamSession } from "../../src/jetstream-session";

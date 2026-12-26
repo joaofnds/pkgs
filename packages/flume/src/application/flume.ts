@@ -3,7 +3,7 @@ import { InvalidDeclarationError } from "../domain/invalid-declaration-error";
 import { Subscription } from "../domain/subscription";
 import { SubscriptionAddress } from "../domain/subscription-address";
 import { TopicDeclaration } from "../domain/topic-declaration";
-import { payloadParseOf, TypedTopic, topicOf } from "../domain/typed-topic";
+import { payloadParseOf, topicOf, TypedTopic } from "../domain/typed-topic";
 import { untilAborted } from "../mechanism/until-aborted";
 import { Clock } from "../ports/clock";
 import { Bytes, Codec } from "../ports/codec";

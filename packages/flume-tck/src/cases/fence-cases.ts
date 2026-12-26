@@ -4,7 +4,7 @@ import { ContractFixture } from "../contract-fixture";
 import { EVERY_PARKED } from "../every-parked";
 import { HolderRun } from "../handlers/gated-holder";
 import { listed } from "../readings/listed";
-import { RUNS_OUTLASTING_A_FIRST_RETRY, retryBudgetMs } from "../retry-curve";
+import { retryBudgetMs, RUNS_OUTLASTING_A_FIRST_RETRY } from "../retry-curve";
 import { oneSlotCharge } from "../setups/one-slot-charge";
 import { pausedWhileAnotherClaims } from "../setups/paused-while-another-claims";
 

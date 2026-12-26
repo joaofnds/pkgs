@@ -6,12 +6,12 @@ import {
 	SystemRandom,
 	Topic,
 } from "@joaofnds/flume";
-import { FakeClock } from "@joaofnds/flume/testing";
 import {
 	FaultProxy,
 	rejectionOf,
 	untilStored,
 } from "@joaofnds/flume-test-support";
+import { FakeClock } from "@joaofnds/flume/testing";
 import { RedisBroker } from "../src/redis-broker";
 import { topicStreamKey } from "../src/redis-keys";
 import { brokerUrl } from "./broker-url";

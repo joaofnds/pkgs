@@ -1,6 +1,6 @@
 import { SystemClock } from "@joaofnds/flume";
-import { FakeRandom } from "@joaofnds/flume/testing";
 import { cutOff, FaultProxy, reconnected } from "@joaofnds/flume-test-support";
+import { FakeRandom } from "@joaofnds/flume/testing";
 import { RedisConnection } from "../../src/redis-connection";
 import { RedisRetentionSweep } from "../../src/redis-retention-sweep";
 import { RedisTopologyStore } from "../../src/redis-topology-store";

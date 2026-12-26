@@ -1,6 +1,6 @@
 import { Flume, Topic } from "@joaofnds/flume";
-import { PUBLISH_WINDOW_MAX_COUNT } from "@joaofnds/flume/adapter/testing";
 import { FaultProxy, outcomeOf } from "@joaofnds/flume-test-support";
+import { PUBLISH_WINDOW_MAX_COUNT } from "@joaofnds/flume/adapter/testing";
 import { topicSubject } from "../../src/nats-names";
 
 export async function windowHeldPastItsDeadline(

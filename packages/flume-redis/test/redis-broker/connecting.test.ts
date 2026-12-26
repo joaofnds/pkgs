@@ -4,7 +4,6 @@ import {
 	SystemRandom,
 	TopologyReadRefusedError,
 } from "@joaofnds/flume";
-import { consumerTerms } from "@joaofnds/flume/adapter/testing";
 import {
 	cutOff,
 	FaultProxy,
@@ -12,6 +11,7 @@ import {
 	reconnected,
 	rejectionOf,
 } from "@joaofnds/flume-test-support";
+import { consumerTerms } from "@joaofnds/flume/adapter/testing";
 import { RedisBroker } from "../../src/redis-broker";
 import { brokerUrl } from "../broker-url";
 import { asUser } from "../support/as-user";

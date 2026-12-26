@@ -1,6 +1,6 @@
 import { EventId } from "@joaofnds/flume";
-import { ParkingStore } from "@joaofnds/flume/adapter";
 import { BrokerDecorator } from "@joaofnds/flume-test-support";
+import { ParkingStore } from "@joaofnds/flume/adapter";
 
 export class RedrivesToTheTopic extends BrokerDecorator {
 	override get parking(): ParkingStore {

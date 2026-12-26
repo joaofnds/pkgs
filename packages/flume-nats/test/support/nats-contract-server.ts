@@ -1,12 +1,12 @@
 import { SystemClock, SystemRandom, Topic } from "@joaofnds/flume";
-import { BrokerSetting, Subscription } from "@joaofnds/flume/adapter";
-import { MIN_LEASE_MS } from "@joaofnds/flume/adapter/testing";
 import { BrokerServer } from "@joaofnds/flume-tck";
 import { dropNatsDeliveries, FaultProxy } from "@joaofnds/flume-test-support";
+import { BrokerSetting, Subscription } from "@joaofnds/flume/adapter";
+import { MIN_LEASE_MS } from "@joaofnds/flume/adapter/testing";
 import {
 	DiscardPolicy,
-	JetStreamManager,
 	jetstream,
+	JetStreamManager,
 	jetstreamManager,
 	RetentionPolicy,
 	StreamInfo,

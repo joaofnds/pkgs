@@ -7,8 +7,8 @@ import {
 	it,
 } from "bun:test";
 import { SystemClock, Topic } from "@joaofnds/flume";
-import { SweptGap } from "@joaofnds/flume/adapter";
 import { atMost, rejectionOf } from "@joaofnds/flume-test-support";
+import { SweptGap } from "@joaofnds/flume/adapter";
 import { PurgeOpts } from "@nats-io/jetstream";
 import { GapRecordInvalidError } from "../src/gap-record-invalid-error";
 import { gapRecordSubject } from "../src/nats-names";

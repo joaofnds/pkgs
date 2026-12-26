@@ -6,8 +6,8 @@ import { DialFailedError } from "./dial-failed-error";
 import { GuardedBrokerProbe } from "./guarded-broker-probe";
 import { NatsSession } from "./jetstream-session";
 import {
-	ConnectionSettings,
 	connectionOptions,
+	ConnectionSettings,
 	requireSupportedServer,
 } from "./nats-connection";
 import { NatsConnectionState } from "./nats-connection-state";

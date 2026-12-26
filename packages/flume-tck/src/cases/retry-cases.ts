@@ -14,8 +14,8 @@ import { parksOf } from "../readings/parks-of";
 import { retryStarts } from "../readings/retry-starts";
 import {
 	latestRetryStartMs,
-	RUNS_OUTLASTING_A_FIRST_RETRY,
 	retryBudgetMs,
+	RUNS_OUTLASTING_A_FIRST_RETRY,
 } from "../retry-curve";
 import { failingEveryRun } from "../setups/failing-every-run";
 import { oneSlotHoldingParks } from "../setups/one-slot-holding-parks";

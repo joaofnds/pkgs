@@ -1,13 +1,13 @@
 import {
-	ConsumerTerms,
-	PreparedConsumer,
-	Subscription,
-} from "@joaofnds/flume/adapter";
-import {
 	altered,
 	BrokerDecorator,
 	Deliver,
 } from "@joaofnds/flume-test-support";
+import {
+	ConsumerTerms,
+	PreparedConsumer,
+	Subscription,
+} from "@joaofnds/flume/adapter";
 
 export class NackReachesSibling extends BrokerDecorator {
 	private readonly consumers: {

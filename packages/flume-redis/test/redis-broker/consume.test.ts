@@ -1,6 +1,13 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "bun:test";
 import { DeliveryMode, SystemClock, SystemRandom } from "@joaofnds/flume";
 import {
+	disposeInTurn,
+	FaultProxy,
+	holdRedisRepliesAfter,
+	pollUntil,
+	rejectionOf,
+} from "@joaofnds/flume-test-support";
+import {
 	MAX_LIVE_FRAME_BYTES,
 	RetryPolicy,
 	Subscription,
@@ -9,8 +16,8 @@ import {
 import {
 	consumerTerms,
 	createFlumeInstance,
-	DEFAULT_LEASE_MS,
 	Declarer,
+	DEFAULT_LEASE_MS,
 	MIN_LEASE_MS,
 } from "@joaofnds/flume/adapter/testing";
 import {
@@ -18,13 +25,6 @@ import {
 	FakeProbe,
 	RecordingHandler,
 } from "@joaofnds/flume/testing";
-import {
-	disposeInTurn,
-	FaultProxy,
-	holdRedisRepliesAfter,
-	pollUntil,
-	rejectionOf,
-} from "@joaofnds/flume-test-support";
 import { InvalidRedisEntryError } from "../../src/invalid-redis-entry-error";
 import { RedisBroker } from "../../src/redis-broker";
 import {

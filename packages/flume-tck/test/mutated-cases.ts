@@ -55,7 +55,7 @@ import { slotMutants } from "./group-mutants/slot-mutants";
 import { stopMutants } from "./group-mutants/stop-mutants";
 import { topicLimitMutants } from "./group-mutants/topic-limit-mutants";
 import { topologyLossMutants } from "./group-mutants/topology-loss-mutants";
-import { MutatedCase, mutated } from "./mutated";
+import { mutated, MutatedCase } from "./mutated";
 
 export const mutatedCases: Readonly<
 	Record<ContractCaseGroup, readonly MutatedCase[]>
