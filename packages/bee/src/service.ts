@@ -10,11 +10,12 @@ import {
 	EventEmitterReadinessWatcher,
 } from "@nestjs/event-emitter";
 import { Job, Queue, Worker } from "bullmq";
-import { Listener } from "eventemitter2";
 
 import { BeeConfig } from "./config";
 import { registry } from "./decorator";
 import { BackgroundJob } from "./types";
+
+type Enqueuer = (payload: unknown) => Promise<unknown>;
 
 @Injectable()
 export class BeeService
@@ -23,7 +24,7 @@ export class BeeService
 	private readonly logger = new Logger(BeeService.name);
 	private readonly queues = new Map<string, Queue<BackgroundJob>>();
 	private readonly workers: Worker<BackgroundJob>[] = [];
-	private readonly listeners: Listener[] = [];
+	private readonly enqueuers = new Map<string, Enqueuer>();
 
 	constructor(
 		private readonly config: BeeConfig,
@@ -45,7 +46,9 @@ export class BeeService
 	}
 
 	async onApplicationShutdown() {
-		for (const listener of this.listeners) listener.off();
+		for (const [event, enqueue] of this.enqueuers) {
+			this.eventEmitter.off(event, enqueue);
+		}
 
 		await Promise.all(this.getQueues().map((queue) => queue.close()));
 	}
@@ -77,26 +80,23 @@ export class BeeService
 	private enqueueOn(event: string, queue: Queue<BackgroundJob>) {
 		const listeners = registry.eventListeners(event);
 
-		const enqueuer = this.eventEmitter.on(
-			event,
-			(payload) => {
-				const stored = queue.addBulk(
-					listeners.map((listener) => ({
-						name: listener.target,
-						data: { targetedEvent: listener.targetedEvent, payload },
-						opts: { ...this.config.defaultJobOptions, ...listener.options.job },
-					})),
-				);
-				stored.catch((error) =>
-					this.logger.error(`failed to store the jobs of ${event}`, error),
-				);
+		const enqueue = (payload: unknown) => {
+			const stored = queue.addBulk(
+				listeners.map((listener) => ({
+					name: listener.target,
+					data: { targetedEvent: listener.targetedEvent, payload },
+					opts: { ...this.config.defaultJobOptions, ...listener.options.job },
+				})),
+			);
+			stored.catch((error) =>
+				this.logger.error(`failed to store the jobs of ${event}`, error),
+			);
 
-				return stored;
-			},
-			{ objectify: true },
-		) as Listener;
+			return stored;
+		};
 
-		this.listeners.push(enqueuer);
+		this.eventEmitter.on(event, enqueue);
+		this.enqueuers.set(event, enqueue);
 	}
 
 	private startWorker(event: string) {
