@@ -1,19 +1,11 @@
+import { setTimeout } from "node:timers/promises";
+
 import { Injectable, OnModuleInit } from "@nestjs/common";
 
-import { BeeService } from "../../src";
-import { PRICE_CHANGED } from "./refresh-price";
-
-/** Starts only once a worker has taken the job that waits for the app. */
+/** Holds the start for long enough that a worker could take a job too early. */
 @Injectable()
 export class SlowStart implements OnModuleInit {
-	constructor(private readonly bee: BeeService) {}
-
 	async onModuleInit() {
-		const queue = this.bee.getQueue(PRICE_CHANGED);
-
-		let waiting: number;
-		do {
-			waiting = await queue.getWaitingCount();
-		} while (waiting > 0);
+		await setTimeout(100);
 	}
 }

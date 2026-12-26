@@ -17,22 +17,27 @@ export class BeeApp {
 		this.testing = new BeeTesting(module.get(BeeService));
 	}
 
-	static async start(
-		providers: Provider[],
-		options?: Omit<BeeOptions, "redisOptions">,
-	) {
+	static async create(providers: Provider[], options?: Partial<BeeOptions>) {
 		const module = await Test.createTestingModule({
 			imports: [
-				BeeModule.forRoot({ ...options, redisOptions: redisOptions() }),
+				BeeModule.forRoot({ redisOptions: redisOptions(), ...options }),
 				EventEmitterModule.forRoot({ wildcard: true }),
 			],
 			providers,
 		}).compile();
-		const app = new BeeApp(module);
 
-		await module.init();
+		return new BeeApp(module);
+	}
+
+	static async start(providers: Provider[], options?: Partial<BeeOptions>) {
+		const app = await BeeApp.create(providers, options);
+		await app.init();
 
 		return app;
+	}
+
+	async init() {
+		await this.module.init();
 	}
 
 	async stop() {

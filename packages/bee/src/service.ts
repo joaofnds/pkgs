@@ -1,8 +1,8 @@
 import {
-	BeforeApplicationShutdown,
 	Injectable,
 	Logger,
 	OnApplicationShutdown,
+	OnModuleDestroy,
 	OnModuleInit,
 } from "@nestjs/common";
 import {
@@ -19,11 +19,12 @@ type Enqueuer = (payload: unknown) => Promise<unknown>;
 
 @Injectable()
 export class BeeService
-	implements OnModuleInit, BeforeApplicationShutdown, OnApplicationShutdown
+	implements OnModuleInit, OnModuleDestroy, OnApplicationShutdown
 {
 	private readonly logger = new Logger(BeeService.name);
 	private readonly queues = new Map<string, Queue<BackgroundJob>>();
 	private readonly workers: Worker<BackgroundJob>[] = [];
+	private readonly connected = new Set<Worker<BackgroundJob>>();
 	private readonly enqueuers = new Map<string, Enqueuer>();
 
 	constructor(
@@ -37,12 +38,22 @@ export class BeeService
 			const queue = this.openQueue(event);
 
 			if (this.config.enableListeners) this.enqueueOn(event, queue);
-			if (this.config.enableWorkers) this.startWorker(event);
+		}
+
+		if (this.config.enableWorkers) {
+			this.handlers.waitUntilReady().then(
+				() => this.startWorkers(),
+				(error) =>
+					this.logger.error(
+						"no job runs here, as Nest found no handlers",
+						error,
+					),
+			);
 		}
 	}
 
-	async beforeApplicationShutdown() {
-		await Promise.all(this.workers.map((worker) => worker.close()));
+	async onModuleDestroy() {
+		await Promise.all(this.workers.map((worker) => this.close(worker)));
 	}
 
 	async onApplicationShutdown() {
@@ -99,6 +110,10 @@ export class BeeService
 		this.enqueuers.set(event, enqueue);
 	}
 
+	private startWorkers() {
+		for (const event of registry.events()) this.startWorker(event);
+	}
+
 	private startWorker(event: string) {
 		const worker = new Worker<BackgroundJob>(event, (job) => this.run(job), {
 			...this.config.eventWorkerOptions.get(event),
@@ -114,12 +129,19 @@ export class BeeService
 				error,
 			),
 		);
+		worker.waitUntilReady().then(
+			() => this.connected.add(worker),
+			() => this.connected.delete(worker),
+		);
 		this.workers.push(worker);
 	}
 
-	private async run({ name, data }: Job<BackgroundJob>) {
-		await this.handlers.waitUntilReady();
+	private async close(worker: Worker<BackgroundJob>) {
+		// Unless it is forced, BullMQ never closes a worker that has not reached Redis.
+		await worker.close(!this.connected.has(worker));
+	}
 
+	private async run({ name, data }: Job<BackgroundJob>) {
 		if (this.eventEmitter.listenerCount(data.targetedEvent) === 0) {
 			throw new Error(
 				`${name} listens to no event here, so add its class to the providers of a module`,

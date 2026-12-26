@@ -15,7 +15,9 @@ export class FakeLogger implements LoggerService {
 		this.events.emit("error-logged");
 	}
 
-	async untilError() {
-		await once(this.events, "error-logged");
+	async untilError(message: string) {
+		while (!this.errors.some((error) => error.message === message)) {
+			await once(this.events, "error-logged");
+		}
 	}
 }

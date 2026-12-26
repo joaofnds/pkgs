@@ -29,6 +29,7 @@ export class BeeTesting {
 			unfinished = await queue.getJobCountByTypes(
 				"active",
 				"delayed",
+				"prioritized",
 				"waiting",
 			);
 		} while (unfinished > 0);

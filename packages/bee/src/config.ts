@@ -9,15 +9,18 @@ export interface BeeOptions {
 	readonly enableWorkers?: boolean;
 	/**
 	 * Applies to every job, below what its listener sets. By default a job is tried
-	 * 5 times, waits from 2 seconds with each wait twice the last, and is removed 7
-	 * days after it completes. One that fails for good stays.
+	 * 5 times, waits from 2 seconds with each wait twice the last, and goes once it
+	 * completed 7 days ago and another one completes. One that fails for good stays.
 	 */
 	readonly defaultJobOptions?: JobsOptions;
 	/** How to work on one event's jobs, such as how many at once, by event name. */
 	readonly eventWorkerOptions?: ReadonlyMap<string, EventWorkerOptions>;
 }
 
-export type EventWorkerOptions = Omit<WorkerOptions, "connection">;
+export type EventWorkerOptions = Omit<
+	WorkerOptions,
+	"autorun" | "connection" | "prefix"
+>;
 
 @Injectable()
 export class BeeConfig {

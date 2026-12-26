@@ -51,8 +51,9 @@ await events.emitAsync("order.placed", { orderId: "ord_1" });
 ```
 
 `emitAsync` resolves once the jobs are stored and rejects when they can't be. `emit` does
-not wait, and only logs that failure. While Redis is away both wait for it, and an event
-still waiting when the process ends is lost.
+not wait, and only logs that failure. When the connection to Redis drops, both keep trying
+for a few minutes before they fail. Set `maxRetriesPerRequest: null` in `redisOptions` to
+keep trying until Redis is back. An event still waiting when the process ends is lost.
 
 A handler can run twice for one event, because the job of a process that dies
 [goes to another worker](https://docs.bullmq.io/guide/jobs/stalled). Make its effect safe
@@ -86,8 +87,9 @@ This needs `emitDecoratorMetadata` in your `tsconfig.json`, which Nest's own set
 ## Retries
 
 A job is tried 5 times. The first retry waits 2 seconds, and each one after it twice as long
-as the last. A completed job is removed after 7 days, and one that fails for good stays in
-Redis for you to look at. Each failed attempt is logged with its error.
+as the last. Each failed attempt is logged with its error. A completed job is kept for 7
+days and removed when a later one completes. One that fails for good stays in Redis for you
+to look at.
 
 Set other [job options](https://docs.bullmq.io/guide/jobs/job-options) for every handler
 with `defaultJobOptions`, or for one with `job`:
@@ -130,6 +132,9 @@ export const worker = BeeModule.forRoot({
 With `app.enableShutdownHooks()`, a stop on `SIGTERM` waits for the handlers that still run,
 however long they take. A handler that hangs holds the stop, so give what it calls a
 deadline.
+
+The handlers end before Nest calls `beforeApplicationShutdown`. Close what they use there or
+in `onApplicationShutdown`, because `onModuleDestroy` can run while they still work.
 
 ## Redis
 
