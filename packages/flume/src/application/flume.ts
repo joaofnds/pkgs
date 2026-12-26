@@ -55,7 +55,7 @@ import { parseTopicOptions, TopicOptions } from "./topic-options";
 import { TopicTarget } from "./topic-target";
 import { TopologyObserver } from "./topology-observer";
 import { TopologyRecord } from "./topology-record";
-import { TopologyUpkeep } from "./topology-upkeep";
+import { TopologyUpkeep, TopologyUpkeepOptions } from "./topology-upkeep";
 import { undeclaredTargets } from "./undeclared-targets";
 import { Worker, WorkerOptions } from "./worker";
 import { SubscriptionHealth } from "./worker-subscription";
@@ -79,6 +79,11 @@ interface DeployStep {
 }
 
 type WorkerServices = Omit<WorkerOptions, "consumer" | "lost">;
+
+type UpkeepServices = Pick<
+	TopologyUpkeepOptions,
+	"clock" | "random" | "serverClock" | "probe"
+>;
 
 /** One instance of a service. It runs once, so build another to start again. */
 export class Flume {
@@ -162,17 +167,7 @@ export class Flume {
 			topics: this.declaredTopics,
 			worker: this.worker,
 			sweeper: this.sweeper,
-			upkeep: new TopologyUpkeep({
-				clock,
-				random,
-				serverClock,
-				probe,
-				observer: new TopologyObserver(topology),
-				registrations: this.registrations,
-				topics: this.declaredTopics,
-				worker: this.worker,
-				drift: this.drift,
-			}),
+			upkeep: this.topologyUpkeep({ clock, random, serverClock, probe }),
 		});
 	}
 
@@ -422,6 +417,17 @@ export class Flume {
 			lost: (subscription, resource) => {
 				void this.sweeper.recordLoss(subscription, resource);
 			},
+		});
+	}
+
+	private topologyUpkeep(services: UpkeepServices): TopologyUpkeep {
+		return new TopologyUpkeep({
+			...services,
+			observer: new TopologyObserver(this.broker.topology),
+			registrations: this.registrations,
+			topics: this.declaredTopics,
+			worker: this.worker,
+			drift: this.drift,
 		});
 	}
 
