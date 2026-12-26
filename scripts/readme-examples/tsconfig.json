@@ -17,6 +17,8 @@
 			"@joaofnds/flume-test-support": [
 				"../../packages/flume-test-support/src/index.ts"
 			],
+			"@joaofnds/state-markov": ["../../packages/state-markov/dist/index.d.ts"],
+			"@joaofnds/throughput": ["../../packages/throughput/dist/index.d.ts"],
 			"@nats-io/transport-node": [
 				"../../packages/flume-nats/node_modules/@nats-io/transport-node"
 			]

@@ -7,16 +7,26 @@ const { typeErrorsOf } = require("./test/type-errors-of.cjs");
 const packagesRoot = resolve(__dirname, "../packages");
 
 const programs = [
-	["flume/README.md", "flume/docs/options.md", "flume/docs/operating.md"],
-	["flume/docs/testing.md"],
-	["flume-redis/README.md"],
-	["flume-nats/README.md"],
-	["flume-tck/README.md"],
-	["flume-test-support/README.md"],
+	{
+		guides: [
+			"flume/README.md",
+			"flume/docs/options.md",
+			"flume/docs/operating.md",
+		],
+	},
+	{ guides: ["flume/docs/testing.md"] },
+	{ guides: ["flume-redis/README.md"] },
+	{ guides: ["flume-nats/README.md"] },
+	{ guides: ["flume-tck/README.md"] },
+	{ guides: ["flume-test-support/README.md"] },
+	{ guides: ["state-markov/README.md"] },
+	{ guides: ["throughput/README.md"] },
+	{ guides: ["bee/README.md"], config: "nest.tsconfig.json" },
+	{ guides: ["streams-connector/README.md"], config: "nest.tsconfig.json" },
 ];
 
 describe("guide examples", () => {
-	for (const guides of programs) {
+	for (const { guides, config = "tsconfig.json" } of programs) {
 		test(`of ${guides.join(", ")} compile as one program`, () => {
 			const program = guides
 				.flatMap((guide) => examplesIn(join(packagesRoot, guide)))
@@ -24,7 +34,7 @@ describe("guide examples", () => {
 
 			const errors = typeErrorsOf({
 				tsconfig: {
-					extends: join(__dirname, "readme-examples/tsconfig.json"),
+					extends: join(__dirname, "readme-examples", config),
 					files: ["program.ts"],
 				},
 				sources: { "program.ts": program },

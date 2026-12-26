@@ -10,6 +10,12 @@
 
 A state machine that draws its next state at random, by weight.
 
+Packages are on GitHub Packages, so [set up its registry](../../README.md#install) first.
+
+```sh
+bun add @joaofnds/state-markov
+```
+
 ```ts
 import { StateMarkov } from "@joaofnds/state-markov";
 

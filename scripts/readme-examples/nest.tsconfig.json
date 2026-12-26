@@ -1,0 +1,16 @@
+{
+	"extends": "./tsconfig.json",
+	"compilerOptions": {
+		"emitDecoratorMetadata": true,
+		"erasableSyntaxOnly": false,
+		"experimentalDecorators": true,
+		"paths": {
+			"@joaofnds/bee": ["../../packages/bee/dist/index.d.ts"],
+			"@joaofnds/bee/testing": ["../../packages/bee/dist/testing.d.ts"],
+			"@joaofnds/streams-connector": [
+				"../../packages/streams-connector/dist/index.d.ts"
+			],
+			"@nestjs/*": ["../../packages/bee/node_modules/@nestjs/*"]
+		}
+	}
+}

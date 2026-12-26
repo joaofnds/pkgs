@@ -1,17 +1,20 @@
-# Streams Connector
+# @joaofnds/streams-connector
 
-With streams connector you can make events from one event emitter instance to appear in another, through Redis Streams.
+Send events between NestJS apps by emitting them. An event that one app emits on its
+`EventEmitter2` appears on the `EventEmitter2` of another, by way of a Redis stream:
 
-You can use that, for example, to communicate NestJS applications by just emitting events. Streams connector will take care of:
-
-- On App A:
-  - listening to the event
-  - writing it to a stream
-- On App B:
-  - reading from the stream
-  - publishing the event
+- App A listens to the event and writes it to a stream.
+- App B reads the stream and emits the event.
 
 ![Screen Shot 2022-04-19 at 11 27 39 AM](https://user-images.githubusercontent.com/9938253/164041574-8f459d3a-e833-48fb-b945-3ec909431e32.png)
+
+## Install
+
+Packages are on GitHub Packages, so [set up its registry](../../README.md#install) first.
+
+```sh
+bun add @joaofnds/streams-connector
+```
 
 ## Configuring
 
@@ -20,6 +23,8 @@ import {
   StreamsConnectorModule,
   StreamsConnectorOptions,
 } from "@joaofnds/streams-connector";
+import { Module } from "@nestjs/common";
+import { EventEmitter2, EventEmitterModule } from "@nestjs/event-emitter";
 
 @Module({
   imports: [
@@ -67,9 +72,11 @@ import {
 export class AppModule {}
 ```
 
-If you want to now more about what each param means, please read the [redis streams doc](https://redis.io/docs/manual/data-types/streams/).
+The [guide to Redis streams](https://redis.io/docs/latest/develop/data-types/streams/)
+explains groups, consumers and pending entries.
 
-The reclaim will only happen when the throughput is below the provided threshold
+The connector delivers failed events again only while it receives fewer events a second
+than `throughputThreshold`.
 
 `readTimeout`, `interval` and the `timeout` in `redis.commandOptions` must be whole numbers
 above zero, and `minIdleTime` and the `pingInterval` in `redis` can also be zero. The app does
@@ -106,9 +113,19 @@ to 0.6.13 used `XAUTOCLAIM` instead of `XCLAIM`, and versions up to 0.6.12 neede
 Turn `suppressErrors` off on every `@OnEvent` handler of a received event:
 
 ```ts
-@OnEvent("my_other_event", { suppressErrors: false })
-async handle(event: MyOtherEvent) {
-  await this.orders.ship(event);
+import { Injectable } from "@nestjs/common";
+import { OnEvent } from "@nestjs/event-emitter";
+
+interface MyOtherEvent {
+  orderId: string;
+}
+
+@Injectable()
+export class Shipping {
+  @OnEvent("my_other_event", { suppressErrors: false })
+  async ship(event: MyOtherEvent) {
+    console.log(`shipping ${event.orderId}`);
+  }
 }
 ```
 
@@ -137,7 +154,14 @@ you set another `timeout` in `redis.commandOptions`. Send with `emitAsync`, whic
 when Redis did not confirm the event, and handle the error:
 
 ```ts
-await eventEmitter.emitAsync("my_event", event);
+@Injectable()
+export class Orders {
+  constructor(private readonly eventEmitter: EventEmitter2) {}
+
+  async place(orderId: string) {
+    await this.eventEmitter.emitAsync("my_event", { orderId });
+  }
+}
 ```
 
 Redis can have stored the event even so, when only its answer did not arrive. With `emit`,

@@ -10,17 +10,8 @@ service publishes and others react to. It does not schedule work for later.
 
 ## Install
 
-Packages are published to GitHub Packages under the `@joaofnds` scope. GitHub asks for a
-token even to install a public package, so create a classic one with the `read:packages`
-scope and keep it in an environment variable. Then put these lines in an `.npmrc` beside
-your `package.json`.
-
-```ini
-@joaofnds:registry=https://npm.pkg.github.com
-//npm.pkg.github.com/:_authToken=${GITHUB_TOKEN}
-```
-
-Install the core and the adapter for your server.
+Packages are on GitHub Packages, so [set up its registry](../../README.md#install) first.
+Then install the core and the adapter for your server.
 
 ```sh
 bun add @joaofnds/flume @joaofnds/flume-redis redis

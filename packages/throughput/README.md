@@ -2,6 +2,12 @@
 
 Measure the throughput of anything, over a window that moves with time.
 
+Packages are on GitHub Packages, so [set up its registry](../../README.md#install) first.
+
+```sh
+bun add @joaofnds/throughput
+```
+
 ```ts
 import { createServer } from "node:http";
 
@@ -24,7 +30,7 @@ vegeta attack -duration=5m -rate=1000/1s <<< "GET http://localhost:8080/" > /dev
 ```
 
 The rate climbs for a minute, until the window is full, and settles at 1000 requests/s.
-A minute after the last request it is 0 again.
+About a minute after the last request it is 0 again.
 
 `perProbe()`, `perMillisecond()`, `perMinute()` and `perHour()` report the same rate for
 other periods.
