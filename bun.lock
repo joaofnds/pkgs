@@ -29,7 +29,7 @@
     },
     "packages/flume": {
       "name": "@joaofnds/flume",
-      "version": "0.7.0",
+      "version": "0.7.1",
     },
     "packages/flume-bench": {
       "name": "@joaofnds/flume-bench",
@@ -43,7 +43,7 @@
     },
     "packages/flume-nats": {
       "name": "@joaofnds/flume-nats",
-      "version": "0.7.0",
+      "version": "0.7.1",
       "devDependencies": {
         "@joaofnds/flume": "workspace:*",
         "@joaofnds/flume-tck": "workspace:^",
@@ -59,7 +59,7 @@
     },
     "packages/flume-redis": {
       "name": "@joaofnds/flume-redis",
-      "version": "0.7.0",
+      "version": "0.7.1",
       "devDependencies": {
         "@joaofnds/flume": "workspace:*",
         "@joaofnds/flume-tck": "workspace:^",
@@ -92,7 +92,7 @@
     },
     "packages/streams-connector": {
       "name": "@joaofnds/streams-connector",
-      "version": "0.8.0",
+      "version": "0.8.1",
       "dependencies": {
         "@joaofnds/throughput": "workspace:^",
         "@nestjs/common": "^12.5.0",

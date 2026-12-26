@@ -1,6 +1,6 @@
 {
   "name": "@joaofnds/streams-connector",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "engines": {
     "node": ">=24"
   },
