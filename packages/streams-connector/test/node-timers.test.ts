@@ -21,6 +21,15 @@ describe(NodeTimers, () => {
 		expect(performance.now() - startedAt).toBeGreaterThan(28);
 	});
 
+	it("moves its time on during a pause", async () => {
+		const signal = new AbortController().signal;
+		const startedAt = timers.now();
+
+		await timers.pause(20, signal);
+
+		expect(timers.now() - startedAt).toBeGreaterThan(18);
+	});
+
 	describe("when the signal aborts", () => {
 		it("settles at once", async () => {
 			const stopping = new AbortController();
