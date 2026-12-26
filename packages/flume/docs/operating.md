@@ -88,12 +88,14 @@ A `PublishUnknownError` may have stored the event. Emit it again with the same `
 | `deadline` | Nothing confirmed the event within `publishDeadlineMs`. |
 | `unclassified` | The publish failed in a way that does not say. The `cause` holds the error. |
 
-With [`outageBufferMs`](../README.md#an-emit-can-wait-out-an-outage) set, Flume itself emits
-again after `disconnected`, `unavailable`, `window-full`, `record-unavailable`, `deadline`
-and `unclassified`, about once a second. The emit rejects once the time is up, the buffer is
-full, the instance stops, or the server refuses the event for any other reason. It rejects
-with its last failure, or as a `PublishUnknownError` when an earlier attempt may have
-stored the event. Nothing is logged about an event while it is held.
+With [`outageBufferMs`](../README.md#an-emit-can-wait-out-an-outage) set, Flume itself
+emits again after `disconnected`, `unavailable`, `window-full`, `record-unavailable`,
+`deadline` and `unclassified`. While the outage lasts it tries one held event of each topic
+at a time, at most about once a second. Once that one is stored it sends the others. The
+emit rejects once the time is up, the buffer is full, the instance stops, or the server
+refuses the event for any other reason. It rejects with its last failure, or as a
+`PublishUnknownError` when an earlier attempt may have stored the event. Nothing is logged
+about an event while it is held.
 
 A full buffer takes more memory than the events in it. With 10,000 events of 1 KB it is
 about 65 MB on Node and 45 MB on Bun.
@@ -184,9 +186,9 @@ Flume could not read has only a `messageId`.
 | `warn` | `flume.subscription_waiting` | The subscription runs by itself once a service owns its topic, or once the server has memory for its position. Check the topic's name if no owner is about to start. |
 | `warn` | `flume.topology_drift` | Your code and the server's record differ, and the record is in force. This is expected on the old instances while a deploy that changes settings rolls out. If it stays, run `declare({ reconcile: true })` to apply your code, or put the recorded value back in the code. A drift whose `field` is `owner` means another service owns the topic. Take the `topic()` call out of this one. |
 
-A worker whose only job is handling events should report itself unready while
-`connected` is false. A web service should not. Never restart an instance because it is
-disconnected, since it reconnects by itself and a restart loses what its outage buffer
-holds. Never wait for every subscription to be
-`running`, since one that was retired, or whose topic has no owner yet, would keep a healthy
-instance out of service.
+A worker whose only job is handling events should report itself unready while `connected`
+is false. A web service should not. Never restart an instance because it is disconnected,
+unless your adapter's guide says to for a line it logged. It reconnects by itself, and a
+restart loses what its outage buffer holds. Never wait for every subscription to be
+`running`, since one that was retired, or whose topic has no owner yet, would keep a
+healthy instance out of service.

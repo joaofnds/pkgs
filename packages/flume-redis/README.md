@@ -53,7 +53,8 @@ A resolved `emit` survives a crash only as far as the server's settings make it.
 - `"disk"` waits until the primary has synced its append-only file. `start()` refuses a
   server without one.
 - `{ replicas: n }` waits until `n` replicas have received the event. While fewer are
-  connected, every emit ends as unknown.
+  connected, every emit ends as unknown, although the primary stored it. An outage buffer
+  then sends it again until its time is up, and each attempt stores another copy.
 
 The emits that arrive during one wait share the next, and each wait ends after 5
 seconds, so an emit waits 10 seconds at most, or until its deadline when that comes

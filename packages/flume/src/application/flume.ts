@@ -387,8 +387,9 @@ export class Flume {
 	}
 
 	/**
-	 * Takes no new events and waits for the running handlers, then aborts those that
-	 * `stopDeadlineMs` leaves no time for.
+	 * Takes no new events and waits for the running handlers and for what the outage
+	 * buffer holds. When `stopDeadlineMs` leaves no more time, it aborts those
+	 * handlers and rejects those emits.
 	 */
 	async stop(): Promise<void> {
 		const timers = this.stopDeadline.start(this.clock);

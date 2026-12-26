@@ -32,7 +32,8 @@ export interface FlumeOptions {
 	/** Hears what Flume does. By default it logs what goes wrong to the console. */
 	readonly probe?: Probe;
 	/**
-	 * How long an emit waits to hear that its event is stored. 5 seconds by
+	 * How long an emit waits to hear that its event is stored. With
+	 * `outageBufferMs` set, this is how long each attempt waits. 5 seconds by
 	 * default.
 	 */
 	readonly publishDeadlineMs?: number;
@@ -42,7 +43,10 @@ export interface FlumeOptions {
 	 * default.
 	 */
 	readonly outageBufferMs?: number;
-	/** Covers the running handlers too. 30 seconds by default. */
+	/**
+	 * Covers the running handlers and what the outage buffer holds too. 30 seconds
+	 * by default.
+	 */
 	readonly stopDeadlineMs?: number;
 }
 

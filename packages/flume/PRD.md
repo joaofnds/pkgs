@@ -111,13 +111,13 @@ new ones, which keeps the problem in front of the service that causes it.
 where a week of traffic would not fit. Its age bounds what an abandoned subscription can
 hold.
 
-## An emit waits no longer than its deadline
+## An emit waits no longer than its deadline, or its outage buffer
 
 While the connection is down an emit refuses at once, so an outage fills no memory unless
-the service asked for that. While it is up, at most 1,024 emits or 2 MiB are on their way, and later ones wait for room
-until their deadline. Their number has no limit of its own, because one would refuse
-events that still had time to go out. An emit whose outcome nobody knows gets an error of its own,
-since a retry may then store the event twice.
+the service asked for that. While it is up, at most 1,024 emits or 2 MiB are on their way,
+and later ones wait for room until their deadline. Their number has no limit of its own,
+because one would refuse events that still had time to go out. An emit whose outcome nobody
+knows gets an error of its own, since a retry may then store the event twice.
 
 Dropping repeated ids is off by default, since on Redis it makes every emit take about
 three times as long, on a connection of its own.
@@ -131,8 +131,8 @@ one refuses the new emit, since dropping the oldest would fail the callers that 
 waited longest.
 
 Each topic is sent again apart from the others, so one the server does not answer for holds up
-no other. A round starts with one event and doubles while all of them are stored, because a
-server that just came back should not get the whole buffer at once.
+no other. A round starts with one event and doubles while the server stores or refuses each of
+them for good, because a server that just came back should not get the whole buffer at once.
 
 A full topic, a server out of memory and a wrong eviction policy are not waited out. The
 server works, and someone has to act before it takes the event.
@@ -140,6 +140,9 @@ server works, and someone has to act before it takes the event.
 An event stays in the buffer after an attempt that may have stored it. Giving it up would lose
 events in every outage that starts while emits are on their way, and a duplicate is something
 handlers already expect.
+
+A stop waits for the emits already on their way and for what is held. It does not wait for
+the first attempt of each later emit, because steady traffic would keep it from ending.
 
 ## One layer reconnects
 

@@ -233,11 +233,13 @@ buffered
   16 MiB. Once it is full, a new emit fails at once and those already held stay.
 - **A process that crashes or is killed loses what it held.** An event that must never be
   lost still belongs in a table first.
-- **An event can be stored twice**, when an attempt that looked failed had reached the
-  server.
+- **An event can be stored more than once.** Each attempt that reached the server and got no
+  answer can leave a copy, all with the same id.
 
-`stop()` waits for the held events too. One second before its deadline it gives up on those
-that are left, and their emits fail.
+`stop()` waits for the held events too, and for emits the server has not answered yet. One
+second before its deadline it gives up on those that are left, and their emits fail. One
+that is being sent at that moment fails when that attempt does. If `start()` had not
+finished, `stop()` gives up on them at once.
 
 ## Starting and stopping
 
