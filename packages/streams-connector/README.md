@@ -13,7 +13,7 @@ Send events between NestJS apps by emitting them. An event that one app emits on
 Packages are on GitHub Packages, so [set up its registry](../../README.md#install) first.
 
 ```sh
-bun add @joaofnds/streams-connector
+bun add @joaofnds/streams-connector @nestjs/event-emitter
 ```
 
 ## Configuring

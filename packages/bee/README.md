@@ -9,7 +9,7 @@ is retried without running the others again, and a restart loses nothing.
 Packages are on GitHub Packages, so [set up its registry](../../README.md#install) first.
 
 ```sh
-bun add @joaofnds/bee
+bun add @joaofnds/bee @nestjs/event-emitter
 ```
 
 ## Handle an event in the background
