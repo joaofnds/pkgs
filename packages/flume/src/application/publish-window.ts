@@ -1,4 +1,5 @@
 import { Deadline } from "../mechanism/deadline";
+import { Room } from "../mechanism/room";
 import { EmittedEvent } from "../ports/emitted-event";
 import { PublishRefusedError } from "../ports/publish-refused-error";
 
@@ -15,8 +16,10 @@ interface WaitingPublish {
 }
 
 export class PublishWindow {
-	private count = 0;
-	private bytes = 0;
+	private readonly room = new Room({
+		count: PUBLISH_WINDOW_MAX_COUNT,
+		bytes: PUBLISH_WINDOW_MAX_BYTES,
+	});
 	private readonly waiting = new Set<WaitingPublish>();
 
 	admit(
@@ -24,7 +27,7 @@ export class PublishWindow {
 		event: EmittedEvent,
 		deadline: Deadline,
 	): Promise<PublishReservation> {
-		if (this.waiting.size === 0 && this.fits(bytes)) {
+		if (this.waiting.size === 0 && this.room.fits(bytes)) {
 			return Promise.resolve(this.charge(bytes));
 		}
 
@@ -48,21 +51,12 @@ export class PublishWindow {
 		});
 	}
 
-	private fits(bytes: number): boolean {
-		return (
-			this.count < PUBLISH_WINDOW_MAX_COUNT &&
-			bytes <= PUBLISH_WINDOW_MAX_BYTES - this.bytes
-		);
-	}
-
 	private charge(bytes: number): PublishReservation {
-		this.count++;
-		this.bytes += bytes;
+		this.room.take(bytes);
 
 		return {
 			release: () => {
-				this.count--;
-				this.bytes -= bytes;
+				this.room.free(bytes);
 
 				this.admitWaiting();
 			},
@@ -71,7 +65,7 @@ export class PublishWindow {
 
 	private admitWaiting(): void {
 		for (const publish of this.waiting) {
-			if (!this.fits(publish.bytes)) return;
+			if (!this.room.fits(publish.bytes)) return;
 
 			this.waiting.delete(publish);
 			publish.admit();
