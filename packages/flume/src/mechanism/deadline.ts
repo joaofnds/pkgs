@@ -1,17 +1,18 @@
 import { CancelTimer, Clock } from "../ports/clock";
 
 export class Deadline {
-	private readonly atMs: number;
+	private readonly startedAtMs: number;
 
 	constructor(
 		private readonly clock: Clock,
-		durationMs: number,
+		private readonly durationMs: number,
 	) {
-		this.atMs = clock.monotonicNow() + durationMs;
+		this.startedAtMs = clock.monotonicNow();
 	}
 
 	get remainingMs(): number {
-		return Math.max(0, this.atMs - this.clock.monotonicNow());
+		const elapsedMs = this.clock.monotonicNow() - this.startedAtMs;
+		return Math.max(0, this.durationMs - elapsedMs);
 	}
 
 	get passed(): boolean {

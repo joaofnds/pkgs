@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 
+import { MAX_TIMER_DELAY_MS } from "../ports/clock";
 import { FakeClock } from "../testing/fake-clock";
 import { Deadline } from "./deadline";
 
@@ -40,6 +41,15 @@ describe(Deadline, () => {
 	});
 
 	describe("when time is fractional", () => {
+		it("starts with no more than its duration", () => {
+			const clock = new FakeClock();
+			clock.advance(0.01);
+
+			const deadline = new Deadline(clock, MAX_TIMER_DELAY_MS);
+
+			expect(deadline.remainingMs).toBe(MAX_TIMER_DELAY_MS);
+		});
+
 		it("never wakes before the deadline", () => {
 			const clock = new FakeClock();
 			const deadline = new Deadline(clock, 100);
