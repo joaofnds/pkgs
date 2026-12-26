@@ -41,6 +41,7 @@ export { dropNatsPublishes } from "./nats-publish-filter";
 export { nextTurn } from "./next-turn";
 export { observedFailure } from "./observed-failure";
 export { orderIn } from "./order-in";
+export { OUTAGE_EMITS, outageBufferScenario } from "./outage-buffer-scenario";
 export { ParkingHandler } from "./parking-handler";
 export {
 	PAUSED_BROADCAST_TOPIC_AGE_MS,

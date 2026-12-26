@@ -119,6 +119,7 @@ input must do.
 | `deletedTopologyScenario` | a topic deleted by hand ends its subscription as lost, with a gap |
 | `failoverScenario` | a replica that takes over holds every confirmed emit and delivers what was running |
 | `longOutageScenario` | an instance keeps no memory of the emits it refuses while the broker is away |
+| `outageBufferScenario` | with an outage buffer, each event emitted while the broker is away is stored and handled |
 
 Where a fault interrupts a handler, the settle time must exceed `leaseMs`, since that
 event comes back only after its lease ends. A broker drops a silent broadcast position after three leases,
@@ -131,8 +132,8 @@ answer, because a cut between two requests loses nothing and proves nothing.
 `longOutageScenario` measures heap growth from its second sample on, because code that
 runs for the first time in the outage grows the heap too.
 
-All but the paused-broadcast and deleted-topology scenarios end only when the broker
-itself shows no delivery pending. A client can report an acknowledgement the broker never
+All but the paused-broadcast, deleted-topology and outage-buffer scenarios end only when
+the broker itself shows no delivery pending. A client can report an acknowledgement the broker never
 took.
 
 ## License
